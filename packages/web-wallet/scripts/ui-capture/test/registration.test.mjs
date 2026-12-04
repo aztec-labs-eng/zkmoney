@@ -13,10 +13,8 @@ const repo = path.resolve(walletDir, "../..")
 const phones = [{ width: 390, height: 844 }, { width: 402, height: 879 }, { width: 390, height: 667 }]
 const safeInsets = { top: 47, right: 6, bottom: 34, left: 6 }
 const states = [
-  { name: "free", query: "flowFixture=success&registrationFixture=free", dismissible: true },
-  { name: "pending", query: "flowFixture=success&registrationFixture=awaiting", dismissible: false },
-  { name: "terms", query: "mock=create&handle=demo", dismissible: false },
-  { name: "dismissible-preview", query: "mock=deposit-free&handle=demo", dismissible: true },
+  { name: "pending", boot: "/?demo=activity", path: "/claim/demo?flowFixture=success&registrationFixture=retry&identityFixture=pending", dismissible: true },
+  { name: "terms", path: "/claim?demo=onboarding&mock=create&handle=demo", dismissible: false },
 ]
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 
@@ -58,7 +56,7 @@ test("registration keeps phone Close outside scrolling text and preserves paid a
     sourceStatus: execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }).trim(),
     sourceHashes: {}, cases: [], failures: [],
   }
-  for (const file of ["src/ui/shell.css", "src/features/onboarding/RegistrationSheet.tsx", "src/features/onboarding/OnboardingCard.tsx", "scripts/ui-capture/test/registration.test.mjs"]) {
+  for (const file of ["src/ui/shell/shell.css", "src/ui/onboarding/RegistrationSheet/RegistrationSheet.tsx", "src/ui/onboarding/RegistrationSheet/RegistrationSheet.module.css", "src/ui/onboarding/OnboardingCard.tsx", "scripts/ui-capture/test/registration.test.mjs"]) {
     report.sourceHashes[file] = hash(await readFile(path.join(walletDir, file)))
   }
   const environments = [
@@ -72,7 +70,7 @@ test("registration keeps phone Close outside scrolling text and preserves paid a
     for (const environment of environments) for (const state of states) {
       const { viewport, colorScheme, insets } = environment
       const name = `${viewport.width}x${viewport.height}-${colorScheme}${insets ? "-insets" : ""}-${state.name}`
-      const entry = { name, ...environment, state: state.name, fixtureQuery: state.query, samples: [], screenshots: [] }
+      const entry = { name, ...environment, state: state.name, fixturePath: state.path, samples: [], screenshots: [] }
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce", locale: "en-US", timezoneId: "UTC", serviceWorkers: "block" })
       const guard = {}
       try {
@@ -87,7 +85,11 @@ test("registration keeps phone Close outside scrolling text and preserves paid a
         page.setDefaultTimeout(20_000)
         await page.clock.setFixedTime(new Date(FIXTURE_TIME))
         if (insets) await (await context.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", { insets })
-        await page.goto(`${origin}/claim?demo=onboarding&${state.query}`)
+        if (state.boot) {
+          await page.goto(`${origin}${state.boot}`)
+          await page.locator(".ww-shell").waitFor({ timeout: 120_000 })
+        }
+        await page.goto(`${origin}${state.path}`)
         const card = page.locator(".ww-reg-sheet__card")
         await card.waitFor()
         await settle(page)

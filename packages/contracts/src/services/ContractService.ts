@@ -95,15 +95,13 @@ export class ContractService {
   // values are overlaid at READ TIME, never folded into the snapshot.
   private oxideProfile: OxideEnvProfile | null = null
   private oxideClient: OxideEnvRegistryClient | null = null
-  // Singleton instance
-  private static instance: ContractService | null = null
+  /** One registration per contract in this service's PXE; a failed one is not kept. */
+  private readonly nameRegistrations = new Map<ContractName, Promise<void>>()
   /** One registration per account and PXE at a time: a second caller awaits the first. */
   private readonly accountRegistrations = new WeakMap<PXE, Map<string, Promise<void>>>()
 
   /**
-   * Get or create the singleton instance.
-   *
-   * @param storage - Storage implementation (required)
+   * @param storage - Storage implementation
    * @param node - Aztec node instance
    * @param pxe - PXE instance
    * @param network - Network (testnet, sandbox, mainnet)
@@ -114,51 +112,18 @@ export class ContractService {
    *
    * @example
    * // Profile mode (both wallets, backend services)
-   * const service = ContractService.getInstance(storage, node, pxe, network, {
+   * const service = new ContractService(storage, node, pxe, network, {
    *   source: "profile",
    *   config: snapshot,
    * })
    *
    * @example
    * // Local-ledger mode (deploy tooling, test harnesses)
-   * const service = ContractService.getInstance(storage, node, pxe, network, {
+   * const service = new ContractService(storage, node, pxe, network, {
    *   source: "local-ledger",
    * })
    */
-  public static getInstance(
-    storage?: IContractServiceStorage,
-    node?: AztecNode,
-    pxe?: PXE,
-    network?: Network,
-    options?: ContractServiceOptions,
-  ): ContractService {
-    if (ContractService.instance) {
-      return ContractService.instance
-    }
-
-    // First call creates the singleton — callers that never touch L2 contracts
-    // can omit storage/node/pxe. Full L2 callers must provide all three.
-    if (!storage && !network) {
-      throw new Error("First call to getInstance requires at least storage or network parameter")
-    }
-
-    ContractService.instance = new ContractService(storage, node, pxe, network, options)
-    console.log("ContractService instance created")
-    return ContractService.instance
-  }
-
-  /**
-   * Reset the singleton instance (primarily for testing).
-   * Disposes the outgoing instance's oxide client so no retry timer or
-   * subscription outlives its instance (the relayer's boot does a
-   * build-read-reset-rebuild dance; tests reset constantly).
-   */
-  public static resetInstance(): void {
-    ContractService.instance?.oxideClient?.dispose()
-    ContractService.instance = null
-  }
-
-  private constructor(
+  public constructor(
     storage: IContractServiceStorage | undefined,
     node: AztecNode | undefined,
     pxe: PXE | undefined,
@@ -244,7 +209,7 @@ export class ContractService {
   /** Snapshot ∪ oxide overlay; every address read goes through this one map. */
   private async configAddressMap(): Promise<ReadonlyMap<ContractName, AztecAddress>> {
     const addresses = this.configAddresses
-    const tuple = await this.resolveOxideTuple()
+    const tuple = await this.oxideTuple()
     if (!tuple) return addresses
     const overlaid = new Map(addresses)
     overlaid.set(DEFAULT_CONTRACTS.oxideToken, AztecAddress.fromStringUnsafe(tuple.l2Token))
@@ -287,17 +252,13 @@ export class ContractService {
   }
 
   /**
-   * The oxide env-registry client for this instance, or null when no profile
-   * applies (sandbox, deploy mode, explicit opt-out). Construction is lazy and
-   * never fetches — consumers drive the lifecycle via initialize() (front-core
-   * provider, relayer boot) and refresh() (failure / foreground / interval
-   * triggers). Direct tuple consumers (TEE connect paths) must take enclaveUrl
-   * AND portal from ONE getCurrentTuple() snapshot. The client extracts under
-   * the shared pinned-entry policy: on mainnet the strict prod manifest schema
-   * + the fatal same-sha gitSha, so a wrong manifest fails closed rather than
-   * degrading to empty address rows with real funds.
+   * The oxide env-registry client for this instance, or null when no profile applies (sandbox,
+   * deploy mode, explicit opt-out). Built lazily and never fetches by itself: `oxideTuple()`
+   * alone starts it. It extracts under the shared pinned-entry policy: on mainnet the strict prod
+   * manifest schema, so a wrong manifest fails closed rather than degrading to empty address rows
+   * with real funds.
    */
-  public getOxideClient(): OxideEnvRegistryClient | null {
+  private getOxideClient(): OxideEnvRegistryClient | null {
     if (!this.oxideProfile) return null
     if (!this.oxideClient) {
       this.oxideClient = new OxideEnvRegistryClient({
@@ -313,14 +274,13 @@ export class ContractService {
   }
 
   /**
-   * Resolve the currently applicable oxide tuple for read-time overlays.
-   * Ensures the client lifecycle has started (idempotent, never throws) so
-   * boot-time readers that never call initialize() themselves — ens-gateway,
-   * the oidc-jwk-cron — still inherit manifest values per process
-   * start. No profile → null without constructing anything (sandbox path
-   * stays byte-for-byte identical to pre-overlay behavior).
+   * The pinned oxide tuple for read-time overlays: the caller's `oxideTuple` reader when it gives
+   * one, which fails when the read fails. Otherwise the service's own client, which only this
+   * method starts (idempotent, never throws), so backend services inherit manifest values per
+   * process start. No profile → null without constructing anything.
    */
-  private async resolveOxideTuple(): Promise<OxideEnvTuple | null> {
+  public async oxideTuple(): Promise<OxideEnvTuple | null> {
+    if (this.options.oxideTuple) return this.options.oxideTuple()
     if (!this.oxideProfile) return null
     const client = this.getOxideClient()!
     await client.initialize()
@@ -332,7 +292,7 @@ export class ContractService {
     if (contract !== DEFAULT_CONTRACTS.oxideToken) {
       return undefined
     }
-    const tuple = await this.resolveOxideTuple()
+    const tuple = await this.oxideTuple()
     return tuple ? AztecAddress.fromStringUnsafe(tuple.l2Token) : undefined
   }
 
@@ -361,7 +321,7 @@ export class ContractService {
         `No L1 addresses found for network "${this.network}" — a local ledger states none`,
       )
     }
-    const tuple = await this.resolveOxideTuple()
+    const tuple = await this.oxideTuple()
 
     if (!tuple) {
       // A profile never carried token/portal, so nothing supplies them without a tuple. On mainnet
@@ -759,6 +719,18 @@ export class ContractService {
       console.error(`Error registering contract ${contract}:`, error)
       throw error
     }
+  }
+
+  /** Registers `contract` in this service's PXE once. It settles after a failure, which a later
+   *  call retries. */
+  public registerContractOnce(contract: ContractName): Promise<void> {
+    const known = this.nameRegistrations.get(contract)
+    if (known) return known
+    const registration = this.registerContractWithName(contract).catch(() => {
+      this.nameRegistrations.delete(contract)
+    })
+    this.nameRegistrations.set(contract, registration)
+    return registration
   }
 
   public async registerContractWithAddress(

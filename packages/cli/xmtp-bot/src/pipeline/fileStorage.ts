@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
 import {
+  type IStorageAdapter,
   openDatabase,
   type Database,
   type DatabaseBackend,
   type Op,
-} from "@obsidion/front-core/dist/engine/database.js"
-import { selectRange } from "@obsidion/front-core/dist/engine/memoryBackend.js"
+  selectRange,
+} from "@obsidion/front-core/headless"
 import type { ResolvedConfig } from "../config.ts"
 
 /** A `DatabaseBackend` over a JSON map whose `apply` saves the file before memory takes it. */
@@ -59,11 +59,6 @@ export class FileStorageAdapter implements IStorageAdapter {
 
   async removeItem(key: string): Promise<void> {
     this.apply([[key, null]])
-  }
-
-  async clear(): Promise<void> {
-    this.flush({})
-    this.map = {}
   }
 
   /** Memory takes the writes only once the file holds them, so a failed write leaves neither. */

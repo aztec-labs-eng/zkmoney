@@ -10,8 +10,8 @@ import type {
   InboxConversation,
   InboxMessage,
   XmtpClientManagerLike,
-} from "@obsidion/front-core/dist/xmtp/types.js"
-import type { IXmtpSender } from "@obsidion/front-core/dist/xmtp/types.js"
+  IXmtpSender,
+} from "@obsidion/front-core/headless"
 import {
   AztecPaymentRequestCodec,
   ConnectBackCodec,
@@ -119,17 +119,13 @@ export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   }
 
   async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
-    try {
-      const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
-      const peerInboxId = native.peerInboxId
-      if (!peerInboxId) return []
-      const states = await this.client.preferences.getInboxStates([peerInboxId as string])
-      return (states?.[0]?.identifiers ?? [])
-        .filter((identity) => identity.identifierKind === IDENTIFIER_KIND_ETHEREUM)
-        .map((identity) => identity.identifier)
-    } catch {
-      return []
-    }
+    const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
+    const peerInboxId = native.peerInboxId
+    if (!peerInboxId) return []
+    const states = await this.client.preferences.getInboxStates([peerInboxId as string])
+    return (states?.[0]?.identifiers ?? [])
+      .filter((identity) => identity.identifierKind === IDENTIFIER_KIND_ETHEREUM)
+      .map((identity) => identity.identifier)
   }
 
   // ── IXmtpSender ───────────────────────────────────────────────────────────

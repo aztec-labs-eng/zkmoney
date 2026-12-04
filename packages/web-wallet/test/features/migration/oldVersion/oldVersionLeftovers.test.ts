@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest"
-import type { FeedItem, SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
-import { oldVersionLeftovers } from "../../../../src/features/migration/oldVersionLeftovers"
+import type { FeedItem, HoldingPrice, MoveDeposit, MoveRecord } from "@obsidion/front-core"
+import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
+import { moveRecord } from "../../../support/moves"
 
 const ONE = 10n ** 18n
 
-const move = (localId: string, cents: bigint, extra: Partial<SavingsMoveRecord> = {}) =>
-  ({
-    withdrawalLocalId: localId,
-    direction: "in",
-    amount: ((cents * ONE) / 100n).toString(),
-    startTime: 1,
-    ...extra,
-  } as SavingsMoveRecord)
+const move = (id: string, cents: bigint, extra: Partial<MoveRecord> = {}) =>
+  moveRecord({ id, amount: (cents * ONE) / 100n, ...extra })
+const deposit = (inboxIndex: bigint): MoveDeposit => ({ inboxIndex, amount: 1n, at: 1 })
 
 const link = (
   networkId: string,
@@ -20,9 +16,10 @@ const link = (
   status = "success",
 ) =>
   ({
-    kind: "tx",
+    kind: "link",
     paylinkStatus,
-    tx: { action: "Pay To Email", status, networkId, token: { amount, price: 1 } },
+    funding: status === "success" ? "settled" : "failed",
+    link: { networkId, token: { amount, price: 1 } },
   } as unknown as FeedItem)
 
 describe("old-version leftovers", () => {
@@ -30,23 +27,10 @@ describe("old-version leftovers", () => {
     expect(
       oldVersionLeftovers({
         moves: [
-          {
-            move: move("old", 1022n, { retired: true }),
-            burn: { phase: "done" } as WithdrawalRecord,
-          },
-          {
-            move: move("ran", 300n, {
-              retired: true,
-              deposit: { inboxIndex: "1", amount: "1", claimed: false },
-            }),
-          },
-          {
-            move: move("done", 400n, {
-              retired: true,
-              deposit: { inboxIndex: "2", amount: "1", claimed: true },
-            }),
-          },
-          { move: move("new", 500n) },
+          move("old", 1022n, { phase: "migrated" }),
+          move("ran", 300n, { phase: "migrated", deposit: deposit(1n) }),
+          move("done", 400n, { phase: "claimed", deposit: deposit(2n) }),
+          move("new", 500n),
         ],
         items: [
           link("0xold", 10),
@@ -55,6 +39,7 @@ describe("old-version leftovers", () => {
           link("0xold", 4, "claimed"),
           link("0xold", 5, "awaitingClaim", "failed"),
         ],
+        price: () => undefined,
         network: "0xNEW",
       }),
     ).toEqual({
@@ -63,5 +48,27 @@ describe("old-version leftovers", () => {
       links: 12n * ONE,
       linkCount: 2,
     })
+  })
+
+  it("values each stranded move's shares at its own holding's price", () => {
+    // Shares on their way out, with no quote kept: only the holding's price values them.
+    const out = (id: string, holdingId: string) =>
+      move(id, 1000n, { phase: "migrated", direction: "out", holdingId, quote: undefined })
+    const priced = (sharePrice: bigint) =>
+      ({ sharePrice, shareDecimals: 18, assetDecimals: 18 } as HoldingPrice)
+    const prices: Record<string, HoldingPrice> = {
+      "fea-a": priced(2n * ONE),
+      "fea-b": priced(3n * ONE),
+    }
+    const left = (moves: MoveRecord[]) =>
+      oldVersionLeftovers({
+        moves,
+        items: [],
+        price: (holdingId) => prices[holdingId],
+        network: "0xNEW",
+      }).savings
+    expect(left([out("a", "fea-a")])).toBe(20n * ONE)
+    expect(left([out("a", "fea-a"), out("b", "fea-b")])).toBe(50n * ONE)
+    expect(left([out("c", "fea-unpriced")])).toBe(0n)
   })
 })

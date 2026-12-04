@@ -1,8 +1,8 @@
 /**
  * RecordStorage — Generic persistence + subscription kernel for domain stores.
  *
- * Extracted from the (since-removed) legacy bridge stores so every domain
- * store — today `SIPADepositStore` — shares one implementation of:
+ * Shared by every domain store not yet on a persistent store, which share
+ * one implementation of:
  *   - lazy load-from-storage with shared promise to prevent double-load
  *   - single-key persistence as a JSON object keyed by the record's
  *     caller-chosen string key
@@ -19,6 +19,7 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import { logger } from "../../../utils/logger"
+import { bestEffort, bestEffortSync, WalletError } from "../../../engine/errors"
 
 export interface RecordStorageOptions<TRecord> {
   storage: IStorageAdapter
@@ -74,13 +75,14 @@ export class RecordStorage<TRecord> {
   /**
    * Serializes `persist()` calls so concurrent writers (resumeAll fan-out,
    * tick's applyJobStatus) can't interleave their
-   * JSON.stringify → setItem round trips. Each mutation chains onto the
-   * previous one via this promise; failures are caught inside `persist()`
-   * so one bad write doesn't poison the chain.
+   * JSON.stringify → setItem round trips. Each mutation waits for the
+   * previous one to settle, so one bad write doesn't poison the chain.
    */
-  private persistChain: Promise<void> = Promise.resolve()
+  private persistChain: Promise<unknown> = Promise.resolve()
 
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   private updatedListeners = new Set<UpdatedListener<TRecord>>()
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   private listChangedListeners = new Set<ListChangedListener<TRecord>>()
 
   constructor(options: RecordStorageOptions<TRecord>) {
@@ -105,33 +107,47 @@ export class RecordStorage<TRecord> {
     this.loadPromise = (async () => {
       // Only a store with retryable loads can hold records here: ones written while it could not load.
       let rewritten = this.records.size > 0
-      let raw: string | null
-      try {
-        raw = await this.storage.getItem(this.storageKey)
-      } catch (err) {
-        logger.warn(`[${this.label}] Failed to read from storage: ${describe(err)}`)
-        if (this.retryLoadOnReadError) {
-          this.loadPromise = null
-          return
-        }
-        raw = null
+      const read = await bestEffort(
+        "storage.unavailable",
+        this.storage
+          .getItem(this.storageKey)
+          .then((raw) => ({ raw }))
+          .catch((error: unknown) => {
+            throw new WalletError("storage.unavailable", this.label, { cause: describe(error) })
+          }),
+      )
+      if (!read && this.retryLoadOnReadError) {
+        this.loadPromise = null
+        return
       }
+      const raw = read ? read.raw : null
       try {
         // Empty text is a damaged blob, not an absent one.
         if (raw !== null) {
           const parsed: unknown = JSON.parse(raw)
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-            throw new Error("not a record map")
+            throw new WalletError("storage.unavailable", "not a record map")
           // Every saved row is checked before any reaches memory: a rejected load leaves nothing
           // behind for the retry to mistake for a newer write.
           const loaded = new Map<string, TRecord>()
           for (const [k, record] of Object.entries(parsed as Record<string, TRecord>)) {
-            let next: TRecord
-            try {
-              next = this.normalize ? this.normalize(record, k) : record
-            } catch (err) {
-              if (this.retryLoadOnReadError) throw err
-              logger.warn(`[${this.label}] Dropped record ${k}: ${describe(err)}`)
+            const normalized = () => (this.normalize ? this.normalize(record, k) : record)
+            const next = this.retryLoadOnReadError
+              ? normalized()
+              : bestEffortSync<TRecord | undefined>(
+                  "storage.unavailable",
+                  () => {
+                    try {
+                      return normalized()
+                    } catch (error) {
+                      throw new WalletError("storage.unavailable", `${this.label} ${k}`, {
+                        cause: describe(error),
+                      })
+                    }
+                  },
+                  undefined,
+                )
+            if (next === undefined) {
               rewritten = true
               continue
             }
@@ -155,8 +171,8 @@ export class RecordStorage<TRecord> {
       this.committed = new Map(this.records)
       // `normalize` rewrites memory only. Without this write-back the stale at-rest copy — the keys
       // a normalizer exists to drop — survives until some unrelated mutation happens to rewrite it.
-      // Best-effort: a store that cannot persist here still serves the normalized records.
-      if (rewritten) await this.persist().catch(() => {})
+      // Never strict: a store that cannot persist here still serves the normalized records.
+      if (rewritten) await this.persist(false)
     })()
 
     await this.loadPromise
@@ -186,8 +202,8 @@ export class RecordStorage<TRecord> {
    * interleave setItem calls (which would last-write-win against each other).
    */
   private persist(strict: boolean = this.strict): Promise<void> {
-    const next = this.persistChain.catch(() => {}).then(() => this.doPersist(strict))
-    this.persistChain = next
+    const next = this.persistChain.then(() => this.doPersist(strict))
+    this.persistChain = Promise.allSettled([next])
     return next
   }
 
@@ -199,15 +215,18 @@ export class RecordStorage<TRecord> {
     for (const [k, record] of snapshot.entries()) {
       obj[k] = record
     }
-    try {
-      await this.storage.setItem(this.storageKey, JSON.stringify(obj))
+    const write = this.storage.setItem(this.storageKey, JSON.stringify(obj)).then(() => {
       this.committed = snapshot
       // The write replaced a blob that could not be read, so there is nothing left to load.
       if (!this.loaded && this.retryLoadOnReadError) this.loaded = true
-    } catch (err) {
-      logger.warn(`[${this.label}] Failed to persist: ${describe(err)}`)
-      if (strict) throw err
-    }
+    })
+    if (strict) return write
+    await bestEffort(
+      "storage.unavailable",
+      write.catch((error: unknown) => {
+        throw new WalletError("storage.unavailable", this.label, { cause: describe(error) })
+      }),
+    )
   }
 
   // ============================================================================
@@ -409,22 +428,34 @@ export class RecordStorage<TRecord> {
 
   private emitUpdated(record: TRecord): void {
     for (const listener of this.updatedListeners) {
-      try {
-        listener(record)
-      } catch (err) {
-        logger.warn(`[${this.label}] updated listener error:`, err)
-      }
+      bestEffortSync(
+        "invariant",
+        () => {
+          try {
+            listener(record)
+          } catch (error) {
+            throw new WalletError("invariant", this.label, { cause: error })
+          }
+        },
+        undefined,
+      )
     }
   }
 
   private emitListChanged(): void {
     const snapshot = this.list()
     for (const listener of this.listChangedListeners) {
-      try {
-        listener(snapshot)
-      } catch (err) {
-        logger.warn(`[${this.label}] listChanged listener error:`, err)
-      }
+      bestEffortSync(
+        "invariant",
+        () => {
+          try {
+            listener(snapshot)
+          } catch (error) {
+            throw new WalletError("invariant", this.label, { cause: error })
+          }
+        },
+        undefined,
+      )
     }
   }
 

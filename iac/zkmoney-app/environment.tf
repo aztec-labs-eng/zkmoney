@@ -8,6 +8,16 @@ variable "environment" {
   }
 }
 
+variable "service_domain" {
+  description = "DNS zone and suffix the tier's hosts live under: targets/<tier>.json `domain`."
+  type        = string
+}
+
+variable "enable_zkmoney_api" {
+  description = "Whether the tier runs zkmoney-api: targets/<tier>.json `zkmoneyApi`."
+  type        = bool
+}
+
 # The interlock: `-var environment=<x>` against the other tier's credentials or backend must die
 # before anything is planned. A postcondition (not a `check` block) so the failure is an error.
 data "aws_caller_identity" "current" {
@@ -30,12 +40,6 @@ data "aws_sns_topic" "prod_us_east_1_alerts" {
   name     = "obsidion-prod-alerts-us-east-1"
 }
 
-# The cloud-console ECS task role that both tiers' reader roles trust (README.md, "cloud-console reader").
-# While null, the checked-in reader settings on the module call create no reader.
-locals {
-  cloud_console_task_role_arn = null
-}
-
 # A thin instantiation of modules/app-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
@@ -50,8 +54,8 @@ module "app_tier" {
   aws_region = var.aws_region
   azs        = ["${var.aws_region}a", "${var.aws_region}b"]
   # Prod is the apex; dev and staging use delegated subzones.
-  service_domain_zone   = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
-  service_domain_suffix = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
+  service_domain_zone   = var.service_domain
+  service_domain_suffix = var.service_domain
   publish_dns           = var.publish_dns
 
   # Prod: HA NAT (one per AZ, ~$32/mo more than single) + synchronous RDS standby; staging is
@@ -91,7 +95,7 @@ module "app_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
-  enable_zkmoney_api = true
+  enable_zkmoney_api = var.enable_zkmoney_api
   # The profile store is the boot source for profile-backed workloads.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
@@ -109,18 +113,25 @@ module "app_tier" {
   enable_web_wallet_previews         = var.environment == "staging"
   enable_tag_redirect_distribution   = var.environment == "prod"
   web_wallet_prod_preview_zone       = var.environment == "staging" ? "preview.zk.money" : null
+  web_wallet_prod_preview_ios_apps   = var.environment == "staging" ? ["YL5MS3Z639.keyboard-app.proto.zk.money"] : []
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce             = var.environment == "prod"
-  # Android shells that may use the tier's passkeys (Digital Asset Links on the RP apex). Staging
-  # lists the Android POC's debug signing key; prod's RP is auth.zk.money, served by auth-web.
-  # Staging's apex already sits on the wallet distribution, so it serves short links too.
-  web_wallet_apex_links = var.environment == "staging"
-  web_wallet_android_apps = var.environment == "staging" ? [
+  # The mobile app build that opens the tier's wallet links as universal links.
+  web_wallet_ios_link_apps = var.environment == "prod" ? ["YL5MS3Z639.money.zk.mobile"] : var.environment == "staging" ? ["YL5MS3Z639.money.zk.mobile.staging"] : []
+  # The same build on Android, with the keys that sign it: Google Play's three app signing keys for
+  # the store build (as iac/websites lists them), the team's staging key for the staging build.
+  web_wallet_android_link_apps = var.environment == "prod" ? [
     {
-      package_name             = "money.zk.android.poc"
-      sha256_cert_fingerprints = ["DB:18:96:84:F2:5A:52:F5:CB:42:C9:E7:9F:01:EB:5D:64:D2:D9:F4:72:66:DC:46:4D:2D:35:B7:7A:EF:C9:51"]
+      package_name = "money.zk.mobile"
+      sha256_cert_fingerprints = [
+        "1C:B8:1F:17:BA:0D:0E:F2:1A:A3:9C:C4:FD:26:F2:88:6A:CA:0A:DB:86:D0:74:77:79:0D:4C:39:18:77:E4:FA",
+        "7F:46:6C:AB:2F:C3:FC:B6:0B:86:49:E2:D6:DC:9E:62:EB:7F:FE:2A:E9:D0:CE:A0:2B:52:57:A6:4D:78:A0:3D",
+        "4F:E5:AC:52:ED:29:7A:65:4E:70:7D:70:2A:BE:D5:A4:22:4D:F7:AC:EB:42:DE:45:F7:B2:E3:AF:E7:59:B5:9F",
+      ]
     },
+    ] : var.environment == "staging" ? [
+    { package_name = "money.zk.mobile.staging", sha256_cert_fingerprints = ["FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"] },
   ] : []
 
   # Each tier feeds account-service from its profile document: the image boots from
@@ -171,27 +182,4 @@ module "app_tier" {
   # MANIFEST_AZTEC_VERSION. Pin the expected identity separately so a wrong URL fails at boot.
   config_profile_generation  = "v6"
   config_expected_profile_id = "${var.environment}-v6"
-
-  # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
-  # deployed reader. A tier set to null gets no reader from them.
-  cloud_console_reader = (
-    !var.cloud_console_reader_enabled ? null :
-    var.cloud_console_reader != null ? var.cloud_console_reader :
-    local.cloud_console_task_role_arn == null ? null :
-    {
-      dev = null
-      staging = {
-        console_task_role_arn     = local.cloud_console_task_role_arn
-        parameter_name            = "/cloud-console-reader/staging/zkmoney-api"
-        console_environment_id    = "staging"
-        console_environment_label = "Staging"
-      }
-      prod = {
-        console_task_role_arn     = local.cloud_console_task_role_arn
-        parameter_name            = "/cloud-console-reader/production/zkmoney-api"
-        console_environment_id    = "production"
-        console_environment_label = "Production"
-      }
-    }[var.environment]
-  )
 }

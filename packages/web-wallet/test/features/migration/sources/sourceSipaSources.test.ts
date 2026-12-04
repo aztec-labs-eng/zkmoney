@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import {
   composeWireNameHash,
@@ -7,30 +7,18 @@ import {
   directDepositKey,
   registrationCommitments,
 } from "@obsidion/front-core"
-import { seedBootConfig } from "../../../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
-  identity: { current: null as { address: string; handle?: string } | null },
   keys: vi.fn(async () => [] as unknown[]),
-}))
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => h.identity.current,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   fetchHistoricalSipaResolverOperators: async () => [],
-  fetchHistoricalResolverPublicKeys: h.keys,
+  fetchHistoricalResolverKeys: h.keys,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 42n }),
-}))
+const { sourceSipaSources } = await import("@obsidion/wallet-features/flows/migration/sourceSipaSources")
 
-const { sourceSipaSources } = await import("../../../../src/features/migration/sourceSipaSources")
-
-beforeAll(seedBootConfig)
 beforeEach(() => {
-  h.identity.current = null
   h.keys.mockReset().mockResolvedValue([])
 })
 
@@ -38,6 +26,7 @@ const SECRET = new Fr(7n)
 const ACCOUNT = `0x${"0e".repeat(32)}` as const
 const TUPLE = {
   portal: "0xabc",
+  deployedAtBlock: "1",
   accountMetadataRegistry: "0x" + "0a".repeat(20),
   registrationSIPAImplementation: "0x" + "0b".repeat(20),
   ensDomain: "zkmoney.eth",
@@ -49,11 +38,15 @@ const scan = (announced: unknown[]) => {
   return {
     sipaSources,
     params: {
+      page: {
+        config: { network: "sandbox" },
+      } as never,
       chain: { kind: "generation", session: { address: ACCOUNT, sipaSources } } as never,
       tuple: TUPLE as never,
       publicClient: {} as never,
       masterSecret: SECRET,
       scanHead: 42n,
+      handle: undefined as string | undefined,
     },
   }
 }
@@ -68,11 +61,10 @@ describe("sourceSipaSources", () => {
   })
 
   it("finds a registration address no SIPA event announced by its commitment, under every salt", async () => {
-    h.identity.current = { address: "0x01", handle: "phil" }
-    h.keys.mockResolvedValue([RESOLVER_KEY])
+    h.keys.mockResolvedValue([{ owner: "0x" + "0c".repeat(20), resolverPublicKey: RESOLVER_KEY }])
     const { params } = scan([])
 
-    const sources = await sourceSipaSources(params)
+    const sources = await sourceSipaSources({ ...params, handle: "phil" })
 
     const expected = await registrationCommitments(
       SECRET,
@@ -90,6 +82,14 @@ describe("sourceSipaSources", () => {
         direct: true,
       })),
     )
+  })
+
+  it("refuses a registration scan on a deployment with no resolver registry", async () => {
+    const { params } = scan([])
+    const tuple = { ...TUPLE, accountMetadataRegistry: undefined } as never
+    await expect(sourceSipaSources({ ...params, tuple, handle: "phil" })).rejects.toMatchObject({
+      code: "migration.noResolverRegistry",
+    })
   })
 
   it("adds no registration source for an account with no handle", async () => {

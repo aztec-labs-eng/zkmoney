@@ -22,7 +22,7 @@ const tip = (relayerTip: bigint): RelayerTipEstimate => ({
   minPayout: relayerTip,
   gasUsed: 1n,
   maxFeePerGas: 1n,
-  usdPerEth: 1n,
+  tokenWeiPerEth: 1n,
   baseFee: 1n,
   priorityFee: 0n,
 })
@@ -30,7 +30,6 @@ const quote = (relayerTip: bigint): SwapSimulation => ({
   ...tip(relayerTip),
   amountOut: 1n,
   decimals: 6,
-  gasOut: 0n,
 })
 
 function fakeSimulator(

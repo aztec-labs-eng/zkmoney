@@ -41,7 +41,9 @@ export interface OldVersionWithdrawal {
 }
 
 /** The withdrawals this front made from old versions. Strict: a sent refund must be durable. */
+// eslint-disable-next-line local/legacy-store -- ZKM-1625
 export class OldVersionWithdrawalStorage extends RecordStorage<OldVersionWithdrawal> {
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   constructor(storage: IStorageAdapter) {
     super({
       storage,
@@ -50,6 +52,7 @@ export class OldVersionWithdrawalStorage extends RecordStorage<OldVersionWithdra
       sortBy: (record) => record.startTime,
       label: "OldVersionWithdrawalStorage",
       strict: true,
+      retryLoadOnReadError: true,
     })
   }
 

@@ -2,9 +2,9 @@ import { afterAll, describe, expect, it } from "vitest"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
-import { scannedRow } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
+import { createTransfers, createXmtpCursors, scannedRow } from "@obsidion/front-core/headless"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
+import { LEGACY_XMTP_CURSORS_KEY } from "../../../front-core/src/storageMigrations/xmtpCursors.ts"
 import { backendContract } from "../../../front-core/test/engine/backendContract.ts"
 
 const dir = mkdtempSync(join(tmpdir(), "xmtp-bot-kv-"))
@@ -21,7 +21,7 @@ backendContract("bot file backend", () => new FileStorageAdapter((path = join(di
 describe("bot activity", () => {
   it("knows a stored hash after a restart, so the scan skips what it already filed", async () => {
     const file = join(dir, "activity.json")
-    const open = () => createActivity({ db: new FileStorageAdapter(file).db })
+    const open = () => createTransfers({ db: new FileStorageAdapter(file).db, now: () => Date.now() })
     await open().record(
       scannedRow({
         txHash: "0xAB",
@@ -35,6 +35,21 @@ describe("bot activity", () => {
       }),
     )
     expect(await open().hasTxHash("0xab")).toBe(true)
+  })
+})
+
+describe("bot inbox cursors", () => {
+  it("carries an older build's cursors once, and keeps the saved ones across a restart", async () => {
+    const file = join(dir, "cursors.json")
+    const map = { installationId: "install-A", cursors: { convA: 100 } }
+    writeFileSync(file, JSON.stringify({ [LEGACY_XMTP_CURSORS_KEY]: JSON.stringify(map) }))
+    const open = () => createXmtpCursors({ db: new FileStorageAdapter(file).db })
+    expect((await open().load()).cursors).toEqual({ convA: 100n })
+    await open().save({ installationId: "install-A", cursors: { convA: 200n } })
+    expect(await open().load()).toMatchObject({
+      installationId: "install-A",
+      cursors: { convA: 200n },
+    })
   })
 })
 

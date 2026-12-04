@@ -9,15 +9,11 @@ import { decodeFunctionData, encodeFunctionResult, parseAbi, type Address, type 
 import { foundry } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../../src/config/env"
+import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
 
-const config = vi.hoisted(() => ({ current: undefined as unknown }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => config.current,
-}))
-
+const { testPageChain } = await import("../../support/pageChain")
 const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =
-  await import("../../../src/features/deposit/loadDepositFacts")
+  await import("@obsidion/front-core")
 
 const RPC_URL = "http://l1.test/"
 const TABLE = `0x${"fb".repeat(20)}` as Address
@@ -35,7 +31,7 @@ const ROWS: Record<string, { portal: Address; sweepTip: bigint }> = {
 }
 
 const L1 = parseAbi([
-  "function rowFor(address token, uint8 intent) view returns (address, address, uint128, uint128)",
+  "function rowFor(address token, address sipaFactory) view returns (address, address, uint128, uint128)",
   "function TX_AMOUNT_CAP() view returns (uint256)",
   "function symbol() view returns (string)",
   "function decimals() view returns (uint8)",
@@ -61,6 +57,9 @@ const manifest = (bridges: ReturnType<typeof bridge>[], extra: Record<string, un
       rollupVersion: "1",
       enclaveUrl: "https://enclave.example/rpc",
       forwardingTable: TABLE,
+      depositSIPAFactory: `0x${"d1".repeat(20)}`,
+      registrationSIPAFactory: `0x${"d2".repeat(20)}`,
+      addPasskeySIPAFactory: `0x${"d3".repeat(20)}`,
       feeToken: TEST,
       ...extra,
       bridges,
@@ -97,7 +96,7 @@ const originalFetch = globalThis.fetch
 function serve(
   document: ReturnType<typeof manifest>,
   assets: { symbol: string; portal: string }[] = [],
-): WebWalletConfig {
+): PageFacts {
   const manifestUrl = `https://oxide.test/${++served}.json`
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -111,7 +110,7 @@ function serve(
     })
     return Response.json(Array.isArray(body) ? body.map(one) : one(body))
   }) as typeof fetch
-  const next = {
+  const config = {
     oxideProfile: { manifestUrl, portal: TEST_PORTAL },
     network: Network.SANDBOX,
     l1ChainId: 31337,
@@ -119,8 +118,7 @@ function serve(
     l1RpcUrl: RPC_URL,
     assets,
   } as unknown as WebWalletConfig
-  config.current = next
-  return next
+  return { config, chain: testPageChain(config) }
 }
 
 const symbols = (tokens: { options: { symbol: string }[] }) => tokens.options.map((t) => t.symbol)
@@ -171,6 +169,18 @@ describe("loadDepositTokens", () => {
 
     expect(symbols(tokens)).toEqual(["USD2", "TEST"])
     expect(tokens.offered.map((t) => t.symbol)).toEqual(["TEST"])
+    // An asset entry for the product row does not put it on Main.
+    const listed = await loadDepositTokens({
+      ...sky,
+      config: {
+        ...sky.config,
+        assets: [
+          { symbol: "TEST", portal: TEST_PORTAL },
+          { symbol: "USD2", portal: USD2_PORTAL },
+        ],
+      } as WebWalletConfig,
+    })
+    expect(listed.offered.map((t) => t.symbol)).toEqual(["TEST"])
     expect(tokens.settlement.symbol).toBe("TEST")
     expect((await sipaFundingTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
     expect((await recoveryProbeTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
@@ -186,17 +196,17 @@ describe("loadDepositTokens", () => {
   })
 
   it("quotes each picked token on its own row", async () => {
-    serve(
+    const page = serve(
       manifest([bridge("test", TEST, TEST_PORTAL, "a1"), bridge("usd2", USD2, USD2_PORTAL, "b2")]),
     )
 
-    await expect(loadDepositDisplayFacts({ settlesIn: USD2 })).resolves.toEqual({
+    await expect(loadDepositDisplayFacts(page, { settlesIn: USD2 })).resolves.toEqual({
       fee: "0.000007",
       token: USD2,
       sweepFeeAtomic: 7n,
       txAmountCap: 200n,
     })
-    await expect(loadDepositDisplayFacts()).resolves.toMatchObject({
+    await expect(loadDepositDisplayFacts(page)).resolves.toMatchObject({
       token: TEST,
       txAmountCap: 100n,
     })
@@ -218,5 +228,19 @@ describe("loadDepositTokens", () => {
 
     expect(symbols(tokens)).toEqual(["Dollar Two", "TEST"])
     expect(tokens.settlement.symbol).toBe("TEST")
+    // TEST is the fee token's row: Main offers it though no asset names it.
+    expect(tokens.offered).toEqual(tokens.options)
+  })
+
+  it("offers no row that the profile's assets leave out, but sweeps and recovers it", async () => {
+    const page = serve(
+      manifest([bridge("test", TEST, TEST_PORTAL, "a1"), bridge("usd2", USD2, USD2_PORTAL, "b2")]),
+      [{ symbol: "TEST", portal: TEST_PORTAL }],
+    )
+    const tokens = await loadDepositTokens(page)
+
+    expect(symbols(tokens)).toEqual(["TEST", "USD2"])
+    expect(tokens.offered.map((t) => t.symbol)).toEqual(["TEST"])
+    expect((await recoveryProbeTokens(page, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
   })
 })

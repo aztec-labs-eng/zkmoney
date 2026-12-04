@@ -10,23 +10,27 @@
  * tries again.
  */
 import type { IStorageAdapter } from "../storages/adapter"
-import { storedActivity, type Activity } from "../../engine/activity"
+import { storedTransfers, type Transfers } from "../../engine/transfers/transfers"
 import type { Transaction } from "../../types/transactions"
 import {
   isSettledSipaPhase,
-  KEY_SIPA_DEPOSITS,
-  type SIPADepositRecord,
-  type SIPADepositStore,
-} from "../services/deposits/SIPADepositStore"
+  storedSipaDeposits,
+  type SipaDeposit,
+  type SipaDepositFields,
+  type SipaDeposits,
+} from "../../engine/deposits/sipaDeposits"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../services/bridge/types"
-import { storedWithdrawals, type Withdrawals } from "../../engine/withdrawals"
-import { KEY_SAVINGS_MOVES, type SavingsMoveStorage } from "../services/savings/SavingsMoveStorage"
-import type { SavingsMoveRecord } from "../services/savings/types"
+import { storedWithdrawals, type Withdrawals } from "../../engine/withdrawals/withdrawals"
+import type { MoveStore } from "../../engine/moves/moves"
 import {
-  TRANSFER_SCAN_CURSOR_PREFIX,
-  transferScanNetworkOf,
-} from "../services/transactions/TransferEventScanner"
+  retiredSavingsMoves,
+  savedMoveRecord,
+  type SavedSavingsMove,
+  type SkyHoldingRef,
+} from "../../storageMigrations/savingsMoves"
+import { scannedNetworks } from "../services/transactions/TransferEventScanner"
 import { logger } from "../../utils/logger"
+import { WalletError } from "../../engine/errors"
 
 export const HISTORIC_ACTIVITY_IMPORTED_KEY = "@obsidion/historic-activity/imported/v2"
 
@@ -60,15 +64,19 @@ export function retiredDatabaseOf(
 
 export interface HistoricActivityImportDeps {
   /** The account's storage on the active rollup, where the marker lives. */
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   storage: IStorageAdapter
   /** The marker; {@link HISTORIC_ACTIVITY_IMPORTED_KEY} for this browser's databases. */
   key?: string
   /** `read` over each retired rollup's database; rejects when one could not be read. */
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
-  transactions: Pick<Activity, "importHistoricRows">
-  sipaDeposits: Pick<SIPADepositStore, "load" | "get" | "create">
+  transactions: Pick<Transfers, "importHistoricRows">
+  sipaDeposits: Pick<SipaDeposits, "adopt">
   withdrawals: Pick<Withdrawals, "ready" | "adopt">
-  savingsMoves: Pick<SavingsMoveStorage, "load" | "get" | "put">
+  moves: Pick<MoveStore, "ready" | "apply">
+  /** The Sky holding the upgrade carried Savings' shares into; absent, no move is carried. */
+  skyHolding?: SkyHoldingRef
+  now: () => number
   /** Whether the account the import started for is still the active one; false stops it before a write. */
   ownsStorage?: () => boolean
   /** Runs the writes while no account switch may commit; absent, they run as they are. */
@@ -90,9 +98,9 @@ interface Snapshot {
   /** The network the account scanned or recorded there, when exactly one is named. */
   networkId: string | undefined
   rows: Transaction[]
-  deposits: SIPADepositRecord[]
+  deposits: SipaDeposit[]
   withdrawals: WithdrawalRecord[]
-  savingsMoves: SavingsMoveRecord[]
+  savingsMoves: SavedSavingsMove[]
   partial?: boolean
 }
 
@@ -105,7 +113,7 @@ export async function importHistoricActivity(
   const snapshots = await deps.readOtherDatabases(snapshotOf)
   const assertOwner = () => {
     if (deps.ownsStorage && !deps.ownsStorage()) {
-      throw new Error("the account changed during the import")
+      throw new WalletError("account.changed", "the account changed during the import")
     }
   }
   const writes = async (): Promise<HistoricActivityImported> => {
@@ -118,7 +126,8 @@ export async function importHistoricActivity(
       unstamped: 0,
     }
     assertOwner()
-    await Promise.all([deps.sipaDeposits.load(), deps.withdrawals.ready, deps.savingsMoves.load()])
+    await Promise.all([deps.withdrawals.ready, deps.moves.ready])
+    const skipped = new Map<string, number>()
     for (const snapshot of snapshots) {
       assertOwner()
       result.transactions += await deps.transactions.importHistoricRows(
@@ -131,12 +140,8 @@ export async function importHistoricActivity(
           result.unstamped++
           continue
         }
-        if (deps.sipaDeposits.get(record.sipaAddress)) continue
         assertOwner()
-        const { sipaAddress, ...rest } = record
-        if (await deps.sipaDeposits.create(sipaAddress, { ...rest, networkId }, { strict: true })) {
-          result.deposits++
-        }
+        if (await deps.sipaDeposits.adopt({ ...record, networkId })) result.deposits++
       }
       for (const record of snapshot.withdrawals) {
         if (!WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) continue
@@ -149,24 +154,39 @@ export async function importHistoricActivity(
         assertOwner()
         const { record: held, adopted } = await deps.withdrawals.adopt({ ...record, networkId })
         if (adopted) result.withdrawals++
-        const withdrawalLocalId = held.localId
         const move = snapshot.savingsMoves.find((m) => m.withdrawalLocalId === record.localId)
-        const current = deps.savingsMoves.get(withdrawalLocalId)
-        if (!move || current?.retired) continue
+        if (!move) continue
+        const moved = deps.skyHolding
+          ? savedMoveRecord(
+              { ...move, withdrawalLocalId: held.localId, retired: true },
+              held,
+              deps.skyHolding,
+            )
+          : "noHolding"
+        if (typeof moved === "string") {
+          skipped.set(moved, (skipped.get(moved) ?? 0) + 1)
+          continue
+        }
         assertOwner()
-        // The retired record's outcome wins over a move this rollup adopted from the burn alone.
-        await deps.savingsMoves.put({ ...current, ...move, withdrawalLocalId, retired: true })
-        result.savingsMoves++
+        const at = deps.now()
+        if (await deps.moves.apply(moved.id, { type: "migrated", record: moved, at }))
+          result.savingsMoves++
       }
     }
     assertOwner()
+    for (const [reason, count] of skipped)
+      logger.warn(`${LOG_PREFIX} skipped ${count} retired Savings move(s): ${reason}`)
+    if (skipped.has("noHolding")) {
+      logger.warn(`${LOG_PREFIX} no Sky holding; the Savings moves are imported again next boot`)
+      return result
+    }
     if (snapshots.some((s) => s.partial)) {
       logger.warn(`${LOG_PREFIX} a source read short; the rest is imported again next boot`)
       return result
     }
     await deps.storage.setItem(
       key,
-      JSON.stringify({ at: Date.now(), databases: snapshots.map((s) => s.version) }),
+      JSON.stringify({ at: deps.now(), databases: snapshots.map((s) => s.version) }),
     )
     return result
   }
@@ -180,19 +200,11 @@ export async function importHistoricActivity(
 
 function snapshotOf(db: RetiredDatabase): Snapshot {
   const label = `wallet_${db.version}`
-  const rows = storedActivity(db) as Transaction[]
-  const deposits = parseRecords<SIPADepositRecord>(db.get(KEY_SIPA_DEPOSITS), label).filter(
-    (r) => typeof r.sipaAddress === "string" && typeof r.phase === "string",
-  )
+  const rows = storedTransfers(db) as Transaction[]
+  const deposits = storedSipaDeposits(db)
   const withdrawals = storedWithdrawals(db)
-  const savingsMoves = parseRecords<SavingsMoveRecord>(db.get(KEY_SAVINGS_MOVES), label).filter(
-    (r) => typeof r.withdrawalLocalId === "string",
-  )
-  const networks = new Set<string>()
-  for (const key of db.keys(TRANSFER_SCAN_CURSOR_PREFIX)) {
-    const id = transferScanNetworkOf(key)
-    if (id) networks.add(id)
-  }
+  const savingsMoves = retiredSavingsMoves(db)
+  const networks = scannedNetworks(db)
   for (const r of [...rows, ...deposits, ...withdrawals]) if (r.networkId) networks.add(r.networkId)
   if (networks.size > 1) {
     logger.warn(
@@ -211,21 +223,13 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
   }
 }
 
-const isRecord = (value: unknown): value is object => typeof value === "object" && value !== null
-
-function parseJson(raw: string | undefined, label: string): unknown {
-  if (raw === undefined) return undefined
-  try {
-    return JSON.parse(raw)
-  } catch {
-    logger.warn(`${LOG_PREFIX} ${label} holds a malformed value; skipped`)
-    return undefined
-  }
-}
-
-function parseRecords<T>(raw: string | undefined, label: string): T[] {
-  const parsed = parseJson(raw, label)
-  return isRecord(parsed) && !Array.isArray(parsed)
-    ? (Object.values(parsed).filter(isRecord) as T[])
-    : []
+/**
+ * `sipa`'s deposit record in a retired database, in any phase, stamped with that database's network.
+ * Null when absent or when its network cannot be told: an unstamped record would join this rollup's sync.
+ */
+export function retiredSipaDeposit(db: RetiredDatabase, sipa: string): SipaDepositFields | null {
+  const snapshot = snapshotOf(db)
+  const record = snapshot.deposits.find((r) => r.sipaAddress.toLowerCase() === sipa.toLowerCase())
+  const networkId = record?.networkId ?? snapshot.networkId
+  return record && networkId ? { ...record, networkId } : null
 }

@@ -1,5 +1,3 @@
-import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
-
 export const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 export const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 
@@ -35,7 +33,6 @@ export function sandboxProfile(): any {
           obsidionAccountAlpha: { classId: F32(102) },
           paylinkDirect: { classId: F32(106) },
         },
-        vkeys: { zkJwtVkeyHash: ZKJWT_VKEY_HASH },
       },
     },
   }
@@ -63,10 +60,14 @@ export function testnetProfile(): any {
 }
 
 /** A fetch double answering `status` with `document`. */
+/** Answers the profile URL with `document`, and its features URL with none. */
 export function serve(document: unknown, status = 200): typeof fetch {
-  return (async () => ({
-    ok: status >= 200 && status <= 299,
-    status,
-    json: async () => document,
-  })) as unknown as typeof fetch
+  return (async (input: RequestInfo | URL) => {
+    const features = String(input).includes("/features/")
+    return {
+      ok: !features && status >= 200 && status <= 299,
+      status: features ? 404 : status,
+      json: async () => document,
+    }
+  }) as unknown as typeof fetch
 }

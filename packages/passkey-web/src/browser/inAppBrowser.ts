@@ -1,5 +1,6 @@
+import { bestEffortSync } from "@obsidion/core/errors"
 import { currentDevicePosture } from "./devicePosture.js"
-import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "../refusals/refusalCopy.js"
+import { IN_APP_BROWSER_REFUSAL } from "../refusals/refusalCopy.js"
 import {
   currentUserAgentInfoSync,
   type OsFamily,
@@ -50,12 +51,13 @@ function brandNames(brands: unknown): string[] {
   if (!Array.isArray(brands)) return []
   const names: string[] = []
   for (const entry of brands) {
-    try {
-      const brand = (entry as { brand?: unknown } | null)?.brand
-      if (typeof brand === "string") names.push(brand)
-    } catch {
-      // A brand that cannot be read is no evidence either way.
-    }
+    // A brand that cannot be read is no evidence either way.
+    const brand = bestEffortSync(
+      "unknown",
+      () => (entry as { brand?: unknown } | null)?.brand,
+      undefined,
+    )
+    if (typeof brand === "string") names.push(brand)
   }
   return names
 }
@@ -159,11 +161,8 @@ export function currentOpenInBrowserHref(url: string): string | undefined {
   return openInBrowserHref(url, info.osFamily)
 }
 
-/**
- * Whether the app hosting the page drops the Open in browser link: X's app does on iPhone and on
- * Android, so there no link is offered and the way out is the app's own menu or a copied link.
- */
-export function currentAppDropsOpenLink(): boolean {
+/** Whether the page runs in X's own browser, on iPhone or on Android. */
+export function currentIsXInAppBrowser(): boolean {
   const userAgent = globalThis.navigator?.userAgent ?? ""
   const xIphone = currentIsIosInAppBrowser() && /\bTwitter for iPhone\b/.test(userAgent)
   const xAndroid =
@@ -172,16 +171,22 @@ export function currentAppDropsOpenLink(): boolean {
 }
 
 /**
+ * Whether the app hosting the page drops the Open in browser link: X's app does, so there no link
+ * is offered and the way out is the app's own menu or a copied link.
+ */
+export function currentAppDropsOpenLink(): boolean {
+  return currentIsXInAppBrowser()
+}
+
+/**
  * The in-app refusal a failed passkey request calls for, if any: a browser that cannot run
  * passkeys, or an iOS app's web view, whose rejection looks like a closed sheet. Matched by name,
  * because a `DOMException` is not an `Error` in every realm.
  */
-export function inAppBrowserRefusal(err: unknown): RefusalState | undefined {
-  const { name, message } = (err ?? {}) as { name?: unknown; message?: unknown }
-  const text = typeof message === "string" ? message : ""
-  if (name === "NotSupportedError") return { name, message: text }
-  if (name === "NotAllowedError" && currentIsIosInAppBrowser()) {
-    return { name: IN_APP_BROWSER_REFUSAL, message: text }
-  }
+export function inAppBrowserRefusal(err: unknown): { name: string } | undefined {
+  const { name } = (err ?? {}) as { name?: unknown }
+  if (name === "NotSupportedError") return { name }
+  if (name === "NotAllowedError" && currentIsIosInAppBrowser())
+    return { name: IN_APP_BROWSER_REFUSAL }
   return undefined
 }

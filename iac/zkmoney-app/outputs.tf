@@ -1,7 +1,6 @@
 # Re-exports from module.app_tier — names kept stable for CI and the runbooks'
 # `terraform output` steps. Union of both tiers: outputs for services an environment
-# doesn't run are null there. (The prod deploy role's oidc_role_arn lives in
-# iac/accounts/prod/deploy-role.tf.)
+# doesn't run are null there. Prod's deploy_role_arn belongs to iac/accounts/prod.
 
 output "deploy_state_bucket" {
   description = "Private bucket holding the contracts deploy's bridge-claim resume state."
@@ -60,11 +59,6 @@ output "web_wallet_waf_web_acl_arn" {
 output "web_wallet_waf_log_group_name" {
   description = "CloudWatch log group receiving redacted wallet WAF logs; null when the wallet is disabled."
   value       = module.app_tier.web_wallet_waf_log_group_name
-}
-
-output "waf_cloudfront_acl_arn" {
-  description = "Deprecated alias for backend_waf_web_acl_arn."
-  value       = module.app_tier.backend_waf_web_acl_arn
 }
 
 output "service_cloudfront_distribution_ids" {
@@ -130,9 +124,4 @@ output "tag_redirect_distribution_id" {
 output "tag_redirect_distribution_domain" {
   description = "Wildcard tag-redirect CloudFront domain — null outside prod."
   value       = module.app_tier.tag_redirect_distribution_domain
-}
-
-output "cloud_console_reader" {
-  description = "cloud-console reader role, parameter, key and console registry fields. Null while this tier has no reader."
-  value       = module.app_tier.cloud_console_reader
 }

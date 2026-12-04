@@ -33,7 +33,6 @@ const ADMIN_ACCOUNT = L2("a")
 const ACCOUNT_FACTORY = "0x1111111111111111111111111111111111111111"
 const GIT_SHA = "e".repeat(40)
 const PORTAL = "0x4444444444444444444444444444444444444444"
-const VKEY_HASH = L2("f")
 
 const POLICY_MANIFEST = {
   version: 2,
@@ -90,7 +89,6 @@ function envelopeDoc(): any {
       paylinkEmail: { classId: classIdOf("paylinkEmail") },
       obsidionAccountAlpha: { classId: classIdOf("obsidionAccountAlpha") },
     },
-    vkeys: { zkJwtVkeyHash: VKEY_HASH },
   }
 }
 
@@ -124,7 +122,7 @@ const ENDPOINTS: SandboxEndpoints = {
   l1RpcUrl: "http://localhost:8545",
   accountServiceUrl: "http://localhost:5060",
   zkmoneyApiUrl: "http://localhost:5090",
-  paylinkDomain: "https://paylink.zk.money",
+  paylinkDomain: "http://localhost:5173",
   oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
 }
 
@@ -153,6 +151,12 @@ describe("sandbox profile document", () => {
     const profile = await build()
     expect(profile.publishedAt).toBe("2026-08-12T09:00:00.000Z")
     expect(profile.expiresAt).toBe("2026-08-13T09:00:00.000Z")
+  })
+
+  it("never expires when built with expires: false", async () => {
+    const profile = await build({ expires: false })
+    expect(profile.expiresAt).toBeUndefined()
+    expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
   })
 
   it("names its sole version as current", async () => {
@@ -249,10 +253,9 @@ describe("sandbox profile document", () => {
 
   it("carries an entry for every contract the wallet dereferences at boot", async () => {
     const { contracts } = liveVersion(await build())
-    // The initFPC pair plus the snapshot-fed reads. A schema-valid but sparse profile boots into
+    // The `boot` entries of the generator's table. A schema-valid but sparse profile boots into
     // missing addresses, which is what this pins.
     for (const name of [
-      "sponsorFPC",
       "oidcKeyRegistry",
       "claimFpc",
       "paylinkDirect",
@@ -262,10 +265,6 @@ describe("sandbox profile document", () => {
       const entry = contracts[name]
       expect(entry && isL2ContractEntry(entry) && entry.classId).toMatch(/^0x[0-9a-f]{64}$/)
     }
-  })
-
-  it("carries the envelope's vkeys, matching what the fleet compiled", async () => {
-    expect(liveVersion(await build()).vkeys).toEqual({ zkJwtVkeyHash: VKEY_HASH })
   })
 
   it("carries every endpoint in the version, so it stands alone", async () => {
@@ -364,6 +363,15 @@ describe("contract entries", () => {
     await build({ envelope, warn })
     expect(warn.mock.calls.flat().join("\n")).toContain("fpcUSDContract")
   })
+
+  it("omits the sponsorFPC with a warning when the envelope lacks it", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.sponsorFPC
+    const warn = vi.fn()
+    const { contracts } = liveVersion(await build({ envelope, warn }))
+    expect(contracts.sponsorFPC).toBeUndefined()
+    expect(warn.mock.calls.flat().join("\n")).toContain("sponsorFPC")
+  })
 })
 
 describe("failure modes", () => {
@@ -432,7 +440,7 @@ describe("sandbox endpoints", () => {
       l1RpcUrl: "http://localhost:8545",
       accountServiceUrl: "http://localhost:5160",
       zkmoneyApiUrl: "http://localhost:5090",
-      paylinkDomain: "https://paylink.zk.money",
+      paylinkDomain: "http://localhost:5173",
       oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
     })
     expect(sandboxEndpoints({}, join(dir, "absent")).accountServiceUrl).toBe(
@@ -483,6 +491,84 @@ describe("assets", () => {
     ])
     expect(readSymbol).toHaveBeenCalledWith(SUSDS)
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
+  })
+
+  it("lists a usable Sky feature as a holding, whatever id the deployer gave it", async () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.bridges = [
+      { ...sky!, bridgeId: "brg-susds-v4" },
+      { ...dai!, bridgeId: "brg-dai-v4" },
+    ] as typeof deployment.bridges
+    deployment!.features["savings"] = {
+      project: "sky",
+      bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
+      contracts: {
+        skyEscrowFactory: SKY_FACTORY,
+        skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
+      },
+    } as (typeof deployment.features)[string]
+    expect(liveVersion(await build({ manifest, readSymbol })).holdings).toEqual(["savings"])
+  })
+
+  /** {@link twoBridges} with its Sky feature usable, under the id `fea-sky-<label>`. */
+  const skyListed = () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.bridges = [
+      { ...sky!, bridgeId: "brg-susds-v4" },
+      { ...dai!, bridgeId: "brg-dai-v4" },
+    ] as typeof deployment.bridges
+    deployment!.features = {
+      [`fea-sky-${deployment!.label}`]: {
+        project: "sky",
+        bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
+        contracts: {
+          skyEscrowFactory: SKY_FACTORY,
+          skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
+        },
+      },
+    } as typeof deployment.features
+    return { manifest, id: `fea-sky-${deployment!.label}` }
+  }
+
+  const FACTS = {
+    yieldFrom: "Yield",
+    moveBack: "Any time",
+    risk: "Low",
+    provider: "Sky",
+    terms: [{ label: "Terms of Use", url: "https://example.com/terms" }],
+  }
+
+  it("names each listed holding with its words, found by its id without the label", async () => {
+    const { manifest, id } = skyListed()
+    const words = { rateName: "Sky Savings Rate", new: true, ...FACTS }
+    const holdingCopy = { "fea-sky": words, "fea-vault-other": { rateName: "Other", ...FACTS } }
+    const version = liveVersion(await build({ manifest, readSymbol, holdingCopy }))
+    expect(version.holdingCopy).toEqual({ [id]: words })
+  })
+
+  it("refuses a listed holding without words", async () => {
+    const { manifest, id } = skyListed()
+    await expect(
+      build({
+        manifest,
+        readSymbol,
+        holdingCopy: { "fea-vault-other": { rateName: "Other", ...FACTS } },
+      }),
+    ).rejects.toThrow(id)
+  })
+
+  it("lists no holding without a usable Sky feature, and warns of the one it leaves out", async () => {
+    expect(liveVersion(await build()).holdings).toBeUndefined()
+    const warn = vi.fn()
+    const version = liveVersion(await build({ manifest: twoBridges(), readSymbol, warn }))
+    expect(version.holdings).toBeUndefined()
+    expect(warn.mock.calls.flat().some((m) => /fea-sky-v4.*holding\.missingRole/.test(m))).toBe(
+      true,
+    )
   })
 
   it("leaves out the bridges of another deployment", async () => {

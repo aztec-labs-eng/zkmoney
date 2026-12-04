@@ -6,10 +6,9 @@
  *     (read-time derivation, nothing persisted)
  *   - getRegistry* pre-overlay accessors expose the comparison anchors
  *   - sandbox (no profile) → no client constructed, reads byte-identical
- *   - resetInstance() disposes the client; a fresh instance overlays again
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest"
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest"
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
 import { dirname, resolve } from "path"
@@ -20,7 +19,12 @@ import {
   Network,
   OxideTupleUnresolvedError,
 } from "../../src"
-import type { ContractServiceConfig, FetchFunction, OxideEnvProfile } from "@obsidion/core/types"
+import type {
+  ContractServiceConfig,
+  FetchFunction,
+  OxideEnvProfile,
+  OxideEnvTuple,
+} from "@obsidion/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -76,7 +80,7 @@ function makeService(opts: {
   config?: ContractServiceConfig
 }) {
   const storage = new NodeContractServiceStorage(opts.network ?? Network.TESTNET)
-  const service = ContractService.getInstance(
+  const service = new ContractService(
     storage,
     undefined,
     undefined,
@@ -107,14 +111,31 @@ async function makeSeededLedgerService(opts: {
   return built
 }
 
+// Fake timers, so a failed manifest fetch's boot retry never fires into a later test.
 beforeEach(() => {
-  ContractService.resetInstance()
+  vi.useFakeTimers()
 })
 afterEach(() => {
-  ContractService.resetInstance()
+  vi.clearAllTimers()
+  vi.useRealTimers()
 })
 
 describe("ContractService oxide overlay", () => {
+  it("reads the tuple through the caller's reader, and never fetches the manifest itself", async () => {
+    const storage = new NodeContractServiceStorage(Network.TESTNET)
+    const tuple = { l2Token: ROLLED_L2_TOKEN, token: ROLLED_TOKEN, portal: ROLLED_PORTAL }
+    const service = new ContractService(storage, undefined, undefined, Network.TESTNET, {
+      fetchFunction: manifestOnlyFetch(new Error("the service fetched the manifest")),
+      source: "profile",
+      config: makeConfig(),
+      oxideTuple: async () => tuple as OxideEnvTuple,
+    })
+    expect(await service.getL1Addresses()).toEqual({ token: ROLLED_TOKEN, portal: ROLLED_PORTAL })
+    expect((await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken))?.toString()).toBe(
+      ROLLED_L2_TOKEN,
+    )
+  })
+
   it("overlays manifest token/portal in getL1Addresses", async () => {
     const { service } = makeService({ source: "profile", config: makeConfig() })
     const l1 = await service.getL1Addresses()
@@ -142,7 +163,7 @@ describe("ContractService oxide overlay", () => {
 
   it("sandbox (no profile): oxide client never constructed, reads are raw ledger values", async () => {
     const { service, storage } = makeService({ network: Network.SANDBOX, source: "local-ledger" })
-    expect(service.getOxideClient()).toBeNull()
+    expect(await service.oxideTuple()).toBeNull()
 
     const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
     await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, local)
@@ -152,7 +173,7 @@ describe("ContractService oxide overlay", () => {
 
   it("deploy mode (local-ledger + oxideEnvProfile null) on testnet: overlay off", async () => {
     const { service, storage } = makeService({ source: "local-ledger", oxideEnvProfile: null })
-    expect(service.getOxideClient()).toBeNull()
+    expect(await service.oxideTuple()).toBeNull()
 
     const local = AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN)
     await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, local)
@@ -162,14 +183,13 @@ describe("ContractService oxide overlay", () => {
 
   it("local-ledger with an explicit profile still overlays: source and overlay are independent", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    expect(service.getOxideClient()).not.toBeNull()
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(ROLLED_L2_TOKEN)
   })
 
   it("explicit oxideEnvProfile: null disables the overlay on testnet", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: null })
-    expect(service.getOxideClient()).toBeNull()
+    expect(await service.oxideTuple()).toBeNull()
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(RAW_ASSERTED)
   })
@@ -190,9 +210,6 @@ describe("ContractService oxide overlay", () => {
     expect(l1.portal).toBe("")
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(RAW_ASSERTED)
-    // Boot-retry was scheduled (no tuple anywhere); dispose via reset so the
-    // timer cannot fire into a dead test context.
-    ContractService.resetInstance()
   })
 
   // Mainnet has no state where the token address is legitimately unknowable, so the profile
@@ -212,7 +229,6 @@ describe("ContractService oxide overlay", () => {
     expect(String(rejection)).toMatch(/mainnet oxideToken is unresolved/)
     // Only the token fails closed — other profile reads keep the soft path.
     await expect(service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)).resolves.toBeUndefined()
-    ContractService.resetInstance()
   })
 
   it("mainnet profile mode with a snapshot oxideToken row: the row is honored, no throw", async () => {
@@ -229,7 +245,6 @@ describe("ContractService oxide overlay", () => {
     })
     const read = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(read?.toString()).toBe(RAW_ASSERTED)
-    ContractService.resetInstance()
   })
 
   it("off mainnet the same outage degrades softly: oxideToken reads undefined", async () => {
@@ -239,27 +254,5 @@ describe("ContractService oxide overlay", () => {
       manifest: new Error("manifest unreachable"),
     })
     await expect(service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)).resolves.toBeUndefined()
-    ContractService.resetInstance()
-  })
-
-  it("resetInstance() disposes the client; a fresh instance overlays again", async () => {
-    const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
-    const firstClient = service.getOxideClient()
-    expect(firstClient?.getCurrentTuple()).not.toBeNull()
-
-    ContractService.resetInstance()
-
-    // Disposed clients never notify: subscribing post-dispose sees nothing
-    // even if a refresh is forced.
-    let notified = 0
-    firstClient?.subscribe(() => notified++)
-    await firstClient?.refresh()
-    expect(notified).toBe(0)
-
-    const { service: fresh } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    const read = await fresh.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
-    expect(read?.toString()).toBe(ROLLED_L2_TOKEN)
-    expect(fresh.getOxideClient()).not.toBe(firstClient)
   })
 })

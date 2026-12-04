@@ -1,17 +1,7 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PrfSlot } from "@obsidion/core/types"
+import { WalletError } from "../../engine/errors"
 import type { RecoveredCandidates } from "./resolveRecoveredMsk"
-
-/** Every candidate derived an address and none was the stored one. */
-export class StoredAddressMismatchError extends Error {
-  constructor() {
-    super(
-      "Recovered key does not match the stored account address — refusing to bind a " +
-        "wrong master key (this would land on an unreachable wallet).",
-    )
-    this.name = "StoredAddressMismatchError"
-  }
-}
 
 /**
  * R10 verify-before-commit selection. Given a dual-slot recovery result and a
@@ -43,7 +33,7 @@ export async function selectRecoveredMsk(
       const cand = candidates[slot]
       if (cand) return cand
     }
-    throw new Error("Test recovery returned no MSK candidate")
+    throw new WalletError("invariant", "Test recovery returned no MSK candidate")
   }
 
   // "webauthn" — an address match is mandatory WHENEVER an expected address is
@@ -60,13 +50,12 @@ export async function selectRecoveredMsk(
         const cand = candidates[slot]
         if (cand) return cand
       }
-      throw new Error("Security-key recovery returned no MSK candidate")
+      throw new WalletError(
+        "account.noRecoveryCandidate",
+        "Security-key recovery returned no MSK candidate",
+      )
     }
-    throw new Error(
-      "Cannot verify the recovered wallet: no stored account address (the recovery " +
-        "record has not synced to this device yet). Retry once iCloud sync completes, " +
-        "or recover on the original device.",
-    )
+    throw new WalletError("account.recoveryUnsynced")
   }
   const expected = expectedAddress.toLowerCase()
   for (const slot of order) {
@@ -75,5 +64,9 @@ export async function selectRecoveredMsk(
     const derived = (await deriveAddress(cand)).toLowerCase()
     if (derived === expected) return cand
   }
-  throw new StoredAddressMismatchError()
+  throw new WalletError(
+    "passkey.storedAddressMismatch",
+    "Recovered key does not match the stored account address — refusing to bind a " +
+      "wrong master key (this would land on an unreachable wallet).",
+  )
 }

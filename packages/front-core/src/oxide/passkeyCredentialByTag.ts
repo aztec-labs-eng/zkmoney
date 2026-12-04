@@ -8,12 +8,10 @@
  */
 
 import type { Address, Hex } from "viem"
-import type { AuthKeyEntry } from "@oxide/l1-contracts"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 
-import {
-  TagValidationError,
-  type RegistryTagResolution,
-} from "../core/services/RegistryTagResolver"
+import type { RegistryTagResolution } from "../core/services/RegistryTagResolver"
+import { WalletError } from "../engine/errors"
 import type { BoundedAuthKeys } from "./oxideRegistration"
 import { metadataToCredentialId } from "./oxideWebAuthn"
 import { matchKind, parseKeyMetadata, type ParsedKeyMetadata } from "./passkeyEnvelope"
@@ -60,6 +58,13 @@ export interface PasskeyCredentialsByTagDeps {
 export function authKeyPubkeyHex(entry: AuthKeyEntry): string | undefined {
   const pubkeyHex = `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`.toLowerCase()
   return pubkeyHex.length === 128 ? pubkeyHex : undefined
+}
+
+/** An L1 key entry as a sign-in reads it, or undefined when its key is not 64 bytes. */
+export function installedPasskeyOf(entry: AuthKeyEntry): InstalledPasskey | undefined {
+  const pubkeyHex = authKeyPubkeyHex(entry)
+  if (!pubkeyHex) return undefined
+  return { pubkeyHex, metadata: entry.metadata, parsed: parseKeyMetadata(entry.metadata) }
 }
 
 /**
@@ -112,8 +117,8 @@ export function installedCredentials(keys: readonly InstalledPasskey[]): Install
 }
 
 /**
- * Tag → the account's installed keys. A `TagValidationError` is `notFound`; transport failures
- * from either read propagate. Lists the first {@link MAX_PASSKEY_CANDIDATES} entries that carry a
+ * Tag → the account's installed keys. An invalid tag (`name.invalid`) is `notFound`; transport
+ * failures from either read propagate. Lists the first {@link MAX_PASSKEY_CANDIDATES} entries that carry a
  * 64-byte key; `unreadable` when none of them has a metadata kind a sign-in can answer for.
  */
 export async function readPasskeyCredentialsByTag(
@@ -124,7 +129,7 @@ export async function readPasskeyCredentialsByTag(
   try {
     resolution = await deps.resolveTag(tag)
   } catch (err) {
-    if (err instanceof TagValidationError) return { kind: "notFound" }
+    if (err instanceof WalletError && err.code === "name.invalid") return { kind: "notFound" }
     throw err
   }
   if (resolution.status === "notFound") return { kind: "notFound" }
@@ -136,12 +141,10 @@ export async function readPasskeyCredentialsByTag(
   // The read covered every key only when the account holds no more than are listed below.
   const complete = authKeyCount <= Math.min(entries.length, MAX_PASSKEY_CANDIDATES)
 
-  const keys: InstalledPasskey[] = []
-  for (const entry of entries.slice(0, MAX_PASSKEY_CANDIDATES)) {
-    const pubkeyHex = authKeyPubkeyHex(entry)
-    if (pubkeyHex)
-      keys.push({ pubkeyHex, metadata: entry.metadata, parsed: parseKeyMetadata(entry.metadata) })
-  }
+  const keys = entries
+    .slice(0, MAX_PASSKEY_CANDIDATES)
+    .map(installedPasskeyOf)
+    .filter((key): key is InstalledPasskey => key !== undefined)
   if (!keys.some((k) => k.parsed.kind !== "unknown")) {
     return { kind: "unreadable", account, complete }
   }

@@ -9,10 +9,12 @@
     "start": "tsx src/serve.ts",
     "dev": "tsx watch src/serve.ts",
     "validate": "tsx src/validate.ts",
+    "validate:features": "tsx src/validateFeatures.ts",
     "check:l1-rpc": "tsx src/checkL1Rpc.ts",
     "generate:sandbox": "tsx src/generateSandboxProfile.ts",
     "prepare:artifact-release": "pnpm --filter @obsidion/config-client build && tsx src/prepareArtifactRelease.ts",
     "publish:profile": "tsx src/publish.ts",
+    "publish:features": "tsx src/publishFeatures.ts",
     "migrate:legacy-artifacts": "tsx src/migrateLegacyArtifacts.ts",
     "test": "vitest run"
   },
@@ -34,7 +36,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "typescript": "5.7.3"

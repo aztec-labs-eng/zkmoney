@@ -1,4 +1,5 @@
 import { parseUnits } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 
 /**
  * Parse a user-entered amount string into escrow base units.
@@ -20,7 +21,10 @@ export function parseEscrowAmount(
   // atomic 0 doubles as the "any amount" sentinel for request links, so a fixed
   // request could silently become pay-any-amount. Fail closed instead.
   if (human > 0 && atomic === 0n) {
-    throw new Error(`amount ${normalized} is below the smallest unit at ${decimals} decimals`)
+    throw new WalletError(
+      "amount.belowUnit",
+      `amount ${normalized} is below the smallest unit at ${decimals} decimals`,
+    )
   }
   return { atomic, human }
 }

@@ -4,49 +4,41 @@ export {
   paylinkWindows,
   isPaylinkInRefundWindow,
   paylinkRefundEligibility,
-  eligibleEscrowRows,
 } from "./refundParamsFromRow"
 export type { PaylinkRefundEligibility, PaylinkRefundIneligibleReason } from "./refundParamsFromRow"
-export { paylinkStatusFor, PAYLINK_STATUS_LABEL } from "./paylinkStatus"
+export { paylinkStatusFor } from "./paylinkStatus"
 export type { PaylinkStatusKind } from "./paylinkStatus"
 export { paylinkRowView } from "./paylinkRowView"
 export {
+  backupLinkHold,
+  backupLinks,
   canCancelAt,
   creatorLinkAction,
   isOpenCreatorLink,
   isOtherRollupLink,
   linkMadeBy,
   paylinkStatusIsUnspent,
+  type BackupLinkHold,
   type CreatorLinkAction,
 } from "./creatorLinkAction"
-export type { PaylinkRecovery, PaylinkRowStatusLabel, PaylinkRowView } from "./paylinkRowView"
-export {
-  isRefundInFlight,
-  markRefundInFlight,
-  clearRefundInFlight,
-  onRefundInFlightChanged,
-  refundInFlightVersion,
-  refundsInFlight,
-  withRefundInFlight,
-} from "./refundInFlight"
+export type {
+  PaylinkRecovery,
+  PaylinkRowKind,
+  PaylinkRowState,
+  PaylinkRowView,
+} from "./paylinkRowView"
 export {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
   isPaylinkWindowNotOpenRevert,
-  PAYLINK_ALREADY_SPENT_MESSAGE,
-  PaylinkWindowClosedError,
 } from "./refundRevert"
 export {
-  PaylinkClaimReconciler,
   checkSpentViaPaylinkService,
   demotePaylinkClaim,
   markPaylinkMigrated,
+  sweepLinks,
 } from "./PaylinkClaimReconciler"
-export type {
-  CheckSpent,
-  ReconcilerStorage,
-  PaylinkClaimReconcilerDeps,
-} from "./PaylinkClaimReconciler"
+export type { CheckSpent, LinkSweepDeps, SpendCheckInput } from "./PaylinkClaimReconciler"
 export {
   PendingPaylinkMigrationStore,
   PENDING_PAYLINK_MIGRATION_STORAGE_KEY,

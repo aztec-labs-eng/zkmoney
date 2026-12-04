@@ -1,5 +1,8 @@
-import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
-import type { RequestDirection, RequestStatus } from "@obsidion/front-core/dist/engine/requests.js"
+import {
+  createTransfers,
+  type RequestDirection,
+  type RequestStatus,
+} from "@obsidion/front-core/headless"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
@@ -20,8 +23,8 @@ export interface ListRequestsOptions {
  */
 export async function runListRequests(opts: ListRequestsOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
-  const activity = createActivity({ db: storage.db })
-  const { requests } = botRequests(storage.db, activity)
+  const transfers = createTransfers({ db: storage.db, now: Date.now })
+  const { requests } = botRequests(storage.db, transfers)
   // The requests with their payments read; a failed read throws, and the CLI prints it.
   let rows = [...(await requests.all())]
 

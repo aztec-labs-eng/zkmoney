@@ -1,6 +1,10 @@
+import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { memoryStore } from "@obsidion/front-core"
+import { setIdentity } from "../../../support/identity"
+import { closeTestSession, pageRoot } from "../../../support/page"
 
 const m = vi.hoisted(() => ({
   zk: { fee: vi.fn(), run: vi.fn() },
@@ -8,6 +12,7 @@ const m = vi.hoisted(() => ({
   extra: [] as unknown[],
   l1: { connect: vi.fn() },
   networkReady: true,
+  refundable: 10n * 10n ** 18n,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
@@ -25,16 +30,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  savingsValue: (shares: bigint) => shares,
-  useSavingsPosition: () => ({}),
-}))
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 1, l1Chain: { name: "Ethereum" } }),
-}))
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ withdrawalSubsidy: "0xsubsidy" }),
   l1PublicClient: () => ({}),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -42,57 +38,55 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   planFrozenSelfRefunds: () => [{ kind: "note" }],
   estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
 }))
-vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
-vi.mock("../../../../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, l1TxUrl: () => undefined }))
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
+vi.mock("../../../../src/ui/parts/detailRows", () => ({
+  HashRow: () => null,
+  useL1Links: () => ({}),
 }))
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../../src/session/useL1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
-vi.mock("../../../../src/features/deposit/sipaRecovery", () => ({}))
-vi.mock("../../../../src/features/identity/logout", () => ({ logout: vi.fn() }))
-vi.mock("../../../../src/features/onboarding/webRegistration", () => ({
-  isLogoutBlockedByRegistration: () => false,
-}))
-vi.mock("../../../../src/features/migration/migrationDialog", () => ({
-  openMigrationDialog: vi.fn(),
-}))
-vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
-  noteOldVersionWithdrawn: vi.fn(),
-  openOldVersionExit: async (ws: { savings: boolean; source: { portal: string } }) => {
-    if (ws.source.portal === "0xdown") throw new Error("savings node down")
-    return { runtime: { candidates: async () => ({}) }, symbol: "DAI" }
-  },
-  skipUnrefundableSource: vi.fn(),
-  useWithdrawableSources: () => [m.source, ...m.extra],
-}))
-vi.mock("../../../../src/features/operations/operations", () => ({
-  isFlowCancelled: () => false,
-  runOperation: (_op: unknown, fn: () => Promise<unknown>) => fn(),
-}))
-vi.mock("../../../../src/features/withdraw/frozenExitRun", () => ({
-  frozenExitSummary: () => ({ refundable: 10n * 10n ** 18n, links: 0n, waiting: 0n }),
+vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
+  // One list for each `m.extra`, as the store keeps one until it changes.
+  const lists = new WeakMap<unknown[], unknown[]>()
+  return {
+    noteOldVersionWithdrawn: vi.fn(),
+    openOldVersionExit: async (
+      _: unknown,
+      ws: { savings: boolean; source: { portal: string } },
+    ) => {
+      if (ws.source.portal === "0xdown") throw new Error("savings node down")
+      return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
+    },
+    skipUnrefundableSource: vi.fn(),
+    withdrawableSources: {
+      subscribe: () => () => {},
+      get: () => lists.get(m.extra) ?? lists.set(m.extra, [m.source, ...m.extra]).get(m.extra),
+    },
+  }
+})
+vi.mock("../../../../../wallet-features/src/flows/withdraw/frozenExitRun", () => ({
+  frozenExitSummary: () => ({ refundable: m.refundable, links: 0n, waiting: 0n }),
   runFrozenExit: vi.fn(),
 }))
-vi.mock("../../../../src/features/withdraw/zkMoneyExit", () => ({ zkMoneyExit: () => m.zk }))
-vi.mock("../../../../src/features/cutover/networkReady", () => ({
-  useNetworkReady: () => m.networkReady,
+vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => ({
+  zkMoneyExit: () => m.zk,
 }))
 
-const { withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
-  "../../../../src/features/cutover/cutoverCopy"
+const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
+  "@obsidion/wallet-features/cutover/cutoverCopy"
 )
-const { shortL1Addr } = await import("../../../../src/ui/format")
+const { shortL1Addr } = await import("../../../../src/ui/parts/format")
 const { OldVersionWithdrawScreen } = await import(
-  "../../../../src/features/withdraw/OldVersionWithdrawScreen"
+  "../../../../src/ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen"
 )
 
 const ADDRESS = `0x${"12".repeat(20)}`
@@ -111,10 +105,14 @@ const radio = (name: string) =>
 const button = (title: string) =>
   [...document.querySelectorAll("button")].reverse().find((b) => b.textContent?.trim() === title)!
 const text = () => document.body.textContent
+const received = () =>
+  [...document.querySelectorAll(".ww-cutover__row")]
+    .find((row) => row.firstElementChild?.textContent === reviewCopy.receive)!
+    .querySelector(".ww-cutover__row-value")!
 const press = (title: string) => act(async () => button(title).click())
 
 async function render() {
-  await act(async () => root.render(<OldVersionWithdrawScreen />))
+  await act(async () => root.render(<OldVersionWithdrawScreen pace={createPace()} />))
 }
 
 const type = (value: string) =>
@@ -129,12 +127,51 @@ const tick = () =>
 beforeEach(() => {
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  // After the unmount: a mounted screen reads the session as it renders.
+  closeTestSession()
+})
+
+const { openTestSession } = await import("../../../support/session")
+let session: ReturnType<typeof openTestSession>
+// The account's lines: the listed holdings only.
+beforeEach(async () => {
+  session = openTestSession({
+    primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
+    // Built, so the screen reads whether the network has proven a checkpoint.
+    wallet: {},
+    savingsLine: memoryStore({
+      lines: [
+        { line: { held: { underlying: "0xOther" } }, price: { sharePrice: 3n * 10n ** 18n } },
+        { line: { held: { underlying: "0xShares" } }, price: { sharePrice: 105n * 10n ** 16n } },
+      ],
+      hydrated: true,
+    }).readonly,
+  })
+  // Every holding the deployment prices: the listed ones, and one the profile no longer lists.
+  const priced = [
+    ["0xOther", 3n * 10n ** 18n],
+    ["0xShares", 105n * 10n ** 16n],
+    ["0xDelisted", 2n * 10n ** 18n],
+  ] as const
+  const value = priced.map(([underlying, sharePrice]) => ({
+    holding: { held: { underlying } },
+    sharePrice,
+  }))
+  const savingsPrices = memoryStore({ status: "ready", refreshing: false, value }).readonly
+  // Read at each render, so a test sets whether the network has proven a checkpoint.
+  const networkReady = {
+    get: () => ({ status: "ready" as const, refreshing: false, value: m.networkReady }),
+    subscribe: () => () => {},
+  }
+  const page = { ...session.page, chain: { ...session.page.chain, savingsPrices }, networkReady }
+  Object.defineProperty(session, "page", { configurable: true, value: page })
+  await setIdentity({ handle: "brave-otter-42" })
 })
 
 describe("withdrawing an old version's funds", () => {
@@ -153,7 +190,7 @@ describe("withdrawing an old version's funds", () => {
     await render()
     expect(radio("Privately").getAttribute("aria-checked")).toBe("true")
     expect(radio("Privately").textContent).toContain("$0.35")
-    expect(radio("Privately").textContent).toContain("$9.65")
+    expect(radio("Privately").textContent).toContain("9.65 DAI")
     await press("Continue")
 
     await type(`0x${"34".repeat(20)}`)
@@ -165,7 +202,7 @@ describe("withdrawing an old version's funds", () => {
     await tick()
     await press("Continue")
 
-    expect(text()).toContain("$9.65")
+    expect(received().textContent).toBe("9.65 DAI")
     await press("Confirm with passkey")
     expect(m.zk.run).toHaveBeenCalledWith(
       [m.source],
@@ -197,7 +234,13 @@ describe("withdrawing an old version's funds", () => {
 
   it("asks for another scan before it withdraws while Savings is unread", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
-    m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]
+    m.extra = [
+      {
+        source: { portal: "0xdown", underlying: "0xshares" },
+        savings: true,
+        open: async () => ({}),
+      },
+    ]
     await render()
     await press("Continue")
     await type(ADDRESS)
@@ -217,6 +260,9 @@ describe("withdrawing an old version's funds", () => {
     expect(radio("Privately").disabled).toBe(true)
     expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
     expect(text()).toContain("$11.00")
+    expect(radio("Publicly").textContent).toContain(
+      withdrawChoiceCopy.wallet.lowBody("~$1.65", "10 DAI"),
+    )
   })
 
   it("closes the private route when no refund covers its fee", async () => {
@@ -257,10 +303,82 @@ describe("withdrawing an old version's funds", () => {
 
   it("shows no gas figure when a source can't be read", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
-    m.extra = [{ source: { portal: "0xdown" }, savings: true, open: async () => ({}) }]
+    m.extra = [
+      {
+        source: { portal: "0xdown", underlying: "0xshares" },
+        savings: true,
+        open: async () => ({}),
+      },
+    ]
     await render()
     expect(radio("Publicly").textContent).not.toContain("~$")
     m.extra = []
+  })
+
+  const SAVINGS = {
+    source: { portal: "0xsavings", underlying: "0xshares" },
+    savings: true,
+    open: async () => ({}),
+  }
+  const BOTH = {
+    moving: { main: 10n * 10n ** 18n, savings: 10n * 10n ** 18n },
+    tips: { main: 35n * 10n ** 16n, savings: 35n * 10n ** 16n },
+  }
+  const PART_CENT = { ...TIPS, moving: { main: 10006n * 10n ** 15n, savings: 0n } }
+  it.each([
+    ["Privately", "Main", [], TIPS, "9.65 DAI"],
+    ["Privately", "Main and Savings", [SAVINGS], BOTH, "9.65 DAI + 9.65 sUSDS"],
+    ["Privately", "part of a cent", [], PART_CENT, "9.65 DAI"],
+    ["Publicly", "Main", [], TIPS, "10 DAI"],
+    ["Publicly", "Main and Savings", [SAVINGS], TIPS, "10 DAI + 10 sUSDS"],
+  ])(
+    "names each token received in the %s review of %s",
+    async (route, _, extra, quote, receive) => {
+      m.zk = { fee: vi.fn(async () => quote), run: vi.fn() }
+      m.extra = extra
+      m.l1 = {
+        connect: vi.fn(),
+        account: ADDRESS,
+        walletName: "Rainbow",
+        wrongChain: false,
+      } as never
+      await render()
+      expect(radio(route).textContent).toContain(receive)
+      await act(async () => radio(route).click())
+      await press("Continue")
+      if (route === "Privately") {
+        await type(ADDRESS)
+        await tick()
+        await press("Continue")
+      }
+      expect(received().textContent).toBe(receive)
+      m.extra = []
+      m.l1 = { connect: vi.fn() }
+    },
+  )
+
+  it("prices shares the old version holds in a vault the profile no longer lists", async () => {
+    m.zk = { fee: vi.fn(async () => BOTH), run: vi.fn() }
+    m.extra = [{ ...SAVINGS, source: { portal: "0xsavings", underlying: "0xdelisted" } }]
+    await render()
+    await press("Continue")
+    await type(ADDRESS)
+    await tick()
+    await press("Continue")
+    expect(button("Confirm with passkey").disabled).toBe(false)
+    m.extra = []
+  })
+
+  it("names the token in the banner when the gas is more than the balance", async () => {
+    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.refundable = 10n ** 18n
+    m.l1 = { connect: vi.fn(), account: ADDRESS, walletName: "Rainbow", wrongChain: false } as never
+    await render()
+    await act(async () => radio("Publicly").click())
+    await press("Continue")
+    expect(text()).toContain(reviewCopy.lowBanner.body("~$1.65", "1 DAI"))
+    m.refundable = 10n * 10n ** 18n
+    m.l1 = { connect: vi.fn() }
   })
 
   it("offers the own wallet route with its gas estimate, and connects a wallet", async () => {

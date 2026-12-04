@@ -10,20 +10,21 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
-import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
+import { deriveStealthKey, isSettledSipaPhase, STUCK_SWEEP_MS } from "@obsidion/front-core"
 import type {
+  BridgeInRecord,
   Contact,
   PaylinkTransaction,
   StoredRequest,
-  SIPADepositRecord,
+  SipaDeposit,
   Transaction,
   WithdrawalRecord,
 } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
-import { STUCK_SWEEP_MS } from "../features/deposit/sipaRecovery"
+import { DEMO_PENDING_BRIDGE_IN } from "./fakeBridgeIn"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
 export { DEMO_L1_TOKEN }
 
@@ -41,7 +42,7 @@ export const DEMO_PASSKEY_PUBKEY_HEX = "c1".repeat(64)
 export const DEMO_L2_ADDRESS = `0x${"1f".repeat(32)}`
 export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
-/** L2 oxide token — the address TokenStorage and BalanceStorage agree on. */
+/** L2 oxide token: the address the demo balance is stored under. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
 
 /** The network every seeded record is stamped with: demo mode boots no wallet. */
@@ -53,12 +54,24 @@ export const DEMO_L1_FUNDER = "0xf0de1000000000000000000000000000000fd0e1" as Ad
 /** 1,284.50 DAI, at the flat 18 decimals every network uses. */
 export const DEMO_BALANCE_RAW = 1_284_500_000_000_000_000_000n
 
+const DEMO_ACROSS_ESCROW_FACTORY = "0xac40550000000000000000000000000000000fac"
+
+/** The demo deployment's Across feature: the demo bridge's withdrawals leave through its escrow. */
+export const DEMO_ACROSS_EXIT: OxideFeature = {
+  id: "fea-across-demo",
+  project: "across",
+  bridges: { dai: "brg-dai-demo" },
+  contracts: { acrossBridgeEscrowFactory: DEMO_ACROSS_ESCROW_FACTORY },
+  variables: {},
+}
+
 /** Stands in for the oxide manifest so nothing dials the env registry. */
 export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   version: "demo",
   gitSha: "0".repeat(40),
   timestamp: new Date(0).toISOString(),
   deployedAt: new Date(0).toISOString(),
+  deployedAtBlock: "0",
   portal: DEMO_PORTAL,
   token: DEMO_L1_TOKEN,
   l2Token: DEMO_L2_TOKEN,
@@ -74,6 +87,10 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   withdrawalSubsidy: "0x5ab500000000000000000000000000000000d1db",
   // Every burn settles into it; the withdrawal rails resolve only when it is present.
   plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
+  acrossBridgeEscrowFactory: DEMO_ACROSS_ESCROW_FACTORY,
+  bridgeId: DEMO_ACROSS_EXIT.bridges.dai,
+  // Shows the bridge-out banner over the demo features' bridge.
+  features: [DEMO_ACROSS_EXIT],
 }
 
 /** The demo's deployment: one bridge, {@link DEMO_OXIDE_TUPLE}'s. */
@@ -111,7 +128,7 @@ const keyed = (row: DemoRow): Transaction =>
     ...row,
     id: row.operationId ?? row.txHash,
     amountAtomic: "token" in row && row.token ? parseUnits(String(row.token.amount), 18) : 0n,
-  }) as Transaction
+  } as Transaction)
 
 const daiToken = (amount: number) => ({
   address: DEMO_L2_TOKEN,
@@ -130,7 +147,7 @@ export function demoStealthKey() {
 
 interface DepositSpec {
   seed: string
-  phase: SIPADepositRecord["phase"]
+  phase: SipaDeposit["phase"]
   amount: string
   ageMs: number
   netAmount?: string
@@ -140,11 +157,10 @@ interface DepositSpec {
   /** Set only on the self-initiated deposits — a third-party sender's transfer is unknown. */
   fundingTxHash?: Hash
   sweepTxHash?: Hash
-  claimTxHash?: string
   recoveryTxHash?: Hash
 }
 
-function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
+function depositFrom(spec: DepositSpec, now: number): SipaDeposit {
   const messageSecret = Fr.random()
   const recoveryAddress = deriveRecoveryAddress(
     demoStealthKey().publicKey,
@@ -174,10 +190,8 @@ function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
     fundingFromAddress: spec.fundingTxHash ? DEMO_L1_FUNDER : undefined,
     // The funder is the "Rainbow" L1 contact, so its chat shows these deposits.
     walletAddress: spec.fundingTxHash ? DEMO_L1_FUNDER : undefined,
-    walletProvider: spec.fundingTxHash ? "rainbow" : undefined,
     walletName: spec.fundingTxHash ? "Rainbow" : undefined,
     sweepTxHash: spec.sweepTxHash,
-    claimTxHash: spec.claimTxHash,
     recoveryTxHash: spec.recoveryTxHash,
   }
 }
@@ -195,7 +209,7 @@ const DEMO_FEE = DEMO_DEPOSIT_FEE.toString()
  * terminal phases), and neither again once a self-sweep has been submitted and is waiting on the
  * claim scan.
  */
-export function recoveryDeposits(now: number): SIPADepositRecord[] {
+export function recoveryDeposits(now: number): SipaDeposit[] {
   return [
     {
       seed: "d1",
@@ -297,7 +311,7 @@ const DEMO_PAYLINK = "https://zk.money/link#demo"
  * The creator "Sent via paylink" rows, one per state the detail modal's recovery gate separates: a
  * link still in its grace window (offers Cancel link), an email and a direct link past their
  * windows (offer Reclaim funds), and a claimed and a refunded row that offer neither. The settled two carry no
- * `paylink`: `markCreateRowClaimed` / `markCreateRowRefunded` scrub it as they set the flag. Their
+ * `paylink`: `markLinkClaimed` / `markLinkRefunded` scrub it as they set the flag. Their
  * status pill reads `paylinkStatusFor`, which never looks at the URL.
  */
 function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAtomic">[] {
@@ -456,7 +470,10 @@ export function demoTransactions(now: number): Transaction[] {
       // The send path keeps the thrown message as detail; this is aztec.js's receipt wait giving up
       // on a transaction the sequencer dropped after it was broadcast.
       status: "failed",
-      failure: { code: "tx.failed", detail: `Transaction ${hash("44")} was dropped. Reason: unknown` },
+      failure: {
+        code: "tx.failed",
+        detail: `Transaction ${hash("44")} was dropped. Reason: unknown`,
+      },
       txHash: hash("44"),
     },
     {
@@ -631,6 +648,36 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       blockNumber: 3120,
       withdrawalId: hash("d7") as Hex,
       l1TxHash: hash("d6") as Hex,
+    },
+    // A bridge-out to Base, paid out by the Across fill.
+    {
+      ...base,
+      localId: "wdraw_demo_10",
+      recipient: l1Recipient("9a"),
+      amount: "60",
+      rawAmount: atomic("60"),
+      phase: "done",
+      startTime: now - 2 * DAY,
+      endTime: now - 2 * DAY + 25 * MINUTE,
+      l2TxHash: hash("e1"),
+      blockNumber: 3480,
+      withdrawalId: hash("e2") as Hex,
+      l1TxHash: hash("e3") as Hex,
+      swapOutput: "USDC",
+      swapEscrow: address("5e"),
+      swapExecuteTxHash: hash("e4") as Hex,
+      bridgeOut: {
+        provider: "across",
+        chainId: 8453,
+        chainName: "Base",
+        minReceived: "59400000",
+        acrossFee: "120000",
+        nonce: hash("e5") as Hex,
+        recoveryCommitment: hash("e6") as Hex,
+        relayerTip: "0",
+        fillTxHash: hash("e7") as Hex,
+        filledAmount: "59610000",
+      },
     },
     {
       ...base,
@@ -819,7 +866,7 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
  * recovery, and an unfunded address that must stay out of the feed. `failed` (a reverted funding tx)
  * is absent because the web wallet never writes it.
  */
-export function activityDeposits(now: number): SIPADepositRecord[] {
+export function activityDeposits(now: number): SipaDeposit[] {
   return [
     {
       seed: "e1",
@@ -831,7 +878,18 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       fee: DEMO_FEE,
       fundingTxHash: hash("e6"),
       sweepTxHash: hash("e7"),
-      claimTxHash: hash("e8"),
+    },
+    // Paid by the demo's filled bridge-in from another chain: a "Bridge in" row.
+    {
+      seed: "ec",
+      phase: "claimed" as const,
+      amount: "499.75",
+      ageMs: 40 * MINUTE,
+      netAmount: atomic("499.75"),
+      fee: DEMO_FEE,
+      fundingTxHash: hash("ec"),
+      sweepTxHash: hash("ed"),
+      claimTxHash: hash("ee"),
     },
     {
       seed: "e2",
@@ -894,6 +952,95 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
     // Address published, never paid — the feed hides it.
     { seed: "e8", phase: "broadcast" as const, amount: "0", ageMs: 30 * MINUTE },
   ].map((spec) => depositFrom(spec, now))
+}
+
+/**
+ * One bridge-in per status, from the profile's bridge chains. A filled one paying the unfunded
+ * "e8" deposit address keeps its row until that deposit is funded.
+ */
+export function demoBridgeIns(now: number, chainIds: readonly number[]): BridgeInRecord[] {
+  const chain = (i: number) => chainIds[i % chainIds.length] ?? 0
+  const bridgeIn = (spec: {
+    hash: Hash
+    chain: number
+    symbol: string
+    amount: string
+    status: BridgeInRecord["status"]
+    ageMs: number
+    recipient?: Address
+    fee?: string
+    fillTxHash?: Hash
+  }): BridgeInRecord => {
+    const startTime = now - spec.ageMs
+    const input = parseUnits(spec.amount, 6)
+    // The fake bridge's 0.1%; each lands as its own symbol, a dollar coin of 6 decimals.
+    const fee = spec.fee ? parseUnits(spec.fee, 6) : input / 1000n
+    return {
+      id: `bridge-in:${spec.hash}`,
+      originTxHash: spec.hash,
+      originChainId: spec.chain,
+      depositor: DEMO_L1_FUNDER,
+      recipient: spec.recipient ?? address("b9"),
+      symbol: spec.symbol,
+      inputAmount: input.toString(),
+      outputAmount: (input - fee).toString(),
+      fee: fee.toString(),
+      inputDecimals: 6,
+      outputSymbol: spec.symbol,
+      outputDecimals: 6,
+      status: spec.status,
+      ...(spec.fillTxHash && { fillTxHash: spec.fillTxHash }),
+      startTime,
+      ...(spec.status !== "pending" && { endTime: startTime + 4 * MINUTE }),
+    }
+  }
+  return [
+    bridgeIn({
+      hash: DEMO_PENDING_BRIDGE_IN,
+      chain: chain(0),
+      symbol: "USDC",
+      amount: "500",
+      status: "pending",
+      ageMs: 2 * MINUTE,
+    }),
+    bridgeIn({
+      hash: hash("b2"),
+      chain: chain(1),
+      symbol: "USDC",
+      amount: "250",
+      status: "filled",
+      ageMs: 15 * MINUTE,
+      recipient: address("e8"),
+    }),
+    // Paid the claimed "ec" deposit, which shows as a completed bridge-in.
+    bridgeIn({
+      hash: hash("b5"),
+      chain: chain(0),
+      symbol: "USDC",
+      amount: "500.5",
+      fee: "0.5",
+      status: "filled",
+      ageMs: 45 * MINUTE,
+      recipient: address("ec"),
+      fillTxHash: hash("ec"),
+    }),
+    bridgeIn({
+      hash: hash("b3"),
+      chain: chain(0),
+      symbol: "USDT",
+      amount: "120",
+      status: "refunded",
+      ageMs: 3 * HOUR,
+    }),
+    bridgeIn({
+      hash: hash("b4"),
+      chain: chain(2),
+      symbol: "USDC",
+      amount: "80",
+      status: "expired",
+      ageMs: DAY,
+    }),
+  ]
 }
 
 /**

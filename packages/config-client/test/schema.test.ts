@@ -157,12 +157,7 @@ describe("versions", () => {
     const doc = stagingDoc()
     const version = doc.versions["0.0.2"]
 
-    for (const field of [
-      "nodeUrl",
-      "l1RpcUrl",
-      "accountServiceUrl",
-      "paylinkDomain",
-    ]) {
+    for (const field of ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "paylinkDomain"]) {
       expect(version[field]).toMatch(/^https?:\/\//)
       delete version[field]
       expect(() => parseConfigProfile(doc)).toThrow(new RegExp(field))
@@ -295,6 +290,130 @@ describe("versions", () => {
       expect(() => parseConfigProfile(unpinned)).toThrow(/0\.0\.2.*no expectedGitSha for sUSDS/)
       expect(() => parseConfigProfile(withAssets([DAI, sUSDS], "mainnet"))).not.toThrow()
     })
+  })
+
+  it("lists holdings by oxide feature id, in order, and refuses anything but a list of ids", () => {
+    const withHoldings = (holdings: unknown) => {
+      const doc = stagingDoc()
+      doc.versions["0.0.2"].holdings = holdings
+      return doc
+    }
+    const holdings = ["fea-vault-a-v6", "fea-sky-v6", "sky"]
+    expect(parseConfigProfile(withHoldings(holdings)).versions["0.0.2"]).toMatchObject({
+      holdings,
+    })
+    const bad = [[""], [{ featureId: "sky" }], "sky"]
+    for (const ids of bad) {
+      expect(() => parseConfigProfile(withHoldings(ids))).toThrow(/holdings/)
+    }
+  })
+
+  describe("portals", () => {
+    const main = stagingDoc().versions["0.0.2"].oxide.portal as string
+    const steak = {
+      id: "steakusdc",
+      portal: "0x3E6142c98D83c8D14b09668d90583E940A646458",
+      base: main,
+      conversion: "Psm",
+    }
+    const withPortals = (portals: unknown, holdings?: string[]) => {
+      const doc = stagingDoc()
+      doc.versions["0.0.2"].portals = portals
+      if (holdings) doc.versions["0.0.2"].holdings = holdings
+      return doc
+    }
+
+    it("names each portal Main or savings by address, under a conversion a later build may add", () => {
+      const portals = { main: [main], savings: [{ ...steak, conversion: "Curve" }] }
+      expect(parseConfigProfile(withPortals(portals)).versions["0.0.2"]).toMatchObject({ portals })
+      expect(() =>
+        parseConfigProfile(withPortals({ main: [main], savings: [steak] }, [steak.id])),
+      ).not.toThrow()
+    })
+
+    it.each([
+      ["no savings list", { main: [main] }, undefined, /portals/],
+      [
+        "a savings portal that is no address",
+        { main: [main], savings: [{ ...steak, portal: "brg-x" }] },
+        undefined,
+        /portals/,
+      ],
+      [
+        "a main without oxide.portal",
+        { main: [steak.portal], savings: [] },
+        undefined,
+        /leaves oxide\.portal out/,
+      ],
+      [
+        "a savings id twice",
+        {
+          main: [main],
+          savings: [steak, { ...steak, portal: "0x4E6142c98D83c8D14b09668d90583E940A646458" }],
+        },
+        undefined,
+        /two savings portals/,
+      ],
+      [
+        "a savings portal over itself",
+        { main: [main], savings: [{ ...steak, base: steak.portal }] },
+        undefined,
+        /over itself/,
+      ],
+      [
+        "a portal in both lists",
+        { main: [main], savings: [{ ...steak, portal: main.toLowerCase() }] },
+        undefined,
+        /as Main and as savings/,
+      ],
+      [
+        "a holding that savings does not name",
+        { main: [main], savings: [steak] },
+        ["fea-sky-v6"],
+        /does not name/,
+      ],
+    ])("refuses %s", (_, portals, holdings, message) => {
+      expect(() => parseConfigProfile(withPortals(portals, holdings))).toThrow(message)
+    })
+  })
+
+  it("carries each holding's words by holding id, and refuses a listed holding without them", () => {
+    const withCopy = (holdings: string[] | undefined, holdingCopy: unknown) => {
+      const doc = stagingDoc()
+      if (holdings) doc.versions["0.0.2"].holdings = holdings
+      doc.versions["0.0.2"].holdingCopy = holdingCopy
+      return doc
+    }
+    const sky = {
+      rateName: "Sky Savings Rate",
+      yieldFrom: "Sky Savings Rate, set by Sky governance",
+      moveBack: "Any time",
+      risk: "Low",
+      provider: "Sky",
+      terms: [{ label: "Terms of Use", url: "https://docs.sky.money/terms" }],
+    }
+    const vault = { ...sky, rateName: "Vault Rate", new: true }
+    expect(
+      parseConfigProfile(
+        withCopy(["fea-sky-v6", "fea-vault-a-v6"], { "fea-sky-v6": sky, "fea-vault-a-v6": vault }),
+      ).versions["0.0.2"],
+    ).toMatchObject({ holdingCopy: { "fea-sky-v6": sky, "fea-vault-a-v6": vault } })
+    // No list: the default holding's words are keyed by its id, which the document cannot check.
+    expect(() => parseConfigProfile(withCopy(undefined, { "fea-sky-v6": sky }))).not.toThrow()
+    expect(() =>
+      parseConfigProfile(withCopy(["fea-sky-v6", "fea-vault-a-v6"], { "fea-sky-v6": sky })),
+    ).toThrow(/fea-vault-a-v6/)
+    const bad = [
+      { "fea-sky-v6": {} },
+      { "fea-sky-v6": { ...sky, rateName: "" } },
+      { "fea-sky-v6": { rateName: sky.rateName } },
+      { "fea-sky-v6": { ...sky, terms: [] } },
+      { "fea-sky-v6": { ...sky, terms: [{ label: "Terms", url: "http://docs.sky.money" }] } },
+      { "fea-sky-v6": { ...sky, extra: 1 } },
+    ]
+    for (const holdingCopy of bad) {
+      expect(() => parseConfigProfile(withCopy(undefined, holdingCopy))).toThrow(/holdingCopy/)
+    }
   })
 
   it("validates a vkey hash when present, and a version may omit the block entirely", () => {

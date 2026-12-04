@@ -6,13 +6,17 @@ import {
   holdsAccountRecords,
 } from "../../../src/platform/storage/WebStorageAdapter"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
-import { clearActiveStorage, setActiveStorageId } from "../../../src/platform/storage/activeStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 /** The namespace moves once the pointer is saved. */
 const bind = async (storageId: string | null) => {
-  if (storageId) setActiveStorageId(storageId)
-  else clearActiveStorage()
+  if (storageId) await writeDeviceKeys(deviceDb, { storageId })
+  else await writeSessionTuple(deviceDb, NO_SESSION)
   await walletStorage.flush()
 }
 
@@ -25,68 +29,34 @@ describe("WebStorageAdapter", () => {
     await bind("t")
   })
 
-  it("removes and clears", async () => {
+  it("removes", async () => {
     await adapter.setItem("a", "1")
     await adapter.setItem("b", "2")
     await adapter.removeItem("a")
     expect(await adapter.getItem("a")).toBeNull()
     expect(await adapter.getItem("b")).toBe("2")
-    await adapter.clear()
-    expect(await adapter.getItem("b")).toBeNull()
   })
 
-  it("clear() removes a store record whose write was queued before it", async () => {
-    await bind("ab12")
-    const key = `${WEB_STORAGE_PREFIX}ab12.acct/requests/r1`
-    let land!: () => void
-    const landed = new Promise<void>((resolve) => (land = resolve))
-    testWalletDbs().onApply = async (_version, ops) => {
-      if (ops.some(([k, value]) => k === key && value !== null)) await landed
-    }
-    const written = opfsBackend.apply([[key, "{}"]])
-    const cleared = adapter.clear()
-    // The clear has listed what it can before the write lands.
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    land()
-    await Promise.all([written, cleared])
-    expect(await opfsBackend.get(key)).toBeUndefined()
-  })
-
-  it("namespaces its keys and clear() leaves foreign keys alone", async () => {
+  it("namespaces its keys", async () => {
     await adapter.setItem("mine", "1")
-    walletStorage.setItem("webwallet.identity", "keep")
     expect(walletStorage.getItem(`${WEB_STORAGE_PREFIX}t.mine`)).toBe("1")
-    await adapter.clear()
-    expect(await adapter.getItem("mine")).toBeNull()
-    expect(walletStorage.getItem("webwallet.identity")).toBe("keep")
   })
 
   it("keeps each account's keys apart and global keys shared", async () => {
     await bind("aaa")
     await adapter.setItem("obsidion_contacts", "A")
     await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
-    await adapter.setItem("obsidion_config:analyticsAsked", "true")
+    await adapter.setItem("obsidion_config:analyticsConsent", "true")
     await bind("bbb")
     expect(await adapter.getItem("obsidion_contacts")).toBeNull()
     expect(await adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).toBe("shared")
-    expect(await adapter.getItem("obsidion_config:analyticsAsked")).toBe("true")
+    expect(await adapter.getItem("obsidion_config:analyticsConsent")).toBe("true")
     await adapter.setItem("obsidion_contacts", "B")
-    await adapter.clear()
     await bind("aaa")
     expect(await adapter.getItem("obsidion_contacts")).toBe("A")
     await bind(null)
     expect(walletStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("A")
     expect(await adapter.getItem("obsidion_contacts")).toBeNull()
-  })
-
-  it("clear() without a bound account touches nothing", async () => {
-    await bind("aaa")
-    await adapter.setItem("obsidion_contacts", "A")
-    await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
-    await bind(null)
-    await adapter.clear()
-    expect(walletStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("A")
-    expect(await adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).toBe("shared")
   })
 
   it("a pointer change moves every instance at once", async () => {
@@ -118,7 +88,7 @@ describe("WebStorageAdapter", () => {
     it("ignores shared keys and keys written with no account", async () => {
       await bind(ID)
       await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
-      await adapter.setItem("obsidion_config:analyticsAsked", "true")
+      await adapter.setItem("obsidion_config:analyticsConsent", "true")
       await bind(null)
       await adapter.setItem("obsidion_withdrawals", "{}")
       expect(await holdsAccountRecords(ID)).toBe(false)
@@ -171,31 +141,5 @@ describe("WebStorageAdapter durability", () => {
     await expect(records.setRecord("a", { id: "a", v: 2 })).rejects.toThrow("disk")
     testWalletDbs().onApply = undefined
     expect(records.getByKey("a")).toEqual({ id: "a", v: 1 })
-  })
-
-  it("keeps every account's owed broadcasts when the account switches under a loaded ledger", async () => {
-    const { BroadcastLedger } = await import("@obsidion/front-core")
-    const job = (n: number, scope: string) => ({
-      address: `0x${n.toString(16).padStart(40, "0")}`,
-      kind: "deposit" as const,
-      scope,
-      source: { type: "slot" as const, cacheKey: "k", day: 1, nonce: n },
-    })
-    await bind("bbb")
-    await new BroadcastLedger(new WebStorageAdapter()).enqueue(job(1, "bbb"))
-    await bind("aaa")
-    const ledger = new BroadcastLedger(new WebStorageAdapter())
-    await ledger.enqueue(job(2, "aaa"))
-    await bind("bbb")
-    await ledger.enqueue(job(3, "bbb"))
-
-    const reloaded = new BroadcastLedger(new WebStorageAdapter())
-    await reloaded.load()
-    const saved = reloaded.list().map((j) => [j.address.slice(-1), j.scope])
-    expect(saved.sort()).toEqual([
-      ["1", "bbb"],
-      ["2", "aaa"],
-      ["3", "bbb"],
-    ])
   })
 })

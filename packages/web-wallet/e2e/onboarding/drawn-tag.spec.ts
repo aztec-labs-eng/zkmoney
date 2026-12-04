@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import {
   addVirtualAuthenticator,
   continuePastPhoneSteps,
@@ -6,7 +6,7 @@ import {
   forwardBrowserProblems,
   readWalletKey,
 } from "../support/browser"
-import { pendingRegistrationRecord } from "../support/onboarding"
+import { FIRST_LOAD_MS, passReadyCard, pendingRegistrationRecord } from "../support/onboarding"
 
 const DRAWN_TAG = /^[a-z]{3,7}-[a-z]{3,7}$/
 
@@ -20,12 +20,13 @@ test("a fresh visitor enters on a drawn tag after one passkey prompt", async ({
 
   await page.goto("/claim")
   await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
-    timeout: 15_000,
+    timeout: FIRST_LOAD_MS,
   })
   await page.getByTestId("create-wallet").click()
   // Adding the passkey keeps the drawn tag shown in the card's header.
   await page.getByTestId("activation-create-passkey").click()
   await continuePastPhoneSteps(page)
+  await passReadyCard(page)
   // The unfunded tag holds Home on its activation card.
   await expect(page.getByTestId("activation-home")).toBeVisible({ timeout: 180_000 })
 

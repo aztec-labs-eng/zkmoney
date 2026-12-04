@@ -3,7 +3,7 @@ import {
   encodeR1UserOpSignature,
   type R1PublicKeyArg,
   type WebAuthnAuthArg,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/account.js"
 import { toHex, type Hex } from "viem"
 import type { SoftwareWebauthnKey } from "./softwareWebauthn.js"
 

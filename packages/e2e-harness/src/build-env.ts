@@ -16,6 +16,9 @@
  * The desktop flag adds the launcher's settings page (desktop/settingsPage.spec.ts). Everything else
  * it gates needs the launcher's bridge, which no spec injects.
  *
+ * The backup passkey flags put every sign-up past the passkey-ready card (onboard() continues on
+ * it) and open the Settings backup flow, so the specs run the wallet those flags ship.
+ *
  * The prove-tx perf flag prints each transaction's `[Perf][ProveTx]` line, which the specs forward
  * to the run log beside the ticket prover's laps.
  */
@@ -24,6 +27,9 @@ export const e2eBuildEnv = {
   VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
   VITE_METRICS_ENVIRONMENT: "staging",
   VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
+  // The ether.fi address check's RPCs, answered by web-wallet/e2e/support/outside.ts instead of public nodes.
+  VITE_ETHEREUM_MAINNET_RPC_URL: "http://etherfi-mainnet.e2e.invalid",
+  VITE_OPTIMISM_RPC_URL: "http://etherfi-optimism.e2e.invalid",
   VITE_E2E_VIRTUAL_AUTHENTICATORS: "true",
   VITE_E2E_WALLET_HOOK: "true",
   VITE_E2E_PAYLINK_GRACE_SECONDS: "600",

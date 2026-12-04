@@ -1,5 +1,4 @@
-# Runs .github/scripts/web-wallet-maintenance.sh from the Actions UI. Staging and prod dispatch from
-# main, dev from any branch. Prod waits for a `maintenance-production` reviewer.
+# Runs packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh from the Actions UI, from main.
 name: Web Wallet Maintenance
 run-name: Web wallet ${{ inputs.page }} ${{ inputs.mode }} (${{ inputs.target }})
 
@@ -10,7 +9,7 @@ on:
         description: Tier
         required: true
         type: choice
-        options: [dev, staging, prod]
+        options: [staging, prod]
       mode:
         description: "on shows the notice page, off restores the wallet"
         required: true
@@ -35,15 +34,15 @@ jobs:
   swap:
     name: ${{ inputs.mode }} ${{ inputs.page }} (${{ inputs.target }})
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'maintenance-production' || inputs.target }}
-    # The wallet publish mutex: a publish deletes the parked pages this swap relies on.
+    environment: ${{ inputs.target == 'prod' && 'maintenance-production' || 'maintenance-staging' }}
+    # The tier's deploy lock: a wallet publish deletes the parked pages this swap relies on.
     concurrency:
-      group: deploy-web-${{ inputs.target }}
+      group: deploy-${{ inputs.target }}
       cancel-in-progress: false
     timeout-minutes: 10
     steps:
       - name: Require main
-        if: inputs.target != 'dev' && github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main'
         run: |
           echo "::error::${TARGET} dispatches from main, not ${GITHUB_REF}"
           exit 1
@@ -54,13 +53,11 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          role-to-assume:
-            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' &&
-            secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ vars.AWS_MAINTENANCE_ROLE_ARN }}
           aws-region: eu-west-2
 
       - name: Swap pages
@@ -69,4 +66,4 @@ jobs:
           MODE: ${{ inputs.mode }}
           PAGE: ${{ inputs.page }}
           UNTIL: ${{ inputs.until }}
-        run: .github/scripts/web-wallet-maintenance.sh "${TARGET}" "${MODE}" "${PAGE}" "${UNTIL}"
+        run: packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh "${TARGET}" "${MODE}" "${PAGE}" "${UNTIL}"

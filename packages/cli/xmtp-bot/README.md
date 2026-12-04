@@ -3,7 +3,7 @@
 A Node CLI that acts as a persistent full counterparty for development: the web wallet can chat
 with it, send it tokens (which land as spendable balance), and exchange
 payment requests — all without a second device. It runs the same front-core inbox pipeline the
-real clients run (transfer, connect-back, and payment-request receivers over node adapters), so
+real clients run (transfer and payment-request receivers over node adapters), so
 exercising the bot exercises the shared code.
 
 Contacts come from the QR/link handshake or Registry forward-resolution; the retired ens-gateway
@@ -11,13 +11,10 @@ is not consulted. The bot's tag is registered through the wallet's registration-
 its XMTP key is the bootstrap owner of the resulting OxideAccount, so wallets reach it by that
 address with no extra step.
 
-Plan: `docs/plans/2026-07-30-001-feat-xmtp-bot-web-counterparty-plan.md`. The original charter is
-`docs/brainstorms/2026-04-20-xmtp-test-counterparty-cli-requirements.md`.
-
 ## Prerequisites
 
 - The sandbox stack up (`cd packages/web-wallet && pnpm sandbox:up`)
-- Node `>= 20.10.0`
+- Node.js: the release in `.nvmrc`
 - Funding: send the bot tokens from any wallet (they arrive spendable), or via the portal rail:
   `cd packages/tooling/sandbox-env && pnpm sandbox:fund-oxide <botL2> <amountWei>` then paste its
   DEPOSIT_PARAMS into `pnpm start claim-deposit <leafIndex> <amount> <messageSecret>`
@@ -34,7 +31,7 @@ pnpm start balance
 # Leave the counterparty running in one terminal (auto-pays capped requests):
 pnpm start listen
 
-# Connect from the web wallet: paste this link into it (or scan its my-code the other way):
+# Connect from the web wallet: paste this link into it, or scan its QR:
 pnpm start handshake-generate
 
 # From another terminal:
@@ -46,13 +43,13 @@ pnpm start send-request <tag> 5 --note "lunch"
 
 | Command                            | Description                                                                                                                                                                                                                                                       |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `listen [--auto-pay-max <atomic>]` | Run the full counterparty: the chain-native transfer scanner + front-core inbox driver (requests, connect-backs). Scanned transfers land as spendable balance; incoming requests within the cap are auto-paid (the send carries the request id in `Transfer.meta`); text and events print as JSON lines. Default cap 1000 whole tokens (decimals-aware), `0` disables. |
+| `listen [--auto-pay-max <atomic>]` | Run the full counterparty: the chain-native transfer scanner + front-core inbox driver (requests). Scanned transfers land as spendable balance; incoming requests within the cap are auto-paid (the send carries the request id in `Transfer.meta`); text and events print as JSON lines. Default cap 1000 whole tokens (decimals-aware), `0` disables. |
 | `send-payment <tag> <amount>`      | Real transfer to `<tag>`'s L2 address (contact store first, then Registry forward-resolve); the sender tag (and optional `--note` memo, ≤145 UTF-8 bytes) rides the on-chain `Transfer.meta`, so the recipient needs no message. |
 | `send-request <tag> <amount>`      | Send a payment request over XMTP (`--note` optional); a declined signal arriving in `listen` flips the local row; a fulfilling transfer flips it via its on-chain `meta`. |
 | `list-requests [--status] [--direction]` | Print payment-request rows from the bot's local store. Incoming rows only appear after `listen` has received them. |
 | `balance`                          | Bootstrap the wallet (persists `l2Address` on first run) and print the private balance. |
 | `handshake-generate`               | Act as the QR-handshake **sharer**: build an inline-packet connect, render its QR in the terminal, and wait for the scanner's XMTP connect-back. `--no-wait` mints + exits, `--no-qr` prints the link only. Serverless — nothing is uploaded. |
-| `handshake-scan <link>`            | Act as the QR-handshake **scanner**: decode a connect link the app generated (locally, no server), then send the connect-back over XMTP (the sharer adds this bot).                                                                                       |
+| `handshake-scan <link>`            | Act as the QR-handshake **scanner**: decode a connect link (locally, no server), then send the connect-back over XMTP. The wallet mints no links, so the sharer is another bot's `handshake-generate`.                                           |
 
 ## Options
 
@@ -115,8 +112,8 @@ debug-level logs.
 
 ## QR contact-handshake testing
 
-The bot can play **either side** of the QR / link contact handshake so you can exercise the whole
-flow on one phone plus the terminal — no second device. The handshake is **serverless**: the whole
+The bot plays the sharer of the QR / link contact handshake so you can exercise the wallet's
+scanner on one phone plus the terminal — no second device. The wallet mints no handshake links. The handshake is **serverless**: the whole
 packet rides inline in the link fragment, so there is no connect store and the only shared
 infrastructure is the XMTP env. Neither command bootstraps the Aztec PXE, so they start fast.
 
@@ -142,17 +139,11 @@ The QR scans best on a **dark-background** terminal. Add `--no-qr` to print the 
 `--no-wait` to mint and exit without listening. The packet carries the bot's `l2Address` only if the
 wallet has bootstrapped at least once (run `register` first); otherwise the app adds it handle-only.
 
-### Phone generates, bot scans (tests the app's **generate** side + `ConnectBackReceiver`)
+### Bot scans
 
-In the app, open your QR / "show code" screen so it mints a packet, then grab the link it logs
-(`buildHandshakeLink` output) or decode the on-screen QR with any reader. Feed it to the bot:
-
-```shell
-pnpm start handshake-scan 'me.zk.money/connect#<packet>'
-```
-
-The bot decodes the packet locally, prints `connect-resolved`, and sends the connect-back over XMTP
-to the sharer's handle. The phone's `ConnectBackReceiver` then adds the bot as a contact.
+`handshake-scan '<host>.zk.money/connect#<packet>'` plays the scanner: it decodes a link from
+another bot's `handshake-generate` locally, prints `connect-resolved`, and sends the connect-back
+over XMTP to the sharer's handle.
 
 > **Optional dependency.** The terminal QR uses the `qrcode` package. If it isn't installed the
 > command still prints the link and warns instead of rendering — run `pnpm install` (it's declared

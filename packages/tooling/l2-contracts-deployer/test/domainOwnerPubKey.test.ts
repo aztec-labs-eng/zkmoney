@@ -7,8 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const kmsSend = vi.fn()
 vi.mock("@aws-sdk/client-kms", () => ({
-  KMSClient: vi.fn(() => ({ send: kmsSend })),
-  GetPublicKeyCommand: vi.fn((input) => ({ input })),
+  // Constructed with `new`: a mock's implementation is called as written, and an arrow function is no constructor.
+  KMSClient: vi.fn(function () {
+    return { send: kmsSend }
+  }),
+  GetPublicKeyCommand: vi.fn(function (input) {
+    return { input }
+  }),
 }))
 
 import { resolveDomainOwnerPubKey } from "../src/claimFpcConfig.js"

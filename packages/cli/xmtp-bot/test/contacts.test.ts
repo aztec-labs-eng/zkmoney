@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
+import { createContacts, type Contacts } from "@obsidion/front-core/headless"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
 import { persistScannedContact, resolveRecipient, lookupXmtpBinding } from "../src/contacts.ts"
 
@@ -11,12 +11,12 @@ const XMTP = "0x" + "44".repeat(20)
 
 let dir: string
 let storage: FileStorageAdapter
+let book: Contacts
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "xmtp-bot-contacts-"))
   storage = new FileStorageAdapter(join(dir, "store.json"))
-  // ContactStorage is a singleton keyed on first get(); reset between tests when the seam exists.
-  ;(ContactStorage as unknown as { resetInstance?: () => void }).resetInstance?.()
+  book = createContacts({ db: storage.db, now: () => Date.now() })
 })
 
 afterEach(() => {
@@ -25,7 +25,7 @@ afterEach(() => {
 })
 
 function contacts() {
-  return ContactStorage.get(storage)
+  return book
 }
 
 describe("scanned-contact persistence and recipient resolution", () => {

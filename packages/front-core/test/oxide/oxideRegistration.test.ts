@@ -1,16 +1,17 @@
 // @vitest-environment node
 /**
- * Deposit-gated registration machine (registration-fee.md) + the D2 registration-SIPA payload
- * encoding. Every collaborator is injected, so the full session/detection sequence runs without
- * HTTP / RPC / real passkeys.
+ * Deposit-gated registration: the D2 registration-SIPA payload encoding and
+ * the session that commits a record. Collaborators are faked at their boundaries over a real store.
  */
 
 import { describe, expect, it, vi } from "vitest"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type Address, type Hex, getAddress, keccak256, recoverAddress, zeroAddress } from "viem"
-import { buildR1InstallUserOp, decodeRegistrationIntentData } from "@oxide/l1-contracts"
+import { type Address, type Hex, getAddress, hexToBytes, keccak256, recoverAddress } from "viem"
+import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
+import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
+import { decodeRegistrationIntentData } from "@obsidion/l1-contracts/intent.js"
 
 import {
   encodeRegistrationData,
@@ -19,71 +20,51 @@ import {
   consentDigest,
 } from "../../src/oxide/oxideRegistrationData"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
-import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import { WalletError } from "../../src/engine/errors"
+import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
+import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
+import { recoverySecret, rotationRecoveryEntries } from "../../src/engine/recovery/accountRecovery"
+import { credentialIdToMetadata } from "../../src/oxide/oxideWebAuthn"
 import {
-  startOxideRegistrationSession,
-  rebuildRegistrationBroadcast,
-  recordRegistrationBroadcastSent,
-  resumeOxideRegistration,
-  type OxideRegistrationEnv,
-  type OxideSignDeps,
-  type PendingRegistrationStoreLike,
-  type RegistrationDerivation,
-  type RegistrationDepositReader,
-} from "../../src/oxide/oxideRegistration"
-import type {
-  PendingRegistrationPhase,
-  PendingRegistrationRecord,
-} from "../../src/core/services/registration"
-import type { RegistrationIntent } from "@obsidion/core/types"
-
-const MSK = { toString: () => `0x${"ab".repeat(32)}` }
-const REGISTRY = "0x10ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
-const AMR = "0x22ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
-const OTHER_SIPA = "0x44ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address
-const FEE_TOKEN = "0x6504692a7e5535ba2786fe4575c2363f7e87b0a4" as Address
-const FACTORY = "0x00000000000000000000000000000000000000f0" as Address
-const RESOLVER = "0x00000000000000000000000000000000000000e0" as Address
-const OWNER = "0x00000000000000000000000000000000000000a1" as Address
-const SIPA = "0x00000000000000000000000000000000000000b2" as Address
-const BENEFICIARY = "0x00000000000000000000000000000000000000b5" as Address
-const L2 = `0x${"cd".repeat(32)}` as Hex
-const NO_NAME = `0x${"00".repeat(32)}` as Hex
-
-const RECORD: RegistrationIntent = {
-  owner: OWNER,
-  nameHash: `0x${"11".repeat(32)}`,
-  record: {
-    l2Address: L2,
-    rollupVersion: 4127419662n,
-    publicKey: { x: 5n, y: 7n },
-    resolverOperator: RESOLVER,
-  },
-  fee: 1n,
-  beneficiary: BENEFICIARY,
-  recipientCommitment: `0x${"ef".repeat(32)}`,
-  namePortalRecipient: `0x${"cd".repeat(32)}`,
-}
-
-const RECORD_DATA = encodeUserRecord(RECORD.owner, RECORD.nameHash, RECORD.record)
-
-const ENV: OxideRegistrationEnv = {
-  registry: REGISTRY,
-  factory: FACTORY,
-  ensDomain: "zk.money",
-  resolverOperator: RESOLVER,
-  rollupVersion: 4127419662n,
-  l1ChainId: 31337,
-  feeToken: FEE_TOKEN,
-  namePortalRecipient: `0x${"cd".repeat(32)}`,
-  entryPoint: "0x4337084d9e255ff0702461cf8895ce9e3b5ff108" as Address,
-}
-
-const R1KEY = { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex }
-const CREDENTIAL_ID = "Y3JlZC1pZC0wMDE"
-/** A controller deployed before oxide raised the R1 install limits. */
-const EARLIER_R1_GAS = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n }
-const USER_OP_HASH = `0x${"77".repeat(32)}` as Hex
+  assembleAccountRecords,
+  backupPointerEntry,
+  credentialListIds,
+  decodeBackupPointer,
+  decodeCredentialList,
+  decodeRecordChunk,
+  NOTICEBOARD_POSTS_PER_CALL,
+  openRecoveryPayload,
+  recoveryEntryToHex,
+  RecoveryEntryKind,
+  recoveryKey,
+  type RecoveryEntry,
+} from "@obsidion/sdk"
+import {
+  AMR,
+  BACKUP,
+  BACKUP_CREDENTIAL,
+  CLAIM,
+  CREDENTIAL_ID,
+  DERIVATION,
+  EARLIER_R1_GAS,
+  ENV,
+  FEE_TOKEN,
+  MSK,
+  OTHER_SIPA,
+  OWNER,
+  R1KEY,
+  RECORD,
+  RECORD_DATA,
+  REGISTRATION_SIPA,
+  REGISTRY,
+  RESOLVER,
+  SIPA,
+  TICKET_TERMS,
+  passkeyFactsOf,
+  recordAt,
+  registrationStore,
+  sessionDeps,
+} from "./oxideRegistrationFakes"
 
 // ── D2: payload encoding + consent ────────────────────────────────────────────
 
@@ -92,9 +73,9 @@ describe("registrationData encoding", () => {
     const data = encodeRegistrationData(RECORD)
     // recordData is `owner` + `nameHash` + the 5 static UserRecord words (publicKey is two) => 7.
     expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 7)
-    // The intent is (bytes recordData, uint256 fee, address beneficiary, bytes32 recipient,
-    // bytes32 namePortalRecipient): 5 head words + a length word + payload.
-    expect(data).toHaveLength(2 + 2 * (32 * 6 + 32 * 7))
+    // The intent is (bytes recordData, uint256 fee, bytes32 recipient, bytes32 namePortalRecipient):
+    // 4 head words + a length word + payload.
+    expect(data).toHaveLength(2 + 2 * (32 * 5 + 32 * 7))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
@@ -109,11 +90,8 @@ describe("registrationData encoding", () => {
     })
   })
 
-  it("changing the fee or the beneficiary changes the commitment (a different SIPA address)", () => {
+  it("changing the fee changes the commitment (a different SIPA address)", () => {
     expect(registrationCommitment({ ...RECORD, fee: 2n })).not.toBe(registrationCommitment(RECORD))
-    expect(registrationCommitment({ ...RECORD, beneficiary: OWNER })).not.toBe(
-      registrationCommitment(RECORD),
-    )
   })
 
   it("consentDigest binds the chain, the AccountMetadataRegistry and the settling SIPA", () => {
@@ -121,144 +99,45 @@ describe("registrationData encoding", () => {
     expect(consentDigest(RECORD_DATA, 31338, AMR, SIPA)).not.toBe(base)
     expect(consentDigest(RECORD_DATA, 31337, REGISTRY, SIPA)).not.toBe(base)
     // A second blessed clone carrying the same intent hash cannot spend this consent: the
-    // controller recovers a different signer and rejects it.
+    // SIPA checks the signature over a different digest and rejects it.
     expect(consentDigest(RECORD_DATA, 31337, AMR, OTHER_SIPA)).not.toBe(base)
   })
 
-  // A digest the controller does not recover over is unrecoverable at the worst moment: the sweep
+  // A digest the SIPA does not check is unrecoverable at the worst moment: the sweep
   // reverts with the deposit already paid, and nothing before it can tell. Neither side is typed
   // against the other, so pin the preimage against the vendored Solidity itself.
-  it("matches the preimage RegistrationController._consentDigest hashes at the oxide pin", () => {
+  it("matches the preimage RegistrationSIPA._verifyConsent hashes at the oxide pin", () => {
     const solidity = readFileSync(
       join(
         dirname(fileURLToPath(import.meta.url)),
-        "../../../../vendor/oxide/l1-contracts/src/periphery/RegistrationController.sol",
+        "../../../l1-contracts/solidity/src/periphery/RegistrationSIPA.sol",
       ),
       "utf8",
     )
-    const body =
-      /function _consentDigest\(([^)]*)\)[\s\S]*?abi\.encode\(([^)]*\)?[^)]*)\)\s*\)/.exec(solidity)
-    expect(body, "_consentDigest not found in the vendored RegistrationController").not.toBeNull()
-    const args = body![2].split(",").map((a) => a.trim())
+    const body = /function _verifyConsent\([\s\S]*?abi\.encode\(([\s\S]*?)\)\s*\)\s*;/.exec(
+      solidity,
+    )
+    expect(body, "_verifyConsent not found in the vendored RegistrationSIPA").not.toBeNull()
+    const args = body![1].split(",").map((a) => a.trim())
     expect(args).toEqual([
       "recordData",
       "block.chainid",
       "NAME_REGISTRY.accountMetadataRegistry()",
-      "sipa",
+      "address(this)",
     ])
   })
 })
 
-// ── Fakes ─────────────────────────────────────────────────────────────────────
-
-class FakeStore implements PendingRegistrationStoreLike {
-  records = new Map<string, PendingRegistrationRecord>()
-  current(): PendingRegistrationRecord | null {
-    for (const r of this.records.values()) {
-      if (r.phase !== "confirmed" && r.phase !== "failed_taken" && r.phase !== "failed_terminal")
-        return r
-    }
-    return null
-  }
-  get(account: string): PendingRegistrationRecord | null {
-    return this.records.get(account.toLowerCase()) ?? null
-  }
-  async upsert(
-    account: string,
-    patch: Partial<PendingRegistrationRecord>,
-    fallback?: Omit<PendingRegistrationRecord, "account">,
-  ): Promise<PendingRegistrationRecord> {
-    const key = account.toLowerCase()
-    const existing = this.records.get(key)
-    const next = existing
-      ? { ...existing, ...patch, account }
-      : ({ ...(fallback as object), ...patch, account } as PendingRegistrationRecord)
-    this.records.set(key, next)
-    return next
-  }
-  async close(
-    account: string,
-    phase: PendingRegistrationPhase,
-  ): Promise<PendingRegistrationRecord> {
-    return this.upsert(account, { phase })
-  }
-  async remove(account: string): Promise<void> {
-    this.records.delete(account.toLowerCase())
-  }
-}
-
-const DERIVATION: RegistrationDerivation = {
-  sipaAddress: SIPA,
-  sipaArgs: {
-    implementation: zeroAddress,
-    intentHash: registrationCommitment(RECORD),
-    recoveryCommitment: `0x${"00".repeat(32)}`,
-    rollupVersion: ENV.rollupVersion,
-    resweepable: false,
-  },
-  origin: {
-    protocol: "account",
-    sipaFactory: zeroAddress,
-    implementation: zeroAddress,
-    intentHash: registrationCommitment(RECORD),
-    recoveryCommitment: `0x${"00".repeat(32)}`,
-    recoveryAccount: OWNER,
-    accountFactory: ENV.factory,
-    rollupVersion: String(ENV.rollupVersion),
-    resweepable: false,
-  },
-  recipient: L2,
-  sharedSecretSalt: `0x${"01".repeat(32)}`,
-  recipientCommitment: `0x${"02".repeat(32)}`,
-  registrationData: encodeRegistrationData(RECORD),
-  recordData: RECORD_DATA,
-  registration: registrationCommitment(RECORD),
-  stealthScalar: 42n,
-}
-
-const CLAIM = { signature: `0x${"cc".repeat(65)}` as Hex, nonce: "1", deadline: "9999999999" }
-
-function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
-  const store = new FakeStore()
-  const signDomain = vi.fn(async () => CLAIM)
-  const l1 = {
-    predictAccountAddress: vi.fn(async () => OWNER),
-    readUserAddress: vi.fn(async () => zeroAddress as Address),
-    readNameOf: vi.fn(async () => NO_NAME),
-    readAccountMetadataRegistry: vi.fn(async () => AMR),
-    readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
-    getUserOpHash: vi.fn(async () => USER_OP_HASH),
-    readR1InstallGas: vi.fn(async () => EARLIER_R1_GAS),
-    getCode: vi.fn(async () => "0x"),
-    readAuthKeys: vi.fn(async () => []),
-  }
-  const deps = {
-    tag: "alice",
-    env: ENV,
-    masterSecret: MSK,
-    l2Address: L2,
-    accountService: { signDomain },
-    beneficiary: BENEFICIARY,
-    scheduleFee: async () => 1n,
-    r1Key: R1KEY,
-    credentialId: CREDENTIAL_ID,
-    l1,
-    deriveRegistrationSipa: vi.fn(async () => DERIVATION),
-    pendingStore: store,
-    now: () => 1_000,
-    ...over,
-  }
-  return { deps: deps as never, store, signDomain, l1 }
-}
-
 // ── Session ─────────────────────────────────────────────────────────────────
 
 describe("startOxideRegistrationSession", () => {
-  it("short-circuits when the name is already registered to our account", async () => {
-    const { deps, l1 } = sessionDeps()
+  it("short-circuits when the name is already registered to our account, closing its record", async () => {
+    const { deps, l1, registrations, at } = sessionDeps()
+    await startOxideRegistrationSession(deps)
     l1.readUserAddress.mockResolvedValue(OWNER)
-    const out = await startOxideRegistrationSession(deps)
-    expect(out.status).toBe("registered")
+    expect((await startOxideRegistrationSession(deps)).status).toBe("registered")
+    expect((await at(SIPA))?.phase).toBe("confirmed")
+    void registrations
   })
 
   it("reports taken when the name resolves to another account", async () => {
@@ -289,531 +168,435 @@ describe("startOxideRegistrationSession", () => {
     expect(out).toMatchObject({ status: "already_registered", name: null })
   })
 
-  it("a new address after refund does not inherit the old deposit's custody bookmarks", async () => {
-    const { deps, store } = sessionDeps()
-    await startOxideRegistrationSession(deps)
-    await store.upsert(OWNER, {
-      sipaAddress: OTHER_SIPA,
-      fundedAt: 1,
-      fundingTxHash: CLAIM.signature,
-      sweptAt: 2,
-      sweepTxHash: CLAIM.signature,
-      nextAttemptAt: 999999,
-      endTime: 3,
+  it("closes the account's other open address as replaced, and keeps it", async () => {
+    const { deps, registrations, at } = sessionDeps()
+    await registrations.start({
+      type: "started",
+      record: { ...recordAt({ sipaAddress: OTHER_SIPA }) },
     })
-    const result = await startOxideRegistrationSession(deps)
-    expect(result.status).toBe("awaiting_deposit")
-    const record = store.get(OWNER)!
-    expect(record.sipaAddress).toBe(SIPA)
-    for (const field of [
-      "fundedAt",
-      "fundingTxHash",
-      "sweptAt",
-      "sweepTxHash",
-      "nextAttemptAt",
-      "endTime",
-    ] as const) {
-      expect(record[field]).toBeUndefined()
-    }
+    await registrations.apply(OTHER_SIPA, { type: "funded" })
+    expect((await startOxideRegistrationSession(deps)).status).toBe("awaiting_deposit")
+    expect(await at(OTHER_SIPA)).toMatchObject({
+      phase: "replaced",
+      fundedAt: expect.any(Number),
+    })
+    expect(await at(SIPA)).toMatchObject({ phase: "awaiting_deposit" })
+    expect(await at(SIPA)).not.toHaveProperty("fundedAt")
   })
 
-  it("checkpoints the refund entry with the replacement, before the consent read", async () => {
-    const entry = { sipaAddress: OTHER_SIPA, recoveryTxHash: CLAIM.signature, amount: "5" }
-    const { deps, store, l1 } = sessionDeps({ refundedEntry: entry })
-    l1.readAccountMetadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
-    await expect(startOxideRegistrationSession(deps)).rejects.toThrow("rpc down")
-    expect(store.get(OWNER)).toMatchObject({ sipaAddress: SIPA, refundedEntry: entry })
+  it("re-enters an open address under the renewed terms, keeping its bookmarks", async () => {
+    let deadline = 1
+    const { deps, registrations, at } = sessionDeps({ termsOf: () => ({ deadline }) })
+    await startOxideRegistrationSession(deps)
+    await registrations.apply(SIPA, { type: "funded" })
+    deadline = 2
+    await startOxideRegistrationSession(deps)
+    expect(await at(SIPA)).toMatchObject({ phase: "funded", terms: { deadline: 2 } })
   })
 
-  it("checkpoints the replaced address with the replacement, before the consent read", async () => {
-    const replaced = { sipaAddress: OTHER_SIPA, refunded: false, broadcastSpent: true }
-    const onCheckpoint = vi.fn(async () => {})
-    const { deps, store, l1 } = sessionDeps({ replaced, onCheckpoint })
+  it.each([
+    [
+      "the refund entry",
+      { refundedEntry: { sipaAddress: OTHER_SIPA, recoveryTxHash: CLAIM.signature, amount: "5" } },
+    ],
+    [
+      "the replaced address",
+      { replaced: { sipaAddress: OTHER_SIPA, refunded: false, broadcastSpent: true } },
+    ],
+    ["the terms and route", { termsOf: () => ({ deadline: 9 }), route: "invite" }],
+  ])("checkpoints %s with the record, before the consent read", async (_, over) => {
+    const { deps, l1, at } = sessionDeps(over)
     l1.readAccountMetadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
     await expect(startOxideRegistrationSession(deps)).rejects.toThrow("rpc down")
-    expect(store.get(OWNER)).toMatchObject({ sipaAddress: SIPA, replaced })
-    expect(onCheckpoint).toHaveBeenCalledWith(
-      expect.objectContaining({ sipaAddress: SIPA, replaced }),
-    )
+    const { termsOf, ...fields } = over as Record<string, unknown>
+    expect(await at(SIPA)).toMatchObject({
+      ...fields,
+      ...(termsOf ? { terms: { deadline: 9 } } : {}),
+    })
+  })
+
+  it("owes the broadcast in the write that creates a record whose route confirms the tag", async () => {
+    const { deps, sipaDeposits } = sessionDeps({ route: "past_user" })
+    await startOxideRegistrationSession(deps)
+    expect((await sipaDeposits.get(SIPA))?.broadcast).toMatchObject({
+      kind: "registration",
+      source: { type: "registration", account: OWNER },
+    })
+  })
+
+  it.each([
+    ["a route the user still settles", { route: "random" }],
+    [
+      "a ticket signup",
+      { route: "invite", termsOf: () => ({ deadline: 1, paylinkFunded: true, paylinkId: "l" }) },
+    ],
+    [
+      "a spent rail",
+      {
+        route: "invite",
+        replaced: { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true },
+      },
+    ],
+  ])("owes nothing at the start for %s", async (_, over) => {
+    const { deps, sipaDeposits } = sessionDeps(over)
+    await startOxideRegistrationSession(deps)
+    expect((await sipaDeposits.get(SIPA))?.broadcast).toBeUndefined()
   })
 
   it("owes no broadcast when the replaced address spent the account's one-shot rail", async () => {
     const replaced = { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true }
-    const { deps, store } = sessionDeps({ replaced })
+    const { deps, at } = sessionDeps({ replaced })
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(out.broadcastOwed).toBe(false)
-    expect(store.get(OWNER)).toMatchObject({ sipaAddress: SIPA, broadcast: false, replaced })
+    expect(await at(SIPA)).toMatchObject({ broadcast: false, replaced })
   })
 
-  it("signs the R1 install with the limits of the controller the registry names", async () => {
+  it("signs the R1 install over the wallet's hash of the op built with the SIPA's limits", async () => {
     const { deps, l1 } = sessionDeps()
-    await startOxideRegistrationSession(deps)
-    expect(l1.readR1InstallGas).toHaveBeenCalledWith(REGISTRY)
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(l1.readR1InstallGas).toHaveBeenCalledWith(REGISTRATION_SIPA)
     const metadata = `0x${Buffer.from(CREDENTIAL_ID, "base64url").toString("hex")}` as Hex
-    expect(l1.getUserOpHash).toHaveBeenCalledWith(
-      expect.anything(),
-      buildR1InstallUserOp(OWNER, 0n, R1KEY, metadata, EARLIER_R1_GAS),
+    const op = buildR1InstallUserOp(OWNER, 0n, [{ key: R1KEY, metadata }], EARLIER_R1_GAS)
+    expect(
+      await recoverAddress({
+        hash: computeUserOpHash(ENV.l1ChainId, ENV.entryPoint as Address, op),
+        signature: out.payload.r1Install.signature,
+      }),
+    ).toBe(deriveBootstrapKey(MSK).address)
+  })
+
+  it("installs a backup passkey after the device passkey, in the one signed op", async () => {
+    const { deps, at } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { keys } = out.payload.r1Install
+    expect(keys.map((k) => k.key)).toEqual([R1KEY, BACKUP.pubkey])
+    const op = buildR1InstallUserOp(OWNER, 0n, keys, EARLIER_R1_GAS)
+    expect(
+      await recoverAddress({
+        hash: computeUserOpHash(ENV.l1ChainId, ENV.entryPoint as Address, op),
+        signature: out.payload.r1Install.signature,
+      }),
+    ).toBe(deriveBootstrapKey(MSK).address)
+    expect((await at(SIPA))?.backup).toEqual(BACKUP)
+  })
+
+  it.each([
+    [
+      "keeps the saved backup when a re-entry comes without one",
+      BACKUP,
+      undefined,
+      [R1KEY, BACKUP.pubkey],
+    ],
+    [
+      "installs no backup the saved record lacks when a re-entry brings one",
+      undefined,
+      BACKUP,
+      [R1KEY],
+    ],
+  ])("%s", async (_, first, again, installed) => {
+    const { deps, at } = sessionDeps(first ? { backup: first } : {})
+    await startOxideRegistrationSession(deps)
+    Object.assign(deps, { backup: again })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install.keys.map((k) => k.key)).toEqual(installed)
+    expect((await at(SIPA))?.backup).toEqual(first)
+  })
+
+  it("refuses to re-enter a record from before #1643, which pins no passkey", async () => {
+    const legacy = recordAt({ r1Key: undefined, credentialId: undefined })
+    const { registrations, at } = registrationStore([legacy])
+    const { deps } = sessionDeps({ registrations })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({ code: "invariant" })
+    expect(await at(SIPA)).not.toHaveProperty("r1Key")
+  })
+
+  it("installs the saved passkeys when the backup's session re-enters", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const first = await startOxideRegistrationSession(deps)
+    if (first.status !== "awaiting_deposit") throw new Error("unreachable")
+    Object.assign(deps, { r1Key: BACKUP.pubkey, credentialId: BACKUP_CREDENTIAL })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install).toEqual(first.payload.r1Install)
+  })
+
+  it("starts no registration from the backup's session, before the claim", async () => {
+    const seedSipaDeposit = vi.fn(async () => {})
+    const { deps, at, signDomain } = sessionDeps({
+      backup: BACKUP,
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+      seedSipaDeposit,
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(signDomain).not.toHaveBeenCalled()
+    expect(
+      (deps as { deriveRegistrationSipa: () => unknown }).deriveRegistrationSipa,
+    ).not.toHaveBeenCalled()
+    expect(seedSipaDeposit).not.toHaveBeenCalled()
+    expect(await at(SIPA)).toBeNull()
+  })
+
+  it("opens no other address from the backup's session when the fee moved, before the seed", async () => {
+    const seedSipaDeposit = vi.fn(async () => {})
+    const { deps, at } = sessionDeps({ backup: BACKUP, seedSipaDeposit })
+    await startOxideRegistrationSession(deps)
+    seedSipaDeposit.mockClear()
+    Object.assign(deps, {
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+      deriveRegistrationSipa: vi.fn(async () => ({ ...DERIVATION, sipaAddress: OTHER_SIPA })),
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(seedSipaDeposit).not.toHaveBeenCalled()
+    expect(await at(OTHER_SIPA)).toBeNull()
+  })
+
+  it("installs the backup with the envelope a backup opens the wallet with", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const backup = out.payload.r1Install.keys[1]!
+    expect(parseKeyMetadata(backup.metadata)).toMatchObject({
+      kind: "envelope-prefixed",
+      envelope: hexToBytes(BACKUP.envelope),
+      credentialId: Buffer.from(hexToBytes(BACKUP.credentialId)).toString("base64url"),
+    })
+  })
+
+  it("writes what the sweep installs to the recovery entries, before it is swept", async () => {
+    const prf = new Uint8Array(32).fill(9)
+    const pointer = recoveryEntryToHex(
+      await backupPointerEntry(prf, {
+        account: OWNER,
+        envelope: BACKUP.envelope,
+        key: BACKUP.pubkey,
+      }),
     )
+    const { deps, at } = sessionDeps({
+      nonDiscoverable: true,
+      backup: { ...BACKUP, pointer, nonDiscoverable: true },
+    })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const opened = async (kind: RecoveryEntryKind, secret: Uint8Array) => {
+      const key = await recoveryKey(kind, secret)
+      return out.payload.recovery
+        .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+        .map((entry: RecoveryEntry) => openRecoveryPayload(key, entry.payload)!)
+    }
+    const chunks = await opened(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))).toEqual([
+      expect.objectContaining({
+        factory: getAddress(ENV.factory),
+        rollupVersion: ENV.rollupVersion,
+        tag: "alice",
+        fee: 1n,
+        salt: DERIVATION.sharedSecretSalt,
+        keys: out.payload.r1Install.keys,
+      }),
+    ])
+    const [opens] = await opened(RecoveryEntryKind.BackupPointer, prf)
+    expect(decodeBackupPointer(opens!)).toEqual({
+      account: getAddress(OWNER),
+      envelope: BACKUP.envelope,
+      key: BACKUP.pubkey,
+    })
+    const record = await at(SIPA)
+    expect(record).toMatchObject({ nonDiscoverable: true, backup: { pointer } })
+    const [listed] = await opened(
+      RecoveryEntryKind.CredentialList,
+      hexToBytes(record!.nameHash as Hex),
+    )
+    expect(decodeCredentialList(listed!)).toEqual([
+      credentialIdToMetadata(CREDENTIAL_ID),
+      BACKUP.credentialId,
+    ])
+  })
+
+  it.each([
+    [
+      "a ticket's signed terms and the link that funds it",
+      { ...TICKET_TERMS },
+      {
+        deadline: 9,
+        signed: { minDeposit: 0n, reduced: true },
+        paylink: { id: TICKET_TERMS.paylinkId, deposit: false },
+      },
+    ],
+    [
+      "only the deadline of terms that price another fee",
+      { deadline: 9, fee: "2", minDeposit: "3" },
+      { deadline: 9 },
+    ],
+  ])("writes %s to the account record", async (_, terms, recorded) => {
+    const { deps } = sessionDeps({ termsOf: () => terms })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)).toEqual([
+      expect.objectContaining({ fee: 1n, terms: recorded }),
+    ])
+  })
+
+  it("writes where each passkey lives to the account record", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP, passkeyFacts: passkeyFactsOf })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys.map((k) => k.facts)).toEqual([
+      passkeyFactsOf(R1KEY),
+      passkeyFactsOf(BACKUP.pubkey),
+    ])
+  })
+
+  describe("with WebAuthn's longest credential id", () => {
+    // WebAuthn's longest credential id on the non-discoverable passkey, and the longest a backup
+    // may carry.
+    const longId = Buffer.alloc(1023, 0xd7).toString("base64url")
+    const backup = { ...BACKUP, credentialId: `0x${"c3".repeat(128)}` as Hex }
+    const pointer = async () =>
+      recoveryEntryToHex(
+        await backupPointerEntry(new Uint8Array(32).fill(9), {
+          account: OWNER,
+          envelope: backup.envelope,
+          key: backup.pubkey,
+        }),
+      )
+
+    it("writes the sign-up's recovery entries in one post call", async () => {
+      const { deps, at } = sessionDeps({
+        credentialId: longId,
+        nonDiscoverable: true,
+        backup: { ...backup, pointer: await pointer(), nonDiscoverable: true },
+        termsOf: () => ({ ...TICKET_TERMS, paylinkDeposit: true }),
+        passkeyFacts: passkeyFactsOf,
+      })
+      const out = await startOxideRegistrationSession(deps)
+      if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+      expect(out.payload.recovery.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)
+      const record = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+      const [written] = assembleAccountRecords(
+        out.payload.recovery
+          .filter((entry: RecoveryEntry) => entry.tag.equals(record.tag))
+          .map(
+            (entry: RecoveryEntry) =>
+              decodeRecordChunk(openRecoveryPayload(record, entry.payload)!)!,
+          ),
+      )
+      expect(written?.terms?.signed).toBeDefined()
+      expect(written?.terms?.paylink).toEqual({ id: TICKET_TERMS.paylinkId, deposit: true })
+      expect(written?.keys.every((key) => key.facts !== undefined)).toBe(true)
+      const key = await recoveryKey(
+        RecoveryEntryKind.CredentialList,
+        hexToBytes((await at(SIPA))!.nameHash as Hex),
+      )
+      const listed = out.payload.recovery
+        .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+        .map((entry: RecoveryEntry) => openRecoveryPayload(key, entry.payload)!)
+      expect(credentialListIds(listed)).toEqual([
+        backup.credentialId,
+        credentialIdToMetadata(longId),
+      ])
+    })
+
+    it("writes a backup rotation's recovery entries in one post call", async () => {
+      const { deps } = sessionDeps({ credentialId: longId, nonDiscoverable: true })
+      const out = await startOxideRegistrationSession(deps)
+      if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+      const entries = await rotationRecoveryEntries({
+        masterSecret: MSK,
+        record: {
+          createdAt: 1_764_590_000_000,
+          backup: {
+            credentialId: Buffer.from(backup.credentialId.slice(2), "hex").toString("base64url"),
+            pubkeyHex: "00",
+            userHandle: "aGFuZGxl",
+            prfSlot: 0 as never,
+            securityKey: false,
+            pointer: await pointer(),
+            nonDiscoverable: true,
+          },
+        },
+        rotation: {
+          intent: { rollupVersion: ENV.rollupVersion } as never,
+          nonce: 0n,
+          expectedKeys: out.payload.r1Install.keys,
+          add: backup,
+        },
+        env: { factory: ENV.factory, ensDomain: ENV.ensDomain },
+        facts: passkeyFactsOf,
+        tag: "alice",
+      })
+      expect(entries.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)
+    })
+  })
+
+  it("lists no credential id when every passkey's authenticator stores it", async () => {
+    const { deps, at } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const record = await at(SIPA)
+    const listKey = await recoveryKey(
+      RecoveryEntryKind.CredentialList,
+      hexToBytes(record!.nameHash as Hex),
+    )
+    expect(out.payload.recovery.some((entry) => entry.tag.equals(listKey.tag))).toBe(false)
+    expect(out.payload.recovery.length).toBeGreaterThan(0)
   })
 
   it("derives the SIPA, claims, and returns the broadcast it owes without sending it", async () => {
-    const { deps, store, signDomain } = sessionDeps()
+    const { deps, at, signDomain } = sessionDeps()
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(out).toMatchObject({ sipaAddress: SIPA, depositToken: FEE_TOKEN, broadcastOwed: true })
     expect(out.payload.registrationData).toBe(DERIVATION.registrationData)
-    expect(out.payload.r1Install).toMatchObject({ qx: R1KEY.qx, qy: R1KEY.qy })
+    expect(out.payload.r1Install.keys).toMatchObject([{ key: R1KEY }])
     expect(signDomain).toHaveBeenCalledWith({ nameHash: expect.any(String), userAddress: OWNER })
-    expect(store.get(OWNER)).toMatchObject({
+    expect(await at(SIPA)).toMatchObject({
       phase: "awaiting_deposit",
-      sipaAddress: SIPA,
       fee: "1",
-      beneficiary: BENEFICIARY,
       broadcast: false,
     })
   })
 
-  it("drops the record and reports taken when the claim server refuses a reserved name", async () => {
-    const { deps, store, signDomain } = sessionDeps()
+  it("writes no record and reports taken when the claim server refuses a reserved name", async () => {
+    const { deps, at, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
-      new AccountServiceError(409, "reserved", { reason: "name_reserved" }),
+      new WalletError("accountService.refused", "reserved", {
+        data: { status: "409", reason: "name_reserved" },
+      }),
     )
     const out = await startOxideRegistrationSession(deps)
     // The refusals lead different places, so which one it was survives the outcome.
     expect(out).toMatchObject({ status: "taken", reason: "reserved" })
-    expect(store.get(OWNER)).toBeNull()
+    expect(await at(SIPA)).toBeNull()
   })
 
   it("distinguishes a blocked name from a reserved one", async () => {
     const { deps, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
-      new AccountServiceError(403, "blocked", { reason: "name_blocked" }),
+      new WalletError("accountService.refused", "blocked", {
+        data: { status: "403", reason: "name_blocked" },
+      }),
     )
     expect(await startOxideRegistrationSession(deps)).toMatchObject({
       status: "taken",
       reason: "blocked",
     })
   })
-})
-
-// ── Detection ───────────────────────────────────────────────────────────────
-
-function resumeDeps(
-  record: Partial<PendingRegistrationRecord>,
-  over: Partial<Record<string, unknown>> = {},
-) {
-  const store = new FakeStore()
-  const full: PendingRegistrationRecord = {
-    account: OWNER,
-    tag: "alice",
-    nameHash: RECORD.nameHash,
-    l2Address: L2,
-    l1ChainId: 31337,
-    sipaAddress: SIPA,
-    fee: "1",
-    beneficiary: BENEFICIARY,
-    depositToken: FEE_TOKEN,
-    broadcast: true,
-    phase: "awaiting_deposit",
-    retries: 0,
-    startTime: 0,
-    ...record,
-  }
-  store.records.set(OWNER.toLowerCase(), full)
-  const deposits = {
-    readFunding: vi.fn<RegistrationDepositReader["readFunding"]>(async () => []),
-    readBalance: vi.fn<RegistrationDepositReader["readBalance"]>(async () => 0n),
-    readSweeps: vi.fn<RegistrationDepositReader["readSweeps"]>(async () => []),
-    floor: vi.fn<RegistrationDepositReader["floor"]>(async () => 10n),
-    scheduleFee: vi.fn<RegistrationDepositReader["scheduleFee"]>(async () => 1n),
-  } satisfies RegistrationDepositReader
-  const l1 = {
-    predictAccountAddress: vi.fn(async () => OWNER),
-    readUserAddress: vi.fn(async () => zeroAddress as Address),
-    readNameOf: vi.fn(async () => NO_NAME),
-    readAccountMetadataRegistry: vi.fn(async () => AMR),
-    readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
-    getUserOpHash: vi.fn(async () => USER_OP_HASH),
-    readR1InstallGas: vi.fn(async () => EARLIER_R1_GAS),
-    getCode: vi.fn(async () => "0x"),
-    readAuthKeys: vi.fn(async () => []),
-  }
-  const deps = { env: ENV, l1, deposits, pendingStore: store, now: () => 5_000, ...over }
-  return { deps: deps as never, store, deposits, l1 }
-}
-
-/** The unlocked wallet's sign deps, over a claim server the test can steer. */
-function signDeps(signDomain = vi.fn(async (): Promise<unknown> => CLAIM)) {
-  return {
-    masterSecret: MSK,
-    accountService: { signDomain },
-    r1Key: R1KEY,
-    credentialId: CREDENTIAL_ID,
-    l1: {
-      readAccountMetadataRegistry: vi.fn(async () => AMR),
-      getUserOpHash: vi.fn(async () => USER_OP_HASH),
-      readR1InstallGas: vi.fn(async () => EARLIER_R1_GAS),
-      getCode: vi.fn(async () => "0x"),
-      readAuthKeys: vi.fn(async () => []),
-    },
-    deriveRegistrationSipa: vi.fn(async () => DERIVATION),
-  } as never as OxideSignDeps & { accountService: { signDomain: typeof signDomain } }
-}
-
-describe("resumeOxideRegistration", () => {
-  it("resumes the selected registration even when another record is current", async () => {
-    const { deps, store, l1 } = resumeDeps({})
-    const other = { ...store.get(OWNER)!, account: FACTORY, tag: "bob", nameHash: NO_NAME }
-    store.records.set(FACTORY.toLowerCase(), other)
-    vi.spyOn(store, "current").mockReturnValue(other)
-    l1.readUserAddress.mockResolvedValue(OWNER)
-    expect(
-      await resumeOxideRegistration(deps, {
-        expectedRecord: { account: OWNER, nameHash: RECORD.nameHash },
-      }),
-    ).toBe("confirmed")
-    expect(store.get(OWNER)?.phase).toBe("confirmed")
-    expect(store.get(FACTORY)?.phase).toBe("awaiting_deposit")
-    expect(l1.readUserAddress).toHaveBeenCalledWith(REGISTRY, RECORD.nameHash)
-  })
-
-  it("does not fall back to the current registration when the selected one is absent", async () => {
-    const { deps, store, l1 } = resumeDeps({})
-    expect(
-      await resumeOxideRegistration(deps, {
-        expectedRecord: { account: FACTORY, nameHash: RECORD.nameHash },
-      }),
-    ).toBe("pending")
-    expect(l1.readUserAddress).not.toHaveBeenCalled()
-    expect(store.get(OWNER)?.phase).toBe("awaiting_deposit")
-  })
-
-  it("does not resume a selected record whose name changed while the tick was queued", async () => {
-    const { deps, store, l1 } = resumeDeps({})
-    expect(
-      await resumeOxideRegistration(deps, {
-        expectedRecord: { account: OWNER, nameHash: NO_NAME },
-      }),
-    ).toBe("pending")
-    expect(l1.readUserAddress).not.toHaveBeenCalled()
-    expect(store.get(OWNER)?.phase).toBe("awaiting_deposit")
-  })
-
-  it("leaves a terminal selected record closed", async () => {
-    const { deps, store, l1 } = resumeDeps({ phase: "failed_terminal" })
-    expect(
-      await resumeOxideRegistration(deps, {
-        expectedRecord: { account: OWNER, nameHash: RECORD.nameHash },
-      }),
-    ).toBe("idle")
-    expect(l1.readUserAddress).not.toHaveBeenCalled()
-    expect(store.get(OWNER)?.phase).toBe("failed_terminal")
-  })
-
-  it("confirms when the Registry resolves the name to our account", async () => {
-    const { deps, store, l1 } = resumeDeps({})
-    l1.readUserAddress.mockResolvedValue(OWNER)
-    expect(await resumeOxideRegistration(deps)).toBe("confirmed")
-    expect(store.get(OWNER)!.phase).toBe("confirmed")
-  })
-
-  it("reports taken when the name resolves to another account", async () => {
-    const { deps, store, l1 } = resumeDeps({})
-    l1.readUserAddress.mockResolvedValue("0x00000000000000000000000000000000000000ff" as Address)
-    expect(await resumeOxideRegistration(deps)).toBe("taken")
-    expect(store.get(OWNER)!.phase).toBe("failed_taken")
-  })
-
-  it("marks the record funded when a deposit at/above the floor lands", async () => {
-    const { deps, store, deposits } = resumeDeps({})
-    deposits.readBalance.mockResolvedValue(50n)
-    deposits.readFunding.mockResolvedValue([{ amount: 50n, txHash: `0x${"ee".repeat(32)}` }])
-    const out = await resumeOxideRegistration(deps)
-    expect(out).toBe("pending")
-    const rec = store.get(OWNER)!
-    expect(rec.phase).toBe("funded")
-    expect(rec.fundedAt).toBeDefined()
-    expect(rec.fundingTxHash).toBe(`0x${"ee".repeat(32)}`)
-  })
-
-  it.each([undefined, 1_000])(
-    "marks a record swept before any tick saw its funds as funded, keeping an earlier stamp (%s)",
-    async (fundedAt) => {
-      const SWEEP = `0x${"5e".repeat(32)}` as const
-      const { deps, store, deposits } = resumeDeps({ fundedAt })
-      deposits.readSweeps.mockResolvedValue([{ txHash: SWEEP }])
-      expect(await resumeOxideRegistration(deps)).toBe("pending")
-      expect(store.get(OWNER)).toMatchObject({
-        phase: "funded",
-        sweptAt: 5_000,
-        sweepTxHash: SWEEP,
-        fundedAt: fundedAt ?? 5_000,
-      })
-    },
-  )
-
-  it("reads funding off the balance, not the sum of transfers a refund left behind", async () => {
-    const { deps, store, deposits } = resumeDeps({})
-    // 13 in, refunded, 2 in: the transfers still sum past the floor of 10.
-    deposits.readFunding.mockResolvedValue([
-      { amount: 13n, txHash: `0x${"ee".repeat(32)}` },
-      { amount: 2n, txHash: `0x${"ef".repeat(32)}` },
-    ])
-    deposits.readBalance.mockResolvedValue(2n)
-    expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(store.get(OWNER)!.phase).toBe("awaiting_deposit")
-    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
-  })
-
-  it.each(["readBalance", "floor"] as const)(
-    "decides nothing about funding when %s rejects, and backs off instead of polling fast",
-    async (read) => {
-      const { deps, store, deposits } = resumeDeps({})
-      deposits.readBalance.mockResolvedValue(50n)
-      deposits[read].mockRejectedValue(new Error("rpc"))
-      expect(await resumeOxideRegistration(deps)).toBe("pending")
-      expect(store.get(OWNER)!.fundedAt).toBeUndefined()
-      // The transient window off the 5_000 clock: the detect cadence would hammer a failing read.
-      expect(store.get(OWNER)!.nextAttemptAt).toBe(35_000)
-    },
-  )
-
-  it("decides nothing about funding while the floor is unreadable, then decides on the next tick", async () => {
-    let clock = 5_000
-    const { deps, store, deposits } = resumeDeps({}, { now: () => clock })
-    deposits.readBalance.mockResolvedValue(50n)
-    deposits.readFunding.mockResolvedValue([{ amount: 50n, txHash: `0x${"ee".repeat(32)}` }])
-    deposits.floor.mockResolvedValueOnce(undefined)
-    expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(store.get(OWNER)!.phase).toBe("awaiting_deposit")
-    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
-
-    clock += 60_000
-    await resumeOxideRegistration(deps)
-    expect(store.get(OWNER)!.phase).toBe("funded")
-  })
-
-  it("never owes a broadcast on its own: the sheet that shows the address does", async () => {
-    const oweBroadcast = vi.fn(async () => {})
-    const { deps } = resumeDeps({ broadcast: false }, { oweBroadcast })
-    expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(oweBroadcast).not.toHaveBeenCalled()
-  })
-
-  it("re-signs an unpublished record on a forced tick and owes the fresh payload at once", async () => {
-    const session = sessionDeps()
-    const out = await startOxideRegistrationSession(session.deps)
-    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
-    const sign = signDeps()
-    const oweBroadcast = vi.fn(async () => {})
-    const { deps } = resumeDeps(session.store.get(OWNER)!, {
-      getSignDeps: vi.fn(async () => sign),
-      oweBroadcast,
-    })
-    expect(await resumeOxideRegistration(deps, { force: true })).toBe("pending")
-    expect(sign.accountService.signDomain).toHaveBeenCalledOnce()
-    expect(oweBroadcast).toHaveBeenCalledWith(expect.objectContaining({ account: OWNER }), {
-      payload: out.payload,
-      now: true,
-    })
-  })
-
-  it("owes the broadcast at once on a forced tick that brings no signer", async () => {
-    const oweBroadcast = vi.fn(async () => {})
-    const { deps } = resumeDeps({ broadcast: false }, { oweBroadcast })
-    expect(await resumeOxideRegistration(deps, { force: true })).toBe("pending")
-    expect(oweBroadcast).toHaveBeenCalledWith(expect.objectContaining({ account: OWNER }), {
-      now: true,
-    })
-  })
-
-  it("renews a spent-rail record's claim on a forced tick, publishing nothing", async () => {
-    const deps_ = signDeps()
-    const oweBroadcast = vi.fn(async () => {})
-    const { deps, store } = resumeDeps(
-      {
-        broadcast: false,
-        replaced: { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true },
-      },
-      { getSignDeps: vi.fn(async () => deps_), oweBroadcast },
-    )
-    expect(await resumeOxideRegistration(deps, { force: true })).toBe("pending")
-    expect(deps_.accountService.signDomain).toHaveBeenCalledOnce()
-    expect(oweBroadcast).not.toHaveBeenCalled()
-    expect(store.get(OWNER)).toMatchObject({ broadcast: false })
-  })
-
-  it("leaves a spent-rail record's claim alone on a forced tick that brings no signer", async () => {
-    const { deps, store } = resumeDeps({
-      broadcast: false,
-      replaced: { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true },
-    })
-    expect(await resumeOxideRegistration(deps, { force: true })).toBe("pending")
-    expect(store.get(OWNER)).toMatchObject({ retries: 0, broadcast: false })
-  })
-})
-
-describe("rebuildRegistrationBroadcast", () => {
-  it("rebuilds exactly the broadcast the session would have sent, counting the attempt", async () => {
-    const session = sessionDeps()
-    const out = await startOxideRegistrationSession(session.deps)
-    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
-    const { deps, store } = resumeDeps(session.store.get(OWNER)!)
-    const result = await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, signDeps())
-    expect(result).toEqual({ kind: "payload", payload: out.payload })
-    expect(store.get(OWNER)!.retries).toBe(1)
-  })
-
-  it.each([
-    [
-      "the claim budget ran out",
-      { reason: "claim_attempts_exhausted" },
-      429,
-      "failed",
-      "failed_terminal",
-    ],
-    ["the name was reserved", { reason: "name_reserved" }, 409, "taken", "failed_taken"],
-  ])("closes the record when %s", async (_, body, status, outcome, phase) => {
-    const { deps, store } = resumeDeps({ broadcast: false })
-    const sign = signDeps(
-      vi.fn(async () => Promise.reject(new AccountServiceError(status, "no", body))),
-    )
-    expect(await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, sign)).toEqual({
-      kind: "closed",
-      outcome,
-    })
-    expect(store.get(OWNER)!.phase).toBe(phase)
-  })
-
-  it("waits, spending nothing, while another account is unlocked", async () => {
-    const { deps, store, l1 } = resumeDeps({ broadcast: false })
-    l1.predictAccountAddress.mockResolvedValue(FACTORY)
-    const sign = signDeps()
-    expect((await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, sign)).kind).toBe("wait")
-    expect(sign.accountService.signDomain).not.toHaveBeenCalled()
-    expect(store.get(OWNER)!.retries).toBe(0)
-  })
-
-  it("waits when the re-issued quote prices another fee than the address committed", async () => {
-    const { deps, store, deposits } = resumeDeps({ broadcast: false })
-    deposits.scheduleFee.mockResolvedValue(2n)
-    expect((await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, signDeps())).kind).toBe(
-      "wait",
-    )
-  })
-
-  it("renews the claim of a spent-rail record and publishes nothing", async () => {
-    const { deps, store } = resumeDeps({
-      replaced: { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true },
-    })
-    const sign = signDeps()
-    expect(await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, sign)).toEqual({
-      kind: "spent",
-    })
-    expect(sign.accountService.signDomain).toHaveBeenCalledOnce()
-  })
-
-  // A clean record whose derivation moved is dropped only once the chain confirms the old address
-  // is empty: an unread balance holds it.
-  it("holds a record whose derivation moved while its old address cannot be read", async () => {
-    const moved = "0x00000000000000000000000000000000000000b9" as Address
-    const { deps, store, deposits } = resumeDeps({ broadcast: false, sipaAddress: moved })
-    deposits.readBalance.mockRejectedValue(new Error("rpc"))
-    expect((await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, signDeps())).kind).toBe(
-      "wait",
-    )
-    expect(store.get(OWNER)).not.toBeNull()
-    deposits.readBalance.mockResolvedValue(0n)
-    expect(await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, signDeps())).toEqual({
-      kind: "closed",
-      outcome: "failed",
-    })
-    expect(store.get(OWNER)).toBeNull()
-  })
-
-  it("rebuilds an address shown before the wallet's salt key from the salt seeded with it", async () => {
-    const shown = "0x00000000000000000000000000000000000000b9" as Address
-    const seeded = `0x${"03".repeat(32)}` as Hex
-    const { deps, store } = resumeDeps({ broadcast: false, sipaAddress: shown, fundedAt: 1 })
-    const seededSipaSalt = vi.fn(async () => seeded)
-    const sign = {
-      ...signDeps(),
-      seededSipaSalt,
-      deriveRegistrationSipa: vi.fn(async (input: { sharedSecretSalt?: Hex }) =>
-        input.sharedSecretSalt === seeded
-          ? { ...DERIVATION, sipaAddress: shown, sharedSecretSalt: seeded }
-          : DERIVATION,
-      ),
-    }
-    expect(await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, sign)).toMatchObject({
-      kind: "payload",
-      payload: { sipaAddress: shown, sharedSecretSalt: seeded },
-    })
-    expect(seededSipaSalt).toHaveBeenCalledWith(shown)
-  })
-
-  it("holds a funded record whose seeded salt does not derive its address either", async () => {
-    const shown = "0x00000000000000000000000000000000000000b9" as Address
-    const { deps, store } = resumeDeps({ broadcast: false, sipaAddress: shown, fundedAt: 1 })
-    const sign = { ...signDeps(), seededSipaSalt: vi.fn(async () => `0x${"03".repeat(32)}` as Hex) }
-    expect(await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, sign)).toMatchObject({
-      kind: "wait",
-      reason: "The address no longer derives",
-    })
-    expect(sign.accountService.signDomain).not.toHaveBeenCalled()
-  })
-
-  it("has nothing to rebuild for a record that already ended", async () => {
-    const { deps, store } = resumeDeps({ phase: "confirmed" })
-    const sign = signDeps()
-    expect(await rebuildRegistrationBroadcast(deps, store.get(OWNER)!, sign)).toEqual({
-      kind: "closed",
-      outcome: "failed",
-    })
-    expect(sign.accountService.signDomain).not.toHaveBeenCalled()
-  })
-})
-
-describe("recordRegistrationBroadcastSent", () => {
-  it("stamps the record whose address it published", async () => {
-    const store = new FakeStore()
-    await store.upsert(OWNER, { sipaAddress: SIPA, broadcast: false }, {} as never)
-    await recordRegistrationBroadcastSent(store, OWNER, SIPA)
-    expect(store.get(OWNER)).toMatchObject({ broadcast: true })
-  })
-
-  it("marks the replacement spent, not broadcast, when the account moved on meanwhile", async () => {
-    const store = new FakeStore()
-    await store.upsert(
-      OWNER,
-      {
-        sipaAddress: OTHER_SIPA,
-        broadcast: false,
-        replaced: { sipaAddress: SIPA, refunded: false, broadcastSpent: false },
-      },
-      {} as never,
-    )
-    await recordRegistrationBroadcastSent(store, OWNER, SIPA)
-    expect(store.get(OWNER)).toMatchObject({
-      sipaAddress: OTHER_SIPA,
-      broadcast: false,
-      replaced: { sipaAddress: SIPA, refunded: false, broadcastSpent: true },
-    })
-  })
-})
-
-it("signs the original consent digest for an adopted legacy registration SIPA", async () => {
-  const { recoveryCommitment: _commitment, ...common } =
-    DERIVATION.sipaArgs as import("@oxide/l1-contracts").SipaDeployArgs
-  const legacy = { ...DERIVATION, sipaArgs: { ...common, recoveryAddress: OWNER } }
-  const { deps } = sessionDeps({ deriveRegistrationSipa: async () => legacy })
-  const result = await startOxideRegistrationSession(deps)
-  if (result.status !== "awaiting_deposit") throw new Error("unreachable")
-  expect(
-    await recoverAddress({
-      hash: consentDigest(RECORD_DATA, ENV.l1ChainId, AMR, SIPA),
-      signature: result.payload.consentSig,
-    }),
-  ).toBe(deriveBootstrapKey(MSK).address)
 })

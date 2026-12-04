@@ -36,13 +36,13 @@ CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app`
 | Data | RDS Postgres 16 `obsidion-<env>-db`; bastion for access; S3 `obsidion-deploy-state-<env>` for contract deploy resume state |
 | Edge | ALB; CloudFront for `account.`, `api.`, `wallet.`, `cdn.`, `addresses.`; WAFs; `*.<zone>` certificates; Route 53 records |
 | Wallet | S3 bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda ([hosting](../docs/web-wallet-hosting.md)) |
-| Staging only | Wallet PR preview distribution; prod-backed preview host for `*.preview.zk.money` and its publish role (`web-wallet-preview-role.tf`) |
+| Staging only | Wallet PR preview distribution; prod-backed preview host for `*.preview.zk.money`; legacy preview publish role awaiting retirement (`web-wallet-preview-role.tf`) |
 | Prod only | Tag redirect for `*.zk.money` |
 | Keys | KMS domain-owner key for account-service (staging, prod) |
 | Monitoring | Alarms, dashboard `obsidion-<env>-operations`, SNS topics |
 | Facts | SSM `/obsidion/<env>/facts/*` for deploy scripts (`ssm-facts.tf`) |
 
-It creates no SSM secret values and no CI roles except the prod-backed preview publish role. CI roles live in the [account roots](../README.md#terraform-roots).
+It creates no SSM secret values. CI roles live in the [account roots](../README.md#terraform-roots). The app root retains the legacy prod-backed preview publish role until the [shared preview role cutover](../docs/web-wallet-hosting.md#shared-preview-role-cutover) finishes.
 
 ## What differs per tier
 
@@ -83,45 +83,6 @@ Set these with `-var` for one run. Everything per tier belongs in `environment.t
 | `backend_waf_rate_limit_per_5min`, `web_wallet_waf_rate_limit_per_5min` | `5000`, `2000` | Per-IP limits |
 | `web_wallet_proxy_lambda_zip_path` | stub zip | Code for a newly created proxy Lambda; the publish script ships the real code |
 | `config_service_bucket_name` | `obsidion-<env>-config-service` | Override the profile bucket name |
-| `cloud_console_reader`, `cloud_console_reader_enabled` | `null`, `true` | See below |
-
-## cloud-console reader
-
-The cloud console (repo `aztec-labs-eng/cloud-console`) reads error reports from this tier's `zkmoney_api` database. For each tier, the [`cloud-console-reader`](../modules/app-tier/modules/cloud-console-reader/README.md) module creates an IAM role the console can assume and a KMS key for the stored credential.
-
-No tier has a reader today: `local.cloud_console_task_role_arn` in `environment.tf` is `null`, and while it is null the checked-in settings create nothing.
-
-Which reader a run creates:
-
-| Inputs | Result |
-| --- | --- |
-| `-var cloud_console_reader_enabled=false` | No reader. An existing one is planned for removal |
-| `-var cloud_console_reader=<object>` | Exactly that reader |
-| Neither | The tier's checked-in entry in `environment.tf`, if the task role ARN is set |
-
-### Enable a tier
-
-1. In the console repo's `infra/console`, read `terraform output -raw task_role_arn` (after the console bootstrap created the role).
-2. Check for an existing reader and copy its values into the tier's entry if there is one. A different parameter name breaks the stored credential.
-
-   ```sh
-   iac/scripts/tf.sh <env> zkmoney-app state list module.app_tier.module.cloud_console_reader
-   iac/scripts/tf.sh <env> zkmoney-app output cloud_console_reader
-   ```
-
-3. Set `cloud_console_task_role_arn` in `environment.tf` and plan both tiers. A tier without a reader adds `aws_iam_role.reader`, `aws_iam_role_policy.reader`, `aws_kms_key.reader` and `aws_kms_alias.reader`; a matching existing reader shows no change.
-4. After the apply, take `role_arn`, `parameter_arn`, `kms_key_alias` and `registry_entry` from `output cloud_console_reader`, then:
-   - add `role_arn` to `cloud_console.reader_role_arns` in [`iac/accounts/staging`](../accounts/staging/README.md) and to `reader_role_arns` in the console repo, keeping the other tier's ARN;
-   - create the database login and store its credential with `iac/scripts/cloud-console-reader-secret.sh` ([module README](../modules/app-tier/modules/cloud-console-reader/README.md)). `VERIFIED_REPORT_ENVIRONMENT` must equal `registry_entry.reportEnvironment`;
-   - the console owner copies `registry_entry` into the console's `ENVIRONMENTS` parameter and adds `enabled`;
-   - give the console a private network path to the tier's RDS. Nothing here creates it.
-
-### Remove a reader
-
-Removal deletes the role and schedules the KMS key for deletion. The SSM parameter and the database login stay. A reader created again later has a new key, so run `cloud-console-reader-secret.sh --rotate` before the console can read again.
-
-- One run: `-var cloud_console_reader_enabled=false`.
-- For good: set the tier's entry to `null` in a reviewed change, and remove its ARN from both `reader_role_arns` lists and from the console's `ENVIRONMENTS`.
 
 ## Useful outputs
 
@@ -130,9 +91,8 @@ Removal deletes the role and schedules the KMS key for deletion. The SSM paramet
 | `bastion_instance_id`, `rds_endpoint`, `rds_master_secret_arn` | Database access and bootstrap |
 | `domain_owner_alias`, `domain_owner_key_arn` | Deriving the account-service signer address |
 | `config_service_bucket`, `config_service_distribution_id` | Profile rollback |
-| `web_wallet_prod_preview_auth_kvs_arn`, `web_wallet_prod_preview_publish_role_arn` | Prod-backed preview host (staging) |
+| `web_wallet_prod_preview_auth_kvs_arn`, `web_wallet_prod_preview_publish_role_arn` | Prod-backed preview auth store and legacy publish role (staging) |
 | `observability_dashboard_name`, `observability_alert_topic_arn` | Monitoring |
-| `cloud_console_reader` | Console wiring |
 
 ## `moved.tf`
 

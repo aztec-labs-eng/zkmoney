@@ -6,10 +6,20 @@
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { type TestTokenContract, ClaimFPCContract, type ContractService } from "@obsidion/contracts"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
+import type { ArrayType, ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
+import type { TxHash } from "@aztec-labs/stdlib/tx"
+import {
+  type TestTokenContract,
+  ClaimFPCContract,
+  type ContractService,
+  DEFAULT_CONTRACTS,
+  getHardcodedArtifact,
+  registerContractInPXE,
+} from "@obsidion/contracts"
 import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
@@ -44,7 +54,7 @@ import {
   freshFundedUser,
   intentsAuthWitHash,
   railMaxTx,
-  repointContractService,
+  ownContractService,
   s,
   setupClaimFpcSuite,
 } from "./suite.js"
@@ -225,6 +235,59 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             sendOptsFor(fresh.account, messageRailAlt, flavor),
           ),
         )
+      },
+      TIMEOUT * 2,
+    )
+
+    it(
+      "onboards a user whose first batch is a full noticeboard post",
+      async () => {
+        // A registration's recovery entries: one `post` at the most posts a call takes, which is
+        // what the call's budget is read off.
+        const fresh = await freshFundedUser()
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.noticeboard)
+        const instance = await getContractInstanceFromInstantiationParams(artifact, {
+          salt: new Fr(0n),
+        })
+        await registerContractInPXE(wallet.pxe, instance, artifact)
+        const tags = artifact.functions.find((fn) => fn.name === "post")!.parameters[0]!
+        const posts = (tags.type as ArrayType).length
+        const innerCalls = (
+          await Contract.at(instance.address, artifact, wallet).methods.post!(
+            Array.from({ length: posts }, () => Fr.random()),
+            Array.from({ length: posts }, () =>
+              Array.from({ length: PRIVATE_LOG_CIPHERTEXT_LEN }, () => Fr.random()),
+            ),
+            posts,
+          ).request()
+        ).calls
+
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: messageRailAlt.railId,
+          policy: messageRailAlt.policy,
+          user: fresh.account.getAddress(),
+          innerCalls,
+          classWitnesses: [],
+          gate: registrationGate(registrant, { leafIndex }),
+        })
+
+        const flavor = "subscribe[registration,noticeboard.post]"
+        const sent = await wallet.sendTx(
+          payload,
+          withClaimFpcGasRecord(
+            flavor,
+            payload,
+            sendOptsFor(fresh.account, messageRailAlt, flavor),
+          ),
+        )
+        const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
+        const effect = await wallet.node.getTxEffect(txHash)
+        // One log per post, plus the subscription note's delivery log.
+        expect(effect!.data.privateLogs).toHaveLength(posts + 1)
       },
       TIMEOUT * 2,
     )
@@ -411,67 +474,62 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         // The phone-in-the-ocean case. The note delivers `onchain_unconstrained`, and the rail's
         // witnesses re-derive from the master secret and chain data, so a wallet rebuilt from them
         // keeps its subscription without needing the message again.
-        const freshWallet = await ObsidionWalletTest.create(wallet.node, {
-          dataDirectory: `pxe-registration-resync-${Date.now()}`,
-        })
-        try {
-          // `createObsidionAccount` registers the account through the ContractService singleton's
-          // PXE, so the singleton has to point at the new one or the account lands in the old PXE
-          // and nothing it owns is ever discovered.
-          repointContractService(freshWallet.pxe)
-          const restored = await freshWallet.createObsidionAccount(msgSecret, msgProvider)
-          expect(restored.getAddress().toString()).toBe(msgUser.getAddress().toString())
-          await freshWallet.registerContract(
-            (await wallet.node.getContract(fpc.fpcAddress))!,
-            fpc.fpcArtifact,
-          )
-          await freshWallet.registerContract(
-            (await wallet.node.getContract(token.address))!,
-            token.artifact,
-          )
-          await freshWallet.pxe.sync()
+        const freshWallet = await ObsidionWalletTest.create(
+          wallet.node,
+          { dataDirectory: `pxe-registration-resync-${Date.now()}` },
+          undefined,
+          { contractService: ownContractService },
+        )
+        const restored = await freshWallet.createObsidionAccount(msgSecret, msgProvider)
+        expect(restored.getAddress().toString()).toBe(msgUser.getAddress().toString())
+        await freshWallet.registerContract(
+          (await wallet.node.getContract(fpc.fpcAddress))!,
+          fpc.fpcArtifact,
+        )
+        await freshWallet.registerContract(
+          (await wallet.node.getContract(token.address))!,
+          token.artifact,
+        )
+        await freshWallet.pxe.sync()
 
-          // Discovery alone, before spending anything: the note is back from chain data.
-          expect(
-            Boolean(
-              (
-                await ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, freshWallet)
-                  .methods.has_subscription(restored.getAddress(), messageRail.railId)
-                  .simulate({ from: restored.getAddress() })
-              ).result,
-            ),
-          ).toBe(true)
-
-          const usesBefore = Number(
+        // Discovery alone, before spending anything: the note is back from chain data.
+        expect(
+          Boolean(
             (
-              await fpcContract.methods
-                .get_subscription_uses(msgUser.getAddress(), messageRail.railId)
-                .simulate({ from: msgUser.getAddress() })
+              await ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, freshWallet)
+                .methods.has_subscription(restored.getAddress(), messageRail.railId)
+                .simulate({ from: restored.getAddress() })
             ).result,
-          )
-          await freshWallet.sendTx(
-            await buildClaimSponsorPayload({
-              fpcAddress: fpc.fpcAddress,
-              fpcArtifact: fpc.fpcArtifact,
-              railId: messageRail.railId,
-              policy: messageRail.policy,
-              user: restored.getAddress(),
-              innerCalls: [(await token.methods.noop().request()).calls[0]!],
-            }),
-            sendOptsFor(restored, messageRail),
-          )
+          ),
+        ).toBe(true)
 
-          const usesAfter = Number(
-            (
-              await fpcContract.methods
-                .get_subscription_uses(msgUser.getAddress(), messageRail.railId)
-                .simulate({ from: msgUser.getAddress() })
-            ).result,
-          )
-          expect(usesBefore - usesAfter).toBe(1)
-        } finally {
-          repointContractService(wallet.pxe)
-        }
+        const usesBefore = Number(
+          (
+            await fpcContract.methods
+              .get_subscription_uses(msgUser.getAddress(), messageRail.railId)
+              .simulate({ from: msgUser.getAddress() })
+          ).result,
+        )
+        await freshWallet.sendTx(
+          await buildClaimSponsorPayload({
+            fpcAddress: fpc.fpcAddress,
+            fpcArtifact: fpc.fpcArtifact,
+            railId: messageRail.railId,
+            policy: messageRail.policy,
+            user: restored.getAddress(),
+            innerCalls: [(await token.methods.noop().request()).calls[0]!],
+          }),
+          sendOptsFor(restored, messageRail),
+        )
+
+        const usesAfter = Number(
+          (
+            await fpcContract.methods
+              .get_subscription_uses(msgUser.getAddress(), messageRail.railId)
+              .simulate({ from: msgUser.getAddress() })
+          ).result,
+        )
+        expect(usesBefore - usesAfter).toBe(1)
       },
       TIMEOUT * 3,
     )

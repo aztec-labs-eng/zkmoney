@@ -1,0 +1,83 @@
+import { Modal } from "../parts/Modal"
+import type { PaymentRequest } from "@obsidion/front-core"
+import {
+  ConfirmationSheetDetailRow,
+  Icon,
+  PrimaryGradientButton,
+  StatusBadge,
+} from "@obsidion/web-ds"
+import { whenLabel } from "../parts/detailRows"
+import { requestAmountLabel } from "../parts/format"
+import { PayModalChrome } from "../parts/PayModalChrome"
+import { fmt } from "../../lib/fmt"
+import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/IncomingRequestDetailModal.copy"
+
+/**
+ * "You owe" sheet for a pending incoming request: Decline or go pay it. A request from outside the
+ * contact book carries a warning, and paying it saves the requester.
+ */
+export function IncomingRequestDetailModal({
+  request,
+  fromNonContact = false,
+  now,
+  onClose,
+  onDecline,
+  onSend,
+}: {
+  request: PaymentRequest
+  fromNonContact?: boolean
+  /** Which day reads as today. */
+  now: number
+  onClose: () => void
+  onDecline: () => void
+  onSend: () => void
+}) {
+  const amount = requestAmountLabel(request.amount)
+  const handle = `${request.contactTag}.zk.money`
+  return (
+    <Modal variant="bare" label={copy.label} className="ww-txd ww-txd--request" onClose={onClose}>
+      <PayModalChrome
+        name={request.contactTag}
+        title={amount}
+        subtitle={
+          <>
+            <span className="ww-txd__owe">{copy.youOwe}</span>
+            {whenLabel(request.createdAt, now)}
+          </>
+        }
+        onClose={onClose}
+      />
+      {fromNonContact && (
+        <div className="ww-withdraw__warning" data-tone="warning" role="note">
+          <span className="ww-withdraw__warning-head">
+            <Icon name="shield-exclamation" size={16} />
+            {fmt(copy.notContact, { handle })}
+          </span>
+          <div className="ww-withdraw__warning-body">
+            <p>{copy.notContactWarning}</p>
+          </div>
+        </div>
+      )}
+      <div className="ww-txd__card">
+        {fromNonContact && <ConfirmationSheetDetailRow label={copy.from} value={handle} />}
+        <ConfirmationSheetDetailRow
+          label={copy.status}
+          value={<StatusBadge label={copy.unpaid} badgeStyle="awaitingClaim" />}
+        />
+        {!fromNonContact && <ConfirmationSheetDetailRow label={copy.to} value={handle} />}
+        {request.note && <ConfirmationSheetDetailRow label={copy.note} value={request.note} />}
+        <ConfirmationSheetDetailRow label={copy.fee} value={copy.free} />
+        {!fromNonContact && (
+          <>
+            <hr className="ww-divider" />
+            <ConfirmationSheetDetailRow label={copy.amount} value={amount} />
+          </>
+        )}
+      </div>
+      <div className="ww-txd__actions">
+        <PrimaryGradientButton title={copy.decline} buttonStyle="secondary" onClick={onDecline} />
+        <PrimaryGradientButton title={copy.send} onClick={onSend} />
+      </div>
+    </Modal>
+  )
+}

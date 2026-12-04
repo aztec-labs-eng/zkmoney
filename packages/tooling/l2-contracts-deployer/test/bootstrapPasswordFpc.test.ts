@@ -74,7 +74,7 @@ describe("CI state round-trip", () => {
     // The claim secret is only recoverable if CI carries this file between runs; it lives beside
     // state.json, so adding one and forgetting the other silently strands a bridged deposit.
     const script = readFileSync(
-      join(import.meta.dirname, "../../../../.github/scripts/contracts-deploy.sh"),
+      join(import.meta.dirname, "../../deployctl/bash/contracts/run_contract_deployer.sh"),
       "utf8",
     )
     expect(script).toContain(BOOTSTRAP_CLAIM_FILE)

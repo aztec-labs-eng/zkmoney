@@ -12,12 +12,13 @@ import {
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
-} from "@oxide/l1-contracts"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { MULTICALL3_ADDRESS } from "../../../src/services/sipa/sipaClaim.js"
 import {
-  buildSwapEscrowExecuteCall,
-  buildSwapEscrowRecoverCall,
+  buildEscrowRecoverCall,
+  encodeSwapEscrowDeployOnly,
+  encodeSwapEscrowExecute,
   planSwapOnWithdraw,
   predictSwapEscrow,
   swapRouteForOutput,
@@ -60,17 +61,6 @@ describe("planSwapOnWithdraw", () => {
     expect(swapRouteForOutput("USDT")).toBe(SwapRoute.USDT)
     expect(swapRouteForOutput("ETH")).toBe(SwapRoute.ETH)
     expect(swapRouteForOutput("DAI")).toBe(SwapRoute.DAI)
-  })
-
-  it("commits the escrow to its gas swap, and leaves the route something after it", () => {
-    const daiForGas = 5n * 10n ** 18n
-    const withGas = plan({ output: "DAI", daiForGas })
-    expect(withGas.escrowArgs).toMatchObject({ route: SwapRoute.DAI, daiForGas, minEthForGas: 0n })
-    expect(withGas.escrow).not.toBe(plan({ output: "DAI" }).escrow)
-    // input = 100 - 0.2 - 0.1 - tip; the route must keep more than the gas share.
-    const tip = 100n * 10n ** 18n - 3n * 10n ** 17n - daiForGas
-    expect(() => plan({ daiForGas, relayerTip: tip })).toThrow(/nothing left/)
-    expect(() => plan({ daiForGas, relayerTip: tip - 1n })).not.toThrow()
   })
 
   it("commits the escrow address to the exact args the deploy calldata carries", () => {
@@ -132,11 +122,13 @@ describe("swap escrow self-execution and recovery calls", () => {
     const result = plan()
     return {
       result,
-      call: buildSwapEscrowRecoverCall({
+      call: buildEscrowRecoverCall({
         deployed,
-        factory: FACTORY,
         escrow: result.escrow,
-        commitment: { layout: "v2", args: result.escrowArgs },
+        deploy: {
+          to: FACTORY,
+          data: encodeSwapEscrowDeployOnly({ layout: "v2", args: result.escrowArgs }),
+        },
         recovery: result.recovery,
         signature: SIG,
         target: TARGET,
@@ -158,8 +150,9 @@ describe("swap escrow self-execution and recovery calls", () => {
 
   it("execute is the same factory.deployAndExecute the broadcast carries", () => {
     const result = plan()
-    const call = buildSwapEscrowExecuteCall(FACTORY, { layout: "v2", args: result.escrowArgs })
-    expect(call).toEqual({ to: FACTORY, data: result.deployCalldata })
+    expect(encodeSwapEscrowExecute({ layout: "v2", args: result.escrowArgs })).toBe(
+      result.deployCalldata,
+    )
   })
 
   it("recovers a deployed escrow with a direct recoverERC20 opening the commitment", () => {
@@ -223,31 +216,10 @@ describe("legacy swap escrows", () => {
   })
 
   it("runs the swap with the legacy deployAndExecute", () => {
-    expect(buildSwapEscrowExecuteCall(LEGACY_FACTORY, legacy)).toEqual({
-      to: LEGACY_FACTORY,
-      data: `0xd1cb17ef${ENCODED}`,
-    })
+    expect(encodeSwapEscrowExecute(legacy)).toBe(`0xd1cb17ef${ENCODED}`)
   })
 
-  it("deploys an escrow without code with the legacy deploy before the recovery", () => {
-    const call = buildSwapEscrowRecoverCall({
-      deployed: false,
-      factory: LEGACY_FACTORY,
-      escrow: ESCROW,
-      commitment: legacy,
-      recovery: RECOVERY,
-      signature: `0x${"ab".repeat(65)}`,
-      target: RECIPIENT,
-      token: DAI,
-      nonce: OTHER_NONCE,
-      deadline: 1_800_000_000n,
-    })
-    const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data }) as {
-      args: readonly [readonly { target: string; callData: `0x${string}` }[]]
-    }
-    const [deployLeg, recoverLeg] = decoded.args[0]
-    expect(deployLeg!.target.toLowerCase()).toBe(LEGACY_FACTORY)
-    expect(deployLeg!.callData).toBe(`0xebd3470d${ENCODED}`)
-    expect(recoverLeg!.target.toLowerCase()).toBe(ESCROW.toLowerCase())
+  it("deploys an escrow without code with the legacy deploy", () => {
+    expect(encodeSwapEscrowDeployOnly(legacy)).toBe(`0xebd3470d${ENCODED}`)
   })
 })

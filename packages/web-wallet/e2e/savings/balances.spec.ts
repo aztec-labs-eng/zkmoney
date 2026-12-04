@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, signalledPolls, test, type Page } from "../support/test"
 import { pacedMiner } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -7,7 +7,7 @@ import {
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
-  readAccountStorage,
+  readAccountRecords,
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
@@ -22,10 +22,21 @@ import { depositIntoWallet, navigateTo } from "../support/wallet"
  * out, so the recovered device holds an unspent deposit that only the replay of its moves finds.
  */
 const DEPOSIT_TOKENS = 40n
-const MOVES_KEY = "@obsidion/savings/moves"
 const SAMPLE_MS = 100
-const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 150_000)
-const CLAIM_WATCH_MS = 15_000
+/**
+ * How long a figure is watched for a late change: a live stack's polls run on their own intervals, so the watch spans
+ * them; in a world every poll runs as soon as the chains change, so a few seconds cover every pass that could still
+ * move a figure.
+ */
+const watchFor = (worldMs: number, liveMs: number) => (signalledPolls ? worldMs : liveMs)
+/** After recovery: on a live stack a fixed window; in a world, from the balance settling. */
+const RECOVERY_WATCH_MS = Number(
+  process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? watchFor(5_000, 150_000),
+)
+const CLAIM_WATCH_MS = watchFor(3_000, 15_000)
+const BEFORE_WIPE_WATCH_MS = watchFor(3_000, 20_000)
+/** How often a watch checks whether what it waits for happened. */
+const UNTIL_CHECK_MS = signalledPolls ? 100 : 1_000
 const CLAIM_TIMEOUT_MS = 900_000
 /** Fee rises a move may confirm through; the shared stack's L1 gas moves between review and confirm. */
 const MAX_REQUOTES = 3
@@ -36,7 +47,7 @@ type Role = "landing" | "leaving"
 
 interface StoredMove {
   direction: Direction
-  deposit?: { claimed: boolean }
+  phase: string
 }
 
 interface Sample {
@@ -75,7 +86,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   ]
 
   await page.getByRole("button", { name: "Select account" }).click()
-  const before = await watchFigures(page, 20_000)
+  const before = await watchFigures(page, BEFORE_WIPE_WATCH_MS)
   const mainBefore = last(before, "main")!
   const savingsBefore = last(before, "savings")!
   console.log(`--- before the wipe: main ${mainBefore} | savings ${savingsBefore}`)
@@ -89,7 +100,15 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
 
   // The account menu lists both balances; it stays open until something outside it is pressed.
   await page.getByRole("button", { name: "Select account" }).click()
-  const samples = await watchFigures(page, RECOVERY_WATCH_MS)
+  const samples = await watchFigures(
+    page,
+    RECOVERY_WATCH_MS,
+    signalledPolls
+      ? async () =>
+          (await page.evaluate(() => (window as { bootOrder?: BootOrder }).bootOrder?.settled)) !==
+          undefined
+      : undefined,
+  )
   // Balance first: the figure shows from the first notes read, as syncing, before the balance settles.
   const boot = await page.evaluate(() => (window as { bootOrder?: BootOrder }).bootOrder)
   expect(boot?.figure?.busy, "the first figure did not show as syncing").toBe(true)
@@ -121,7 +140,7 @@ async function move(
   log: string[],
 ): Promise<string[]> {
   const claimed = async () =>
-    (await moves(page)).filter((m) => m.direction === direction && m.deposit?.claimed).length
+    (await moves(page)).filter((m) => m.direction === direction && m.phase === "claimed").length
   const claimedBefore = await claimed()
   await page
     .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
@@ -164,12 +183,26 @@ async function move(
   return found
 }
 
-const moves = async (page: Page): Promise<StoredMove[]> =>
-  Object.values((await readAccountStorage<Record<string, StoredMove>>(page, MOVES_KEY)) ?? {})
+const moves = (page: Page): Promise<StoredMove[]> => readAccountRecords<StoredMove>(page, "moves")
 
-const text = async (page: Page, selector: string): Promise<string | null> => {
-  const node = page.locator(selector).first()
-  return (await node.count()) ? await node.innerText().catch(() => null) : null
+/**
+ * Runs in the page: Home's figures and whether the balance shows as syncing, at one instant. Read
+ * in separate calls, a figure that settles just as the syncing ends reads as changing after it.
+ */
+function readFigures(): Omit<Sample, "at"> {
+  const text = (selector: string) =>
+    document.querySelector<HTMLElement>(selector)?.innerText ?? null
+  const option = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((node) => node.textContent?.includes(name))
+      ?.querySelector("strong")?.innerText ?? null
+  const menu = document.querySelector('[role="listbox"][aria-label="Accounts"]')
+  return {
+    main: menu ? option("Main Account") : text('[data-testid="wallet-balance"]'),
+    savings: menu ? option("Savings") : text('[data-testid="savings-balance"]'),
+    earned: text(".ww-home__earned b"),
+    busy: document.querySelector('.ww-home__balance-value[aria-busy="true"]') !== null,
+  }
 }
 
 /**
@@ -187,21 +220,9 @@ async function watchFigures(
   let checked = 0
   while (Date.now() < end) {
     if (Date.now() > start + CLAIM_TIMEOUT_MS) throw new Error("the move was never claimed")
-    const menu = page.getByRole("listbox", { name: "Accounts" })
-    const [main, savings, earned] = (await menu.count())
-      ? await Promise.all([
-          text(page, '[role="option"]:has-text("Main Account") strong'),
-          text(page, '[role="option"]:has-text("Savings") strong'),
-          text(page, ".ww-home__earned b"),
-        ])
-      : await Promise.all([
-          text(page, '[data-testid="wallet-balance"]'),
-          text(page, '[data-testid="savings-balance"]'),
-          text(page, ".ww-home__earned b"),
-        ])
-    const busy = (await page.locator('.ww-home__balance-value[aria-busy="true"]').count()) > 0
-    samples.push({ at: Date.now() - start, main, savings, earned, busy })
-    if (until && end === Infinity && Date.now() - checked >= 1_000) {
+    const figures = await page.evaluate(readFigures)
+    samples.push({ at: Date.now() - start, ...figures })
+    if (until && end === Infinity && Date.now() - checked >= UNTIL_CHECK_MS) {
       checked = Date.now()
       if (await until()) end = Date.now() + ms
     }

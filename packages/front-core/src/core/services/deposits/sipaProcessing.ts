@@ -4,7 +4,7 @@
  * does not say why an earlier sweep attempt failed, and it does not promise that a relayer will sweep the deposit
  * once capacity returns.
  */
-import { isUnfundedSipaDeposit, type SIPADepositRecord } from "./SIPADepositStore"
+import { isUnfundedSipaDeposit, type SipaDeposit } from "../../../engine/deposits/sipaDeposits"
 import { isStuckSweep } from "./sipaStuck"
 
 /** Settlement-token amounts in base units, with the decimals to show them. */
@@ -48,17 +48,6 @@ export type SipaProcessingReason =
 
 export type SipaProcessingKind = SipaProcessingReason["kind"]
 
-/** One wording per reason, so the activity row, the detail sheet and the notification agree. */
-export const SIPA_PROCESSING_COPY: Record<SipaProcessingKind, { headline: string; short: string }> =
-  {
-    "capacity": { headline: "Waiting for network capacity", short: "Waiting for capacity" },
-    "ceiling": { headline: "Too large for network capacity", short: "Too large to process" },
-    "operation-cap": { headline: "Too large for one deposit", short: "Too large to process" },
-    "processing": { headline: "Waiting for processing", short: "Waiting for processing" },
-    "checking": { headline: "Checking deposit status", short: "Checking status" },
-    "unavailable": { headline: "Reason unavailable", short: "Reason unavailable" },
-  }
-
 /** A confirmed reason the manual sweep cannot land now. */
 export interface SipaSweepBlocker {
   kind: "capacity" | "ceiling" | "operation-cap"
@@ -75,11 +64,11 @@ export interface SipaProcessingState {
 
 /** Funds sit at the deposit address and no sweep of them has been seen. */
 export function isAwaitingSweep(
-  record: Pick<SIPADepositRecord, "phase" | "amount" | "sweepTxHash" | "inboxIndex" | "netAmount">,
+  record: Pick<SipaDeposit, "phase" | "amount" | "sweepTxHash" | "inboxIndex" | "netAmount">,
 ): boolean {
   return (
     (record.phase === "funded" || record.phase === "broadcast" || record.phase === "sweeping") &&
-    !isUnfundedSipaDeposit(record as SIPADepositRecord) &&
+    !isUnfundedSipaDeposit(record as SipaDeposit) &&
     !record.sweepTxHash &&
     !record.inboxIndex &&
     record.netAmount == null
@@ -125,8 +114,8 @@ export function nextSipaSweepBlocker(
  */
 export function sipaReasonShown(
   state: SipaProcessingState | undefined,
-  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
-  now: number = Date.now(),
+  record: Pick<SipaDeposit, "phase" | "startTime" | "sweepTxHash" | "republishAskedAt">,
+  now: number,
 ): state is SipaProcessingState {
   if (!state) return false
   const kind = state.reason.kind

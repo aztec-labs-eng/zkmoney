@@ -3,10 +3,12 @@
  * request-id generation, wallet/network lookups, persistence, sharing UI, and
  * amount/expiry display formatting from the returned row.
  */
+import { bestEffortSync } from "@obsidion/core/errors"
 import { encodePacked, keccak256, type Address } from "viem"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
-import type { StoredRequest } from "../../engine/requests"
-import type { SipaOrigin } from "../services/deposits/SIPADepositStore"
+import type { StoredRequest } from "../../engine/messaging/requests"
+import type { SipaOrigin } from "../../engine/deposits/sipaDeposits"
+import { WalletError } from "../../engine/errors"
 import { encodeRequestInline, type SipaLinkPreimage } from "./requestInlineCodec"
 
 /** The payee's pay page carrying this request: `<wallet origin>/pay/<tag>#<fragment>`. */
@@ -51,35 +53,31 @@ export function sipaLinkPreimage(origin: SipaOrigin): SipaLinkPreimage {
   }
 }
 
-/** 4 bytes naming the deployment a SIPA was derived under, so a payer can tell a code's address is current. */
+/**
+ * 4 bytes naming the deployment a SIPA was derived under, so a payer can tell a code's address is
+ * current. A per-type factory's SIPA commits to no rollup version.
+ */
 export function sipaDeploymentTag(deployment: {
   sipaFactory: string
   implementation: string
-  rollupVersion: string | bigint
+  rollupVersion?: string | bigint
 }): string {
-  return keccak256(
-    encodePacked(
-      ["address", "address", "uint256"],
-      [
-        deployment.sipaFactory as Address,
-        deployment.implementation as Address,
-        BigInt(deployment.rollupVersion),
-      ],
-    ),
-  ).slice(0, 10)
+  const factory = deployment.sipaFactory as Address
+  const implementation = deployment.implementation as Address
+  const packed =
+    deployment.rollupVersion === undefined
+      ? encodePacked(["address", "address"], [factory, implementation])
+      : encodePacked(
+          ["address", "address", "uint256"],
+          [factory, implementation, BigInt(deployment.rollupVersion)],
+        )
+  return keccak256(packed).slice(0, 10)
 }
 
 export interface MintedRequestLink {
   url: string
   row: StoredRequest
   note?: string
-}
-
-export class RequestLinkMintError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "RequestLinkMintError"
-  }
 }
 
 /**
@@ -92,34 +90,38 @@ export function buildRequestShareUrl(
   currentRequesterTag: string,
   baseUrl: string,
 ): string | null {
-  if (!request.networkId || !request.tokenAddress) return null
+  const { networkId, tokenAddress } = request
+  if (!networkId || !tokenAddress) return null
   const requesterTag = request.requesterTag || currentRequesterTag
-  try {
-    const fragment = encodeRequestInline({
-      requestId: request.id,
-      requesterTag,
-      ...(request.requesterAddress !== undefined && {
-        requesterAddress: request.requesterAddress,
-      }),
-      amountAtomic: BigInt(request.amountAtomic ?? "0"),
-      tokenAddress: request.tokenAddress,
-      tokenSymbol: request.asset,
-      // Preserve absence for legacy 6-dp rows so the decoder's 6-dp fallback remains authoritative.
-      ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
-      ...(request.note !== undefined && { note: request.note }),
-      ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
-      networkId: request.networkId,
-      ...(request.sipaAddress !== undefined && { sipaAddress: request.sipaAddress }),
-      ...(request.sipaAddress !== undefined &&
-        request.sipaPreimage !== undefined && { sipaPreimage: request.sipaPreimage }),
-    })
-    return requestLinkUrl(baseUrl, requesterTag, fragment)
-  } catch {
-    return null
-  }
+  return bestEffortSync(
+    "invariant",
+    () => {
+      const fragment = encodeRequestInline({
+        requestId: request.id,
+        requesterTag,
+        ...(request.requesterAddress !== undefined && {
+          requesterAddress: request.requesterAddress,
+        }),
+        amountAtomic: BigInt(request.amountAtomic ?? "0"),
+        tokenAddress,
+        tokenSymbol: request.asset,
+        // Preserve absence for legacy 6-dp rows so the decoder's 6-dp fallback remains
+        // authoritative.
+        ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
+        ...(request.note !== undefined && { note: request.note }),
+        ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
+        networkId,
+        ...(request.sipaAddress !== undefined && { sipaAddress: request.sipaAddress }),
+        ...(request.sipaAddress !== undefined &&
+          request.sipaPreimage !== undefined && { sipaPreimage: request.sipaPreimage }),
+      })
+      return requestLinkUrl(baseUrl, requesterTag, fragment)
+    },
+    null,
+  )
 }
 
-/** Throws RequestLinkMintError for an unparseable non-empty amount. */
+/** Throws `invariant` for an unparseable non-empty amount. */
 export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
   let human = 0
   let amountAtomic = "0"
@@ -131,7 +133,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
         amountAtomic = escrow.atomic.toString()
       }
     } catch {
-      throw new RequestLinkMintError(`invalid amount: ${args.amountInput}`)
+      throw new WalletError("invariant", `invalid amount: ${args.amountInput}`)
     }
   }
 

@@ -6,13 +6,7 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import {
-  encodeFunctionData,
-  erc20Abi,
-  multicall3Abi,
-  toFunctionSelector,
-  zeroAddress,
-} from "viem"
+import { encodeFunctionData, erc20Abi, multicall3Abi, toFunctionSelector, zeroAddress } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -20,32 +14,35 @@ import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import { MAX_RPC_LEN } from "@aztec-labs/stdlib/interfaces/api-limit"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { computeSiloedDepositMessageNullifier } from "@oxide/oxide-lib/deposit_message_hashing.js"
+import { encodeDeploySIPA, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
-  encodeDeploySIPA,
+  encodeIntentDeploySIPA,
+  type IntentSipaDeployArgs,
+} from "@obsidion/l1-contracts/intent_sipa.js"
+import {
   encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
-  encodeSweep,
-  type DomainAuthArg,
   type R1InstallArg,
   type SignedTermsArg,
-  type SipaDeployArgs,
-  type SweepArgs,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/intent.js"
+import { encodeSweep, type SweepArgs } from "@obsidion/l1-contracts/sipa.js"
+import type { DomainAuthArg } from "@obsidion/l1-contracts/name_registry.js"
 import {
   encodeLegacySipaDeploy,
   encodeLegacySipaRecoverERC20,
   type LegacySipaDeployArgs,
-} from "@oxide/l1-contracts/legacy_sipa.js"
+} from "@obsidion/l1-contracts/legacy_sipa.js"
 import {
   encodeSipaRecoverERC20,
   encodeSipaRecoverETH,
   type SipaRecoveryArgs,
-} from "@oxide/l1-contracts/sipa_recovery.js"
+} from "@obsidion/l1-contracts/sipa_recovery.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
+import { isIntentDeployArgs } from "./sipaGeneration.js"
 import { readSipaPortalTerms, type SipaRoute } from "../../oxide/portal/sipaPortalTerms.js"
-import { readSipaEvents, type SipaEvent } from "@oxide/oxide-client/sipa_event_calls.js"
+import { readSipaEvents, type SipaEvent } from "@obsidion/app-client/sipa_event_calls.js"
 import type { PrivateEventFilter, Wallet } from "@aztec-labs/aztec.js/wallet"
 import { OxideTokenContract } from "@obsidion/contracts"
+import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
 
 export type { SipaEvent }
 
@@ -58,6 +55,7 @@ const BALANCE_CALLS_PER_MULTICALL = 1_000
 /** What every deposit of one recipient through one token shares in its consumed check. */
 export interface SipaDepositClaimScope {
   l2Token: AztecAddress
+  /** The recipient's key as its PXE holds it. An Obsidion account's comes from its account secret. */
   masterNullifierHidingKey: GrumpkinScalar
 }
 
@@ -65,7 +63,8 @@ export interface SipaDepositClaimScope {
  * Which deposits the chain has consumed, in order, by their L1→L2 message hashes: the `key` each
  * portal `Deposit` log carries. Each nullifier is derived from that hash and the recipient's NHK,
  * and they go to the node in batched `findLeavesIndexes` lookups, as many as one request takes,
- * every request at once.
+ * every request at once. Only the spend that consumes a deposit's message emits its nullifier.
+ * `store_deposit` emits none, so a stored deposit reads as not consumed.
  */
 export async function readSipaDepositsConsumed(
   node: Pick<AztecNode, "findLeavesIndexes">,
@@ -91,6 +90,14 @@ export async function readSipaDepositsConsumed(
     ),
   )
   return found.flat().map((leaf) => leaf !== undefined)
+}
+
+/** `account`'s `SipaDepositClaimScope` key, as its PXE holds it. */
+export async function sipaNullifierHidingKey(
+  account: Pick<ObsidionAccount, "getAddress" | "makeDepositSpendMetadataResolver">,
+): Promise<GrumpkinScalar> {
+  const resolve = await account.makeDepositSpendMetadataResolver()
+  return (await resolve(account.getAddress())).masterNullifierHidingKey
 }
 
 /** Cap on the backward sweep scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
@@ -208,19 +215,19 @@ export async function readSipaBalancesMany(
   return out
 }
 
-/** `holder`'s balance of `token` at `blockTag`. */
+/** `holder`'s balance of `token` at the latest block or at a block number. */
 export function readTokenBalanceAt(
   publicClient: PublicClient,
   token: Address,
   holder: Address,
-  blockTag: "finalized" | "latest",
+  at: "latest" | bigint,
 ): Promise<bigint> {
   return publicClient.readContract({
     address: token,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: [holder],
-    blockTag,
+    ...(typeof at === "bigint" ? { blockNumber: at } : { blockTag: at }),
   })
 }
 
@@ -257,8 +264,8 @@ export interface SipaHoldingRead {
 
 /**
  * Each SIPA's balance of its own tokens plus its ETH under `zeroAddress`, and the block's timestamp,
- * in exactly one Multicall3 `aggregate3` `eth_call` (up to `BALANCE_CALLS_PER_MULTICALL` inner
- * calls; more throws). Keyed like {@link readSipaBalancesMany}. A failed timestamp read throws.
+ * through Multicall3: one `eth_call` per `BALANCE_CALLS_PER_MULTICALL` inner calls, the timestamp in
+ * the first. Keyed like {@link readSipaBalancesMany}. A failed timestamp read throws.
  */
 export async function readSipaHoldingsAtHead(
   publicClient: PublicClient,
@@ -283,8 +290,6 @@ export async function readSipaHoldingsAtHead(
       args: [sipa],
     },
   ])
-  if (reads.length + 1 > BALANCE_CALLS_PER_MULTICALL)
-    throw new Error(`${reads.length + 1} balance reads exceed one Multicall3 call`)
   const results = (await publicClient.multicall({
     contracts: [
       { address: multicall3, abi: multicall3Abi, functionName: "getCurrentBlockTimestamp" },
@@ -292,8 +297,7 @@ export async function readSipaHoldingsAtHead(
     ],
     multicallAddress: multicall3,
     allowFailure: true,
-    // Zero turns viem's chunking off.
-    batchSize: 0,
+    batchSize: BALANCE_CALLS_PER_MULTICALL * 36,
   } as never)) as { status: string; result?: unknown; error?: unknown }[]
   const [stamp, ...answers] = results
   if (stamp?.status !== "success") throw stamp?.error ?? new Error("block timestamp read failed")
@@ -407,12 +411,11 @@ export function encodeRecoverCall(params: RecoveryCall): SipaSweepCall {
   }
 }
 
-/** @deprecated Use `encodeRecoverCall`, which also encodes `recoverETH`. */
-export const encodeRecoverErc20Call = encodeRecoverCall
-
 type RecoveryDeployment =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
-  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }
+  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs | IntentSipaDeployArgs }
+  /** Encoded by the generation whose factory it calls. */
+  | { protocol: "account"; sipaFactory: Address; deployCall: Hex }
 
 /** One transaction that recovers each of `recoveries`, one token each, from the same SIPA. */
 export function buildSipaRecoverCall(params: {
@@ -446,9 +449,7 @@ export function buildSipaRecoverCall(params: {
       target: deployment.sipaFactory,
       allowFailure: false,
       callData:
-        deployment.protocol === "legacy-eoa"
-          ? encodeLegacySipaDeploy(deployment.args)
-          : encodeDeploySIPA(deployment.args),
+        "deployCall" in deployment ? deployment.deployCall : encodeSipaDeploy(deployment.args),
     })
   }
   if (!calls.length && params.recoveries.length === 1)
@@ -473,7 +474,13 @@ export function buildSipaRecoverCall(params: {
  * deposit fee returns to them. Submission is the caller's channel (external
  * wallet pays gas).
  */
-export type SipaSweepDeployArgs = SipaDeployArgs | LegacySipaDeployArgs
+export type SipaSweepDeployArgs = SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
+
+/** The `deploySIPA` calldata of the factory that `args` belongs to. */
+function encodeSipaDeploy(args: SipaSweepDeployArgs): Hex {
+  if ("recoveryAddress" in args) return encodeLegacySipaDeploy(args)
+  return isIntentDeployArgs(args) ? encodeIntentDeploySIPA(args) : encodeDeploySIPA(args)
+}
 
 export function buildSipaSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
@@ -493,10 +500,7 @@ export function buildSipaSweepCall(params: {
     {
       target: params.sipaFactory,
       allowFailure: false,
-      callData:
-        "recoveryAddress" in params.deployArgs
-          ? encodeLegacySipaDeploy(params.deployArgs)
-          : encodeDeploySIPA(params.deployArgs),
+      callData: encodeSipaDeploy(params.deployArgs),
     },
     { target: params.sipa, allowFailure: false, callData: sweepData },
   ]
@@ -545,15 +549,7 @@ export function buildRegistrationSweepCall(params: {
       token: params.token,
       relayer: params.relayer,
       intentData: params.registrationData,
-      proofs: ("recoveryAddress" in params.deployArgs
-        ? encodeLegacyRegistrationProofs
-        : encodeRegistrationProofs)({
-        consentSig: params.consentSig,
-        bootstrap: params.bootstrap,
-        domainAuth: params.domainAuth,
-        signedTerms: params.signedTerms,
-        r1Install: params.r1Install,
-      }),
+      proofs: encodeRegistrationProofs(params),
     },
     multicall3: params.multicall3,
   })
@@ -565,14 +561,15 @@ export function buildRegistrationSweepCall(params: {
  * vendored types directly instead of re-deriving them from the builder's
  * signature.
  */
-export { encodeSweep } from "@oxide/l1-contracts"
-export type { SipaDeployArgs, SweepArgs } from "@oxide/l1-contracts"
+export { encodeSweep } from "@obsidion/l1-contracts/sipa.js"
+export type { SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
+export type { SweepArgs } from "@obsidion/l1-contracts/sipa.js"
 
 /** The registration sweep's domain-auth struct (oxide `DomainAuthArg`). */
 export type SweepSigStruct = DomainAuthArg
 /** The operator-signed terms struct and its "no terms" marker (the immutable schedule applies). */
-export { EMPTY_SIGNED_TERMS } from "@oxide/l1-contracts"
-export type { SignedTermsArg } from "@oxide/l1-contracts"
+export { EMPTY_SIGNED_TERMS } from "@obsidion/l1-contracts/intent.js"
+export type { SignedTermsArg } from "@obsidion/l1-contracts/intent.js"
 
 /** Read the `SIPA` events sent to `recipient` on `token`. Register the sender with the wallet first. */
 export function fetchSipaEvents(

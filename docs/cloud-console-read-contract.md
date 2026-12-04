@@ -4,6 +4,8 @@ title: Cloud-console error-report read contract
 
 # Cloud-console error-report read contract
 
+> **Deprecated.** The cloud console is no longer used, and no tier has a console reader.
+
 zkmoney-api owns the `error_reports` table. A console reads reports only through the `cloud_console_error_reports` view, with a separate restricted login for each database. This document describes version 1 of that read contract. The machine-readable form, [`packages/backend/zkmoney-api/src/db/cloud-console-read-contract.v1.json`](../packages/backend/zkmoney-api/src/db/cloud-console-read-contract.v1.json), lists the view's columns, the index, and the reader's attributes, privileges and settings; the provider tests compare a real database with it. The version number is `CLOUD_CONSOLE_READ_CONTRACT_VERSION` in [`src/errorReportPolicy.ts`](../packages/backend/zkmoney-api/src/errorReportPolicy.ts). The contract does not change report ingestion or report forwarding.
 
 ## Projection
@@ -105,5 +107,5 @@ Review any change to the view, the policy table, the index, the provisioner, or 
 ## Tests
 
 - `pnpm --filter @obsidion/zkmoney-api test` checks that the constants, the contract file, the view SQL and the provisioner agree. It needs no Docker or network.
-- `pnpm --filter @obsidion/zkmoney-api test:pg` checks the migrations, the view, the reader's privileges, and the provisioner script and its exit status against a disposable Postgres 16 container. It needs Docker and `python3`. `ZKMONEY_API_TEST_DB_PORT` (default `5436`) and `ZKMONEY_API_TEST_DB_CONTAINER` (default `zkmoney-api-test-db`) select the host port and container name. The tests run the script with a `psql` on `PATH` that runs the container's `psql`, so the script's TLS settings are not tested.
-- CI runs `test:pg` in the Postgres workflow through `@obsidion/ci-postgres`. A change to the provisioner script selects that suite.
+- `scripts/run_test.sh packages/backend/zkmoney-api test:pg` checks the migrations, the view and the reader's privileges against a disposable Postgres 16, which it starts beside the suite as a CI3 compose project (`scripts/postgres-suite.sh`). It needs Docker and `python3`. The suite reaches Postgres through node-pg alone, and provisions readers by running the provisioner's SQL, its one `\gexec` included, through `runPsqlScript`.
+- CI3 runs `test:pg` on every run.

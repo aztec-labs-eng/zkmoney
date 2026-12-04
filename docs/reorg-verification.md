@@ -4,40 +4,17 @@ title: Reorg Verification Recipe
 
 # Reorg Verification Recipe
 
-Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor, epoch-guarded store demotes, the session's reorg task) against real forced reorgs on a local network. The automated harness below has a CI shard (`ci-reorg-e2e.yml` → `reorg-e2e` job); the manual scenarios further down remain app-in-the-loop and are not CI-runnable.
+Scripted, repeatable recipe for proving the wallet's reorg-handling layer (ReorgMonitor, epoch-guarded store demotes, the session's reorg task) against forced reorgs. The automated harness below runs in CI on the light node; the manual scenarios further down run against a local network, app in the loop, and are not CI-runnable.
 
 ## Automated harness
 
-`packages/front-core/test/e2e/reorgSandbox.e2e.ts` (`pnpm test:e2e:reorg` from `packages/front-core`; own vitest config, never picked up by `pnpm test`) runs four exact journeys against a live local network with real anvil rollbacks: sender and recipient rows that recover before grace, plus sender and recipient rows whose sequencer remains paused until grace expires and then recover with a corrective notice. Start the network with the admin API available to the test and the prover delayed so recent blocks stay unproven and unwindable:
+`packages/front-core/test/e2e/reorg.e2e.ts` (`pnpm test:e2e:reorg` from `packages/front-core`, or `scripts/run_test.sh packages/front-core test/e2e/reorg.e2e.ts` from the repository root) runs four exact journeys on the light node: sender and recipient rows that recover before grace, and sender and recipient rows whose re-inclusion stays held until grace expires and then recover with a corrective notice. It needs no network.
 
-```shell
-AZTEC_DISABLE_ADMIN_API_KEY=1 PROVER_TEST_DELAY_MS=120000 aztec start --local-network
-# In a second terminal, from the repo root: waits for the node, then removes anvil's block timestamp interval
-# (packages/tooling/sandbox-env/README.md)
-.github/scripts/wait-for-sandbox.sh
-```
+Each journey sends a real tx, seeds its row, and waits for the monitor to stamp the block anchor. It then pauses the light node's sequencer and rolls the chain back to the block before the tx's (`unwindTo`). That is what a node does when L1 drops a checkpoint: the archiver's own prune of its stores (`removeCheckpointsAfter`), the world state unwound, the rollup's tips on L1 set back, and the tx returned to the pool. So the receipt regresses to `pending` as a real node's does, through Aztec's own receipt builder. The wallet must emit `demoted` while the tx is held. Quiet legs then resume the sequencer and require `re-confirmed` with `hadAlerted: false`. Alerted legs keep it held until `grace-expired`, then resume and require `re-confirmed` with `hadAlerted: true`. The re-included block has a new hash, and the persisted `reorgEpoch` must equal the number of demotions.
 
-Hard-won mechanics baked into the harness (each was a live failure first):
+What the light node does not exercise is the node's own detection of an L1 reorg: the archiver noticing that L1 dropped its checkpoint. That is Aztec's, covered upstream (the suites cited below); the wallet only reads receipts.
 
-- **Checkpoint ≠ proposal**: a `proposed` receipt only means the gossiped L2 block; the tx is not on L1 (and not reorg-able) until its block is **checkpointed**. The harness waits for the checkpointed tier, then resolves that checkpoint's exact canonical L1 block from its `CheckpointProposed` log.
-- **Checkpoint publication and nonce healing are both drained**: an L1 rollback rewinds the sequencer publisher's account nonce while its cached nonce manager keeps counting, so the next checkpoint can park behind a gap and freeze the rollup. Pausing the sequencer only stops new blocks; a block already queued still publishes its checkpoint. If L1 is held and rolled back under that publish, the tx drops out of anvil's pool and the publisher waits on its nonce forever, because its stall and timeout clocks run on L1 time, which then stops. So before every rollback the suite pauses the sequencer and drains in-flight block production, then drains the serialized `healNonceGaps` task. After the rollback it restores those writers in reverse order: the first nonce-healing pass runs before checkpoint publication resumes.
-- **Same-height re-inclusion is hash-sensitive and may be transient**: the automine sequencer can rebuild the restored tx's block at the same height on the new chain, so only the block hash reveals the reorg. A restored tx may also be proposed, pruned before that proposal is checkpointed, and proposed again. The harness accepts recovery only after a replacement-chain checkpoint and requires the persisted `reorgEpoch` to equal the number of observed demotions.
-- **The rollback target is chosen after mining stops**: the harness enters upstream `EthCheatCodes.execWithPausedAnvil()`, reads the now-stable L1 tip, calculates the exact live depth to `checkpointL1Block - 1`, and calls `reorg(depth)`. It never carries depth arithmetic sampled from a moving chain into the rollback.
-- **The replacement chain is proven before wallet state is accepted**: upstream `EthCheatCodes.mineEmptyBlock()` replaces the removed L1 range while pending publisher transactions remain unmineable. The harness then requires the checkpoint-height block hash to change and the old checkpoint's canonical `CheckpointProposed` log to be absent before it drives the node and waits specifically for `demoted`.
-- **Alert timing is controlled, not inferred from whichever sandbox outcome happens**: every leg uses the public node-admin `pauseSequencer()` seam to suspend block production before the rollback. Quiet legs resume publication immediately after demotion and require `re-confirmed` with `hadAlerted: false`. Alerted legs keep the sequencer and L1 mining held until `grace-expired`, then resume and require `re-confirmed` with `hadAlerted: true`. A stale `finalized` receipt, an early failure, or a missing re-confirmation fails the leg.
-- **Reorg-restored txs are re-selected and re-included**. An earlier note here claimed the sandbox block builder never re-proposes restored pool txs; that was wrong — the harness had over-deep rollbacks that could evict the tx, leaving nothing in the pool to re-select. Deterministic eviction is not claimed by this external-sandbox suite.
-
-### Reorg detection and recovery are activity-gated; grace expiry is not
-
-**With the sequencer running, the node notices an L1 unwind when it builds a block, and it only builds on new tx activity.** Waiting passively for a demote can therefore deadlock. The automated harness avoids that race by pausing the sequencer before the rollback: its archiver continues syncing L1 and reports the unwind without allowing another checkpoint submission. After demotion, the sequencer resumes and recovery becomes activity-gated again. From an earlier CI sandbox log — between `13:00:55` and `13:04:57` the node emitted five log lines and did nothing at all; the next tx arrived at `13:04:57`, and the chain built a block at `13:04:59`, published at `13:05:00`, and pruned at `13:05:01`. Four minutes of dead air ended four seconds after something poked it. The test had already given up.
-
-`waitUntilWithActivity` / `waitForWithActivity` therefore back checkpoint and post-demotion recovery waits, sending a throwaway account deploy before the first predicate read and then every `NUDGE_INTERVAL_MS` (nudge failures are ignored because post-reorg sends legitimately bounce and the nudge is only there to make the builder run). Demotion itself is observed passively while the sequencer is paused. `REORG_DETECT_MS` (240 s) is a ceiling, not a measured delay. Grace expiry also remains passive while the alerted legs deliberately hold publication.
-
-The reorg layer itself is never the slow part: it reacts within one poll tick of the prune.
-
-The session's reorg task (`front-core/src/engine/reorg.ts`) runs a `ReorgMonitor` pass every 30 s while the page is visible — chain state only changes when a block is built, so polling faster buys nothing in production. The e2e harness runs the monitor's passes every 400 ms itself to keep detection tight against a sandbox it is actively driving.
-
-The earlier "virgin-chain instability" was harness behavior, not chain flakiness. Its symptoms — `Existing nullifier` on the re-gossip, no demotion within the timeout, and later scenarios starving for checkpoints — traced to re-gossiping an already-re-included tx, calculating rollback depth from a racy adjacent L1-tip sample, allowing anvil to re-mine before the unwind was observed, and passive waits on an idle chain. Read the sandbox log and emitted outcomes before attributing a new failure to the platform; on failure the run uploads the sequencer's log as the `aztec-sandbox-log` artifact.
+The session's reorg task (`front-core/src/engine/runtime/reorg.ts`) runs a `ReorgMonitor` pass every 30 s while the page is visible: chain state only changes when a block is built, so polling faster buys nothing in production. The harness runs the monitor's passes every 400 ms itself to keep detection tight against the chain it drives.
 
 ## Toolchain reality at the pin
 
@@ -51,7 +28,7 @@ Verified in **this repo's installed dependencies** at `6.0.0-nightly.20261013`:
 
 Local network: `AZTEC_DISABLE_ADMIN_API_KEY=1 PROVER_TEST_DELAY_MS=120000 aztec start --local-network` (30–45 s to come up; health-check via the `node_getNodeInfo` JSON-RPC call in CLAUDE.md). Anvil listens on `http://localhost:8545`, the L2 node on `http://localhost:8080`, and the node-admin API on `http://localhost:8880` (override with `SANDBOX_L1_RPC_URL`, `SANDBOX_URL`, and `AZTEC_NODE_ADMIN_URL` respectively).
 
-Driver script: [`packages/front-core/test/e2e/reorg-l1.mjs`](../packages/front-core/test/e2e/reorg-l1.mjs) — zero-dep Node ≥20 for manual fixed-depth rollbacks and the shared `healNonceGaps(rpcUrl)` utility. The automated harness uses the public `@aztec-labs/ethereum/test` `execWithPausedAnvil`, `reorg`, and `mineEmptyBlock` seams directly so target selection, rollback, replacement, and observation share one mining hold; it uses the public node-admin pause/resume seam to control every rollback.
+Driver script: [`packages/front-core/test/e2e/reorg-l1.mjs`](../packages/front-core/test/e2e/reorg-l1.mjs), zero-dep Node ≥20, for the manual fixed-depth rollbacks below and its `healNonceGaps(rpcUrl)` utility.
 
 ## Scenario A — L1 reorg (sandbox-runnable)
 

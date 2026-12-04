@@ -1,16 +1,21 @@
-import { memoryBackend } from "../../../src/engine/memoryBackend"
-import { openDatabase } from "../../../src/engine/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { openDatabase } from "../../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import { planSwapOnWithdraw, type ScannedWithdrawEvent } from "@obsidion/sdk"
-import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals"
-import { rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
-import { swapEscrowTarget } from "../../../src/core/services/bridge/swapEscrowArgs"
+import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import {
+  acrossBridgeEscrowArgs,
+  planSwapOnWithdraw,
+  predictAcrossBridgeEscrowAddressLocally,
+  type ScannedWithdrawEvent,
+} from "@obsidion/sdk"
+import type { Holding } from "@obsidion/core/oxide"
+import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
+import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
-import { savingsMoveOfWithdrawal } from "../../../src/oxide/savingsMoves"
-import { syncCatchUp } from "../../../src/engine/catchUp"
+import { syncCatchUp } from "../../../src/engine/store/catchUp"
 
 const RECIPIENT = getAddress(`0x${"b0".repeat(20)}`)
 const ESCROW = getAddress(`0x${"e5".repeat(20)}`)
@@ -70,7 +75,7 @@ function makeSource(
 }
 
 async function newStore(): Promise<Withdrawals> {
-  const store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+  const store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   await store.ready
   return store
 }
@@ -84,6 +89,7 @@ describe("rebuildWithdrawals", () => {
     source.blockTimestampMs.mockImplementation(() => gate)
     const endScan = syncCatchUp.begin()
     const rebuild = rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -99,6 +105,7 @@ describe("rebuildWithdrawals", () => {
 
     // Without a catch-up in progress the rescan never starts one.
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource(),
       store: await newStore(),
@@ -169,6 +176,7 @@ describe("rebuildWithdrawals", () => {
     ])
 
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -207,6 +215,7 @@ describe("rebuildWithdrawals", () => {
 
     expect(
       await rebuildWithdrawals({
+        now: () => Date.now(),
         networkId: "0xnet",
         source,
         store,
@@ -253,6 +262,7 @@ describe("rebuildWithdrawals", () => {
     ])
 
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -278,12 +288,71 @@ describe("rebuildWithdrawals", () => {
       final: RECIPIENT,
       viaEscrow: true,
     })
-    expect(swapEscrowTarget(record)).toEqual({
+    expect(escrowLeg(record)).toMatchObject({
+      kind: "swap",
       factory: FACTORY,
       escrow: plan.escrow,
-      layout: "v2",
-      args: plan.escrowArgs,
+      args: { layout: "v2", args: plan.escrowArgs },
     })
+  })
+
+  it("rebuilds a bridge-out the send would have written, whose leg recovers", async () => {
+    const store = await newStore()
+    const BRIDGE_TX = `0x${"66".repeat(32)}` as Hash
+    const bridge = {
+      provider: "across" as const,
+      chainId: 56,
+      token: "USDT" as const,
+      recipient: RECIPIENT,
+      factory: FACTORY,
+      fee: 300_000n,
+      minReceived: 97n * 10n ** 18n,
+      recoveryCommitment: `0x${"4d".repeat(32)}` as Hex,
+      relayerTip: 2n * TIP,
+      nonce: NONCE,
+    }
+    const escrow = predictAcrossBridgeEscrowAddressLocally(
+      FACTORY,
+      acrossBridgeEscrowArgs("USDT", 56, { ...bridge, acrossFee: bridge.fee })!,
+    )
+    const source = makeSource([
+      { ...EVENTS[0]!, txHash: BRIDGE_TX, l1Recipient: escrow, proverTip: 0n, bridge },
+    ])
+
+    await rebuildWithdrawals({
+      now: () => Date.now(),
+      networkId: "0xnet",
+      source,
+      store,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      chainName: (chainId) => (chainId === 56 ? "BNB Chain" : undefined),
+    })
+
+    const record = (await store.byHash(BRIDGE_TX))!
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      swapOutput: "USDT",
+      swapOutputDecimals: 18,
+      swapEscrow: escrow,
+      swapEscrowFactory: FACTORY,
+      bridgeOut: {
+        provider: "across",
+        chainId: 56,
+        chainName: "BNB Chain",
+        minReceived: bridge.minReceived.toString(),
+        acrossFee: "300000",
+        nonce: NONCE,
+        recoveryCommitment: bridge.recoveryCommitment,
+        relayerTip: (2n * TIP).toString(),
+      },
+    })
+    expect(withdrawalRecipients(record)).toEqual({
+      release: escrow,
+      final: RECIPIENT,
+      viaEscrow: true,
+    })
+    expect(escrowLeg(record)).toMatchObject({ kind: "bridge", escrow })
   })
 
   it("rebuilds a Sky move's args, and the move from them", async () => {
@@ -303,6 +372,7 @@ describe("rebuildWithdrawals", () => {
     const report = vi.fn()
 
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source,
       store,
@@ -320,21 +390,14 @@ describe("rebuildWithdrawals", () => {
       relayerTip: TIP.toString(),
       nonce: NONCE,
     })
-    expect(savingsMoveOfWithdrawal(record)).toEqual({
-      direction: "out",
-      withdrawalLocalId: record.localId,
-      escrow: ESCROW,
-      factory: FACTORY,
-      nonce: NONCE,
-      recipientCommitment: sky.recipientCommitment,
-      amount: (6n * 10n ** 18n).toString(),
-    })
+    expect(record).toMatchObject({ recipient: ESCROW, rawAmount: (6n * 10n ** 18n).toString() })
     expect(report).toHaveBeenCalledWith(expect.objectContaining({ savingsMoves: 1 }))
   })
 
   it("rebuilds an escrow burn without escrow args as a direct record naming the escrow", async () => {
     const store = await newStore()
     await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource(),
       store,
@@ -354,16 +417,19 @@ describe("rebuildWithdrawals", () => {
     })
   })
 
-  it("rebuilds no move from a plain burn", async () => {
+  it("rebuilds only the burns it keeps", async () => {
     const store = await newStore()
-    await rebuildWithdrawals({
+    const created = await rebuildWithdrawals({
+      now: () => Date.now(),
       networkId: "0xnet",
       source: makeSource(),
       store,
       tokenSymbol: "DAI",
       tokenDecimals: 18,
+      keep: (event) => event.txHash !== ESCROW_TX,
     })
-    expect(savingsMoveOfWithdrawal((await store.byHash(DIRECT_TX))!)).toBeUndefined()
+    expect(created.map((r) => r.l2TxHash)).toEqual([DIRECT_TX, KNOWN_TX])
+    expect(await store.byHash(ESCROW_TX)).toBeUndefined()
   })
 
   it("stamps the fallback time on a burn whose block cannot be read, and creates nothing twice", async () => {
@@ -394,5 +460,22 @@ describe("rebuildWithdrawals", () => {
     })
     expect(again).toEqual([])
     expect([...(await store.all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(3)
+  })
+})
+
+describe("isMoveBurn", () => {
+  const EXECUTOR = getAddress(`0x${"e7".repeat(20)}`)
+  const holdings = [
+    { rail: "skyEscrow" },
+    { rail: "executor", executor: { address: EXECUTOR } },
+  ] as Holding[]
+
+  it("names a Sky burn by its memo and a vault burn by the move executor it pays", () => {
+    const plain = { executor: getAddress(`0x${"aa".repeat(20)}`) }
+    expect(isMoveBurn(plain, holdings)).toBe(false)
+    expect(isMoveBurn({ ...plain, sky: {} as never }, holdings)).toBe(true)
+    expect(isMoveBurn({ executor: EXECUTOR.toLowerCase() as Hex }, holdings)).toBe(true)
+    // The executor of a deployment with no vault is no move's.
+    expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
   })
 })

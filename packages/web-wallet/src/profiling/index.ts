@@ -16,8 +16,13 @@
  *   const report = profiler.stop()
  */
 
+// eslint-disable-next-line local/barrel -- ZKM-1668
+import { service, type Service } from "@obsidion/front-core"
+import { WalletError, bestEffortSync } from "@obsidion/core/errors"
 import { appVersion } from "../lib/analytics"
-import { getConfig } from "../config/env"
+import type { WebWalletConfig } from "../config/env"
+import { sinceLoad, wallNow } from "../platform/wallClock"
+import type { ScreenFlow } from "../ui/parts/useScreenFlow"
 import {
   installFetchInterceptor,
   installWasmInterceptor,
@@ -25,14 +30,30 @@ import {
   installTeeInterceptor,
 } from "./interceptors"
 import { currentSpan, runInSpan, zoneAvailable, bindCurrentZone, type SpanContext } from "./context"
-import type { Category, ProfileEnv, ProfileRecord, ProfileReport } from "./types"
+import type { Category, ProfileEnv, Profiled, ProfileRecord, ProfileReport } from "./types"
 
 export type { Category, ProfileRecord, ProfileReport, ProfileEnv } from "./types"
 
 // ─── Method wrapping ─────────────────────────────────────────────────────────
 
+/** An object the profiler reads and patches by property name. */
+type Fields = Record<string, unknown>
+
+/** A method as the profiler finds it: called with whatever receiver and arguments its caller passes. */
+type Method = Profiled<(this: unknown, ...args: unknown[]) => unknown> & { __zoneBound?: true }
+
+/** The parts of a wallet it wraps; `aztecNode` lets a wallet shape from another kit instrument too. */
+interface WalletParts {
+  node?: Fields
+  aztecNode?: Fields
+  pxe?: Fields & { simulator?: object }
+}
+
+const isFields = (value: unknown): value is Fields => !!value && typeof value === "object"
+const isMethod = (value: unknown): value is Method => typeof value === "function"
+
 // Methods to skip — internal plumbing, getters, or things that break if wrapped.
-const SKIP = new Set([
+const SKIP: ReadonlySet<string> = new Set([
   // JS fundamentals
   "constructor",
   "toString",
@@ -67,19 +88,14 @@ const SKIP = new Set([
 ])
 
 /** Collect method names from an object and its prototype chain, stopping at Object.prototype. */
-function collectMethods(target: any): string[] {
+function collectMethods(target: object): string[] {
   const seen = new Set<string>()
-  let obj = target
+  let obj: object | null = target
   while (obj && obj !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(obj)) {
       if (SKIP.has(name) || name.startsWith("_")) continue
-      try {
-        if (typeof obj[name] === "function" && !seen.has(name)) {
-          seen.add(name)
-        }
-      } catch {
-        // getter that throws — skip
-      }
+      // Read the descriptor, so no getter runs.
+      if (typeof Object.getOwnPropertyDescriptor(obj, name)?.value === "function") seen.add(name)
     }
     obj = Object.getPrototypeOf(obj)
   }
@@ -103,17 +119,16 @@ function collectMethods(target: any): string[] {
  * writes we do not own the methods, so we leave them alone. A frozen object fails too, which is
  * equally correct: it cannot be patched either way.
  */
-function canObserveOwnWrites(target: any): boolean {
+function canObserveOwnWrites(target: Fields): boolean {
   const key = "__profilerProbe"
   const probe = () => {}
-  try {
+  const observe = () => {
     target[key] = probe
     const observed = target[key] === probe
     delete target[key]
     return observed
-  } catch {
-    return false
   }
+  return bestEffortSync("unknown", observe, false)
 }
 
 /**
@@ -128,12 +143,12 @@ function canObserveOwnWrites(target: any): boolean {
  * Restricted to a plain object literal: spreading a class instance would drop its prototype, and
  * an options bag is the only shape that carries this hook.
  */
-function wrapStagedFinalizer(arg: any, profiler: Profiler): any {
-  if (!arg || typeof arg !== "object" || typeof arg.finalize !== "function") return arg
+function wrapStagedFinalizer(arg: unknown, profiler: Profiler): unknown {
+  if (!isFields(arg) || !isMethod(arg.finalize)) return arg
   if (Object.getPrototypeOf(arg) !== Object.prototype) return arg
   if (arg.finalize.__profiled) return arg
   const original = arg.finalize
-  const finalize: any = (...a: any[]) => profiler.runSpan("finalize", "tee", () => original(...a))
+  const finalize: Method = (...a) => profiler.runSpan("finalize", "tee", () => original(...a))
   finalize.__profiled = true
   return { ...arg, finalize }
 }
@@ -143,14 +158,14 @@ function wrapStagedFinalizer(arg: any, profiler: Profiler): any {
  * context (zone.js covers Promise/setTimeout/addEventListener natively; user-space callback
  * patterns like SerialQueue.put need this), and span-wrap a staged finalizer in passing.
  */
-function prepareArgs(args: any[], profiler: Profiler): any[] {
+function prepareArgs(args: unknown[], profiler: Profiler): unknown[] {
   return args.map((a) => {
-    if (typeof a === "function" && !(a as any).__zoneBound) return bindCurrentZone(a)
+    if (isMethod(a) && !a.__zoneBound) return bindCurrentZone(a)
     return wrapStagedFinalizer(a, profiler)
   })
 }
 
-function wrapAllMethods(target: any, category: Category, profiler: Profiler): () => void {
+function wrapAllMethods(target: Fields, category: Category, profiler: Profiler): () => void {
   const restores: (() => void)[] = []
   const methods = collectMethods(target)
   const wrappedNames: string[] = []
@@ -164,24 +179,30 @@ function wrapAllMethods(target: any, category: Category, profiler: Profiler): ()
 
   for (const name of methods) {
     const original = target[name]
-    if (typeof original !== "function" || (original as any).__profiled) continue
+    if (!isMethod(original) || original.__profiled) continue
 
-    const wrapped = function (this: any, ...args: any[]) {
+    const wrapped: Method = function (this: unknown, ...args: unknown[]) {
       if (!profiler.isRecording) return original.apply(this, args)
       return profiler.runSpan(name, category, () =>
         original.apply(this, prepareArgs(args, profiler)),
       )
     }
-    ;(wrapped as any).__profiled = true
-    try {
-      target[name] = wrapped
-      wrappedNames.push(name)
-      restores.push(() => {
-        target[name] = original
-      })
-    } catch (e) {
-      console.warn(`[profiler] Could not wrap ${category}.${name}:`, e)
-    }
+    wrapped.__profiled = true
+    bestEffortSync(
+      "unknown",
+      () => {
+        try {
+          target[name] = wrapped
+        } catch (error) {
+          throw new WalletError("unknown", `${category}.${name}`, { cause: error })
+        }
+        wrappedNames.push(name)
+        restores.push(() => {
+          target[name] = original
+        })
+      },
+      undefined,
+    )
   }
 
   console.info(
@@ -192,13 +213,6 @@ function wrapAllMethods(target: any, category: Category, profiler: Profiler): ()
 }
 
 /**
- * One facade per underlying object, so every property holding the same proxy (pxe.node,
- * contractSyncService.node, synchronizer.node, …) is swapped for the same facade and spans are not
- * attributed to clones.
- */
-const facades = new WeakMap<object, any>()
-
-/**
  * A profiling layer *in front of* `target`, for objects whose methods cannot be patched in place
  * (see {@link canObserveOwnWrites}). Rather than writing through the foreign trap, callers'
  * references are repointed at this facade (`root[key] = facade`), so every read lands here first
@@ -206,28 +220,23 @@ const facades = new WeakMap<object, any>()
  * `withCache`'s hash-pinned read cache — keeps working, and cache-served reads show up as
  * near-zero-duration spans, which in-place wrapping of the raw node underneath cannot see.
  */
-function profilingFacade(target: any, category: Category, profiler: Profiler): any {
-  const existing = facades.get(target)
+function profilingFacade(target: Fields, category: Category, profiler: Profiler): Fields {
+  const existing = profiler.facades.get(target)
   if (existing) return existing
   const facade = new Proxy(target, {
     get(t, prop, receiver) {
-      const value = Reflect.get(t, prop, receiver)
-      if (
-        typeof value !== "function" ||
-        typeof prop !== "string" ||
-        SKIP.has(prop) ||
-        prop.startsWith("_")
-      ) {
+      const value: unknown = Reflect.get(t, prop, receiver)
+      if (!isMethod(value) || typeof prop !== "string" || SKIP.has(prop) || prop.startsWith("_")) {
         return value
       }
       const name = prop
-      return function (this: any, ...args: any[]) {
+      return function (this: unknown, ...args: unknown[]) {
         if (!profiler.isRecording) return value.apply(t, args)
         return profiler.runSpan(name, category, () => value.apply(t, prepareArgs(args, profiler)))
       }
     },
   })
-  facades.set(target, facade)
+  profiler.facades.set(target, facade)
   return facade
 }
 
@@ -236,7 +245,7 @@ function profilingFacade(target: any, category: Category, profiler: Profiler): a
  * application operations. Their blocking `get()` can span seconds of idle time and swamp the
  * profile.
  */
-function isQueueLike(obj: any): boolean {
+function isQueueLike(obj: Fields): boolean {
   try {
     return typeof obj.get === "function" && typeof obj.put === "function"
   } catch {
@@ -244,33 +253,23 @@ function isQueueLike(obj: any): boolean {
   }
 }
 
-/** Best-effort build/tier attribution stamped into every report. Pre-boot reads throw; "" then. */
-function captureEnv(): ProfileEnv {
-  let network = ""
-  let nodeUrl = ""
-  let proverEnabled = false
-  try {
-    const config = getConfig()
-    network = config.network
-    nodeUrl = config.nodeUrl
-    proverEnabled = config.proverEnabled
-  } catch {
-    // getConfig() throws until resolveBootConfig has seeded it.
-  }
+/** Build/tier attribution stamped into every report; empty before {@link Profiler.install}. */
+function captureEnv(config: WebWalletConfig | undefined): ProfileEnv {
   return {
-    network,
-    nodeUrl,
+    network: config?.network ?? "",
+    nodeUrl: config?.nodeUrl ?? "",
     appVersion,
     origin: window.location.origin,
     userAgent: navigator.userAgent,
     zoneTracking: zoneAvailable(),
-    proverEnabled,
+    proverEnabled: config?.proverEnabled ?? false,
     hardwareConcurrency: navigator.hardwareConcurrency ?? 0,
   }
 }
 
 // ─── Profiler ────────────────────────────────────────────────────────────────
 
+/** One page's profiler: the panel builds it once and drives it. */
 class Profiler {
   private _recording = false
   private _origin = 0
@@ -280,7 +279,14 @@ class Profiler {
   private _cleanups: (() => void)[] = []
   private _installed = false
   private _installPromise: Promise<void> | undefined
+  private _config: WebWalletConfig | undefined
   private _instrumentedWallets = new WeakSet<object>()
+  /**
+   * One facade per underlying object, so every property holding the same proxy (pxe.node,
+   * contractSyncService.node, synchronizer.node, …) is swapped for the same facade and spans are
+   * not attributed to clones.
+   */
+  readonly facades = new WeakMap<object, Fields>()
   /**
    * Generation counter — incremented on each start() so leaked zones from a previous recording
    * cannot pollute the current one, and spans that started during the current recording can still
@@ -350,7 +356,7 @@ class Profiler {
       name,
       category,
     }
-    const t0 = performance.now()
+    const t0 = sinceLoad()
 
     const finalize = (error?: boolean) => {
       this.record(
@@ -360,7 +366,7 @@ class Profiler {
         name,
         category,
         t0,
-        performance.now() - t0,
+        sinceLoad() - t0,
         detail,
         error,
       )
@@ -374,7 +380,7 @@ class Profiler {
         finalize(true)
         throw e
       }
-      if (result && typeof (result as any).then === "function") {
+      if (result && typeof (result as { then?: unknown }).then === "function") {
         return (result as Promise<T>).then(
           (v) => {
             finalize()
@@ -392,7 +398,8 @@ class Profiler {
   }
 
   /** Install the global interceptors (fetch, bb.js WASM, TEE signer). Idempotent. */
-  async install() {
+  async install(config: WebWalletConfig) {
+    this._config = config
     if (this._installed) return this._installPromise
     // Set the flag BEFORE any await to prevent a concurrent double-install.
     this._installed = true
@@ -418,22 +425,23 @@ class Profiler {
    * wallet; `aztecNode` is accepted alongside `node` so a wallet shape from another kit still
    * instruments.
    */
-  instrumentWallet(wallet: any) {
+  instrumentWallet(wallet: object) {
     if (!wallet || this._instrumentedWallets.has(wallet)) return
     this._instrumentedWallets.add(wallet)
+    const parts = wallet as Fields & WalletParts
 
-    const wrapped = new Set<any>()
+    const wrapped = new Set<object>()
 
     wrapped.add(wallet)
-    this._cleanups.push(wrapAllMethods(wallet, "wallet", this))
+    this._cleanups.push(wrapAllMethods(parts, "wallet", this))
 
-    const node = wallet.node ?? wallet.aztecNode
+    const node = parts.node ?? parts.aztecNode
     if (node) {
       wrapped.add(node)
       this._cleanups.push(wrapAllMethods(node, "node", this))
     }
 
-    const pxe = wallet.pxe
+    const pxe = parts.pxe
     if (pxe) {
       wrapped.add(pxe)
       this._cleanups.push(wrapAllMethods(pxe, "pxe", this))
@@ -453,17 +461,17 @@ class Profiler {
    * Queue-like objects (BaseMemoryQueue, FifoQueue, …) are skipped: their `get`/`put`/`process` are
    * worker-loop infrastructure that blocks for seconds waiting for items.
    */
-  private instrumentInternals(root: any, alreadyWrapped: Set<any>, depth = 2) {
+  private instrumentInternals(root: Fields, alreadyWrapped: Set<object>, depth = 2) {
     if (depth <= 0) return
     for (const key of Object.getOwnPropertyNames(root)) {
       if (key.startsWith("_") || key === "log") continue
-      let value: any
+      let value: unknown
       try {
         value = root[key]
       } catch {
         continue
       }
-      if (!value || typeof value !== "object") continue
+      if (!isFields(value)) continue
 
       const methods = collectMethods(value)
       if (methods.length === 0) continue
@@ -480,17 +488,23 @@ class Profiler {
       // — so it comes before the alreadyWrapped identity check.
       if (!canObserveOwnWrites(value)) {
         const facade = profilingFacade(value, "store", this)
-        try {
-          root[key] = facade
-          this._cleanups.push(() => {
-            root[key] = value
-          })
-          console.info(
-            `[profiler] facaded store .${key}: writes not observable, wrapped by reference`,
-          )
-        } catch (e) {
-          console.warn(`[profiler] Could not facade .${key}:`, e)
-        }
+        bestEffortSync(
+          "unknown",
+          () => {
+            try {
+              root[key] = facade
+            } catch (error) {
+              throw new WalletError("unknown", key, { cause: error })
+            }
+            this._cleanups.push(() => {
+              root[key] = value
+            })
+            console.info(
+              `[profiler] facaded store .${key}: writes not observable, wrapped by reference`,
+            )
+          },
+          undefined,
+        )
         alreadyWrapped.add(value)
         continue
       }
@@ -505,8 +519,8 @@ class Profiler {
   start(name = "profile") {
     if (this._recording) return
     this._name = name
-    this._origin = performance.now()
-    this._startedAt = Date.now()
+    this._origin = sinceLoad()
+    this._startedAt = wallNow()
     this._records = []
     this._generation++
     this._recording = true
@@ -519,16 +533,16 @@ class Profiler {
 
   stop(): ProfileReport {
     if (!this._recording) {
-      return { name: "", startedAt: 0, durationMs: 0, records: [], env: captureEnv() }
+      return { name: "", startedAt: 0, durationMs: 0, records: [], env: captureEnv(this._config) }
     }
     this._recording = false
-    const durationMs = performance.now() - this._origin
+    const durationMs = sinceLoad() - this._origin
     const report: ProfileReport = {
       name: this._name,
       startedAt: this._startedAt,
       durationMs,
       records: [...this._records],
-      env: captureEnv(),
+      env: captureEnv(this._config),
     }
     console.info(
       `[profiler] Stopped: "${this._name}" — ${(durationMs / 1000).toFixed(2)}s, ` +
@@ -555,5 +569,36 @@ class Profiler {
   }
 }
 
-export const profiler = new Profiler()
-export type { Profiler }
+/**
+ * The panel's screen flow. It installs the interceptors, parks the profiler on `window.__profiler`
+ * for scripted recordings from the console or a Playwright run (`__profiler.start()` and
+ * `.stop()` around a flow, `.download(report)` to save it), and wraps each wallet the page builds,
+ * a rebuilt one included, until the panel goes.
+ *
+ * The wrap is a Service built from the wallet, so the flow never asks for the wallet, which would
+ * boot a PXE the page doesn't want yet, and never reads its status.
+ */
+function openProfilerFlow({
+  profiler,
+  config,
+  wallet,
+}: {
+  profiler: Profiler
+  config: WebWalletConfig
+  wallet: Service<object>
+}): ScreenFlow {
+  return {
+    start(signal) {
+      void profiler.install(config)
+      ;(window as unknown as { __profiler: Profiler }).__profiler = profiler
+      const wrapping = service(
+        "profiledWallet",
+        { from: [wallet], retry: "manual" },
+        async ([built]) => profiler.instrumentWallet(built),
+      )
+      signal.addEventListener("abort", () => wrapping.close(), { once: true })
+    },
+  }
+}
+
+export { Profiler, openProfilerFlow }

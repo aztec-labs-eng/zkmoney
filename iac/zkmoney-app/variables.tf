@@ -1,6 +1,7 @@
 # Operator knobs — tuning an operator may override per invocation. Environment identity
-# (what makes staging staging) lives in environment.tf's inline ternaries, not here. Knobs whose
-# *default* differs per tier take `default = null` and coalesce against a ternary there.
+# (what makes staging staging) lives in environment.tf: the target file's values and the inline
+# ternaries, not here. Knobs whose *default* differs per tier take `default = null` and coalesce
+# against a ternary there.
 
 variable "aws_region" {
   description = "Primary region for both tiers. KMS keys are regional; the EOA-address script defaults to this region too."
@@ -104,24 +105,4 @@ variable "config_service_bucket_name" {
   type        = string
   default     = null
   nullable    = true
-}
-
-# ─── cloud-console reader ────────────────────────────────────────────────────
-
-variable "cloud_console_reader" {
-  description = "Reader access for the cloud-console to this tier's report database (modules/app-tier/modules/cloud-console-reader). Replaces the tier's checked-in settings on the module call in environment.tf. Null uses those settings."
-  type = object({
-    console_task_role_arn     = string
-    parameter_name            = string
-    console_environment_id    = string
-    console_environment_label = string
-  })
-  default = null
-}
-
-variable "cloud_console_reader_enabled" {
-  description = "False creates no cloud-console reader for this tier and plans the removal of an existing one, whatever cloud_console_reader holds."
-  type        = bool
-  default     = true
-  nullable    = false
 }

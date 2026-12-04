@@ -17,11 +17,18 @@ import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { bbWasmAsset } from "./bbWasmAsset.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
-import { l1RpcCapability } from "./l1RpcCapability.js"
 import { nativePasskeyLock } from "./nativePasskeyLock.js"
+import {
+  mountProxies,
+  parsePublicOrigin,
+  publicOrigin,
+  serviceMounts,
+  type Setting,
+} from "./serviceMounts.js"
 import { slimArtifactsIfAsked } from "./slimArtifacts.js"
 import { socialPreview } from "./socialPreview.js"
 import { sourceGenerations } from "./sourceGenerations.js"
+import { startupImages } from "./startupImages.js"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 
 const require = createRequire(import.meta.url)
@@ -33,25 +40,10 @@ const crossOriginIsolation = {
   "Cross-Origin-Embedder-Policy": "require-corp",
 }
 
-// The app reaches account-service same-origin through this proxy (CORS-free); the
-// mock TEE enclave rides the same pattern. Production fronts both behind the app
-// origin the same way. account-service listens on 8060 — off the SIP ports 5060/5061,
-// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port"). The
-// sandbox launcher still binds 5060; set ACCOUNT_SERVICE_TARGET in `.env.local`.
-function backendProxies(fileEnv: Record<string, string>) {
-  const target = (name: string, fallback: string) => process.env[name] || fileEnv[name] || fallback
+// The service mounts (serviceMounts.ts), plus two proxies that do more than forward.
+function backendProxies(target: Setting, mounts: Record<string, string>) {
   return {
-    "/svc/account": {
-      target: target("ACCOUNT_SERVICE_TARGET", "http://localhost:8060"),
-      changeOrigin: true,
-      rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
-    },
-    "/svc/enclave": {
-      target: target("ENCLAVE_TARGET", "http://localhost:5071"),
-      changeOrigin: true,
-      // The enclave RPC lives at the ROOT path — an empty rewrite result 404s.
-      rewrite: (path: string) => path.replace(/^\/svc\/enclave/, "") || "/",
-    },
+    ...mountProxies(mounts),
     // Predicate serves no CORS headers, so the app dials it same-origin. External HTTPS API with no
     // localhost stand-in — default is their production tier, which serves every chain (Sepolia
     // included) and is where our API keys are issued; each tier only accepts its own keys (the
@@ -187,17 +179,32 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // Reads process.env, not import.meta.env: this is the config that BAKES the latter.
 const buildTarget = process.env.VITE_PROFILER === "true" ? "chrome54" : undefined
 
-export default defineConfig(({ command, mode }) => {
-  const env = loadEnv(mode, process.cwd(), "VITE_")
-  // Unprefixed keys (ACCOUNT_SERVICE_TARGET, ENCLAVE_TARGET, …) live in `.env.local` for local
-  // sandbox; `process.env` still wins so a shell export can override.
+export default defineConfig(({ command, mode, isPreview }) => {
+  // Unprefixed keys (ACCOUNT_SERVICE_TARGET, SANDBOX_PUBLIC_ORIGIN, …) live in `.env.local` for
+  // local sandbox; `process.env` still wins so a shell export can override.
   const local = loadEnv(mode, process.cwd(), "")
+  const setting: Setting = (name, fallback) => process.env[name] || local[name] || fallback
+  const mounts = serviceMounts(setting)
+  // The dev server's alone: a build or preview from this checkout keeps serving at localhost.
+  const devServer = command === "serve" && !isPreview
+  const origin = devServer ? parsePublicOrigin(setting("SANDBOX_PUBLIC_ORIGIN", "")) : undefined
+  // A page at a public origin is that host's passkey RP, which relyingParty.ts allows a local build.
+  const passkeyRpId = origin && { VITE_PASSKEY_RP_ID: origin.hostname }
+  const env: Record<string, string> = { ...loadEnv(mode, process.cwd(), "VITE_"), ...passkeyRpId }
   return {
     // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
     // builds emit circuit/oracle traces.
     define: {
       "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
       "__BUILD_COMMIT__": JSON.stringify(resolveBuildCommit(env)),
+      // The kv-store patch's test switch (docs/conventions/dependency-patches.md): only an E2E
+      // build keeps it, so no other bundle can turn it on.
+      ...(env.VITE_E2E_WALLET_HOOK === "true"
+        ? {}
+        : { "globalThis.__KV_SKIP_VALUE_HASH": "false" }),
+      ...(passkeyRpId && {
+        "import.meta.env.VITE_PASSKEY_RP_ID": JSON.stringify(passkeyRpId.VITE_PASSKEY_RP_ID),
+      }),
     },
     ...(buildTarget ? { build: { target: buildTarget } } : {}),
     plugins: [
@@ -216,10 +223,11 @@ export default defineConfig(({ command, mode }) => {
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
       desktopSettingsGuard(),
-      l1RpcCapability(),
+      startupImages(env),
       socialPreview(env),
       nativePasskeyLock(),
       sourceGenerations(),
+      ...(origin ? [publicOrigin(origin, mounts)] : []),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
     // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
@@ -229,14 +237,16 @@ export default defineConfig(({ command, mode }) => {
     // ("does not provide an export named 'contentTypeToString'").
     optimizeDeps: {
       exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
-      // The lazy module worker needs jsQR's CommonJS entry before its first camera frame.
-      include: ["@xmtp/proto", "jsqr"],
+      // The lazy module worker needs jsQR's CommonJS entry before its first camera frame. The buffer
+      // shim is found only once the app loads, and the reload that finding it forces fails the
+      // first page load with "Failed to fetch dynamically imported module".
+      include: ["@xmtp/proto", "jsqr", "vite-plugin-node-polyfills/shims/buffer"],
     },
     server: {
       headers: crossOriginIsolation,
-      proxy: backendProxies(local),
+      proxy: backendProxies(setting, mounts),
     },
-    preview: { headers: crossOriginIsolation, proxy: backendProxies(local) },
+    preview: { headers: crossOriginIsolation, proxy: backendProxies(setting, mounts) },
     resolve: {
       // The dev server reads workspace packages from their source. A build reads their dist, so the
       // shipped bundle does not depend on this.

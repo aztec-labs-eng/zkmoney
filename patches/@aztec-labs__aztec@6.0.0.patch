@@ -1,0 +1,99 @@
+diff --git a/dest/deploy/index.d.ts b/dest/deploy/index.d.ts
+index 01f20c941ff76423ea64fd6e5b83a8da7570b76c..cc274a8cbaff2f083d2bc7253902f0612349f8f3 100644
+--- a/dest/deploy/index.d.ts
++++ b/dest/deploy/index.d.ts
+@@ -11,7 +11,7 @@
+  * `fee-juice` policy) L1 bridging — none browser-safe. Lives under the `@aztec-labs/aztec/deploy` subpath
+  * so it stays out of any browser bundle.
+  */
+-export { runDeployment } from './runner.js';
++export { planDeployment, runDeployment } from './runner.js';
+ export { defaultFeePolicy } from './fees.js';
+ export { consoleReporter } from './reporter.js';
+ export type { DeployReporter, DeployPlan, DeployPlanAccount, DeployPlanStep, AccountFunding, DeploySummary, DeployUnitInfo, DeployUnitResult, DeployUnitKind, BridgeEvent, } from './reporter.js';
+diff --git a/dest/deploy/index.js b/dest/deploy/index.js
+index c4d08776c0fb88b9c200d783b573df8cf9d7fe35..401a12da101f9fd3695b8d27d9925d718a1b68ea 100644
+--- a/dest/deploy/index.js
++++ b/dest/deploy/index.js
+@@ -10,6 +10,6 @@
+  * Node-only: pulls in the PXE-backed `EmbeddedWallet`, `@aztec-labs/noir-contracts.js`, and (for the
+  * `fee-juice` policy) L1 bridging — none browser-safe. Lives under the `@aztec-labs/aztec/deploy` subpath
+  * so it stays out of any browser bundle.
+- */ export { runDeployment } from './runner.js';
++ */ export { planDeployment, runDeployment } from './runner.js';
+ export { defaultFeePolicy } from './fees.js';
+ export { consoleReporter } from './reporter.js';
+diff --git a/dest/deploy/reporter.d.ts b/dest/deploy/reporter.d.ts
+index 5ed5475ad6d8aed3a92b1f395cde2d0a3707a74c..350930feeb891996b41896894fc65ccc22e5a601 100644
+--- a/dest/deploy/reporter.d.ts
++++ b/dest/deploy/reporter.d.ts
+@@ -7,6 +7,7 @@
+  * events as data. Every hook is optional; an empty `{}` is a valid (silent) reporter.
+  */
+ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
++import type { Fr } from '@aztec-labs/aztec.js/fields';
+ import type { TxHash } from '@aztec-labs/stdlib/tx';
+ /** What a unit did: publish a contract, send an action's tx, or fund an address with Fee Juice. */
+ export type DeployUnitKind = 'publish' | 'action' | 'fund';
+@@ -56,6 +57,10 @@ export interface DeployPlanStep {
+     status: 'published' | 'to publish' | 'registered' | 'done' | 'to run' | 'funded' | 'to fund';
+     /** Steps it depends on (constructor-arg refs and explicit `dependsOn`). */
+     dependsOn: string[];
++    /** A contract's address; unset until a contract with deferred initializer args can resolve. */
++    address?: AztecAddress;
++    /** A published contract's class id. */
++    classId?: Fr;
+ }
+ export interface DeployPlan {
+     /** Human label for the target (e.g. `local`, or a caller-chosen name). */
+diff --git a/dest/deploy/runner.d.ts b/dest/deploy/runner.d.ts
+index c54f4711cc807aaad77c58265e00d296c8292262..37a151180827e97030a445266ffeb311d93d4673 100644
+--- a/dest/deploy/runner.d.ts
++++ b/dest/deploy/runner.d.ts
+@@ -1,3 +1,4 @@
++import type { DeployPlan } from './reporter.js';
+ import type { DeploymentSpec, Steps } from './types.js';
+ /**
+  * Runs a {@link DeploymentSpec}: resolves accounts and deterministic addresses, inventories what's
+@@ -5,4 +6,9 @@ import type { DeploymentSpec, Steps } from './types.js';
+  * dependency layers. Idempotent — a re-run sends nothing when everything is already in place.
+  */
+ export declare function runDeployment<C extends Steps>(spec: DeploymentSpec<C>): Promise<void>;
++/**
++ * Runs a {@link DeploymentSpec} up to its plan: resolves accounts and deterministic addresses and
++ * inventories what's already on-chain, then returns the plan. Funds nothing and sends nothing.
++ */
++export declare function planDeployment<C extends Steps>(spec: DeploymentSpec<C>): Promise<DeployPlan>;
+ //# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoicnVubmVyLmQudHMiLCJzb3VyY2VSb290IjoiIiwic291cmNlcyI6WyIuLi8uLi9zcmMvZGVwbG95L3J1bm5lci50cyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUF3REEsT0FBTyxLQUFLLEVBSVYsY0FBYyxFQUtkLEtBQUssRUFDTixNQUFNLFlBQVksQ0FBQztBQXFEcEI7Ozs7R0FJRztBQUNILHdCQUFzQixhQUFhLENBQUMsQ0FBQyxTQUFTLEtBQUssRUFBRSxJQUFJLEVBQUUsY0FBYyxDQUFDLENBQUMsQ0FBQyxHQUFHLE9BQU8sQ0FBQyxJQUFJLENBQUMsQ0FjM0YifQ==
+\ No newline at end of file
+diff --git a/dest/deploy/runner.js b/dest/deploy/runner.js
+index 45052592339a0078ccffa03ddab3cb9e62f80d2f..44feeb7586f13746c9fc85a6be389015c61f51d6 100644
+--- a/dest/deploy/runner.js
++++ b/dest/deploy/runner.js
+@@ -92,6 +92,15 @@ function isDeferred(step) {
+     await run.writeOutputs();
+     run.reportSummary();
+ }
++/**
++ * Runs a {@link DeploymentSpec} up to its plan: resolves accounts and deterministic addresses and
++ * inventories what's already on-chain, then returns the plan. Funds nothing and sends nothing.
++ */ export async function planDeployment(spec) {
++    const run = await DeploymentRun.create(spec);
++    await run.resolveDeterministicContracts();
++    await run.takeInventory();
++    return run.reportPlan();
++}
+ /**
+  * One deployment run: the state shared across phases, with one method per phase. Build with
+  * {@link DeploymentRun.create}, then call the phase methods in the order {@link runDeployment}
+@@ -351,7 +360,9 @@ function isDeferred(step) {
+                     dependsOn: [
+                         ...this.contractRefs.get(id) ?? [],
+                         ...step.dependsOn ?? []
+-                    ]
++                    ],
++                    address: this.contractAddresses.get(id),
++                    classId: this.classIds.get(id)
+                 })),
+             layers: this.layers
+         };

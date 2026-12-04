@@ -13,7 +13,7 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import {
   decodeAbiParameters,
   decodeFunctionResult,
@@ -81,8 +81,6 @@ export interface SwapSimulation extends RelayerTipEstimate {
   amountOut: bigint
   /** Decimal exponent of `amountOut`. Read off the output token; ETH is 18. */
   decimals: number
-  /** ETH the gas swap pays the recipient, wei. 0 without `daiForGas`. */
-  gasOut: bigint
 }
 
 /** The tip is known but the amount leaves the escrow nothing to swap after paying it. */
@@ -138,14 +136,11 @@ export interface SwapSimulationArgs {
   deductions: Omit<SwapDeductions, "relayerTip">
   /** Final L1 recipient of the swap output. The payout is measured on it. */
   recipient: Address
-  /** DAI the escrow swaps to ETH for the recipient before the route. */
-  daiForGas?: bigint
 }
 
 export class SwapOnWithdrawSimulator {
   private deployment?: Promise<{
     implementation: Address
-    ethUsdFeed: Address
     outputToken: Record<Exclude<SwapEscrowOutput, "ETH">, { address: Address; decimals: number }>
   }>
   private balanceOfSlot?: Promise<bigint>
@@ -161,14 +156,9 @@ export class SwapOnWithdrawSimulator {
 
   async simulate(args: SwapSimulationArgs): Promise<SwapSimulation> {
     const { withdrawalFee, withdrawalRelayerTip, proverTip } = args.deductions
-    const daiForGas = args.daiForGas ?? 0n
     const escrowFunding = args.amount - withdrawalFee - withdrawalRelayerTip - proverTip
-    if (escrowFunding <= daiForGas) {
-      throw new RangeError(
-        `swap-on-withdraw: the amount does not cover the withdrawal fees${
-          daiForGas > 0n ? " and the gas swap" : ""
-        }`,
-      )
+    if (escrowFunding <= 0n) {
+      throw new RangeError("swap-on-withdraw: the amount does not cover the withdrawal fees")
     }
 
     const [deployment, balanceOfSlot] = await Promise.all([
@@ -180,7 +170,6 @@ export class SwapOnWithdrawSimulator {
     const tip = await quoteL1OperationTip(this.client, {
       executor: this.tuple.operationExecutor,
       sender: SIMULATION_SENDER,
-      eth: { feed: deployment.ethUsdFeed },
       payout: SIMULATION_TIP,
       operation: {
         target: this.tuple.swapEscrowFactoryV2,
@@ -189,26 +178,26 @@ export class SwapOnWithdrawSimulator {
       },
       stateOverrides: this.fundingOverride(simulatedArgs, escrowFunding, balanceOfSlot),
     })
-    if (escrowFunding - tip.relayerTip <= daiForGas) {
+    if (escrowFunding <= tip.relayerTip) {
       throw new SwapTipExceedsInputError(tip, escrowFunding)
     }
 
     const finalArgs = this.escrowArgs(args, tip.relayerTip)
-    const { amountOut, gasOut } = await this.payout(
+    const amountOut = await this.payout(
       args,
       finalArgs,
       this.fundingOverride(finalArgs, escrowFunding, balanceOfSlot),
       deployment.outputToken,
     )
     const decimals = args.output === "ETH" ? 18 : deployment.outputToken[args.output].decimals
-    return { ...tip, amountOut, decimals, gasOut }
+    return { ...tip, amountOut, decimals }
   }
 
   private escrowArgs(args: SwapSimulationArgs, relayerTip: bigint): SwapEscrowArgs {
     return {
       route: swapRouteForOutput(args.output),
       recipient: args.recipient,
-      daiForGas: args.daiForGas ?? 0n,
+      daiForGas: 0n,
       minEthForGas: 0n,
       recoveryCommitment: SIMULATION_RECOVERY_COMMITMENT,
       relayerTip,
@@ -237,27 +226,26 @@ export class SwapOnWithdrawSimulator {
   }
 
   /**
-   * What the executed swap pays the recipient, on the route and in gas: their balances read before and after
-   * `deployAndExecute` in one Multicall3 `aggregate3`, all under the funding override.
+   * What the executed swap pays the recipient: their balance read before and after `deployAndExecute` in one
+   * Multicall3 `aggregate3`, all under the funding override.
    */
   private async payout(
     args: SwapSimulationArgs,
     escrowArgs: SwapEscrowArgs,
     stateOverride: StateOverride,
     outputToken: Awaited<NonNullable<SwapOnWithdrawSimulator["deployment"]>>["outputToken"],
-  ): Promise<{ amountOut: bigint; gasOut: bigint }> {
-    const ethBalance: Multicall3Call = {
-      target: MULTICALL3_ADDRESS,
-      allowFailure: false,
-      callData: encodeFunctionData({
-        abi: MULTICALL3_ETH_BALANCE_ABI,
-        functionName: "getEthBalance",
-        args: [args.recipient],
-      }),
-    }
-    const routeBalance: Multicall3Call =
+  ): Promise<bigint> {
+    const balance: Multicall3Call =
       args.output === "ETH"
-        ? ethBalance
+        ? {
+            target: MULTICALL3_ADDRESS,
+            allowFailure: false,
+            callData: encodeFunctionData({
+              abi: MULTICALL3_ETH_BALANCE_ABI,
+              functionName: "getEthBalance",
+              args: [args.recipient],
+            }),
+          }
         : {
             target: outputToken[args.output].address,
             allowFailure: false,
@@ -267,15 +255,14 @@ export class SwapOnWithdrawSimulator {
               args: [args.recipient],
             }),
           }
-    const balances = escrowArgs.daiForGas > 0n ? [routeBalance, ethBalance] : [routeBalance]
     const calls: Multicall3Call[] = [
-      ...balances,
+      balance,
       {
         target: this.tuple.swapEscrowFactoryV2,
         allowFailure: false,
         callData: encodeSwapEscrowDeploy(escrowArgs),
       },
-      ...balances,
+      balance,
     ]
     const { data } = await this.client.call({
       to: MULTICALL3_ADDRESS,
@@ -285,10 +272,9 @@ export class SwapOnWithdrawSimulator {
     })
     if (!data) throw new Error("swap-on-withdraw: Multicall3 aggregate3 returned no data")
     const results = decodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", data })
-    const balance = (index: number): bigint =>
+    const read = (index: number): bigint =>
       decodeAbiParameters([{ type: "uint256" }], results[index]!.returnData)[0]
-    const delta = (index: number) => balance(balances.length + 1 + index) - balance(index)
-    return { amountOut: delta(0), gasOut: balances.length > 1 ? delta(1) : 0n }
+    return read(2) - read(0)
   }
 
   private readDeployment() {
@@ -298,10 +284,9 @@ export class SwapOnWithdrawSimulator {
         abi: SwapEscrowFactoryAbi,
         functionName: "IMPLEMENTATION",
       })
-      const readImplementation = (functionName: "ETH_USD_FEED" | "USDC" | "USDT") =>
+      const readImplementation = (functionName: "USDC" | "USDT") =>
         this.client.readContract({ address: implementation, abi: SwapEscrowAbi, functionName })
-      const [ethUsdFeed, usdc, usdt] = await Promise.all([
-        readImplementation("ETH_USD_FEED"),
+      const [usdc, usdt] = await Promise.all([
         readImplementation("USDC"),
         readImplementation("USDT"),
       ])
@@ -314,7 +299,6 @@ export class SwapOnWithdrawSimulator {
       ])
       return {
         implementation,
-        ethUsdFeed,
         outputToken: {
           USDC: { address: usdc, decimals: usdcDecimals },
           USDT: { address: usdt, decimals: usdtDecimals },

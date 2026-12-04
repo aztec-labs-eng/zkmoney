@@ -34,7 +34,6 @@ import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,
-  CLAIM_FPC_MAX_FEE_PER_GAS,
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
@@ -45,12 +44,22 @@ import {
   type ClaimFpcPolicy,
 } from "../claimSponsoredCall.js"
 import { deriveClaimFpcGasBudgets } from "./claimFpcGasBudgets.js"
-import { privateSideEffectGas, registrationGateEffects } from "./claimFpcGasModel.js"
+import {
+  MAX_WITHDRAWAL_RECOVERY_CHUNKS,
+  privateSideEffectGas,
+  registrationGateEffects,
+  WITHDRAWAL_RECOVERY_CHUNKS,
+  worstWithdrawMarginal,
+} from "./claimFpcGasModel.js"
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
 
 /** A batched call as the gas inventory sees it: the policy-matched name plus the flattened
  * args, which disambiguate the flavors that share a name. */
-export type SponsorableCall = Pick<FunctionCall, "name"> & { args?: readonly unknown[] }
+export type SponsorableCall = Pick<FunctionCall, "name"> & {
+  args?: readonly unknown[]
+  /** The recovery chunks a `withdraw` emits; without it, an escrow burn's. */
+  recoveryChunks?: number
+}
 
 /** The shared flat per-batch caps, as a batch of gas. */
 export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
@@ -58,17 +67,13 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
   l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS,
 }
 
-export const CLAIM_FPC_MAX_FEES_PER_GAS = new GasFees(
-  CLAIM_FPC_MAX_FEE_PER_GAS,
-  CLAIM_FPC_MAX_FEE_PER_GAS,
-)
-
 /** The sponsorable calls a per-call policy can commit, keyed by the function name it matches on. */
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
   authorize_intents: "mAuth",
   gift_voucher: "mGift",
   notify_sipa_recipient: "mSipaNotify",
   announce: "mLinkAnnounce",
+  post: "mNoticeboardPost",
   broadcast_l1_operation_2k: "mL1Operation",
   broadcast_l1_operation_4k: "mL1Operation4k",
   broadcast_l1_operation_pair_2k: "mL1OperationPair",
@@ -125,6 +130,7 @@ const budgets = () => (cached ??= deriveClaimFpcGasBudgets())
  * declares the caps, and any call it dispatches is by definition outside the inventory.
  */
 export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
+  if (call.name === "withdraw") return withdrawCallGas(call.recoveryChunks)
   if (call.name === "claim_to_l1" && carriesZkJwt(call)) {
     return budgets().mPaylinkEmailClaimToL1
   }
@@ -137,6 +143,20 @@ export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
     )
   }
   return budgets()[key]
+}
+
+/**
+ * A burn declares the chunks it emits, within the budget priced at the most any burn may emit. One
+ * that declares none, or fewer than an escrow burn emits, is priced as an escrow burn.
+ */
+function withdrawCallGas(recoveryChunks = WITHDRAWAL_RECOVERY_CHUNKS): ClaimFpcMeasuredTx {
+  if (recoveryChunks > MAX_WITHDRAWAL_RECOVERY_CHUNKS) {
+    throw new Error(
+      `ClaimFPC budgets a withdraw at ${MAX_WITHDRAWAL_RECOVERY_CHUNKS} recovery chunks, ` +
+        `not ${recoveryChunks}`,
+    )
+  }
+  return worstWithdrawMarginal(Math.max(recoveryChunks, WITHDRAWAL_RECOVERY_CHUNKS))
 }
 
 /**
@@ -173,9 +193,13 @@ export function claimFpcDeclaredGas(
  * The `fee` to send a sponsored batch with: `{ fee: claimFpcSponsoredFee(policy, innerCalls) }`.
  *
  * The budget is declared EXACTLY — no padding on top. A private tx is charged its METERED gas, not
- * its declared limits, so declaring the whole budget costs nothing, while padding it would eat the
- * ceiling's fee room. The fee-per-gas is the config's for the same reason: a tx pays the base fee,
- * not its declared maximum.
+ * its declared limits, so declaring the whole budget does not raise what the FPC pays, while padding
+ * it would eat the ceiling's fee room. The fee-per-gas is the config's for the same reason: a tx pays
+ * the base fee, not its declared maximum.
+ *
+ * The declaration still has a price. The node admits a sponsored tx only while the FPC holds declared
+ * gas x declared fee-per-gas for each of its pending txs. An FPC with a higher fee-per-gas needs a
+ * larger balance before it sponsors anything.
  *
  * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
  * both dimensions, so the whole allowance rides `gasLimits`.
@@ -194,7 +218,7 @@ export function claimFpcSponsoredFee(
     gasSettings: {
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
-      maxFeesPerGas: CLAIM_FPC_MAX_FEES_PER_GAS,
+      maxFeesPerGas: new GasFees(policy.maxFeePerGas, policy.maxFeePerGas),
     },
   }
 }

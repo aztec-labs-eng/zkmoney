@@ -1,6 +1,6 @@
 /**
- * A stand-in for `features/deposit/capacityStore` in component tests: real front-core stores over a
- * fake reader whose available capacity, and whether reads and the active key fail, a test sets.
+ * The page's capacity stores and active key for component tests: real front-core stores over a fake
+ * reader whose available capacity, and whether reads and the active key fail, a test sets.
  */
 import {
   createPortalCapacityStore,
@@ -8,6 +8,25 @@ import {
   type PortalCapacityKey,
   type PortalCapacityStore,
 } from "@obsidion/front-core"
+import type { Page } from "../../src/app/sessionDeps"
+import { testQuery } from "./query"
+
+/** What a test page reads its capacity from in place of the network. */
+export interface CapacityFake {
+  /** The store of `key`'s bucket. */
+  store(key: PortalCapacityKey): PortalCapacityStore
+  /** The bucket new funding of `rowToken`'s row takes, or the pinned bridge's. */
+  activeKey(rowToken?: string): Promise<PortalCapacityKey>
+}
+
+/** Points `page`'s capacity stores and its active key read at `fake`. */
+export function fakeCapacityOn(page: Pick<Page, "capacity" | "chain">, fake: CapacityFake): void {
+  const keys = testQuery()<[string | undefined], PortalCapacityKey>("capacityKey", {
+    load: (rowToken) => fake.activeKey(rowToken),
+  })
+  Object.assign(page, { capacity: { store: (key: PortalCapacityKey) => fake.store(key) } })
+  Object.assign(page.chain, { capacityKey: (rowToken?: string) => keys(rowToken) })
+}
 
 export const FAKE_ACTIVE_KEY: PortalCapacityKey = {
   chainId: 11155111,
@@ -29,15 +48,15 @@ export interface FakeCapacity {
   epoch?: number
 }
 
-export function fakeCapacityStore(capacity: FakeCapacity) {
+export function fakeCapacityStore(capacity: FakeCapacity): CapacityFake {
   const stores = new Map<string, PortalCapacityStore>()
   return {
-    activeCapacityKey: async (rowToken?: string) => {
+    activeKey: async (rowToken) => {
       capacity.rowTokens?.push(rowToken)
       if (capacity.keyFails) throw new Error("manifest unavailable")
       return FAKE_ACTIVE_KEY
     },
-    depositCapacityStore: (bucket: PortalCapacityKey) => {
+    store: (bucket) => {
       const key = portalCapacityKey(bucket)
       const id = `${key.chainId}|${key.portal}|${key.token}`
       capacity.keys?.push(id)
@@ -61,7 +80,8 @@ export function fakeCapacityStore(capacity: FakeCapacity) {
             }
           },
           policy: { maxHeadAgeMs: Infinity },
-          visibility: { isVisible: () => true, onResume: () => () => {} },
+          now: () => Date.now(),
+          query: testQuery(),
         })
         stores.set(storeId, store)
       }

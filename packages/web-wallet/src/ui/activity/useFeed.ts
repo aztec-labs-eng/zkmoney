@@ -1,22 +1,30 @@
-import { useMemo, useSyncExternalStore } from "react"
+import { useMemo } from "react"
 import {
+  balanceToMove,
+  mergedRows,
+  oneKeyToRead,
   selectFeed,
-  useContactsDirectory,
-  useSavingsPosition,
-  useStore,
+  UNREAD,
   type Feed,
   type FeedSources,
   type ReadonlyStore,
   type RecordSet,
   type Registrations,
   type Transaction,
-  useResource,
+  type Session,
+  rotationView,
 } from "@obsidion/front-core"
-import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
-import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
-import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { useSession, type Session } from "../../platform/session"
-import { feedSources, mergedRows } from "./feedSources"
+import { useStore } from "@obsidion/front-core/react"
+import { selectBackupShares } from "@obsidion/front-core"
+import {
+  useHoldingPrices,
+  useSavingsTokens,
+} from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useContactDirectory } from "../../session/contacts"
+import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
+import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { useSession } from "../../session/session"
+import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(
@@ -24,15 +32,17 @@ export function feedRows(
   rows?: ReadonlyStore<RecordSet<Transaction>>,
   txHash?: string,
 ): ReadonlyStore<FeedSources> {
-  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
-  const opened = session.activity.query("hash", txHash.toLowerCase())
-  return feedSources(session.feedBase, mergedRows([rows ?? session.homeRows, opened]))
+  if (!txHash && !rows) return session.feed
+  const listed = txHash
+    ? mergedRows([rows ?? session.homeRows, session.transfers.where("hash", txHash.toLowerCase())])
+    : rows!
+  return feedSources(session.feedBase, listed)
 }
 
 /** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
   registration,
-  chainNode,
+  chainTime,
   account,
   rows,
   txHash,
@@ -43,8 +53,8 @@ export function useFeed({
   txHash?: string
   /** The pending registration's own row, while it has one. */
   registration?: { sipaAddress: string; ts: number }
-  /** The node to read chain time from, which gates a creator paylink's recovery offer. */
-  chainNode?: Parameters<typeof usePolledChainSeconds>[0]
+  /** Reads chain time, which gates a creator paylink's recovery offer. */
+  chainTime?: boolean
   /** The session's account, which alone can take back the links it made. */
   account?: string
 } = {}): {
@@ -52,20 +62,40 @@ export function useFeed({
   registrations: Registrations["records"]
   handle?: string
 } {
-  const { contacts, hydrated, failed } = useContactsDirectory()
+  const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
-  const records = useStore(session.registrations)
+  const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
-  const chainNow = usePolledChainSeconds(chainNode)
+  const address = useStore(session.identity, (identity) => identity.value?.address)
+  const chainNow = usePolledChainSeconds(session, chainTime === true)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
-  const position = useSavingsPosition().position
-  const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
-  const watcher = getPreviousAccountWatcher()
-  const previousAccount = useSyncExternalStore(
-    watcher.subscribe,
-    () => watcher.getSnapshot().address,
+  const mainToken = useStore(session.balances.view, (v) => v.token)
+  const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
+  const lines = useStore(session.savingsLine, (s) => s.lines)
+  const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
+  const holdingPrices = useHoldingPrices(session)
+  // Pending until the deployment's holdings are read.
+  const savingsTokens = useSavingsTokens(session)
+  const savingsUnknown = savingsTokens === undefined
+  const rotations = rotationView(session)
+  const oneKeyAccount = useStore(rotations, (set) => oneKeyToRead(set.records, address))
+  const oneKey = useStore(oneKeyAccount ? session.oneKeyBalances(oneKeyAccount) : UNREAD, (state) =>
+    state.status === "ready" ? state.value : undefined,
   )
-  const activeNetworkId = useResource(useSession().wallet)?.networkId
+  const moveMain = useStore(rotations, (set) =>
+    balanceToMove(set.records, address, mainToken, mainAnchor, oneKey),
+  )
+  const rotationRecords = useStore(rotations, (set) => set.records)
+  const moveShares = useMemo(
+    () => selectBackupShares(lines, rotationRecords, address, oneKey),
+    [lines, rotationRecords, address, oneKey],
+  )
+  const { main: oldMain, savings: oldSavings } = useOldVersionHoldings(
+    session,
+    session.page.demo.active(),
+  )
+  const previousAccount = useStore(session.savedPreviousAccount.address)
+  const activeNetworkId = useStore(session.page.networkId)
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
   const select = useMemo(() => {
@@ -75,10 +105,13 @@ export function useFeed({
       registration: regSipa !== undefined ? { sipaAddress: regSipa, ts: regTs! } : undefined,
       chainNowSec: chainNow,
       activeNetworkId,
-      account,
-      balanceReadAt: { main: mainReadAt, savings: position?.sharesReadAt },
-      sharePrice: position?.sharePrice,
+      account: account ?? address,
+      balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
+      holdingPrices,
+      savingsTokens,
+      savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
+      backupMove: { main: moveMain, shares: moveShares },
       previousAccount,
     }
     return (sources: Parameters<typeof selectFeed>[0]) => selectFeed(sources, ctx)
@@ -92,11 +125,17 @@ export function useFeed({
     regTs,
     chainNow,
     mainReadAt,
-    position,
+    sharesReadAt,
+    holdingPrices,
+    savingsTokens,
+    savingsUnknown,
     oldMain,
     oldSavings,
+    moveMain,
+    moveShares,
     activeNetworkId,
     account,
+    address,
     previousAccount,
   ])
   const sources = useMemo(() => feedRows(session, rows, txHash), [session, rows, txHash])

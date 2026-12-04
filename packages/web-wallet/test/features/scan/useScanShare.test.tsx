@@ -1,8 +1,10 @@
+// Guard: one handoff, no late Close, and an identity, route or scan change drops a pending scan.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { useScanShare } from "../../../src/features/scan/useScanShare"
-import type { ScanResult } from "../../../src/features/scan/scanPayload"
+import { pageRoot } from "../../support/page"
+import { useScanShare } from "../../../src/ui/scan/useScanShare"
+import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 let root: Root
 let host: HTMLDivElement
@@ -22,7 +24,7 @@ beforeEach(() => {
   opener = document.createElement("button")
   fallback = document.createElement("button")
   document.body.append(host, opener, fallback)
-  root = createRoot(host)
+  root = pageRoot(host)
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList)
   options = {
     routeKey: "home",
@@ -47,39 +49,9 @@ afterEach(() => {
   fallback.remove()
   vi.restoreAllMocks()
 })
-describe("Scan and Share origin ownership", () => {
-  it.each(["scan", "share"] as const)(
-    "returns to %s, remounts each session, and exits to the opener without navigation",
-    (origin) => {
-      const other = origin === "scan" ? "share" : "scan"
-      run(() => flow.open(origin, opener))
-      const first = id()
-      run(() => flow.switchTo(first, other))
-      expect(flow.session?.surface).toBe(other)
-      const second = id()
-      run(() => flow.close(first))
-      expect(id()).toBe(second)
-      run(() => flow.close(second))
-      expect(flow.session?.surface).toBe(origin)
-      expect(id()).toBeGreaterThan(second)
-      run(() => flow.close(id()))
-      expect(flow.session).toBeNull()
-      expect(document.activeElement).toBe(opener)
-      expect(options.onDestination).not.toHaveBeenCalled()
-    },
-  )
-  it("keeps the original opener over repeated toggles", () => {
-    run(() => flow.open("share", opener))
-    for (let n = 0; n < 5; n++) {
-      run(() => flow.switchTo(id(), "scan"))
-      run(() => flow.switchTo(id(), "share"))
-    }
-    run(() => flow.close(id()))
-    expect(document.activeElement).toBe(opener)
-    expect(options.onDestination).not.toHaveBeenCalled()
-  })
+describe("scanner opening", () => {
   it("hands off once and ignores delayed Close without taking destination focus", () => {
-    run(() => flow.open("scan", opener))
+    run(() => flow.open(opener))
     const departed = id()
     options.onDestination = vi.fn(() => fallback.focus())
     render()
@@ -87,7 +59,6 @@ describe("Scan and Share origin ownership", () => {
     run(() => {
       flow.close(departed)
       flow.destination(departed, { to: "/connect#stale" })
-      flow.switchTo(departed, "share")
     })
     expect(flow.session).toBeNull()
     expect(options.onDestination).toHaveBeenCalledOnce()
@@ -105,7 +76,7 @@ describe("Scan and Share origin ownership", () => {
           }),
       )
       render()
-      run(() => flow.open("scan", opener))
+      run(() => flow.open(opener))
       const old = id()
       const pending = flow.resolve(old, "@bob")
       options = { ...options, [key]: key === "scanAvailable" ? false : "changed" }
@@ -117,38 +88,23 @@ describe("Scan and Share origin ownership", () => {
       expect(options.onDestination).not.toHaveBeenCalled()
     },
   )
-  it("blocks scanning when unavailable and closes Share reached from Scan on resize", () => {
-    options = { ...options, scanAvailable: false }
-    render()
-    run(() => flow.open("scan", opener))
-    expect(flow.session).toBeNull()
-    run(() => flow.open("share", opener))
-    run(() => flow.switchTo(id(), "scan"))
-    expect(flow.session?.surface).toBe("share")
-    run(() => flow.close(id()))
-    options = { ...options, scanAvailable: true }
-    render()
-    run(() => flow.open("scan", opener))
-    run(() => flow.switchTo(id(), "share"))
-    options = { ...options, scanAvailable: false }
+  it("returns focus to the opener when its opening lapses", () => {
+    run(() => flow.open(opener))
+    options = { ...options, identityKey: "changed" }
     render()
     expect(flow.session).toBeNull()
+    expect(document.activeElement).toBe(opener)
   })
-  it("uses a viable fallback when the opener disappeared", () => {
-    run(() => flow.open("scan", opener))
-    opener.remove()
-    run(() => flow.close(id()))
-    expect(document.activeElement).toBe(fallback)
-  })
-  it("does not steal focus from another native overlay", () => {
-    run(() => flow.open("scan", opener))
-    const dialog = document.createElement("dialog")
-    dialog.open = true
-    const button = document.createElement("button")
-    dialog.append(button)
-    host.append(dialog)
-    button.focus()
-    run(() => flow.close(id()))
-    expect(document.activeElement).toBe(button)
-  })
+  it.each(["scanAvailable", "identityKey", "routeKey"] as const)(
+    "keeps a lapsed opening closed when its %s returns",
+    (key) => {
+      run(() => flow.open(opener))
+      const held = options
+      options = { ...options, [key]: key === "scanAvailable" ? false : "changed" }
+      render()
+      options = held
+      render()
+      expect(flow.session).toBeNull()
+    },
+  )
 })

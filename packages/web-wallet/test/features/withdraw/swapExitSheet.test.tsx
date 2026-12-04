@@ -2,38 +2,37 @@
  * The swap exit sheet a stuck or unswappable swap withdrawal opens: which exits it offers on which
  * grounds, what each promises, and what it says when one lands.
  */
+import { testErrors } from "../../support/errors"
+import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import type { Address, Hex } from "viem"
 import {
   passThroughScreener,
-  ScreeningProvider,
-  type SavingsMoveRecord,
+  type MoveQuote,
+  type MoveRecord,
   type WithdrawalRecord,
+  type Session,
 } from "@obsidion/front-core"
-import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
+import { ScreeningProvider } from "@obsidion/front-core/react"
+import {
+  l1ExitChannel,
+  type MoveSendWatch,
+} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
+import { useWalletPrompt } from "../../../src/session/walletPrompt"
+import { moveRecord } from "../../support/moves"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
+const pace = createPace()
 
 const h = vi.hoisted(() => ({
   executeSwapWithdrawal: vi.fn(),
   recoverSwapWithdrawal: vi.fn(),
-  runSkyEscrowMove: vi.fn(),
-  recoverSkyEscrowMove: vi.fn(),
-  showReportableError: vi.fn(),
+  recoverMove: vi.fn(),
+  runMove: vi.fn(),
 }))
 
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({
-    l1ChainId: 11155111,
-    l1RpcUrl: "http://127.0.0.1:8545",
-    l1Chain: {
-      name: "Sepolia",
-      blockExplorers: { default: { url: "https://sepolia.etherscan.io" } },
-    },
-  }),
-}))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
@@ -43,19 +42,13 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
     switchNetwork: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/withdraw/swapRecovery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/swapRecovery")>()),
+vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
+  >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
-  runSkyEscrowMove: h.runSkyEscrowMove,
-  recoverSkyEscrowMove: h.recoverSkyEscrowMove,
 }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-}))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -79,6 +72,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
+  RowChevron: () => null,
   Spinner: () => null,
   TextField: ({
     label,
@@ -97,10 +91,10 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { SwapExitModal } = await import("../../../src/features/withdraw/SwapExitModal")
+const { SwapExitModal } = await import("../../../src/ui/withdraw/SwapExitModal")
+const { openTestSession } = await import("../../support/session")
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -133,6 +127,7 @@ function SlotProbe() {
 describe("SwapExitModal", () => {
   let container: HTMLDivElement
   let root: Root
+  let session: Session
 
   const button = (title: RegExp) =>
     Array.from(container.querySelectorAll("button")).find((b) => title.test(b.textContent ?? ""))
@@ -141,13 +136,14 @@ describe("SwapExitModal", () => {
 
   const render = async (
     reason: "stuck" | "unswappable",
-    rec: WithdrawalRecord = record,
-    move?: SavingsMoveRecord,
+    rec: WithdrawalRecord | undefined = record,
+    move?: { record: MoveRecord; run: boolean },
   ) => {
+    const props = move ? { record: rec, move } : { record: rec ?? record }
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
-          <SwapExitModal record={rec} reason={reason} move={move} onClose={vi.fn()} />
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+          <SwapExitModal {...props} reason={reason} pace={pace} onClose={vi.fn()} />
           <SlotProbe />
         </ScreeningProvider>,
       )
@@ -158,22 +154,36 @@ describe("SwapExitModal", () => {
     })
   }
 
+  /** Types the recovery's destination, and lets its screening settle. */
+  const typeDestination = async (typed: string) => {
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      setter.call(input, typed)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+  }
+
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.executeSwapWithdrawal.mockResolvedValue(L1_TX)
     h.recoverSwapWithdrawal.mockResolvedValue(L1_TX)
-    h.runSkyEscrowMove.mockResolvedValue(L1_TX)
-    h.recoverSkyEscrowMove.mockResolvedValue(L1_TX)
+    h.recoverMove.mockResolvedValue(L1_TX)
+    h.runMove.mockResolvedValue(L1_TX)
+    session = openTestSession({ moveCommands: { recover: h.recoverMove, run: h.runMove } })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    closeTestSession()
     vi.clearAllMocks()
-    clearWalletPrompt()
   })
 
   describe("a stuck swap", () => {
@@ -195,7 +205,7 @@ describe("SwapExitModal", () => {
     })
 
     it("offers a way back after 30 seconds at the wallet prompt, and swallows a late rejection", async () => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
       try {
         const held = {} as { reject: (e: unknown) => void }
         h.executeSwapWithdrawal.mockImplementationOnce(
@@ -206,7 +216,8 @@ describe("SwapExitModal", () => {
         )
         await act(async () => button(/^Run the swap now$/)!.click())
         expect(container.textContent).toContain("Approve the swap in your wallet")
-        await act(async () => vi.advanceTimersByTime(30_000))
+        // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+        await act(async () => vi.advanceTimersByTime(31_000))
         const note = container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')!
         expect(note.textContent).toContain("Still waiting for your wallet.")
         await act(async () => note.querySelector("button")!.click())
@@ -217,7 +228,7 @@ describe("SwapExitModal", () => {
           "Your wallet still has the previous request open. Approve or reject it there first.",
         )
         await act(async () => held.reject(new Error("wallet closed")))
-        expect(h.showReportableError).not.toHaveBeenCalled()
+        expect(testErrors().report).not.toHaveBeenCalled()
         expect(button(/^Run the swap now$/)!.disabled).toBe(false)
       } finally {
         vi.useRealTimers()
@@ -262,18 +273,14 @@ describe("SwapExitModal", () => {
   })
 
   describe("a Savings move whose escrow nobody ran", () => {
-    const move = {
+    const move = moveRecord({
       direction: "out",
-      withdrawalLocalId: "w1",
-      escrow: `0x${"e1".repeat(20)}`,
-      nonce: `0x${"01".repeat(32)}`,
-      recipientCommitment: `0x${"02".repeat(32)}`,
-      amount: "10",
-      startTime: 0,
-      value: (105n * 10n ** 18n).toString(),
-    } as SavingsMoveRecord
-    const burn = { ...record, phase: "done", recipient: move.escrow } as WithdrawalRecord
-    beforeEach(() => render("stuck", burn, move))
+      amount: 10n,
+      quote: { expectedOut: 105n * 10n ** 18n } as MoveQuote,
+    })
+    const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
+    const burn = { ...record, phase: "done", recipient: escrow } as WithdrawalRecord
+    beforeEach(() => render("stuck", burn, { record: move, run: true }))
 
     it("offers the run first, and recovery to an address the user types", () => {
       expect(container.textContent).toContain("Move taking too long")
@@ -287,10 +294,16 @@ describe("SwapExitModal", () => {
 
     it("runs the escrow from the button and says where the funds went", async () => {
       await act(async () => button(/^Run the move now$/)!.click())
-      expect(h.runSkyEscrowMove).toHaveBeenCalledWith(move, burn, expect.anything())
+      expect(h.runMove).toHaveBeenCalledWith(move.id, expect.anything())
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move sent on")
       expect(container.textContent).toMatch(/Sent on to Main Account/)
+    })
+
+    it("offers only recovery once the relayer dropped a move this device did not burn", async () => {
+      await render("stuck", undefined, { record: move, run: false })
+      expect(button(/^Run the move now$/)).toBeUndefined()
+      expect(button(/^Recover DAI/)).toBeTruthy()
     })
 
     it("recovers the escrow's DAI to the typed address", async () => {
@@ -305,12 +318,54 @@ describe("SwapExitModal", () => {
         await new Promise((r) => setTimeout(r, 0))
       })
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.recoverSkyEscrowMove).toHaveBeenCalledWith(
-        move,
-        burn,
-        expect.objectContaining({ destination: typed }),
-      )
+      expect(h.recoverMove).toHaveBeenCalledWith(move.id, typed, expect.anything())
+      expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
       expect(container.textContent).toContain("Move recovered")
+    })
+
+    it("shows where the browser's page opened while the move's run waits on it", async () => {
+      const page = "http://127.0.0.1:4173/l1-submit#run"
+      h.runMove.mockImplementationOnce((_id: string, watch?: MoveSendWatch) => {
+        watch?.onStage?.("awaiting-browser")
+        watch?.onHelperOpened?.(page)
+        return new Promise<never>(() => {})
+      })
+      await act(async () => button(/^Run the move now$/)!.click())
+      expect(container.textContent).toContain(page)
+    })
+
+    it("shows the burned amount on the desktop helper page the move's run opens", async () => {
+      const shown: string[][] = []
+      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+      // The launcher takes the request and never answers: the run stays open.
+      vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+        const { display } = JSON.parse(String(init?.body)) as { display: { lines: string[][] } }
+        shown.push(display.lines.map(([, value]) => value!))
+        return new Promise<Response>(() => {})
+      })
+      h.runMove.mockImplementationOnce(async (_id: string, watch?: MoveSendWatch) => {
+        const paid = { label: "Escrow", address: escrow! }
+        const channel = await l1ExitChannel(session, "Run", paid, watch)
+        return channel.sendTransaction(escrow!, "0x")
+      })
+      await act(async () => button(/^Run the move now$/)!.click())
+      vi.unstubAllGlobals()
+      expect(shown[0]).toContain([burn.amount, burn.tokenSymbol].join(" "))
+    })
+
+    it("frees the slot once the move's recovery is confirming, before the receipt lands", async () => {
+      let stage: MoveSendWatch["onStage"]
+      h.recoverMove.mockImplementationOnce((_id: string, _to: Address, watch?: MoveSendWatch) => {
+        stage = watch?.onStage
+        stage?.("signing")
+        return new Promise<never>(() => {})
+      })
+      await render("stuck", undefined, { record: move, run: false })
+      await typeDestination(`0x${"55".repeat(20)}`)
+      await act(async () => button(/^Recover DAI to/)!.click())
+      expect(slotOpen()).toBe("true")
+      await act(async () => stage?.("confirming"))
+      expect(slotOpen()).toBe("false")
     })
   })
 
@@ -320,7 +375,7 @@ describe("SwapExitModal", () => {
     it("surfaces a failed recovery and returns to the form", async () => {
       h.recoverSwapWithdrawal.mockRejectedValueOnce(new Error("reverted"))
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.showReportableError).toHaveBeenCalledWith(
+      expect(testErrors().report).toHaveBeenCalledWith(
         expect.any(Error),
         "withdrawal:recovery",
         expect.objectContaining({ title: "Recovery failed" }),
@@ -333,7 +388,7 @@ describe("SwapExitModal", () => {
         Object.assign(new Error("closed"), { name: "NotAllowedError" }),
       )
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(testErrors().report).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
   })

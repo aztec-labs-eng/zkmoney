@@ -1,184 +1,167 @@
-import { Modal } from "../ui/Modal"
-import { useEffect, useRef, useState } from "react"
+import { Modal } from "../ui/parts/Modal"
+import { useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
+import { useStore } from "@obsidion/front-core/react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
+import { useAnalytics } from "../lib/analytics"
+import { reportIncludesPasskey, reportReference } from "@obsidion/wallet-features/errorCatalog.copy"
+import { useErrorModal } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
-import { isExtensionError } from "./extensionError"
-import { isWalletConnectChainSwitchError } from "./walletConnectError"
-
-const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
-const BROWSER_NOTICES = new Set([
-  "Script error.",
-  "ResizeObserver loop completed with undelivered notifications.",
-])
-
-/** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
-function surfaceUncaught(raw: unknown): void {
-  showReportableError(raw, "unhandled")
-}
+import words from "./ErrorModalHost.copy"
+import type { Network } from "@obsidion/core/constants"
 
 /**
- * Global mount for the unified error/info modal. Lives at the root (over every
- * route); catch blocks surface reportable failures via `showReportableError()`.
+ * The failure on screen in the page's error modal, over every route. The boot failure screen and
+ * the app each mount one, never together, and both show the same queue. A copied report is stamped
+ * with `now`. `exit` is a way off the page under the modal, offered in it: the modal sits in the
+ * top layer, so nothing on the page can be reached while it is open.
  */
-export function ErrorModalHost() {
-  const [payload, setPayload] = useState<ErrorModalPayload | null>(null)
-  const [copyLabel, setCopyLabel] = useState("Copy")
-  const [reportLabel, setReportLabel] = useState("Report")
-  // Errors arriving while one is visible queue behind it instead of replacing
-  // a message the user is reading.
-  const queueRef = useRef<ErrorModalPayload[]>([])
-  useEffect(
-    () =>
-      subscribeErrorModal((next) => {
-        if (next === null) {
-          setPayload(queueRef.current.shift() ?? null)
-          return
-        }
-        setPayload((current) => {
-          if (current) {
-            if (queueRef.current.length < 3) queueRef.current.push(next)
-            return current
-          }
-          return next
-        })
-      }),
-    [],
-  )
-
-  useEffect(() => {
-    const onError = (e: ErrorEvent) => {
-      if (isExtensionError(e.filename, e.error)) return
-      if (e.error == null && BROWSER_NOTICES.has(e.message)) return
-      surfaceUncaught(e.error ?? e.message)
-    }
-    const onRejection = (e: PromiseRejectionEvent) => {
-      if (isExtensionError(undefined, e.reason)) return
-      e.preventDefault() // handled: keep the default console spam down
-      if (e.reason instanceof Error && e.reason.message === WALLETCONNECT_PROPOSAL_EXPIRED) return
-      if (isWalletConnectChainSwitchError(e.reason)) return
-      surfaceUncaught(e.reason)
-    }
-    window.addEventListener("error", onError)
-    window.addEventListener("unhandledrejection", onRejection)
-    return () => {
-      window.removeEventListener("error", onError)
-      window.removeEventListener("unhandledrejection", onRejection)
-    }
-  }, [])
+export function ErrorModalHost({
+  network,
+  now,
+  exit,
+}: {
+  network: Network
+  now: () => number
+  exit?: { label: string; run: () => void }
+}) {
+  const analytics = useAnalytics()
+  const errors = useErrorModal()
+  const payload = useStore(errors.shown, (shown) => shown[0])
+  const [copyLabel, setCopyLabel] = useState<string>(words.copy)
+  const [reportLabel, setReportLabel] = useState<string>(words.report)
 
   if (!payload) return null
 
   const dismiss = () => {
-    setCopyLabel("Copy")
-    setReportLabel("Report")
-    setPayload(queueRef.current.shift() ?? null)
+    setCopyLabel(words.copy)
+    setReportLabel(words.report)
+    errors.dismiss()
   }
-  const copy = async () => {
-    try {
-      await copyErrorReport(payload)
-      setCopyLabel("Copied")
-    } catch {
-      // Clipboard denied — leave the label alone.
-    }
-  }
+  // Clipboard denied: the label stays.
+  const copy = () =>
+    bestEffort(
+      "unknown",
+      copyErrorReport(payload, network, now()).then(() => setCopyLabel(words.copied)),
+    )
   const report = async () => {
-    setReportLabel("Sending…")
-    setReportLabel((await sendErrorReport(payload)) ? "Sent" : "Failed")
+    setReportLabel(words.sending)
+    setReportLabel((await sendErrorReport(payload, analytics)) ? words.sent : words.failed)
   }
 
   return (
-    <Modal variant="bare" role="alertdialog" label={payload.title} className="ww-error-modal" onClose={dismiss}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-          }}
+    <Modal
+      variant="bare"
+      role="alertdialog"
+      label={payload.title}
+      className="ww-error-modal"
+      onClose={dismiss}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <span
+          className="zkm-type-title-sm"
+          style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
         >
-          <span
-            className="zkm-type-title-sm"
-            style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
-          >
-            {payload.title}
-          </span>
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
-        </div>
+          {payload.title}
+        </span>
+        <TopNavIconButton icon="x" ariaLabel={words.close} onClick={dismiss} />
+      </div>
+      <span
+        style={{
+          color: "var(--text-secondary)",
+          fontFamily: "var(--font-body)",
+          fontSize: 15,
+          // RPC and viem messages routinely carry a URL or a 66-character hash.
+          overflowWrap: "anywhere",
+        }}
+      >
+        {payload.message}
+      </span>
+      {payload.link && (
+        <a
+          href={payload.link.href}
+          target="_blank"
+          rel="noreferrer"
+          style={{ color: "var(--text-primary)", fontFamily: "var(--font-body)", fontSize: 15 }}
+        >
+          {payload.link.label}
+        </a>
+      )}
+      {payload.detail && (
         <span
           style={{
             color: "var(--text-secondary)",
+            opacity: 0.7,
             fontFamily: "var(--font-body)",
-            fontSize: 15,
-            // RPC and viem messages routinely carry a URL or a 66-character hash.
-            overflowWrap: "anywhere",
+            fontSize: 12,
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-word",
+            maxHeight: 120,
+            overflowY: "auto",
           }}
         >
-          {payload.message}
+          {payload.detail}
         </span>
-        {payload.link && (
-          <a
-            href={payload.link.href}
-            target="_blank"
-            rel="noreferrer"
-            style={{ color: "var(--text-primary)", fontFamily: "var(--font-body)", fontSize: 15 }}
-          >
-            {payload.link.label}
-          </a>
-        )}
-        {payload.detail && (
+      )}
+      {payload.retry && (
+        <PrimaryGradientButton
+          title={payload.retry.label}
+          onClick={() => {
+            const { run } = payload.retry!
+            dismiss()
+            run()
+          }}
+        />
+      )}
+      {exit && (
+        <PrimaryGradientButton title={exit.label} buttonStyle="secondary" onClick={exit.run} />
+      )}
+      {payload.showReport && (
+        <>
+          <div style={{ display: "flex", gap: 12 }}>
+            <PrimaryGradientButton
+              title={copyLabel}
+              buttonStyle="secondary"
+              onClick={() => void copy()}
+              style={{ flex: 1 }}
+            />
+            <PrimaryGradientButton
+              title={reportLabel}
+              isDisabled={reportLabel !== words.report}
+              onClick={() => void report()}
+              style={{ flex: 1 }}
+            />
+          </div>
           <span
             style={{
               color: "var(--text-secondary)",
-              opacity: 0.7,
               fontFamily: "var(--font-body)",
               fontSize: 12,
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-              maxHeight: 120,
-              overflowY: "auto",
             }}
           >
-            {payload.detail}
+            {payload.diagnostics ? reportIncludesPasskey : words.reportIncludes}
           </span>
-        )}
-        {payload.retry && (
-          <PrimaryGradientButton
-            title={payload.retry.label}
-            onClick={() => {
-              const { run } = payload.retry!
-              dismiss()
-              run()
-            }}
-          />
-        )}
-        {payload.showReport && (
-          <>
-            <div style={{ display: "flex", gap: 12 }}>
-              <PrimaryGradientButton
-                title={copyLabel}
-                buttonStyle="dark"
-                onClick={() => void copy()}
-                style={{ flex: 1 }}
-              />
-              <PrimaryGradientButton
-                title={reportLabel}
-                isDisabled={reportLabel !== "Report"}
-                onClick={() => void report()}
-                style={{ flex: 1 }}
-              />
-            </div>
+          {payload.diagnostics && (
             <span
+              data-testid="error-report-reference"
               style={{
                 color: "var(--text-secondary)",
                 fontFamily: "var(--font-body)",
                 fontSize: 12,
               }}
             >
-              The report includes your device type, OS, browser and passkey provider.
+              {reportReference} {payload.diagnostics.reference}
             </span>
-          </>
-        )}
+          )}
+        </>
+      )}
     </Modal>
   )
 }

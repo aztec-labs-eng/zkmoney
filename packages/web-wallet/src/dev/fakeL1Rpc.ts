@@ -111,13 +111,18 @@ export const DEMO_L1_TOKENS: Record<string, { decimals: number; symbol: string; 
 /**
  * `recipientCommitment → SIPA address` for the seeded deposits, so `predictSIPA` reproduces each
  * fixture's own address. The self-sweep refuses to deploy anywhere but the predicted address, and
- * the commitment is the only fixture value carried in that call's arguments.
+ * the commitment is the only fixture value carried in that call's arguments. The seed fills one per
+ * page and hands it to the handler.
  */
-const predictions = new Map<string, Address>()
+export type SipaPredictions = Map<string, Address>
 
 const commitmentKey = (hex: string) => hex.replace(/^0x/, "").toLowerCase().padStart(64, "0")
 
-export function registerDemoSipaPrediction(recipientCommitment: string, sipa: Address): void {
+export function registerDemoSipaPrediction(
+  predictions: SipaPredictions,
+  recipientCommitment: string,
+  sipa: Address,
+): void {
   predictions.set(commitmentKey(recipientCommitment), sipa)
 }
 
@@ -136,7 +141,7 @@ function randomHex(bytes: number): Hex {
  * SIPA balance, which is a harmless default for a bare `uint256` and wrong for anything else, so
  * every non-`uint256` return has to be dispatched explicitly.
  */
-function contractRead(data?: Hex, to?: string): Hex {
+function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): Hex {
   const selector = data?.slice(0, 10)
   const token = to ? DEMO_L1_TOKENS[to.toLowerCase()] : undefined
   if (token) {
@@ -198,12 +203,12 @@ function contractRead(data?: Hex, to?: string): Hex {
 
 export type RpcHandler = (method: string, params?: readonly unknown[]) => Promise<unknown>
 
-function block(hash: Hex, number: bigint) {
+function block(hash: Hex, number: bigint, now: number) {
   return {
     number: quantity(number),
     hash,
     parentHash: `0x${"00".repeat(32)}` as Hex,
-    timestamp: quantity(BigInt(Math.floor(Date.now() / 1000))),
+    timestamp: quantity(BigInt(Math.floor(now / 1000))),
     baseFeePerGas: quantity(GAS_PRICE),
     gasLimit: quantity(30_000_000),
     gasUsed: quantity(21_000),
@@ -226,19 +231,22 @@ function block(hash: Hex, number: bigint) {
 /**
  * A demo L1 whose every transaction succeeds, `DEMO_RECEIPT_DELAY_MS` after it was sent. Only the
  * transactions this handler minted are held pending — a hash it never saw (a reload mid-flow)
- * resolves at once.
+ * resolves at once. `predictSIPA` answers from `predictions`. Its chain's time is `now`.
  */
-export function createL1RpcHandler(chainId: number): RpcHandler {
+export function createL1RpcHandler(
+  chainId: number,
+  now: () => number,
+  predictions: SipaPredictions = new Map(),
+): RpcHandler {
   const blockHash = randomHex(32)
-  const openedAt = Date.now()
+  const openedAt = now()
   const sentAt = new Map<string, number>()
-  predictions.clear()
 
-  const head = () => BLOCK_NUMBER + BigInt(Math.floor((Date.now() - openedAt) / BLOCK_TIME_MS))
+  const head = () => BLOCK_NUMBER + BigInt(Math.floor((now() - openedAt) / BLOCK_TIME_MS))
 
   const isPending = (hash: Hex) => {
     const sent = sentAt.get(hash.toLowerCase())
-    return sent !== undefined && Date.now() - sent < DEMO_RECEIPT_DELAY_MS
+    return sent !== undefined && now() - sent < DEMO_RECEIPT_DELAY_MS
   }
 
   const receipt = (hash: Hex) => ({
@@ -276,7 +284,7 @@ export function createL1RpcHandler(chainId: number): RpcHandler {
         return quantity(head())
       case "eth_getBlockByNumber":
       case "eth_getBlockByHash":
-        return block(blockHash, head())
+        return block(blockHash, head(), now())
       case "eth_gasPrice":
       case "eth_maxPriorityFeePerGas":
         return quantity(GAS_PRICE)
@@ -289,6 +297,7 @@ export function createL1RpcHandler(chainId: number): RpcHandler {
         }
       case "eth_estimateGas":
         return quantity(120_000)
+      case "eth_getBalance":
       case "eth_getTransactionCount":
         return "0x0"
       // Every SIPA is counterfactual in the demo, so the self-sweep takes the
@@ -297,12 +306,12 @@ export function createL1RpcHandler(chainId: number): RpcHandler {
         return "0x"
       case "eth_call": {
         const call = params[0] as { data?: Hex; to?: string } | undefined
-        return contractRead(call?.data, call?.to)
+        return contractRead(predictions, call?.data, call?.to)
       }
       case "eth_sendTransaction":
       case "eth_sendRawTransaction": {
         const hash = randomHex(32)
-        sentAt.set(hash, Date.now())
+        sentAt.set(hash, now())
         return hash
       }
       case "eth_getTransactionByHash": {
@@ -343,32 +352,45 @@ interface JsonRpcRequest {
   params?: readonly unknown[]
 }
 
+/** The stub, holding the fetch it passes other requests to and the handler of each URL it answers. */
+type StubbedFetch = typeof fetch & {
+  passthrough?: typeof fetch
+  routes?: ReadonlyMap<string, RpcHandler>
+}
+
 /**
- * Answer the app's own HTTP L1 client (`l1Transport`) from `handle`, and pass every other request
- * through. Scoped to `rpcUrl` exactly — the demo must not intercept the design-system assets, the
- * dev server's HMR, or anything else the page fetches.
+ * Answer the app's own HTTP client at `rpcUrl` from `handle`, beside the URLs an earlier call
+ * stubbed, and pass every other request through. Scoped to those URLs exactly — the demo must not
+ * intercept the design-system assets, the dev server's HMR, or anything else the page fetches.
  */
 export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
-  const passthrough = globalThis.fetch.bind(globalThis)
+  const current = globalThis.fetch as StubbedFetch
+  // A reseed replaces the stub rather than wrapping it.
+  const passthrough = current.passthrough ?? globalThis.fetch.bind(globalThis)
   // `new URL` adds the trailing slash a bare origin lacks, as the app's client does.
-  const target = new URL(rpcUrl).href
+  const routes = new Map(current.routes).set(new URL(rpcUrl).href, handle)
 
-  const answer = async (request: JsonRpcRequest) => ({
+  const answer = async (handler: RpcHandler, request: JsonRpcRequest) => ({
     jsonrpc: "2.0",
     id: request.id ?? null,
-    result: await handle(request.method, request.params),
+    result: await handler(request.method, request.params),
   })
 
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const stub = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url
-    if (new URL(url, location.href).href !== target) return passthrough(input, init)
+    const handler = routes.get(new URL(url, location.href).href)
+    if (!handler) return passthrough(input, init)
     const body = JSON.parse(String(init?.body ?? "{}")) as JsonRpcRequest | JsonRpcRequest[]
     // `l1Transport` batches, so a same-tick pair of reads arrives as one array.
-    const payload = Array.isArray(body) ? await Promise.all(body.map(answer)) : await answer(body)
+    const payload = Array.isArray(body)
+      ? await Promise.all(body.map((request) => answer(handler, request)))
+      : await answer(handler, body)
     return new Response(JSON.stringify(payload), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     })
   }
+  // The demo answers every L1 client from fixtures by design, wagmi's and the ENS client included.
+  globalThis.fetch = Object.assign(stub, { passthrough, routes })
 }

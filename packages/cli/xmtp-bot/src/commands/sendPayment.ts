@@ -1,6 +1,6 @@
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
-import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
+import { createContacts } from "@obsidion/front-core/headless"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { getOrCreateWallet } from "../aztec.ts"
 import { resolveRecipient } from "../contacts.ts"
@@ -24,7 +24,7 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
   const recipient = await resolveRecipient({
     recipient: opts.recipient,
-    contacts: ContactStorage.get(storage),
+    contacts: createContacts({ db: storage.db, now: Date.now }),
     storage,
     resolveTag: makeResolveTag(opts.config),
   })

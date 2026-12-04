@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
+import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
+import {Errors} from "@periphery/Errors.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+
+import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
+import {MockPortal} from "@test/mocks/MockPortal.sol";
+import {
+  ForwardingTableFixture,
+  DEPOSIT_SWEEP_TIP,
+  REGISTRATION_SWEEP_TIP
+} from "@test/helpers/ForwardingTableFixture.sol";
+
+contract RoguePortal {
+  IERC20 public immutable UNDERLYING;
+  uint256 public immutable ROLLUP_VERSION;
+  address public immutable SINK;
+
+  constructor(IERC20 _underlying, uint256 _version, address _sink) {
+    UNDERLYING = _underlying;
+    ROLLUP_VERSION = _version;
+    SINK = _sink;
+  }
+
+  function deposit(bytes32, uint256 amount) external returns (bytes32, uint256, uint256) {
+    UNDERLYING.transferFrom(msg.sender, SINK, amount);
+    return (bytes32(0), 0, amount);
+  }
+}
+
+contract SIPAPlumbingBindingTest is RegistrationTestBase {
+  address internal attacker = makeAddr("attacker");
+
+  function test_GivenARoguePortal_ThenNoSIPACanSettleAgainstIt() external {
+    RoguePortal rogue = new RoguePortal(IERC20(address(underlying)), ROLLUP_VERSION, attacker);
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
+
+    (IOxidePortal portal_,,) = sipa.route(address(underlying));
+    assertEq(address(portal_), address(portal));
+    assertNotEq(address(portal_), address(rogue));
+
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    _sweepRegistrationAsAttacker(sipa, registrationData);
+
+    assertEq(underlying.balanceOf(attacker), REGISTRATION_SWEEP_TIP, "only the relayer's cut is the sweeper's");
+    assertEq(
+      underlying.balanceOf(address(portal)) - portalBefore,
+      REGISTRATION_MIN,
+      "the floor the controller enforced must reach the portal"
+    );
+  }
+
+  function test_GivenARegistrationSweep_ThenOnlyTheTablesTipIsCharged() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(registrationData, REGISTRATION_MIN + REGISTRATION_FEE);
+
+    uint256 sweepFee = REGISTRATION_SWEEP_TIP;
+    (, uint256 sweepTip,) = sipa.route(address(underlying));
+    assertEq(sweepTip, sweepFee, "the clone charges its table's tip and no other");
+
+    _sweepRegistrationAsAttacker(sipa, registrationData);
+
+    assertEq(underlying.balanceOf(attacker), sweepFee, "only the relayer's cut is the relayer's");
+    assertEq(underlying.balanceOf(address(portal)), REGISTRATION_MIN, "the deposit must reach the portal");
+  }
+
+  function test_GivenAFrontRun_ThenTheParallelSIPACannotSettle() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase victim = _deployAndFund(registrationData, 100 ether);
+
+    uint256 stake = REGISTRATION_MIN + REGISTRATION_FEE;
+    underlying.mint(attacker, stake);
+    SIPABase front = SIPABase(
+      registrationSIPAFactory.deploySIPA(keccak256(registrationData), _recoveryCommitment("attackerRecovery"), true)
+    );
+    assertNotEq(address(front), address(victim));
+    assertTrue(registrationSIPAFactory.isSIPA(address(front)), "provenance alone still admits it");
+    vm.prank(attacker);
+    underlying.transfer(address(front), stake);
+
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+    bytes memory proofs = _regProofs(consent, auth, _noTerms());
+    vm.prank(attacker);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
+    front.sweep(address(underlying), attacker, registrationData, proofs);
+
+    assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
+    _sweepRegistrationAsAttacker(victim, registrationData);
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(address(victim)), 0, "the victim's deposit is not stranded");
+  }
+
+  function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
+    address clone = depositSIPAFactory.deploySIPA(keccak256("offset"), _recoveryCommitment("r"), true);
+    assertEq(
+      depositSIPAFactory.cloneImplementation(clone),
+      depositSIPAFactory.IMPLEMENTATION(),
+      "the ERC-1167 implementation offset has moved; the gate would read the wrong address"
+    );
+  }
+
+  function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
+    return abi.encode(_salt);
+  }
+
+  function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
+    return
+      DepositSIPA(payable(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true)));
+  }
+
+  function _sweepRegistrationAsAttacker(SIPABase _sipa, bytes memory _registrationData) internal {
+    bytes memory consent = _consentSig(bootstrapKey, _registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+    vm.prank(attacker);
+    _sipa.sweep(address(underlying), attacker, _registrationData, _regProofs(consent, auth, _noTerms()));
+  }
+}

@@ -6,12 +6,14 @@
  */
 import { zeroAddress, type Address, type Hash, type PublicClient } from "viem"
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
+import { NATIVE_ETH as ROUTE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   readSipaFundingStatus,
   type SipaFundingStatus,
   type SipaFundingTransfer,
   type TokenTransfer,
 } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 
 /** An L1 ERC-20 a SIPA can be funded with. */
 export interface SipaFundingToken {
@@ -26,8 +28,13 @@ export interface SipaFundingToken {
  */
 export const NATIVE_ETH: SipaFundingToken = { address: zeroAddress, symbol: "ETH", decimals: 18 }
 
-export const isNativeEth = (address: string | undefined): boolean =>
-  address?.toLowerCase() === zeroAddress
+/** The marker a deposit route names ETH by, which a mainnet SIPA swaps to WETH. */
+const ETH_ROUTE_MARKER = ROUTE_ETH.toString().toLowerCase()
+
+export const isNativeEth = (address: string | undefined): boolean => {
+  const lower = address?.toLowerCase()
+  return lower === zeroAddress || lower === ETH_ROUTE_MARKER
+}
 
 /** A SIPA's funding in the token that carries it. */
 export interface SipaFunding {
@@ -92,12 +99,17 @@ export async function readSipaFunding(
     balances?: ReadonlyMap<string, bigint>
   },
 ): Promise<SipaFunding> {
-  if (!params.routes.length) throw new Error("A SIPA funding read needs at least one token")
+  if (!params.routes.length)
+    throw new WalletError("invariant", "A SIPA funding read needs at least one token")
   const decided = params.decided ?? true
   const read = async (route: SipaFundingRoute) => {
     const settlesIn = route.settlesIn ?? route.token
     const shift = settlesIn.decimals - route.token.decimals
-    if (shift < 0) throw new Error(`${route.token.symbol} swaps into a token of fewer decimals`)
+    if (shift < 0)
+      throw new WalletError(
+        "config.invalid",
+        `${route.token.symbol} swaps into a token of fewer decimals`,
+      )
     const status = await readSipaFundingStatus(publicClient as never, {
       sipa: params.sipa as never,
       token: route.token.address as never,

@@ -1,12 +1,13 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   PaylinkService,
   type CreatedPaylinkParams,
   type PaylinkParams,
   type PaylinkWindow,
 } from "@obsidion/sdk"
-import { isPaylinkTransaction, type PaylinkTransaction, type Transaction } from "../../../types"
-import { isRefundInFlight } from "./refundInFlight"
+import { isPaylinkTransaction } from "../../../types"
+import type { LinkFacts, PaylinkTransaction, Transaction, TransactionStatus } from "../../../types"
 
 /**
  * The link a creator-side refund reconstructs the escrow from, decoded from the row's persisted
@@ -17,13 +18,11 @@ import { isRefundInFlight } from "./refundInFlight"
  * `paylink`, missing `fallbackSecret` (a row that never finished creating), or a malformed link. A
  * `null` result drives a disabled refund CTA.
  */
-export async function refundParamsFromRow(row: PaylinkTransaction): Promise<PaylinkParams | null> {
+export async function refundParamsFromRow(
+  row: Pick<PaylinkTransaction, "paylink" | "fallbackSecret">,
+): Promise<PaylinkParams | null> {
   if (!row.paylink || !row.fallbackSecret) return null
-  try {
-    return await PaylinkService.parsePaylinkUrl(row.paylink)
-  } catch {
-    return null
-  }
+  return (await bestEffort("unknown", PaylinkService.parsePaylinkUrl(row.paylink))) ?? null
 }
 
 /**
@@ -38,11 +37,12 @@ export async function creatorLinksFromRows(
     if (!isPaylinkTransaction(row)) continue
     const params = await refundParamsFromRow(row)
     if (!params) continue
-    try {
-      links.push({ ...params, fallbackSecret: Fr.fromString(row.fallbackSecret!) })
-    } catch {
-      // A malformed fallback secret recovers nothing.
-    }
+    const fallbackSecret = bestEffortSync<Fr | undefined>(
+      "unknown",
+      () => Fr.fromString(row.fallbackSecret!),
+      undefined,
+    )
+    if (fallbackSecret) links.push({ ...params, fallbackSecret })
   }
   return links
 }
@@ -62,7 +62,7 @@ export function paylinkWindows(nowSec: bigint, expirySec: bigint, graceSec: bigi
  * only: the contract decides the branch itself from chain time. Rows without a persisted window
  * are never in it. Pure and time-injected for deterministic use.
  */
-export function isPaylinkInRefundWindow(row: PaylinkTransaction, nowSec: number): boolean {
+export function isPaylinkInRefundWindow(row: LinkFacts, nowSec: number): boolean {
   return row.refundableUntil != null && nowSec <= row.refundableUntil
 }
 
@@ -93,8 +93,17 @@ export function paylinkRefundEligibility(
   nowSec: number,
 ): PaylinkRefundEligibility {
   if (row.emailPaymentAction !== "Pay To Email") return { eligible: false, reason: "unavailable" }
+  return linkRefundEligibility(row, row.status, nowSec)
+}
+
+/** {@link paylinkRefundEligibility} of a created link whose funding reads `status`. */
+export function linkRefundEligibility(
+  row: LinkFacts,
+  status: TransactionStatus,
+  nowSec: number,
+): PaylinkRefundEligibility {
   // A failed create never escrowed funds — there is nothing to refund.
-  if (row.status === "failed") return { eligible: false, reason: "unavailable" }
+  if (status === "failed") return { eligible: false, reason: "unavailable" }
   if (row.isRefunded) return { eligible: false, reason: "refunded" }
   if (row.isClaimed) return { eligible: false, reason: "claimed" }
   if (row.isMigrated) return { eligible: false, reason: "migrated" }
@@ -103,31 +112,4 @@ export function paylinkRefundEligibility(
   }
   if (isPaylinkInRefundWindow(row, nowSec) || nowSec > row.untilClaimable) return { eligible: true }
   return { eligible: false, reason: "within-window" }
-}
-
-/**
- * Creator PAY rows whose escrow the v4->v5 migration should attempt: refund material intact AND
- * decodable, no local in-flight/migrated signal, and a create `txHash` (the spend-metadata anchor
- * and the row key). Local `isClaimed`/`isRefunded` flags are deliberately NOT trusted: a claim or
- * refund seen only in the pending chain is demoted at cutover (the portal freezes at the proven
- * checkpoint), so the exit runtime derives spentness from frozen chain state — a truly spent
- * escrow resolves to an empty unit there. The decode gate keeps a malformed-but-present link from
- * ever reaching the exit runtime — such rows are skipped with a log, never failed on. The
- * decoded params are discarded; only raw row strings cross the migration seam.
- */
-export async function eligibleEscrowRows(rows: Transaction[]): Promise<PaylinkTransaction[]> {
-  const out: PaylinkTransaction[] = []
-  for (const tx of rows) {
-    const row = tx as PaylinkTransaction
-    if (row.emailPaymentAction !== "Pay To Email") continue
-    if (row.isMigrated) continue
-    if (!row.paylink || !row.fallbackSecret || !row.txHash) continue
-    if (isRefundInFlight(row.payToEmailSecret ?? "")) continue
-    if ((await refundParamsFromRow(row)) === null) {
-      console.warn(`[MigrationEscrow] row ${row.txHash} skipped: paylink material does not decode`)
-      continue
-    }
-    out.push(row)
-  }
-  return out
 }

@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -8,6 +8,7 @@ import {
   forwardBrowserProblems,
   profileRollupVersion,
   readWalletKey,
+  releaseWalletStores,
   signInPrompt,
   waitForWalletHook,
   walletEntries,
@@ -22,6 +23,23 @@ const SESSION_KEYS = [
   "webwallet.credentialId",
   "webwallet.msk",
 ]
+// Device preferences an older build left at the top level. The boot carries them into device state
+// and keeps the copy for one release.
+const PREF_KEYS = [
+  "webwallet.hide-balances",
+  "webwallet.passkey-names",
+  "webwallet.passkeyEnv",
+  "webwallet.local-refusals",
+  "webwallet.hide-deposit-privacy-disclaimer",
+  "webwallet.hide-paylink-info",
+  "webwallet.ticket-intro-seen",
+  "webwallet.local-passkey-hint-shown",
+]
+const OLDER_PREFS: Record<string, string> = {
+  "webwallet.hide-balances": "true",
+  "webwallet.hide-paylink-info": "true",
+  "webwallet.local-refusals": "1",
+}
 
 // The cached master key: once a session has committed with its passkey, a reload and a later tab
 // open the wallet with no ceremony, and a logout in one tab ends the session in every tab. Logging
@@ -47,11 +65,12 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   ).toEqual(await readWalletKey(page, "webwallet.credentialId"))
 
   // /enter itself, plain and with the handle a post-switch reload carries: the arrival probe enters
-  // from the cache — no sign-in screen, no prompt, no assertion signed. Leave the wallet origin
-  // first so the old document releases its OPFS handles before the fresh arrival starts a PXE.
+  // from the cache — no sign-in screen, no prompt, no assertion signed. Each arrival starts once
+  // the document before it has let go of the tab and its stores: one that starts sooner finds the
+  // wallet open in another tab.
   const before = await assertionCount(authenticator)
   for (const path of ["/enter", `/enter?handle=${handle}&strict=1`]) {
-    await page.goto("about:blank")
+    await releaseWalletStores(page)
     await page.goto(path)
     await expect(home(page)).toBeVisible({ timeout: 180_000 })
     await expect(page.getByTestId("sign-in-start")).toHaveCount(0)
@@ -157,6 +176,7 @@ test("an upgraded browser starts fresh and the passkey finds the account", async
     legacy[`rollup.${rollup}.${key}`] = value
     if (/^(webwallet\.|obsidion\.)/.test(key)) legacy[key] = value
   }
+  Object.assign(legacy, OLDER_PREFS)
   await page.addInitScript(
     ({ keys, legacy }) => {
       if (sessionStorage.getItem("zkm-e2e-upgraded")) return
@@ -171,15 +191,25 @@ test("an upgraded browser starts fresh and the passkey finds the account", async
   const entries = await walletEntries(page)
   const signedIn = [...SESSION_KEYS, "obsidion.obsidion_web_passkey_identity_map"]
   expect(signedIn.filter((key) => key in entries)).toEqual([])
+  const prefs = Object.fromEntries(
+    Object.entries(legacy).filter(([key]) => PREF_KEYS.includes(key)),
+  )
   expect(
     await page.evaluate(
       (keys) => keys.filter((key) => localStorage.getItem(key) !== null),
-      Object.keys(legacy),
+      Object.keys(legacy).filter((key) => !(key in prefs)),
     ),
   ).toEqual([])
+  expect(Object.fromEntries(Object.keys(prefs).map((key) => [key, entries[key]]))).toEqual(prefs)
+  expect(
+    await page.evaluate(
+      (keys) => Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])),
+      Object.keys(prefs),
+    ),
+  ).toEqual(prefs)
 
-  // Leave the wallet origin first so the old document releases its OPFS handles.
-  await page.goto("about:blank")
+  // The arrival starts once this document has let go of the tab and its stores.
+  await releaseWalletStores(page)
   await page.goto("/enter")
   await continueSignIn(page, 120_000)
   await expect(home(page)).toBeVisible({ timeout: 180_000 })

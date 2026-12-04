@@ -2,17 +2,10 @@
 import { Network } from "@obsidion/sdk"
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { getConfig, loadConfig } from "../../src/config/env"
+import { loadConfig } from "../../src/config/env"
 
 afterEach(() => {
   vi.unstubAllGlobals()
-})
-
-describe("getConfig", () => {
-  it("throws before a profile boot has seeded it", () => {
-    // Nothing in this file runs resolveBootConfig, so the module-level cache is unseeded here.
-    expect(() => getConfig()).toThrow(/before resolveBootConfig/)
-  })
 })
 
 const sandboxEnv = {}
@@ -94,22 +87,11 @@ describe("loadConfig", () => {
     })
   })
 
-  describe("the campaign", () => {
-    it("names no campaign, whatever the env bakes", () => {
-      const config = loadConfig({
-        ...testnetEnv,
-        VITE_CAMPAIGN_URL: "http://launch.staging.zk.money",
-        VITE_ADMISSION_GATE: "true",
-      })
-      expect(config.campaignUrl).toBe("")
-    })
-  })
-
   describe("fpcRefuelThreshold", () => {
     const screenedMainnet = {
       ...mainnetEnv,
       VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
-      VITE_PREDICATE_CHAIN: "ethereum-mainnet",
+      VITE_PREDICATE_CHAIN: "ethereum",
     }
 
     it("refuels below the network's ClaimFPC refuel threshold", () => {
@@ -155,7 +137,7 @@ describe("loadConfig", () => {
   describe("mainnet fails closed on missing pointers", () => {
     const screened = {
       VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
-      VITE_PREDICATE_CHAIN: "ethereum-mainnet",
+      VITE_PREDICATE_CHAIN: "ethereum",
     }
 
     it("selects the RP by deployment even when the chain changes", () => {
@@ -171,7 +153,7 @@ describe("loadConfig", () => {
     const complete = {
       VITE_PREDICATE_API_KEY: "key",
       VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
-      VITE_PREDICATE_CHAIN: "ethereum-sepolia",
+      VITE_PREDICATE_CHAIN: "sepolia",
     }
 
     it("is off when unset", () => {
@@ -184,7 +166,7 @@ describe("loadConfig", () => {
       expect(loadConfig({ ...testnetEnv, ...complete }).predicate).toEqual({
         apiKey: "key",
         verificationHash: "x-managed-policy-abc",
-        chain: "ethereum-sepolia",
+        chain: "sepolia",
         baseUrl: "/svc/predicate",
       })
     })
@@ -222,7 +204,7 @@ describe("loadConfig", () => {
     it("chain/baseUrl alone (committed env file, credentials elsewhere) stay inert", () => {
       const config = loadConfig({
         ...testnetEnv,
-        VITE_PREDICATE_CHAIN: "ethereum-sepolia",
+        VITE_PREDICATE_CHAIN: "sepolia",
         VITE_PREDICATE_BASE_URL: "https://staging.api.predicate.io",
       })
       expect(config.predicate).toBeUndefined()
@@ -232,12 +214,12 @@ describe("loadConfig", () => {
       const config = loadConfig({
         ...testnetEnv,
         VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
-        VITE_PREDICATE_CHAIN: "ethereum-sepolia",
+        VITE_PREDICATE_CHAIN: "sepolia",
       })
       expect(config.predicate).toEqual({
         apiKey: undefined,
         verificationHash: "x-managed-policy-abc",
-        chain: "ethereum-sepolia",
+        chain: "sepolia",
         baseUrl: "/svc/predicate",
       })
     })

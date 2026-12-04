@@ -3,7 +3,9 @@ import cors from "cors"
 import { existsSync, readFileSync } from "fs"
 import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
+import { FEATURES_DOCUMENT_SCHEMA_VERSION } from "@obsidion/config-client"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { DEFAULT_FEATURES_DIR, loadFeaturesDir, loadFeaturesFile } from "./features.ts"
 import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profiles.ts"
 
 /**
@@ -14,6 +16,7 @@ import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profil
 
 export interface ConfigServiceOptions {
   profilesDir?: string
+  featuresDir?: string
   oxideSandboxManifestPath?: string
   /** Retired-deployment manifest a second relayer finalizes against after a sandbox portal roll. */
   oxideSandboxHistoricManifestPath?: string
@@ -26,6 +29,8 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
 
   // Boot-time gate: any invalid document refuses startup.
   const bootProfiles = loadProfilesDir(profilesDir, { requireCanonicalFilename: false })
+  const featuresDir = resolve(options.featuresDir ?? DEFAULT_FEATURES_DIR)
+  if (existsSync(featuresDir)) loadFeaturesDir(featuresDir)
 
   const app = express()
   app.use(cors())
@@ -50,6 +55,39 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
     try {
       const { raw } = loadProfileFile(path, { requireCanonicalFilename: false })
       res.type("application/json").set("Cache-Control", "no-cache").send(raw)
+    } catch (e) {
+      res.status(500).json({ ok: false, error: (e as Error).message })
+    }
+  })
+
+  // A served profile with no features document gets an empty one, so a sandbox boots quietly.
+  app.get("/features/:file", (req, res) => {
+    const file = req.params.file
+    if (!PROFILE_FILE_RE.test(file)) {
+      res.status(404).json({ ok: false, error: "no such features document" })
+      return
+    }
+    try {
+      const path = join(featuresDir, file)
+      if (existsSync(path)) {
+        res
+          .type("application/json")
+          .set("Cache-Control", "no-cache")
+          .send(loadFeaturesFile(path).raw)
+        return
+      }
+      const profilePath = join(profilesDir, file)
+      if (!existsSync(profilePath)) {
+        res.status(404).json({ ok: false, error: "no such features document" })
+        return
+      }
+      const { profile } = loadProfileFile(profilePath, { requireCanonicalFilename: false })
+      res.set("Cache-Control", "no-cache").json({
+        schemaVersion: FEATURES_DOCUMENT_SCHEMA_VERSION,
+        profileId: profile.profileId,
+        network: profile.network,
+        features: {},
+      })
     } catch (e) {
       res.status(500).json({ ok: false, error: (e as Error).message })
     }
@@ -93,7 +131,8 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
 
 function main() {
   const profilesDir = process.env.CONFIG_SERVICE_PROFILES_DIR || DEFAULT_PROFILES_DIR
-  const app = createConfigServiceApp({ profilesDir })
+  const featuresDir = process.env.CONFIG_SERVICE_FEATURES_DIR || DEFAULT_FEATURES_DIR
+  const app = createConfigServiceApp({ profilesDir, featuresDir })
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.configService
   app.listen(port, () => {
     console.log(`config-service serving ${profilesDir} at http://localhost:${port}`)

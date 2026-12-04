@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import { navigateTo, SIPA_POOL_TARGET, waitForDepositPool } from "../support/wallet"
@@ -58,16 +58,22 @@ test("request link: minted from Receive, read by a browser with no account", asy
 
   // The ask decodes from the fragment alone, before any network work.
   await expect(visitor.getByText(`Pay @${tag}`)).toBeVisible({ timeout: 60_000 })
-  // Exact: the external-wallet button also quotes the amount (with fee) once the payee resolves.
+  // Exact: the ask alone quotes the amount; the wallet button names only its fee.
   await expect(visitor.getByText(`$${REQUEST_AMOUNT}.00`, { exact: true })).toBeVisible()
   await expect(visitor.getByText(REQUEST_NOTE)).toBeVisible()
 
   // Both ways to pay are offered, and the external one only arms once the payee address resolves —
   // an unresolved requester must never leave a live button that sends money nowhere.
   await expect(visitor.getByRole("button", { name: /Pay with zk.money/ })).toBeEnabled()
-  const external = visitor.getByRole("button", { name: /Pay with an Ethereum wallet/ })
+  const external = visitor.getByTestId("request-pay-with-wallet")
   await expect(external).toBeEnabled({ timeout: 120_000 })
   await expect(external).toContainText("Public onchain payment")
+
+  // Paying with zk.money wants the wallet: Create account's signup sits behind the boot and shows
+  // only once the PXE is up.
+  await visitor.getByRole("button", { name: /Pay with zk.money/ }).click()
+  await visitor.getByRole("button", { name: "Create account", exact: true }).click()
+  await expect(visitor.getByLabel("Your tag")).toBeVisible({ timeout: 180_000 })
 
   // A link that is not a link says so instead of rendering an empty ask.
   await visitor.goto("/request#not-a-real-packet")

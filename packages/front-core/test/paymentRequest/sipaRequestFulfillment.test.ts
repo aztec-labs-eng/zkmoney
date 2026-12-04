@@ -1,16 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { Address, Hash } from "viem"
 
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
-import {
-  requestLinkedSipaAddresses,
-  sipaDepositFulfillsRequest,
-} from "../../src/core/paymentRequest/sipaRequestFulfillment"
-import type { StoredRequest } from "../../src/engine/requests"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
+import { sipaDepositFulfillsRequest } from "../../src/core/paymentRequest/sipaRequestFulfillment"
+import type { StoredRequest } from "../../src/engine/messaging/requests"
 
 const SIPA = "0xAbCdEf0123456789abcdef0123456789abcdef01" as Address
 const OTHER = "0x0000000000000000000000000000000000000001" as Address
-const CLAIM = "0x" + "ab".repeat(32)
 const SWEEP = ("0x" + "cd".repeat(32)) as Hash
 const NET = "1000000000000000000"
 
@@ -31,7 +27,7 @@ function pendingLink(overrides: Partial<StoredRequest> = {}): StoredRequest {
   }
 }
 
-function deposit(overrides: Partial<SIPADepositRecord> = {}): SIPADepositRecord {
+function deposit(overrides: Partial<SipaDeposit> = {}): SipaDeposit {
   return {
     sipaAddress: SIPA,
     recipientL2Address: "0x1",
@@ -44,7 +40,6 @@ function deposit(overrides: Partial<SIPADepositRecord> = {}): SIPADepositRecord 
     phase: "claimed",
     startTime: 1,
     netAmount: NET,
-    claimTxHash: CLAIM,
     sweepTxHash: SWEEP,
     ...overrides,
   }
@@ -92,17 +87,5 @@ describe("sipaDepositFulfillsRequest", () => {
     expect(sipaDepositFulfillsRequest(deposit(), pendingLink({ sipaAddress: undefined }))).toBe(
       false,
     )
-  })
-})
-
-describe("requestLinkedSipaAddresses", () => {
-  it("collects lowercased addresses, skipping rows without one", () => {
-    expect(
-      requestLinkedSipaAddresses([
-        pendingLink(),
-        pendingLink({ sipaAddress: undefined }),
-        pendingLink({ sipaAddress: OTHER.toUpperCase() as Address }),
-      ]),
-    ).toEqual(new Set([SIPA.toLowerCase(), OTHER.toLowerCase()]))
   })
 })

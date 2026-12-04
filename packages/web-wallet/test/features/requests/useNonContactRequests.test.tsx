@@ -1,25 +1,17 @@
-/** The non-contact inbox lists a request, and so offers to pay it, only once its payments are read. */
+// Guard: a request is not offered for payment before its payments load.
 import { act } from "react"
-import { createRoot } from "react-dom/client"
+import { testPage, testCore, closeTestSession, pageRoot } from "../../support/page"
 import { afterEach, describe, expect, it } from "vitest"
-import {
-  ConfigProvider,
-  ContactStorage,
-  LocalConfigStore,
-  type StoredRequest,
-} from "@obsidion/front-core"
-import { useNonContactRequests } from "../../../src/features/requests/useNonContactRequests"
-import {
-  activeNamespace,
-  closeSession,
-  switchSession,
-  session,
-} from "../../../src/platform/session"
+import type { StoredRequest } from "@obsidion/front-core"
+import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
+import { activeNamespace, switchSession, useSession } from "../../../src/session/session"
+import { useContactDirectory } from "../../../src/session/contacts"
+import { openTestSession } from "../../support/session"
+import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { WebStorageAdapter, webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 const pending: StoredRequest = {
   id: "r1",
@@ -34,35 +26,27 @@ const pending: StoredRequest = {
 
 let listed: string[] = []
 function Inbox() {
-  listed = useNonContactRequests().requests.map((r) => r.id)
+  listed = useNonContactRequests(useSession(), useContactDirectory()).requests.map((r) => r.id)
   return null
 }
 
 describe("useNonContactRequests", () => {
   it("lists nothing to pay until the requests and their payments load", async () => {
-    switchSession(activeNamespace())
-    await session().requests.add(pending)
-    // A reload whose requests load before the activity rows that would pay them.
-    closeSession()
+    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    await openTestSession().requests.add(pending)
+    // A reload whose requests load before the transfer rows that would pay them.
+    closeTestSession()
     await walletStorage.batch(() =>
-      walletStorage.removeItem(`${activeNamespace().prefix}acct/meta/activity`),
+      walletStorage.removeItem(`${activeNamespace(testCore().device).prefix}acct/meta/transfers`),
     )
     let land!: () => void
     const landed = new Promise<void>((resolve) => (land = resolve))
     testWalletDbs().onApply = async (_version, ops) => {
-      if (ops.some(([key]) => key.endsWith("acct/meta/activity"))) await landed
+      if (ops.some(([key]) => key.endsWith("acct/meta/transfers"))) await landed
     }
-    switchSession(activeNamespace())
-    ContactStorage.get(webStorage)
-    const config = new LocalConfigStore(new WebStorageAdapter())
-    const root = createRoot(document.createElement("div"))
-    await act(async () =>
-      root.render(
-        <ConfigProvider service={config}>
-          <Inbox />
-        </ConfigProvider>,
-      ),
-    )
+    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    const root = pageRoot(document.createElement("div"))
+    await act(async () => root.render(<Inbox />))
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(listed).toEqual([])
     await act(async () => land())

@@ -2,10 +2,10 @@ import { resolve } from "path"
 import { parseArgs } from "util"
 import { pinnedOxideDeployment, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { MockSUsdsAbi } from "@oxide/l1-contracts/abis/MockSUsds.js"
 import {
   createPublicClient,
   createWalletClient,
+  erc4626Abi,
   formatUnits,
   http,
   isAddress,
@@ -17,9 +17,9 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { OxideSipaIntent, readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
+import { readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
-import { readSandboxManifest, readable, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
+import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
@@ -160,8 +160,8 @@ async function main(): Promise<void> {
 
   const manifest = readSandboxManifest(manifestPath)
   const tuple = sandboxTuple(manifest, portal)
-  if (!tuple.depositSIPAImplementation) {
-    throw new Error("sandbox manifest is missing depositSIPAImplementation")
+  if (!tuple.depositSIPAFactory) {
+    throw new Error("sandbox manifest is missing depositSIPAFactory")
   }
 
   const account = privateKeyToAccount(privateKey)
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
     readDepositFee(publicClient as never, {
       forwardingTable: tuple.forwardingTable as Address,
       token,
-      intent: OxideSipaIntent.Deposit,
+      rowKey: tuple.depositSIPAFactory as Address,
     }),
     publicClient.readContract({
       address: token,
@@ -282,7 +282,7 @@ async function rowBridge(
   portal: string,
   asset: string | undefined,
 ): Promise<OxideBridge> {
-  const { deployment, pinned } = pinnedOxideDeployment(readable(manifest), { portal })
+  const { deployment, pinned } = pinnedOxideDeployment(manifest, { portal })
   if (!asset) return pinned
   const wanted = asset.toLowerCase()
   for (const bridge of deployment.bridges) {
@@ -298,8 +298,8 @@ async function rowBridge(
 }
 
 /**
- * Send `amount` of `token` to `to` from the token owner. The test token is minted; a vault share (the sandbox's mock
- * sUSDS) is a deposit of minted USDS, made out to `to`.
+ * Send `amount` of `token` to `to` from the token owner. The test token is minted; a vault share (sUSDS) is a deposit
+ * of minted USDS, made out to `to`.
  */
 async function send(
   publicClient: PublicClient,
@@ -316,7 +316,7 @@ async function send(
     return hash
   }
   const usds = await publicClient
-    .readContract({ address: token, abi: MockSUsdsAbi, functionName: "USDS" })
+    .readContract({ address: token, abi: erc4626Abi, functionName: "asset" })
     .catch(() => undefined)
   if (!usds) {
     const mintHash = await write({
@@ -339,7 +339,7 @@ async function send(
   }
   const assets = (await publicClient.readContract({
     address: token,
-    abi: MockSUsdsAbi,
+    abi: erc4626Abi,
     functionName: "convertToAssets",
     args: [amount],
   })) as bigint
@@ -361,7 +361,7 @@ async function send(
   })
   const transferHash = await write({
     address: token,
-    abi: MockSUsdsAbi,
+    abi: erc4626Abi,
     functionName: "deposit",
     args: [assets, to],
     account,

@@ -1,0 +1,382 @@
+{
+  "schemaVersion": "1",
+  "profileId": "prod-v6",
+  "network": "mainnet",
+  "features": {
+    "across": {
+      "apiUrl": "https://app.across.to/api",
+      "multicallHandler": "0x0F7Ae28dE1C8532170AD4ee566B5801485c13a0E",
+      "spokePool": "0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5",
+      "oxide": {
+        "exit": "fea-across-v6"
+      },
+      "chains": [
+        {
+          "chainId": 8453,
+          "name": "Base",
+          "etaMinutes": 2,
+          "rpcUrl": "https://mainnet.base.org",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+            },
+            {
+              "symbol": "USDT",
+              "address": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
+            },
+            {
+              "symbol": "DAI",
+              "address": "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb"
+            },
+            {
+              "symbol": "ETH",
+              "native": true
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+            },
+            {
+              "symbol": "USDT",
+              "address": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"
+            }
+          ],
+          "contracts": [
+            "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 42161,
+          "name": "Arbitrum",
+          "etaMinutes": 2,
+          "rpcUrl": "https://arb1.arbitrum.io/rpc",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+            },
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9"
+            },
+            {
+              "symbol": "DAI",
+              "address": "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"
+            },
+            {
+              "symbol": "ETH",
+              "native": true
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+            },
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9"
+            }
+          ],
+          "contracts": [
+            "0xe35e9842fceaCA96570B734083f4a58e8F7C5f2A",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 999,
+          "name": "HyperEVM",
+          "etaMinutes": 2,
+          "rpcUrl": "https://rpc.hyperliquid.xyz/evm",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0xb88339CB7199b77E23DB6E890353E22632Ba630f"
+            },
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0xb88339CB7199b77E23DB6E890353E22632Ba630f"
+            },
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+            }
+          ],
+          "contracts": [
+            "0x35E63eA3eb0fb7A3bc543C71FB66412e1F6B0E04",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 480,
+          "name": "World Chain",
+          "etaMinutes": 7,
+          "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/public",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0x79A02482A880bCE3F13e09Da970dC34db4CD24d1"
+            },
+            {
+              "symbol": "ETH",
+              "native": true
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0x79A02482A880bCE3F13e09Da970dC34db4CD24d1"
+            }
+          ],
+          "contracts": [
+            "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 43114,
+          "name": "Avalanche",
+          "etaMinutes": 7,
+          "rpcUrl": "https://api.avax.network/ext/bc/C/rpc",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E"
+            },
+            {
+              "symbol": "USDT",
+              "address": "0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7"
+            },
+            {
+              "symbol": "DAI",
+              "label": "DAI.e",
+              "address": "0xd586E7F844cEa2F87f50152665BCbc2C279D8d70"
+            },
+            {
+              "symbol": "ETH",
+              "label": "WETH.e",
+              "address": "0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB"
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E"
+            },
+            {
+              "symbol": "USDT",
+              "address": "0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7"
+            }
+          ],
+          "contracts": [
+            "0xFE9D541c92E4e90437C7152A00244886dE37a658",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 143,
+          "name": "Monad",
+          "etaMinutes": 7,
+          "rpcUrl": "https://rpc-mainnet.monadinfra.com",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0x754704Bc059F8C67012fEd69BC8A327a5aafb603"
+            },
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xe7cd86e13AC4309349F30B3435a9d337750fC82D"
+            },
+            {
+              "symbol": "ETH",
+              "label": "WETH",
+              "address": "0xEE8c0E9f1BFFb4Eb878d8f15f368A02a35481242"
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0x754704Bc059F8C67012fEd69BC8A327a5aafb603"
+            },
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xe7cd86e13AC4309349F30B3435a9d337750fC82D"
+            }
+          ],
+          "contracts": [
+            "0xd2ecb3afe598b746F8123CaE365a598DA831A449",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 9745,
+          "name": "Plasma",
+          "etaMinutes": 7,
+          "rpcUrl": "https://rpc.plasma.to",
+          "in": [
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+            }
+          ],
+          "contracts": [
+            "0x50039fAEfebef707cFD94D6d462fE6D10B39207a",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 4326,
+          "name": "MegaETH",
+          "etaMinutes": 7,
+          "rpcUrl": "https://mainnet.megaeth.com/rpc",
+          "in": [
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+            },
+            {
+              "symbol": "ETH",
+              "native": true
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDT",
+              "label": "USDT0",
+              "address": "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"
+            }
+          ],
+          "contracts": [
+            "0x3Db06DA8F0a24A525f314eeC954fC5c6a973d40E",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 56,
+          "name": "BNB Smart Chain",
+          "etaMinutes": 7,
+          "rpcUrl": "https://bsc-dataseed1.binance.org",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d"
+            },
+            {
+              "symbol": "USDT",
+              "address": "0x55d398326f99059fF775485246999027B3197955"
+            },
+            {
+              "symbol": "DAI",
+              "address": "0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3"
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d"
+            },
+            {
+              "symbol": "USDT",
+              "address": "0x55d398326f99059fF775485246999027B3197955"
+            }
+          ],
+          "contracts": [
+            "0x4e8E101924eDE233C13e2D8622DC8aED2872d505",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 5042,
+          "name": "ARC",
+          "etaMinutes": 7,
+          "rpcUrl": "https://rpc.mainnet.arc.io",
+          "in": [
+            {
+              "symbol": "USDC",
+              "address": "0x3600000000000000000000000000000000000000"
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "address": "0x3600000000000000000000000000000000000000"
+            }
+          ],
+          "contracts": [
+            "0x9b4A302A548c7e313c2b74C461db7b84d3074A84",
+            "0xE791A2669bef779Ff7A4A9CF789F8Ee2CA20a32c"
+          ]
+        },
+        {
+          "chainId": 4663,
+          "name": "Robinhood",
+          "etaMinutes": 7,
+          "rpcUrl": "https://rpc.mainnet.chain.robinhood.com",
+          "in": [
+            {
+              "symbol": "ETH",
+              "native": true
+            }
+          ],
+          "out": [],
+          "contracts": [
+            "0xD29C85F15DF544bA632C9E25829fd29d767d7978",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        },
+        {
+          "chainId": 4217,
+          "name": "Tempo",
+          "etaMinutes": 7,
+          "rpcUrl": "https://rpc.tempo.xyz",
+          "in": [
+            {
+              "symbol": "USDC",
+              "label": "USDC.e",
+              "address": "0x20C000000000000000000000b9537d11c60E8b50"
+            }
+          ],
+          "out": [
+            {
+              "symbol": "USDC",
+              "label": "USDC.e",
+              "address": "0x20C000000000000000000000b9537d11c60E8b50"
+            }
+          ],
+          "contracts": [
+            "0x2d4710F04Da90184255782d3715224A6C776955D",
+            "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4"
+          ]
+        }
+      ]
+    },
+    "v5Snapshot": {
+      "nodeUrl": "https://v5-snapshot.oxide.zk.money"
+    }
+  }
+}

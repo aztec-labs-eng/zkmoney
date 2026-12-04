@@ -1,6 +1,5 @@
-# The zk.money DNS zone (dns.tf) and the prod deploy role (deploy-role.tf). Shares prod's AWS
-# account but nothing of the prod tier's state (iac/zkmoney-app as prod). Applied from a
-# workstation — no CI job reaches this root.
+# Account-owned DNS, CI roles, alert delivery and Sentinel log forwarding.
+# Applied from a workstation — no CI job reaches this root.
 
 terraform {
   required_version = ">= 1.10"
@@ -42,12 +41,3 @@ provider "aws" {
 }
 
 data "aws_caller_identity" "current" {}
-
-data "aws_iam_openid_connect_provider" "github" {
-  count = var.oidc_provider_arn == null ? 1 : 0
-  url   = "https://token.actions.githubusercontent.com"
-}
-
-locals {
-  oidc_provider_arn = var.oidc_provider_arn != null ? var.oidc_provider_arn : data.aws_iam_openid_connect_provider.github[0].arn
-}

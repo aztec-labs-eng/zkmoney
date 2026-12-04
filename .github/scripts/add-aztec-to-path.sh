@@ -12,3 +12,5 @@ set -euo pipefail
   echo "${HOME}/.aztec/current/node_modules/.bin"
   echo "${HOME}/.aztec/current/internal-bin"
 } >> "${GITHUB_PATH}"
+
+"$(dirname "$0")/install-noir-compile-guard.sh"

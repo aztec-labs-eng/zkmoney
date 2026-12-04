@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page } from "../support/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -17,8 +17,7 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // deposit on a counterfactual escrow, single sim, in-browser proof) and CANCELS it inside its
 // grace window (sponsored, sender-authorized refund) → creates a second direct link, which the
 // creator and a separately onboarded recipient both open into Home's claim modal; the recipient
-// waits out the grace and claims (sponsored claim(recipient), recipient-authorized). The link
-// options offer no email lock: the e2e build leaves VITE_EMAIL_LOCKED_LINKS unset.
+// waits out the grace and claims (sponsored claim(recipient), recipient-authorized).
 // Requires the mock enclave
 // registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE txs mined and the
 // escrow paid.

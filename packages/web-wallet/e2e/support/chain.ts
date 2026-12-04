@@ -12,7 +12,8 @@
 
 import { fixtureRequest, sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
 
-const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
+/** Read per call: a per-test world (support/test.ts) sets it after this module loads. */
+export const nodeUrl = () => process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 
 /**
  * Waiting on a chain-driven phase change — the relayer's deposit poll, its sweep, and the L1→L2
@@ -72,20 +73,20 @@ export const CHAIN_SECONDS_PER_BLOCK = 72
 const BUSY_BUILDING = /runBuild returned undefined/
 
 async function nodeDebug(method: string, params: unknown[] = []): Promise<void> {
-  const res = await fetch(NODE_URL, {
+  const res = await fetch(nodeUrl(), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: `nodeDebug_${method}`, params }),
   })
   const raw = await res.text()
   if (BUSY_BUILDING.test(raw)) return
-  if (!res.ok) throw new Error(`nodeDebug_${method} on ${NODE_URL}: HTTP ${res.status} ${raw}`)
+  if (!res.ok) throw new Error(`nodeDebug_${method} on ${nodeUrl()}: HTTP ${res.status} ${raw}`)
   const body = JSON.parse(raw) as { error?: { message?: string } }
   if (body.error) {
     // Both calls need the automine sequencer `--local-network` runs; say so, because the failure
     // otherwise reads as a transport problem.
     throw new Error(
-      `nodeDebug_${method} on ${NODE_URL}: ${body.error.message ?? JSON.stringify(body.error)} ` +
+      `nodeDebug_${method} on ${nodeUrl()}: ${body.error.message ?? JSON.stringify(body.error)} ` +
         `(needs a node started with --local-network)`,
     )
   }

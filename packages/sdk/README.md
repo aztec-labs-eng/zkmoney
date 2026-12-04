@@ -10,14 +10,16 @@ therefore `@obsidion/core`) for backward compatibility.
 **Calling an Aztec NODE is NOT contract interaction.** A `createAztecNodeClient`
 
 - `node.getBlockNumber()` call hits the node's RPC, not a contract. Code that does only that and
-  then runs business logic belongs in `@obsidion/front-core`. The line is: contract method calls
-  earn you sdk; node RPC alone does not.
+  then runs business logic belongs in `@obsidion/front-core` when it is one of the engine's building
+  blocks, and in `@obsidion/wallet-features` when it combines them, however many features use it.
+  The line is: contract method calls earn you sdk; node RPC alone does not.
 
 What does NOT belong here:
 
-- Storage classes, HTTP services, in-memory aggregators, or any persistence-/orchestration-layer
-  code → `@obsidion/front-core`. All current storage classes including `NetworkStorage` live in
-  front-core; this package no longer hosts persistence.
+- Storage classes, HTTP services, in-memory aggregators, persistence-layer code and the **Runtime**
+  → `@obsidion/front-core`. All current storage classes live in front-core; this package no longer
+  hosts persistence.
+- A screen flow or a **Task**, however many features use it → `@obsidion/wallet-features`.
 - Browser-only runtime adapters → `web-wallet/src/`.
 - Noir source or codegen pipeline → `@obsidion/contracts`.
 

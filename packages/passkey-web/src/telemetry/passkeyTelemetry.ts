@@ -5,15 +5,18 @@
  * `other` provider by its AAGUID.
  */
 
+import { WalletError, bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import {
   type PasskeyAnswerEvidence,
+  type PasskeyAssertRequest,
+  type PasskeyCreateRequest,
   type PasskeyRequestSignal,
   isEvictedRequestError,
   isNoCredentialError,
   isUnsupportedAlgorithmError,
   isWedgedTabError,
 } from "../ceremony/passkeyCeremony.js"
-import type { DevicePosture } from "../browser/devicePosture.js"
+import type { DevicePosture, TouchSnapshot } from "../browser/devicePosture.js"
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
 import type { LaptopRefusalKind } from "../refusals/passkeyErrors.js"
 import { providerSlugFor } from "../rules/passkeyProviders.js"
@@ -27,8 +30,10 @@ import {
   PASSKEY_OS_FAMILIES,
   PASSKEY_PROVIDERS,
   PASSKEY_REFUSAL_REASONS,
+  PASSKEY_SMALL_MAX,
   type PasskeyAttempt,
   type PasskeyBackupEligible,
+  type PasskeyReportedRk,
   type PasskeyBrowser,
   type PasskeyCancelReason,
   type PasskeyDeviceClass,
@@ -37,6 +42,8 @@ import {
   type PasskeyFailureReason,
   type PasskeyOs,
   type PasskeyPhoneReach,
+  type PasskeyPrfRequested,
+  type PasskeyPrfReturned,
   type PasskeyPrompts,
   type PasskeyProvider,
   type PasskeyRefusalReason,
@@ -76,6 +83,78 @@ function osMajorFor(os: PasskeyOs, userAgent: UserAgentInfo): number | undefined
   if (os === "macos" || os === "android") return major
   if (os === "windows") return major >= 13 ? 11 : major <= 10 ? 10 : undefined
   return undefined
+}
+
+/** The minor version beside a major `osMajorFor` keeps, as a whole number in range. */
+function osMinorFor(os: PasskeyOs, userAgent: UserAgentInfo): number | undefined {
+  if (osMajorFor(os, userAgent) === undefined) return undefined
+  const match = /^\d+\.(\d+)/.exec(userAgent.osVersionReported)
+  const minor = match ? Number(match[1]) : NaN
+  return minor >= 0 && minor <= PASSKEY_MAJOR_MAX ? minor : undefined
+}
+
+const small = (value: unknown): number | undefined =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= PASSKEY_SMALL_MAX
+    ? (value as number)
+    : undefined
+
+export type PasskeyDeviceDetailProps = { os_minor?: number; max_touch_points?: number }
+
+/**
+ * The OS's minor version and the touch points the page reads, which tell an iPad or an iPhone
+ * behind a Mac's user agent. Kept apart from the environment props, which a report's `env` sends.
+ */
+export function passkeyDeviceDetailPropsFor(input: {
+  userAgent: UserAgentInfo
+  device?: TouchSnapshot
+}): PasskeyDeviceDetailProps {
+  const os = listed(PASSKEY_OS_FAMILIES, input.userAgent.osFamily satisfies PasskeyOs, "unknown")
+  const minor = osMinorFor(os, input.userAgent)
+  const touch = small(input.device?.maxTouchPoints)
+  return {
+    ...(minor === undefined ? {} : { os_minor: minor }),
+    ...(touch === undefined ? {} : { max_touch_points: touch }),
+  }
+}
+
+export type PasskeyPrfProps = {
+  prf_requested?: PasskeyPrfRequested
+  prf_first?: PasskeyPrfReturned
+  prf_first_len?: number
+  prf_second?: PasskeyPrfReturned
+  prf_second_len?: number
+}
+
+/** Which PRF salts a request asked for. */
+export const prfRequestedFor = (
+  request: Pick<PasskeyCreateRequest | PasskeyAssertRequest, "prfFirstSalt" | "prfSecondSalt">,
+): PasskeyPrfRequested =>
+  request.prfFirstSalt ? (request.prfSecondSalt ? "both" : "first") : "none"
+
+/**
+ * The PRF shape of an answered request: what it asked for, and for each salt it asked for whether
+ * a result came back and its length. Nothing when the answer's extension results were unread.
+ */
+export function passkeyPrfPropsFor(
+  request: Pick<PasskeyCreateRequest | PasskeyAssertRequest, "prfFirstSalt" | "prfSecondSalt">,
+  evidence: PasskeyAnswerEvidence | undefined,
+): PasskeyPrfProps {
+  const prf = evidence?.prf
+  if (!prf) return {}
+  const requested = prfRequestedFor(request)
+  const slot = (asked: boolean, length: number | undefined, name: "first" | "second") => {
+    if (!asked) return {}
+    const kept = small(length)
+    return {
+      [`prf_${name}`]: length === undefined ? "no" : "yes",
+      ...(kept === undefined ? {} : { [`prf_${name}_len`]: kept }),
+    }
+  }
+  return {
+    prf_requested: requested,
+    ...slot(requested !== "none", prf.first, "first"),
+    ...slot(requested === "both", prf.second, "second"),
+  }
 }
 
 export function passkeyEnvironmentPropsFor(input: {
@@ -125,6 +204,9 @@ export function passkeyRouteFor(
   return backupEligible === true ? "phone_qr" : "unknown"
 }
 
+export const reportedRkFor = (evidence: PasskeyAnswerEvidence | undefined): PasskeyReportedRk =>
+  evidence?.reportedRk === true ? "yes" : evidence?.reportedRk === false ? "no" : "absent"
+
 export const backupEligibleFor = (
   evidence: PasskeyAnswerEvidence | undefined,
 ): PasskeyBackupEligible =>
@@ -146,39 +228,34 @@ export type PasskeyErrorContext = {
   issued: boolean
   /** Some request in the action reached `answered`. */
   answered: boolean
-  /** The front's error names, tried after the policy's. */
-  extraNames?: Readonly<Record<string, PasskeyClassification>>
-  /** The front's error tests, tried after its names. */
+  /** The front's error tests, tried after the policy's. */
   extraPredicates?: readonly PasskeyErrorPredicate[]
 }
 
-const POLICY_REFUSALS: Readonly<Record<string, PasskeyRefusalReason>> = {
-  SecurityKeyRequiredError: "security_key_required",
-  PhoneRequiredError: "phone_required",
-  LocalPasskeyRequiredError: "local_passkey_required",
-  DeviceBoundPasskeyError: "not_synced",
-  SecurityKeyNoPrfError: "security_key_no_prf",
-  IncompleteCreationError: "incomplete_creation",
-  NoPrfError: "no_prf",
-  SingleSaltProviderError: "single_salt_provider",
-  UnsupportedProviderError: "provider_not_supported",
-  NoWalletForPasskeyError: "no_wallet_for_passkey",
-  PhoneUnreachableError: "phone_unreachable",
-  RotatedCredentialError: "rotated_credential",
-  AmbiguousPasskeyError: "ambiguous_passkey",
-  RelatedOriginPasskeyError: "related_origin",
+const POLICY_REFUSALS: Readonly<Partial<Record<ErrorCode, PasskeyRefusalReason>>> = {
+  "passkey.securityKeyRequired": "security_key_required",
+  "passkey.phoneRequired": "phone_required",
+  "passkey.localPasskeyRequired": "local_passkey_required",
+  "passkey.deviceBound": "not_synced",
+  "passkey.securityKeyNoPrf": "security_key_no_prf",
+  "passkey.creationIncomplete": "incomplete_creation",
+  "passkey.noPrf": "no_prf",
+  "passkey.singleSalt": "single_salt_provider",
+  "passkey.providerUnsupported": "provider_not_supported",
+  "passkey.noWallet": "no_wallet_for_passkey",
+  "passkey.phoneUnreachable": "phone_unreachable",
+  "passkey.credentialRotated": "rotated_credential",
+  "passkey.ambiguous": "ambiguous_passkey",
+  "passkey.relatedOrigin": "related_origin",
 }
 
-/** `LaptopPasskeyRefusedError` carries its reason in `kind`; an unknown kind counts as unnamed. */
+/** `passkey.laptopRefused` carries its reason in `data.kind`; an unknown kind counts as unnamed. */
 const LAPTOP_REFUSALS: Readonly<Record<LaptopRefusalKind, PasskeyRefusalReason>> = {
   "apple": "apple_below_floor",
+  "apple-withdrawn": "apple_below_floor",
   "unnamed": "provider_unnamed",
+  "windows-hello": "provider_unnamed",
   "not-local": "local_route_mismatch",
-}
-
-function laptopRefusalReason(error: unknown): PasskeyRefusalReason {
-  const kind = (error as { kind?: unknown } | null)?.kind
-  return (typeof kind === "string" && lookup(LAPTOP_REFUSALS, kind)) || "provider_unnamed"
 }
 
 const CEREMONY_FAILURES: readonly PasskeyErrorPredicate[] = [
@@ -232,16 +309,13 @@ function nameOf(error: unknown): string | undefined {
   }
 }
 
+/** A front's test that throws is logged, and counts as no match. */
 function passes(predicate: PasskeyErrorPredicate, error: unknown): boolean {
-  try {
-    return predicate.test(error) === true
-  } catch {
-    return false
-  }
+  return bestEffortSync("unknown", () => predicate.test(error) === true, false)
 }
 
 /**
- * What a thrown value means; the first match wins: a policy refusal, the front's names and tests,
+ * What a thrown value means; the first match wins: a policy refusal, the front's tests,
  * the ceremony's own failures, the browser's exception names. Anything else fails `after_prompt` or
  * `request_failed` by how far the action got, and is `undefined` when no request was issued.
  */
@@ -250,13 +324,12 @@ export function classifyPasskeyError(
   context: PasskeyErrorContext,
 ): PasskeyClassification | undefined {
   const name = nameOf(error)
-  if (name === "LaptopPasskeyRefusedError") {
-    return { outcome: "refused", reason: laptopRefusalReason(error) }
+  if (error instanceof WalletError && error.code === "passkey.laptopRefused") {
+    const reason = lookup(LAPTOP_REFUSALS, error.data?.kind) ?? "provider_unnamed"
+    return { outcome: "refused", reason }
   }
-  const refusal = lookup(POLICY_REFUSALS, name)
+  const refusal = lookup(POLICY_REFUSALS, error instanceof WalletError ? error.code : undefined)
   if (refusal) return { outcome: "refused", reason: refusal }
-  const named = checkedPasskeyClassification(lookup(context.extraNames, name))
-  if (named) return named
   for (const predicate of [...(context.extraPredicates ?? []), ...CEREMONY_FAILURES]) {
     const matched = passes(predicate, error)
       ? checkedPasskeyClassification(predicate.classification)

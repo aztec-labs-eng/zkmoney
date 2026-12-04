@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const SCRIPT = join(REPO_ROOT, ".github/scripts/publish-manifest.sh")
+const PROFILE_SCRIPTS = join(REPO_ROOT, "packages/tooling/deployctl/bash/config_profile")
 
 const TARGET = "staging"
 const NETWORK = "testnet"
@@ -30,7 +30,49 @@ const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
 const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
-const SKY_SHA = "5".repeat(40)
+const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
+const OXIDE_SHA = "d".repeat(40)
+const STAGING = JSON.parse(readFileSync(join(REPO_ROOT, "targets/staging.json"), "utf8"))
+
+const address = (byte: string) => "0x" + byte.repeat(20)
+const bridge = (key: string, portal: string, token: string) => ({
+  key,
+  bridgeId: `brg-${key}-v6`,
+  token,
+  underlying: token,
+  portal,
+  l2Token: "0x" + key.length.toString(16).padStart(2, "0").repeat(32),
+})
+const SKY_FEATURE = {
+  project: "sky",
+  bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
+  contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
+}
+/** A manifest of one deployment, as Oxide publishes it, written to `file`. */
+const writeManifest = (
+  file: string,
+  deployment: { label: string; updatedAt: string; rollupVersion: string; chainId: string },
+  bridges: readonly object[],
+  features: Record<string, unknown>,
+) =>
+  writeFileSync(
+    file,
+    JSON.stringify({
+      schemaVersion: "5",
+      deployments: [
+        {
+          ...deployment,
+          gitSha: OXIDE_SHA,
+          deployedAt: TIMESTAMP,
+          enclaveUrl: "https://enclave.example/rpc",
+          feeToken: DAI,
+          bridges,
+          features,
+        },
+      ],
+    }),
+  )
 
 const envelope = (overrides: Record<string, unknown> = {}) => ({
   network: NETWORK,
@@ -46,7 +88,6 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
     },
     paylinkDirect: { classId: "0x" + "2c".repeat(32) },
   },
-  vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) },
   ...overrides,
 })
 
@@ -59,7 +100,7 @@ const stub = (path: string, body: string) => {
   chmodSync(path, 0o755)
 }
 
-const runPublish = (overrides: Record<string, string | undefined> = {}) => {
+const runPublish = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
   const merged: Record<string, string | undefined> = {
     ...process.env,
     MANIFEST_AZTEC_VERSION: "v5",
@@ -68,6 +109,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
     OXIDE_MANIFEST_URL: MANIFEST_URL,
     OXIDE_PORTAL: PORTAL,
     READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
+    DEPLOY_TARGETS_DIR: join(dir, "targets"),
     PATH: `${join(dir, "bin")}:${process.env.PATH}`,
     ...overrides,
   }
@@ -75,7 +117,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined) env[key] = value
   }
-  return spawnSync("bash", [SCRIPT, "contracts", TARGET, SHA], {
+  return spawnSync("bash", [join(PROFILE_SCRIPTS, "compose_contracts_slice.sh"), target, SHA], {
     cwd: REPO_ROOT,
     env,
     encoding: "utf8",
@@ -97,24 +139,36 @@ beforeEach(() => {
   // any aws call at all would mean the publish reached past the boundary under test.
   stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
   stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
-  // The publish reads the manifest to pin the target's assets: the DAI entry as the deploy read it,
-  // and a Sky entry for a target that lists sUSDS.
-  const manifest = join(dir, "staging.v4.json")
-  writeFileSync(
+  serveStaging()
+})
+
+/**
+ * Serves the staging target's manifest, which the publish reads to check the target's holdings:
+ * the DAI entry as the deploy read it, and Sky's savings under `features`, by default keyed by
+ * the Sky feature the target words.
+ */
+const serveStaging = (
+  features: Record<string, unknown> = Object.fromEntries(
+    Object.keys(STAGING.holdingCopy).map((id) => [id, SKY_FEATURE]),
+  ),
+) => {
+  const manifest = join(dir, "staging.json")
+  writeManifest(
     manifest,
-    JSON.stringify({
-      schemaVersion: "4",
-      deployments: [
-        { label: "v12", portal: PORTAL, updatedAt: TIMESTAMP },
-        { label: "v12-sky", portal: SKY_PORTAL, gitSha: SKY_SHA },
-      ],
-    }),
+    {
+      label: "v12",
+      updatedAt: TIMESTAMP,
+      rollupVersion: STAGING.shared.rollupVersion,
+      chainId: String(STAGING.l1ChainId),
+    },
+    [bridge("dai", PORTAL, DAI), bridge("susds", SKY_PORTAL, SUSDS)],
+    features,
   )
   stub(
     join(dir, "bin", "curl"),
     `[ "\${@: -1}" = "${MANIFEST_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
   )
-})
+}
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -143,10 +197,6 @@ describe("contracts publish: the envelope must have contracts in it", () => {
     ["contracts absent", (({ contracts: _, ...rest }) => rest)(envelope())],
     ["contracts a string", envelope({ contracts: "0xdeadbeef" })],
     ["contracts empty", envelope({ contracts: {} })],
-    ["vkeys absent", (({ vkeys: _, ...rest }) => rest)(envelope())],
-    ["vkeys empty", envelope({ vkeys: {} })],
-    ["vkeys a string", envelope({ vkeys: "0x" + "2e".repeat(32) })],
-    ["a vkey hash that is not 32 bytes", envelope({ vkeys: { zkJwtVkeyHash: "0xdeadbeef" } })],
     ["oxide.timestamp absent", envelope({ oxide: { manifestUrl: MANIFEST_URL, portal: PORTAL } })],
     [
       "oxide.gitSha not a full sha",
@@ -243,15 +293,24 @@ describe("contracts publish: the envelope must describe this deployment", () => 
 })
 
 describe("contracts publish: composition", () => {
-  it("takes contracts and vkeys from the envelope and pins the entry the deploy read", () => {
-    write(envelope())
+  it("takes contracts from the envelope and pins the entry the deploy read", () => {
+    // An older deploy's envelope still carries the zkJWT vkey hash; no profile version takes it.
+    write(envelope({ vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) } }))
     const { status, stderr } = runPublish()
     expect(status, stderr).toBe(0)
 
     const version = composed().versions["0.1.0"]
     expect(version.contracts).toEqual(envelope().contracts)
-    expect(version.vkeys).toEqual(envelope().vkeys)
+    expect(version).not.toHaveProperty("vkeys")
     expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
+  })
+
+  it("refuses a target with no words for the Sky holding its manifest lists", () => {
+    serveStaging({ "fea-sky-unworded": SKY_FEATURE })
+    write(envelope())
+    const { status, stderr } = runPublish()
+    expect(status).toBe(1)
+    expect(stderr).toContain("holding fea-sky-unworded has no words in holdingCopy")
   })
 
   it("pins the entry's commit too when the envelope names one", () => {
@@ -296,20 +355,170 @@ describe("contracts publish: composition", () => {
       "contracts",
       "deployedAt",
       "gitSha",
+      "holdingCopy",
       "oxide",
       "schemaVersion",
-      "vkeys",
     ])
   })
 })
 
-describe("finalize: the store accepts only what the validator accepts", () => {
-  const runFinalize = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
+describe("contracts publish: the target's portals and holdings", () => {
+  // The committed prod target, against a manifest built from the portals it names.
+  const prod = JSON.parse(readFileSync(join(REPO_ROOT, "targets/prod.json"), "utf8"))
+  const PROD_URL = "https://oxide.example/v6/v6-prod/releases.json"
+  const [DAI_PORTAL] = prod.portals.main
+  const SKY = "fea-sky-v6"
+  const savings = (id: string) =>
+    prod.portals.savings.find((entry: { id: string }) => entry.id === id)
+  const vault = savings("steakhouse-usdc")
+  // The live v6-prod manifest's bridges, not the target's portals, so a mistyped target fails.
+  const LIVE = {
+    dai: { portal: "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042", token: DAI },
+    susds: { portal: "0x2EbFEE284bABf94869FAC44BC85eDb3C34e536D8", token: SUSDS },
+    steakusdc: {
+      portal: "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
+      token: "0xbeef088055857739C12CD3765F20b7679Def0f51",
+    },
+  }
+  const BRIDGES = Object.entries(LIVE).map(([key, { portal, token }]) => bridge(key, portal, token))
+  const FEATURES = {
+    [SKY]: SKY_FEATURE,
+    "fea-multistep-v6": {
+      project: "multistep",
+      bridges: {},
+      contracts: {
+        multiStepExecutor: address("e7"),
+        erc4626Adapter: address("a1"),
+        portalDepositAdapter: address("a2"),
+        skyConverterAdapter: address("a3"),
+        makerPsmAdapter: address("a4"),
+        uniswapV3Adapter: address("a5"),
+      },
+    },
+  }
+  const serve = ({
+    bridges = BRIDGES,
+    features = FEATURES as Record<string, unknown>,
+    updatedAt = TIMESTAMP,
+  } = {}) => {
+    const manifest = join(dir, "v6-prod.json")
+    writeManifest(
+      manifest,
+      { label: "v6", updatedAt, chainId: "1", rollupVersion: prod.shared.rollupVersion },
+      bridges,
+      features,
+    )
+    stub(
+      join(dir, "bin", "curl"),
+      `[ "\${@: -1}" = "${PROD_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
+    )
+  }
+  const composeProd = () => {
+    write(
+      envelope({
+        network: prod.network,
+        oxide: {
+          manifestUrl: PROD_URL,
+          portal: DAI_PORTAL,
+          timestamp: TIMESTAMP,
+          gitSha: OXIDE_SHA,
+        },
+      }),
+    )
+    return runPublish(
+      { MANIFEST_AZTEC_VERSION: "v6", OXIDE_MANIFEST_URL: PROD_URL, OXIDE_PORTAL: DAI_PORTAL },
+      "prod",
+    )
+  }
+  const prodProfile = () => JSON.parse(readFileSync(join(outDir, "prod-v6.json"), "utf8"))
+  const prodVersion = () => {
+    const profile = prodProfile()
+    return profile.versions[profile.current]
+  }
+
+  it("writes them as the target has them once the pinned deployment carries them", () => {
+    serve()
+    const { status, stderr } = composeProd()
+    expect(status, stderr).toBe(0)
+    const version = prodVersion()
+    expect(version.portals).toEqual(prod.portals)
+    expect(version.holdings).toEqual(prod.holdings)
+    expect(version.holdingCopy).toEqual(prod.holdingCopy)
+  })
+
+  // The compose takes a named vault's conversion on the target's word; nothing else checks it.
+  it("routes each savings vault from the DAI portal through its token's conversion", () => {
+    expect(prod.portals.savings).toEqual([
+      { id: SKY, portal: LIVE.susds.portal, base: LIVE.dai.portal, conversion: "DaiUsds" },
+      {
+        id: "steakhouse-usdc",
+        portal: LIVE.steakusdc.portal,
+        base: LIVE.dai.portal,
+        conversion: "Psm",
+      },
+    ])
+  })
+
+  it("composes a version the profile validator accepts", () => {
+    serve()
+    expect(composeProd().status).toBe(0)
+    const profile = prodProfile()
+    profile.versions[profile.current] = {
+      ...prodVersion(),
+      nodeUrl: "https://node.example",
+      l1RpcUrl: prod.l1RpcUrl,
+      accountServiceUrl: "https://account.example",
+      zkmoneyApiUrl: "https://api.example",
+      paylinkDomain: "https://paylink.example",
+    }
+    mkdirSync(join(dir, "full"))
+    const file = join(dir, "full", "prod-v6.json")
+    writeFileSync(file, JSON.stringify(profile))
+    const { status, stdout, stderr } = spawnSync(
+      "pnpm",
+      ["--dir", "packages/backend/config-service", "--silent", "validate", file],
+      { cwd: REPO_ROOT, encoding: "utf8" },
+    )
+    expect(status, stdout + stderr).toBe(0)
+  })
+
+  it("refuses a savings portal the pinned deployment lacks", () => {
+    serve({ bridges: BRIDGES.filter(({ key }) => key !== "steakusdc") })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain("holdings do not fit")
+    expect(stderr).toContain(
+      `savings portal ${vault.id}'s portal ${vault.portal} is no bridge of v6`,
+    )
+  })
+
+  it("refuses a savings portal named for a manifest feature that is no holding", () => {
+    serve({ features: { ...FEATURES, [SKY]: { ...FEATURES[SKY], project: "swap" } } })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain(`holding ${SKY} is refused: holding.unsupported`)
+  })
+
+  it("refuses a manifest republished since the contracts deploy read it", () => {
+    serve({ updatedAt: "2026-08-20T12:00:00Z" })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain("since the contracts deploy read it")
+  })
+})
+
+describe("publish: the store accepts only what the validator accepts", () => {
+  const runProfileScript = (
+    script: string,
+    overrides: Record<string, string | undefined> = {},
+    target = TARGET,
+  ) => {
     const merged: Record<string, string | undefined> = {
       ...process.env,
       MANIFEST_AZTEC_VERSION: "v5",
       MANIFEST_DIR: outDir,
       READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
+      DEPLOY_TARGETS_DIR: join(dir, "targets"),
       PATH: `${join(dir, "bin")}:${process.env.PATH}`,
       ...overrides,
     }
@@ -317,18 +526,22 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     for (const [key, value] of Object.entries(merged)) {
       if (value !== undefined) env[key] = value
     }
-    return spawnSync("bash", [SCRIPT, "finalize", target, SHA], {
+    return spawnSync("bash", [join(PROFILE_SCRIPTS, script), target, SHA], {
       cwd: REPO_ROOT,
       env,
       encoding: "utf8",
     })
   }
+  const runPublishVersion = (overrides?: Record<string, string | undefined>, target?: string) =>
+    runProfileScript("publish_config_profile.sh", overrides, target)
+  const runPromote = (overrides?: Record<string, string | undefined>, target?: string) =>
+    runProfileScript("promote_config_profile.sh", overrides, target)
 
   it("refuses a composed document whose only entry is missing a layer's slice", () => {
     write(envelope())
     expect(runPublish().status).toBe(0)
 
-    const { status, stderr } = runFinalize()
+    const { status, stderr } = runPublishVersion()
 
     expect(status).not.toBe(0)
     expect(stderr).toContain("refusing to publish")
@@ -358,7 +571,6 @@ describe("finalize: the store accepts only what the validator accepts", () => {
             claimFpc: envelope().contracts.claimFpc,
             paylinkDirect: envelope().contracts.paylinkDirect,
           },
-          vkeys: envelope().vkeys,
         },
       },
     })
@@ -369,8 +581,9 @@ describe("finalize: the store accepts only what the validator accepts", () => {
 
     /**
      * The stubbed store. head-object answers from `state`, and flips to present once a put-object
-     * succeeds, as S3 would; get-object hands back `stored` rendered the way finalize renders its
-     * own file, so byte identity is decided by content alone. Every write records its argv.
+     * succeeds, as S3 would, which also stores the body; get-object hands back `stored` rendered the
+     * way the publish renders its own file, so byte identity is decided by content alone. Every
+     * write records its argv.
      */
     const stubStore = ({
       state,
@@ -399,6 +612,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     printf '%s\\n' "$@" > "${dir}/put-args"
     if [ "${put}" = conflict ]; then echo "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions you specified did not hold" >&2; exit 254; fi
     if [ "${put}" = denied ]; then echo "An error occurred (AccessDenied) when calling the PutObject operation: Access Denied" >&2; exit 254; fi
+    while [ $# -gt 0 ]; do [ "$1" = --body ] && cp "$2" "${dir}/store.json"; shift; done
     touch "${dir}/written" ;;
   "s3api copy-object") printf '%s\\n' "$@" > "${dir}/copy-args" ;;
   "cloudfront create-invalidation") printf '%s\\n' "$@" >> "${dir}/invalidations"; echo I-1 ;;
@@ -411,7 +625,7 @@ esac`,
 
     it("creates the version object with If-None-Match and this commit's gitsha when the store has none", () => {
       stubStore({ state: "absent" })
-      const { status, stderr, stdout } = runFinalize()
+      const { status, stderr, stdout } = runPublishVersion()
       expect(status, stderr).toBe(0)
       expect(recorded("put-args")).toContain(`--key\n${VERSION_KEY}`)
       expect(recorded("put-args")).toContain("--if-none-match\n*")
@@ -423,7 +637,7 @@ esac`,
 
     it("leaves an identical version object alone", () => {
       stubStore({ state: "present" })
-      const { status, stderr, stdout } = runFinalize()
+      const { status, stderr, stdout } = runPublishVersion()
       expect(status, stderr).toBe(0)
       expect(existsSync(join(dir, "put-args"))).toBe(false)
       expect(stdout).toContain(`unchanged s3://test-bucket/${VERSION_KEY}`)
@@ -432,7 +646,7 @@ esac`,
 
     it("corrects this commit's version with If-Match on the ETag it read, then waits for the edge to drop the old body", () => {
       stubStore({ state: "present", stored: republished() })
-      const { status, stderr } = runFinalize()
+      const { status, stderr } = runPublishVersion()
       expect(status, stderr).toBe(0)
       expect(recorded("put-args")).toContain('--if-match\n"etag-1"')
       expect(recorded("invalidations")).toContain(`--paths\n/${VERSION_KEY}`)
@@ -442,7 +656,7 @@ esac`,
 
     it("refuses to promote a version whose stored bytes differ from the composed ones", () => {
       stubStore({ state: "present", stored: republished() })
-      const { status, stderr } = runFinalize({ PROMOTE: "true" })
+      const { status, stderr } = runPromote()
       expect(status).not.toBe(0)
       expect(stderr).toContain("differs from the version the services rolled on")
       expect(existsSync(join(dir, "put-args"))).toBe(false)
@@ -451,7 +665,7 @@ esac`,
 
     it("refuses a version key another commit owns, before any write", () => {
       stubStore({ state: "present", owner: "b".repeat(40) })
-      const { status, stderr } = runFinalize()
+      const { status, stderr } = runPublishVersion()
       expect(status).not.toBe(0)
       expect(stderr).toContain("already belongs to gitSha bbbbbbbb")
       expect(stderr).toContain("recompose")
@@ -460,14 +674,14 @@ esac`,
 
     it("refuses when the object moved between the read and the write, and asks for a re-run", () => {
       stubStore({ state: "present", stored: republished(), put: "conflict" })
-      const { status, stderr } = runFinalize()
+      const { status, stderr } = runPublishVersion()
       expect(status).not.toBe(0)
       expect(stderr).toContain("changed since it was read")
     })
 
     it("keeps every other store error fatal, as itself", () => {
       stubStore({ state: "present", stored: republished(), put: "denied" })
-      const { status, stderr } = runFinalize()
+      const { status, stderr } = runPublishVersion()
       expect(status).not.toBe(0)
       expect(stderr).toContain("AccessDenied")
       expect(stderr).not.toContain("changed since it was read")
@@ -475,10 +689,7 @@ esac`,
 
     it("promotes by copying the stored version onto current.json under its ETag, invalidating only that path", () => {
       stubStore({ state: "present" })
-      const { status, stderr, stdout } = runFinalize({
-        PROMOTE: "true",
-        EXPECTED_CURRENT_ETAG: '"current-etag"',
-      })
+      const { status, stderr, stdout } = runPromote({ EXPECTED_CURRENT_ETAG: '"current-etag"' })
       expect(status, stderr).toBe(0)
       expect(existsSync(join(dir, "put-args"))).toBe(false)
       const copy = recorded("copy-args")
@@ -503,12 +714,10 @@ esac`,
         Reflect.deleteProperty(profile.versions["0.1.0"], "zkmoneyApiUrl")
         writeFileSync(join(outDir, `plyg-migr-a-${generation}.json`), JSON.stringify(profile))
       }
-      const { status, stderr } = runFinalize(
-        {
-          PROMOTE: "true",
-          EXPECTED_CURRENT_ETAG: "ABSENT",
-          MANIFEST_AZTEC_VERSION: generation,
-        },
+      const published = runPublishVersion({ MANIFEST_AZTEC_VERSION: generation }, target)
+      expect(published.status, published.stderr).toBe(0)
+      const { status, stderr } = runPromote(
+        { EXPECTED_CURRENT_ETAG: "ABSENT", MANIFEST_AZTEC_VERSION: generation },
         target,
       )
       expect(status, stderr).toBe(0)

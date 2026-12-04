@@ -265,23 +265,6 @@ variable "web_wallet_basic_auth_required" {
   nullable    = false
 }
 
-variable "web_wallet_android_apps" {
-  description = "Android apps that may use the tier's wallet passkeys. Non-empty, the zone apex (the passkey RP ID) is published on the wallet distribution and serves their /.well-known/assetlinks.json. Not for prod, whose apex is the site and whose RP is auth.zk.money."
-  type = list(object({
-    package_name             = string
-    sha256_cert_fingerprints = list(string)
-  }))
-  default  = []
-  nullable = false
-}
-
-variable "web_wallet_apex_links" {
-  description = "Publish the zone apex on the wallet distribution as the short-link host (zone/p#..., zone/r#...). Not for prod, whose apex is the site: prod's short links ride a function on the site's distribution (iac/accounts/prod)."
-  type        = bool
-  default     = false
-  nullable    = false
-}
-
 variable "web_wallet_waf_count_mode" {
   description = "Count the wallet ACL's managed and rate rules instead of blocking."
   type        = bool
@@ -370,13 +353,23 @@ variable "web_wallet_prod_preview_zone" {
   default     = null
 }
 
-variable "cloud_console_reader" {
-  description = "cloud-console reader access for this tier's report database. Null creates nothing. console_task_role_arn is the console's exact ECS task role; parameter_name is the SSM parameter an operator writes."
-  type = object({
-    console_task_role_arn     = string
-    parameter_name            = string
-    console_environment_id    = string
-    console_environment_label = string
-  })
-  default = null
+variable "web_wallet_ios_link_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) that open the wallet's link pages (paylinks, pay and request pages, connect links) as universal links. The wallet alias serves them in its AASA."
+  type        = list(string)
+  default     = []
+}
+
+variable "web_wallet_android_link_apps" {
+  description = "Android apps that open the wallet's link pages (paylinks, pay and request pages, connect links) as verified app links. The wallet alias serves them in its assetlinks.json."
+  type = list(object({
+    package_name             = string
+    sha256_cert_fingerprints = list(string)
+  }))
+  default = []
+}
+
+variable "web_wallet_prod_preview_ios_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) whose web credentials association the prod-backed previews' passkey RP (the zone apex) serves."
+  type        = list(string)
+  default     = []
 }

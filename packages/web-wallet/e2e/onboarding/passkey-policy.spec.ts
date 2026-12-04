@@ -1,5 +1,6 @@
+import { FIRST_LOAD_MS, passReadyCard } from "../support/onboarding"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { devices, expect, test, type Page } from "@playwright/test"
+import { devices, expect, test, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,
   continuePastPhoneSteps,
@@ -10,8 +11,9 @@ import {
 /**
  * The passkey policy on a real Chromium ceremony. A laptop asks a roaming authenticator (the
  * phone's stand-in) and binds the account to slot `first`; a phone keeps its own and binds to
- * `second`; a phone answered by another device is refused before anything is written. Only the
- * creation step runs — the claim behind it is another spec's job.
+ * `second`; a phone answered by another device is refused before anything is written. A new
+ * passkey is held until Activate saves its account, which is when the slot is recorded, so each case
+ * taps Activate; the claim behind it is another spec's job.
  *
  * The mirror case, a laptop answered by its own platform authenticator over a cross-device
  * request, is not here: Chromium filters authenticators by the requested attachment, so that
@@ -38,7 +40,9 @@ const readIdentityMap = async (page: Page) => {
 async function startCreation(page: Page, browser: "laptop" | "phone", caseId: string) {
   const handle = suiteHandle(caseId)
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   await page.getByTestId("unlock-access").click()
   // The registration sheet's title depends on whether the name is free; the pill names the handle.
   await expect(
@@ -47,6 +51,7 @@ async function startCreation(page: Page, browser: "laptop" | "phone", caseId: st
   await expect(page.getByText(`@${handle}`)).toBeVisible()
   await page.getByRole("button", { name: /^Deposit/ }).click()
   if (browser === "laptop") await continuePastPhoneSteps(page)
+  await passReadyCard(page)
 }
 
 async function expectRecordedSlot(page: Page, slot: "first" | "second") {

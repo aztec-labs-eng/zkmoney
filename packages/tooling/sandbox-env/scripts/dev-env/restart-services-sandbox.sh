@@ -21,7 +21,7 @@ restart() {
     return
   fi
   kill_port "$port" "$name"
-  nohup bash -c ". '$HERE/lib.sh'; $start" >"$LOG_DIR/$name.log" 2>&1 </dev/null &
+  "${DETACH[@]}" bash -c ". '$HERE/lib.sh'; $start" >"$LOG_DIR/$name.log" 2>&1 </dev/null &
   if ! wait_http "http://localhost:$port/health" 120; then
     echo "$name did not come back on :$port (see $LOG_DIR/$name.log)" >&2
     exit 1

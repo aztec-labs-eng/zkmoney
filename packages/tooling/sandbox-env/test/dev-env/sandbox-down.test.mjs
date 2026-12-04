@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { once } from "node:events"
 import { createServer } from "node:net"
+import { tmpdir } from "node:os"
+import { setTimeout as sleep } from "node:timers/promises"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 
@@ -22,6 +26,69 @@ test("sandbox paths resolve from the helper location outside the checkout cwd", 
     `${root}/packages/backend`,
     `${root}/packages/tooling/sandbox-env`,
   ])
+})
+
+test("an oxide redeploy drops the relayer's and resolver's state for the old deployment, and nothing else", () => {
+  const root = mkdtempSync(join(tmpdir(), "sandbox-state-"))
+  const at = (path) => join(root, "packages/tooling/sandbox-env", path)
+  const stale = [
+    "oxide-relayer/state/oxide-relayer.2357fe5b.0xc578.sqlite3",
+    "oxide-relayer/state/oxide-relayer.2357fe5b.0xc578.sqlite3-wal",
+    "resolver-service/data/sandbox-resolver.2357fe5b/cursor.json",
+  ]
+  const kept = ["oxide-relayer/package.json", "resolver-service/data/.gitkeep"]
+  for (const path of [...stale, ...kept]) {
+    mkdirSync(dirname(at(path)), { recursive: true })
+    writeFileSync(at(path), "")
+  }
+  execFileSync("bash", ["-c", '. "$1"; drop_oxide_service_state', "test", lib], {
+    env: { ...process.env, REPO_ROOT: root },
+  })
+  assert.deepEqual(
+    stale.filter((path) => existsSync(at(path))),
+    [],
+  )
+  assert.deepEqual(
+    kept.filter((path) => existsSync(at(path))),
+    kept,
+  )
+})
+
+// A process group led by an idle node, as `sandbox-up --wallet` leaves the dev server, recorded in a
+// fresh log dir.
+const recordedGroup = (t, ...args) => {
+  const leader = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", ...args], {
+    detached: true,
+    stdio: "ignore",
+  })
+  t.after(() => leader.exitCode === null && leader.signalCode === null && leader.kill("SIGKILL"))
+  const dir = mkdtempSync(join(tmpdir(), "sandbox-wallet-"))
+  writeFileSync(join(dir, "web-wallet.pid"), `${leader.pid}\n`)
+  const stop = () =>
+    execFileSync("bash", ["-c", '. "$1"; stop_recorded_wallet "$2"', "test", lib, dir], {
+      encoding: "utf8",
+    })
+  return { leader, stop, recorded: () => existsSync(join(dir, "web-wallet.pid")) }
+}
+
+test(
+  "teardown stops the dev server sandbox-up --wallet recorded",
+  { timeout: 10_000 },
+  async (t) => {
+    const { leader, stop, recorded } = recordedGroup(t, "--strictPort")
+    assert.match(stop(), /stopping web wallet dev server/)
+    const [, signal] = await once(leader, "exit")
+    assert.equal(signal, "SIGTERM")
+    assert.equal(recorded(), false)
+  },
+)
+
+test("teardown leaves alone a group that reuses the recorded pid but runs no dev server", async (t) => {
+  const { leader, stop, recorded } = recordedGroup(t)
+  assert.equal(stop(), "")
+  const exited = await Promise.race([once(leader, "exit").then(() => true), sleep(300, false)])
+  assert.equal(exited, false)
+  assert.equal(recorded(), false)
 })
 
 // A real listener on an ephemeral port, so the wait is exercised against lsof rather than a stub.

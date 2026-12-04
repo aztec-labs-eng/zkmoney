@@ -19,7 +19,8 @@ import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import { createLogger, type Logger } from "@aztec-labs/foundation/log"
 import type { Hex } from "viem"
 
-import { TeeRegistryAbi, type TeeRegistryContract } from "@oxide/l1-contracts"
+import { TeeRegistryAbi } from "@oxide/l1-contracts/artifacts.js"
+import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { decodeAttestationTbs } from "@oxide/oxide-lib/attestation/attestation_tbs.js"
 import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
 import type { EnclaveIdentity } from "@oxide/oxide-lib/types.js"
@@ -29,6 +30,9 @@ import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import { SANDBOX_URL } from "../constants.js"
 import type { TestAttestationFixture } from "./gen_test_attestation.js"
+
+/** EIP-7825: the most gas any L1 transaction may declare. */
+const MAX_L1_TX_GAS = 2n ** 24n
 
 export interface RegisterTeeSignerParams {
   signer: EnclaveIdentity
@@ -83,22 +87,20 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   )
 
   logger.info(`Staging the attestation cert chain on TeeRegistry ${teeRegistry.address}`)
+  // Each step sends at the 2^24 per-tx cap (EIP-7825) with no estimate: the client cert verify needs
+  // about 13M gas, a tx pays only for what it uses, and an estimate reruns the costly verify at least
+  // twice, which on the in-process L1 sim is most of a registration's time.
+  const staged = { waitForReceipt: true, gas: MAX_L1_TX_GAS }
   const { ca, client, leafCertHash } = getCertStagingEntries(fixture.attestationCose)
-  for (const { cert, parentCertHash } of ca) {
-    await teeRegistry.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true })
-  }
-  await teeRegistry.verifyTeeClientCert(client.cert, client.parentCertHash, {
-    waitForReceipt: true,
-  })
-  await teeRegistry.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true })
-  await teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, {
-    waitForReceipt: true,
-  })
+  for (const { cert, parentCertHash } of ca)
+    await teeRegistry.verifyTeeCACert(cert, parentCertHash, staged)
+  await teeRegistry.verifyTeeClientCert(client.cert, client.parentCertHash, staged)
+  await teeRegistry.verifyTeeAttestationHash(attestationTbs, staged)
+  await teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, staged)
 
   logger.info(`Registering TEE ${signer.ethAddress}`)
   // registerTee sends an Inbox message. A tx mined in a later second than its estimate opens a new
-  // Inbox bucket and needs about 40k more gas, so pad the estimate. This vendored
-  // TeeRegistryContract drops `gas`, so send the call here.
+  // Inbox bucket and needs about 40k more gas, so pad the estimate.
   const call = {
     address: teeRegistry.address.toString() as Hex,
     abi: TeeRegistryAbi,

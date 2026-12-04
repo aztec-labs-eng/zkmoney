@@ -6,6 +6,9 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build-oxide-tee.mjs",
-    "build:refund-circuits": "OXIDE_REFUND_CIRCUITS=required node scripts/build-oxide-tee.mjs"
+    "build:refund-circuits": "OXIDE_REFUND_CIRCUITS=required node scripts/build-oxide-tee.mjs",
+    "build:e2e-harness": "OXIDE_E2E_HARNESS=1 node scripts/build-oxide-tee.mjs",
+    "build:deployer": "OXIDE_DEPLOYER=1 node scripts/build-oxide-tee.mjs",
+    "test": "node --test"
   }
 }

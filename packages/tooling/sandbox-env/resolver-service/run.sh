@@ -1,32 +1,21 @@
 #!/usr/bin/env bash
-# Runs oxide's upstream resolver-service (the CCIP deposit-address gateway + SIPA watcher) from
-# source at the vendor/oxide pin, against the local sandbox.
-#
-# Built and run from a SELF-CONTAINED COPY of vendor/oxide/yarn-project under ./runtime
-# (gitignored) — see ../oxide-relayer/run.sh for why: an in-tree yarn build mixes
-# pnpm's and yarn's copies of @aztec-labs/foundation and `instanceof EthAddress` checks fail at runtime.
-# This directory is deliberately NOT a pnpm workspace member for the same reason.
+# Runs the resolver service (@obsidion/resolver-service, packages/backend/resolver-service: the CCIP deposit-address
+# gateway and SIPA watcher) against the local sandbox, from the workspace package's build: run `pnpm build:backend`
+# first. Its store lives in ./data (gitignored).
 #
 # Usage:
-#   ./run.sh [--rebuild] [--build-only]
+#   ./run.sh
 #   Config comes from .env.sandbox (written by deploySandboxOxide.ts).
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
-VENDOR="$REPO_ROOT/vendor/oxide"
-WORKDIR="${RESOLVER_WORKDIR:-$SERVICE_DIR/runtime}"
-STAMP="$WORKDIR/.vendor-sha"
-VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
-
-CIRCUIT_JSON="$VENDOR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
-CIRCUIT_VK="$VENDOR/noir-projects/resolver_circuit/pinned/vk"
-RUNTIME_CIRCUIT_PINNED_JSON="$WORKDIR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
-RUNTIME_CIRCUIT_PINNED_VK="$WORKDIR/noir-projects/resolver_circuit/pinned/vk"
-[[ -f "$CIRCUIT_JSON" && -f "$CIRCUIT_VK" ]] || {
-  echo "ERROR: pinned resolver_circuit artifacts not found in vendor/oxide — is the submodule checked out?" >&2
+PACKAGE_DIR="$REPO_ROOT/packages/backend/resolver-service"
+[[ -f "$PACKAGE_DIR/dist/main.js" ]] || {
+  echo "ERROR: $PACKAGE_DIR/dist/main.js is not built. Run: pnpm build:backend" >&2
   exit 1
 }
+[[ "$#" -eq 0 ]] || { echo "usage: ./run.sh" >&2; exit 1; }
 
 ENV_FILE="${ENV_FILE:-$SERVICE_DIR/.env.sandbox}"
 if [[ -f "$ENV_FILE" ]]; then
@@ -41,51 +30,10 @@ if [[ -f "$ENV_FILE" ]]; then
   done < "$ENV_FILE"
 fi
 
-REBUILD=0
-BUILD_ONLY=0
-for arg in "$@"; do
-  case "$arg" in
-    --rebuild) REBUILD=1 ;;
-    --build-only) BUILD_ONLY=1 ;;
-    *) echo "usage: ./run.sh [--rebuild] [--build-only]" >&2; exit 1 ;;
-  esac
-done
-
-if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" || ! -f "$RUNTIME_CIRCUIT_PINNED_JSON" || ! -f "$RUNTIME_CIRCUIT_PINNED_VK" ]]; then
-  echo "== building resolver-service runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
-  mkdir -p "$WORKDIR"
-  rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
-  mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
-  cp "$CIRCUIT_JSON" "$CIRCUIT_VK" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
-  # resolver-service's dependency chain (@oxide/oxide-client / @oxide/noir-contracts.js) also reads
-  # the oxide_token_contract + broadcaster_contract artifacts — same source oxide-relayer/run.sh
-  # copies from: this repo's own pre-built copy (matches the deployed bytecode's class id).
-  for pkg in oxide_token_contract broadcaster_contract; do
-    mkdir -p "$WORKDIR/noir-projects/$pkg/target"
-    cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
-  done
-  # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
-  # the vendor tree compiles them (packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh runs
-  # that bootstrap).
-  for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
-    dir="${pkg%%:*}"
-    target="$VENDOR/noir-projects/$dir/target"
-    [[ -f "$target/$dir-${pkg##*:}.json" ]] || {
-      echo "ERROR: $target has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh $dir)" >&2
-      exit 1
-    }
-    mkdir -p "$WORKDIR/noir-projects/$dir"
-    rsync -a "$target" "$WORKDIR/noir-projects/$dir/"
-  done
-  # oxide-client's refund-proof re-export pulls in these checked-in stub artifacts too, even though
-  # the resolver never exercises the frozen-archive refund path.
-  rsync -a "$VENDOR/noir-projects/frozen_deposits_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
-    "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
-  (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/resolver-service run build)
-  echo "$VENDOR_SHA" > "$STAMP"
-fi
-[[ "$BUILD_ONLY" == "1" ]] && exit 0
-
-mkdir -p "$SERVICE_DIR/${OXIDE_RESOLVER_DATA_DIR:-data/sandbox-resolver}"
-cd "$SERVICE_DIR"
-exec node "$WORKDIR/yarn-project/resolver-service/dest/main.js"
+# The store directory must exist. A relative one is this directory's, as before the service moved.
+data_dir="${OXIDE_RESOLVER_DATA_DIR:-data/sandbox-resolver}"
+[[ "$data_dir" == /* ]] || data_dir="$SERVICE_DIR/$data_dir"
+mkdir -p "$data_dir"
+export OXIDE_RESOLVER_DATA_DIR="$data_dir"
+cd "$PACKAGE_DIR"
+exec node dist/main.js

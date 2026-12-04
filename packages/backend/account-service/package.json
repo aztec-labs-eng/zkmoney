@@ -3,7 +3,7 @@
   "module": "app.ts",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit && eslint",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "build": "tsc --noEmit",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
@@ -25,7 +25,6 @@
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/service-runtime": "workspace:*",
-    "@oxide/l1-contracts": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -35,7 +34,8 @@
     "random-words": "^2.0.1",
     "tsx": "^4.19.3",
     "viem": "2.57.1",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@obsidion/l1-contracts": "workspace:*"
   },
   "devDependencies": {
     "@obsidion/oxide-build": "workspace:*",
@@ -46,7 +46,7 @@
     "@types/node": "^22.19.6",
     "@types/pg": "^8.11.11",
     "eslint": "^9.36.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "typescript": "5.7.3"

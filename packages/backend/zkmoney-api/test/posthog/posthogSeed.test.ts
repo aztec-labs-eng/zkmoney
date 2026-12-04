@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
+  PASSKEY_CEREMONY_INTEGER_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
 import {
@@ -119,6 +120,25 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     for (const value of KNOWN_VALUES) expect(vocabulary.has(value), value).toBe(true)
   })
 
+  it("charts passkey results only by props the passkey vocabulary names", () => {
+    const vocabulary = new Set([
+      "platform",
+      ...Object.keys(PASSKEY_CEREMONY_ENUM_PROPS),
+      ...Object.keys(PASSKEY_CEREMONY_INTEGER_PROPS),
+    ])
+    const passkeys = DASHBOARDS.find((dashboard) => dashboard.name === "Passkeys")!
+    for (const insight of passkeys.insights) {
+      walk(insight.query, (obj) => {
+        if (obj.kind !== "HogQLQuery") return
+        for (const [, prop] of String(obj.query).matchAll(
+          /properties\.([a-zA-Z_][a-zA-Z_0-9]*)/g,
+        )) {
+          expect(vocabulary.has(prop!), `${insight.name}: ${prop}`).toBe(true)
+        }
+      })
+    }
+  })
+
   it("references only known event properties", () => {
     for (const dashboard of DASHBOARDS) {
       for (const insight of dashboard.insights) {
@@ -167,11 +187,17 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
       ],
       [
+        "backup_intro_answered",
+        "its Continue is the tap that sends the ready check the backup funnels read; back-outs and eta read ad hoc",
+      ],
+      [
         "onboarding_tag_custody",
         "no current build sends it; listed only to match the hourly index",
       ],
-      ["backup_passkey_add", "no screen sends it yet; a panel follows once backups have data"],
-      ["backup_passkey_sign_in", "no screen sends it yet; a panel follows once backups have data"],
+      [
+        "wallet_opened",
+        "the all-user daily wallet count; read ad hoc until a dashboard adds a panel for it",
+      ],
     ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {

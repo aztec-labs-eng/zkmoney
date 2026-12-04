@@ -12,16 +12,10 @@ export enum Network {
   MAINNET = "mainnet",
 }
 
-/** True when a registry value is keyed by network rather than holding one flat value. */
-export function isNetworkScoped(value: object): boolean {
-  return Object.values(Network).some((network) => network in value)
-}
-
 // ── Contracts catalog ─────────────────────────────────────────────────
 
 // The deployment slot: the deploy salt's preimage and every ContractService's local version
-// stamp. Each generation must resolve its own slot, so this MUST differ from the frozen v4
-// snapshot's baked "0.0.2".
+// stamp.
 export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {
@@ -41,6 +35,9 @@ export const DEFAULT_CONTRACTS = {
   passwordFPC: "passwordFPC",
   // Short links' announcements. Never deployed: its address follows from its class.
   linkLocator: "linkLocator",
+  // Encrypted posts under tags their holders compute. Never deployed: its address follows from
+  // its class.
+  noticeboard: "noticeboard",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -54,34 +51,8 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.passwordFPC,
   DEFAULT_CONTRACTS.linkLocator,
+  DEFAULT_CONTRACTS.noticeboard,
 ] as const
-
-// ── Fee payment ──────────────────────────────────────────────────────
-
-/**
- * FPC Payment Types - specifies which FPC contract to use for fee payments
- */
-export enum FPCPaymentType {
-  SPONSOR_FPC = "sponsorFPC",
-  PASSWORD_FPC = "passwordFPC",
-}
-
-// Type-only import: erased at runtime; does not pull anything heavy.
-import type { ContractName } from "../types/index.js"
-
-/**
- * Maps FPC payment type to the corresponding contract name
- */
-export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
-  switch (paymentType) {
-    case FPCPaymentType.SPONSOR_FPC:
-      return DEFAULT_CONTRACTS.sponsorFPC
-    case FPCPaymentType.PASSWORD_FPC:
-      return DEFAULT_CONTRACTS.passwordFPC
-    default:
-      throw new Error(`Unknown FPC payment type: ${paymentType}`)
-  }
-}
 
 // ── Auth ─────────────────────────────────────────────────────────────
 
@@ -132,6 +103,13 @@ export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
 export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 /** Apple iCloud Keychain, when a non-zero AAGUID is surfaced. */
 export const APPLE_ICLOUD_AAGUID = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+/** The same iCloud Keychain under the id iOS 27.3 reports (report 334E-KY3H). */
+export const APPLE_ICLOUD_IOS27_AAGUID = "f24a8e70-d0d3-f82c-2937-32523cc4de5a"
+/** Every non-zero id iCloud Keychain reports; an older and a newer iOS each send one. */
+export const APPLE_ICLOUD_AAGUIDS: readonly string[] = [
+  APPLE_ICLOUD_AAGUID,
+  APPLE_ICLOUD_IOS27_AAGUID,
+]
 export const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
 export const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
 
@@ -232,7 +210,34 @@ export const YUBICO_AAGUIDS: readonly string[] = [
   "58276709-bb4b-4bb3-baf1-60eea99282a7", // YubiKey Bio Series - Multi-protocol Edition 1VDJSN
 ]
 
-/** The security keys the wallet accepts: the Yubico family (FIDO MDS). */
+/**
+ * Ledger's devices running its Security Key app, one id per model as FIDO MDS lists them. Chromium
+ * zeros a roaming key's id, so only a browser that keeps it reports one: Firefox 153 or later does.
+ */
+export const LEDGER_NANO_X_AAGUID = "fcb1bcb4-f370-078c-6993-bc24d0ae3fbe"
+export const LEDGER_NANO_S_AAGUID = "341e4da9-3c2e-8103-5a9f-aad887135200"
+export const LEDGER_NANO_S_PLUS_AAGUID = "58b44d0b-0a7c-f33a-fd48-f7153c871352"
+export const LEDGER_FLEX_AAGUID = "1d8cac46-47a1-3386-af50-e88ae46fe802"
+export const LEDGER_STAX_AAGUID = "6e24d385-004a-16a0-7bfe-efd963845b34"
+export const LEDGER_NANO_GEN5_AAGUID = "b3315166-f36c-b05f-fea8-66a3dfdad171"
+
+export const LEDGER_AAGUIDS: readonly string[] = [
+  LEDGER_NANO_X_AAGUID,
+  LEDGER_NANO_S_AAGUID,
+  LEDGER_NANO_S_PLUS_AAGUID,
+  LEDGER_FLEX_AAGUID,
+  LEDGER_STAX_AAGUID,
+  LEDGER_NANO_GEN5_AAGUID,
+]
+
+/**
+ * The one id every FIDO2 Trezor reports (Model T, Safe 3, Safe 5, Safe 7): trezor-firmware hard-codes
+ * it as `_AAGUID` in `core/src/apps/webauthn/fido2.py`, the first 16 bytes of SHA-256("TREZOR 2").
+ * Chromium zeros it; Firefox 153 or later reports it.
+ */
+export const TREZOR_AAGUID = "d6d0bdc3-62ee-c4db-de8d-7a656e4a4487"
+
+/** The security keys the wallet accepts by id: the Yubico family, Trezor and Ledger's devices. */
 export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_SERIES_NFC_AAGUID,
   YUBIKEY_5_USB_A_AAGUID,
@@ -240,6 +245,8 @@ export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_NFC_AAGUID,
   YUBIKEY_5_SERIES_AAGUID,
   ...YUBICO_AAGUIDS,
+  ...LEDGER_AAGUIDS,
+  TREZOR_AAGUID,
 ])
 
 // ── Field moduli ─────────────────────────────────────────────────────
@@ -281,26 +288,8 @@ export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
 export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
 
-/**
- * Prefix of the timestamped preimage the wallet personal-signs to prove bootstrap-key possession to
- * the campaign's admission check.
- */
-export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
-
-/**
- * Prefix of the timestamped preimage the wallet personal-signs to tell the campaign a reserved tag
- * was claimed (the reminder-email stop signal).
- */
-export const CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:TAG_CLAIMED:"
-
-/** The bytes the wallet signs and the campaign's `POST /api/registration/claimed` verifies. */
-export function campaignTagClaimedPreimage(
-  address: string,
-  handle: string,
-  timestamp: number,
-): string {
-  return `${CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX}${address.toLowerCase()}:${handle.toLowerCase()}:${timestamp}`
-}
+/** The error-report API refuses a report that sends more stack frames than this. */
+export const ERROR_REPORT_MAX_FRAMES = 64
 
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
@@ -320,12 +309,6 @@ export enum PaylinkActionEnum {
   CLAIM_BACK = "Claim Back",
   REFUNDED = "Refunded",
   CLAIMED = "Claimed",
-}
-
-export enum TransactionStatusEnum {
-  PENDING = "pending",
-  SUCCESS = "success",
-  FAILED = "failed",
 }
 
 export enum QueueStatus {
@@ -356,16 +339,6 @@ export enum TransactionProgress {
   FAILED = 100,
 }
 
-export enum OtherActionEnum {
-  FAUCET = "faucet",
-  CONTRACT_CALL = "contract_call",
-}
-
-export enum Visibility {
-  PUBLIC = "public",
-  PRIVATE = "private",
-}
-
 // ── Numeric constants ────────────────────────────────────────────────
 
 export const TESTNET_TIMEOUT = 300000
@@ -389,6 +362,12 @@ export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
 export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
 
 /**
+ * The shortest claim window a paylink is made with. A device rebuilding a refunded link from chain
+ * cannot read its expiry, so it reads a refund this soon after the funding as a cancel.
+ */
+export const PAYLINK_MIN_CLAIM_WINDOW_SECONDS = SECONDS_IN_A_DAY
+
+/**
  * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
  * wallet fills it with a versioned TLV byte stream (sdk `transferMeta.ts`); other sends are all-zero. The
@@ -403,9 +382,10 @@ export const TRANSFER_META_LEN = 7
  * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
  * be silently dropped from the wire.
  *
- * X caps handles at 15 chars; the headroom is for tags claimed off the X rail.
+ * X caps handles at 15 chars; the headroom is for tags claimed off the X rail. The cap is 31 so a
+ * tag fits in one Field.
  */
-export const MAX_TAG_LENGTH = 32
+export const MAX_TAG_LENGTH = 31
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
@@ -421,14 +401,34 @@ export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META
 export const MAX_TX_LIFETIME_MS = 86_400 * 1000
 export const CLOCK_SKEW_MARGIN_MS = 30_000
 
-/** ClaimFPC fee juice per network (wei). The deploy bridges `initial` into a ClaimFPC below
- * `refuelBelow`; after that, wallets top it up with a skim `refuel` tx whenever it is below
- * `refuelBelow`. Testnet's is small so the refuel race runs on staging; sandbox has no skim pool, so
- * its e2e suites spend the initial balance. */
-export const CLAIM_FPC_FUNDING: Record<Network, { initial: bigint; refuelBelow: bigint }> = {
-  [Network.SANDBOX]: { initial: 1000n * 10n ** 18n, refuelBelow: 100n * 10n ** 18n },
-  [Network.TESTNET]: { initial: 100n * 10n ** 18n, refuelBelow: 100n * 10n ** 18n },
-  [Network.MAINNET]: { initial: 5000n * 10n ** 18n, refuelBelow: 1500n * 10n ** 18n },
+/** ClaimFPC fee juice per network (wei). The deploy bridges `initial` into a ClaimFPC that holds
+ * less than `bridgeBelow`. After that, a wallet tops it up with a skim `refuel` tx whenever it holds
+ * less than `refuelBelow`.
+ *
+ * Testnet's `initial` and `refuelBelow` are sized for a ClaimFPC that sponsors at a fee-per-gas of
+ * 1e15. The node holds about 2,466 FJ of such an FPC's balance for each pending sponsored tx, so
+ * 10,000 FJ covers four. The testnet deploy bridges the whole `initial` only when its L1 key holds
+ * that much. With less, it mints from the faucet and bridges the faucet's fixed amount. Sandbox has
+ * no skim pool, so its e2e suites spend the initial balance. */
+export const CLAIM_FPC_FUNDING: Record<
+  Network,
+  { initial: bigint; bridgeBelow: bigint; refuelBelow: bigint }
+> = {
+  [Network.SANDBOX]: {
+    initial: 1000n * 10n ** 18n,
+    bridgeBelow: 100n * 10n ** 18n,
+    refuelBelow: 100n * 10n ** 18n,
+  },
+  [Network.TESTNET]: {
+    initial: 10_000n * 10n ** 18n,
+    bridgeBelow: 100n * 10n ** 18n,
+    refuelBelow: 10_000n * 10n ** 18n,
+  },
+  [Network.MAINNET]: {
+    initial: 5000n * 10n ** 18n,
+    bridgeBelow: 1500n * 10n ** 18n,
+    refuelBelow: 1500n * 10n ** 18n,
+  },
 }
 
 /** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
@@ -456,8 +456,8 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_450_000
-/** The fee-per-gas the deployed ClaimFPC sponsors at, in both dimensions. Above it every sponsored tx
- * fails the FPC's fee cap. */
+/** The fee-per-gas a ClaimFPC sponsors at, in both dimensions, when its deploy target sets no
+ * `claimFpcMaxFeePerGas`. Above an FPC's fee-per-gas every sponsored tx fails its fee cap. */
 export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
 // Every network runs an 18-dec stablecoin (a mintable mock on sandbox/testnet, DAI on
@@ -482,8 +482,13 @@ export function tokenDecimalsForNetwork(network: Network): number {
 /** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
-/** What the UI calls the wallet balance; the asset itself stays `WALLET_TOKEN_SYMBOL`. */
-export const WALLET_DISPLAY_CURRENCY = "USD"
+/**
+ * The symbol a token shows as: an Oxide L2 token's (`OXDAI`) shows as its asset's (`DAI`), since
+ * Oxide's `OX` prefix is a bridge detail users never see.
+ */
+export function displayTokenSymbol(symbol: string): string {
+  return symbol.replace(/^ox(?=[a-z])/i, "")
+}
 
 /**
  * The published per-operation limit, in whole US dollars. A deposit counts the value sent and a
@@ -507,6 +512,16 @@ export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
  * points: 1.5x. The prover decides minutes after the burn, and gas can rise in between.
  */
 export const PROVER_TIP_GAS_PRICE_BUFFER_BPS = 15_000n
+
+/**
+ * Blocks behind the Ethereum tip at which the backup add reads a block as settled: the sweep, the
+ * install, a funding's release and a recovery count once this deep. One block, because the add
+ * re-checks the sweep after the re-root instead of waiting; docs/account/l1-settled-depth.md.
+ */
+export const L1_SETTLED_DEPTH = 1n
+
+/** Blocks the settled block must be past the sweep's before the backup add stops re-checking it. */
+export const L1_SWEEP_RECHECK_DEPTH = 32
 
 /** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
@@ -543,13 +558,8 @@ export const ELIGIBILITY_ROOT = "0x1593dd7edddda73cac8f9442017e6ad99bccca8bd1f66
 // is asked for, and the floor rule relating them. Every consumer reads it from there.
 export * from "./registration.js"
 
-/**
- * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
- * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the
- * first real funder the operator adds via `addBeneficiary`. Committed into the SIPA address and the
- * consent signature, so it cannot be swapped by a relayer. Overridable per deployment.
- */
-export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
+// The protocol constants that only zk.money's code reads, mirrored in Solidity and Noir.
+export * from "./zkMoneyConstants.js"
 
 /** The L1 assets a swap-on-withdraw can deliver in place of DAI. */
 export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
@@ -561,27 +571,19 @@ export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
  */
 export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
 
-/** A frozen refund's proof commits its tip long before the send, so gas has longer to rise. */
-export const FROZEN_REFUND_TIP_MARGIN_BPS = 15_000n
-
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one
 // declaration; ./types re-exports the type, mirroring the Network enum pattern.
 export interface LocalConfig {
-  devMode: boolean
-  /** Opt-in analytics: false (the default) sends nothing. */
+  /** Opt-in analytics: false (the default) sends nothing; absent, the prompt is unanswered. */
   analyticsConsent: boolean
-  /** Whether the consent prompt has been answered — a decline is a persisted `false` consent. */
-  analyticsAsked: boolean
   /** Off: payment requests from people outside the contact book are dropped on receive and hidden. */
   allowNonContactRequests: boolean
 }
 
 export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
-  devMode: false,
   analyticsConsent: false,
-  analyticsAsked: false,
   allowNonContactRequests: true,
 }
 
@@ -629,8 +631,8 @@ export const L1_RPC_URL = {
 // Preserve eager `process.env || fallback` evaluation timing so consumers
 // that write to process.env at module-load time keep working. Do not memoize; do not lazy-getter; do not consolidate.
 //
-// The `typeof process` guard makes pure-enum imports (Visibility,
-// TransactionStatusEnum, etc.) safe in browser/worker contexts that lack a
+// The `typeof process` guard makes pure-enum imports (QueueStatus,
+// TransactionProgress, etc.) safe in browser/worker contexts that lack a
 // `process` polyfill — without it, importing any symbol from this module
 // would throw `ReferenceError: process is not defined` at module evaluation.
 // `_env(name)` returns undefined when no process global exists, which falls
@@ -639,7 +641,7 @@ const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
 
 // TODO: This is annoying we have all of these, they need to be cleaned and unified
-export const TESTNET_NODE_URL = "https://testnet-v5-archive.rpc2.aztec-labs.com"
+export const TESTNET_V6_NODE_URL = "https://testnet-v6.rpc2.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 

@@ -2,32 +2,38 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   CANONICAL_ENTRY_POINT_V08,
-  depositPayoutTokenFor,
+  computeUserOpHash,
+  getAccountNonce,
+} from "@obsidion/l1-contracts/entrypoint.js"
+import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
+import {
   encodeExecuteBatch,
+  type R1PublicKeyArg,
+  type WebAuthnAuthArg,
+} from "@obsidion/l1-contracts/account.js"
+import {
   encodeSetUserRecord,
   encodeUserRecordMetadata,
-  getAccountNonce,
-  getUserOpHash,
-  OxidePortalContract,
+  userRecordStateHash,
+  type UserRecordArg,
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import {
   readAccountMetadataRegistry,
-  readMetadataStateHash,
   readNameOf,
   readRegistrationController,
-  userRecordStateHash,
-  type R1PublicKeyArg,
-  type UserRecordArg,
-  type WebAuthnAuthArg,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/name_registry.js"
+import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_controller.js"
 import {
   buildRecordUpdate,
   buildRecordUpdateOperation,
   recordUpdateCalls,
   type RecordUpdate,
-} from "@oxide/oxide-client/record_update.js"
-import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/app-client/record_update.js"
+import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
+import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
 
 export interface MetadataDestination {
   chainId: bigint
@@ -35,7 +41,8 @@ export interface MetadataDestination {
   nameRegistry: Address
   metadataRegistry: Address
   controller: Address
-  factory: Address
+  /** The SIPA contracts new addresses are derived under. */
+  generation: SipaGeneration
   /** Routes the SIPA's sweeps; its rows must name `portal`. */
   forwardingTable: Address
   portal: Address
@@ -59,8 +66,9 @@ export class StalePlanError extends Error {
 }
 
 /**
- * Why a retry soon repeats a stop: another account or deployment is in use, a sent transaction
- * reverted, or a saved transfer's deposit address no longer resolves to the one approved.
+ * Why a retry soon repeats a stop: the account or its deployments changed after the run sent a
+ * transaction, a sent transaction reverted, or a saved transfer's deposit address no longer
+ * resolves to the one approved.
  */
 export type MigrationHalt = "account" | "reverted" | "recipient"
 
@@ -108,13 +116,15 @@ export function bridgeDestination(tuple: OxideEnvTuple): MetadataDestination {
       `Metadata updates settle on the fee token ${tuple.feeToken}; the destination bridge holds ${token}`,
     )
   }
+  const [generation] = sipaGenerations(tuple)
+  if (!generation) throw new Error("Destination publishes no SIPA factory")
   return {
     chainId: BigInt(tuple.chainId),
     rollupVersion: BigInt(tuple.rollupVersion),
     nameRegistry: address(tuple.registry, "nameRegistry"),
     metadataRegistry: address(tuple.accountMetadataRegistry, "accountMetadataRegistry"),
     controller: address(tuple.registrationController, "registrationController"),
-    factory: address(tuple.sipaFactory, "sipaFactory"),
+    generation,
     forwardingTable: address(tuple.forwardingTable, "forwardingTable"),
     portal: address(tuple.portal, "portal"),
     namePortal: address(tuple.namePortal, "namePortal"),
@@ -261,7 +271,7 @@ export async function restoreRecordUpdate(
 ): Promise<Omit<PreparedRecordUpdate, "operation">> {
   const signed = JSON.parse(raw, bigintRevive) as Omit<PreparedRecordUpdate, "operation">
   const { update } = signed
-  const { client, destination, owner, record } = context
+  const { destination, owner, record } = context
   const writeData = encodeSetUserRecord(owner, record)
   const namePortalRecipient = context.fpc.toString() as Hex
   const op = update.userOp
@@ -295,7 +305,8 @@ export async function restoreRecordUpdate(
       ),
     )
   if (!expected) throw new StalePlanError("Stored record update does not match the destination")
-  if (!same(await getUserOpHash(client, CANONICAL_ENTRY_POINT_V08, op), update.userOpHash))
+  const localHash = computeUserOpHash(Number(destination.chainId), CANONICAL_ENTRY_POINT_V08, op)
+  if (!same(localHash, update.userOpHash))
     throw new StalePlanError("Stored record update does not match its hash")
   return signed
 }

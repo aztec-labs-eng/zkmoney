@@ -4,20 +4,20 @@
  */
 import { expect, type Locator, type Page } from "@playwright/test"
 import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
-import { readAccountStorage, walletEntries } from "./browser"
+import { storedRecords, walletEntries } from "./browser"
 import { fundSipaAddress } from "./l1"
-
-// SIPADepositStore key, under the account-scoped namespace.
-const DEPOSITS_KEY = "@obsidion/sipa-deposits/records"
 
 export interface StoredDepositRecord {
   sipaAddress: string
   phase: string
+  /** Set on an address this wallet derived for itself. */
+  slot?: { day: number; nonce: number }
+  broadcast?: { kind: string; state: string }
 }
 
+/** The session store's deposit records (`acct/sipaDeposits`). */
 export async function depositRecords(page: Page): Promise<StoredDepositRecord[]> {
-  const records = await readAccountStorage<Record<string, StoredDepositRecord>>(page, DEPOSITS_KEY)
-  return records ? Object.values(records) : []
+  return storedRecords<StoredDepositRecord>(await walletEntries(page), "sipaDeposits")
 }
 
 /**
@@ -29,25 +29,69 @@ export async function navigateTo(page: Page, label: string) {
 }
 
 /**
- * Wait through the registration gate and the upgrade check, dismiss the optional first-deposit
- * introduction, then open the address sheet for the one coin the sandbox lists. Returns the address
- * element with the sheet still open; the sheet is modal, so nothing behind it is clickable until it
- * closes.
+ * Wait through the registration gate and the upgrade check, then open the deposit flow at its coin
+ * pick: on the page, Show deposit address opens the picker on Ethereum; over Home the privacy step
+ * comes first, then the coin step. Returns the dialog holding the coin pick.
+ */
+export async function openDepositCoinStep(page: Page): Promise<Locator> {
+  const start = page.getByTestId("deposit-show-address")
+  const privacy = page.getByTestId("deposit-privacy-continue")
+  const select = page.getByTestId("deposit-coin-select")
+  const coin = depositCoinOption(page)
+  await expect(start.or(privacy).or(select).or(coin).first()).toBeVisible({ timeout: 60_000 })
+  // The page may open the flow itself while this looks.
+  if (!(await select.or(coin).first().isVisible()) && (await start.isVisible()))
+    await start.click({ timeout: 5_000 }).catch(() => {})
+  await expect(privacy.or(select).or(coin).first()).toBeVisible({ timeout: 60_000 })
+  if (!(await select.or(coin).first().isVisible())) await privacy.click({ timeout: 15_000 })
+  await expect(select.or(coin).first()).toBeVisible({ timeout: 60_000 })
+  return page.getByRole("dialog").filter({ has: select.or(coin) })
+}
+
+/** A coin row in the deposit picker; network rows carry `deposit-chain-<id>` instead. */
+const depositCoinOption = (scope: Page | Locator): Locator =>
+  scope.locator('[data-testid^="picker-"]:enabled').first()
+
+/**
+ * From the coin pick to the address sheet: Continue over Home; on the page, the first coin unless a
+ * pick already moved on, the address method where the flow stops there, then the privacy step.
+ */
+export async function continueToAddress(page: Page, coinStep: Locator, timeout = 60_000) {
+  const direct = coinStep.getByTestId("deposit-coin-continue")
+  if (await direct.isVisible()) return direct.click({ timeout })
+  const privacy = page.getByTestId("deposit-privacy-continue")
+  const method = page.getByRole("dialog").getByRole("button", { name: /^Show deposit address/ })
+  if (!(await privacy.or(method).first().isVisible())) await depositCoinOption(coinStep).click()
+  await expect(privacy.or(method).first()).toBeVisible({ timeout })
+  if (await method.isVisible()) await method.click({ timeout })
+  await privacy.click({ timeout })
+}
+
+/**
+ * Leave the status step the sheet shows once the burn is signed, through the step's own button.
+ * Closing while the burn builds cancels it, so call this once the record has moved past the burn.
+ * The sheet closes onto the withdraw page, and the bell carries the rest. The release can land
+ * mid-click, which hides Close and shows Done in another block, so each try finds the button again.
+ */
+export async function leaveWithdrawalStatus(sheet: Locator, timeout = 60_000): Promise<void> {
+  const leave = sheet.getByRole("button", { name: /^(Close|Done)$/ }).last()
+  await expect(async () => {
+    if (await sheet.isVisible()) await leave.click({ timeout: 5_000 })
+    await expect(sheet).toBeHidden({ timeout: 5_000 })
+  }).toPass({ timeout })
+}
+
+/** The open dialog showing the deposit address. */
+export const depositAddressDialog = (page: Page): Locator =>
+  page.getByRole("dialog").filter({ has: page.getByTestId("deposit-address") })
+
+/**
+ * Open the address sheet for the coin the coin step offers first. Returns the address element with
+ * the sheet still open; the sheet is modal, so nothing behind it is clickable until it closes.
  */
 export async function openDepositSheet(page: Page, addressTimeout = 60_000): Promise<Locator> {
-  const coin = page.locator(".ww-deposit__coin").first()
-  await expect(coin).toBeVisible({ timeout: 60_000 })
-  // The coin list and disclaimer mount together. Include the closed dialog while its passive
-  // effect is still pending; click waits for showModal instead of skipping it as invisible.
-  const disclaimer = page.getByRole("dialog", {
-    name: "How do private deposits work?",
-    includeHidden: true,
-  })
-  if (await disclaimer.count()) {
-    await disclaimer.getByRole("button", { name: "Got it!" }).click({ timeout: 15_000 })
-    await expect(disclaimer).toHaveCount(0)
-  }
-  await coin.click()
+  const coin = await openDepositCoinStep(page)
+  await continueToAddress(page, coin, addressTimeout)
   const address = page.getByTestId("deposit-address")
   await expect(address).toBeVisible({ timeout: addressTimeout })
   return address
@@ -57,32 +101,66 @@ export async function openDepositSheet(page: Page, addressTimeout = 60_000): Pro
 export async function waitForDepositAddress(page: Page): Promise<string> {
   const address = await openDepositSheet(page)
   const sipa = (await address.getAttribute("title"))!
-  const sheet = page.getByRole("dialog", { name: "Deposit address" })
+  const sheet = depositAddressDialog(page)
   await sheet.getByRole("button", { name: "Close" }).click()
   await expect(sheet).toHaveCount(0)
   return sipa
 }
 
-/** Take the existing-address branch of the withdraw flow and return its address sheet. */
+/**
+ * Open the withdrawal sheet on its address step from the `/withdraw` landing and return it: through
+ * the fresh-address banner, or the address row the landing shows when no banner opens that step.
+ */
 export async function startExistingWithdrawal(page: Page): Promise<Locator> {
-  await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
-  await page.getByRole("button", { name: /Withdraw to an existing address/ }).click()
+  const add = page.getByTestId("withdraw-fresh").or(page.getByTestId("withdraw-typed-address"))
+  await expect(add.first()).toBeVisible({ timeout: 60_000 })
+  await add.first().click()
   const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
   await expect(sheet).toBeVisible({ timeout: 60_000 })
   return sheet
 }
 
+/** Type the recipient, and optionally its name, on the address step. */
+export async function fillWithdrawalAddress(sheet: Locator, address: string, name?: string) {
+  await sheet.getByTestId("withdraw-address").fill(address)
+  if (name !== undefined) await sheet.getByLabel("Name this address").fill(name)
+}
+
 /**
- * Leave the address sheet for the amount by the typed address's row, which leaves once the address
- * clears screening and has its history read; an address with history passes the privacy step first.
+ * Leave the address step for the amount. Continue enables once the address clears screening and
+ * its history is read.
  */
-export async function continueToAmount(page: Page, sheet: Locator): Promise<void> {
-  await sheet.getByRole("button", { name: "Use this address" }).click({ timeout: 60_000 })
-  const amount = page.getByRole("textbox", { name: "Amount" })
-  const anyway = page.getByRole("button", { name: "Continue without privacy" })
-  await expect(amount.or(anyway).first()).toBeVisible({ timeout: 60_000 })
-  if (await anyway.isVisible()) await anyway.click()
-  await expect(amount).toBeVisible({ timeout: 60_000 })
+export async function continueToAmount(sheet: Locator): Promise<void> {
+  const proceed = sheet.getByTestId("withdraw-address-continue")
+  await expect(proceed).toBeEnabled({ timeout: 60_000 })
+  await proceed.click()
+  await expect(sheet.getByTestId("withdraw-amount")).toBeVisible({ timeout: 60_000 })
+}
+
+/**
+ * From the amount to the review. On Ethereum a gas step may follow the amount; `gas` names the chip
+ * to take there ("None" keeps a plain DAI withdrawal on the direct rail). Returns the confirm button.
+ */
+export async function continueToReview(
+  sheet: Locator,
+  { gas = "None", timeout = 60_000 }: { gas?: string; timeout?: number } = {},
+): Promise<Locator> {
+  const amountContinue = sheet.getByTestId("withdraw-amount-continue")
+  await expect(amountContinue).toBeEnabled({ timeout })
+  await amountContinue.click()
+  const gasContinue = sheet.getByTestId("withdraw-gas-continue")
+  const confirm = sheet.getByTestId("withdraw-confirm")
+  await expect(gasContinue.or(confirm).first()).toBeVisible({ timeout })
+  if (await gasContinue.isVisible()) {
+    await sheet
+      .getByRole("group", { name: "ETH for gas" })
+      .getByRole("button", { name: gas })
+      .click()
+    await expect(gasContinue).toBeEnabled({ timeout })
+    await gasContinue.click()
+  }
+  await expect(confirm).toBeVisible({ timeout })
+  return confirm
 }
 
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
@@ -120,7 +198,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
 
 /**
  * The depth the background refill fills the SIPA pool to before stopping. Mirrors
- * `SIPA_POOL_TARGET` in src/features/deposit/sipaGateway.ts, which the e2e cannot import (it would
+ * `SIPA_POOL_TARGET` in src/ui/deposit/sipaAddresses.ts, which the e2e cannot import (it would
  * pull the browser module graph into Node).
  */
 export const SIPA_POOL_TARGET = 1
@@ -151,10 +229,10 @@ export async function waitForDepositPool(page: Page, depth = 1) {
           lastMined = Date.now()
           await mineBlocks(1)
         }
-        const entries = await walletEntries(page, "webwallet.sipa.address.")
-        return Object.entries(entries).some(
-          ([k, v]) => k.endsWith(".pool") && (JSON.parse(v) as unknown[]).length >= depth,
+        const pooled = (await depositRecords(page)).filter(
+          (r) => r.broadcast?.kind === "pool" && r.broadcast.state === "landed",
         )
+        return pooled.length >= depth
       },
       { timeout: 300_000, intervals: [1_000] },
     )
@@ -197,4 +275,20 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
     { timeout: 300_000 },
   )
   return sipa
+}
+
+/** Sends Settings' Recover a Deposit form for `sipa` and `token`. */
+export async function recoverFromSettings(
+  page: Page,
+  sipa: string,
+  token: string,
+  opts?: { previousVersion: true },
+) {
+  await navigateTo(page, "Settings")
+  await page.getByText("Recover a Deposit", { exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Recover a deposit token" })
+  await form.getByLabel("Deposit address").fill(sipa)
+  await form.getByLabel("Token address").fill(token)
+  if (opts?.previousVersion) await form.getByRole("switch").click()
+  await form.getByRole("button", { name: "Continue" }).click()
 }

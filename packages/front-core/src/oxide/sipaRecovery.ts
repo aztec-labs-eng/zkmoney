@@ -1,13 +1,15 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, Hex } from "viem"
-import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
+import type { IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
 import {
   sipaERC20RecoveryDigest,
   sipaETHRecoveryDigest,
-} from "@oxide/l1-contracts/sipa_recovery.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+} from "@obsidion/l1-contracts/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 import { logger } from "../utils/logger"
 
 import { isNativeEth } from "./sipaFunding"
@@ -20,17 +22,18 @@ import {
   deriveRecoveryPrivateKey,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
-import type {
-  SIPADepositRecord,
-  SIPADepositStore,
-} from "../core/services/deposits/SIPADepositStore"
+import {
+  originDeployArgs,
+  type SipaDeposit,
+  type SipaDeposits,
+} from "../engine/deposits/sipaDeposits"
 
 export interface SipaRecoveryDeps {
   record: Pick<
-    SIPADepositRecord,
+    SipaDeposit,
     "sipaAddress" | "phase" | "messageSecret" | "recoveryAddress" | "tokenAddress" | "origin"
   > &
-    Partial<Pick<SIPADepositRecord, "tokenSymbol" | "tokenDecimals">>
+    Partial<Pick<SipaDeposit, "tokenSymbol" | "tokenDecimals">>
   /** The user's stealth keypair (`deriveStealthKey(masterSecret)`). */
   stealthKey: { scalar: bigint; publicKey: SipaK1Point }
   /** Where the recovered funds go — the connected wallet's address. */
@@ -51,15 +54,15 @@ export interface SipaRecoveryDeps {
     /** Whether the SIPA already has code (`getCode` non-empty). */
     readDeployed: (sipa: Address) => Promise<boolean>
     /** Candidate CREATE2 origins (e.g. per manifest generation × resweepable flag). */
-    candidates: SipaRecoverCandidate[]
+    candidates: (SipaRecoverCandidate | EncodedSipaDeploy)[]
     /** CREATE2 prediction for one candidate, against its own factory. */
-    predict: (candidate: SipaRecoverCandidate) => Promise<Address>
+    predict: (candidate: SipaRecoverCandidate | EncodedSipaDeploy) => Promise<Address>
   }
   /** L1 submission channel (connected wallet); resolves to the tx hash. */
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
   /** Confirmation wait; throws or returns false on a reverted tx. */
   waitForReceipt: (hash: Hex) => Promise<boolean>
-  store: Pick<SIPADepositStore, "get" | "upsert">
+  store: Pick<SipaDeposits, "apply">
   /** Injectable for tests; defaults to crypto.getRandomValues. */
   makeNonce?: () => Uint8Array
 }
@@ -67,7 +70,10 @@ export interface SipaRecoveryDeps {
 /** One possible CREATE2 origin for a record's SIPA: the deploying factory and its args. */
 export type SipaRecoverCandidate =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
-  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }
+  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs | IntentSipaDeployArgs }
+
+/** A `deploySIPA` call another generation encoded: its factory's ABI is that generation's. */
+export type EncodedSipaDeploy = { protocol: "account"; sipaFactory: Address; deployCall: Hex }
 
 /**
  * CREATE2 candidates for `record` over the deployments it may have been derived under (the current
@@ -76,7 +82,7 @@ export type SipaRecoverCandidate =
  * record lacks its identity fields (pre-discovery).
  */
 export function sipaDeployArgCandidates(
-  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress" | "origin">,
+  record: Pick<SipaDeposit, "recipientHash" | "recoveryAddress" | "origin">,
   deployments: {
     sipaFactory: Address
     rollupVersion: bigint
@@ -86,28 +92,11 @@ export function sipaDeployArgCandidates(
 ): SipaRecoverCandidate[] {
   const origin = record.origin
   if (origin) {
-    const args = {
-      implementation: origin.implementation,
-      intentHash: origin.intentHash,
-      rollupVersion: BigInt(origin.rollupVersion),
-      resweepable: origin.resweepable,
-    }
+    const args = originDeployArgs(origin)
     return [
-      origin.protocol === "account"
-        ? {
-            protocol: "account",
-            sipaFactory: origin.sipaFactory,
-            args: {
-              ...args,
-              recoveryCommitment: origin.recoveryCommitment,
-              forwardingTable: origin.forwardingTable,
-            },
-          }
-        : {
-            protocol: "legacy-eoa",
-            sipaFactory: origin.sipaFactory,
-            args: { ...args, recoveryAddress: origin.recoveryAddress },
-          },
+      "recoveryAddress" in args
+        ? { protocol: "legacy-eoa", sipaFactory: origin.sipaFactory, args }
+        : { protocol: "account", sipaFactory: origin.sipaFactory, args },
     ]
   }
   if (!record.recipientHash || !record.recoveryAddress) return []
@@ -134,7 +123,7 @@ export function sipaDeployArgCandidates(
 async function matchDeployArgs(
   deployment: SipaRecoveryDeps["deployment"],
   sipa: Address,
-): Promise<SipaRecoverCandidate | null> {
+): Promise<SipaRecoverCandidate | EncodedSipaDeploy | null> {
   for (const candidate of deployment.candidates) {
     if ((await deployment.predict(candidate)).toLowerCase() === sipa.toLowerCase()) {
       return candidate
@@ -153,15 +142,10 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   for (const token of rest) recoveries.push(await signRecovery(deps, messageSecret, token))
 
   const deployed = await deps.deployment.readDeployed(record.sipaAddress)
-  let origin: SipaRecoverCandidate | null = null
+  let origin: SipaRecoverCandidate | EncodedSipaDeploy | null = null
   if (!deployed) {
     origin = await matchDeployArgs(deps.deployment, record.sipaAddress)
-    if (!origin) {
-      throw new Error(
-        "This deposit's address has not been deployed yet, and its deployment details could not " +
-          "be reconstructed. The funds are safe at the deposit address — contact support.",
-      )
-    }
+    if (!origin) throw new WalletError("recovery.deployUnknown")
   }
   const call = buildSipaRecoverCall({
     deployed,
@@ -179,23 +163,23 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   const hash = await deps.sendTransaction(call.to, call.data)
   // Stamped before the receipt wait: a session that ends mid-wait must still find the hash. The
   // live phase is kept — a sweep may have been claimed while the wallet signature was pending.
-  await deps.store.upsert(record.sipaAddress, {
-    phase: deps.store.get(record.sipaAddress)?.phase ?? record.phase,
-    recoveryTxHash: hash,
-  })
+  await deps.store.apply(record.sipaAddress, { type: "recoverySent", txHash: hash })
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {
-    throw new Error(`recovery transaction ${hash} reverted`)
+    throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
   }
   // The record names the token the recovery moved; what it displayed may have been another token
   // that reached the address.
-  await deps.store.upsert(record.sipaAddress, {
-    phase: "recovered",
-    recoveryTxHash: hash,
-    tokenAddress: deps.tokens[0],
-    ...(record.tokenSymbol !== undefined ? { tokenSymbol: record.tokenSymbol } : {}),
-    ...(record.tokenDecimals !== undefined ? { tokenDecimals: record.tokenDecimals } : {}),
+  await deps.store.apply(record.sipaAddress, {
+    type: "recoverySent",
+    txHash: hash,
+    confirmed: true,
+    token: {
+      tokenAddress: deps.tokens[0],
+      tokenSymbol: record.tokenSymbol,
+      tokenDecimals: record.tokenDecimals,
+    },
   })
   logger.log(`[sipaRecovery] recovered ${record.sipaAddress.slice(0, 10)}… in tx ${hash}`)
   return hash
@@ -208,16 +192,22 @@ async function signRecovery(
 ): Promise<Recovery> {
   const { record } = deps
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
-  if (nonceBytes.length !== 32) throw new Error("Recovery nonce must be 32 bytes")
+  if (nonceBytes.length !== 32)
+    throw new WalletError("invariant", "Recovery nonce must be 32 bytes")
   const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
   const common = { sipa: record.sipaAddress, target: deps.target, token, nonce }
-  if (record.origin?.protocol === "account") {
-    const account = record.origin.recoveryAccount
+  const origin = record.origin
+  if (origin && origin.protocol !== "legacy-eoa") {
+    const account = origin.recoveryAccount
     const commitment = deriveRecoveryCommitment(messageSecret, EthAddress.fromString(account))
-    if (commitment.toString().toLowerCase() !== record.origin.recoveryCommitment.toLowerCase()) {
-      throw new Error("Recovery account does not match the SIPA commitment")
+    if (commitment.toString().toLowerCase() !== origin.recoveryCommitment.toLowerCase()) {
+      throw new WalletError(
+        "recovery.keysMismatch",
+        "Recovery account does not match the SIPA commitment",
+      )
     }
-    if (!deps.signAccount) throw new Error("Account recovery signer is unavailable")
+    if (!deps.signAccount)
+      throw new WalletError("invariant", "Account recovery signer is unavailable")
     const chainId = BigInt(deps.chainId)
     const signature = await deps.signAccount(
       account,
@@ -235,7 +225,8 @@ async function signRecovery(
   }
   const derivedAddress = deriveRecoveryAddress(deps.stealthKey.publicKey, messageSecret)
   if (derivedAddress.toString() !== record.recoveryAddress.toLowerCase()) {
-    throw new Error(
+    throw new WalletError(
+      "recovery.keysMismatch",
       "derived recovery address does not match the SIPA's — wrong stealth key for this deposit",
     )
   }

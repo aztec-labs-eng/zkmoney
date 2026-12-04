@@ -1,6 +1,6 @@
 # Terms of Use
 
-Last updated: 13 October 2026
+Last updated: 11 November 2026
 
 Please read the following Terms of Use (the “Terms”) carefully before using, interacting with or
 accessing the website at zk.money (the “Site”), and the tools, products, and services (provided
@@ -53,10 +53,10 @@ independent layer of security against vulnerabilities in the Aztec Network's pro
 requires that users simulate the Aztec Network transaction they intend to perform, such as a
 transfer within the Aztec Network or a withdrawal to Ethereum, and send the results of that
 simulation to an AWS Nitro Enclave which returns a signature attesting to the validity of the
-operation. If the Aztec Network suffers a liveness failure and the underlying portal is frozen,
-users can exit directly to the Ethereum portal. Anyone can run an enclave. See
-<https://github.com/aztec-labs-eng/oxide/blob/main/DESIGN.md> for a technical description of the
-Oxide protocol. Oxide is composed of the following key components:
+operation. If the Aztec Network moves to a new rollup, anyone can freeze the
+portal. Users can then recover their Digital Assets from the portal on Ethereum, with a proof from
+their wallet and a signature from an Oxide Enclave. Anyone can run an enclave. See
+<https://docs.zk.money/docs/trust> for a description of the Oxide protocol and its parties. Oxide is composed of the following key components:
 
 - **Oxide Enclaves.** verify transaction inputs and outputs against the Aztec state as a
   second-factor of authorization. Oxide Enclaves never receive users’ signing keys.
@@ -67,18 +67,14 @@ of Oxide. zk.money is composed of the following key components:
 
 - **ENS Handles.** Users may set up ENS handles through oxide, which includes setting up an ENS CCIP
   subdomain.
-- **Segregated Incoming Payment Address (“SIPA”) Resolver.** Notifies the user and relayers when a
-  payment arrives. The Resolver never holds funds and cannot redirect users’ transactions.
+- **Segregated Incoming Payment Address (“SIPA”) Resolver.** Gives anyone who sends to a handle a fresh deposit address. The Resolver never holds funds and cannot redirect users’ transactions.
 - **Credentials.** Users’ credentials may be setup through an authenticator that supports
   pseudo-random function (“PRF”), including, but not limited to, Passkey, Apple’s native
   implementation, and 1Password.
-- **Links.** Users have the ability to send Digital Assets through links using recipients’ smart
-  contract addresses or ENS handles (the “Links”). Recipients may claim sent Digital Assets by
-  proving ownership of that identifier. Users will also be able to send links that may be claimable
-  by anyone with the link and also use links to receive Digital Assets. Obsidion does not custody
+- **Links.** Users have the ability to send money through links. Anyone who holds a Link can claim it. The sender can take them back while the Link is unclaimed. Users can also use links to request money. Obsidion does not custody
   Digital Assets or control Links’ intended recipient.
 - **Requests.** A user may request that a certain amount of Digital Assets be paid. These requests
-  are sent to a contract via XMTP or as a shareable link.
+  are sent to a contact via XMTP or as a shareable link.
 
 For further information on zk.money, including without limitation on the Savings functionality,
 please refer to <https://docs.zk.money/> (“zk.money docs”). In case of any technical description
@@ -246,7 +242,7 @@ You further represent that:
   European Union (“EU”) regulations; (d) will not be located, ordinarily resident, organized,
   established, operationally based, or domiciled in the United Kingdom or the State of New York
   (USA); (e) will not be located, ordinarily resident, organized, established, operationally based,
-  or domiciled in Cuba, Iran, North Korea, the Crimea, Donetsk and Luhansk Regions of Ukraine, or
+  or domiciled in Cuba, Iran, North Korea, the Crimea, Donetsk, Luhansk, Zaporizhzhia and Kherson Regions of Ukraine, or
   any other country or territory in which sanctions imposed by the United Nations (whether through
   Security Council or otherwise), OFAC, the EU or FCDO apply, or otherwise pursuant to sanctions
   imposed by the U.N., OFAC, FCDO, or the EU; and (f) will not be engaged in the business of
@@ -265,7 +261,8 @@ deduction taken automatically as part of transaction flows (the “FPC Funding F
 Fee may be deducted by the underlying smart contracts as part of the transaction itself; it is not
 billed to you separately. Depending upon your transaction path, FPC Funding Fees may be deducted
 from transfer amounts through self-service and relayer-swept transactions. Certain transactions may
-be eligible for network fee sponsorships through fee juice balances. Changes to any fee structure
+be eligible for network fee sponsorships through fee juice balances. Deposits and withdrawals also pay
+tips to the relayers and provers that complete them on Ethereum. Changes to any fee structure
 should be expected over time.
 
 ## 9. Access and Use; Prohibited Conduct
@@ -285,8 +282,8 @@ your ability to use the Services or portions thereof for failure to comply with 
 
 When registering for the Services, you may be asked to select a user registration handle. User
 registration handles are not guaranteed and are not owned by you. Obsidion Labs reserves the right
-to revoke, suspend, or terminate any user handle. Your use of a registration handle may be
-contingent upon your subscribing to paid subscriptions.
+to revoke, suspend, or terminate any user handle. Registering a handle may require a one-time
+registration fee, taken from the deposit that claims it.
 
 You acknowledge and agree that any data provided to you through the Services is for your internal
 use only, and may not be directly resold or sublicensed to third parties.
@@ -355,7 +352,7 @@ tools, technology, data, operations, features or resources that are provided or 
 available by third parties (“Third-Party Services”), including without limitation, authentication
 services (e.g., Passkeys), Ethereum network, the Aztec network, stablecoin issuers, Github, Domain
 registrar and DNS, AWS (including AWS Nitro), Ethereum Name Service, Uniswap, Curve, Sky Protocol
-and TRM Labs.
+and Predicate.
 
 If the Services contain links to such Third-Party Services, they are provided for your convenience
 only. We have no control over the content of those sites or resources, and accept no responsibility

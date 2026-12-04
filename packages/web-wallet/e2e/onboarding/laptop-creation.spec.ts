@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -11,7 +11,7 @@ import {
   readWalletKey,
   writeWalletKey,
 } from "../support/browser"
-import { expectRegistrationSheet, onboard } from "../support/onboarding"
+import { expectRegistrationSheet, FIRST_LOAD_MS, onboard } from "../support/onboarding"
 
 /**
  * Laptop creation on a real Chromium ceremony. A Windows laptop whose Chrome answers Client Hints
@@ -43,7 +43,9 @@ async function activeRecord(page: Page) {
 /** The claim wizard up to the creation sheet, on a laptop the policy lets create here. */
 async function toCreationSheet(page: Page, handle: string): Promise<void> {
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   await page.getByRole("button", { name: /^Deposit/ }).click()
@@ -102,11 +104,11 @@ test.describe("laptop creation", () => {
 
     const card = page.getByTestId("create-refused")
     await expect(card).toBeVisible({ timeout: 120_000 })
-    await expect(card).toHaveAttribute("data-reason", "DeviceBoundPasskeyError")
+    await expect(card).toHaveAttribute("data-reason", "passkey.deviceBound")
     await expect(card).toContainText("Google Password Manager")
     await expect(card.getByTestId("passkey-leftover")).toBeVisible()
-    // The way out: the sheet again, on the phone or a key, with this computer a pick away.
-    await card.getByTestId("passkey-phone").click()
+    // The one way out: the picker again, on the phone or a key, with this computer a pick away.
+    await card.getByTestId("create-choose-again").click()
     await expect(page.getByTestId("phone-steps-continue")).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId("phone-steps")).toHaveAttribute("data-choice", "phone-or-key")
     await page.getByTestId("phone-steps-choice").click()

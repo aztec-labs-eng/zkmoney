@@ -1,0 +1,81 @@
+# How CI3 treats the tests whose command matches an entry's "regex" (ci3/filter_test_cmds, ci3/internal/run_test_cmd).
+# With an optional error_regex, the test's output must also match for the entry to apply.
+#   skip: true       Never run the test.
+#   retry: true      Retry a failing test once; a pass on the retry is a flake and does not fail the build.
+#   notify_on: [...] The events that post to Slack: flake, fail, or both. Default: [flake].
+#   channel: "#..."  The Slack channel those posts go to. Set it to *ci_channel; CI3's own default is #aztec3-ci.
+#   owners: [...]    Who those posts tag, by Slack member id (from names below).
+# CI3 posts only on main runs.
+
+channels:
+  - ci: &ci_channel "#obsidion-ci"
+
+names:
+  - Thunkar: &Thunkar "U0689QRCE9L"
+  - dbanks12: &dbanks12 "U03T2QRT1NW"
+  - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+  - joe: &joe "U99474U9L"
+  - madztheo: &madztheo "U0AS0NYGHM5"
+  - sirasistant: &sirasistant "U04HT16PGP4"
+  - harryaztec: &harryaztec "U08TUE9K2N8"
+
+tests:
+  # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
+  # the aztec-node#551 fix.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/'
+    error_regex: "SAH pool is full"
+    retry: true
+    channel: *ci_channel
+  # ZKM-1953: Node crashes (SIGSEGV) as Vitest exits, after every test passed, in unit tests of more than one
+  # package. Remove this entry once the deflake finds the crash.
+  - regex: 'scripts/run_test\.sh packages/[^ ]+ test/'
+    error_regex: "the monitored command dumped core"
+    retry: true
+    channel: *ci_channel
+    owners: [*dbanks12]
+  # ZKM-1689: a claim link's page never shows "You're in!" within 60 s, with no poll left waiting. #3802 removed one
+  # cause (ZKM-1958). Remove this entry once the spec passes 20 runs in a row on main with no flake post.
+  - regex: 'web-wallet e2e/onboarding/invitation\.spec\.ts'
+    error_regex: 'Locator: getByRole\(''heading'', \{ name: ''You\\''re in!'' \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
+  # ZKM-2391: addBackup's step loop times out on a Passkeys dialog button that re-renders or goes away: clicking "Check
+  # again" on one ci-full run of #4891 (CI3 6d15e0fc51971bac), which changes only packages/app-e2e, and isEnabled on
+  # "Approve and pay" after isVisible had seen it, on #4990 (CI3 6fe0dd585e55d047), whose failing commit changes only
+  # packages/tooling/l2-contracts-deployer. Remove this entry once the deflake finds why the dialog's step buttons move.
+  - regex: 'web-wallet e2e/onboarding/backup-recovery\.spec\.ts'
+    error_regex: 'getByRole\(''dialog'', \{ name: ''Passkeys'' \}\)\.getByRole\(''button'''
+    retry: true
+    channel: *ci_channel
+    owners: [*sirasistant]
+  # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
+  # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
+    retry: true
+    channel: *ci_channel
+    owners: [*joe]
+  # ZKM-2295: the demo Home never showed under the shell header within 60 s on one CI run of #4600 (CI3 e37b9a0edb1f9ffb)
+  # and one of #4610 (CI3 8ac135a225dc2b53). Both changes passed it on other runs or locally. #4600 adds this same entry;
+  # keep one copy. Remove it once the deflake finds why Home stalled.
+  - regex: 'web-wallet test/browser/shellHeader\.browser\.mjs'
+    error_regex: 'waiting for locator\(''\.ww-shell-header \+ \*''\) to be visible'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
+  # ZKM-2384: the laptop case stayed on "Create your passkey" after Continue, and its passkey-ready card never showed in
+  # 180 s, on one CI run of #4848 (CI3 cd5b11bc06beaa19). The same onboarding code passed it on #4835, #4853 and main.
+  # Remove this entry once the deflake finds why the sheet stalled.
+  - regex: 'web-wallet e2e/onboarding/passkey-policy\.spec\.ts'
+    error_regex: 'waiting for getByTestId\(''signup-ready-continue''\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
+  # ZKM-2405: the creator's paylink fails in the sandbox, so the recipient's claim never shows "$20" within 60 s, on
+  # #4882 at 6060c393a9 (CI3 8515af8cb6f0a2ff), whose change since its last green head only re-codes a failed XMTP
+  # subscribe. Remove this entry once the deflake finds why the paylink fails.
+  - regex: 'web-wallet e2e/paylink-swap/claim\.spec\.ts'
+    error_regex: 'getByRole\(''dialog'', \{ name: ''Claim your payment'' \}\)\.getByText\(''\$20'''
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]

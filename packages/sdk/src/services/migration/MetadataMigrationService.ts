@@ -6,15 +6,17 @@ import type { BlockParameter } from "@aztec-labs/stdlib/block"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import {
   encodeUserRecordMetadata,
-  readMetadataStateHash,
-  readNameOf,
-  getBootstrapOwner,
   userRecordStateHash,
-  type R1PublicKeyArg,
   type UserRecordArg,
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_controller.js"
+import { readNameOf } from "@obsidion/l1-contracts/name_registry.js"
+import {
+  getBootstrapOwner,
+  type R1PublicKeyArg,
   type WebAuthnAuthArg,
-} from "@oxide/l1-contracts"
-import { readRecordUpdateResult } from "@oxide/oxide-client/record_update.js"
+} from "@obsidion/l1-contracts/account.js"
+import { readRecordUpdateResult } from "@obsidion/app-client/record_update.js"
 import { keccak256, toHex, type Address, type Hex } from "viem"
 import {
   checkRecordUpdate,
@@ -50,9 +52,13 @@ import {
 
 /**
  * Runs one step that sends one transaction, as the operation it names to the step. The host uses it
- * to send each transaction in its turn on the prover. The default runs the step immediately.
+ * to send each transaction in its turn on the prover. `sent` saves the hash on that operation,
+ * once the step's own record holds it, so a reload settles it from the chain. The default runs the
+ * step immediately.
  */
-export type MigrationSendGate = <T>(step: (operationId?: string) => Promise<T>) => Promise<T>
+export type MigrationSendGate = <T>(
+  step: (operationId?: string, sent?: (txHash: string) => Promise<void>) => Promise<T>,
+) => Promise<T>
 
 /** A source generation supplies public DTOs; its Aztec objects/prover never cross into this SDK. */
 export interface MetadataMigrationSource {
@@ -140,8 +146,6 @@ export interface MetadataMigrationServiceOptions
   signRecordUpdate(userOpHash: Hex, expectedStateHash: Hex): Promise<WebAuthnAuthArg>
   /** Scan bound captured before publication, persisted with the signed plan. */
   fromBlock?: bigint
-  /** Whether a balance read begun now is stored. Absent: an import is enough. */
-  confirmBalance?(): Promise<boolean>
 }
 
 /** What a preparation saves before it signs, so resuming it asks for the same approvals. */
@@ -389,11 +393,6 @@ export class MetadataMigrationService {
   /** What the source holds for the account, or undefined when it can't say. */
   async holdings(): Promise<bigint | undefined> {
     return this.options.source.holdings?.()
-  }
-
-  /** Whether the balance holds everything the run imported, so the run may be done. */
-  async confirmBalance(): Promise<boolean> {
-    return (await this.options.confirmBalance?.()) ?? true
   }
 
   private async recurring(): Promise<boolean> {

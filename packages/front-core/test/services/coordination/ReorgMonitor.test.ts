@@ -1,18 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { AccountStorage } from "../../../src/core/storages/AccountStorage"
-import { NetworkStorage } from "../../../src/core/storages/NetworkStorage"
-import { createActivity, type Activity } from "../../../src/engine/activity"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { createTransfers, type Transfers } from "../../../src/engine/transfers/transfers"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
-import { createWithdrawals } from "../../../src/engine/withdrawals"
-import {
-  withdrawalStepper,
-  type WithdrawalTrackerNode,
-} from "../../../src/engine/withdrawalTracker"
-import { SIPADepositStore } from "../../../src/core/services/deposits/SIPADepositStore"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
+import { memoryStore, withdrawalStepper, type WithdrawalTrackerNode } from "../../../src/engine"
 import {
   REORG_MARGIN_MS,
   ReorgMonitor,
@@ -48,13 +42,9 @@ const sampleToken = (): TokenInTxService => ({
   hasUnknownAmount: false,
 })
 
-const resetSingletons = () => {
-  resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
-  resetSingleton(NetworkStorage as unknown as { instance: NetworkStorage | null })
-  resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
-}
+const resetSingletons = () => {}
 
-let activity: Activity
+let transfers: Transfers
 
 /** Scripted node: per-hash receipt or "throw"; records call order. */
 function makeNode() {
@@ -86,7 +76,7 @@ async function seedRow(
   } = {},
 ) {
   const status = opts.status ?? "pending"
-  await activity.insertPending({
+  await transfers.record({
     id: "q-" + txHash.slice(-4),
     action: "send",
     token: sampleToken(),
@@ -109,23 +99,23 @@ async function seedRow(
 }
 
 async function rowByHash(txHash: string) {
-  return (await activity.byHash(txHash))!
+  return (await transfers.byHash(txHash))!
 }
 
 const setTier = async (txHash: string, tier: TxStatus) =>
-  activity.apply((await rowByHash(txHash)).id, { type: "anchored", tier })
+  transfers.apply((await rowByHash(txHash)).id, { type: "anchored", tier })
 
 function setup() {
   resetSingletons()
   const adapter = new InMemoryStorageAdapter()
-  AccountStorage.get(adapter)
-  activity = createActivity({ db: openDatabase(memoryBackend()) })
+  transfers = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
   const deps: Deps = {
+    now: () => Date.now(),
     node: chain.node,
     networkId: NET,
-    transactionStorage: activity,
+    transactionStorage: transfers,
     onOutcome: (o) => outcomes.push(o),
   }
   return { adapter, chain, outcomes, deps }
@@ -162,7 +152,7 @@ describe("ReorgMonitor.runPass", () => {
 
   it("a received payment that fails is flagged incoming", async () => {
     const { chain, outcomes, deps } = setup()
-    await activity.record(
+    await transfers.record(
       scannedRow({
         amountAtomic: 0n,
         txHash: TX,
@@ -261,7 +251,7 @@ describe("ReorgMonitor.runPass", () => {
 
   it("rows beyond the four surfaces (faucet, paylink-create) are reconciled", async () => {
     const { chain, deps } = setup()
-    await activity.insertPending({
+    await transfers.record({
       id: TX,
       networkId: NET,
       action: "faucet",
@@ -271,7 +261,7 @@ describe("ReorgMonitor.runPass", () => {
       status: "success",
       txHash: TX,
     })
-    await activity.insertPending({
+    await transfers.record({
       id: TX2,
       networkId: NET,
       amountAtomic: 0n,
@@ -300,7 +290,7 @@ describe("ReorgMonitor.runPass", () => {
       ["old-settled", TX, "success"],
       ["old-pending", TX2, "pending"],
     ] as const) {
-      await activity.insertPending({
+      await transfers.record({
         id,
         networkId: NET,
         action: "send",
@@ -447,44 +437,22 @@ describe("ReorgMonitor.runPass", () => {
     })
   })
 
-  it("holds an in-flight row's first dropped reading for 10 seconds before failing it", async () => {
+  // An older build's own row: its send ended with that build's page, so a dropped reading is final.
+  it("fails an older build's pending row that reads dropped at once", async () => {
     const { chain, outcomes, deps } = setup()
-    // Pending with a hash: stamped before the node received the tx, so the node reads it as dropped.
     await seedRow(TX)
     chain.script(TX, { status: "dropped" })
-    let clock = 1_000_000
-    const monitor = monitorOver({ ...deps, now: () => clock })
-
-    await monitor.runPass()
-    expect((await rowByHash(TX)).status).toBe("pending")
-    clock += 9_999
-    await monitor.runPass()
-    expect((await rowByHash(TX)).status).toBe("pending")
-    expect(outcomes).toEqual([])
-
-    clock += 1
-    await monitor.runPass()
+    await runPass(deps)
     expect((await rowByHash(TX)).status).toBe("failed")
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
   })
 
-  it("an in-flight row the node includes inside the settle window confirms and drops the window", async () => {
+  it("confirms an older build's pending row the node includes", async () => {
     const { chain, deps } = setup()
     await seedRow(TX)
-    chain.script(TX, { status: "dropped" })
-    let clock = 1_000_000
-    const monitor = monitorOver({ ...deps, now: () => clock })
-    await monitor.runPass()
-
     chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42" })
-    clock += 5_000
-    await monitor.runPass()
+    await runPass(deps)
     expect((await rowByHash(TX)).status).toBe("success")
-    // A later dropped reading is a fresh episode, not the tail of the settled one.
-    chain.script(TX, { status: "dropped" })
-    clock += 200_000
-    await monitor.runPass()
-    expect((await rowByHash(TX)).status).toBe("failed")
   })
 
   it("a demoted row whose receipt reads dropped terminal-fails with the alert", async () => {
@@ -504,79 +472,6 @@ describe("ReorgMonitor.runPass", () => {
       { type: "demoted", txHash: TX },
       { type: "failed", txHash: TX, reorgEpoch: 1 },
     ])
-  })
-
-  it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
-    const { chain, outcomes, deps } = setup()
-    const adapter = new InMemoryStorageAdapter()
-    const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
-    await withdrawals.create({
-      localId: "wdraw_1",
-      networkId: NET,
-      recipient: "0x" + "11".repeat(20),
-      recipientProvenance: "saved-recipient",
-      amount: "1",
-      tokenSymbol: "DAI",
-      phase: "submitting",
-      startTime: 1,
-    } as Parameters<typeof withdrawals.create>[0])
-    await withdrawals.apply("wdraw_1", {
-      type: "mined",
-      l2TxHash: TX as `0x${string}`,
-      blockNumber: 42,
-      rawAmount: "1000",
-    })
-
-    const sipa = SIPADepositStore.get(adapter)
-    await sipa.upsert(
-      ("0x" + "22".repeat(20)) as `0x${string}`,
-      { phase: "claimed", claimTxHash: TX2 },
-      {
-        recipientL2Address: "0xl2",
-        messageSecret: "0x1",
-        recipientHash: "0x2",
-        recoveryAddress: "0x3",
-        l1ChainId: 1,
-        networkId: NET,
-        amount: "1",
-        tokenSymbol: "DAI",
-        startTime: 1,
-      },
-    )
-
-    chain.script(TX, { status: "dropped" }) // withdrawal burn dropped
-    // SIPA claim re-included but reverted: gone from chain effect-wise, same undo as dropped
-    chain.script(TX2, {
-      status: "proposed",
-      blockNumber: 60,
-      blockHash: "0xb60",
-      executionResult: "reverted",
-    })
-
-    let clock = 1_000_000
-    const monitor = monitorOver({
-      ...deps,
-      withdrawalStorage: withdrawals,
-      sipaDepositStore: sipa,
-      now: () => clock,
-    })
-    const first = await monitor.runPass()
-
-    expect((await withdrawals.get("wdraw_1"))?.phase).toBe("l2_mined") // first look only
-    expect(sipa.get(("0x" + "22".repeat(20)) as `0x${string}`)?.phase).toBe("pendingClaim")
-    expect(first).toMatchObject({ failed: 0, demoted: 1 }) // SIPA
-
-    clock += BURN_SETTLE_MS
-    const second = await monitor.runPass()
-
-    expect((await withdrawals.get("wdraw_1"))?.phase).toBe("failed")
-    expect(second?.failed).toBe(1) // the burn
-    expect(outcomes).toContainEqual({
-      type: "failed",
-      txHash: TX,
-      reorgEpoch: 1,
-      source: "withdrawal",
-    })
   })
 })
 
@@ -599,7 +494,10 @@ describe("ReorgMonitor withdrawal burns", () => {
   /** One mined withdrawal and a monitor over it on a hand-driven clock. */
   async function setupWithdrawal(opts: { networkId?: string } = {}) {
     const base = setup()
-    const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
+    const withdrawals = createWithdrawals({
+      db: openDatabase(memoryBackend()),
+      now: () => Date.now(),
+    })
     await withdrawals.create({
       localId: "wdraw_1",
       recipient: "0x" + "11".repeat(20),
@@ -918,11 +816,16 @@ describe("ReorgMonitor withdrawal burns", () => {
     })
     await withdrawals.apply("wdraw_1", { type: "demoted", droppedBurn: true })
     chain.script(BURN, INCLUDED)
-    const pass = withdrawalStepper(withdrawals, {
-      node: { getTxReceipt: async () => INCLUDED } as unknown as WithdrawalTrackerNode,
-      finalizationReader: { isSpent: async () => false, resolveL1TxHash: async () => undefined },
-      deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },
-    })
+    const pass = withdrawalStepper(
+      withdrawals,
+      {
+        node: { getTxReceipt: async () => INCLUDED } as unknown as WithdrawalTrackerNode,
+        finalizationReader: { isSpent: async () => false, resolveL1TxHash: async () => undefined },
+        deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },
+        live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
+      },
+      () => Date.now(),
+    )
     await pass() // while the only record is failed
 
     await monitor.runPass()

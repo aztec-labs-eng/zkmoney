@@ -1,41 +1,17 @@
-import {
-  provingProgress,
-  ProvingStage,
-  type ProvingProgressEvent,
-} from "@obsidion/proving-progress"
+import { bestEffort } from "@obsidion/core/errors"
+import { ProvingStage } from "@obsidion/core/types"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { Hex } from "viem"
 import { isRevertedInclusion, type ReorgTxReceiptLike } from "../chain/receiptTypes"
+import type { ProvingProgress } from "../../../engine/runtime/prover"
+import type { ReadonlyStore } from "../../../engine/store/store"
 
 /** Only node receipt evidence, never a computed hash or a transport error, determines failure. */
 export function isFailedSubmission(
   receipt: Pick<ReorgTxReceiptLike, "status" | "executionResult">,
 ): boolean {
   return receipt.status === TxStatus.DROPPED || isRevertedInclusion(receipt)
-}
-
-/**
- * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
- * transport error so callers report the row as pending and let the chain settle it; reporting a
- * failure here is what invites a second payment.
- */
-export class TxInFlightError extends Error {
-  constructor(readonly txHash: string, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause })
-    this.name = "TxInFlightError"
-  }
-}
-
-/**
- * A node refused the transaction because one it holds already spends the same notes, and it
- * refuses every retry until that one lands or expires.
- */
-export class PendingTxConflictError extends Error {
-  constructor(readonly txHash: Hex, message: string, cause: unknown) {
-    super(message, { cause })
-    this.name = "PendingTxConflictError"
-  }
 }
 
 /** The pending transaction a node named when it refused one spending the same notes. */
@@ -64,27 +40,23 @@ export interface SubmissionTracker {
 
 /**
  * Watches one operation across the submit boundary. The wallet awaits the flow's `onTxHash`, which
- * saves the hash, then emits `ProvingStage.Mining` with it just before `aztecNode.sendTx`. A
- * rejection before Mining sent nothing; one after it says nothing about whether the transaction
- * reached the node, and only a receipt does. Mining is announced as `tx-hash-saved`: this is the
- * one place a flow's record becomes safe to reload over. An operation that owns several records
- * saves them all in one `onTxHash` and announces from one tracker; the others pass
- * `announce: false`.
+ * saves the hash on the operation and the flow's own records in one write, then emits
+ * `ProvingStage.Mining` with it just before `aztecNode.sendTx`. A rejection before Mining sent
+ * nothing; one after it says nothing about whether the transaction reached the node, and only a
+ * receipt does.
  */
 export function trackSubmission(
+  progress: ReadonlyStore<ProvingProgress>,
   operationId: string,
-  opts: { announce?: boolean } = {},
 ): SubmissionTracker {
   let txHash: Hex | undefined
 
-  const onMining = (event: ProvingProgressEvent) => {
-    if (event.operationId !== operationId || event.stage !== ProvingStage.Mining || !event.txHash)
-      return
-    if (txHash) return
-    txHash = event.txHash as Hex
-    if (opts.announce !== false) provingProgress.emitTxHashSaved(operationId, txHash)
-  }
-  provingProgress.on("stage-start", onMining)
+  // Heard from now on: a stage an earlier try of the operation left is not this one's.
+  const off = progress.subscribe(() => {
+    const entry = progress.get().stages[operationId]
+    if (txHash || entry?.stage !== ProvingStage.Mining || !entry.txHash) return
+    txHash = entry.txHash as Hex
+  })
 
   return {
     get txHash() {
@@ -92,15 +64,10 @@ export function trackSubmission(
     },
     async survived(node) {
       if (!txHash) return null
-      try {
-        if (isFailedSubmission(await node.getTxReceipt(TxHash.fromString(txHash)))) return null
-      } catch {
-        // No receipt is not evidence of failure.
-      }
-      return txHash
+      // No receipt is not evidence of failure.
+      const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(txHash)))
+      return receipt && isFailedSubmission(receipt) ? null : txHash
     },
-    stop() {
-      provingProgress.off("stage-start", onMining)
-    },
+    stop: off,
   }
 }

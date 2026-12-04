@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createClock } from "@obsidion/front-core"
 import {
   ACTIVE_TAB_LOCK,
   ActiveTabLifecycle,
@@ -7,7 +8,6 @@ import {
   STALLED_AFTER_MS,
   type ActiveTabDeps,
 } from "../../../src/platform/storage/activeTabLifecycle"
-import { WebLocksUnavailableError } from "../../../src/platform/storage/webLock"
 import { FakeLocks } from "../../support/fakeLocks"
 
 class BusyError extends Error {
@@ -61,6 +61,7 @@ function createTab(locks: FakeLocks | undefined, db: Database, options: TabOptio
   const stores: FakeStore[] = []
   const deps: ActiveTabDeps<FakeStore> = {
     locks,
+    clock: { now: () => Date.now(), seconds: createClock(1_000, () => Date.now()) },
     open: vi.fn(async () => {
       maxOpening = Math.max(maxOpening, ++opening)
       try {
@@ -92,7 +93,7 @@ function createTab(locks: FakeLocks | undefined, db: Database, options: TabOptio
     lifecycle,
     deps,
     stores,
-    state: () => lifecycle.getState(),
+    state: () => lifecycle.state.get(),
     tabState: () => tabState,
     maxOpening: () => maxOpening,
   }
@@ -104,7 +105,8 @@ let locks: FakeLocks
 let db: Database
 
 beforeEach(() => {
-  vi.useFakeTimers()
+  // On a whole second, so the page clock's ticks fall on the bounds the tests advance by.
+  vi.useFakeTimers({ now: 1_700_000_000_000 })
   locks = new FakeLocks()
   db = new Database()
 })
@@ -122,6 +124,24 @@ async function readyTab(options?: TabOptions) {
 }
 
 describe("ActiveTabLifecycle", () => {
+  it("tells a subscriber each state change until it unsubscribes", async () => {
+    const tab = createTab(locks, db)
+    const seen: string[] = []
+    const unsubscribe = tab.lifecycle.state.subscribe(() => seen.push(tab.state().kind))
+    tab.lifecycle.start()
+    await settle()
+    expect(seen.at(-1)).toBe("ready")
+    unsubscribe()
+    const count = seen.length
+    const other = createTab(locks, db)
+    other.lifecycle.start()
+    await settle()
+    other.lifecycle.takeOver()
+    await settle()
+    expect(tab.state().kind).not.toBe("ready")
+    expect(seen).toHaveLength(count)
+  })
+
   it("keeps a second tab inactive without opening anything", async () => {
     await readyTab()
     const b = createTab(locks, db)
@@ -216,6 +236,17 @@ describe("ActiveTabLifecycle", () => {
     await vi.advanceTimersByTimeAsync(BUSY_RETRY_MS)
     expect(a.state().kind).toBe("ready")
     expect(a.maxOpening()).toBe(1)
+  })
+
+  it("says so on the page clock's first whole second past the wait", async () => {
+    vi.setSystemTime(1_700_000_000_500)
+    db.holder = new FakeStore(db)
+    const a = createTab(locks, db)
+    a.lifecycle.start()
+    await vi.advanceTimersByTimeAsync(STALLED_AFTER_MS)
+    expect(a.state()).toEqual({ kind: "opening", takeover: false, stalled: false })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(a.state()).toEqual({ kind: "opening", takeover: false, stalled: true })
   })
 
   it("does not ask to close another tab when there is none, however slow the boot", async () => {
@@ -329,6 +360,17 @@ describe("ActiveTabLifecycle", () => {
     expect(locks.isHeld(ACTIVE_TAB_LOCK)).toBe(true)
   })
 
+  it("takes no lock while a view reads its state, only once it starts", async () => {
+    const a = createTab(locks, db)
+    a.lifecycle.state.subscribe(() => {})
+    await settle()
+    expect(locks.isHeld(ACTIVE_TAB_LOCK)).toBe(false)
+    expect(a.state().kind).toBe("starting")
+    a.lifecycle.start()
+    await settle()
+    expect(a.state().kind).toBe("ready")
+  })
+
   it("ignores repeated starts", async () => {
     const a = createTab(locks, db)
     a.lifecycle.start()
@@ -373,6 +415,6 @@ describe("ActiveTabLifecycle", () => {
     const a = createTab(undefined, db)
     a.lifecycle.start()
     const state = a.state()
-    expect(state.kind === "failed" && state.error).toBeInstanceOf(WebLocksUnavailableError)
+    expect(state.kind === "failed" && state.error).toMatchObject({ code: "tab.locksUnavailable" })
   })
 })

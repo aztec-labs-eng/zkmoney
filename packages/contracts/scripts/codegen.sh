@@ -69,8 +69,9 @@ fi
 find packages/contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
-# link_locator: only its artifact is used; a typed wrapper would offer a deploy nobody makes.
-SKIP_DIRS=("authenticators/interface" "contracts/link_locator")
+# link_locator, noticeboard: only their artifacts are used; a typed wrapper would offer a deploy
+# nobody makes.
+SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "contracts/noticeboard")
 
 # Function to check if CONTRACT_DIR is in SKIP_DIRS
 should_skip() {
@@ -150,8 +151,12 @@ FAILED_CONTRACTS=0
 # Progress spinner characters
 SPINNER=('-' '\' '|' '/')
 
-# 1) Find each folder that has Nargo.toml
-for NARGO_FILE in $(find packages/contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
+# 1) Find each folder that has Nargo.toml, including the vendored oxide contract build_contracts.sh compiles
+OXIDE_ROOTS=()
+for d in vendor/oxide/noir-projects/oxide_token_contract; do
+  [[ -d "$d" ]] && OXIDE_ROOTS+=("$d")
+done
+for NARGO_FILE in $(find packages/contracts/contracts "${OXIDE_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
   
   if [[ "$DEBUG" -eq 1 ]]; then

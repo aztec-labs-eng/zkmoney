@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest"
+import { parseUnits } from "viem"
+import {
+  coinFigure,
+  displayDecimals,
+  requestAmountLabel,
+  toCents,
+  usdBalance,
+  usdFigure,
+  usdFromCents,
+} from "../src/format"
+
+describe("toCents", () => {
+  it("rounds an 18-decimal amount down, or up only when a fraction of a cent remains", () => {
+    const cent = 10n ** 16n
+    expect(toCents(123n * cent, 18, true)).toBe(123n)
+    expect(toCents(123n * cent + 1n, 18, false)).toBe(123n)
+    expect(toCents(123n * cent + 1n, 18, true)).toBe(124n)
+  })
+
+  it("scales a token with two or fewer decimals up to cents", () => {
+    expect(toCents(5n, 2, false)).toBe(5n)
+    expect(toCents(5n, 0, false)).toBe(500n)
+  })
+})
+
+describe("usdFromCents", () => {
+  it("groups the dollars and keeps two cent digits", () => {
+    expect(usdFromCents(123456n)).toBe("$1,234.56")
+    expect(usdFromCents(5n)).toBe("$0.05")
+    expect(usdFromCents(0n)).toBe("$0.00")
+  })
+
+  it("signs a negative amount before the dollar sign", () => {
+    expect(usdFromCents(-150n)).toBe("-$1.50")
+  })
+})
+
+describe("usdBalance", () => {
+  it("groups a balance string to two decimals, and keeps one that is not a number", () => {
+    expect(usdBalance("1234.5")).toBe("$1,234.50")
+    expect(usdBalance("n/a")).toBe("$n/a")
+  })
+})
+
+describe("requestAmountLabel", () => {
+  it("shows a fixed amount as grouped dollars, and no figure for an any-amount link", () => {
+    expect(requestAmountLabel(1234.5)).toBe(usdBalance("1234.5"))
+    expect(requestAmountLabel(0)).not.toMatch(/\$/)
+  })
+})
+
+describe("usdFigure", () => {
+  it("renders dollars, dropping cents on whole amounts", () => {
+    expect(usdFigure("0.5")).toBe("$0.50")
+    expect(usdFigure("115")).toBe("$115")
+  })
+  it("never renders a real charge as free", () => {
+    expect(usdFigure("0.001")).toBe("<$0.01")
+    expect(usdFigure("0")).toBe("$0")
+  })
+})
+
+/** The figure `coinFigure` shows for `amount` of a coin with `decimals`, and the symbol after it. */
+const shown = (amount: string, decimals: number, symbol: string, label?: string) => {
+  const [figure, after, ...rest] = coinFigure(
+    parseUnits(amount, decimals),
+    decimals,
+    symbol,
+    label,
+  ).split(" ")
+  expect(after).toBe(label ?? symbol)
+  expect(rest).toEqual([])
+  return figure
+}
+
+describe("displayDecimals", () => {
+  it("shows ETH and BTC coins to 5 places, any case, and the rest to cents", () => {
+    for (const s of ["ETH", "weth", "BTC", "WBTC", "cbBTC", "tBTC"])
+      expect(displayDecimals(s)).toBe(5)
+    for (const s of ["USDC", "DAI", "USDT", "SHIB"]) expect(displayDecimals(s)).toBe(2)
+  })
+})
+
+describe("coinFigure", () => {
+  it("groups a stablecoin to the cent, rounding half up", () => {
+    expect(shown("2499.654", 6, "USDC")).toBe("2,499.65")
+    expect(shown("2499.655", 6, "USDC")).toBe("2,499.66")
+    expect(shown("2499.5", 6, "USDC")).toBe("2,499.50")
+    expect(shown("2500", 18, "DAI")).toBe("2,500")
+    expect(shown("0", 18, "DAI")).toBe("0")
+  })
+
+  it("shows a fine coin to 5 places, dropping trailing zeros", () => {
+    expect(shown("0.0123456", 18, "ETH")).toBe("0.01235")
+    expect(shown("1234.5", 8, "WBTC")).toBe("1,234.5")
+    expect(shown("0", 18, "ETH")).toBe("0")
+  })
+
+  it("never shows dust as zero", () => {
+    expect(shown("0.000001", 18, "ETH")).toBe("<0.00001")
+    expect(shown("0.000005", 18, "ETH")).toBe("0.00001")
+    expect(shown("0.001", 6, "USDC")).toBe("<0.01")
+    expect(shown("0.005", 6, "USDC")).toBe("0.01")
+  })
+
+  it("keeps every digit past 2^53", () => {
+    expect(shown("123456789012345678.12", 18, "DAI")).toBe("123,456,789,012,345,678.12")
+  })
+
+  it("shows a coin with fewer decimals than its display places exactly", () => {
+    expect(shown("1.5", 1, "ETH")).toBe("1.5")
+  })
+
+  it("names a coin by its label at its symbol's places", () => {
+    expect(shown("0.0123456", 18, "ETH", "WETH.e")).toBe("0.01235")
+  })
+})

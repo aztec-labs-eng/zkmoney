@@ -8,6 +8,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test"
+import { forwardRoute } from "./worldRoute"
 
 export { collectPageErrors, forwardBrowserProblems } from "./console"
 
@@ -115,6 +116,37 @@ export async function afterApprovingAgain(
   await expect(landed).toBeVisible({ timeout })
 }
 
+/**
+ * Every one of `testIds` the page shows from now on, across navigations, collected as each first
+ * renders: the proof that a screen never appeared on the way somewhere, which a visibility read once
+ * the page has landed cannot give. An element outside the open modal dialog is not shown: the
+ * dialog makes it inert, as the onboarding screen's own page is under each of its sheets.
+ */
+export async function recordShown(page: Page, testIds: readonly string[]): Promise<Set<string>> {
+  const shown = new Set<string>()
+  await page.exposeBinding("__e2eShown", (_source, testId: string) => void shown.add(testId))
+  await page.addInitScript((ids: readonly string[]) => {
+    const reported = new Set<string>()
+    const check = () => {
+      for (const id of ids) {
+        if (reported.has(id)) continue
+        const element = document.querySelector(`[data-testid="${id}"]`)
+        if (!element || element.getClientRects().length === 0) continue
+        const modal = document.querySelector("dialog:modal")
+        if (modal && !modal.contains(element)) continue
+        reported.add(id)
+        void window.__e2eShown?.(id)
+      }
+    }
+    new MutationObserver(check).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    })
+  }, testIds)
+  return shown
+}
+
 type JsonRpcRequest = { id: number | string; method: string; params?: unknown[] }
 type JsonRpcResponse = { id: number | string } & Record<string, unknown>
 
@@ -123,16 +155,20 @@ type JsonRpcResponse = { id: number | string } & Record<string, unknown>
  * installed passkey key and falls back to the second assertion. The wallet batches JSON-RPC, so a
  * batch is forwarded whole and only its `eth_getCode` answers are replaced, matched by id.
  * `deployed` collects each rewritten address that really had code, once its answer is sent.
+ * `restore` ends the rewriting and leaves the route in place: removing a page's last route makes
+ * Playwright continue the page's requests in flight, which a context route is still answering.
  */
 export async function hideL1AccountCode(page: Page, rpcUrl: string) {
   const origin = new URL(rpcUrl).origin
   const deployed: string[] = []
-  const matches = (url: URL) => url.origin === origin
-  const handler = async (route: Route) => {
+  let hiding = true
+  // A glob, not a predicate: a predicate sends every request of the page through this route.
+  await page.route(`${origin}/**`, async (route: Route) => {
+    if (!hiding) return route.fallback()
     const body = route.request().postDataJSON() as JsonRpcRequest | JsonRpcRequest[] | null
     const requests = body === null ? [] : Array.isArray(body) ? body : [body]
-    if (!requests.some((request) => request.method === "eth_getCode")) return route.continue()
-    const response = await route.fetch()
+    if (!requests.some((request) => request.method === "eth_getCode")) return route.fallback()
+    const response = await forwardRoute(route)
     const answered = (await response.json()) as JsonRpcResponse | JsonRpcResponse[]
     const byId = new Map((Array.isArray(answered) ? answered : [answered]).map((a) => [a.id, a]))
     const hadCode: string[] = []
@@ -160,9 +196,13 @@ export async function hideL1AccountCode(page: Page, rpcUrl: string) {
       json: Array.isArray(body) ? replies : replies[0],
     })
     deployed.push(...hadCode)
+  })
+  return {
+    deployed,
+    restore: () => {
+      hiding = false
+    },
   }
-  await page.route(matches, handler)
-  return { deployed, restore: () => page.unroute(matches, handler) }
 }
 
 /**
@@ -257,6 +297,26 @@ export async function assertionCount({
 }
 
 /**
+ * Leave the wallet for a same-origin page that runs no wallet code, and wait there until the old
+ * page's Web Locks are gone: each open store holds one, and they drop only once its OPFS handles do.
+ * A wallet page opened before then finds its store still held. Returns the wallet's origin.
+ */
+export async function releaseWalletStores(page: Page): Promise<string> {
+  const origin = new URL(page.url()).origin
+  await page.goto("about:blank")
+  await page.goto(`${origin}/favicon.png`)
+  // Polled from the test: `waitForFunction` ends on a truthy return, and an async predicate's
+  // promise is one before the query has answered.
+  await expect
+    .poll(() => page.evaluate(async () => (await navigator.locks.query()).held?.length), {
+      timeout: 30_000,
+      intervals: [100, 250],
+    })
+    .toBe(0)
+  return origin
+}
+
+/**
  * Wipe this origin's browser data the way a user clearing site data would — every storage backend,
  * not just `localStorage`.
  *
@@ -273,40 +333,36 @@ export async function assertionCount({
  * would block every click of the recovery the wipe sets up.
  */
 export async function wipeBrowserData(context: BrowserContext, page: Page): Promise<void> {
-  const origin = new URL(page.url()).origin
-  await page.goto("about:blank")
-  await page.goto(`${origin}/favicon.png`)
-  await page.waitForFunction(
-    async () => (await navigator.locks.query()).held?.length === 0,
-    undefined,
-    { timeout: 30_000, polling: 250 },
-  )
+  const origin = await releaseWalletStores(page)
   const cdp = await context.newCDPSession(page)
   await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
   await page.addInitScript(() => {
     window.__zkmWalletSeed = {
       ...window.__zkmWalletSeed,
-      "obsidion.obsidion_config:analyticsAsked": "true",
+      // An answered consent question: a decline, so nothing is sent.
+      "obsidion.obsidion_config:analyticsConsent": "false",
     }
   })
 }
 
-/** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
+/**
+ * Wait for `successText`, failing FAST with the modal report if an error surfaces instead. One wait
+ * covers both, so none outlives the call: when two pending actions reach a locator handler at the
+ * same moment, Playwright resumes only one, and the other waits out its whole timeout.
+ */
 export async function raceErrorModal(page: Page, successText: string, timeout = 300_000) {
-  await Promise.race([
-    page.getByText(successText).waitFor({ timeout }),
-    page
-      .getByRole("alertdialog")
-      .waitFor({ timeout })
-      .then(async () => {
-        throw new Error(
-          `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(
-            0,
-            400,
-          )}`,
-        )
-      }),
-  ])
+  const success = page.getByText(successText)
+  const alert = page.getByRole("alertdialog").filter({ visible: true })
+  // `first()` picks in page order, so a hidden match must not be in the running.
+  await success.filter({ visible: true }).or(alert).first().waitFor({ timeout })
+  if ((await alert.count()) > 0) {
+    throw new Error(
+      `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(0, 400)}`,
+    )
+  }
+  // As strict as a plain wait on the text: more than one match, hidden ones included, fails.
+  const matches = await success.count()
+  if (matches > 1) throw new Error(`"${successText}" matches ${matches} elements`)
 }
 
 /**
@@ -329,6 +385,8 @@ declare global {
     __zkmWalletStorage?: WalletStorageHook
     /** Written into the wallet database as it opens, before any read; `null` removes a key. */
     __zkmWalletSeed?: Record<string, string | null>
+    /** {@link recordShown}'s report of a test id the page showed. */
+    __e2eShown?: (testId: string) => Promise<void>
   }
 }
 
@@ -374,8 +432,14 @@ export function storedRecords<T>(entries: Record<string, string>, name: string):
 
 /** The rollup the e2e build's config profile names, whose wallet database a page opens. */
 export async function profileRollupVersion(request: APIRequestContext): Promise<string> {
-  const response = await request.get(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)
-  const profile = (await response.json()) as { shared: { rollupVersion: string | number } }
+  // A per-test world serves its own profile in this process, which only `fetch` reaches (support/test.ts); the
+  // shared stack serves the build's.
+  const worldProfile = process.env.E2E_PROFILE_URL
+  const profile = (await (worldProfile
+    ? (await fetch(worldProfile)).json()
+    : (await request.get(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)).json())) as {
+    shared: { rollupVersion: string | number }
+  }
   return String(profile.shared.rollupVersion)
 }
 

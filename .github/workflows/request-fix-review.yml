@@ -1,0 +1,44 @@
+# A LabsBox PR that fixes a Linear issue asks that issue's assignee to review it
+# (.github/scripts/request-fix-review.mjs). pull_request_target runs this file as it is on the base branch, and
+# the job checks out only the base commit, so nothing from the PR runs with the write token.
+name: Request review of a LabsBox fix
+
+on:
+  pull_request_target:
+    types: [opened, ready_for_review, edited]
+
+permissions: {}
+
+# One job per PR at a time, so a second event sees the first one's comment.
+concurrency:
+  group: request-fix-review-${{ github.event.pull_request.number }}
+
+jobs:
+  request:
+    if: github.event.pull_request.user.login == 'labsbox[bot]' && (github.event.action != 'edited' || github.event.changes.body)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: |
+            /.github/scripts/
+            /.github/ci-people.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Request review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node .github/scripts/request-fix-review.mjs

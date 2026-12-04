@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { ApprovalNeededError, MigrationSubsidyNotReadyError, StalePlanError } from "@obsidion/sdk"
-import { provingProgress } from "@obsidion/proving-progress"
+import type { MigrationSendGate } from "@obsidion/sdk"
 import {
   advanceMetadataMigration,
   newMetadataMigration,
@@ -8,6 +8,7 @@ import {
   type MetadataMigrationRecord,
   type MetadataMigrationSteps,
 } from "../../src/core/migration/metadataMigrationFlow"
+import { hardHalt } from "../../src/core/migration/runMetadataMigration"
 
 function fixture() {
   let stored = newMetadataMigration("migration", "bound-deployments")
@@ -138,11 +139,13 @@ describe("shared metadata migration", () => {
   it("keeps an unpublished plan through any other stop and rebuilds it on the user's next start", async () => {
     const { steps, drive, stored } = fixture()
     const submit = steps.broadcast
+    const cause = "node unreachable"
     steps.broadcast = vi.fn(async () => {
-      throw new Error("node unreachable")
+      throw new Error(cause)
     })
     await drive({ start: true })
     expect(stored()).toMatchObject({ phase: "needsAttention", plan: "signed-plan" })
+    expect(stored().error).toEqual({ code: "migration.stepUnfinished", detail: cause })
     expect(stored().stale).toBeUndefined()
     steps.broadcast = submit
     await drive({ start: true })
@@ -267,22 +270,29 @@ describe("shared metadata migration", () => {
     expect(steps.recoverRemaining).toHaveBeenCalledTimes(2)
   })
 
-  it("is done only once the balance holds what the run imported, observed or driven", async () => {
-    const { drive, steps, observed, stored } = fixture()
-    let held = false
-    steps.confirmBalance = vi.fn(async () => held)
-    steps.reconcileRemaining = vi.fn(async () => {})
-    observed.metadataSettled = true
-    observed.recurringSponsorship = true
-    observed.sent = true
-    observed.complete = true
-    await drive()
-    expect(stored().phase).toBe("arriving")
-    await drive({ observeOnly: true })
-    expect(stored().phase).toBe("arriving")
-    held = true
-    await drive({ observeOnly: true })
-    expect(stored().phase).toBe("done")
+  it("ends a pass whose observe stalls where it stands, and the next pass finishes the run", async () => {
+    vi.useFakeTimers()
+    try {
+      const { drive, steps, observed, stored } = fixture()
+      steps.reconcileRemaining = vi.fn(async () => {})
+      observed.metadataSettled = true
+      observed.recurringSponsorship = true
+      observed.sent = true
+      await drive()
+      expect(stored().phase).toBe("arriving")
+
+      vi.mocked(steps.observe).mockReturnValueOnce(new Promise(() => {}))
+      const stalled = drive({ observeOnly: true })
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      await stalled
+      expect(stored().phase).toBe("arriving")
+
+      observed.complete = true
+      await drive({ observeOnly: true })
+      expect(stored().phase).toBe("done")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("observes a run the user did not start without preparing, signing or sending", async () => {
@@ -309,6 +319,33 @@ describe("shared metadata migration", () => {
     )
     expect(steps.recoverRemaining).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Partial<MetadataMigrationObservation>, string]>([
+    ["sends a subscription the network dropped again", {}, "subscription-again"],
+    ["waits for a subscription not yet included", { subscriptionStatus: "pending" }, "first"],
+    ["waits for the registration message", { messagesReady: false }, "first"],
+  ])("an observe pass on an arriving run %s", async (_, seen, subscriptionTx) => {
+    const { drive, steps, observed, stored } = fixture()
+    steps.subscribe = vi.fn(async (_plan, onTxHash) => onTxHash("first"))
+    await drive({ start: true })
+    Object.assign(observed, {
+      bootstrapStatus: "included",
+      bootstrapSpent: true,
+      metadataSettled: true,
+      messagesReady: true,
+    })
+    await drive({ start: true })
+    Object.assign(observed, { subscriptionStatus: "included", recurringSponsorship: true })
+    observed.sent = true
+    await drive({ start: true })
+    // The block that held the subscription was dropped, and its note with it.
+    Object.assign(observed, { subscriptionStatus: "dropped", recurringSponsorship: false }, seen)
+    steps.subscribe = vi.fn(async (_plan, onTxHash) => onTxHash("subscription-again"))
+
+    await drive({ observeOnly: true })
+
+    expect(stored()).toMatchObject({ phase: "arriving", subscriptionTx })
   })
 
   it("waits, with no stop, for another run's registration before a funds-only run sends", async () => {
@@ -346,13 +383,13 @@ describe("shared metadata migration", () => {
       throw notReady
     })
     await drive()
-    expect(stored()).toMatchObject({ phase: "waiting", waitReason: notReady.message })
+    expect(stored()).toMatchObject({ phase: "waiting", waitReason: ["migration.priceStale"] })
     expect(stored().error).toBeUndefined()
     // Each pass keeps the reason: the run does not read as sending between them.
     persist.mockClear()
     await drive({ promptless: true })
     expect(persist.mock.calls.map(([record]) => record.phase)).not.toContain("recovering")
-    expect(stored()).toMatchObject({ phase: "waiting", waitReason: notReady.message })
+    expect(stored()).toMatchObject({ phase: "waiting", waitReason: ["migration.priceStale"] })
     vi.mocked(steps.recoverRemaining).mockResolvedValue(undefined)
     await drive({ promptless: true })
     expect(stored().phase).toBe("recovering")
@@ -375,10 +412,7 @@ describe("shared metadata migration", () => {
       signal,
       expect.any(Function),
     )
-    expect(stored()).toMatchObject({
-      phase: "waiting",
-      waitReason: "The fund that pays for moves is low. Try again later.",
-    })
+    expect(stored()).toMatchObject({ phase: "waiting", waitReason: ["migration.subsidyLow"] })
     vi.mocked(steps.reconcileRemaining).mockResolvedValue(undefined)
     await drive({ observeOnly: true, signal })
     expect(stored().phase).toBe("arriving")
@@ -434,6 +468,7 @@ describe("shared metadata migration", () => {
     })
     await drive()
     expect(stored()).toMatchObject({ phase: "needsApproval", plan: "signed-plan" })
+    expect(stored().error).toMatchObject({ code: "migration.stepUnfinished" })
   })
 
   it("saves how many batch approvals preparing has collected", async () => {
@@ -540,27 +575,30 @@ describe("shared metadata migration", () => {
     expect(exclusive).toHaveBeenCalledTimes(1)
   })
 
-  it("names each single-transaction step's operation to the step, and announces its saved hash", async () => {
-    const { drive, steps, observed } = fixture()
-    const saved = vi.fn()
-    provingProgress.on("tx-hash-saved", saved)
-    try {
-      const exclusive = <T>(step: (operationId?: string) => Promise<T>) => step("op-step")
-      await drive({ start: true, exclusive })
-      expect(steps.broadcast).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
-      observed.bootstrapStatus = "included"
-      observed.bootstrapSpent = true
-      observed.metadataSettled = true
-      observed.messagesReady = true
-      await drive({ promptless: true, exclusive })
-      expect(steps.subscribe).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
-      expect(saved.mock.calls.map(([ev]) => ev)).toEqual([
-        expect.objectContaining({ operationId: "op-step", txHash: "bootstrap-hash" }),
-        expect.objectContaining({ operationId: "op-step", txHash: "subscription-hash" }),
-      ])
-    } finally {
-      provingProgress.off("tx-hash-saved", saved)
+  it("names each step's operation, and sends nothing until the operation holds the saved hash", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    const held: string[] = []
+    const sent = async (txHash: string) => {
+      // The record holds the hash first; the step waits for the operation's save.
+      expect([stored()?.bootstrapTx, stored()?.subscriptionTx]).toContain(txHash)
+      await Promise.resolve()
+      held.push(txHash)
     }
+    const exclusive: MigrationSendGate = (step) => step("op-step", sent)
+    await drive({ start: true, exclusive })
+    expect(steps.broadcast).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
+    expect(held).toEqual(["bootstrap-hash"])
+    observed.bootstrapStatus = "included"
+    observed.bootstrapSpent = true
+    observed.metadataSettled = true
+    observed.messagesReady = true
+    await drive({ promptless: true, exclusive })
+    expect(held).toEqual(["bootstrap-hash", "subscription-hash"])
+    const refused: MigrationSendGate = (step) =>
+      step("op-step", async () => Promise.reject(new Error("not saved")))
+    const again = fixture()
+    const halted = await again.drive({ start: true, exclusive: refused })
+    expect(halted.phase).toBe("needsAttention")
   })
 
   it("waits for the record update without reserving the prover", async () => {
@@ -679,6 +717,7 @@ describe("shared metadata migration", () => {
       allowance: "spent",
       bootstrapStatus: "reverted",
       halt: "reverted",
+      haltedIn: "broadcasting",
     })
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
   })
@@ -687,7 +726,7 @@ describe("shared metadata migration", () => {
     const { drive, observed, steps, stored } = fixture()
     observed.bootstrapSpent = true
     await drive()
-    expect(stored().error).toContain("does not renew")
+    expect(stored().error).toMatchObject({ code: "migration.allowanceSpent" })
     expect(steps.broadcast).not.toHaveBeenCalled()
   })
 
@@ -769,13 +808,86 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).toHaveBeenCalledTimes(2)
   })
 
-  it("sends no transaction when the account binding changed", async () => {
-    const { drive, steps, stored } = fixture()
-    steps.binding = vi.fn(async () => "different-account")
-    await drive()
-    expect(stored().phase).toBe("needsAttention")
+  it("waits for the user's start, sending nothing, when the deployments changed", async () => {
+    const { steps, persist, stored } = fixture()
+    steps.binding = vi.fn(async () => "redeployed")
+    // An earlier version halted such a run.
+    const halted = {
+      ...newMetadataMigration("migration", "bound-deployments"),
+      phase: "needsAttention" as const,
+      halt: "account" as const,
+      error: { code: "migration.stepUnfinished" as const, detail: "changed" },
+    }
+    await advanceMetadataMigration(halted, steps, persist)
+    expect(stored()).toMatchObject({ phase: "needsApproval", binding: "bound-deployments" })
+    expect(stored().halt).toBeUndefined()
     expect(steps.prepare).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["before anything was sent", { prepareOnly: true }],
+    ["after its bootstrap was sent", {}],
+  ])("prepares the upgrade again for changed deployments %s", async (_when, first) => {
+    const { drive, steps, observed, stored } = fixture()
+    await drive({ start: true, ...first })
+    observed.recurringSponsorship = true
+    if (!("prepareOnly" in first)) await drive()
+    steps.binding = vi.fn(async () => "redeployed")
+    vi.mocked(steps.prepare).mockResolvedValueOnce("redeployed-plan")
+    await drive({ start: true })
+    expect(stored()).toMatchObject({
+      binding: "redeployed",
+      plan: "redeployed-plan",
+      phase: "broadcasting",
+      bootstrapTx: "bootstrap-hash",
+    })
+    expect(steps.prepare).toHaveBeenCalledTimes(2)
+    expect(steps.broadcast).toHaveBeenLastCalledWith(
+      "redeployed-plan",
+      expect.any(Function),
+      undefined,
+    )
+  })
+
+  // Its bootstrap spent the one sponsored allowance, so a new run could never send its own.
+  it("halts when the deployments changed after its bootstrap, before sponsorship", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    await drive({ start: true })
+    observed.bootstrapStatus = "included"
+    observed.bootstrapSpent = true
+    await drive()
+    steps.binding = vi.fn(async () => "redeployed")
+    await drive({ start: true })
+    expect(stored()).toMatchObject({
+      phase: "needsAttention",
+      halt: "account",
+      haltedIn: "awaitingMessages",
+      binding: "bound-deployments",
+      bootstrapTx: "bootstrap-hash",
+    })
+    expect(hardHalt(stored())).toBe(true)
+    expect(steps.prepare).toHaveBeenCalledTimes(1)
+  })
+
+  it("halts once it moved funds when the deployments changed", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    vi.mocked(steps.recoverRemaining).mockImplementationOnce(async (_plan, _signal, gate) => {
+      await gate!(async () => {})
+    })
+    await drive()
+    steps.binding = vi.fn(async () => "redeployed")
+    await drive({ start: true })
+    expect(stored()).toMatchObject({
+      phase: "needsAttention",
+      halt: "account",
+      haltedIn: "recovering",
+      fundsSent: true,
+      binding: "bound-deployments",
+    })
+    expect(steps.prepare).toHaveBeenCalledTimes(1)
   })
 
   it("keeps a registration run waiting until its record update reaches the destination", async () => {

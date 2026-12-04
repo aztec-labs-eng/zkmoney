@@ -1,0 +1,90 @@
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+/* Closing, it leaves the modal top layer for the popover one (MobileMenu.tsx) and stays painted
+   between the two, so its slide out goes on. */
+.dialog[data-closing][popover] {
+  display: block;
+}
+.dialog::backdrop {
+  background: rgba(var(--canvas-rgb), 0.65);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+/* The phone menu is a drawer: it slides in from the menu button's edge once shown, and back out. */
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .dialog :global(.ww-sidebar) {
+    transform: translateX(100%);
+    transition: transform 0.25s cubic-bezier(0, 0, 0.2, 1);
+  }
+  .dialog[data-shown] :global(.ww-sidebar) {
+    transform: none;
+  }
+  .dialog[data-closing] :global(.ww-sidebar) {
+    transform: translateX(100%);
+    transition-duration: 0.2s;
+    transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  .dialog::backdrop {
+    animation: global(ww-fade-in) 0.25s ease-out;
+  }
+  .dialog[data-closing]::backdrop {
+    animation: fade-out 0.2s ease-in forwards;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  /* clip, not hidden: opening focuses a button on the off-screen panel, and a hidden overflow still
+     scrolls to reveal it, so the slide would start from the wrong side. */
+  .dialog {
+    overflow: clip;
+  }
+  /* The panel covers the screen, so a blur would only show while it slides, at a full repaint a frame. */
+  .dialog::backdrop {
+    background: rgba(var(--canvas-rgb), 0.5);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .dialog :global(.ww-sidebar) {
+    position: static;
+    width: 100%;
+    height: 100%;
+    padding: calc(40px + var(--ww-safe-area-top)) calc(40px + var(--ww-safe-area-right))
+      calc(24px + var(--ww-safe-area-bottom)) calc(40px + var(--ww-safe-area-left));
+    border-right: 0;
+    background: var(--ww-surface-menu);
+    overscroll-behavior: contain;
+    gap: 24px;
+  }
+  .dialog :global(.ww-sidebar) > * {
+    flex-shrink: 0;
+  }
+  .dialog :global(.ww-divider) {
+    overflow: visible;
+    position: relative;
+    height: 0;
+  }
+  .dialog :global(.ww-divider)::after {
+    content: "";
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 1px;
+    background: rgba(var(--ink-rgb), 0.1);
+  }
+}

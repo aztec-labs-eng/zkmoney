@@ -2,25 +2,30 @@ import { createHash } from "node:crypto"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
+import { CANONICAL_ENTRY_POINT_V08 } from "@obsidion/l1-contracts/entrypoint.js"
 import {
-  CANONICAL_ENTRY_POINT_V08,
   claimName,
-  deployAccount,
-  deployDepositSubsidy,
-  deployOperationExecutor,
-  encodeAddAuthKey,
-  EntryPointAbi,
-  TestERC20Abi,
-  TestERC20Bytecode,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
-  setUserRecord,
   signDomainAuth,
   updateRegistrationController,
+} from "@obsidion/l1-contracts/name_registry.js"
+import { deployAccount, encodeAddAuthKey } from "@obsidion/l1-contracts/account.js"
+import {
+  defaultSweepGasCeilings,
+  deployDepositSubsidy,
+  deployOperationExecutor,
+} from "@obsidion/l1-contracts/deploy/index.js"
+import {
+  EntryPointAbi,
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
   MigrationSubsidyAbi,
+} from "@obsidion/l1-contracts/artifacts.js"
+import { TestERC20Abi, TestERC20Bytecode, OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import {
+  setUserRecord,
   type UserRecordArg,
-} from "@oxide/l1-contracts"
-import { deployMigrationExecutor } from "@oxide/l1-contracts/deploy/deploy_migration_executor.js"
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
 import type { MetadataDestination } from "@obsidion/sdk"
 import { createWalletClient, http, keccak256, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
@@ -31,15 +36,19 @@ import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { syncSipaDeposits } from "../../../src/oxide/sipaClaims"
+import { claimSipaDeposits } from "../../../src/oxide/sipaClaim"
+import { scanSipaDeposits } from "../../../src/oxide/sipaScan"
+import type { SipaRow } from "../../../src/oxide/sipaRows"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import {
-  directDepositClaimed,
-  SIPADepositStore,
+  claimedSweepsTotal,
+  createSipaDeposits,
+  directDepositKey,
   sipaSweepsReceived,
-} from "../../../src/core/services/deposits/SIPADepositStore"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+} from "../../../src/engine/deposits/sipaDeposits"
 import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,
@@ -196,7 +205,7 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
     EthAddress.fromString(d.tokenPortal),
     operationExecutor,
     feed.address,
-    EthAddress.fromString(d.sipaFactory),
+    defaultSweepGasCeilings(d),
   )
   return {
     depositSubsidy: depositSubsidy.toString() as Address,
@@ -293,7 +302,7 @@ export function migrationDestination(
     nameRegistry: d.nameRegistry,
     metadataRegistry: d.accountMetadataRegistry,
     controller: d.registrationController!,
-    factory: d.sipaFactory,
+    generation: d.generation,
     forwardingTable: d.forwardingTable,
     portal: d.tokenPortal,
     namePortal: d.namePortal!,
@@ -378,14 +387,10 @@ export async function userOperationCost(
   return execution.args.actualGasCost
 }
 
-/** A deposit store of its own, as each device keeps; the process-wide store stays the first one made. */
-function deviceStore(): SIPADepositStore {
-  const singleton = SIPADepositStore as unknown as { instance: SIPADepositStore | null }
-  const held = singleton.instance
-  singleton.instance = null
-  const store = SIPADepositStore.get(new InMemoryStorageAdapter())
-  singleton.instance = held ?? store
-  return store
+/** A deposit store and database of its own, as each device keeps. */
+function deviceStore() {
+  const db = openDatabase(memoryBackend())
+  return { db, store: createSipaDeposits({ db, account: true, now: () => Date.now() }) }
 }
 
 /**
@@ -408,59 +413,76 @@ export function sandboxDepositRail(
   directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
 } {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
-  const store = deviceStore()
+  const { db, store } = deviceStore()
   const tuple = {
     portal: d.tokenPortal,
     token: d.testToken,
     l2Token: sandbox.tokenContract.address.toString(),
     rollupVersion: sandbox.rollupVersion.toString(),
-    sipaFactory: d.sipaFactory,
-    forwardingTable: d.forwardingTable,
+    ...d.generation,
     accountFactory: d.accountFactory,
     accountMetadataRegistry: d.accountMetadataRegistry,
-    depositSIPAImplementation: d.depositSIPAImplementation,
-    registrationSIPAImplementation: d.registrationSIPAImplementation,
     sipaRecoveryProtocol: "account",
   } as OxideEnvTuple
-  const pass = () =>
-    syncSipaDeposits({
+  const rows = [
+    {
+      portal: d.tokenPortal as Address,
+      l2Token: tuple.l2Token,
+      token: {
+        address: d.testToken as Address,
+        symbol: "TST",
+        decimals: sandbox.tokenDecimals,
+      },
+      swapped: [],
+      intents: ["deposit", "registration", "metadata"],
+    },
+  ] as SipaRow[]
+  // The two tasks' passes, one after the other.
+  const pass = async () => {
+    await scanSipaDeposits({
+      now: () => Date.now(),
       publicClient: publicClient as never,
-      node: o.wallet.node as never,
       wallet: o.wallet as never,
+      node: o.wallet.node as never,
+      masterNullifierHidingKey: o.masterNullifierHidingKey,
+      discover: true,
       networkId: o.wallet.networkId,
-      tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
       store,
+      db,
       tuple,
       recipient: o.recipient,
       stealthPublicKey: deriveStealthKey(o.stealthSecret).publicKey,
-      masterNullifierHidingKey: o.masterNullifierHidingKey,
       recoveryAccount: o.recoveryAccount,
-      rows: [
-        {
-          portal: d.tokenPortal as Address,
-          l2Token: tuple.l2Token,
-          token: {
-            address: d.testToken as Address,
-            symbol: "TST",
-            decimals: sandbox.tokenDecimals,
-          },
-          swapped: [],
-          intents: ["deposit", "registration", "metadata"],
-        },
-      ],
+      rows,
+      txAmountCap: (row) =>
+        publicClient.readContract({
+          address: row.portal,
+          abi: OxidePortalAbi,
+          functionName: "TX_AMOUNT_CAP",
+        }),
       l1ChainId: foundry.id,
     })
+    await claimSipaDeposits({
+      now: () => Date.now(),
+      store,
+      node: o.wallet.node as never,
+      recipient: o.recipient,
+      tuple,
+      rows,
+      tokenServiceFor: async () => o.tokenService ?? sandbox.tokenService,
+    })
+  }
   const received = async (sipa: Address) => {
     await pass()
-    return sipaSweepsReceived(store.get(sipa))
+    return sipaSweepsReceived(await store.get(sipa))
   }
   return {
     received,
-    swept: async (sipa: Address) => !!store.get(sipa)?.sweepTxHash,
+    swept: async (sipa: Address) => !!(await store.get(sipa))?.sweepTxHash,
     // A frozen batch's deposit has no SIPA: the pass learns of it from its L2 announcement.
     directDepositClaimed: async (recipientCommitment: Hex) => {
       await pass()
-      return directDepositClaimed(store, recipientCommitment)
+      return claimedSweepsTotal(await store.get(directDepositKey(recipientCommitment)))
     },
   }
 }

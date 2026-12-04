@@ -1,0 +1,92 @@
+.ww-passkeys__host {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+}
+.ww-passkeys__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-backup__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ww-backup__step .zkm-step-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 7px;
+}
+.ww-backup__step--todo .zkm-step-row__bullet,
+.ww-backup__step--todo .zkm-step-row__text,
+.ww-backup__step--done .zkm-step-row__text {
+  color: var(--text-secondary);
+}
+.ww-backup__step--done .zkm-step-row__bullet {
+  background: rgba(var(--accent-green-rgb), 0.12);
+}
+.ww-backup__step--current .ww-backup__step-label {
+  font-weight: 600;
+}
+.ww-backup__detail {
+  color: var(--text-secondary);
+}
+.ww-backup__fund {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ww-backup__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ww-backup__error:empty {
+  display: none;
+}
+.ww-backup__fine {
+  text-align: center;
+}
+/* The recovery card sits on the Activity row's card surface; these lay out its line, facts and note. */
+.ww-backup__recovery-line {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.ww-backup__recovery-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-backup__recovery-facts .ww-sheet__fact b,
+.ww-backup__recovery-facts .ww-sheet__fact a {
+  color: var(--text-primary);
+}
+.ww-backup__recovery-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+/* Two classes, so the link keeps its green over the design system's button reset, which inherits. */
+.ww-backup__recovery-note .ww-deposit__link {
+  color: var(--accent-green, #6c9);
+}
+.ww-backup__recovery-checked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

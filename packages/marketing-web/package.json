@@ -1,0 +1,30 @@
+{
+  "name": "@obsidion/marketing-web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "rm -rf dist && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@obsidion/config-client": "workspace:*",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "viem": "2.57.1"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^20.10.0",
+    "jsdom": "^25.0.1",
+    "typescript": "5.7.3",
+    "vite": "^6.0.11",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": "24.x"
+  }
+}

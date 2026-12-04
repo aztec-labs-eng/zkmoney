@@ -5,7 +5,7 @@
  * the app + services + shutdown and never calls listen; main() listens only when
  * run directly. This is what makes it testable by the local-anvil harness.
  *
- * One sub-service: the domain signer, gated by the bootstrap-key credential (registration-fee.md).
+ * One sub-service: the domain signer, gated by the bootstrap-key credential.
  * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback, and the golden
  * ticket's token, Aztec node and paylink class ids) comes from the config profile named by
  * CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
@@ -28,7 +28,7 @@ import {
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
-import { createLimiterPool, createPool } from "./src/db/pool.js"
+import { createLimiterPool, createPool, type Pool } from "./src/db/pool.js"
 import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
 import {
   CREDENTIAL_HEADERS,
@@ -145,7 +145,15 @@ export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
   }
 }
 
-export async function createApp(config: AccountServiceConfig): Promise<{
+export interface AccountServiceDeps {
+  /** The ledger and limiter pools; by default each is a pg pool from DATABASE_URL. A test host passes its own. */
+  pools?: { ledger: Pool; limiter: Pool }
+}
+
+export async function createApp(
+  config: AccountServiceConfig,
+  deps: AccountServiceDeps = {},
+): Promise<{
   app: Express
   domainService: DomainService | null
   shutdown: () => Promise<void>
@@ -184,11 +192,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // Emergency freeze ahead of every router: mutating handlers 503, GET/info stays live.
   app.use(freezeGate(config.freeze))
 
-  const pool = createPool()
+  const pool = deps.pools?.ledger ?? createPool()
   // Limiter counters live in Postgres so replicas share one budget, on their own pool so that
   // per-request write volume cannot queue ahead of the ledgers. Under IS_TEST_MODE the limiters
   // are pass-throughs and the store is never touched.
-  const limiterPool = createLimiterPool()
+  const limiterPool = deps.pools?.limiter ?? createLimiterPool()
   const rateLimitStore = config.IS_TEST_MODE
     ? null
     : new PgRateLimitStore({ pool: limiterPool, pepper: config.rateLimitPepper })
@@ -378,7 +386,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
  * On the deployed tier, pull DATABASE_URL + OXIDE_ACCOUNT_* from SSM into
  * process.env before loadConfig() reads them. No-op locally and in tests
  * (OBSIDION_TIER unset, or OBSIDION_SECRETS_SOURCE=env), so createApp(config)
- * stays SSM-free. Same boot pattern as oidc-jwk-cron.
+ * stays SSM-free.
  */
 export async function loadTierSecrets(load = loadSecretsIntoEnv): Promise<void> {
   if (process.env.OBSIDION_TIER) {

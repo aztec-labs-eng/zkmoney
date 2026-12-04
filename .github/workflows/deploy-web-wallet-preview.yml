@@ -6,10 +6,9 @@
 # checked out from the default branch too (a PR's base can be a feature branch). The only PR-authored
 # bytes are the artifact's static files.
 #
-# Prod-backed publishes use the previews/*-only role from the publish-only `web-wallet-preview-prod`
-# environment (default-branch policy); the PR build's `preview-prod` environment holds no role.
+# Both targets use the previews/*-only role in the main-only preview-deployments environment.
 #
-# Not under the `deploy-web-staging` mutex: a preview writes its own prefix and never rolls the Lambda.
+# Not under the `deploy-staging` lock: a preview writes its own prefix and never rolls the Lambda.
 
 name: Deploy Web Wallet Preview
 
@@ -22,6 +21,8 @@ permissions:
   id-token: write
   contents: read
   pull-requests: write
+  # The PR's preview deployment, linking to its host.
+  deployments: write
   # download-artifact needs actions:read to pull from the triggering build run.
   actions: read
 
@@ -37,13 +38,14 @@ jobs:
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
       target: ${{ steps.decide.outputs.target }}
-      publish_environment: ${{ steps.decide.outputs.publish_environment }}
       handle: ${{ steps.decide.outputs.handle }}
       pr_number: ${{ steps.decide.outputs.pr_number }}
       run_id: ${{ steps.decide.outputs.run_id }}
       staging_host_zone: ${{ steps.decide.outputs.staging_host_zone }}
     # Holds the staging host zone only; the target below comes from the PR's labels.
-    environment: Preview
+    environment:
+      name: Preview
+      deployment: false
     steps:
       - name: Decide + authorize
         id: decide
@@ -113,7 +115,6 @@ jobs:
             }
 
             out('target', prod ? 'prod-preview' : 'staging');
-            out('publish_environment', prod ? 'web-wallet-preview-prod' : 'staging');
             out('handle', `wallet-pr-${pr.number}`);
             out('staging_host_zone', stagingZone);
             out('pr_number', String(pr.number));
@@ -124,7 +125,7 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: ${{ needs.gate.outputs.publish_environment }}
+    environment: preview-deployments
     concurrency:
       group: web-wallet-preview-${{ needs.gate.outputs.pr_number }}
       cancel-in-progress: true
@@ -133,15 +134,14 @@ jobs:
       TARGET: ${{ needs.gate.outputs.target }}
       HANDLE: ${{ needs.gate.outputs.handle }}
     steps:
-      # Each environment holds exactly one of these; an empty role must fail here, not fall through.
-      - name: Resolve the publish role
+      - name: Check the preview role
         env:
           PREVIEW_ROLE: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
-          STAGING_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
         run: |
-          if [ "$TARGET" = prod-preview ]; then role="$PREVIEW_ROLE"; else role="$STAGING_ROLE"; fi
-          [ -n "$role" ] || { echo "::error::no publish role for $TARGET previews in this environment"; exit 1; }
-          echo "ROLE_TO_ASSUME=$role" >> "$GITHUB_ENV"
+          if [ -z "$PREVIEW_ROLE" ]; then
+            echo "::error::preview-deployments must define AWS_PREVIEW_ROLE_ARN"
+            exit 1
+          fi
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -151,7 +151,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       - name: Download the PR bundle
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -163,7 +163,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          role-to-assume: ${{ env.ROLE_TO_ASSUME }}
+          role-to-assume: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       # Prod-preview zone = staging apply fact; staging zone = Preview variable.
@@ -174,10 +174,10 @@ jobs:
         run: |
           zone="$STAGING_HOST_ZONE"
           if [ "$TARGET" = prod-preview ]; then
-            zone="$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/host-zone)"
+            zone="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/host-zone)"
             [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
           fi
-          echo "host_zone=$zone" >> "$GITHUB_OUTPUT"
+          echo "url=https://$HANDLE.$zone" >> "$GITHUB_OUTPUT"
 
       - name: Assert the bundle was built for this target
         run: |
@@ -190,18 +190,18 @@ jobs:
         run: |
           args=(staging "$HANDLE")
           [ "$TARGET" != prod-preview ] || args+=(--prod-backed)
-          .github/scripts/web-wallet-publish.sh "${args[@]}"
+          packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh "${args[@]}"
 
       - name: Report preview on PR (sticky comment)
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          HOST_ZONE: ${{ steps.zone.outputs.host_zone }}
+          PREVIEW_URL: ${{ steps.zone.outputs.url }}
         with:
           script: |
             const marker = '<!-- web-wallet-preview -->';
-            const url = `https://${process.env.HANDLE}.${process.env.HOST_ZONE}`;
+            const url = process.env.PREVIEW_URL;
             const sha = process.env.HEAD_SHA.slice(0, 7);
             const prod = process.env.TARGET === 'prod-preview';
             const body = [
@@ -215,15 +215,14 @@ jobs:
                     'PR code on the **PRODUCTION backend and mainnet contracts**: anything you register, claim or send is real.',
                     'Hosted on staging under its own passkey namespace (`preview.zk.money`): prod passkeys do not work here;',
                     'onboard a preview account once (a real, paid name) and reuse it on every prod-backed preview. These previews are public.',
-                    'Google/X sign-in only on the long-lived preview PR. Analytics go to staging.',
+                    'Analytics go to staging.',
                     `Containment: delete \`previews/${process.env.HANDLE}/\` from \`obsidion-staging-web-wallet-prod-previews\`,`,
                     'then remove the `preview-prod`/`preview-keep` labels. Label removal alone leaves it serving. Never `FREEZE=true`.',
                   ]
                 : [
                     'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
                     'API changes in this PR are not reflected. PXE and browser proving are enabled;',
-                    'wallet data is stored per origin. X sign-in will not complete here; Google sign-in',
-                    'requires this preview\'s /auth/google/callback URL to be registered on the OAuth client.',
+                    'wallet data is stored per origin.',
                   ]),
             ].join('\n');
             const number = Number(process.env.PR_NUMBER);
@@ -240,3 +239,31 @@ jobs:
                 owner: context.repo.owner, repo: context.repo.repo, issue_number: number, body,
               });
             }
+
+      # Transient: each PR has its own host, so auto_inactive must not retire other PRs' previews.
+      - name: Record GitHub deployment
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PREVIEW_URL: ${{ steps.zone.outputs.url }}
+        with:
+          script: |
+            const { data: deployment } = await github.rest.repos.createDeployment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: process.env.HEAD_SHA,
+              environment:
+                process.env.TARGET === 'prod-preview' ? 'Preview Prod - web-wallet' : 'Preview - web-wallet',
+              auto_merge: false,
+              required_contexts: [],
+              transient_environment: true,
+              production_environment: false,
+            });
+            await github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: deployment.id,
+              state: 'success',
+              environment_url: process.env.PREVIEW_URL,
+              log_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });

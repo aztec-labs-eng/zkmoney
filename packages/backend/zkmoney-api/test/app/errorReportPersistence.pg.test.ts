@@ -13,8 +13,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createApp } from "../../app.js"
 import {
   createReportDatabase,
+  dropDatabase,
   migrationQueries,
-  psql,
   testDatabaseUrl,
 } from "../support/provisioner.js"
 
@@ -47,14 +47,14 @@ const rowsAsJson = async (where = "true") =>
 beforeAll(async () => {
   const disposable = process.env.ZKMONEY_API_TEST_DATABASE_URL
   if (!disposable || process.env.DATABASE_URL !== disposable) {
-    throw new Error("Only the disposable globalSetup Docker database is allowed")
+    throw new Error("Only the disposable globalSetup database is allowed")
   }
   await createReportDatabase(database)
   pool = new pg.Pool({ connectionString: testDatabaseUrl(database) })
 })
 afterAll(async () => {
   await pool?.end()
-  psql("postgres", "postgres", `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`)
+  await dropDatabase(database)
 })
 beforeEach(async () => {
   await pool.query("TRUNCATE error_reports, events, paylink_events RESTART IDENTITY")

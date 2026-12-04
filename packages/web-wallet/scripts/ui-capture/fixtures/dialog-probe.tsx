@@ -1,8 +1,10 @@
 // Browser-test harness; this module is never imported by the application.
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
-import { ContactStorage } from "@obsidion/front-core"
-import { Modal } from "../../../src/ui/Modal"
+import { Modal } from "../../../src/ui/parts/Modal"
+import { createDialogLayers, DialogLayersContext } from "../../../src/app/dialogLayers"
+import { accountContacts } from "@obsidion/front-core"
+import { captureSession } from "./control"
 
 function Probe() {
   const [open, setOpen] = useState(false)
@@ -23,14 +25,18 @@ function Probe() {
 }
 export function mountDialogProbe() {
   const host = document.createElement("div")
+  // Above the shell's fixed header and tab bar: the end of the body lies under a phone's tab bar.
+  host.style.cssText = "position: fixed; inset: 40% 0 auto; z-index: 30"
   document.body.append(host)
-  createRoot(host).render(<Probe />)
+  createRoot(host).render(
+    <DialogLayersContext.Provider value={createDialogLayers()}><Probe /></DialogLayersContext.Provider>,
+  )
 }
 
 /** Preserve real stored history while removing the payable tag for the footerless case. */
 export async function seedAddressOnlyConversation() {
-  const contacts = ContactStorage.get()
-  const ada = (await contacts.getEntries()).find((entry) => entry.tag === "ada")!
+  const contacts = accountContacts(captureSession())
+  const ada = (await contacts.all()).find((entry) => entry.tag === "ada")!
   await contacts.modifyEntry({ ...ada, tag: undefined }, { address: ada.address })
   window.scrollTo(0, 0)
   window.history.pushState({}, "", `/contacts/${ada.address}`)

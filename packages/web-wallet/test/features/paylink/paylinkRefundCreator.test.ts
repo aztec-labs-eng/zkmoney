@@ -3,15 +3,18 @@
  * another account's refund is refused before anything is proven or recorded.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage, testCore, closeTestSession } from "../../support/page"
+import { openTestSession } from "../../support/session"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { PaylinkTransaction } from "@obsidion/front-core"
+import type { TxHashCallback } from "@obsidion/sdk"
 
 const ONE_KEY = `0x${"11".repeat(32)}`
 const TWO_KEY = `0x${"22".repeat(32)}`
 const SECRET = `0x${"44".repeat(32)}`
 const NOW = 1_800_000_000
 
-const refund = vi.hoisted(() => vi.fn(async () => `0x${"77".repeat(32)}`))
+const refund = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => `0x${"77".repeat(32)}`))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
@@ -24,17 +27,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     secret: { toString: () => SECRET },
   }),
 }))
-await (await import("../../support/seedBootConfig")).seedBootConfig()
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
-  noteSubscribed: vi.fn(),
-}))
-vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 
-const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+const { recoverSponsoredLink } = await import(
+  "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 )
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const link: PaylinkTransaction = {
   action: "Pay To Email",
@@ -54,36 +52,85 @@ const link: PaylinkTransaction = {
 
 const deps = (account: string) =>
   ({
-    wallet: {
-      networkId: "0xnet",
-      node: {
-        getBlockData: async () => ({ header: { globalVariables: { timestamp: BigInt(NOW) } } }),
+    session: openTestSession({
+      sponsors: { context: async () => ({ fpcAddress: {}, policy: {} } as never) },
+      wallet: {
+        networkId: "0xnet",
+        node: {
+          getBlockData: async () => ({ header: { globalVariables: { timestamp: BigInt(NOW) } } }),
+        },
       },
-    },
-    account: { getAddress: () => ({ toString: () => account }) },
-    tokenService: {
-      tokenAddressOrNull: undefined,
-      fetchTokenInformation: async () => ({
-        address: "0xdai",
-        name: "DAI",
-        symbol: "DAI",
-        decimals: 18,
-      }),
-    },
+      account: { getAddress: () => ({ toString: () => account }) },
+      contractService: {},
+      teeSigner: {},
+      token: {
+        tokenAddressOrNull: undefined,
+        fetchTokenInformation: async () => ({
+          address: "0xdai",
+          name: "DAI",
+          symbol: "DAI",
+          decimals: 18,
+        }),
+      },
+    }),
   } as unknown as Parameters<typeof recoverSponsoredLink>[0])
 
 beforeEach(async () => {
   refund.mockClear()
-  await switchSession(activeNamespace()).activity.importHistoricRows([link])
+  await switchSession(
+    activeNamespace(testCore().device),
+    pageSessionDeps(testPage()),
+  ).transfers.importHistoricRows([link])
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("recoverSponsoredLink", () => {
   it("refuses a refund by an account that did not make the link, before proving or recording", async () => {
-    await expect(recoverSponsoredLink(deps(TWO_KEY), "frag")).rejects.toThrow(
-      "Only the account that made this link can take it back",
-    )
+    await expect(recoverSponsoredLink(deps(TWO_KEY), "frag")).rejects.toMatchObject({
+      code: "paylink.notCreator",
+    })
     expect(refund).not.toHaveBeenCalled()
-    expect(await session().activity.all()).toHaveLength(1)
+    expect(await openTestSession().transfers.all()).toHaveLength(1)
+  })
+
+  /** A refund whose hash goes out before it returns, each step noted in `steps`. */
+  const hashing = (steps: string[]) => {
+    const hash = `0x${"77".repeat(32)}`
+    refund.mockImplementationOnce(async (...args: unknown[]) => {
+      steps.push("proved")
+      await (args[2] as { onTxHash: TxHashCallback }).onTxHash(hash, { expiresAtMs: NOW * 1000 })
+      return hash
+    })
+    return hash
+  }
+
+  it("leaves a refund another flow runs to the chain, its Operation begun first and holding the hash", async () => {
+    const steps: string[] = []
+    const hash = hashing(steps)
+    const operations = openTestSession().operations
+    const onTxHash = vi.fn(async () => {
+      steps.push(`hash ${(await operations.get("op-move"))?.state}`)
+    })
+    const run = {
+      operationId: "op-move",
+      background: true,
+      begun: async () => void steps.push("begun"),
+    }
+    await expect(
+      recoverSponsoredLink(deps(ONE_KEY), "frag", undefined, onTxHash, undefined, run),
+    ).resolves.toBe(hash)
+    expect(steps).toEqual(["begun", "proved", "hash sent"])
+    expect(await operations.get("op-move")).toMatchObject({
+      state: "sent",
+      txHash: hash,
+      background: true,
+    })
+  })
+
+  it("settles the creator's own refund once it returns", async () => {
+    const hash = hashing([])
+    await expect(recoverSponsoredLink(deps(ONE_KEY), "frag")).resolves.toBe(hash)
+    const [record] = openTestSession().operations.view.get().records
+    expect(record).toMatchObject({ state: "settled", txHash: hash })
   })
 })

@@ -26,6 +26,7 @@ const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
 const USDC_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458"
 const TABLE = "0x00000000000000000000000000000000000000fb"
+const OPERATOR = "0x00000000000000000000000000000000000000e0"
 const l2 = (byte) => `0x${byte.repeat(32)}`
 
 const shared = {
@@ -38,6 +39,7 @@ const shared = {
   enclaveUrl: "https://enclave.example/rpc",
   nameRegistry: "0xee17cff830cd8344d3908c2e07f1a57d9605efb6",
   resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
+  resolverOperator: OPERATOR,
   l2Broadcaster: l2("08"),
   forwardingTable: TABLE,
   feeToken: DAI,
@@ -85,6 +87,21 @@ test("the pinned deployment lists every bridge of a two-bridge schema 5 manifest
   )
   assert.equal(pinned.portal, USDC_PORTAL)
   assert.equal(pinned.tuple.depositSubsidy, `0x${"b2".repeat(19)}d1`)
+})
+
+test("a bridge's stablecoin withdrawal executor and subsidy reach its tuple", () => {
+  const manifest = twoBridges()
+  Object.assign(manifest.deployments[0].bridges[0], {
+    stablecoinWithdrawalExecutor: `0x${"a1".repeat(19)}e5`,
+    stablecoinWithdrawalSubsidy: `0x${"a1".repeat(19)}55`,
+  })
+  const dai = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }).pinned.tuple
+  const usdc = pinnedOxideDeployment(manifest, { portal: USDC_PORTAL }).pinned.tuple
+
+  assert.equal(dai.stablecoinWithdrawalExecutor, `0x${"a1".repeat(19)}e5`)
+  assert.equal(dai.stablecoinWithdrawalSubsidy, `0x${"a1".repeat(19)}55`)
+  assert.equal(usdc.stablecoinWithdrawalExecutor, undefined)
+  assert.equal(usdc.stablecoinWithdrawalSubsidy, undefined)
 })
 
 test("bridges are found by token, by portal, and as the fee token's", () => {
@@ -408,5 +425,25 @@ test("the manifest's deployments skip one that fails the mainnet gate when asked
   assert.deepEqual(
     oxideManifestDeployments(manifest, gate).map((d) => d.label),
     ["v6.0.0"],
+  )
+})
+
+test("the mainnet gate holds a deployment with a forwarding table to a non-zero resolverOperator", () => {
+  const gate = { requireProdSchema: true }
+  const pinned = (fields) =>
+    pinnedOxideDeployment(
+      { schemaVersion: "5", deployments: [{ ...oneBridge().deployments[0], ...fields }] },
+      { portal: DAI_PORTAL },
+      gate,
+    ).pinned.tuple
+
+  assert.equal(pinned({}).resolverOperator, OPERATOR)
+  for (const resolverOperator of [undefined, `0x${"0".repeat(40)}`]) {
+    assert.throws(() => pinned({ resolverOperator }), /resolverOperator/)
+  }
+  // An entry from before the forwarding table names no operator either.
+  assert.equal(
+    pinned({ forwardingTable: undefined, resolverOperator: undefined }).resolverOperator,
+    undefined,
   )
 })

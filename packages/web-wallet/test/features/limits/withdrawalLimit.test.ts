@@ -9,8 +9,9 @@ import {
   withdrawalLimitProblem,
   withdrawalLimitRefusal,
   withdrawalMaxAtomic,
-} from "../../../src/features/limits/withdrawalLimit"
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
+import { errorMessage } from "../../../src/errors/catalog"
 
 const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)
 /** The source portal's `TX_AMOUNT_CAP()`, as the oxide deployments set it. */
@@ -46,8 +47,17 @@ describe("assertWithinWithdrawalLimit", () => {
 
   it("never names the protocol ceiling as a figure", () => {
     for (const subject of ["withdrawal", "link"] as const) {
-      expect(withdrawalLimitRefusal("protocol", subject)).not.toMatch(/\d/)
+      expect(errorMessage(withdrawalLimitRefusal("protocol", subject))).not.toMatch(/\d/)
     }
+  })
+
+  it("names the public limit in the refusal of a burn over it", () => {
+    expect(errorMessage(withdrawalLimitRefusal("public", "withdrawal"))).toBe(
+      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
+    )
+    expect(errorMessage(withdrawalLimitRefusal("public", "link"))).toBe(
+      `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
+    )
   })
 })
 

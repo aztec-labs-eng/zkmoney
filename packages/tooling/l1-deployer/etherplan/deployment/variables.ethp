@@ -1,0 +1,103 @@
+# The values of the environment. Each instance on the L2 uses them.
+
+variable "chainId" {
+  type = number
+}
+
+variable "registryAddress" {
+  type = address
+  description = "The Aztec registry."
+}
+
+variable "registryCodeHash" {
+  type = bytes32
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "portalOwner" {
+  type = address
+  description = "The owner of Oxide's PortalFactory, which also owns the subsidy contracts of the bridges and the features. The role portalOwner signs its calls."
+}
+
+variable "operationExecutorCodeHash" {
+  type = bytes32
+  description = "The runtime hash of the OperationExecutor, from the built artifact. A subsidy pays only a caller that runs this code."
+}
+
+# The instances. A record has one field for each instance, and the name of the field is the key of the instance. A key
+# has 1 to 12 lowercase letters or digits. A field of a record that has no value must be null: a field that the root
+# reads and that the record does not have is a compile error.
+
+variable "bridges" {
+  type = any
+  description = "One field for each bridge key, with the variables of the bridge module: mixer, the underlying token, the withdrawal price feed, the pinned runtimes, the Portal address with its runtime hash from Oxide's bridges file, plainWithdrawalExecutorFee, fpcBeneficiary, which is null for a bridge without an FPC funder, and nullable fpcInputToken. The pinned runtimes are those of executors that pay the jar of the fees."
+}
+
+variable "channels" {
+  type = any
+  description = "Zero or one field, with mixer."
+}
+
+variable "accounts" {
+  type = any
+  description = "Zero or one field, with mixer, owner, domainOwner, accountFactoryCodeHash, accountImplementationCodeHash, previousAccountMetadataRegistry and existing. existing is null, or it gives the contracts that the accounts adopt: nameRegistry, nameRegistryCodeHash, accountMetadataRegistry, accountMetadataRegistryCodeHash, accountFactory."
+}
+
+variable "fees" {
+  type = any
+  description = "One field, main, with the variables of the fees module."
+}
+
+variable "forwardingTables" {
+  type = any
+  description = "One field for each table, with mixer, owner, initialBeneficiary and previousBeneficiary. The beneficiary is the jar of the fees. initialBeneficiary is fixed at the first deployment of the table."
+}
+
+variable "nameCores" {
+  type = any
+  description = "Zero or one field, with the variables of the name-core module and the keys of its connections: accounts, forwardingTable, and lastForwardingRow, the last row that it writes on the table or null."
+}
+
+variable "nameRows" {
+  type = any
+  description = "One field for each subsidised row of the name-core's table, with the variables of the name-row module and the keys of its connections: nameCore, channel and bridge. mixer and owner are those of the name-core."
+}
+
+variable "acrossFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the across module."
+}
+
+variable "cctpFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the cctp module."
+}
+
+variable "swapFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the swap module."
+}
+
+variable "migrationFeatures" {
+  type = any
+  description = "One field for each old Portal, with the variables of the migration module and destinationBridge, the key of the bridge that takes the migrated funds."
+}
+
+variable "multistepFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the multistep module and skyDaiUsds. skyDaiUsds is null, or it gives the address and codeHash of the Sky converter."
+}
+
+variable "skyFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the sky module, sUsdsBridge and daiBridge. daiBridge is the key of the DAI bridge. When it is null, daiPortal and daiPortalCodeHash give the DAI Portal of another deployment."
+}
+
+variable "forwardingRows" {
+  type = any
+  default = {}
+  description = "The row writes of the name-core on its table, by stable table/row role, with table and bridge keys, the previous row of the chain or null, the factory fees to write and the live values before the call."
+}

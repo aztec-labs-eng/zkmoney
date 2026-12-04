@@ -25,6 +25,7 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL, OXIDE_SELF_SIPA_KEY_LABEL } from "@obsidion/core/constants"
 import type { SipaSelfResolverKeys } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 
 /** Aztec `Fr` (or any field element); only `.toString()` (0x-hex) is used, matching oxide. */
 export interface FieldLike {
@@ -52,7 +53,8 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
   // (a bigint's decimal digits are still valid hex chars!) would silently
   // derive a DIFFERENT key. Fail loud instead.
   if (!/^0x[0-9a-fA-F]+$/.test(secretHex)) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       `deriveScalar: input.toString() must be 0x-hex, got "${secretHex.slice(0, 12)}…"`,
     )
   }
@@ -106,12 +108,35 @@ export function selfSipaResolverKeys(masterSecret: FieldLike): SipaSelfResolverK
  */
 export function deriveSwapEscrowRecoverySalt(masterSecret: FieldLike, swapNonce: Hex): Fr {
   if (!/^0x[0-9a-fA-F]{64}$/.test(swapNonce)) {
-    throw new Error("deriveSwapEscrowRecoverySalt: swapNonce must be 0x-prefixed 32-byte hex")
+    throw new WalletError(
+      "invariant",
+      "deriveSwapEscrowRecoverySalt: swapNonce must be 0x-prefixed 32-byte hex",
+    )
   }
   return new Fr(
     deriveScalar(
       masterSecret,
       `oxide:swap-escrow-recovery-salt:${swapNonce.toLowerCase()}`,
+      Fr.MODULUS,
+    ),
+  )
+}
+
+/**
+ * The salt hiding the recovery account in a swapped payout's `recoveryCommitment`, from `secret` and the nonce
+ * the burn's memo carries, as {@link deriveSwapEscrowRecoverySalt}'s.
+ */
+export function deriveStablecoinPayoutRecoverySalt(secret: FieldLike, nonce: Hex): Fr {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new WalletError(
+      "invariant",
+      "a stablecoin payout's nonce must be 0x-prefixed 32-byte hex",
+    )
+  }
+  return new Fr(
+    deriveScalar(
+      secret,
+      `oxide:stablecoin-payout-recovery-salt:${nonce.toLowerCase()}`,
       Fr.MODULUS,
     ),
   )
@@ -127,14 +152,33 @@ export function deriveSkyEscrowSalts(
   masterSecret: FieldLike,
   nonce: Hex,
 ): { recipient: Fr; recovery: Fr } {
+  return moveSalts(masterSecret, nonce, "sky-escrow")
+}
+
+/**
+ * A vault move's two salts, as {@link deriveSkyEscrowSalts}'s: the secret of the deposit its route
+ * makes into the destination portal, and the salt that hides its recovery account.
+ */
+export function deriveVaultMoveSalts(
+  masterSecret: FieldLike,
+  nonce: Hex,
+): { recipient: Fr; recovery: Fr } {
+  return moveSalts(masterSecret, nonce, "position-move")
+}
+
+function moveSalts(
+  masterSecret: FieldLike,
+  nonce: Hex,
+  label: string,
+): { recipient: Fr; recovery: Fr } {
   if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
-    throw new Error("deriveSkyEscrowSalts: nonce must be 0x-prefixed 32-byte hex")
+    throw new WalletError("invariant", "a move's nonce must be 0x-prefixed 32-byte hex")
   }
   const salt = (purpose: string) =>
     new Fr(
       deriveScalar(
         masterSecret,
-        `oxide:sky-escrow-${purpose}-salt:${nonce.toLowerCase()}`,
+        `oxide:${label}-${purpose}-salt:${nonce.toLowerCase()}`,
         Fr.MODULUS,
       ),
     )

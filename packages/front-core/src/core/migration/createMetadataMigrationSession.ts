@@ -1,24 +1,24 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Network } from "@obsidion/core/constants"
 import {
   MetadataMigrationService,
   readBridgeDestination,
   metadataMigrationContext,
   readNameClaimLog,
-  recordNamesOtherAccount,
+  accountRecordState as readAccountRecordState,
   SipaSelfResolver,
-  resolverSelectionPolicy,
   selectManifestResolverOperator,
   type ContractService,
   type ObsidionAccount,
+  type AccountRecordState,
   type ObsidionWallet,
   type TokenService,
   type MetadataMigrationServiceOptions,
   type MetadataMigrationSource,
   type RefundChallengeSigner,
 } from "@obsidion/sdk"
-import { OxidePortalContract, type R1PublicKeyArg } from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import type { R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
 import { toWebAuthnAuthArg, type PasskeySignResult } from "../../oxide/oxideWebAuthn"
@@ -26,9 +26,13 @@ import {
   metadataMigrationBinding,
   registrationKeyProof,
 } from "../../oxide/metadataMigrationBinding"
-import { readResolverOperatorRecords } from "../../oxide/resolverOperatorRecords"
+import type { DeploymentScans } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
-import { directDepositClaimed, type SIPADepositStore } from "../services/deposits/SIPADepositStore"
+import {
+  claimedSweepsTotal,
+  directDepositKey,
+  type SipaDeposits,
+} from "../../engine/deposits/sipaDeposits"
 import { MetadataMigrationController } from "./MetadataMigrationController"
 import type { MetadataMigrationSteps } from "./metadataMigrationFlow"
 import { MigrationFundingStore } from "./MigrationFundingStore"
@@ -39,7 +43,7 @@ import {
   webAuthnAssertionCodec,
 } from "./savedApprovals"
 import type { UpgradeActivity } from "./upgradeActivity"
-import { logger } from "../../utils/logger"
+import { bestEffort, WalletError } from "../../engine/errors"
 
 export interface MetadataMigrationSessionOptions {
   wallet: ObsidionWallet
@@ -51,9 +55,10 @@ export interface MetadataMigrationSessionOptions {
   metadataCurrent?: OxideEnvTuple
   /** A preceding queued source establishes registration before this source sends. */
   recoveryOnly?: boolean
-  network: Network
   secretKey: Fr
   client: PublicClient
+  scans: DeploymentScans
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   storage: Pick<IStorageAdapter, "getItem" | "setItem">
   lock: StorageLock
   key: string
@@ -65,9 +70,7 @@ export interface MetadataMigrationSessionOptions {
   /** Told of every write, so activity lists this run's batches. */
   activity?: UpgradeActivity
   /** The deposit rail's records: the rail claims the migration's direct deposits. */
-  deposits: Pick<SIPADepositStore, "load" | "get">
-  /** Whether a balance read begun now is stored: a run is done only once it holds all it imported. */
-  confirmBalance?(): Promise<boolean>
+  deposits: Pick<SipaDeposits, "get">
   /** Stores what the source holds; `anchor` is the L1 block its read began at, so no older read lands last. */
   holdings?(amount: bigint, anchor: number): Promise<void>
   source(
@@ -103,8 +106,8 @@ export interface MetadataMigrationSessionOptions {
 async function accountOwner(
   o: Pick<MetadataMigrationSessionOptions, "client" | "current" | "secretKey">,
 ) {
-  // Registration helpers also load AccountStorage. Defer them until composition so exporting
-  // this factory from core does not initialize storage through a circular barrel import.
+  // Deferred until composition, so exporting this factory from core does not load the registration
+  // helpers through a circular barrel import.
   const { createOxideL1Reader, resolveOxideAccountFactory } = await import(
     "../../oxide/oxideRegistrationDeps"
   )
@@ -114,18 +117,18 @@ async function accountOwner(
   )
 }
 
-/** Whether the account's L1 record still names another account or rollup. L1 reads only. */
-export async function accountRecordStale(
+/** How the account's L1 record relates to it on the destination rollup. L1 reads only. */
+export async function accountRecordState(
   o: Pick<
     MetadataMigrationSessionOptions,
     "account" | "current" | "metadataCurrent" | "secretKey" | "client"
   >,
-): Promise<boolean> {
+): Promise<AccountRecordState> {
   const [destination, owner] = await Promise.all([
     readBridgeDestination(o.client, o.metadataCurrent ?? o.current),
     accountOwner(o),
   ])
-  return recordNamesOtherAccount(
+  return readAccountRecordState(
     o.client,
     destination.metadataRegistry,
     owner,
@@ -141,13 +144,25 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const separateAsset = o.current.portal.toLowerCase() !== metadataCurrent.portal.toLowerCase()
   if (
     separateAsset &&
-    ["chainId", "rollupVersion", "forwardingTable", "accountMetadataRegistry", "sipaFactory"].some(
+    [
+      "chainId",
+      "rollupVersion",
+      "forwardingTable",
+      "accountMetadataRegistry",
+      "sipaFactory",
+      "depositSIPAFactory",
+      "registrationSIPAFactory",
+      "addPasskeySIPAFactory",
+    ].some(
       (field) =>
         String(o.current[field as keyof OxideEnvTuple]).toLowerCase() !==
         String(metadataCurrent[field as keyof OxideEnvTuple]).toLowerCase(),
     )
   )
-    throw new Error("Migration asset and registration must use the same destination deployment")
+    throw new WalletError(
+      "config.invalid",
+      "Migration asset and registration must use the same destination deployment",
+    )
   const depositDestination = separateAsset
     ? {
         ...destination,
@@ -158,15 +173,11 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         depositSubsidy: o.current.depositSubsidy as Address,
       }
     : destination
-  const records = await readResolverOperatorRecords(
-    o.client,
-    destination.metadataRegistry,
-    o.current,
-  )
+  const records = await o.scans.operatorRecords(destination.metadataRegistry, o.current).read()
   const resolver = selectManifestResolverOperator(records, {
     forwardingTable: destination.forwardingTable,
+    resolverOperator: o.current.resolverOperator,
     resolverGatewayUrl: o.current.resolverGatewayUrl,
-    ...resolverSelectionPolicy(o.network),
   })
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
   const owner = await accountOwner(o)
@@ -184,23 +195,26 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const gate = new ApprovalGate()
   // A failed read leaves the last stored figure until a read succeeds.
   const holdings = async (): Promise<boolean> => {
-    if (!o.holdings) return true
-    try {
-      const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
-      const amount = await service.holdings()
-      if (amount !== undefined) await o.holdings(amount, anchor)
-      return true
-    } catch (error) {
-      logger.warn("[upgrade] holdings read failed:", error)
-      return false
-    }
+    const store = o.holdings
+    if (!store) return true
+    return (
+      (await bestEffort(
+        "balance.unread",
+        (async () => {
+          const anchor = Number(await o.client.getBlockNumber({ cacheTime: 0 }))
+          const amount = await service.holdings()
+          if (amount !== undefined) await store(amount, anchor)
+          return true
+        })(),
+      )) ?? false
+    )
   }
   const source = await o.source(
     {
       ...context,
       destination: depositDestination,
       directDepositClaimed: (recipientCommitment) =>
-        directDepositClaimed(o.deposits, recipientCommitment),
+        o.deposits.get(directDepositKey(recipientCommitment)).then(claimedSweepsTotal),
       // The coordinates of every direct batch the account's runs saved on this device, planned
       // ones included, so no new batch repeats one. Storage only, no chain read.
       reservedCoordinates: async () => {
@@ -236,7 +250,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     source,
     client: o.client,
     wallet: o.wallet,
-    confirmBalance: o.confirmBalance,
     record: {
       l2Address: o.account.getAddress().toString() as Hex,
       rollupVersion: destination.rollupVersion,
@@ -246,7 +259,11 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
     nameClaim: async () => {
       const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)
-      if (!claim) throw new Error("No existing name claim is available for migration")
+      if (!claim)
+        throw new WalletError(
+          "migration.nameClaimMissing",
+          "No existing name claim is available for migration",
+        )
       return {
         kind: "nameClaim",
         ...(await bindingWitness(claim.nameHash)),
@@ -269,7 +286,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     subscribe: (...args) => service.subscribe(...args),
     recoverRemaining: (...args) => service.recoverRemaining(...args),
     reconcileRemaining: (...args) => service.reconcileRemaining(...args),
-    confirmBalance: () => service.confirmBalance(),
   }
   return {
     service,

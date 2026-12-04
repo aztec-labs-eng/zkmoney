@@ -1,9 +1,9 @@
 /**
  * Apply SQL migrations from src/db/migrations/ in lexical order. Idempotent —
  * each file uses `IF NOT EXISTS`, and any `already exists` / `does not exist`
- * error is treated as a skip. Mirrors ens-gateway/src/db/migrate.ts.
+ * error is treated as a skip.
  *
- * Runs as a one-off ECS task on the image about to be deployed (.github/scripts/db-migrate.sh), so
+ * Runs as a one-off ECS task on the image about to be deployed (packages/tooling/deployctl/bash/backend/run_db_migration.sh), so
  * it resolves DATABASE_URL from SSM exactly as app.ts does rather than expecting it in the task
  * definition.
  */

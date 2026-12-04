@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it, vi } from "vitest"
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
+import { createTransfers } from "@obsidion/front-core/headless"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
 import { botRequests, watchRequestStatus } from "../src/pipeline/mount.ts"
 
@@ -13,7 +13,7 @@ describe("request status", () => {
   it("reports a decline only once it is saved, and the retry that lands reports it once", async () => {
     const path = join(dir, "store.json")
     const { db } = new FileStorageAdapter(path)
-    const bot = botRequests(db, createActivity({ db }))
+    const bot = botRequests(db, createTransfers({ db, now: () => Date.now() }))
     const { requests } = bot
     await requests.add({
       id: "r1",

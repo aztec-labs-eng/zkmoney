@@ -9,7 +9,12 @@
  */
 
 import type { WithdrawalGroupLeg, WithdrawalPhase } from "@obsidion/core/types"
-import type { QueueStatus, SwapEscrowLayout, SwapEscrowOutput } from "@obsidion/sdk"
+import type {
+  BridgeOutProviderId,
+  QueueStatus,
+  SwapEscrowLayout,
+  SwapEscrowOutput,
+} from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type { Failure } from "../../../engine/errors"
 
@@ -56,13 +61,13 @@ export interface WithdrawalRecord {
   localId: string
 
   /**
-   * Op-id minted at submit so proving-progress stage events can correlate to
+   * Op-id minted at submit so the stages the send reports can correlate to
    * this row before the L2 tx hash is known.
    */
   operationId?: string
 
   /**
-   * Pre-mine in-flight status mirrored from proving-progress: SIMULATING →
+   * Pre-mine in-flight status mirrored from the reported stages: SIMULATING →
    * PROVING → MINING. Drives the activity-row in-flight bubble copy. Cleared
    * once the row reaches a terminal phase.
    */
@@ -151,10 +156,7 @@ export interface WithdrawalRecord {
   /** The least ETH the gas swap must pay (bigint as string). Absent when it is 0. */
   swapMinEthForGas?: string
 
-  /**
-   * The Sky savings move a rebuilt burn funds: what its escrow, `recipient`, commits to, read off
-   * the burn's recovery memo. `savingsMoveOfWithdrawal` turns it back into the move.
-   */
+  /** The Sky savings move a burn funds: what its escrow, `recipient`, commits to. */
   skyMove?: {
     direction: "in" | "out"
     factory: Address
@@ -169,10 +171,61 @@ export interface WithdrawalRecord {
     value?: string
   }
 
+  /**
+   * A payout the stablecoin withdrawal executor swaps at release: the burn pays `recipient`, and the executor swaps
+   * `daiForGas` to ETH, then the rest into `output`. A swap that cannot pay `minOut` reverts the release, and the
+   * payout's recovery account can then `recover` it as DAI. `receivedAmount` counts `output`.
+   */
+  stablecoinPayout?: {
+    output: "DAI" | "USDC" | "USDT"
+    /** The least the recipient gets, in `output`'s units (bigint as string); 0 for DAI. */
+    minOut: string
+    /** DAI the executor swaps to ETH for gas (bigint as string). Absent without a gas share. */
+    daiForGas?: string
+    /** What the payout's recovery salt derives from. */
+    nonce: Hex
+    /** What the quote at confirm expected, in `output`'s units (bigint as string); absent on a rebuilt record. */
+    estimatedOut?: string
+    /** The ETH the quote at confirm expected for gas, wei (bigint as string). */
+    estimatedGasOut?: string
+    /** The ETH the release bought for gas, wei (bigint as string). "0" when the pool was off the price feed and the
+     *  executor left the DAI in `output`. Absent until the release is read. */
+    gasDelivered?: string
+  }
+
+  /** The vault move a burn funds through the multi-step executor; its move record holds the rest. */
+  vaultMove?: {
+    holdingId: string
+    nonce: Hex
+  }
+
+  /**
+   * A bridge-out: the burn pays `swapEscrow`, an Across escrow from `swapEscrowFactory`, which swaps
+   * the DAI into `swapOutput` and deposits it to Across for `recipient` on `chainId`.
+   */
+  bridgeOut?: {
+    /** The bridge that carries it. */
+    provider: BridgeOutProviderId
+    chainId: number
+    chainName: string
+    /** Output-token units the recipient receives at the swap floor (bigint as string). */
+    minReceived: string
+    /** Input-token units Across keeps (bigint as string). */
+    acrossFee: string
+    nonce: Hex
+    recoveryCommitment: Hex
+    relayerTip: string
+    /** The Across fill on `chainId`, once it lands. */
+    fillTxHash?: Hex
+    /** Output-token units the fill paid the recipient (bigint as string), once read. */
+    filledAmount?: string
+  }
+
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 
-  /** L1 tx of the `recoverERC20` that moved the escrow's DAI to `recoveryTarget`. */
+  /** L1 tx of the recovery that moved the DAI to `recoveryTarget`: the escrow's `recoverERC20`, or the stablecoin
+   *  executor's `recover`. */
   recoveryTxHash?: Hex
 
   /** Where a recovery sent the DAI. */
@@ -233,6 +286,13 @@ export interface WithdrawalRecord {
 
   /** Hash of the link's secret, used to match a reopened link without storing it. */
   paylinkId?: string
+
+  /**
+   * The burn's finalization request, as its tx broadcast it (oxide-lib `encodeFinalizationData`). A
+   * release or a recovery builds from it, with no recovery events, which for a link's burn only the
+   * link's keys read.
+   */
+  finalizationRequest?: Hex
 
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string

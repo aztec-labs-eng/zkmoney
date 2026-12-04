@@ -24,7 +24,7 @@ import {
   type PlainWithdrawalContext,
 } from "../../src/index.js"
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import {
   planWithdrawal,
   type WithdrawalOptions,
@@ -278,7 +278,7 @@ describe("TokenService (OxideToken)", () => {
         contractService,
         tokenContract.address,
         { from: from.getAddress(), recipient, amount },
-        withdrawal,
+        { ...withdrawal, stablecoin: undefined },
       )
       return {
         ...operation,
@@ -411,12 +411,12 @@ describe("TokenService (OxideToken)", () => {
       // Two acceptable local failure modes, both pre-submission:
       //   - the private kernel tail asserts gasUsed <= gasLimits in-circuit,
       //     so proveTx throws "Circuit execution failed: The gas used
-      //     exceeds the gas limits" (what 4.3.0 does today);
+      //     exceeds the gas limits";
       //   - the wallet's own pre-submission guard throws the typed
       //     ProvenGasExceedsLimitsError (defense-in-depth backstop, fires if
       //     a proven tx ever materializes over-limit).
       await expect(batchCall.send(sendOptions)).rejects.toThrow(
-        /gas used exceeds the gas limits|ProvenGasExceedsLimitsError/i,
+        /gas used exceeds the gas limits|Proven tx gas exceeds the limits/i,
       )
 
       // Failure happened BEFORE node submission — nothing landed on-chain.

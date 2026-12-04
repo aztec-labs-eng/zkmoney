@@ -13,7 +13,6 @@ import {
   extractTeeNotes,
   extractWithdrawalMessageHashes,
 } from "@oxide/oxide-lib/da_extractors.js"
-import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { buildWithdrawalOperationDigest } from "@oxide/tee-enclave/digest.js"
 import { k1NoteSignatureToRS } from "@oxide/tee-enclave/signer.js"
 import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
@@ -21,6 +20,7 @@ import { verifyEcdsa } from "@oxide/tee-enclave/libsecp256k1_signer.js"
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
 
 import { recoverBurnWithdrawals } from "../../../src/oxide/withdrawal/burnWithdrawals.js"
+import { decodeWalletWithdrawalPayload } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
 import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import type { PaylinkService, PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import { registerEscrow } from "../../../src/services/paylink/claim/paylinkVoucher.js"
@@ -128,7 +128,7 @@ async function describeWithdrawals(
       const nonZero = !(r.toBuffer().every((b) => b === 0) && s.toBuffer().every((b) => b === 0))
       const signedByEnclave =
         nonZero && verifyEcdsa(Buffer.concat([r.toBuffer(), s.toBuffer()]), digest.toBuffer(), pub)
-      const { recipient, relayerTip } = decodePlainWithdrawalPayload(data.userPayload)
+      const { recipient, relayerTip } = decodeWalletWithdrawalPayload(data.userPayload)
       return {
         executor: data.executor,
         recipient,

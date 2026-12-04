@@ -5,6 +5,7 @@ import {
   brandEvidence,
   currentIsIosInAppBrowser,
   currentAppDropsOpenLink,
+  currentIsXInAppBrowser,
   currentInAppUpFront,
   currentIsInAppBrowser,
   currentOpenInBrowserHref,
@@ -33,6 +34,9 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/126.0.2592.56 Version/18.0 Mobile/15E148 Safari/604.1",
   iosDuckDuckGo:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 DuckDuckGo/7 Safari/605.1.15",
+  /** An app's WKWebView on an iPad, which asks for the desktop site: a Mac's string, no Safari. */
+  ipadDesktopWebView:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
   iosWebView:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
@@ -194,6 +198,18 @@ describe("the live browser", () => {
     }
   })
 
+  it("reads an app's web view on an iPad as an iOS in-app browser, and the same string on a Mac as nothing", () => {
+    vi.stubGlobal("navigator", { userAgent: UA.ipadDesktopWebView, maxTouchPoints: 5 })
+    expect(currentIsIosInAppBrowser()).toBe(true)
+    expect(currentInAppUpFront()).toBe("leave")
+    expect(currentOpenInBrowserHref(page)).toBe("x-safari-https://launch.zk.money/")
+
+    vi.stubGlobal("navigator", { userAgent: UA.ipadDesktopWebView, maxTouchPoints: 0 })
+    expect(currentIsIosInAppBrowser()).toBe(false)
+    expect(currentInAppUpFront()).toBeUndefined()
+    expect(currentOpenInBrowserHref(page)).toBeUndefined()
+  })
+
   it("answers no without a navigator", () => {
     vi.stubGlobal("navigator", undefined)
     expect(currentIsIosInAppBrowser()).toBe(false)
@@ -339,7 +355,6 @@ describe("the live browser", () => {
     expect(currentOpenInBrowserHref(page)).toBe("x-safari-https://launch.zk.money/")
     expect(inAppBrowserRefusal({ name: "NotAllowedError", message: "" })).toEqual({
       name: "InAppBrowser",
-      message: "",
     })
 
     vi.stubGlobal("navigator", { userAgent: UA.iosTelegram, standalone: true })
@@ -352,13 +367,16 @@ describe("the live browser", () => {
     const androidX = `${UA.androidWebView} TwitterAndroid`
     for (const userAgent of [UA.iosX, androidX]) {
       vi.stubGlobal("navigator", { userAgent })
+      expect(currentIsXInAppBrowser()).toBe(true)
       expect(currentAppDropsOpenLink()).toBe(true)
     }
     for (const userAgent of [UA.iosInstagram, UA.androidWebView]) {
       vi.stubGlobal("navigator", { userAgent })
+      expect(currentIsXInAppBrowser()).toBe(false)
       expect(currentAppDropsOpenLink()).toBe(false)
     }
     vi.stubGlobal("navigator", { userAgent: UA.iosX, standalone: true })
+    expect(currentIsXInAppBrowser()).toBe(false)
     expect(currentAppDropsOpenLink()).toBe(false)
   })
 })
@@ -426,7 +444,7 @@ describe("inAppBrowserRefusal", () => {
 
   it("reads a closed sheet as the in-app browser only in an iOS web view", () => {
     vi.stubGlobal("navigator", { userAgent: UA.iosX })
-    expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser", message: closed.message })
+    expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser" })
     for (const userAgent of [UA.iosSafari, UA.androidChromeStale]) {
       vi.stubGlobal("navigator", { userAgent })
       expect(inAppBrowserRefusal(closed)).toBeUndefined()
@@ -443,11 +461,9 @@ describe("inAppBrowserRefusal", () => {
     vi.stubGlobal("navigator", { userAgent: UA.macSafari })
     expect(inAppBrowserRefusal(new DOMException("no", "NotSupportedError"))).toEqual({
       name: "NotSupportedError",
-      message: "no",
     })
     expect(inAppBrowserRefusal({ name: "NotSupportedError" })).toEqual({
       name: "NotSupportedError",
-      message: "",
     })
   })
 })

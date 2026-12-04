@@ -1,10 +1,10 @@
-import * as actual from "../../../src/features/onboarding/useDepositWatch"
+import * as actual from "../../../../wallet-features/src/flows/sipa/useDepositWatch"
 import { fixtureState } from "./control"
 
-export * from "../../../src/features/onboarding/useDepositWatch"
-export const useDepositWatch: typeof actual.useDepositWatch = (address) => {
+export * from "../../../../wallet-features/src/flows/sipa/useDepositWatch"
+export const useDepositWatch: typeof actual.useDepositWatch = (session, address) => {
   const active = fixtureState()
-  const observed = actual.useDepositWatch(active ? null : address)
+  const observed = actual.useDepositWatch(session, active ? null : address)
   if (!active || !address) return observed
   return new URLSearchParams(location.search).get("registrationFixture") === "short"
     ? {

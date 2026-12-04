@@ -1,6 +1,8 @@
+/** The hook's no-double-send guard: one announce per request, across remounts and racing taps. */
 import { act } from "react"
-import { createRoot } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const h = vi.hoisted(() => ({
@@ -9,12 +11,8 @@ const h = vi.hoisted(() => ({
   announced: [] as string[],
 }))
 const wallet = { sendTx: h.sendTx }
-const account = { getAddress: () => "0xuser" }
+const account = { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`) }
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildClaimSponsorPayload: async () => ({}),
@@ -30,29 +28,17 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     return { request: async () => ({ calls: [] }) }
   },
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} }),
-  noteSubscribed: () => {},
-}))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: () => {} }))
-vi.mock("../../../src/features/requests/requestLinkCreation", () => ({
-  requestLinkOrigin: () => "https://wallet.zk.money",
-}))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "mainnet" }) }))
 
 const { decodeLinkFragment } = await import("@obsidion/sdk")
-const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
-const { getOperationStore } = await import("../../../src/features/operations/operations")
-const { operationEntry } = await import("../../support/operations")
-const { closeSession } = await import("../../../src/platform/session")
+const { requestLinkOrigin } = await import(
+  "@obsidion/wallet-features/flows/requests/requestLinkCreation"
+)
+const { useShortRequestLink } = await import(
+  "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+)
+const { sessionShortLinks } = await import("@obsidion/wallet-features/flows/requests/shortLinks")
+const { useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-
-/** The bell's record of the latest publish. */
-const lastPublish = () =>
-  getOperationStore()
-    .list()
-    .filter((r) => r.flow === "request-link")
-    .sort((a, b) => b.startedAt - a.startedAt)[0]
 
 let CODE = {
   requestId: "0x0a1b",
@@ -61,7 +47,6 @@ let CODE = {
   expiresAt: 0,
 }
 let requests = 0
-let setShortLink: MockInstance
 
 /** The seed a short URL carries, as the announce sees it. */
 function seedOf(url: string): string {
@@ -69,15 +54,15 @@ function seedOf(url: string): string {
 }
 
 /** Every mounted probe: each unmounts before its session closes. */
-const roots: ReturnType<typeof createRoot>[] = []
+const roots: ReturnType<typeof pageRoot>[] = []
 
 async function mount() {
   let seen: ReturnType<typeof useShortRequestLink> | undefined
   const Probe = () => {
-    seen = useShortRequestLink(CODE)
+    seen = useShortRequestLink(useSession(), CODE)
     return null
   }
-  const root = createRoot(document.createElement("div"))
+  const root = pageRoot(document.createElement("div"))
   roots.push(root)
   await act(async () => root.render(<Probe />))
   const hook = () => seen!
@@ -92,21 +77,24 @@ describe("useShortRequestLink", () => {
     h.announced.length = 0
     h.sendTx.mockReset()
     h.enabled = true
-    setShortLink = vi.spyOn(openTestSession({ wallet, account }).requests, "setShortLink")
+    const session = openTestSession({
+      wallet,
+      account,
+      contractService: {},
+      sponsors: { context: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} } as never) },
+    })
+    // The session builds its short links over its own services: these are swapped in after.
+    Object.defineProperty(session, "shortLinks", {
+      value: sessionShortLinks(session, session.requests),
+    })
+    const { page } = session
+    // Request links open on the production wallet's origin, as a deploy there mints them.
+    page.platform.links.requestOrigin = (network) =>
+      requestLinkOrigin("https://wallet.zk.money", network)
   })
   afterEach(async () => {
-    setShortLink.mockRestore()
     await act(async () => roots.splice(0).forEach((root) => root.unmount()))
-    closeSession()
-  })
-
-  it("shares the code's own link, and publishes nothing, on a deployment with no locator", async () => {
-    h.enabled = false
-    const hook = await mount()
-    expect(hook().url).toBe(CODE.url)
-    await act(async () => hook().publish())
-    expect(h.announced).toEqual([])
-    expect(h.sendTx).not.toHaveBeenCalled()
+    closeTestSession()
   })
 
   it("publishes the link it shares, once", async () => {
@@ -137,53 +125,5 @@ describe("useShortRequestLink", () => {
     expect(h.sendTx).toHaveBeenCalledTimes(1)
     expect(again().status).toBe("ready")
     expect(beside().status).toBe("ready")
-  })
-
-  it("after a failed publish, shares a fresh link and publishes that one", async () => {
-    h.sendTx.mockRejectedValueOnce(new Error("rejected")).mockResolvedValue({})
-    const hook = await mount()
-    const first = hook().url!
-    await act(async () => hook().publish())
-    const second = hook().url!
-    expect(second).not.toBe(first)
-    await act(async () => hook().publish())
-    expect(h.announced).toEqual([seedOf(first), seedOf(second)])
-  })
-
-  it("puts the short link in the QR only once its tx landed, and the bell says so", async () => {
-    let land!: () => void
-    h.sendTx.mockReturnValue(new Promise((resolve) => (land = () => resolve({}))))
-    const hook = await mount()
-    expect(hook().status).toBe("idle")
-    expect(hook().qrUrl).toBe(CODE.url)
-    await act(async () => hook().publish())
-    expect(hook().status).toBe("publishing")
-    expect(hook().qrUrl).toBe(CODE.url)
-    expect(lastPublish()).toMatchObject({ state: "local", summary: "Request for any amount" })
-    await act(async () => land())
-    expect(hook().status).toBe("ready")
-    expect(hook().qrUrl).toBe(hook().url)
-    expect(hook().qrUrl).not.toBe(CODE.url)
-    expect(setShortLink).toHaveBeenLastCalledWith(CODE.requestId, hook().url)
-    expect(operationEntry(lastPublish())).toMatchObject({
-      title: "Request link ready",
-      description: "Request for any amount",
-      severity: "success",
-      target: { type: "request.share", requestId: CODE.requestId },
-    })
-  })
-
-  it("a failed publish keeps the code's link in the QR, and the bell reports it", async () => {
-    h.sendTx.mockRejectedValue(new Error("rejected"))
-    const hook = await mount()
-    await act(async () => hook().publish())
-    expect(hook().status).toBe("failed")
-    expect(hook().qrUrl).toBe(CODE.url)
-    expect(operationEntry(lastPublish())).toMatchObject({
-      title: "Request link not published",
-      description: "Request for any amount. It didn't go through. Share again for a new link.",
-      severity: "error",
-      target: { type: "request.share", requestId: CODE.requestId },
-    })
   })
 })

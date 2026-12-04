@@ -1,112 +1,43 @@
 import { SOURCE_GENERATION_PROTOCOL } from "@obsidion/core/types"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-
-const h = vi.hoisted(() => ({
-  versions: new Map<string, string>(),
-  rollups: new Map<string, string>(),
-  getNodeInfo: vi.fn(),
-  getSecretKey: vi.fn(async () => "0x01"),
-}))
-
-vi.mock("@obsidion/sdk", () => ({
-  createNode: (url: string, apiKey?: string) => ({
-    getNodeInfo: () => h.getNodeInfo(url, apiKey),
-  }),
-  WebAuthnAlphaAuthProvider: class {},
-}))
-vi.mock("../../src/config/env", () => ({
-  getConfig: () => ({
-    nodeUrl: "https://v6.rpc.example",
-    nodeApiKey: "key",
-    sourceRollupApiKey: "build-key",
-    sourceRollups: [{ nodeUrl: "https://v6r.rpc.example" }, { nodeUrl: "https://v5r.rpc.example" }],
-  }),
-}))
-vi.mock("../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: h.getSecretKey }),
-}))
-
-const { WebAuthnAlphaAuthProvider } = await import("@obsidion/sdk")
-const {
+import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { IPHONE_BB_SETTINGS, offMacUserAgent, onMacUserAgent } from "../support/macUserAgent"
+import {
   checkedModule,
-  isOtherGeneration,
   loadSourceGeneration,
-  nodeAztecMajor,
-  retiredRollupMajor,
+  openSourceGenerationSession,
   sourceAccountKeys,
   withSourceSigner,
-} = await import("../../src/platform/sourceGeneration")
+} from "../../src/platform/sourceGeneration"
 
-beforeEach(() => {
-  h.getNodeInfo.mockReset()
-  h.getNodeInfo.mockImplementation(async (url: string) => ({
-    nodeVersion: h.versions.get(url),
-    l1ContractAddresses: { rollupAddress: h.rollups.get(url) ?? "0x00" },
-  }))
-  h.versions.set("https://v6.rpc.example", "6.0.0")
+const ROOT = "a1".repeat(64)
+const BACKUP = "b2".repeat(64)
+const signerOf = (
+  key: string,
+  sign = async (challenge: Buffer) => `raw ${challenge.toString("hex")}`,
+) =>
+  Object.assign(Object.create(WebAuthnAlphaAuthProvider.prototype), {
+    getPubkeys: async () => [
+      Buffer.from(key.slice(0, 64), "hex"),
+      Buffer.from(key.slice(64), "hex"),
+    ],
+    signChallenge: sign,
+  })
+/** A session signing as `provider` over `record`, its account at `address`. */
+const sessionOn = (provider: unknown, address: string, record?: object) => ({
+  account: { getAddress: () => address, getAuthProvider: () => provider } as never,
+  auth: {
+    sessionKeys: async () => ({ secretKey: { toString: () => "0x01" }, authProvider: provider }),
+    accountRecord: async () => record,
+    providerFor: () => provider,
+  } as never,
 })
-
-describe("nodeAztecMajor", () => {
-  it("reads the major version, whatever the patch or prefix", async () => {
-    h.versions.set("https://a.example", "v5.0.0")
-    await expect(nodeAztecMajor("https://a.example")).resolves.toBe("5")
-  })
-
-  it("asks a node once, and again after a failed read", async () => {
-    h.getNodeInfo.mockRejectedValueOnce(new Error("down"))
-    await expect(nodeAztecMajor("https://b.example")).rejects.toThrow("down")
-    h.versions.set("https://b.example", "5.2.0")
-    await expect(nodeAztecMajor("https://b.example")).resolves.toBe("5")
-    await nodeAztecMajor("https://b.example")
-    expect(h.getNodeInfo).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe("isOtherGeneration", () => {
-  it("compares the source node's major version with the active node's", async () => {
-    h.versions.set("https://v5.rpc.example", "5.2.0")
-    h.versions.set("https://v6b.rpc.example", "6.1.0")
-    await expect(isOtherGeneration("https://v5.rpc.example")).resolves.toBe(true)
-    await expect(isOtherGeneration("https://v6b.rpc.example")).resolves.toBe(false)
-  })
-})
-
-describe("retiredRollupMajor", () => {
-  it("names the major of a source rollup on another generation, and nothing for the active one", async () => {
-    h.versions.set("https://v5r.rpc.example", "5.2.0")
-    h.rollups.set("https://v5r.rpc.example", "0x5555")
-    h.versions.set("https://v6r.rpc.example", "6.1.0")
-    h.rollups.set("https://v6r.rpc.example", "0x6666")
-    await expect(retiredRollupMajor("0x5555")).resolves.toBe("5")
-    await expect(retiredRollupMajor("0x6666")).resolves.toBeUndefined()
-    await expect(retiredRollupMajor("0x7777")).resolves.toBeUndefined()
-  })
-
-  it("still names the source rollup's major when the active node does not answer", async () => {
-    vi.resetModules()
-    const fresh = await import("../../src/platform/sourceGeneration")
-    h.versions.set("https://v5r.rpc.example", "5.2.0")
-    h.rollups.set("https://v5r.rpc.example", "0x5555")
-    h.getNodeInfo.mockImplementation(async (url: string) => {
-      if (url === "https://v6.rpc.example") throw new Error("down")
-      return {
-        nodeVersion: h.versions.get(url),
-        l1ContractAddresses: { rollupAddress: h.rollups.get(url) ?? "0x00" },
-      }
-    })
-    await expect(fresh.retiredRollupMajor("0x5555")).resolves.toBe("5")
-  })
-})
-
-describe("the probe's API key", () => {
-  it("sends the active node its own key and a source node the build's", async () => {
-    vi.resetModules()
-    const fresh = await import("../../src/platform/sourceGeneration")
-    h.versions.set("https://v5.rpc.example", "5.2.0")
-    await fresh.isOtherGeneration("https://v5.rpc.example")
-    expect(h.getNodeInfo).toHaveBeenCalledWith("https://v6.rpc.example", "key")
-    expect(h.getNodeInfo).toHaveBeenCalledWith("https://v5.rpc.example", "build-key")
-  })
+const twoKey = (pubkey: string, isMskRoot: boolean) => ({
+  credentialId: `${pubkey.slice(0, 4)}-credential`,
+  l2Address: "0x0002",
+  pubkey,
+  isMskRoot,
+  passkeySet: [ROOT, BACKUP],
 })
 
 describe("loadSourceGeneration", () => {
@@ -136,13 +67,64 @@ describe("checkedModule", () => {
   })
 })
 
+describe("openSourceGenerationSession", () => {
+  /** A page whose profile names one v5 node; each test takes its own, so no session carries over. */
+  const pageOn = (nodeUrl: string) =>
+    ({
+      config: { sourceRollups: [{ nodeUrl }] },
+      chain: { nodeGenerations: { major: async () => "5", isOther: async () => true } },
+    } as never)
+  /** The v5 bundle as the build serves it; its PXE store admits one session per rollup at a time. */
+  const heldStoreBundle = () => {
+    let held = false
+    const open = vi.fn(async () => {
+      if (held) throw Object.assign(new Error("pool is busy"), { name: "SqlitePoolBusyError" })
+      held = true
+      return { address: "0xv5" }
+    })
+    return async () =>
+      ({ protocol: SOURCE_GENERATION_PROTOCOL, aztecVersion: "5.2.0", open } as never)
+  }
+
+  it("reads the old network through one session when a backup add moves the account", async () => {
+    const v5 = "https://v5-moved.rpc.example"
+    const page = pageOn(v5)
+    const bundle = heldStoreBundle()
+    const oneKey = sessionOn(signerOf(ROOT), "0x0001")
+    const rotated = sessionOn(signerOf(ROOT), "0x0002", twoKey(ROOT, true))
+
+    const before = await openSourceGenerationSession(page, v5, oneKey.account, oneKey.auth, bundle)
+    const after = await openSourceGenerationSession(page, v5, rotated.account, rotated.auth, bundle)
+
+    expect(after).toBe(before)
+  })
+
+  it("reads the root's account under the backup passkey, which cannot sign there", async () => {
+    const v5 = "https://v5-backup.rpc.example"
+    const page = pageOn(v5)
+    const bundle = heldStoreBundle()
+    const root = sessionOn(signerOf(ROOT), "0x0002", twoKey(ROOT, true))
+    const backup = sessionOn(signerOf(BACKUP), "0x0002", twoKey(BACKUP, false))
+
+    const keys = await sourceAccountKeys(backup.account, backup.auth)
+    expect(keys.passkey.publicKey).toEqual({
+      x: `0x${ROOT.slice(0, 64)}`,
+      y: `0x${ROOT.slice(64)}`,
+    })
+    await expect(keys.passkey.sign(new Uint8Array(32))).rejects.toMatchObject({
+      code: "backupPasskey.firstPasskeyRequired",
+    })
+    const opened = await openSourceGenerationSession(page, v5, root.account, root.auth, bundle)
+    await expect(
+      openSourceGenerationSession(page, v5, backup.account, backup.auth, bundle),
+    ).resolves.toBe(opened)
+  })
+})
+
 describe("withSourceSigner", () => {
   it("gives each overlapping build its own signer, one build at a time", async () => {
-    const auth = Object.assign(Object.create(WebAuthnAlphaAuthProvider.prototype), {
-      getPubkeys: async () => [Buffer.from("01", "hex"), Buffer.from("02", "hex")],
-      signChallenge: async (challenge: Buffer) => `raw ${challenge.toString("hex")}`,
-    })
-    const keys = await sourceAccountKeys({ getAuthProvider: () => auth } as never)
+    const { account, auth } = sessionOn(signerOf(ROOT), "0x0001")
+    const keys = await sourceAccountKeys(account, auth)
     const through = (run: string) =>
       ((sign: (c: Uint8Array) => Promise<unknown>) => async (c: Uint8Array) =>
         `${run}: ${await sign(c)}`) as never
@@ -159,5 +141,33 @@ describe("withSourceSigner", () => {
     expect(await a).toBe("a: raw aa")
     expect(await b).toBe("b: raw bb")
     expect(await keys.passkey.sign(new Uint8Array([0xcc]))).toBe("raw cc")
+  })
+})
+
+describe("the v5 bundle's bb.js start", () => {
+  afterEach(offMacUserAgent)
+
+  /** The bb.js settings the page hands the v5 bundle, which starts its own bb.js on them. */
+  async function bundleSettings(nodeUrl: string) {
+    const open = vi.fn(async (_params: { bb: object }) => ({ address: "0xv5" }))
+    const bundle = async () =>
+      ({ protocol: SOURCE_GENERATION_PROTOCOL, aztecVersion: "5.2.0", open } as never)
+    const page = {
+      config: { sourceRollups: [{ nodeUrl }] },
+      chain: { nodeGenerations: { major: async () => "5", isOther: async () => true } },
+    } as never
+    const { account, auth } = sessionOn(signerOf(ROOT), "0x0001")
+    await openSourceGenerationSession(page, nodeUrl, account, auth, bundle)
+    return open.mock.calls[0]![0].bb
+  }
+
+  it("gives a desktop-mode iPad the iPhone settings", async () => {
+    onMacUserAgent(5)
+    expect(await bundleSettings("https://v5-ipad.rpc.example")).toEqual(IPHONE_BB_SETTINGS)
+  })
+
+  it("gives a Mac none of them", async () => {
+    onMacUserAgent(0)
+    expect(await bundleSettings("https://v5-mac.rpc.example")).toEqual({})
   })
 })

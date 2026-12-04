@@ -1,0 +1,286 @@
+// @vitest-environment node
+/** The request landing's flows: the checks a link passes before a payer pays, and who acts on them. */
+import type { PublicClient } from "viem"
+import { WalletError } from "@obsidion/core/errors"
+import {
+  encodeRequestInline,
+  type RegistryTagResolution,
+  type RequestInlinePacket,
+} from "@obsidion/front-core/headless"
+import { describe, expect, it } from "vitest"
+import type {
+  AccountlessResolveResult,
+  resolveAccountlessRequest,
+} from "../../../src/flows/requests/accountlessRequest"
+import {
+  landingPacket,
+  openAccountlessRequestFlow,
+  openSignedInRequestFlow,
+  type LandingPage,
+  type LinkRequest,
+} from "../../../src/flows/requests/requestLandingFlow"
+import { requesterMismatch } from "../../../src/requests/accountlessRequestErrors"
+
+const ROLLUP = "0xrollup"
+const L2_TOKEN = `0x${"1b".repeat(32)}`
+const SIPA = `0x${"aa".repeat(20)}`
+const NOW = 1_800_000_000_000
+
+const packetFor = (over: Partial<RequestInlinePacket> = {}): RequestInlinePacket => ({
+  requestId: `0x${"0a".repeat(32)}`,
+  requesterTag: "alice",
+  requesterAddress: `0x${"2c".repeat(32)}`,
+  amountAtomic: 1_000_000n,
+  tokenAddress: L2_TOKEN,
+  tokenDecimals: 6,
+  tokenSymbol: "DAI",
+  networkId: ROLLUP,
+  sipaAddress: SIPA,
+  note: "Pizza dinner",
+  ...over,
+})
+
+const quote = (paymentUri: string) =>
+  ({ sipaAddress: SIPA, paymentUri } as AccountlessResolveResult)
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+/** A page whose Registry answers `status` for every tag. */
+function landingPage(status: RegistryTagResolution["status"] = "resolved") {
+  const chain = {
+    oxideTuple: { read: async () => ({ l2Token: L2_TOKEN }) },
+    resolveTag: async () => ({ status }),
+  }
+  return {
+    config: { l1ChainId: 31337 },
+    chain,
+    now: () => NOW,
+    loaders: {},
+  } as unknown as LandingPage & { loaders: object }
+}
+
+/** An accountless landing whose each payee resolve is held until the test answers or fails it. */
+function accountless(packet = packetFor(), standing = false) {
+  const resolves: { answer(r: AccountlessResolveResult): void; fail(e: unknown): void }[] = []
+  const resolveRequest = (() =>
+    new Promise((answer, fail) =>
+      resolves.push({ answer, fail }),
+    )) as unknown as typeof resolveAccountlessRequest
+  const flow = openAccountlessRequestFlow({
+    page: landingPage(),
+    packet,
+    standing,
+    rollupAddress: async () => ROLLUP,
+    publicClient: () => ({} as PublicClient),
+    acceptedTokens: async () => [],
+    resolveRequest,
+  })
+  return { flow, resolves }
+}
+
+/** A signed-in landing, and every hand-off it made to the send screen. */
+function signedIn({
+  packet = packetFor(),
+  standing = false,
+  status = "resolved" as RegistryTagResolution["status"],
+  rollupAddress = async () => ROLLUP,
+} = {}) {
+  const handedOff: { to: string; request: LinkRequest }[] = []
+  const flow = openSignedInRequestFlow(
+    { page: landingPage(status), packet, standing, rollupAddress },
+    () => ({
+      navigate: (to, { state }) => void handedOff.push({ to, request: state.request }),
+      link: "/request#fragment",
+    }),
+  )
+  return { flow, handedOff }
+}
+
+describe("the request a landing opens on", () => {
+  const link = encodeRequestInline(packetFor())
+
+  it.each([
+    ["a link on its payee's own pay page", "alice"],
+    ["a link on a pay page that names its payee in another form", "@Alice.zk.money"],
+    ["a link outside a pay page", undefined],
+  ])("reads %s as the link's request", (_, pathTag) => {
+    expect(landingPacket(link, pathTag)).toMatchObject({
+      requestId: packetFor().requestId,
+      requesterTag: "alice",
+      amountAtomic: 1_000_000n,
+    })
+  })
+
+  it.each([
+    ["a link on another payee's pay page", link, "bob"],
+    ["a fragment that is no request", "not-a-request", undefined],
+    ["a pay page whose tag no wallet can hold", "", "not a tag"],
+    ["a request path with no link", "", undefined],
+  ])("refuses %s", (_, fragment, pathTag) => {
+    expect(landingPacket(fragment, pathTag)).toBeNull()
+  })
+
+  it("stands a bare pay page for any amount to its tag", () => {
+    expect(landingPacket("", "@Alice")).toEqual({
+      requestId: expect.stringMatching(/^0x00[0-9a-f]{62}$/),
+      requesterTag: "alice",
+      amountAtomic: 0n,
+      networkId: "",
+    })
+  })
+})
+
+describe("an accountless payer's landing", () => {
+  it.each([
+    ["a packet for another rollup", { networkId: "0xother" }, "wrongNetwork"],
+    ["an expired packet", { expiresAt: NOW - 1000 }, "expired"],
+  ] as const)(
+    "refuses %s before it resolves the payee, under a replayed start",
+    async (_, over, problem) => {
+      const { flow, resolves } = accountless(packetFor(over))
+      const replayed = new AbortController()
+      flow.start(replayed.signal)
+      replayed.abort()
+      flow.start(new AbortController().signal)
+      await settle()
+      expect(flow.state.get()).toEqual({ kind: "problem", problem })
+      expect(resolves).toHaveLength(0)
+    },
+  )
+
+  const FINAL = new WalletError("contact.unregistered", "alice")
+  it.each([
+    [
+      "a tag that now names the requester's new account",
+      requesterMismatch("alice", "moved"),
+      { kind: "problem", problem: "requesterMoved" },
+    ],
+    [
+      "a token whose decimals differ from the link's",
+      new WalletError(
+        "request.decimalsMismatch",
+        "Request link declares 6 decimals; the token has 18",
+      ),
+      { kind: "problem", problem: "wrongToken" },
+    ],
+    [
+      "a payee still on a retired rollup",
+      new WalletError("contact.notUpgraded", undefined, { data: { tag: "alice" } }),
+      { kind: "problem", problem: "notUpgraded" },
+    ],
+    ["a registry refusal", FINAL, { kind: "error", final: FINAL }],
+    ["any other failure", new Error("rpc down"), { kind: "error" }],
+  ])("shows %s as the payer's panel", async (_, error, panel) => {
+    const { flow, resolves } = accountless()
+    flow.start(new AbortController().signal)
+    await settle()
+    resolves[0].fail(error)
+    await settle()
+    expect(flow.state.get()).toEqual(panel)
+  })
+
+  it("resolves once across a replayed start, and only the latest retry's answer shows", async () => {
+    const { flow, resolves } = accountless()
+    const replayed = new AbortController()
+    flow.start(replayed.signal)
+    replayed.abort()
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(resolves).toHaveLength(1)
+    flow.retry()
+    await settle()
+    resolves[0].answer(quote("ethereum:old"))
+    await settle()
+    expect(flow.state.get()).toEqual({ kind: "loading" })
+    resolves[1].answer(quote("ethereum:new"))
+    await settle()
+    expect(flow.state.get()).toEqual({ kind: "resolved", result: quote("ethereum:new") })
+    flow.retry()
+    expect(flow.state.get()).toEqual({ kind: "resolved", result: quote("ethereum:new") })
+  })
+
+  it("resolves a bare pay page without a link's checks", async () => {
+    const { flow, resolves } = accountless(packetFor({ networkId: "" }), true)
+    flow.start(new AbortController().signal)
+    await settle()
+    resolves[0].answer(quote("ethereum:standing"))
+    await settle()
+    expect(flow.state.get()).toEqual({ kind: "resolved", result: quote("ethereum:standing") })
+  })
+
+  it("leaves the panel alone once the screen has gone", async () => {
+    const { flow, resolves } = accountless()
+    const shown = new AbortController()
+    flow.start(shown.signal)
+    await settle()
+    shown.abort()
+    resolves[0].answer(quote("ethereum:late"))
+    await settle()
+    expect(flow.state.get()).toEqual({ kind: "loading" })
+  })
+})
+
+describe("a signed-in payer's landing", () => {
+  it("hands a link that passes its checks to the send screen", async () => {
+    const { flow, handedOff } = signedIn()
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(handedOff).toEqual([
+      {
+        to: "/contacts/alice/send",
+        request: {
+          id: packetFor().requestId,
+          tag: "alice",
+          amount: 1,
+          source: "link",
+          requesterPin: packetFor().requesterAddress,
+          note: packetFor().note,
+          link: "/request#fragment",
+          standing: false,
+        },
+      },
+    ])
+    expect(flow.state.get()).toEqual({ kind: "checking" })
+  })
+
+  it.each([
+    ["a packet for another rollup", {}, { networkId: "0xother" }, "wrongNetwork"],
+    [
+      "a standing page for a tag nobody holds",
+      { standing: true, status: "notFound" },
+      {},
+      "unknownPayee",
+    ],
+    [
+      "a standing page for a tag on a retired rollup",
+      { standing: true, status: "staleRollup" },
+      {},
+      "notUpgraded",
+    ],
+  ] as const)("shows %s and hands off nothing", async (_, opts, over, problem) => {
+    const { flow, handedOff } = signedIn({ ...opts, packet: packetFor(over) })
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(flow.state.get()).toEqual({ kind: "problem", problem })
+    expect(handedOff).toEqual([])
+  })
+
+  it("fails without a hand-off when the tab's rollup can't be verified", async () => {
+    const { flow, handedOff } = signedIn({
+      rollupAddress: () => Promise.reject(new Error("L1 unavailable")),
+    })
+    flow.start(new AbortController().signal)
+    await settle()
+    expect(flow.state.get()).toEqual({ kind: "failed" })
+    expect(handedOff).toEqual([])
+  })
+
+  it("hands off nothing once the screen has gone", async () => {
+    const { flow, handedOff } = signedIn()
+    const shown = new AbortController()
+    flow.start(shown.signal)
+    shown.abort()
+    await settle()
+    expect(handedOff).toEqual([])
+  })
+})

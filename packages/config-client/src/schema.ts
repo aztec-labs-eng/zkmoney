@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { assetSymbol, fullGitSha, httpUrl, isoInstant, l1Address, profileId } from "./fields.js"
 
 /**
  * The store serves one document per published version at `profiles/<generation>/<x.y.z>.json` — this
@@ -24,20 +25,13 @@ export const NETWORK_L1_CHAIN_IDS: Record<ProfileNetwork, number> = {
   mainnet: 1,
 }
 
-const l1Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected 20-byte 0x-hex L1 address")
 const field32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "expected 32-byte 0x-hex value")
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/, "expected lowercase SHA-256 value")
-const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char lowercase git sha")
-const isoInstant = z.iso.datetime({ offset: true })
-const httpUrl = z.url({ protocol: /^https?$/ })
 const versionProfileUrl = httpUrl.refine(
   (value) => !new URL(value).pathname.endsWith("/current.json"),
   "profile reference must not name mutable current.json",
 )
 
-const profileId = z
-  .string()
-  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "profileId: lowercase alphanumeric + dashes, max 64 chars")
 /**
  * Our deployment id, spelled like the `CONTRACT_SERVICE_VERSION` it succeeds; only uniqueness
  * matters — `current`, not ordering, picks the live one.
@@ -54,7 +48,36 @@ const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
 
-const assetSymbol = z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/, "asset: a token symbol")
+const featureId = z.string().min(1)
+
+/** A line of text a wallet shows as it is: bounded, so a document cannot break a layout. */
+const words = z.string().min(1).max(80)
+
+/** A page a user opens from the wallet: https on every network. */
+const termsLink = z.strictObject({
+  label: words,
+  url: httpUrl.refine((url) => url.startsWith("https://"), "must be https"),
+})
+
+/** What the wallet calls a holding. */
+const holdingWords = z.strictObject({
+  /** Names the yield, under the holding's asset. */
+  rateName: words,
+  /** Tags the holding as new. */
+  new: z.boolean().optional(),
+  /** Where the yield comes from. */
+  yieldFrom: words,
+  /** When funds can move back to Main; the wallet adds how long a move takes. */
+  moveBack: words,
+  /** How risky the holding is, in a few words. */
+  risk: words,
+  /** Who runs the holding, named in its terms. */
+  provider: words,
+  /** The provider's terms a move in accepts. */
+  terms: z.array(termsLink).min(1).max(4),
+})
+
+export type HoldingWords = z.infer<typeof holdingWords>
 
 /**
  * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is
@@ -80,6 +103,7 @@ export const PER_INSTANCE_CONTRACTS = [
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",
   "linkLocator",
+  "noticeboard",
 ] as const
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>
@@ -117,7 +141,7 @@ const versionSchema = z.strictObject({
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
   accountServiceUrl: httpUrl,
   zkmoneyApiUrl: httpUrl.optional(),
-  /** Origin the wallet composes claim/request links against, e.g. `https://paylink.test.zk.money`. */
+  /** The tier's wallet origin, e.g. `https://wallet.staging.zk.money`. Required, but nothing reads it at runtime: the wallet mints links on its own origin. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by
   // the document check — a missing pin would degrade the same-sha gate to schema-only.
@@ -144,6 +168,40 @@ const versionSchema = z.strictObject({
     )
     .optional(),
   /**
+   * The holdings the wallet shows, in order: each names a holding feature of `oxide`'s pinned
+   * deployment, or a savings portal of `portals`. One the deployment lacks does not show. Absent:
+   * the deployment's Sky savings on the pinned bridge show, unless `portals.savings` leaves them
+   * out. An empty list shows none.
+   */
+  holdings: z.array(featureId).optional(),
+  /**
+   * What each portal of `oxide`'s pinned deployment is to the wallet. `main`: the portals whose
+   * tokens the deposit surfaces offer, `oxide.portal` among them. `savings`: each holds `portal`'s
+   * token over `base`'s, under an `id` that `holdings` lists it by. A manifest feature of that id
+   * supplies its contracts. A portal in neither shows nowhere, but for the fee token's. Absent:
+   * the manifest's features split the rows, and the deposit surfaces offer only the Main rows
+   * that `assets` names.
+   * `conversion` is open, so a kind a later build adds does not fail this one's parse.
+   */
+  portals: z
+    .strictObject({
+      main: z.array(l1Address).min(1),
+      savings: z.array(
+        z.strictObject({
+          id: featureId,
+          portal: l1Address,
+          base: l1Address,
+          conversion: z.string().min(1),
+        }),
+      ),
+    })
+    .optional(),
+  /**
+   * What the wallet calls each holding, by its id: a feature's, or a `portals.savings` entry's. A
+   * holding without an entry shows its chain figures alone. Present, it names every listed holding.
+   */
+  holdingCopy: z.record(featureId, holdingWords).optional(),
+  /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
    * Pre-field clients prune this as an additive version key in their served-profile wire parser;
    * they keep booting with their old artifact behavior but do not gain manifest resolution.
@@ -155,8 +213,8 @@ const versionSchema = z.strictObject({
    */
   contracts: z.record(contractName, contractEntry),
   /**
-   * Hashes, never full vkeys; reported, never bound — consumers compare and warn, never adopt.
-   * Omit the block rather than serve a zero hash.
+   * The zkJWT vkey hash the email paylink claim compared. Nothing writes or reads it now; versions
+   * published before still carry it, so the strict version schema still accepts it.
    */
   vkeys: z
     .strictObject({
@@ -297,6 +355,40 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         input: version.oxide,
         path: ["versions", id, "oxide", "expectedGitSha"],
       })
+    }
+    if (version.portals) {
+      const { main, savings } = version.portals
+      const refuse = (message: string) =>
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" ${message}`,
+          input: version.portals,
+          path: ["versions", id, "portals"],
+        })
+      const own = savings.find((entry) => entry.portal.toLowerCase() === entry.base.toLowerCase())
+      if (own) refuse(`names the savings portal ${own.id} over itself`)
+      const ids = savings.map((entry) => entry.id)
+      const twice = ids.find((entry, i) => ids.indexOf(entry) !== i)
+      if (twice !== undefined) refuse(`names two savings portals ${twice}`)
+      const mains = new Set(main.map((portal) => portal.toLowerCase()))
+      if (!mains.has(version.oxide.portal.toLowerCase()))
+        refuse("leaves oxide.portal out of portals.main")
+      const both = savings.find((entry) => mains.has(entry.portal.toLowerCase()))
+      if (both) refuse(`lists the portal ${both.portal} as Main and as savings`)
+      const unnamed = version.holdings?.find((holding) => !ids.includes(holding))
+      if (unnamed !== undefined)
+        refuse(`lists the holding ${unnamed}, which portals.savings does not name`)
+    }
+    if (version.holdings && version.holdingCopy) {
+      for (const holding of version.holdings) {
+        if (Object.hasOwn(version.holdingCopy, holding)) continue
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" lists the holding ${holding} with no words in holdingCopy`,
+          input: version.holdingCopy,
+          path: ["versions", id, "holdingCopy"],
+        })
+      }
     }
     const assets = version.assets ?? []
     const isOxides = (portal: string) => portal.toLowerCase() === version.oxide.portal.toLowerCase()

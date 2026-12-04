@@ -4,15 +4,21 @@
  * channels — including that the desktop one asks for no address, because the burn already named
  * the recipient.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
+import { testPage, testCore, closeTestSession } from "../../support/page"
+import { browserL1Exits } from "../../../src/app/browserHost"
 import type { Address, Hex } from "viem"
 import {
+  createClock,
   memoryBackend,
   openDatabase,
   createWithdrawals,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
+const pace = createPace()
 
 const PORTAL = `0x${"cc".repeat(20)}` as Address
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -33,33 +39,23 @@ const sdk = vi.hoisted(() => ({
   portalDomain: vi.fn(async (portal: string) => ({ l1Portal: portal })),
 }))
 
-vi.mock("../../../src/features/deposit/l1Wallet", () => l1Clients)
+vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
+  ...l1Clients,
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildWithdrawFinalizationCall: sdk.buildWithdrawFinalizationCall,
 }))
-vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  portalDomain: sdk.portalDomain,
-}))
 vi.mock("../../../src/platform/desktopBridge", () => bridge)
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
   l1Transport: () => () => ({ request: async () => null }),
-}))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({
-    portal: `0x${"cc".repeat(20)}`,
-    l2Token: `0x${"0b".repeat(32)}`,
-    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-  }),
 }))
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
-const { finalizeChannel, selfFinalize, selfFinalizeWithdrawal } = await import(
-  "../../../src/features/withdraw/selfFinalize"
+const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal } = await import(
+  "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 )
 
 const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
@@ -76,11 +72,13 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/platform/session"
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
+
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+beforeEach(
+  () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
 )
-beforeEach(() => void switchSession(activeNamespace()))
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("selfFinalizeWithdrawal", () => {
   const channel = {
@@ -114,32 +112,42 @@ describe("selfFinalizeWithdrawal", () => {
     vi.clearAllMocks()
     channel.sendTransaction.mockResolvedValue(L1_TX)
     channel.waitForReceipt.mockResolvedValue(true)
-    store = createWithdrawals({ db: openDatabase(memoryBackend()) })
+    store = createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     await seed(record())
   })
 
   it("refuses a withdrawal with no burn transaction to re-derive from", async () => {
     const d = deps()
-    await expect(selfFinalizeWithdrawal(record({ l2TxHash: undefined }), d)).rejects.toThrow(
-      /nothing to finalize/,
-    )
+    await expect(selfFinalizeWithdrawal(record({ l2TxHash: undefined }), d)).rejects.toMatchObject({
+      code: "withdraw.notSubmitted",
+    })
     expect(d.isSpent).not.toHaveBeenCalled()
   })
 
   it("aborts before the expensive build when the withdrawal is already released", async () => {
     const d = deps({ spent: true })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/A relayer finalized this/)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+      code: "withdraw.alreadyReleased",
+    })
     expect(d.build).not.toHaveBeenCalled()
     expect(d.isSpent).toHaveBeenCalledWith({}, PORTAL, WITHDRAWAL_ID)
   })
 
   it.each([
-    ["already-finalized", /A relayer finalized this/],
-    ["not-yet-finalizable", /can't be finalized yet/],
-    ["enclave-unavailable", /signing service is unreachable/],
-  ] as const)("words a %s build failure honestly", async (reason, message) => {
+    ["already-finalized", "withdraw.alreadyReleased"],
+    ["not-yet-finalizable", "withdraw.notFinalizable"],
+    ["enclave-unavailable", "withdraw.enclaveUnreachable"],
+  ] as const)("words a %s build failure honestly", async (reason, code) => {
     const d = deps({ build: throwing(new WithdrawFinalizationError(reason, "raw")) })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(message)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it("passes on a build failure the sdk doesn't classify as it was thrown", async () => {
+    const failure = new Error("node down")
+    await expect(selfFinalizeWithdrawal(record(), deps({ build: throwing(failure) }))).rejects.toBe(
+      failure,
+    )
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
@@ -166,7 +174,9 @@ describe("selfFinalizeWithdrawal", () => {
     channel.waitForReceipt.mockResolvedValue(false)
     let reads = 0
     const d = deps({ isSpent: async () => reads++ > 0 })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/A relayer finalized this/)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+      code: "withdraw.alreadyReleased",
+    })
     expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
   })
 
@@ -179,22 +189,100 @@ describe("selfFinalizeWithdrawal", () => {
         return false
       },
     })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/still finalizable/)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+      code: "withdraw.finalizeReverted",
+    })
+  })
+})
+
+const L1_CONFIG = { l1ChainId: 11155111, l1RpcUrl: "http://l1.test" }
+/** The session whose burns these are. */
+const session = {
+  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() }),
+  page: {
+    pace,
+    config: L1_CONFIG,
+    // The web's own exits, over the injected wallet and the desktop bridge this suite stubs.
+    platform: {
+      l1: browserL1Exits(L1_CONFIG as never, {} as never, pace, () => ({
+        now: () => Date.now(),
+        seconds: createClock(1_000, () => Date.now()),
+      })),
+    },
+    chain: {
+      ...fakeReads({
+        oxideTuple: async () => ({
+          portal: PORTAL,
+          l2Token: `0x${"0b".repeat(32)}`,
+          plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+        }),
+        portalDomain: sdk.portalDomain,
+      }),
+      // Never read: each finalize here stops before its already-released check.
+      l1Client: () => ({}),
+    },
+  } as never,
+}
+
+describe("finalizeWalletFor", () => {
+  const BURN_TOKEN = `0x${"2b".repeat(32)}`
+  const [node, burned, active, owner] = [
+    {},
+    { kind: "burned" },
+    { kind: "active" },
+    { kind: "owner" },
+  ]
+  const page = (ready: { account: boolean }) => ({
+    wallet: { ready: async () => ({ node }) },
+    account: { ready: async () => ({ getAddress: () => owner }) },
+    teeSigner: { ready: async () => active },
+    page: {
+      chain: {
+        teeSignerOfToken: async (token: string) => (token === BURN_TOKEN ? burned : active),
+      },
+    },
+    ready: { wallet: true, signer: true, ...ready },
+  })
+  const burnedOn = (patch: Partial<WithdrawalRecord> = {}) =>
+    record({ deployment: { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" }, ...patch })
+
+  it("co-signs with the deployment the burn named, and needs no account for a kept request", async () => {
+    const { ready, ...session } = page({ account: false })
+    const wallet = await finalizeWalletFor(
+      session as never,
+      burnedOn({ finalizationRequest: `0x${"ab".repeat(80)}` }),
+      ready,
+    )
+    expect(wallet).toEqual({ node, signer: burned })
+  })
+
+  it("waits for the unlocked account when the record kept no request", async () => {
+    const locked = page({ account: false })
+    expect(await finalizeWalletFor(locked as never, burnedOn(), locked.ready)).toBeNull()
+    const unlocked = page({ account: true })
+    expect(await finalizeWalletFor(unlocked as never, burnedOn(), unlocked.ready)).toMatchObject({
+      signer: burned,
+      owner,
+    })
   })
 })
 
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.
   it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
-    await expect(selfFinalize(record({ source: "paylink" }), null)).rejects.toThrow(
-      "A relayer releases a link's withdrawal.",
-    )
-    await expect(selfFinalize(record(), null)).rejects.toThrow(/Unlock your wallet/)
+    const opts = { session }
+    await expect(selfFinalize(record({ source: "paylink" }), null, opts)).rejects.toMatchObject({
+      code: "withdraw.linkRelayerOnly",
+    })
+    await expect(selfFinalize(record(), null, opts)).rejects.toMatchObject({
+      code: "account.unlockWithPasskey",
+    })
   })
 
   describe("the executor the release goes through", () => {
     const LISTED = `0x${"e8".repeat(20)}`
     const wallet = { node: {}, signer: {}, wallet: {}, owner: {} } as never
+    const STOP = new Error("stop at the builder")
 
     beforeEach(() => {
       vi.clearAllMocks()
@@ -205,15 +293,33 @@ describe("selfFinalize", () => {
         account: WALLET,
         chain: { id: 11155111 },
       })
-      sdk.buildWithdrawFinalizationCall.mockRejectedValue(new Error("stop at the builder"))
+      sdk.buildWithdrawFinalizationCall.mockRejectedValue(STOP)
     })
 
     const executorOf = async (patch: Partial<WithdrawalRecord>) => {
       await expect(
-        selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, { from: WALLET }),
-      ).rejects.toThrow("stop at the builder")
+        selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, {
+          session,
+          from: WALLET,
+        }),
+      ).rejects.toThrow(STOP)
       return sdk.buildWithdrawFinalizationCall.mock.calls[0]![0].executor
     }
+
+    it("builds a link's burn from the request its record kept, with no account", async () => {
+      const request = `0x${"ab".repeat(80)}` as Hex
+      await expect(
+        selfFinalize(
+          record({ withdrawalId: undefined, source: "paylink", finalizationRequest: request }),
+          { node: {}, signer: {} } as never,
+          { session, from: WALLET },
+        ),
+      ).rejects.toThrow(STOP)
+      const [deps, args] = sdk.buildWithdrawFinalizationCall.mock.calls[0]!
+      expect(deps.wallet).toBeUndefined()
+      expect(args).toMatchObject({ finalizationRequest: request })
+      expect(args.owner).toBeUndefined()
+    })
 
     it("is the record's own, after its bridge lists another", async () => {
       const burned = `0x${"e1".repeat(20)}` as Hex
@@ -246,9 +352,9 @@ describe("selfFinalize", () => {
         selfFinalize(
           record({ withdrawalId: undefined, deployment: { portal: retired, l2Token: "0x2a" } }),
           wallet,
-          { from: WALLET },
+          { session, from: WALLET },
         ),
-      ).rejects.toThrow("made on an earlier deployment")
+      ).rejects.toMatchObject({ code: "withdraw.earlierDeployment" })
       expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
     })
   })
@@ -271,7 +377,7 @@ describe("finalizeChannel", () => {
       config,
       record: record(),
       publicClient: { waitForTransactionReceipt } as never,
-      opts: {},
+      opts: { session },
     })
 
     // The helper page's account is unknown when the calldata is built, so the recipient is tipped.
@@ -295,7 +401,7 @@ describe("finalizeChannel", () => {
       config,
       record: record({ swapOutput: "USDC", swapEscrow: escrow }),
       publicClient: {} as never,
-      opts: {},
+      opts: { session },
     })
     expect(channel.target).toBe(RECIPIENT)
   })

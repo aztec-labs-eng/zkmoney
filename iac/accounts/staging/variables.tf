@@ -11,7 +11,14 @@ variable "aws_region" {
 variable "github_repo" {
   description = "owner/name."
   type        = string
-  default     = "aztec-labs-eng/obsidion-wallet"
+  default     = "aztec-labs-eng/zkmoney"
+}
+
+variable "github_sub_claim_prefix" {
+  description = "GitHub OIDC subject prefix after the repository rename; verify against the repository OIDC customization API before applying."
+  type        = string
+  default     = "repo:aztec-labs-eng@278675722/zkmoney@880588873"
+  nullable    = false
 }
 
 variable "oidc_provider_arn" {
@@ -65,68 +72,4 @@ variable "preview_domain_zone" {
   description = "Hosted-zone apex for prod-backed wallet previews (e.g. `preview.zk.money`), owned by this account. The parent zk.money zone (iac/accounts/prod) carries its NS delegation; the staging tier (iac/zkmoney-app) writes the preview wildcard and its certificate validation into it."
   type        = string
   default     = "preview.zk.money"
-}
-
-# ─── cloud-console deployment authority ──────────────────────────────────────
-
-variable "cloud_console" {
-  description = <<-EOT
-    Deployment authority for aztec-labs-eng/cloud-console (cloud-console.tf). Null, the default, creates
-    nothing. Every value comes from the account's verified inventory, the applied reader roles or the
-    account owner's console bootstrap (README.md); only the last two may be omitted.
-
-      vpc_id              — VPC the console security groups are created in.
-      route53_zone_id     — hosted zone that holds the console host record.
-      host                — console host name, lowercase, no trailing dot. The deploy role may change only the
-                            A/AAAA records of this exact name.
-      reader_role_arns    — exact database reader roles (obsidion-<tier>-cloud-console-reader) the console
-                            task may assume, staging and prod. Empty until those roles exist.
-      distribution_id     — the console's CloudFront distribution. While null, the console roles can reach no
-                            distribution.
-      scalable_target_arn — the console service's scalable target. While null, the console roles can reach no
-                            scalable target.
-  EOT
-  type = object({
-    vpc_id              = string
-    route53_zone_id     = string
-    host                = string
-    reader_role_arns    = list(string)
-    distribution_id     = optional(string)
-    scalable_target_arn = optional(string)
-  })
-  default = null
-
-  validation {
-    condition     = var.cloud_console == null || can(regex("^vpc-([0-9a-f]{8}|[0-9a-f]{17})$", var.cloud_console.vpc_id))
-    error_message = "cloud_console.vpc_id must be a VPC id (vpc- followed by 8 or 17 hex digits)."
-  }
-
-  validation {
-    condition     = var.cloud_console == null || can(regex("^Z[0-9A-Z]{1,31}$", var.cloud_console.route53_zone_id))
-    error_message = "cloud_console.route53_zone_id must be a Route 53 hosted zone id (Z followed by uppercase letters and digits)."
-  }
-
-  validation {
-    condition     = var.cloud_console == null || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.cloud_console.host))
-    error_message = "cloud_console.host must be a lowercase DNS name without a trailing dot, as Route 53 normalizes it."
-  }
-
-  validation {
-    condition = var.cloud_console == null || try(alltrue([
-      for arn in var.cloud_console.reader_role_arns :
-      can(regex("^arn:aws:iam::[0-9]{12}:role/obsidion-(staging|prod)-cloud-console-reader$", arn))
-    ]), false)
-    error_message = "cloud_console.reader_role_arns entries must be exact arn:aws:iam::<account>:role/obsidion-<staging|prod>-cloud-console-reader ARNs."
-  }
-
-  # Both become IAM resource ARNs, where * and ? are wildcards.
-  validation {
-    condition     = var.cloud_console == null || try(var.cloud_console.distribution_id == null, true) || can(regex("^[0-9A-Z]+$", var.cloud_console.distribution_id))
-    error_message = "cloud_console.distribution_id must be a CloudFront distribution id (uppercase letters and digits)."
-  }
-
-  validation {
-    condition     = var.cloud_console == null || try(var.cloud_console.scalable_target_arn == null, true) || can(regex("^arn:aws:application-autoscaling:[a-z0-9-]+:[0-9]{12}:scalable-target/[0-9A-Za-z-]+$", var.cloud_console.scalable_target_arn))
-    error_message = "cloud_console.scalable_target_arn must be an exact arn:aws:application-autoscaling:<region>:<account>:scalable-target/<id> ARN."
-  }
 }

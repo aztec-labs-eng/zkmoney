@@ -17,8 +17,8 @@
 //      (emits src/abis/*.ts from the Foundry JSON).
 //   5. The three refund circuits under
 //      `vendor/oxide/noir-projects/{frozen_notes_refund,frozen_deposits_refund,unprocessed_deposit_refund}/target/`,
-//      which @oxide/refund-proof JSON-imports. A plain build stubs missing ones;
-//      `OXIDE_REFUND_CIRCUITS=required` compiles them with the pinned Aztec toolchain.
+//      which @oxide/refund-proof JSON-imports, extracted from Oxide's pins. A tree without a pin
+//      stubs the circuit, and `OXIDE_REFUND_CIRCUITS=required` fails instead.
 //   6. tsc-build each yarn-project/ package in topological order.
 //
 // Steps 1-5 are gated by sentinel files so subsequent runs short-circuit;
@@ -30,12 +30,16 @@ import {
   statSync,
   readdirSync,
   mkdirSync,
+  mkdtempSync,
   writeFileSync,
   readFileSync,
   rmSync,
 } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+
+import { moveChanged } from "./move-changed.mjs"
+import { extractOxidePin, hasOxidePin } from "./oxide-pins.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, "../../..")
@@ -79,22 +83,27 @@ const REFUND_CIRCUITS = [
 ]
 
 // Build oxide-lib-tee before oxide-lib, which re-exports its shared protocol types.
-// resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
-// experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
-// migration-lib holds the source-runner protocol and has no @oxide/* deps.
+// telemetry is the metrics client of the relayer, the resolver and the L1 observer.
 const PACKAGES = [
   "oxide-lib-tee",
   "oxide-lib",
-  "resolver-lib",
   "tee-enclave",
   "l1-contracts",
   "refund-proof",
   "oxide-client",
-  "experiments",
-  "migration-lib",
+  "telemetry",
 ]
+// Oxide's bridge e2e harness, which only @obsidion/app-e2e imports. It reads the generated @oxide/noir-contracts.js, so
+// only `build:e2e-harness` builds it, after the E2E runtime (sandbox-env's scripts/e2e-world/prepare.sh).
+const E2E_HARNESS = ["deploy-lib", "snapshot-service", "end-to-end"]
+// Oxide's deployer, whose `run_local_bridges --prebuilt` deploys the bridges of the local sandbox and the E2E world.
+// It sits beside yarn-project, builds to dist/, and only `build:deployer` builds it, for sandbox-env.
+const DEPLOYER = "deployer"
+const packageDir = (pkg) =>
+  pkg === DEPLOYER ? resolve(VENDOR_ROOT, pkg) : resolve(YARN_PROJECT, pkg)
+const outDir = (pkg) => resolve(packageDir(pkg), pkg === DEPLOYER ? "dist" : "dest")
 
 function newestMtime(dir) {
   let newest = 0
@@ -122,17 +131,13 @@ function run(cmd, args, cwd) {
 // "nothing to invalidate", not a build failure. `OXIDE_VENDOR_SHA` supplies it
 // where git is unavailable but the stamp is still wanted.
 const VENDOR_SHA_STAMP = resolve(L1_DIST, ".vendor-sha")
-const exportManifest = resolve(REPO_ROOT, "EXPORT-MANIFEST.json")
-// The public export omits test-only packages such as migration-lib.
-const exportedPackages = existsSync(exportManifest)
-  ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePackages
-  : undefined
-const BUILT_PACKAGES = exportedPackages
-  ? PACKAGES.filter((pkg) => exportedPackages.includes(`@oxide/${pkg}`))
-  : PACKAGES
+const BUILT_PACKAGES = [
+  ...PACKAGES,
+  ...(process.env.OXIDE_E2E_HARNESS === "1" ? E2E_HARNESS : []),
+  ...(process.env.OXIDE_DEPLOYER === "1" ? [DEPLOYER] : []),
+]
 const vendorSha =
   process.env.OXIDE_VENDOR_SHA?.trim() ||
-  (existsSync(exportManifest) ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePin : "") ||
   (() => {
     try {
       return execFileSync("git", ["-C", VENDOR_ROOT, "rev-parse", "HEAD"], {
@@ -158,8 +163,8 @@ if (
   // survives as an orphan importing symbols the regenerated modules no longer export — and the
   // mtime check below sees a dest/ newer than src/ and skips the package entirely. Neither the
   // failure nor the skip is visible here: it surfaces later as a SyntaxError from a consumer.
-  for (const pkg of PACKAGES) {
-    rmSync(resolve(YARN_PROJECT, pkg, "dest"), { recursive: true, force: true })
+  for (const pkg of [...PACKAGES, ...E2E_HARNESS, DEPLOYER]) {
+    rmSync(outDir(pkg), { recursive: true, force: true })
   }
   for (const circuit of REFUND_CIRCUITS) {
     rmSync(resolve(NOIR_PROJECTS, circuit, "target"), { recursive: true, force: true })
@@ -189,34 +194,18 @@ if (!allAbisExist) {
 // nothing to compare against later, so writing a stamp would only be misleading.
 if (vendorSha) writeFileSync(VENDOR_SHA_STAMP, `${vendorSha}\n`)
 
-// Only a frozen-source refund executes these circuits, so a plain build stubs missing ones and
-// needs no Aztec toolchain. `required` compiles them, replacing stubs and output from another pin.
-const isCompiledCircuit = (path) => {
-  try {
-    return typeof JSON.parse(readFileSync(path, "utf8")).bytecode === "string"
-  } catch {
-    return false
-  }
-}
+// Only a frozen-source refund executes these circuits, so a tree without their pins stubs them.
 const refundCircuitsRequired = process.env.OXIDE_REFUND_CIRCUITS === "required"
 for (const circuit of REFUND_CIRCUITS) {
-  const target = resolve(NOIR_PROJECTS, circuit, "target")
-  const artifact = resolve(target, `${circuit}.json`)
-  const stamp = resolve(target, ".vendor-sha")
-  if (refundCircuitsRequired) {
-    const pinned =
-      !vendorSha || (existsSync(stamp) && readFileSync(stamp, "utf8").trim() === vendorSha)
-    if (isCompiledCircuit(artifact) && pinned) continue
-    console.error(`vendor/oxide/noir-projects: compile ${circuit}`)
-    run("./bootstrap.sh", [circuit], NOIR_PROJECTS)
-    if (!isCompiledCircuit(artifact)) {
-      console.error(`ERROR: ${circuit} compiled to no circuit bytecode`)
-      process.exit(1)
-    }
-    if (vendorSha) writeFileSync(stamp, `${vendorSha}\n`)
+  const artifact = resolve(NOIR_PROJECTS, circuit, "target", `${circuit}.json`)
+  if (hasOxidePin(circuit)) {
+    extractOxidePin(circuit)
+  } else if (refundCircuitsRequired) {
+    console.error(`ERROR: vendor/oxide/noir-projects/${circuit} has no pinned circuit`)
+    process.exit(1)
   } else if (!existsSync(artifact)) {
-    console.error(`Stubbing ${artifact} (OXIDE_REFUND_CIRCUITS=required compiles it)`)
-    mkdirSync(target, { recursive: true })
+    console.error(`Stubbing ${artifact}: ${circuit} has no Oxide pin`)
+    mkdirSync(dirname(artifact), { recursive: true })
     writeFileSync(artifact, "{}\n")
   }
 }
@@ -244,11 +233,10 @@ if (!tsc) {
 // the submodule tree (untracked); cleaner than editing the vendored tsconfig.
 //
 // EXTRA_EXCLUDES drops files that pull in an @oxide package we deliberately
-// don't build. oxide-client's broadcaster.ts, sipa_events.ts and token.ts import the
-// generated @oxide/noir-contracts.js bindings, and the barrel index.ts
-// re-exports them, so all four drop out. Consumers import oxide-client's
-// bindings-free subpaths (broadcaster_calls.js, sipa_event_calls.js,
-// withdraw_escrows/swap.js, …), never the barrel.
+// don't build. oxide-client's token.ts imports the generated @oxide/noir-contracts.js
+// bindings, so it drops out, and so does the barrel index.ts: consumers import
+// oxide-client's bindings-free subpaths (l2_operations.js, types.js, …), never the barrel.
+// The e2e harness imports token.js and builds after @oxide/noir-contracts.js, so it keeps token.ts.
 //
 // tee-enclave's src/testing/ holds worker entrypoints that only its own *.test.ts
 // spawn, by URL, for Node to run under native type stripping — so they import with
@@ -256,14 +244,16 @@ if (!tsc) {
 // (and that in turn forbids emit). Excluding the whole directory keeps them out of a
 // build that emits, and covers any worker oxide adds later.
 const EXTRA_EXCLUDES = {
-  "oxide-client": ["src/broadcaster.ts", "src/sipa_events.ts", "src/token.ts", "src/index.ts"],
+  "oxide-client": [
+    ...(process.env.OXIDE_E2E_HARNESS === "1" ? [] : ["src/token.ts"]),
+    "src/index.ts",
+  ],
   "tee-enclave": ["src/testing/**"],
+  [DEPLOYER]: ["src/test/**"],
 }
 
-function writeBuildConfig(pkgDir, pkg) {
-  const overridePath = resolve(pkgDir, "tsconfig.wallet-build.json")
-  writeFileSync(
-    overridePath,
+function writeBuildConfig(buildConfig, pkg) {
+  const config =
     JSON.stringify(
       {
         extends: "./tsconfig.json",
@@ -271,27 +261,39 @@ function writeBuildConfig(pkgDir, pkg) {
       },
       null,
       2,
-    ) + "\n",
-  )
-  return overridePath
+    ) + "\n"
+  if (!existsSync(buildConfig) || readFileSync(buildConfig, "utf8") !== config) {
+    writeFileSync(buildConfig, config)
+  }
+  return config
 }
 
+// The config a dest/ was built under, kept inside it so that a cache restores the two together.
+// A dest/ built under other excludes is stale however new it is.
+const BUILD_STAMP = ".wallet-build.json"
+
 for (const pkg of BUILT_PACKAGES) {
-  const dir = resolve(YARN_PROJECT, pkg)
-  const dest = resolve(dir, "dest")
+  const dir = packageDir(pkg)
+  const dest = outDir(pkg)
   const src = resolve(dir, "src")
-  if (existsSync(dest) && newestMtime(src) <= newestMtime(dest)) {
+  const buildConfig = resolve(dir, "tsconfig.wallet-build.json")
+  const config = writeBuildConfig(buildConfig, pkg)
+  const stamp = resolve(dest, BUILD_STAMP)
+  const sameConfig = existsSync(stamp) && readFileSync(stamp, "utf8") === config
+  if (sameConfig && newestMtime(src) <= newestMtime(dest)) {
     continue
   }
-  console.error(`Building @oxide/${pkg} dest/ ...`)
-  const buildConfig = writeBuildConfig(dir, pkg)
+  console.error(`Building @oxide/${pkg} ${outDir(pkg).slice(dir.length + 1)}/ ...`)
+  // tsc emits beside dest/, at its depth so the source maps' paths match, and only what changed
+  // moves in: sandbox-env's deploy and `build:e2e-harness` run this beside tests that read dest/.
+  const emitted = mkdtempSync(`${dest}.`)
   try {
-    execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
-  } catch (err) {
-    // tsc emits what it could before failing, which leaves dest/ newer than src/ — the
-    // staleness check above would then treat the half-built package as current and skip it,
-    // so a second run reports success over a broken build. Drop the partial output.
-    rmSync(dest, { recursive: true, force: true })
-    throw err
+    execFileSync(tsc, ["-p", buildConfig, "--outDir", emitted], { stdio: "inherit" })
+    moveChanged(emitted, dest)
+    // Last, so a failed build leaves dest/ stale, and one that moved nothing leaves it newer
+    // than src/.
+    writeFileSync(stamp, config)
+  } finally {
+    rmSync(emitted, { recursive: true, force: true })
   }
 }

@@ -4,10 +4,6 @@
 # behavior reaches its upstreams through the module's generic proxy Lambda, whose route table
 # lives in the web-wallet/ secret bundle (iac/secrets/manifest.json).
 
-locals {
-  web_wallet_apex = length(var.web_wallet_android_apps) > 0 || var.web_wallet_apex_links
-}
-
 module "web_wallet" {
   count  = var.enable_web_wallet ? 1 : 0
   source = "./modules/web-wallet"
@@ -21,10 +17,9 @@ module "web_wallet" {
   runtime_secret_arns    = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
   basic_auth_required    = var.web_wallet_basic_auth_required
+  ios_link_apps          = var.web_wallet_ios_link_apps
+  android_link_apps      = var.web_wallet_android_link_apps
   web_acl_arn            = one(module.waf_web_wallet[*].web_acl_arn)
-  rp_hostname            = local.web_wallet_apex ? var.service_domain_zone : null
-  apex_links             = var.web_wallet_apex_links
-  android_apps           = var.web_wallet_android_apps
 
   svc_proxy_subnet_ids         = local.core.private_subnet_ids
   svc_proxy_security_group_ids = [aws_security_group.svc_proxy[0].id]
@@ -79,22 +74,6 @@ resource "aws_route53_record" "web_wallet" {
   }
 }
 
-# The zone apex on the wallet distribution: the passkey RP host, where Credential Manager reads the
-# Android apps' asset links, and the short-link host.
-resource "aws_route53_record" "web_wallet_rp" {
-  count = var.publish_dns && var.enable_web_wallet && local.web_wallet_apex ? 1 : 0
-
-  zone_id = data.aws_route53_zone.service.zone_id
-  name    = var.service_domain_zone
-  type    = "A"
-
-  alias {
-    name                   = module.web_wallet[0].distribution_domain
-    zone_id                = "Z2FDTNDATAQYW2" # CloudFront's global hosted-zone ID (constant)
-    evaluate_target_health = false
-  }
-}
-
 # ─── Prod-backed previews ────────────────────────────────────────────────────
 # Wallet PR bundles built against prod's backend, hosted under a delegated zone with a separate passkey RP.
 
@@ -110,27 +89,29 @@ data "aws_route53_zone" "web_wallet_prod_previews" {
 resource "aws_acm_certificate" "web_wallet_prod_previews" {
   count = local.web_wallet_prod_previews_enabled ? 1 : 0
 
-  provider          = aws.us_east_1
-  domain_name       = "*.${var.web_wallet_prod_preview_zone}"
-  validation_method = "DNS"
+  provider                  = aws.us_east_1
+  domain_name               = "*.${var.web_wallet_prod_preview_zone}"
+  subject_alternative_names = [var.web_wallet_prod_preview_zone]
+  validation_method         = "DNS"
 
   lifecycle { create_before_destroy = true }
 }
 
+# Keyed by the wildcard's name, which a certificate replacement leaves known; the apex shares its
+# validation record.
 resource "aws_route53_record" "web_wallet_prod_previews_validation" {
   for_each = {
-    for dvo in flatten(aws_acm_certificate.web_wallet_prod_previews[*].domain_validation_options) :
-    dvo.domain_name => {
-      name   = dvo.resource_record_name
-      record = dvo.resource_record_value
-      type   = dvo.resource_record_type
-    }
+    for name in local.web_wallet_prod_previews_enabled ? ["*.${var.web_wallet_prod_preview_zone}"] : [] :
+    name => one([
+      for dvo in flatten(aws_acm_certificate.web_wallet_prod_previews[*].domain_validation_options) : dvo
+      if dvo.domain_name == name
+    ])
   }
 
   zone_id         = data.aws_route53_zone.web_wallet_prod_previews[0].zone_id
-  name            = each.value.name
-  type            = each.value.type
-  records         = [each.value.record]
+  name            = each.value.resource_record_name
+  type            = each.value.resource_record_type
+  records         = [each.value.resource_record_value]
   ttl             = 60
   allow_overwrite = true
 }
@@ -149,6 +130,8 @@ module "web_wallet_prod_previews" {
 
   bucket_name             = "${local.name_prefix}-web-wallet-prod-previews"
   wildcard_alias          = "*.${var.web_wallet_prod_preview_zone}"
+  rp_host                 = var.web_wallet_prod_preview_zone
+  ios_apps                = var.web_wallet_prod_preview_ios_apps
   basic_auth_required     = false
   acm_certificate_arn     = aws_acm_certificate_validation.web_wallet_prod_previews[0].certificate_arn
   svc_proxy_origin_domain = module.web_wallet[0].svc_proxy_origin_domain
@@ -161,6 +144,21 @@ resource "aws_route53_record" "web_wallet_prod_previews" {
 
   zone_id = data.aws_route53_zone.web_wallet_prod_previews[0].zone_id
   name    = "*.${var.web_wallet_prod_preview_zone}"
+  type    = "A"
+
+  alias {
+    name                   = module.web_wallet_prod_previews[0].distribution_domain
+    zone_id                = "Z2FDTNDATAQYW2" # CloudFront's global hosted-zone ID (constant)
+    evaluate_target_health = false
+  }
+}
+
+# The passkey RP, which answers only its well-known documents.
+resource "aws_route53_record" "web_wallet_prod_preview_rp" {
+  count = var.publish_dns && local.web_wallet_prod_previews_enabled ? 1 : 0
+
+  zone_id = data.aws_route53_zone.web_wallet_prod_previews[0].zone_id
+  name    = var.web_wallet_prod_preview_zone
   type    = "A"
 
   alias {

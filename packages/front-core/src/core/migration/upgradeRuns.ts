@@ -1,6 +1,10 @@
-import type { ActivityItem } from "../services/bridge/BridgeActivityFeed"
-import { DEPOSIT_PHASE_COPY, depositPhaseCopy } from "../services/deposits/depositCopy"
-import { isSettledSipaPhase, type SIPADepositRecord } from "../services/deposits/SIPADepositStore"
+import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { ActivityItem } from "../../engine/feed/feedRules"
+import {
+  isSettledSipaPhase,
+  shownSipaPhase,
+  type SipaDeposit,
+} from "../../engine/deposits/sipaDeposits"
 import { savingsValue } from "../services/savings/savingsMath"
 import {
   upgradeBatchArrived,
@@ -12,7 +16,7 @@ import {
 /** One batch of an upgrade, with the deposit that brings it once one is seen. */
 export interface UpgradeLeg {
   batch: UpgradeBatchItem
-  arrival?: SIPADepositRecord
+  arrival?: SipaDeposit
 }
 
 /** One upgrade run over its batches, as Activity's row and the bell's entry show it. */
@@ -45,7 +49,7 @@ export const legSettled = (leg: Pick<UpgradeLeg, "arrival">) =>
 export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
   const deposits = new Map(
     items.flatMap((item) =>
-      item.kind === "bridge.sipaDeposit" && !item.credit
+      item.kind === "bridge.sipaDeposit" && !item.payment
         ? [[item.record.sipaAddress.toLowerCase(), item.record] as const]
         : [],
     ),
@@ -87,44 +91,56 @@ export function upgradeRecipients(items: readonly ActivityItem[]): ReadonlySet<s
 }
 
 /** The deposit that speaks for a leg: seen, and funded or swept. */
-export function legDeposit(leg: UpgradeLeg): SIPADepositRecord | undefined {
+export function legDeposit(leg: UpgradeLeg): SipaDeposit | undefined {
   const arrival = leg.arrival
   return arrival && (arrival.sweepTxHash || Number(arrival.amount) > 0) ? arrival : undefined
 }
 
+/** Where a leg stands: its batch's step until its deposit speaks for it, then the deposit's phase. */
+export type UpgradeStep = "awaitingApproval" | "approved" | "releasing" | SIPADepositPhase
+
 /** Where a batch stands until its deposit speaks for it. */
-export function upgradeBatchStatus(batch: Pick<UpgradeBatchItem, "state" | "approved">): string {
+export function upgradeBatchStep(batch: Pick<UpgradeBatchItem, "state" | "approved">): UpgradeStep {
   switch (batch.state) {
     case "planned":
-      return batch.approved ? "Approved" : "Waiting for approval"
+      return batch.approved ? "approved" : "awaitingApproval"
     case "sent":
     case "refunded":
-      return "Releasing"
+      return "releasing"
     // On the destination but not yet credited: its deposit still has to be claimed.
     case "received":
-      return DEPOSIT_PHASE_COPY.funded.status
+      return "funded"
   }
 }
 
-/** Where a leg stands: its deposit's status once that speaks for it, its batch's until then. */
-export function upgradeLegStatus(leg: UpgradeLeg): string {
+/** Where a leg stands: its deposit's phase once that speaks for it, its batch's step until then. */
+export function upgradeLegStep(leg: UpgradeLeg): UpgradeStep {
   const deposit = legDeposit(leg)
-  return deposit ? depositPhaseCopy(deposit).status : upgradeBatchStatus(leg.batch)
+  return deposit ? shownSipaPhase(deposit) : upgradeBatchStep(leg.batch)
 }
 
 /** A leg's steps before it settles, earliest first. */
-const STEPS = ["Waiting for approval", "Approved", "Releasing", "Receiving", "Crediting"]
+const STEPS: readonly UpgradeStep[] = [
+  "awaitingApproval",
+  "approved",
+  "releasing",
+  "funding",
+  "funded",
+  "broadcast",
+  "sweeping",
+  "pendingClaim",
+]
 
 /**
- * A run's row status: the least advanced step among legs still to settle, a stop such as Needs
- * recovery first. None once nothing more arrives.
+ * A run's row step: the least advanced step among legs still to settle, a stop such as a deposit
+ * that needs recovery first. None once nothing more arrives.
  */
-export function upgradeRunStatus(run: UpgradeRun): string | undefined {
+export function upgradeRunStep(run: UpgradeRun): UpgradeStep | undefined {
   if (run.settled) return undefined
-  const rank = (status: string) => STEPS.indexOf(status)
+  const rank = (step: UpgradeStep) => STEPS.indexOf(step)
   return run.legs
     .filter((leg) => !legSettled(leg))
-    .map(upgradeLegStatus)
+    .map(upgradeLegStep)
     .sort((a, b) => rank(a) - rank(b))[0]
 }
 
@@ -134,6 +150,8 @@ export interface UpgradePricing {
   sharePrice?: bigint
   /** The token run `run` credits, which values a batch until its deposit is swept. */
   runToken?(run: string): string | undefined
+  /** Every input has given its first answer, so a run still unpriced is not about to be priced. */
+  settled: boolean
 }
 
 /** Dollar value in the credited asset. An unknown credited token or Savings price stays unknown. */

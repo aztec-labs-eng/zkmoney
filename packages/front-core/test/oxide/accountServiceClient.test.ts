@@ -3,64 +3,24 @@ import type { Hex } from "viem"
 
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 
+import { WalletError } from "../../src/engine/errors"
+import { createClock } from "../../src/engine/store/clock"
 import {
   AccountServiceClient,
-  AccountServiceError,
-  AccountServiceTimeoutError,
-  ATTEST_KEY_PREIMAGE,
   BOOTSTRAP_SIGNATURE_HEADER,
-  BUNDLER_BUNDLE_PREIMAGE,
+  CLAIM_RETRY_BUDGET_MS,
   claimRefusalReason,
   DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
   INVITE_PREIMAGE,
-  ReadOnlyClientError,
   isClaimConflict,
   PAST_USER_PREIMAGE,
-  PAYMASTER_SPONSOR_PREIMAGE,
   withClaimRetry,
-  sponsorRequestFingerprint,
-  type SponsorResponse,
-  type UserOpJson,
 } from "../../src/oxide/accountServiceClient"
-
-// Stands in for the platform attestation; returns a fixed
-// assertion so the gated-route header can be asserted.
-const assertionProvider = { generateAssertion: vi.fn(async () => "test-assertion") }
-
-// ── Fixed parity vector (shared byte-for-byte with the backend parity test) ──
-const FIXED_OP: UserOpJson = {
-  sender: "0x1111111111111111111111111111111111111111",
-  nonce: "7",
-  initCode: "0x",
-  callData: "0xdeadbeef",
-  accountGasLimits: `0x${"01".repeat(32)}`,
-  preVerificationGas: "21000",
-  gasFees: `0x${"02".repeat(32)}`,
-  paymasterAndData: "0x",
-  signature: "0x",
-}
-
-// Pinned in BOTH this test and the account-service backend parity test; drift on
-// either side fails CI rather than on-device at /paymaster/sponsor.
-const EXPECTED_SPONSOR_FINGERPRINT: Hex =
-  "0x0f63d8034a723ba3b141ed26eda7ab966e268c9ee54150f8f0a03a1a03606fc9"
-
-const SPONSORED: SponsorResponse = {
-  accountGasLimits: `0x${"03".repeat(32)}`,
-  preVerificationGas: "50000",
-  gasFees: `0x${"04".repeat(32)}`,
-  paymasterAndData: "0xbeef",
-  validUntil: "0",
-  validAfter: "0",
-}
 
 describe("account-service preimages", () => {
   it("builds the service-namespaced preimages, lowercasing hex", () => {
-    expect(ATTEST_KEY_PREIMAGE("KeyId123")).toBe("OBSIDION_ACCT_AUTH_V1:ATTEST:KeyId123")
     expect(DOMAIN_SIGN_PREIMAGE("0xAB", "0xCd")).toBe("OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:0xab:0xcd")
-    expect(PAYMASTER_SPONSOR_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:SPONSOR:0xff")
-    expect(BUNDLER_BUNDLE_PREIMAGE("0xFF")).toBe("OBSIDION_ACCT_AUTH_V1:BUNDLE:0xff")
   })
 })
 
@@ -73,20 +33,13 @@ describe("account-service preimage parity (pinned)", () => {
       "OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:0x7e5f4552091a69125d5dfcb7b8c2659029395bdf:1789500000",
     )
   })
-
-  it("sponsorRequestFingerprint matches the pinned vector", () => {
-    expect(sponsorRequestFingerprint(FIXED_OP)).toBe(EXPECTED_SPONSOR_FINGERPRINT)
-  })
-
-  it("the sponsor fingerprint ignores paymasterAndData + signature", () => {
-    const withStuff: UserOpJson = { ...FIXED_OP, paymasterAndData: "0xabcd", signature: "0xdead" }
-    expect(sponsorRequestFingerprint(withStuff)).toBe(sponsorRequestFingerprint(FIXED_OP))
-  })
 })
 
 describe("claim refusal classifiers", () => {
   const refusal = (status: number, reason: string) =>
-    new AccountServiceError(status, "refused", { error: "refused", reason })
+    new WalletError("accountService.refused", "refused", {
+      data: { status: String(status), error: "refused", reason },
+    })
 
   it("names the one 409 no in-window retry can clear", () => {
     expect(claimRefusalReason(refusal(409, "claim_conflict"))).toBe("claim_conflict")
@@ -101,22 +54,33 @@ describe("claim refusal classifiers", () => {
 
 describe("withClaimRetry", () => {
   const refusal = (status: number, reason: string, retryAfterSec?: number) =>
-    new AccountServiceError(status, "refused", { error: "refused", reason }, retryAfterSec)
-
-  // A virtual clock: the budget is spent by the naps the retry itself asks for, so a test never
-  // waits and the attempt count is exactly what the budget pays for.
-  const virtualClock = () => {
-    let ms = 0
-    return {
-      now: () => ms,
-      sleep: async (by: number) => {
-        ms += by
+    new WalletError("accountService.refused", "refused", {
+      data: {
+        status: String(status),
+        error: "refused",
+        reason,
+        ...(retryAfterSec === undefined ? {} : { retryAfterSec: String(retryAfterSec) }),
       },
-    }
+    })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  // The page's clocks on fake timers: the budget is spent by the waits the retry itself asks for, so
+  // a test never waits and the attempt count is exactly what the budget pays for.
+  const clocks = () => ({ now: () => Date.now(), seconds: createClock(1_000, () => Date.now()) })
+  /** Lets every wait the retry asks for pass; observing it first keeps an early refusal handled. */
+  const settle = async <T>(retry: Promise<T>): Promise<T> => {
+    void Promise.allSettled([retry])
+    await vi.advanceTimersByTimeAsync(2 * CLAIM_RETRY_BUDGET_MS)
+    return retry
   }
 
   it("waits out a claim_conflict and returns the claim the retry wins", async () => {
-    const clock = virtualClock()
+    const clock = clocks()
     const onWait = vi.fn()
     const attempt = vi
       .fn()
@@ -124,7 +88,7 @@ describe("withClaimRetry", () => {
       .mockRejectedValueOnce(refusal(409, "claim_conflict"))
       .mockResolvedValueOnce("claim")
 
-    expect(await withClaimRetry(attempt, { ...clock, onWait })).toBe("claim")
+    expect(await settle(withClaimRetry(attempt, { ...clock, onWait }))).toBe("claim")
     expect(attempt).toHaveBeenCalledTimes(3)
     expect(onWait.mock.calls).toEqual([["claim_conflict"]])
   })
@@ -135,7 +99,7 @@ describe("withClaimRetry", () => {
         .fn()
         .mockRejectedValueOnce(refusal(409, reason))
         .mockResolvedValueOnce("ok")
-      expect(await withClaimRetry(attempt, virtualClock())).toBe("ok")
+      expect(await settle(withClaimRetry(attempt, clocks()))).toBe("ok")
       expect(attempt).toHaveBeenCalledTimes(2)
     }
   })
@@ -150,7 +114,7 @@ describe("withClaimRetry", () => {
     for (const err of terminal) {
       const onWait = vi.fn()
       const attempt = vi.fn().mockRejectedValue(err)
-      await expect(withClaimRetry(attempt, { ...virtualClock(), onWait })).rejects.toBe(err)
+      await expect(settle(withClaimRetry(attempt, { ...clocks(), onWait }))).rejects.toBe(err)
       expect(attempt).toHaveBeenCalledTimes(1)
       expect(onWait).not.toHaveBeenCalled()
     }
@@ -160,7 +124,7 @@ describe("withClaimRetry", () => {
     const err = refusal(409, "claim_conflict")
     const attempt = vi.fn().mockRejectedValue(err)
 
-    await expect(withClaimRetry(attempt, virtualClock())).rejects.toBe(err)
+    await expect(settle(withClaimRetry(attempt, clocks()))).rejects.toBe(err)
     // Backoff doubles from 400ms to a 6s cap, so the default budget buys a bounded handful.
     expect(attempt.mock.calls.length).toBeGreaterThan(4)
     expect(attempt.mock.calls.length).toBeLessThan(15)
@@ -170,8 +134,8 @@ describe("withClaimRetry", () => {
     const attempt = vi.fn().mockRejectedValue(refusal(409, "claim_inflight", 600))
     const onWait = vi.fn()
 
-    await expect(withClaimRetry(attempt, { ...virtualClock(), onWait })).rejects.toMatchObject({
-      status: 409,
+    await expect(settle(withClaimRetry(attempt, { ...clocks(), onWait }))).rejects.toMatchObject({
+      data: { status: "409" },
     })
     expect(attempt).toHaveBeenCalledTimes(1)
     expect(onWait).not.toHaveBeenCalled()
@@ -231,14 +195,30 @@ describe("AccountServiceClient HTTP", () => {
     })
   })
 
-  it("retries a read whose fetch rejected, since nothing was processed", async () => {
-    fetchMock
-      .mockRejectedValueOnce(new TypeError("network down"))
-      .mockResolvedValueOnce(json({ status: "available" }))
+  it("fails a read whose fetch rejected on its first try, leaving the retry to its reader", async () => {
+    const down = new TypeError("network down")
+    fetchMock.mockRejectedValueOnce(down).mockResolvedValueOnce(json({ status: "available" }))
     const client = new AccountServiceClient("https://acct.test", { readOnly: true })
 
-    expect(await client.availableName(`0x${"cd".repeat(32)}`)).toBe("available")
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await expect(client.availableName(`0x${"cd".repeat(32)}`)).rejects.toBe(down)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends a past-user grant once, because each send spends the proof", async () => {
+    const down = new TypeError("network down")
+    fetchMock
+      .mockRejectedValueOnce(down)
+      .mockResolvedValueOnce(json({ grantToken: "grant-token", expiresAt: 1 }))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+
+    await expect(
+      client.pastUserGrant({
+        proof: "0x01",
+        publicInputs: ["0x02", "0x03", "0x04", "0x05"],
+        nameHash: `0x${"ab".repeat(32)}`,
+      }),
+    ).rejects.toBe(down)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it("never retries a 429 — the budget is spent by retrying, not by waiting", async () => {
@@ -251,15 +231,18 @@ describe("AccountServiceClient HTTP", () => {
     const client = new AccountServiceClient("https://acct.test", { readOnly: true })
 
     await expect(client.availableName(`0x${"ef".repeat(32)}`)).rejects.toMatchObject({
-      status: 429,
-      retryAfterSec: 600,
+      code: "accountService.refused",
+      data: { status: "429", retryAfterSec: "600" },
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it("never replays /domain/sign, which the service counts even when the reply is lost", async () => {
     fetchMock.mockRejectedValue(new TypeError("network down"))
-    const client = new AccountServiceClient("https://acct.test", { testMode: true })
+    const client = new AccountServiceClient("https://acct.test", {
+      testMode: true,
+      now: () => Date.now(),
+    })
 
     await expect(
       client.signDomain({
@@ -271,78 +254,31 @@ describe("AccountServiceClient HTTP", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it("gates /paymaster/sponsor with the assertion header and returns the sponsored fields", async () => {
-    fetchMock.mockResolvedValueOnce(json(SPONSORED))
-
-    const client = new AccountServiceClient("https://as.example.com/", { assertionProvider })
-    const out = await client.sponsor({ keyId: "k1", userOp: FIXED_OP })
-
-    expect(out).toEqual(SPONSORED)
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe("https://as.example.com/paymaster/sponsor")
-    expect(init.method).toBe("POST")
-    expect(init.headers["x-app-attest-assertion"]).toBe("test-assertion")
-    expect(JSON.parse(init.body)).toEqual({ keyId: "k1", userOp: FIXED_OP })
-  })
-
-  it("gates /bundler/bundle on the locally-derived userOpHash and returns the userOpHash", async () => {
-    fetchMock.mockResolvedValueOnce(json({ userOpHash: `0x${"ab".repeat(32)}` }))
-
-    const client = new AccountServiceClient("https://as.example.com", { assertionProvider })
-    const out = await client.bundle({
-      keyId: "k1",
-      userOp: FIXED_OP,
-      userOpHash: `0x${"ab".repeat(32)}`,
-    })
-
-    expect(out.userOpHash).toBe(`0x${"ab".repeat(32)}`)
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe("https://as.example.com/bundler/bundle")
-    expect(init.headers["x-app-attest-assertion"]).toBe("test-assertion")
-    // The hash is bound via the assertion preimage, never sent in the body.
-    expect(JSON.parse(init.body)).toEqual({ keyId: "k1", userOp: FIXED_OP })
-  })
-
-  it("polls /bundler/receipt WITHOUT an assertion header (open read)", async () => {
-    fetchMock.mockResolvedValueOnce(json({ receipt: null }))
-    const client = new AccountServiceClient("https://as.example.com", { assertionProvider })
-    const out = await client.receipt({ userOpHash: `0x${"ab".repeat(32)}` })
-    expect(out.receipt).toBeNull()
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe("https://as.example.com/bundler/receipt")
-    expect(init.headers["x-app-attest-assertion"]).toBeUndefined()
-  })
-
-  it("skips assertion generation in account-service test mode", async () => {
-    fetchMock.mockResolvedValueOnce(json(SPONSORED))
-
-    const client = new AccountServiceClient("https://as.example.com", { testMode: true })
-    await client.sponsor({ keyId: "k1", userOp: FIXED_OP })
-
-    const [, init] = fetchMock.mock.calls[0]
-    expect(init.headers["x-app-attest-assertion"]).toBeUndefined()
-  })
-
-  it("relays /attest/key WITHOUT an assertion header", async () => {
-    fetchMock.mockResolvedValueOnce(json({ keyId: "k1" }, 201))
-    const client = new AccountServiceClient("https://as.example.com", { assertionProvider })
-    await client.registerKey({ keyId: "k1", attestation: "att" })
-    const [, init] = fetchMock.mock.calls[0]
-    expect(init.headers["x-app-attest-assertion"]).toBeUndefined()
-    expect(JSON.parse(init.body)).toEqual({ keyId: "k1", attestation: "att" })
-  })
-
-  it("surfaces a 409 as a typed AccountServiceError carrying the status", async () => {
+  it("surfaces a 409 as a refusal carrying the status and the body's error", async () => {
     fetchMock.mockResolvedValueOnce(json({ error: "name already registered" }, 409))
-    const client = new AccountServiceClient("https://as.example.com", { assertionProvider })
-    const err = await client.sponsor({ keyId: "k1", userOp: FIXED_OP }).catch((e) => e)
-    expect(err).toBeInstanceOf(AccountServiceError)
-    expect(err).toMatchObject({ status: 409, name: "AccountServiceError" })
+    const client = new AccountServiceClient("https://as.example.com", {
+      testMode: true,
+      now: () => Date.now(),
+    })
+    const err = await client
+      .signDomain({
+        keyId: "k1",
+        nameHash: `0x${"11".repeat(32)}`,
+        userAddress: "0x2222222222222222222222222222222222222222",
+      })
+      .catch((e) => e)
+    expect(err).toMatchObject({
+      code: "accountService.refused",
+      data: { status: "409", error: "name already registered" },
+    })
   })
 
   it("binds a testMode golden ticket to the owner named before the proof", async () => {
     fetchMock.mockResolvedValueOnce(json({ status: "created" }))
-    const client = new AccountServiceClient("https://acct.test", { testMode: true })
+    const client = new AccountServiceClient("https://acct.test", {
+      testMode: true,
+      now: () => Date.now(),
+    })
     const owner = "0x2222222222222222222222222222222222222222" as Hex
     const nullifier = `0x${"33".repeat(32)}` as Hex
     const classIds: [Hex, Hex] = [`0x${"44".repeat(32)}`, `0x${"55".repeat(32)}`]
@@ -370,6 +306,7 @@ describe("AccountServiceClient HTTP", () => {
     const subject = "0x2222222222222222222222222222222222222222"
     const client = new AccountServiceClient("https://acct.test", {
       testMode: true,
+      now: () => Date.now(),
       bootstrapProvider: {
         subject,
         signClientDataHash: async () => "0xsig" as Hex,
@@ -392,6 +329,7 @@ describe("AccountServiceClient HTTP", () => {
     const signClientDataHash = vi.fn(async (_hash: Uint8Array) => "0xsig" as Hex)
     const client = new AccountServiceClient("https://acct.test", {
       bootstrapProvider: { subject, signClientDataHash },
+      now: () => Date.now(),
     })
     const publicInputs = [
       `0x${"11".repeat(32)}`,
@@ -413,7 +351,10 @@ describe("AccountServiceClient HTTP", () => {
   })
 
   it("refuses to redeem a golden ticket with no bootstrap subject", async () => {
-    const client = new AccountServiceClient("https://acct.test", { testMode: true })
+    const client = new AccountServiceClient("https://acct.test", {
+      testMode: true,
+      now: () => Date.now(),
+    })
     await expect(
       client.redeemGoldenTicket({
         proof: "0xaa",
@@ -434,7 +375,11 @@ describe("AccountServiceClient.claimedNames", () => {
   const signClientDataHash = vi.fn(async (_hash: Uint8Array) => `0x${"ee".repeat(65)}` as Hex)
   const bootstrapProvider = { subject: SUBJECT, signClientDataHash }
   const client = (opts: { grantToken?: string } = {}) =>
-    new AccountServiceClient("https://as.example.com", { bootstrapProvider, ...opts })
+    new AccountServiceClient("https://as.example.com", {
+      bootstrapProvider,
+      now: () => Date.now(),
+      ...opts,
+    })
 
   beforeEach(() => {
     vi.stubGlobal("fetch", fetchMock)
@@ -486,13 +431,12 @@ describe("AccountServiceClient.claimedNames", () => {
     expect(await client().claimedNames({ timeoutMs: 15_000 })).toEqual([])
   })
 
-  it.each([401, 404, 429, 503])("throws AccountServiceError on %i", async (status) => {
+  it.each([401, 404, 429, 503])("refuses with the status on %i", async (status) => {
     fetchMock.mockResolvedValueOnce(json({ error: "no" }, status))
     const err = await client()
       .claimedNames({ timeoutMs: 15_000 })
       .catch((e) => e)
-    expect(err).toBeInstanceOf(AccountServiceError)
-    expect(err.status).toBe(status)
+    expect(err).toMatchObject({ code: "accountService.refused", data: { status: String(status) } })
   })
 
   it.each([
@@ -518,7 +462,7 @@ describe("AccountServiceClient.claimedNames", () => {
       const err = await client()
         .claimedNames({ timeoutMs: 20 })
         .catch((e) => e)
-      expect(err).toBeInstanceOf(AccountServiceTimeoutError)
+      expect(err).toMatchObject({ code: "timeout" })
       expect(err.name).not.toBe("AbortError")
       expect(err.name).not.toBe("NotAllowedError")
     },
@@ -533,9 +477,9 @@ describe("AccountServiceClient.claimedNames", () => {
           ),
         ),
     )
-    await expect(client().claimedNames({ timeoutMs: 20 })).rejects.toBeInstanceOf(
-      AccountServiceTimeoutError,
-    )
+    await expect(client().claimedNames({ timeoutMs: 20 })).rejects.toMatchObject({
+      code: "timeout",
+    })
   })
 
   it("sends a request on every call", async () => {
@@ -553,15 +497,18 @@ describe("AccountServiceClient.claimedNames", () => {
 
   it("refuses on a read-only client", async () => {
     const readOnly = new AccountServiceClient("https://as.example.com", { readOnly: true })
-    await expect(readOnly.claimedNames({ timeoutMs: 15_000 })).rejects.toBeInstanceOf(
-      ReadOnlyClientError,
-    )
+    await expect(readOnly.claimedNames({ timeoutMs: 15_000 })).rejects.toMatchObject({
+      code: "invariant",
+    })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it("sends the synthetic keyId unsigned in test mode", async () => {
     fetchMock.mockResolvedValueOnce(json({ nameHashes: [H1] }))
-    const testClient = new AccountServiceClient("https://as.example.com", { testMode: true })
+    const testClient = new AccountServiceClient("https://as.example.com", {
+      testMode: true,
+      now: () => Date.now(),
+    })
     await testClient.claimedNames({ timeoutMs: 15_000, keyId: "k" })
     const [, init] = fetchMock.mock.calls[0]
     expect(init.headers[BOOTSTRAP_SIGNATURE_HEADER]).toBeUndefined()
@@ -577,6 +524,7 @@ describe("AccountServiceClient invites", () => {
   const client = () =>
     new AccountServiceClient("https://as.example.com", {
       bootstrapProvider: { subject: SUBJECT, signClientDataHash },
+      now: () => Date.now(),
     })
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } })
@@ -640,7 +588,10 @@ describe("AccountServiceClient invites", () => {
   })
 
   it("refuses without a bootstrap key", async () => {
-    const unsigned = new AccountServiceClient("https://as.example.com", { assertionProvider })
+    const unsigned = new AccountServiceClient("https://as.example.com", {
+      testMode: true,
+      now: () => Date.now(),
+    })
     await expect(unsigned.inviteStatus()).rejects.toThrow("needs a bootstrap provider")
     expect(fetchMock).not.toHaveBeenCalled()
   })

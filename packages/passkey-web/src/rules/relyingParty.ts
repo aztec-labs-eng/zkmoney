@@ -1,4 +1,5 @@
 import { WEB_PASSKEY_PRODUCTION_ORIGINS, WEB_PASSKEY_RP_IDS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 
 export type WebPasskeyEnvironment = keyof typeof WEB_PASSKEY_RP_IDS | "playground"
 export type WebPasskeyEnv = {
@@ -12,26 +13,40 @@ export type WebPasskeyEnv = {
 export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
   const environment = env.VITE_PASSKEY_ENVIRONMENT ?? "local"
   if (environment !== "playground" && !Object.hasOwn(WEB_PASSKEY_RP_IDS, environment)) {
-    throw new Error(`Unknown VITE_PASSKEY_ENVIRONMENT "${environment}"`)
+    throw new WalletError("config.invalid", `Unknown VITE_PASSKEY_ENVIRONMENT "${environment}"`)
   }
   const deployment = env.VITE_PASSKEY_DEPLOYMENT
   if (
     deployment &&
     (environment !== "playground" || !/^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$/.test(deployment))
   ) {
-    throw new Error("Named passkey deployments require a valid playground deployment")
+    throw new WalletError(
+      "config.invalid",
+      "Named passkey deployments require a valid playground deployment",
+    )
   }
   if (environment === "playground" && !deployment)
-    throw new Error("Playground requires a deployment")
+    throw new WalletError("config.invalid", "Playground requires a deployment")
   const rpId = deployment
     ? `${deployment}.plyg.zk.money`
     : WEB_PASSKEY_RP_IDS[environment as keyof typeof WEB_PASSKEY_RP_IDS]
-  if (env.VITE_PASSKEY_RP_ID && env.VITE_PASSKEY_RP_ID !== rpId) {
-    throw new Error(
-      `VITE_PASSKEY_RP_ID "${env.VITE_PASSKEY_RP_ID}" conflicts with ${environment}: expected ${rpId}`,
+  const override = env.VITE_PASSKEY_RP_ID
+  // A local build served at another host, such as a tunnel to the dev server, is that host's RP.
+  if (environment === "local" && override && isLocalRpHost(override)) return override
+  if (override && override !== rpId) {
+    throw new WalletError(
+      "config.invalid",
+      `VITE_PASSKEY_RP_ID "${override}" conflicts with ${environment}: expected ${rpId}`,
     )
   }
   return rpId
+}
+
+const DNS_NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
+
+/** A DNS name outside zk.money: a local build can never claim a deployed environment's RP. */
+function isLocalRpHost(host: string): boolean {
+  return DNS_NAME.test(host) && !/^[\d.]+$/.test(host) && !isRpDomainSuffix(host, "zk.money")
 }
 
 export function isRpDomainSuffix(hostname: string, rpId: string): boolean {
@@ -62,7 +77,11 @@ export function assertWebPasskeyBuild(
         : (isRpDomainSuffix(url.hostname, rpId) &&
             (url.protocol === "https:" || (rpId === "localhost" && url.protocol === "http:"))) ||
           (prodBacked && key === "VITE_SITE_ORIGIN" && productionOrigin)
-    if (!allowed) throw new Error(`${key} (${url.origin}) cannot use the ${rpId} passkey RP`)
+    if (!allowed)
+      throw new WalletError(
+        "config.invalid",
+        `${key} (${url.origin}) cannot use the ${rpId} passkey RP`,
+      )
   }
   return rpId
 }

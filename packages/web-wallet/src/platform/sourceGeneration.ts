@@ -4,65 +4,18 @@ import {
   type SourceGenerationModule,
   type SourceGenerationSession,
 } from "@obsidion/core/types"
-import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
-import { getAuthService } from "./auth/useAuthenticator"
+import { aztecMajorOf, type NodeGenerations } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
+import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
+import type { WebWalletConfig } from "../config/env"
+import { iosSettings } from "./barretenberg"
+import type { SourceChainKeys } from "@obsidion/front-core"
+import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
 
 /** Where the build serves each source generation's bundle, by Aztec major version. */
 const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/index.js" }
 
-const majorOf = (version: string) => version.replace(/^v/, "").split(".")[0]!
-
-const identities = new Map<string, Promise<{ major: string; rollupAddress: string }>>()
-
-/** The Aztec major version and L1 rollup a node runs. `getNodeInfo` reads the same on every version. */
-function nodeIdentity(nodeUrl: string) {
-  let identity = identities.get(nodeUrl)
-  if (!identity) {
-    const config = getConfig()
-    const apiKey = nodeUrl === config.nodeUrl ? config.nodeApiKey : config.sourceRollupApiKey
-    identity = createNode(nodeUrl, apiKey)
-      .getNodeInfo()
-      .then((info) => ({
-        major: majorOf(info.nodeVersion),
-        rollupAddress: info.l1ContractAddresses.rollupAddress.toString().toLowerCase(),
-      }))
-    identities.set(nodeUrl, identity)
-    identity.catch(() => identities.delete(nodeUrl))
-  }
-  return identity
-}
-
-/** The Aztec major version a node runs. */
-export function nodeAztecMajor(nodeUrl: string): Promise<string> {
-  return nodeIdentity(nodeUrl).then((identity) => identity.major)
-}
-
-/**
- * The Aztec major version of the source rollup at `rollupAddress` when it differs from the active
- * node's. Undefined for the active generation, or a rollup no profile version names or whose node
- * does not answer.
- */
-export async function retiredRollupMajor(rollupAddress: string): Promise<string | undefined> {
-  const address = rollupAddress.toLowerCase()
-  for (const { nodeUrl } of getConfig().sourceRollups ?? []) {
-    const identity = await nodeIdentity(nodeUrl).catch(() => undefined)
-    if (identity?.rollupAddress !== address) continue
-    const active = await nodeAztecMajor(getConfig().nodeUrl).catch(() => undefined)
-    return identity.major !== active ? identity.major : undefined
-  }
-  return undefined
-}
-
-/** Whether `nodeUrl` runs another Aztec major version than the active node. */
-export async function isOtherGeneration(nodeUrl: string): Promise<boolean> {
-  const [source, active] = await Promise.all([
-    nodeAztecMajor(nodeUrl),
-    nodeAztecMajor(getConfig().nodeUrl),
-  ])
-  return source !== active
-}
-
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const modules = new Map<string, Promise<SourceGenerationModule>>()
 
 /** The bundle built for Aztec `major`, loaded once. */
@@ -78,7 +31,12 @@ export function loadSourceGeneration(major: string): Promise<SourceGenerationMod
 
 async function importBundle(major: string): Promise<SourceGenerationModule> {
   const path = BUNDLES[major]
-  if (!path) throw new Error(`This build cannot read an Aztec ${major} network`)
+  if (!path) {
+    throw new WalletError(
+      "migration.generationUnsupported",
+      `This build cannot read an Aztec ${major} network`,
+    )
+  }
   // From the app's root, not the current route's.
   const root = new URL(import.meta.env.BASE_URL, window.location.origin)
   const module = (await import(
@@ -89,19 +47,27 @@ async function importBundle(major: string): Promise<SourceGenerationModule> {
 
 /** `module`, if it serves this build's protocol for Aztec `major`. */
 export function checkedModule(major: string, module: SourceGenerationModule) {
-  if (module.protocol !== SOURCE_GENERATION_PROTOCOL)
-    throw new Error(
+  if (module.protocol !== SOURCE_GENERATION_PROTOCOL) {
+    throw new WalletError(
+      "migration.generationUnsupported",
       `The Aztec ${major} bundle speaks protocol ${module.protocol}, ` +
         `not ${SOURCE_GENERATION_PROTOCOL}`,
     )
-  if (majorOf(module.aztecVersion) !== major)
-    throw new Error(`The Aztec ${major} bundle is built for Aztec ${module.aztecVersion}`)
+  }
+  if (aztecMajorOf(module.aztecVersion) !== major) {
+    throw new WalletError(
+      "migration.generationUnsupported",
+      `The Aztec ${major} bundle is built for Aztec ${module.aztecVersion}`,
+    )
+  }
   return module
 }
 
 type SourceSign = SourceAccountKeys["passkey"]["sign"]
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let signThrough: ((sign: SourceSign) => SourceSign) | undefined
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let signerTurn: Promise<unknown> = Promise.resolve()
 
 /**
@@ -120,52 +86,74 @@ export function withSourceSigner<T>(
       signThrough = undefined
     }
   })
-  signerTurn = run.catch(() => {})
+  signerTurn = Promise.allSettled([run])
   return run
 }
 
-/** The unlocked account's keys, in the plain form a source generation takes. */
-export async function sourceAccountKeys(account: ObsidionAccount): Promise<SourceAccountKeys> {
-  const secretKey = await getAuthService().getSecretKey()
-  if (!secretKey) throw new Error("Unlock the wallet to read the old network")
-  const auth = account.getAuthProvider()
-  if (!(auth instanceof WebAuthnAlphaAuthProvider))
-    throw new Error("The old network is read with the account's passkey")
-  const [x, y] = await auth.getPubkeys()
-  const sign: SourceSign = (challenge) => auth.signChallenge(Buffer.from(challenge))
+/** The identity's keys on an older network, in the plain form a source generation takes. */
+export async function sourceAccountKeys(
+  account: ObsidionAccount,
+  auth: SourceChainKeys,
+): Promise<SourceAccountKeys> {
+  const { secretKey, root, provider } = await rootSigner(account, auth)
+  if (!(provider instanceof WebAuthnAlphaAuthProvider)) {
+    throw new WalletError("invariant", "The old network is read with the account's passkey")
+  }
+  const sign: SourceSign = (challenge) => provider.signChallenge(Buffer.from(challenge))
   return {
     secretKey: secretKey.toString(),
     passkey: {
-      publicKey: { x: `0x${x.toString("hex")}`, y: `0x${y.toString("hex")}` },
+      publicKey: { x: `0x${root.slice(0, 64)}`, y: `0x${root.slice(64)}` },
       sign: (challenge) => (signThrough?.(sign) ?? sign)(challenge),
     },
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const sessions = new Map<string, Promise<SourceGenerationSession>>()
 
-/** The account on another generation's rollup: one session per node for the page's lifetime. */
-export function openSourceGenerationSession(
+/**
+ * The account on another generation's rollup: one session per node and root key for the page's
+ * lifetime. Its account derives from the root key, not this generation's address, which a backup
+ * add moves; a second session would find the rollup's PXE store held by the first.
+ */
+export async function openSourceGenerationSession(
+  page: SourcePage,
   nodeUrl: string,
   account: ObsidionAccount,
+  auth: SourceChainKeys,
+  load = loadSourceGeneration,
 ): Promise<SourceGenerationSession> {
-  const key = `${nodeUrl}\n${account.getAddress()}`
+  const keys = await sourceAccountKeys(account, auth)
+  const { x, y } = keys.passkey.publicKey
+  const key = `${nodeUrl}\n${x}${y}`
   let session = sessions.get(key)
   if (!session) {
-    session = open(nodeUrl, account)
+    session = open(page, nodeUrl, keys, load)
     sessions.set(key, session)
     session.catch(() => sessions.delete(key))
   }
   return session
 }
 
-async function open(nodeUrl: string, account: ObsidionAccount) {
-  const config = getConfig()
+/** The config a source generation's session opens over, and the page's node reads. */
+export type SourcePage = {
+  config: WebWalletConfig
+  chain: { nodeGenerations: Pick<NodeGenerations, "major" | "isOther"> }
+}
+
+async function open(
+  { config, chain }: SourcePage,
+  nodeUrl: string,
+  account: SourceAccountKeys,
+  load: typeof loadSourceGeneration,
+) {
   const rollup = config.sourceRollups?.find((r) => r.nodeUrl === nodeUrl)
-  if (!rollup) throw new Error(`No profile version names the node ${nodeUrl}`)
-  const module = await loadSourceGeneration(await nodeAztecMajor(nodeUrl))
+  if (!rollup)
+    throw new WalletError("config.invalid", `No profile version names the node ${nodeUrl}`)
+  const module = await load(await chain.nodeGenerations.major(nodeUrl))
   return module.open({
-    account: await sourceAccountKeys(account),
+    account,
     nodeUrl,
     nodeApiKey: config.sourceRollupApiKey,
     l1RpcUrl: config.l1RpcUrl,
@@ -174,5 +162,6 @@ async function open(nodeUrl: string, account: ObsidionAccount) {
     contracts: rollup.contracts,
     artifacts: rollup.artifacts,
     proverEnabled: config.proverEnabled,
+    bb: iosSettings(),
   })
 }

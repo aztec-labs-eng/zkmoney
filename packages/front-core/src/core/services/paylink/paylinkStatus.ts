@@ -1,15 +1,7 @@
-import type { PaylinkTransaction } from "../../../types/transactions"
+import type { LinkFacts } from "../../../types/transactions"
 
 /** Coarse claim-lifecycle state for a stored paylink row's status pill. */
 export type PaylinkStatusKind = "awaitingClaim" | "claimed" | "refunded" | "migrated" | "expired"
-
-export const PAYLINK_STATUS_LABEL = {
-  awaitingClaim: "Unclaimed",
-  claimed: "Claimed",
-  refunded: "Refunded",
-  migrated: "Migrated",
-  expired: "Expired",
-} as const satisfies Record<PaylinkStatusKind, string>
 
 /**
  * Derive the paylink's display state from persisted row fields + the local clock
@@ -17,10 +9,9 @@ export const PAYLINK_STATUS_LABEL = {
  * `claimed`: claim and refund share one nullifier, and the reconciler is the
  * primary guard against a self-refund being marked `isClaimed` — this ordering is
  * defense-in-depth so a refunded row can never read as "Claimed". `migrated` ranks
- * below both (a row the v4-era reconciler already flagged keeps its truthful label)
- * and above `expired` = unclaimed past `untilClaimable`.
+ * below both and above `expired` = unclaimed past `untilClaimable`.
  */
-export function paylinkStatusFor(tx: PaylinkTransaction, nowSec: number): PaylinkStatusKind {
+export function paylinkStatusFor(tx: LinkFacts, nowSec: number): PaylinkStatusKind {
   if (tx.isRefunded) return "refunded"
   if (tx.isClaimed) return "claimed"
   if (tx.isMigrated) return "migrated"

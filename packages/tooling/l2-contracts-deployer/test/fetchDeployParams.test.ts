@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const script = join(repoRoot, ".github/scripts/fetch-deploy-params.sh")
+const script = join(repoRoot, "packages/tooling/deployctl/bash/contracts/fetch_deploy_params.sh")
 const key = "0x" + "a1".repeat(32)
 const param = "/obsidion/dev/account-service/OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY"
 const otherSecret = "fake-admin-secret"

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest"
 import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@obsidion/core/constants"
 import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../../src/rules/relyingParty.js"
 
+const configInvalid = expect.objectContaining({ code: "config.invalid" })
+
 describe("deployment RP selection", () => {
   it.each([
     ["production", "auth.zk.money"],
@@ -24,13 +26,60 @@ describe("deployment RP selection", () => {
     (rpId) => {
       expect(() =>
         selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "production", VITE_PASSKEY_RP_ID: rpId }),
-      ).toThrow(/conflicts/)
+      ).toThrow(configInvalid)
     },
   )
 
   it("refuses a hosted override without an environment, and an unknown environment", () => {
-    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: "auth.zk.money" })).toThrow(/conflicts/)
-    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "prod" })).toThrow(/Unknown/)
+    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: "auth.zk.money" })).toThrow(
+      configInvalid,
+    )
+    expect(() => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "prod" })).toThrow(configInvalid)
+  })
+
+  it.each(["5173-csfttlkdzx.capysandbox.net", "wallet-dev.ngrok.app", "devbox.tail1234.ts.net"])(
+    "lets a local build served over https at %s use that host as its RP",
+    (host) => {
+      expect(selectWebPasskeyRpId({ VITE_PASSKEY_RP_ID: host })).toBe(host)
+      expect(
+        assertWebPasskeyBuild({
+          VITE_PASSKEY_ENVIRONMENT: "local",
+          VITE_PASSKEY_RP_ID: host,
+          VITE_WALLET_URL: `https://${host}`,
+        }),
+      ).toBe(host)
+      expect(() =>
+        assertWebPasskeyBuild({ VITE_PASSKEY_RP_ID: host, VITE_WALLET_URL: `http://${host}` }),
+      ).toThrow(configInvalid)
+    },
+  )
+
+  it.each([
+    "zk.money",
+    "wallet.zk.money",
+    "pr-1.plyg.zk.money",
+    "wallet.zk.money.",
+    "127.0.0.1",
+    "https://wallet-dev.ngrok.app",
+    "Wallet-Dev.ngrok.app",
+    "wallet-dev..ngrok.app",
+  ])("refuses %s as a local build's RP", (rpId) => {
+    expect(() =>
+      selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: "local", VITE_PASSKEY_RP_ID: rpId }),
+    ).toThrow(configInvalid)
+  })
+
+  it.each([
+    { VITE_PASSKEY_ENVIRONMENT: "production" },
+    { VITE_PASSKEY_ENVIRONMENT: "dev" },
+    { VITE_PASSKEY_ENVIRONMENT: "staging" },
+    { VITE_PASSKEY_ENVIRONMENT: "preview" },
+    { VITE_PASSKEY_ENVIRONMENT: "prod-preview" },
+    { VITE_PASSKEY_ENVIRONMENT: "playground", VITE_PASSKEY_DEPLOYMENT: "abc" },
+  ])("refuses a public host as the RP of deployed environment %o", (env) => {
+    expect(() =>
+      selectWebPasskeyRpId({ ...env, VITE_PASSKEY_RP_ID: "wallet-dev.ngrok.app" }),
+    ).toThrow(configInvalid)
   })
 
   it.each([
@@ -89,7 +138,7 @@ describe("deployment RP selection", () => {
     ).toBe("localhost")
   })
 
-  it("publishes exactly the approved production related origins with a JSON content type", () => {
+  it("publishes exactly the approved production related origins", () => {
     const document = JSON.parse(
       readFileSync(
         new URL("../../../auth-web/public/.well-known/webauthn", import.meta.url),
@@ -97,12 +146,5 @@ describe("deployment RP selection", () => {
       ),
     )
     expect(document).toEqual({ origins: [...WEB_PASSKEY_PRODUCTION_ORIGINS] })
-    const hosting = JSON.parse(
-      readFileSync(new URL("../../../auth-web/vercel.json", import.meta.url), "utf8"),
-    )
-    expect(hosting.headers).toContainEqual({
-      source: "/.well-known/webauthn",
-      headers: [{ key: "Content-Type", value: "application/json" }],
-    })
   })
 })

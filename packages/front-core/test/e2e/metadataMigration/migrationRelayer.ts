@@ -30,10 +30,8 @@ export interface RelayerOptions {
 }
 
 const ZERO = `0x${"00".repeat(20)}`
-const RUNTIME = fileURLToPath(
-  new URL("../../../../tooling/sandbox-env/oxide-relayer/runtime", import.meta.url),
-)
 const WORKER = fileURLToPath(new URL("./relayerWorker.mjs", import.meta.url))
+
 /** Anvil account 9: its own nonce space beside the fixture deployer and the sequencer. */
 const RELAYER_KEY = "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6"
 const SDN =
@@ -86,7 +84,6 @@ export class MigrationRelayer {
     await writeFile(
       configPath,
       JSON.stringify({
-        runtime: RUNTIME,
         manifest,
         l1Url: process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545",
         nodeUrl: process.env.AZTEC_NODE_URL ?? "http://localhost:8080",

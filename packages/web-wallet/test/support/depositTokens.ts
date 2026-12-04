@@ -1,14 +1,10 @@
 /**
- * Accepted-token fixtures for tests that mock `features/deposit/loadDepositFacts`: the mainnet shape (the DAI row and
+ * Accepted-token fixtures for tests that mock front-core's `engine/deposits/depositTokens`: the mainnet shape (the DAI row and
  * the USDC and USDT that swap into it) and a one-row table. `mockLoadDepositFacts` keeps the module's pure helpers and
  * answers its table reads from a fixture.
  */
 import type { Address } from "viem"
-import type {
-  DepositDisplayFacts,
-  DepositTokenOption,
-  DepositTokens,
-} from "../../src/features/deposit/loadDepositFacts"
+import type { DepositDisplayFacts, DepositTokenOption, DepositTokens } from "@obsidion/front-core"
 
 export const MAINNET_DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 export const MAINNET_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
@@ -24,7 +20,6 @@ export function tokenOption(
     symbol,
     address,
     decimals,
-    icon: `${symbol.toLowerCase()}.svg`,
     settlesIn,
     swapped: settlesIn.toLowerCase() !== address.toLowerCase(),
   }
@@ -82,33 +77,35 @@ export function singleToken(token: Address, symbol = "DAI", decimals = 18): Depo
 }
 
 /**
- * A `vi.mock` factory body for `loadDepositFacts`: the real pure helpers, with the table reads answered from
- * `tokens()` and `facts()`. Use as `vi.mock(path, (importOriginal) => mockLoadDepositFacts(importOriginal, () => t))`.
+ * A `vi.mock` factory body for front-core's `engine/deposits/depositTokens`: the real pure helpers, with the table
+ * reads answered from `tokens()` and `facts()`. The page's read stays loading while `tokens()` is undefined, unless
+ * `read` says it failed. A `vi.mock` of that file takes `(importOriginal) => mockLoadDepositFacts(importOriginal, () => t)`.
  */
 export async function mockLoadDepositFacts(
   importOriginal: () => Promise<unknown>,
   tokens: () => DepositTokens | undefined,
   facts?: () => Promise<DepositDisplayFacts>,
-  /** Whether the last read failed, and what Retry does; a read never fails unless given. */
+  /** Whether the page's read of unread tokens fails, and what a read after a failed one calls; it never fails unless given. */
   read?: () => { failed: boolean; retry: () => void },
 ) {
-  const actual =
-    (await importOriginal()) as typeof import("../../src/features/deposit/loadDepositFacts")
+  const actual = (await importOriginal()) as typeof import("@obsidion/front-core")
   const loaded = async () => {
     const value = tokens()
     if (!value) throw new Error("no accepted tokens in this test")
     return value
   }
+  let reads = 0
+  const pageRead = async () => {
+    const value = tokens()
+    if (value) return value
+    const state = read?.()
+    if (!state?.failed) return new Promise<DepositTokens>(() => {})
+    if (reads++ > 0) state.retry()
+    throw new Error("the accepted tokens failed to read in this test")
+  }
   return {
     ...actual,
-    useDepositTokens: () => tokens(),
-    useDepositTokensRead: () => ({
-      tokens: tokens(),
-      failed: false,
-      retry: () => {},
-      ...read?.(),
-    }),
-    loadDepositTokens: loaded,
+    loadDepositTokens: pageRead,
     sipaFundingTokens: async (
       _config: unknown,
       head: Address | { address: Address; symbol: string; decimals: number },
@@ -131,7 +128,7 @@ export async function mockLoadDepositFacts(
         decimals: listed?.decimals ?? 18,
       })
     },
-    tokenMetadata: async (_config: unknown, token: Address) => {
+    tokenMetadata: async (_page: unknown, token: Address) => {
       const listed = tokens()?.options.find((t) => t.address.toLowerCase() === token.toLowerCase())
       return { symbol: listed?.symbol ?? "", decimals: listed?.decimals ?? 18 }
     },

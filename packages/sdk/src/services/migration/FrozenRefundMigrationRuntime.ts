@@ -4,10 +4,11 @@ import type { Contract, SimulateInteractionOptions } from "@aztec-labs/aztec.js/
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
-import { OxidePortalContract, PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { classifyDepositRefund } from "@oxide/oxide-client/deposit_refund_eligibility.js"
-import { readUsdPerEth, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import { readUsdPerEth, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
 import type {
   DepositSpendMetadata,
   NullificationEffectData,
@@ -16,11 +17,11 @@ import type {
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { assertRefundOwner, signMigrationOf } from "@oxide/oxide-client/sign_migration.js"
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
-import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
-import { buildMigrationExecutorCall } from "@oxide/oxide-lib/migration_executor.js"
-import { buildMigrationOperation } from "@oxide/oxide-client/migration_operation.js"
+import { buildPlainExecutorCall } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
+import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
 import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
 import type { OxideDeployment } from "@obsidion/core/oxide"
@@ -88,6 +89,8 @@ interface Options {
    * into the destination portal through the route's executor, with no tip.
    */
   migration?: MigrationExecutorRoute
+  /** Starts the bb.js instance that the refund proofs share, so it takes the host's options. */
+  startProver?(): Promise<unknown>
 }
 
 /** The alpha account's passkey as the owner a frozen refund authorizes with. */
@@ -570,6 +573,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     const direct = typeof recipient !== "string"
     // Refuses a recipient this source cannot pay before anything is read or proven.
     const executorCall = this.executorCall(recipient, relayerTip)
+    await o.startProver?.()
     let amount: bigint
     let calldata: `0x${string}`
     if (kind === "note" || kind === "escrow-note") {
@@ -728,6 +732,7 @@ export async function createLocalMetadataMigrationSource(
      * is refused.
      */
     destinationDeployment?: Pick<OxideDeployment, "features" | "bridges">
+    startProver?: () => Promise<unknown>
   } & Pick<
       ConstructorParameters<typeof FrozenMetadataMigrationSource>[0],
       "directDepositClaimed" | "reservedCoordinates" | "approvalPass" | "approvalsOnly"
@@ -776,6 +781,7 @@ export async function createLocalMetadataMigrationSource(
       tipRecipient: EthAddress.fromString(
         options.tipRecipient ?? options.destination.operationExecutor,
       ),
+      startProver: options.startProver,
       ...(migration ? { migration } : {}),
     }),
   })

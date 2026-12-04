@@ -12,15 +12,17 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { MigrationDirectDeposit } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { directDepositKey, type SIPADepositStore } from "../core/services/deposits/SIPADepositStore"
+import { directDepositKey, type SipaDeposits } from "../engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
-import { logger } from "../utils/logger"
+import { bestEffort, WalletError } from "../engine/errors"
 import { sipaRowByPortal, type SipaRow } from "./sipaRows"
 
 type DirectBatch = Pick<UpgradeBatchItem, "run" | "direct" | "fromBlock" | "amount">
 
 export interface DirectMigrationDepositDeps {
-  store: Pick<SIPADepositStore, "load" | "get" | "create" | "update">
+  /** The page's wall time, ms epoch. */
+  now: () => number
+  store: Pick<SipaDeposits, "get" | "apply">
   /** The sent direct batches (`UpgradeActivity.directBatches`). */
   batches(): Promise<readonly DirectBatch[]>
   /** The rail's rows: a direct deposit is claimed on the row of the portal it lands in. */
@@ -47,33 +49,33 @@ export interface DirectMigrationDepositDeps {
 export async function ensureDirectMigrationDepositRecords(
   deps: DirectMigrationDepositDeps,
 ): Promise<number> {
-  await deps.store.load()
   let written = 0
   for (const batch of await deps.batches()) {
     const direct = batch.direct
     if (!direct) continue
     const key = directDepositKey(direct.recipientCommitment)
-    const existing = deps.store.get(key)
-    try {
-      if (!existing) {
-        if (await ensure(deps, batch, direct)) written += 1
-      } else if (existing.direct && existing.direct.expected === undefined) {
-        await deps.store.update(key, (current) =>
-          current.direct && current.direct.expected === undefined
-            ? {
-                phase: current.phase,
-                reorgEpoch: current.reorgEpoch,
-                direct: { ...current.direct, expected: batch.amount },
-              }
-            : null,
-        )
-      }
-    } catch (err) {
-      logger.warn(
-        `[directMigrationDeposits] ${direct.recipientCommitment} not recorded (will retry next sync):`,
-        err,
-      )
-    }
+    const created = await bestEffort(
+      "storage.unavailable",
+      (async () => {
+        const existing = await deps.store.get(key)
+        if (!existing) return ensure(deps, batch, direct)
+        if (existing.direct && existing.direct.expected === undefined) {
+          // The batch's amount fills in on a record its announcement wrote.
+          await deps.store.apply(key, {
+            type: "directBatch",
+            fields: {
+              ...existing,
+              networkId: deps.networkId,
+              direct: { ...existing.direct, expected: batch.amount },
+            },
+          })
+        }
+        return false
+      })().catch((error: unknown) => {
+        throw new WalletError("storage.unavailable", direct.recipientCommitment, { cause: error })
+      }),
+    )
+    if (created) written += 1
   }
   return written
 }
@@ -86,14 +88,21 @@ async function ensure(
   const commitment = direct.recipientCommitment.toLowerCase() as Hex
   const portal = deps.destinationPortal(batch)
   const row = portal && sipaRowByPortal(deps.rows, portal)
-  if (!row) throw new Error(`no rail row for the destination portal ${portal}`)
+  if (!row)
+    throw new WalletError("config.invalid", `no rail row for the destination portal ${portal}`)
   const { recipientCommitment, sharedSecret } = await deps.secret(direct)
   if (recipientCommitment.toLowerCase() !== commitment)
-    throw new Error("the batch's commitment does not derive from its coordinates")
+    throw new WalletError(
+      "migration.batchMismatch",
+      "the batch's commitment does not derive from its coordinates",
+    )
   const from = BigInt(batch.fromBlock ?? 0).toString()
   // An address handed out and not yet paid: the rail's first sight of the deposit fills the rest.
-  const created = await deps.store.create(directDepositKey(commitment), {
-    phase: "broadcast",
+  const key = directDepositKey(commitment)
+  if (await deps.store.get(key)) return false
+  const fields = {
+    sipaAddress: key,
+    phase: "broadcast" as const,
     recipientL2Address: deps.recipient,
     messageSecret: new Fr(sharedSecret).toString(),
     recipientHash: commitment,
@@ -104,12 +113,12 @@ async function ensure(
     tokenSymbol: row.token.symbol,
     tokenAddress: row.token.address,
     tokenDecimals: row.token.decimals,
-    startTime: Date.now(),
+    startTime: deps.now(),
     direct: { recipientCommitment: commitment, executor: direct.executor, expected: batch.amount },
     fee: "0",
     // The rail reads the commitment's deposits from the batch's block on.
     observedFrom: from,
     rescanFrom: from,
-  })
-  return !!created
+  }
+  return !!(await deps.store.apply(key, { type: "directBatch", fields }))
 }

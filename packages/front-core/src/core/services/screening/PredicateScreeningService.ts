@@ -1,3 +1,7 @@
+import type { Query, QueryFactory } from "../../../engine/runtime/query"
+import { WalletError } from "../../../engine/errors"
+import { PREDICATE_CHAINS } from "./predicateChains"
+
 const PREDICATE_BASE_URL = "https://api.predicate.io"
 const DEFAULT_TIMEOUT_MS = 5_000
 // Blocked verdicts are held briefly so a user staring at the field doesn't re-query on every
@@ -9,7 +13,7 @@ export interface PredicateScreeningConfig {
   apiKey?: string
   /** Managed policy id (`x-managed-policy-…`) sent as `verification_hash`; defines what counts as blocked. */
   verificationHash: string
-  /** Predicate chain name, e.g. `ethereum-mainnet`, `ethereum-sepolia`. */
+  /** Predicate's chain name for the build's L1: `ethereum`, or `sepolia` on testnet. */
   chain: string
   /** Predicate API base; their staging tier is `https://staging.api.predicate.io`. Default production. */
   baseUrl?: string
@@ -30,7 +34,8 @@ export type ScreeningVerdict = { compliant: true } | { compliant: false; reason?
  * callers must treat a throw as "verdict unknown" and fail closed, never as a pass.
  */
 export interface AddressScreener {
-  screen(address: string): Promise<ScreeningVerdict>
+  /** `chainId` is the chain the address sends from; none means the build's L1. */
+  screen(address: string, chainId?: number): Promise<ScreeningVerdict>
 }
 
 /** For builds with no screening configured (sandbox / local dev): every address passes. */
@@ -47,43 +52,18 @@ interface PredicateAttestationResponse {
  * Predicate `/v2/attestation` client — the same endpoint and policy oxide's relayer enforces at
  * withdrawal-batching time, so this client-side verdict is a pre-flight of the relayer's (a
  * blocked recipient there means a burned-but-never-finalized withdrawal; here it's a disabled
- * button). One check per wallet: a compliant address is cached for the service's lifetime (the
- * relayer re-enforces the policy at commit time), a blocked one for BLOCKED_TTL_MS, and
- * concurrent screens of one address share a single request.
+ * button). Uncached: {@link screenings} keeps the verdicts.
  */
 export class PredicateScreeningService implements AddressScreener {
   private readonly baseUrl: string
   private readonly timeoutMs: number
-  private readonly cache = new Map<string, { verdict: ScreeningVerdict; expiresAt: number }>()
-  private readonly inFlight = new Map<string, Promise<ScreeningVerdict>>()
 
   constructor(private readonly config: PredicateScreeningConfig) {
     this.baseUrl = config.baseUrl ?? PREDICATE_BASE_URL
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 
-  async screen(address: string): Promise<ScreeningVerdict> {
-    const key = address.toLowerCase()
-    const cached = this.cache.get(key)
-    if (cached && cached.expiresAt > Date.now()) return cached.verdict
-
-    const pending = this.inFlight.get(key)
-    if (pending) return pending
-
-    const request = this.attest(address)
-      .then((verdict) => {
-        this.cache.set(key, {
-          verdict,
-          expiresAt: verdict.compliant ? Number.POSITIVE_INFINITY : Date.now() + BLOCKED_TTL_MS,
-        })
-        return verdict
-      })
-      .finally(() => this.inFlight.delete(key))
-    this.inFlight.set(key, request)
-    return request
-  }
-
-  private async attest(address: string): Promise<ScreeningVerdict> {
+  async screen(address: string, chainId?: number): Promise<ScreeningVerdict> {
     const response = await fetch(`${this.baseUrl}/v2/attestation`, {
       method: "POST",
       headers: {
@@ -93,16 +73,43 @@ export class PredicateScreeningService implements AddressScreener {
       body: JSON.stringify({
         verification_hash: this.config.verificationHash,
         from: address,
-        chain: this.config.chain,
+        chain: this.chainName(chainId),
       }),
       signal: AbortSignal.timeout(this.timeoutMs),
     })
     if (!response.ok) {
-      throw new Error(`Predicate attestation returned ${response.status}`)
+      throw new WalletError(
+        "screening.unavailable",
+        `Predicate attestation returned ${response.status}`,
+      )
     }
     const body = (await response.json()) as PredicateAttestationResponse
-    return body.is_compliant
-      ? { compliant: true }
-      : { compliant: false, reason: body.reason }
+    return body.is_compliant ? { compliant: true } : { compliant: false, reason: body.reason }
+  }
+
+  /** A chain Predicate does not name is screened on the L1's: the policy is address-based. */
+  private chainName(chainId: number | undefined): string {
+    return (chainId !== undefined && PREDICATE_CHAINS[chainId]) || this.config.chain
   }
 }
+
+/** The page's verdicts per address and the chain it sends from; no chain is the build's L1. */
+export type Screenings = Query<[address: string, chainId: number | undefined], ScreeningVerdict>
+
+/**
+ * One check per wallet and chain: a compliant address keeps its verdict for the page's life (the relayer
+ * re-enforces the policy at commit time), a blocked one for BLOCKED_TTL_MS, and a failure is
+ * read again on the next screen.
+ */
+export function screenings(query: QueryFactory, screener: AddressScreener): Screenings {
+  return query<[address: string, chainId: number | undefined], ScreeningVerdict>("screening", {
+    load: (address, chainId) => screener.screen(address, chainId),
+    stale: BLOCKED_TTL_MS,
+    final: (verdict) => verdict.compliant,
+  })
+}
+
+/** Screens through the page's verdicts. */
+export const screenerOf = (verdicts: Screenings): AddressScreener => ({
+  screen: (address, chainId) => verdicts(address.trim(), chainId).read(),
+})

@@ -1,32 +1,29 @@
 import { describe, expect, it, vi } from "vitest"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { QueueStatus } from "@obsidion/sdk"
 import {
   ACCOUNT_STORAGE_KEY,
-  AccountStorage,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   importHistoricActivity,
-  KEY_SAVINGS_MOVES,
-  KEY_SIPA_DEPOSITS,
   retiredDatabaseOf,
-  SavingsMoveStorage,
-  SIPADepositStore,
+  retiredSipaDeposit,
   TRANSACTIONS_STORAGE_KEY,
-  TRANSFER_SCAN_CURSOR_PREFIX,
-  transferScanNetworkOf,
+  scannedNetworks,
   type RetiredDatabase,
-  type SavingsMoveRecord,
-  type SIPADepositRecord,
   type WithdrawalRecord,
 } from "../../src/core"
-import { createActivity } from "../../src/engine/activity"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createTransfers } from "../../src/engine/transfers/transfers"
+import { createMoveStore } from "../../src/engine/moves/moves"
+import type { SavedSavingsMove } from "../../src/storageMigrations/savingsMoves"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
-import { encodeRecord } from "../../src/engine/persistentStore"
-import { createWithdrawals, KEY_WITHDRAWALS } from "../../src/engine/withdrawals"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
+import { createSipaDeposits, type SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
+import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
+import { KEY_SIPA_DEPOSITS } from "../../src/storageMigrations/sipaDeposits"
+import { KEY_WITHDRAWALS } from "../../src/storageMigrations/withdrawals"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
 const ACTIVE = "0xactive"
 const OLD = "0xold"
@@ -56,7 +53,7 @@ const row = (overrides: Partial<TokenTransaction> & { queueId?: string }): Token
     ...overrides,
   } as TokenTransaction)
 
-const deposit = (overrides: Partial<SIPADepositRecord>): SIPADepositRecord =>
+const deposit = (overrides: Partial<SipaDeposit>): SipaDeposit =>
   ({
     sipaAddress: "0xsipa1",
     recipientL2Address: ACCOUNT,
@@ -69,7 +66,7 @@ const deposit = (overrides: Partial<SIPADepositRecord>): SIPADepositRecord =>
     phase: "claimed",
     startTime: 1_000,
     ...overrides,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 const withdrawal = (overrides: Partial<WithdrawalRecord>): WithdrawalRecord =>
   ({
@@ -80,7 +77,7 @@ const withdrawal = (overrides: Partial<WithdrawalRecord>): WithdrawalRecord =>
     ...overrides,
   } as WithdrawalRecord)
 
-const cursorKey = (networkId: string) => `${TRANSFER_SCAN_CURSOR_PREFIX}${networkId}/${ACCOUNT}`
+const cursorKey = (networkId: string) => `@obsidion/transfer-scan/cursor/v1/${networkId}/${ACCOUNT}`
 
 const retired = retiredDatabaseOf
 
@@ -88,9 +85,9 @@ function database(
   version: string,
   o: {
     rows?: Transaction[]
-    deposits?: SIPADepositRecord[]
+    deposits?: SipaDeposit[]
     withdrawals?: WithdrawalRecord[]
-    savingsMoves?: SavingsMoveRecord[]
+    savingsMoves?: Partial<SavedSavingsMove>[]
     scanned?: string[]
     extra?: Record<string, string>
   },
@@ -106,7 +103,7 @@ function database(
       Object.fromEntries(o.withdrawals.map((w) => [w.localId, w])),
     )
   if (o.savingsMoves)
-    entries[KEY_SAVINGS_MOVES] = JSON.stringify(
+    entries["@obsidion/savings/moves"] = JSON.stringify(
       Object.fromEntries(o.savingsMoves.map((m) => [m.withdrawalLocalId, m])),
     )
   for (const id of o.scanned ?? []) entries[cursorKey(id)] = "42"
@@ -119,24 +116,31 @@ const readOf =
     Promise.resolve(dbs.map(read))
 
 function setup() {
-  resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
-  resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
   const storage = new InMemoryStorageAdapter()
-  AccountStorage.get(storage)
-  const transactions = createActivity({ db: openDatabase(memoryBackend()) })
-  const sipaDeposits = SIPADepositStore.get(storage)
-  const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
-  const savingsMoves = new SavingsMoveStorage(storage)
+  const transactions = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+  const sipaBackend = memoryBackend()
+  const sipaDeposits = createSipaDeposits({
+    db: openDatabase(sipaBackend),
+    account: true,
+    now: () => Date.now(),
+  })
+  const withdrawals = createWithdrawals({
+    db: openDatabase(memoryBackend()),
+    now: () => Date.now(),
+  })
+  const moves = createMoveStore(openDatabase(memoryBackend()))
   const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,
     readOtherDatabases: readOf(dbs),
     transactions,
     sipaDeposits,
     withdrawals,
-    savingsMoves,
+    moves,
+    skyHolding: { id: "fea-sky", factory: `0x${"fa".repeat(20)}` },
+    now: () => 5_000,
     ownsStorage,
   })
-  return { storage, transactions, sipaDeposits, withdrawals, savingsMoves, deps }
+  return { storage, transactions, sipaDeposits, sipaBackend, withdrawals, moves, deps }
 }
 
 describe("importHistoricActivity", () => {
@@ -183,7 +187,8 @@ describe("importHistoricActivity", () => {
     })
     expect(unfinished.operationId).toBeUndefined()
     expect("queueId" in unfinished).toBe(false)
-    expect(sipaDeposits.list().map((d) => [d.sipaAddress, d.networkId])).toEqual([["0xsipa1", OLD]])
+    const imported = await loadRecords(sipaDeposits.view)
+    expect(imported.map((d) => [d.sipaAddress, d.networkId])).toEqual([["0xsipa1", OLD]])
     expect(
       [...(await withdrawals.all())]
         .sort((a, b) => b.startTime - a.startTime)
@@ -215,7 +220,7 @@ describe("importHistoricActivity", () => {
         networkId: ACTIVE,
       }),
     )
-    await sipaDeposits.create("0xsipa1", { ...deposit({ amount: "1" }), networkId: ACTIVE })
+    await sipaDeposits.adopt({ ...deposit({ amount: "1" }), networkId: ACTIVE })
     const db = database("7", {
       scanned: [OLD],
       rows: [row({ txHash: "0xA1" }), row({ txHash: "0xA2", networkId: "0xother" })],
@@ -230,29 +235,65 @@ describe("importHistoricActivity", () => {
       ["0xa1", ACTIVE],
       ["0xA2", "0xother"],
     ])
-    expect(sipaDeposits.get("0xsipa1")).toMatchObject({ amount: "1", networkId: ACTIVE })
+    expect(await sipaDeposits.get("0xsipa1")).toMatchObject({ amount: "1", networkId: ACTIVE })
   })
 
-  it("carries a settled withdrawal's Savings move as retired, over a move adopted from its burn", async () => {
-    const { savingsMoves, deps } = setup()
-    const move = (localId: string, extra: Partial<SavingsMoveRecord> = {}) =>
-      ({
-        withdrawalLocalId: localId,
-        direction: "in",
-        amount: "5",
-        startTime: 1,
-        ...extra,
-      } as SavingsMoveRecord)
-    await savingsMoves.put(move("w1"))
-    const claimed = { inboxIndex: "1", amount: "5", claimed: true }
+  it("carries a settled Sky burn's Savings move into the moves store, unsettled ones as migrated", async () => {
+    const { moves, deps } = setup()
+    const skyMove = {
+      direction: "in",
+      factory: `0x${"fa".repeat(20)}`,
+      recipientCommitment: `0x${"0c".repeat(32)}`,
+      recoveryCommitment: `0x${"0d".repeat(32)}`,
+      relayerTip: "2",
+      nonce: `0x${"01".repeat(32)}`,
+    } as const
+    const move = (localId: string, extra: Partial<SavedSavingsMove> = {}) => ({
+      withdrawalLocalId: localId,
+      direction: "in" as const,
+      escrow: `0x${"ee".repeat(20)}` as const,
+      nonce: skyMove.nonce,
+      recipientCommitment: skyMove.recipientCommitment,
+      amount: "5",
+      startTime: 1,
+      ...extra,
+    })
     const db = database("7", {
       scanned: [OLD],
-      withdrawals: [withdrawal({}), withdrawal({ localId: "w2", phase: "submitting" })],
-      savingsMoves: [move("w1", { deposit: claimed }), move("w2")],
+      withdrawals: [
+        withdrawal({ skyMove }),
+        withdrawal({ localId: "w2", skyMove }),
+        withdrawal({ localId: "w3", phase: "submitting", skyMove }),
+        withdrawal({ localId: "w4" }),
+        // Its move does not read: it is skipped, and the rest carried.
+        withdrawal({ localId: "w5", skyMove }),
+      ],
+      savingsMoves: [
+        move("w1", {
+          deposit: { inboxIndex: "1", amount: "4", claimed: true, at: 2 },
+          vault: { assets: "3" },
+        }),
+        move("w2"),
+        move("w3"),
+        move("w4"),
+        { withdrawalLocalId: "w5", amount: "5" },
+      ],
     })
 
-    expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)
-    expect(savingsMoves.list()).toEqual([{ ...move("w1", { deposit: claimed }), retired: true }])
+    expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(2)
+    await moves.ready
+    const byId = Object.fromEntries(moves.view.get().records.map((r) => [r.withdrawalLocalId, r]))
+    expect(Object.keys(byId).sort()).toEqual(["w1", "w2"])
+    expect(byId.w1).toMatchObject({
+      holdingId: "fea-sky",
+      rail: "skyEscrow",
+      escrow: { factory: skyMove.factory, address: move("w1").escrow, tip: 2n },
+      phase: "claimed",
+      amount: 5n,
+      assets: 3n,
+      deposit: { inboxIndex: 1n, amount: 4n, at: 2 },
+    })
+    expect(byId.w2).toMatchObject({ phase: "migrated", endTime: 5_000 })
   })
 
   it("dedups link rows by link when they carry no hash", async () => {
@@ -301,8 +342,41 @@ describe("importHistoricActivity", () => {
       ["0xA1", undefined],
       ["0xB1", undefined],
     ])
-    expect(sipaDeposits.list().map((d) => d.sipaAddress)).toEqual(["0xsipa8"])
+    expect((await loadRecords(sipaDeposits.view)).map((d) => d.sipaAddress)).toEqual(["0xsipa8"])
     expect([...(await withdrawals.all())].sort((a, b) => b.startTime - a.startTime)).toEqual([])
+  })
+
+  it("imports retired Savings moves on a later boot when no Sky holding was read", async () => {
+    const { storage, moves, deps } = setup()
+    const skyMove = {
+      direction: "in",
+      factory: `0x${"fa".repeat(20)}`,
+      recipientCommitment: `0x${"0c".repeat(32)}`,
+      recoveryCommitment: `0x${"0d".repeat(32)}`,
+      relayerTip: "2",
+      nonce: `0x${"01".repeat(32)}`,
+    } as const
+    const db = database("7", {
+      scanned: [OLD],
+      withdrawals: [withdrawal({ skyMove })],
+      savingsMoves: [
+        {
+          withdrawalLocalId: "w1",
+          direction: "in",
+          escrow: `0x${"ee".repeat(20)}`,
+          nonce: skyMove.nonce,
+          recipientCommitment: skyMove.recipientCommitment,
+          amount: "5",
+          startTime: 1,
+        },
+      ],
+    })
+    const { skyHolding: _sky, ...unheld } = deps([db])
+    expect((await importHistoricActivity(unheld))?.savingsMoves).toBe(0)
+    expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
+    expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)
+    expect((await loadRecords(moves.view)).map((r) => r.withdrawalLocalId)).toEqual(["w1"])
+    expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
   })
 
   it("a failed read leaves no marker", async () => {
@@ -318,7 +392,9 @@ describe("importHistoricActivity", () => {
   it("an account switch stops the import before any write", async () => {
     const { storage, transactions, deps } = setup()
     const db = database("7", { scanned: [OLD], rows: [row({})] })
-    await expect(importHistoricActivity(deps([db], () => false))).rejects.toThrow("account changed")
+    await expect(importHistoricActivity(deps([db], () => false))).rejects.toMatchObject({
+      code: "account.changed",
+    })
     expect(await transactions.all()).toEqual([])
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })
@@ -360,6 +436,23 @@ describe("importHistoricActivity", () => {
     ])
   })
 
+  it("reads the deposits a database's deposit store saved, ahead of its legacy blob", async () => {
+    const { sipaDeposits, deps } = setup()
+    const db = retired("8", {
+      "acct/sipaDeposits/0xsipa1": encodeRecord(deposit({ networkId: OLD })),
+      "acct/sipaDeposits/0xsipa2": encodeRecord(
+        deposit({ sipaAddress: "0xsipa2" as never, networkId: OLD }),
+      ),
+      [KEY_SIPA_DEPOSITS]: JSON.stringify({
+        "0xsipa1": deposit({ phase: "sweeping", networkId: OLD }),
+      }),
+    })
+
+    expect((await importHistoricActivity(deps([db])))?.deposits).toBe(2)
+    expect((await sipaDeposits.get("0xsipa1"))?.phase).toBe("claimed")
+    expect(await sipaDeposits.get("0xsipa2")).toBeDefined()
+  })
+
   it("skips malformed values and rows with neither hash nor link", async () => {
     const { storage, deps } = setup()
     const db = retired("7", {
@@ -398,13 +491,12 @@ describe("importHistoricActivity writes", () => {
   })
 
   it("a record write that does not reach storage fails the import and leaves no marker", async () => {
-    const { storage, deps } = setup()
-    const setItem = storage.setItem.bind(storage)
-    storage.setItem = (key, value) =>
-      key === KEY_SIPA_DEPOSITS ? Promise.reject(new Error("disk full")) : setItem(key, value)
+    const { storage, sipaBackend, sipaDeposits, deps } = setup()
+    await sipaDeposits.ready
+    sipaBackend.failing.commits = true
     const db = database("7", { scanned: [OLD], rows: [row({})], deposits: [deposit({})] })
 
-    await expect(importHistoricActivity(deps([db]))).rejects.toThrow("disk full")
+    await expect(importHistoricActivity(deps([db]))).rejects.toThrow()
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
   })
 })
@@ -514,13 +606,33 @@ describe("importHistoricActivity from a source generation", () => {
   })
 })
 
-describe("transferScanNetworkOf", () => {
-  it("reads the network off a cursor key, with or without an endpoint scope", () => {
-    expect(transferScanNetworkOf(cursorKey(OLD))).toBe(OLD)
-    expect(transferScanNetworkOf(`${TRANSFER_SCAN_CURSOR_PREFIX}${OLD}/abc123/${ACCOUNT}`)).toBe(
-      OLD,
-    )
-    expect(transferScanNetworkOf(`${TRANSFER_SCAN_CURSOR_PREFIX}/${ACCOUNT}`)).toBeUndefined()
-    expect(transferScanNetworkOf("@obsidion/transfer-scan/joined/v1/0xold/0xacc")).toBeUndefined()
+describe("retiredSipaDeposit", () => {
+  it("finds an unswept deposit the import skips, stamped with the database's network", () => {
+    const unswept = deposit({ sipaAddress: "0xSIPA9", phase: "broadcast" })
+    const db = database("7", { scanned: [OLD], deposits: [unswept] })
+
+    expect(retiredSipaDeposit(db, "0xsipa9")).toEqual({ ...unswept, networkId: OLD })
+    expect(retiredSipaDeposit(db, "0xother")).toBeNull()
+  })
+
+  it("returns null for a record whose network cannot be told", () => {
+    const db = database("7", {
+      scanned: [OLD, "0xolder"],
+      deposits: [deposit({ phase: "broadcast" })],
+    })
+
+    expect(retiredSipaDeposit(db, "0xsipa1")).toBeNull()
+  })
+})
+
+describe("scannedNetworks", () => {
+  it("reads the networks off cursor keys in both layouts, with or without an endpoint scope", () => {
+    const db = retired("7", {
+      [cursorKey(OLD)]: "1",
+      [`acct/transferScanCursor/0xnew/abc123/${ACCOUNT}`]: "2",
+      [`acct/transferScanCursor//${ACCOUNT}`]: "3",
+      "@obsidion/transfer-scan/joined/v1/0xother/0xacc": "4",
+    })
+    expect([...scannedNetworks(db)].sort()).toEqual(["0xnew", OLD].sort())
   })
 })

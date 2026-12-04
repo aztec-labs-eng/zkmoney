@@ -21,6 +21,7 @@ import {
 import { PASSKEY_NATIVE_LOCKS } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
   BITWARDEN_CREATE,
+  ONEPASSWORD_HOOK,
   PROTON_PASS_CREATE,
   PROTON_PASS_GET,
   wrapperFrom,
@@ -283,6 +284,53 @@ describe("the lock script", () => {
     r.run()
     expect(r.record()).toEqual({ ...ALL_APPLIED, [name]: "skipped_accessor" })
     expect(r.descriptor(container, name)).toEqual(before)
+  })
+
+  describe("1Password's accessor", () => {
+    /** Hooks `create` and `get` as 1Password does; its settings load once `settled` turns true. */
+    const hooked = (r: Realm) => {
+      const state = { settled: false }
+      const hook = runInContext(`(${ONEPASSWORD_HOOK})`, r.context)
+      for (const name of ["create", "get"])
+        hook(r.credentials, name, wrapper(), () => state.settled)
+      return state
+    }
+
+    it("keeps Proton Pass's wrappers that it filed before its settings loaded", () => {
+      const create = protonCreate()
+      const get = protonGet()
+      const r = realm((r) => {
+        const state = hooked(r)
+        r.credentials.create = create
+        r.credentials.get = get
+        state.settled = true
+      })
+      r.run()
+      expect(r.record()).toEqual({
+        ...ALL_APPLIED,
+        create: "skipped_accessor",
+        get: "skipped_accessor",
+      })
+      keptExactly(r, { create, get })
+      expect(r.credentials.create).not.toBe(create)
+    })
+
+    it("keeps nothing it filed from another vendor, nor when it filed nothing", () => {
+      const bitwarden = realm((r) => {
+        hooked(r)
+        r.credentials.create = wrapperFrom(BITWARDEN_CREATE)
+      })
+      bitwarden.run()
+      keptExactly(bitwarden, {})
+      const empty = realm(hooked)
+      empty.run()
+      expect(empty.record()).toEqual({
+        ...ALL_APPLIED,
+        create: "skipped_accessor",
+        get: "skipped_accessor",
+      })
+      keptExactly(empty, {})
+    })
   })
 
   describe("a wrapper assigned on the instance before the page's scripts", () => {
@@ -571,6 +619,20 @@ describe("the lock script", () => {
     expect(() => frozen.run()).not.toThrow()
     locked(frozen, frozen.credentials, "get")
     expect(frozen.record()).toBe("held")
+  })
+
+  it("records lost_race for every name when the page's globals cannot be read, and still publishes", () => {
+    const r = realm((r) => {
+      runInContext(
+        `Object.defineProperty(globalThis, "navigator", {
+          get: function () { throw new Error("blocked") },
+        })`,
+        r.context,
+      )
+    })
+    expect(() => r.run()).not.toThrow()
+    expect(r.record()).toEqual(Object.fromEntries(NAMES.map((name) => [name, "lost_race"])))
+    keptExactly(r, {})
   })
 
   it("publishes each slot on its own: a held record still gets the kept slot, and the reverse", () => {

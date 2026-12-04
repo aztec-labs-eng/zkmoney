@@ -9,29 +9,6 @@ variable "aliases" {
   default     = []
 }
 
-variable "rp_hostname" {
-  description = "The passkey RP ID's own host (the tier's zone apex). Set, the distribution also answers it, serving only /.well-known/assetlinks.json for android_apps. Null = not served."
-  type        = string
-  default     = null
-}
-
-variable "apex_links" {
-  description = "Short links on rp_hostname: /p, /r, /connect and /pay/<tag> redirect to the wallet alias's link pages."
-  type        = bool
-  default     = false
-  nullable    = false
-}
-
-variable "android_apps" {
-  description = "Android apps Credential Manager may use the RP's passkeys from: the Digital Asset Links targets served at rp_hostname."
-  type = list(object({
-    package_name             = string
-    sha256_cert_fingerprints = list(string)
-  }))
-  default  = []
-  nullable = false
-}
-
 variable "preview_wildcard_alias" {
   description = "Wildcard CNAME (e.g. \"*.staging.zk.money\") on the shared PR-preview distribution. The viewer-request function maps wallet-pr-<n>.<zone> to the previews/wallet-pr-<n>/ bucket prefix. Null disables previews."
   type        = string
@@ -43,6 +20,21 @@ variable "basic_auth_required" {
   type        = bool
   default     = true
   nullable    = false
+}
+
+variable "ios_link_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) that open the wallet alias's link pages as universal links (AASA applinks). Empty serves no AASA."
+  type        = list(string)
+  default     = []
+}
+
+variable "android_link_apps" {
+  description = "Android apps that open the wallet alias's link pages as verified app links (Digital Asset Links handle_all_urls). Empty serves no assetlinks.json."
+  type = list(object({
+    package_name             = string
+    sha256_cert_fingerprints = list(string)
+  }))
+  default = []
 }
 
 variable "web_acl_arn" {

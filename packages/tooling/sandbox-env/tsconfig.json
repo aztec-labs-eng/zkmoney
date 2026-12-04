@@ -4,7 +4,7 @@
   // that import it stay out: it imports @oxide/noir-contracts.js output that only the sandbox
   // bring-up generates.
   "compilerOptions": {
-    "lib": ["ESNext", "DOM"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "target": "ESNext",
     "module": "ESNext",
     "moduleDetection": "force",
@@ -18,11 +18,20 @@
   "include": [
     "mock-oxide-tee/index.ts",
     "scripts/deployContracts.ts",
+    "scripts/e2e-world/*.ts",
     "scripts/executeSandboxSwapEscrow.ts",
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",
+    "scripts/holdings/*.ts",
+    "scripts/lib/etherplan.ts",
+    "scripts/lib/holdingFeatures.ts",
+    "scripts/lib/sandboxFork.ts",
+    "scripts/lib/sandboxHoldings.ts",
+    "scripts/lib/sandboxMultiStep.ts",
     "scripts/registerSandboxEnclave.ts",
+    "scripts/sandboxVaultKnobs.ts",
     "scripts/transferAnvil.ts",
-    "scripts/updateRegistryRecordSandbox.ts"
+    "test/holdings/*.ts",
+    "test/sandboxHoldings.test.ts"
   ]
 }

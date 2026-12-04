@@ -1,5 +1,6 @@
-aws_region  = "eu-west-2"
-github_repo = "aztec-labs-eng/obsidion-wallet"
+aws_region              = "eu-west-2"
+github_repo             = "aztec-labs-eng/zkmoney"
+github_sub_claim_prefix = "repo:aztec-labs-eng@278675722/zkmoney@880588873"
 
 # Must match address_registry_bucket_name's staging branch (iac/zkmoney-app/environment.tf) —
 # this root only needs the name to build a deterministic ARN for the plan role's policy
@@ -15,20 +16,3 @@ service_domain_zone = "staging.zk.money"
 # ens_anchor_owner_address = "0x..."
 
 # oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
-
-# cloud-console deployment authority (cloud-console.tf). Leave unset until every value is verified; see README.md.
-# cloud_console = {
-#   vpc_id           = "vpc-..."
-#   route53_zone_id  = "Z..."
-#   host             = "..."
-#   reader_role_arns = []
-#   # Each tier's reader role after iac/zkmoney-app has created it; compare with role_arn in that tier's
-#   # `terraform output cloud_console_reader`. Keep the staging entry when adding prod (README.md, "Reader role ARNs").
-#   # reader_role_arns = [
-#   #   "arn:aws:iam::482881544723:role/obsidion-staging-cloud-console-reader",
-#   #   "arn:aws:iam::478111025638:role/obsidion-prod-cloud-console-reader",
-#   # ]
-#   # After the account owner's console bootstrap (README.md), from infra/console:
-#   # distribution_id     = "E..."
-#   # scalable_target_arn = "arn:aws:application-autoscaling:eu-west-2:<account-id>:scalable-target/..."
-# }

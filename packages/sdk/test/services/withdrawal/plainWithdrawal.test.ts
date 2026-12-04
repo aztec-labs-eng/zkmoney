@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import { decodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -22,7 +22,7 @@ const tuple = {
   swapEscrowFactoryV2: `0x${"55".repeat(20)}`,
 } as OxideEnvTuple
 const wallet = { pxe: {}, node: {} } as never
-const service = { getOxideClient: () => null, getArtifactForInstance: async () => ({}) } as never
+const service = { oxideTuple: async () => null, getArtifactForInstance: async () => ({}) } as never
 /** Answers the executor's `FEE()`. */
 const l1 = { readContract: async () => 7n }
 const options: WithdrawalOptions = { tuple, l1: l1 as never }
@@ -39,13 +39,6 @@ describe("plainUserPayload", () => {
 describe("planPayout", () => {
   it("refuses an unknown or incomplete source deployment before registering anything", async () => {
     await expect(planPayout(wallet, service, token, burn, { l1: l1 as never })).rejects.toThrow(
-      "source deployment tuple",
-    )
-    const unavailable = {
-      ...(service as object),
-      getOxideClient: () => ({ initialize: async () => {}, getCurrentTuple: () => null }),
-    } as never
-    await expect(planPayout(wallet, unavailable, token, burn, { l1: l1 as never })).rejects.toThrow(
       "deployment is unavailable",
     )
     await expect(

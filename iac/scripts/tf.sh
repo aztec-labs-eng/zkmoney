@@ -21,7 +21,8 @@ shift 2 2>/dev/null || {
   exit 1
 }
 
-source "$(dirname "${BASH_SOURCE[0]}")/../../.github/scripts/target-env.sh" "${ENV}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../packages/tooling/deployctl/bash/lib/target_common.sh"
+load_target_env "${ENV}"
 ENV="${TARGET_ENVIRONMENT}"
 
 case "$ENV" in
@@ -53,6 +54,8 @@ esac
 
 DIR="$REPO_ROOT/iac/$(jq -r .terraformRoot "${TARGET_FILE}")"
 KEY="$(jq -r .stateKey "${TARGET_FILE}")"
+export TF_VAR_service_domain="$(jq -r .domain "${TARGET_FILE}")"
+export TF_VAR_enable_zkmoney_api="$(jq -r .zkmoneyApi "${TARGET_FILE}")"
 if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export TF_VAR_deployment="${TARGET_DEPLOYMENT}"
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"

@@ -1,8 +1,7 @@
 /**
  * account-service configuration.
  *
- * Env names follow oxide's `@oxide/account-service` reference for the contract / key vars, plus the
- * generic operational knobs the plan §6 specifies.
+ * The contract and key vars, plus the generic operational knobs the plan §6 specifies.
  *
  * `ENABLED_SERVICES` gates which sub-services mount; "domain" (the only sub-service today) is the
  * claim server itself.
@@ -18,7 +17,7 @@ import {
 } from "@obsidion/core/constants"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { RegistrationKind } from "@obsidion/core/types"
-import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
+import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
 import type { Address, Hex } from "viem"
 import type { GoldenTicketConfig } from "./goldenTicket/verifier.js"
 
@@ -98,7 +97,7 @@ export interface AccountServiceConfig {
   ticketMin: bigint
   /**
    * Total reduced-schedule grants ever issued, earned tags and golden tickets together
-   * (registration-fee.md Campaign: "first Y names free").
+   * (the campaign's "first Y names free").
    * 0 (default) quotes every name the standard schedule. Env stays ACCOUNT_FREE_WAIVER_MAX for
    * deploy compatibility.
    */

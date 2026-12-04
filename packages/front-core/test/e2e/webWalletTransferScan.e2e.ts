@@ -9,11 +9,11 @@ import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.
 import { createTransferEventSource, type TokenService } from "../../../sdk/src/index.js"
 
 import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
-import { createRequests, type Requests, type StoredRequest } from "../../src/engine/requests"
-import { createActivity, type Activity } from "../../src/engine/activity"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { derived } from "../../src/engine/store"
+import { createRequests, type Requests, type StoredRequest } from "../../src/engine/messaging/requests"
+import { createTransfers, type Transfers } from "../../src/engine/transfers/transfers"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { derived } from "../../src/engine/store/store"
 import type { TokenTransaction } from "../../src/types/transactions"
 
 /**
@@ -53,7 +53,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
   // B's device state.
   let requests: Requests
-  let transactions: Activity
+  let transactions: Transfers
   /** B's row as screens read it: paid once a receive carrying its id is stored. */
   const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
   let scanner: TransferEventScanner
@@ -71,8 +71,8 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
     const db = openDatabase(memoryBackend())
-    transactions = createActivity({ db })
-    const paying = transactions.query("request", {})
+    transactions = createTransfers({ db, now: () => Date.now() })
+    const paying = transactions.where("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
@@ -86,6 +86,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     registry.set("mallory", bob.getAddress().toString())
 
     scanner = new TransferEventScanner({
+      now: () => Date.now(),
       source: createTransferEventSource({
         wallet: sandbox.wallet,
         tokenAddress: tokenService.tokenAddress.toString(),

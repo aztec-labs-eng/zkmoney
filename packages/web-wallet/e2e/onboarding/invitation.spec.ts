@@ -1,7 +1,8 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { continueSignIn } from "../support/browser"
-import { expectRegistrationSheet } from "../support/onboarding"
+import { forwardBrowserProblems } from "../support/console"
+import { expectRegistrationSheet, FIRST_LOAD_MS } from "../support/onboarding"
 
 // Invitation-page states (ULT-667) that the full onboarding flow doesn't exercise:
 // validation gating, the error state, the log-in route, the no-passkey branch, and the endpoint
@@ -9,18 +10,23 @@ import { expectRegistrationSheet } from "../support/onboarding"
 // None of them sends a transaction, but every page sits behind the PXE gate, and the saved-node
 // boot needs L1 to vouch for the node.
 
+// ZKM-1689: a claim page that stalls prints nothing, so log the browser's errors and failed requests.
+test.beforeEach(({ page }) => forwardBrowserProblems(page))
+
 test("the landing offers one way in, and a claim link's field gates on a valid handle", async ({
   page,
 }) => {
   await page.goto("/claim")
   await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
-    timeout: 15_000,
+    timeout: FIRST_LOAD_MS,
   })
   await expect(page.getByRole("textbox", { name: "Your tag" })).toHaveCount(0)
   await expect(page.getByTestId("create-wallet")).toBeEnabled()
 
   await page.goto("/claim/honktheg00se")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")
 
@@ -48,7 +54,7 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
   })
   await page.goto("/claim")
   await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
-    timeout: 15_000,
+    timeout: FIRST_LOAD_MS,
   })
   await page.getByTestId("have-wallet").click()
   await expect(page).toHaveURL(/\/enter$/)
@@ -113,18 +119,21 @@ test("the invitation pill saves a node, and the wallet boots on it after the rel
 }) => {
   await page.goto("/claim")
   const heading = page.getByRole("heading", { name: "Money that moves privately" })
-  await expect(heading).toBeVisible({ timeout: 15_000 })
+  await expect(heading).toBeVisible({ timeout: FIRST_LOAD_MS })
   const pill = page.getByTestId("invite-endpoints")
   await expect(pill).toHaveText("ENDPOINTS")
   await pill.click()
   const editor = page.getByRole("dialog", { name: "Endpoints" })
   const nodeField = editor.getByLabel("Aztec node URL")
 
-  // The same sandbox node under its other loopback name: custom to the wallet, same chain to L1.
+  // The same sandbox node under its other name (loopback, or a world's alias): custom to the
+  // wallet, same chain to L1.
   const [host, port] = (await nodeField.getAttribute("placeholder"))!
     .replace(/^Default: /, "")
     .split(":")
-  const aliasHost = `${host === "localhost" ? "127.0.0.1" : "localhost"}:${port}`
+  const aliasHost = host!.endsWith(".e2e.invalid")
+    ? "node-alias.e2e.invalid"
+    : `${host === "localhost" ? "127.0.0.1" : "localhost"}:${port}`
   let aliasRequests = 0
   page.on("request", (request) => {
     if (new URL(request.url()).host === aliasHost) aliasRequests++
@@ -157,7 +166,9 @@ test("a browser without passkey support is detected and explained", async ({ pag
   })
   const handle = suiteHandle("np")
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   // Unlock access adopts the typed handle directly and opens the deposit terms, where the
   // ceremony would start — so that is where the capability check has to bite.
   await page.getByTestId("unlock-access").click()

@@ -1,24 +1,18 @@
+/**
+ * A queued error report keeps the passkey provider from when it was raised, and a passkey sheet's
+ * snapshot travels in its Copy and Report with none of the ceremony's secrets (privacy).
+ */
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
-import { buildPasskeyEnvironment, parseUserAgent } from "@obsidion/passkey-web"
+import { noPrf, passkeyDiagnosticsText, type PasskeyEnvironment } from "@obsidion/passkey-web"
+import { Network } from "@obsidion/core/constants"
+import { reportIncludesPasskey } from "@obsidion/wallet-features/errorCatalog.copy"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ErrorModalHost } from "../../src/errors/ErrorModalHost"
-import { showErrorModal } from "../../src/errors/errorModal"
-import { PASSKEY_ENVIRONMENT_KEY } from "../../src/platform/auth/passkeyEnvironmentKey"
-import { useAsyncAction } from "../../src/ui/hooks"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
-const DISCLOSURE = "The report includes your device type, OS, browser and passkey provider."
-
 vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-// Pin the API URL and session id; keep fireEvent/failureCode real (consent-gated off in tests).
-vi.mock("../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/analytics")>()),
-  analyticsUrl: "http://api.test",
-  reportId: () => "test-report-id",
-  appVersion: "test",
-}))
+vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "http://api.test"))
 // The DS button drags in liquid-glass optics that jsdom can't render; the test is about behavior.
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
@@ -41,282 +35,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-describe("ErrorModalHost", () => {
-  let container: HTMLDivElement
-  let root: Root
-  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-  const fetchMock = vi.fn(async () => ({ ok: true } as Response))
-
-  beforeEach(() => {
-    // jsdom has no navigator.clipboard.
-    Object.assign(navigator, { clipboard: { writeText } })
-    vi.stubGlobal("fetch", fetchMock)
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
-    act(() => root.render(<ErrorModalHost />))
-  })
-
-  afterEach(() => {
-    act(() => root.unmount())
-    container.remove()
-    writeText.mockClear()
-    fetchMock.mockClear()
-    vi.unstubAllGlobals()
-  })
-
-  const button = (label: string) =>
-    [...container.querySelectorAll("button")].find((b) => b.textContent === label)
-
-  it("shows a thrown error's stack; Copy writes the report, Report POSTs it to the API", async () => {
-    // A flow throws; the catch block surfaces it with the stack as detail.
-    try {
-      throw new Error("Balance too low")
-    } catch (e) {
-      const err = e as Error
-      act(() =>
-        showErrorModal({
-          title: "Transaction error",
-          message: err.message,
-          detail: err.stack,
-          showReport: true,
-          context: "test:throw",
-        }),
-      )
-    }
-
-    expect(container.textContent).toContain("Transaction error")
-    expect(container.textContent).toContain("Balance too low")
-    expect(container.textContent).toContain("errorModalHost.test") // a stack frame is visible
-    expect(button("Copy")).toBeDefined()
-    expect(button("Report")).toBeDefined()
-    expect(container.textContent).toContain(DISCLOSURE)
-
-    // Report POSTs the full payload to /error-reports — no clipboard involved, no consent gate.
-    await act(async () => button("Report")!.click())
-    expect(writeText).not.toHaveBeenCalled()
-    expect(fetchMock).toHaveBeenCalledOnce()
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe("http://api.test/error-reports")
-    const body = JSON.parse(init.body as string)
-    expect(body.title).toBe("Transaction error")
-    expect(body.message).toBe("Balance too low")
-    expect(body.detail).toContain("errorModalHost.test") // the stack made it to the API
-    expect(body.context).toBe("test:throw")
-    expect(body.session_id).toBe("test-report-id")
-    expect(body.platform).toBe("web")
-    expect(body.env).toMatchObject({ provider: "unknown" })
-    expect(button("Sent")).toBeDefined()
-
-    await act(async () => button("Copy")!.click())
-
-    const copied = writeText.mock.calls[0][0]
-    expect(copied).toContain("Message: Balance too low")
-    expect(copied).toContain("Detail: Error: Balance too low")
-    expect(copied).toContain("errorModalHost.test") // the stack made it into the report
-    expect(copied).toContain("Context: test:throw")
-    expect(button("Copied")).toBeDefined()
-
-    // Corner close dismisses.
-    act(() => button("Close")!.click())
-    expect(container.textContent).toBe("")
-  })
-
-  it("offers a caller's retry, which closes the modal and runs once tapped", () => {
-    const run = vi.fn()
-    act(() =>
-      showErrorModal({
-        title: "Could not save",
-        message: "disk",
-        context: "test:retry",
-        retry: { label: "Retry entering wallet", run },
-      }),
-    )
-    expect(container.textContent).toContain("Could not save")
-    act(() => button("Retry entering wallet")!.click())
-    expect(run).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toBe("")
-  })
-
-  it("auto-surfaces an uncaught flow rejection — no showErrorModal call at the site", async () => {
-    // A flow with no try/catch and no .catch — e.g. paylink creation kicked off fire-and-forget.
-    const createPaylink = async () => {
-      throw new Error("Paylink creation failed: sponsor unreachable")
-    }
-
-    // jsdom never fires unhandledrejection itself (and vitest would fail the test on a truly
-    // unhandled promise), so capture the reason and dispatch the browser event by hand.
-    const reason = await createPaylink().catch((e: unknown) => e)
-    const event = new Event("unhandledrejection") as Event & { reason: unknown }
-    event.reason = reason
-    act(() => {
-      window.dispatchEvent(event)
-    })
-
-    // The modal appeared on its own, with the stack and Copy / Report.
-    expect(container.textContent).toContain("Unexpected error")
-    expect(container.textContent).toContain("Paylink creation failed: sponsor unreachable")
-    expect(container.textContent).toContain("errorModalHost.test")
-
-    await act(async () => button("Copy")!.click())
-    const copied = writeText.mock.calls[0][0]
-    expect(copied).toContain("Detail: Error: Paylink creation failed: sponsor unreachable")
-    expect(copied).toContain("Context: unhandled")
-
-    act(() => button("Close")!.click())
-    expect(container.textContent).toBe("")
-  })
-
-  it("reports a plain-object rejection by its message", async () => {
-    const event = new Event("unhandledrejection") as Event & { reason: unknown }
-    event.reason = { code: 4001, message: "User rejected the request." }
-    act(() => {
-      window.dispatchEvent(event)
-    })
-
-    expect(container.textContent).toContain("User rejected the request. (code 4001)")
-    expect(container.textContent).not.toContain("[object Object]")
-
-    await act(async () => button("Report")!.click())
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(JSON.parse(init.body as string).message).toBe("User rejected the request. (code 4001)")
-  })
-
-  it("ignores an uncaught error thrown by a browser extension script", () => {
-    const err = new Error("The source https://wallet.zk.money/ has not been authorized yet")
-    err.stack = `Error: ${err.message}\n    at m (chrome-extension://onhogfjeacnfoofkfgppdlbmlmnplgbn/page.js:2:155931)`
-    const event = new Event("error") as Event & { error: unknown; filename: string }
-    event.error = err
-    event.filename = "chrome-extension://onhogfjeacnfoofkfgppdlbmlmnplgbn/page.js"
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    expect(container.textContent).toBe("")
-  })
-
-  it("ignores an uncaught rejection whose stack comes from a browser extension script", () => {
-    const reason = new Error("The source https://wallet.zk.money/ has not been authorized yet")
-    reason.stack = `Error: ${reason.message}\n    at m (chrome-extension://onhogfjeacnfoofkfgppdlbmlmnplgbn/page.js:2:155931)`
-    const event = new Event("unhandledrejection") as Event & { reason: unknown }
-    event.reason = reason
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    expect(container.textContent).toBe("")
-  })
-
-  it("ignores the TypeError that a WalletConnect chain change throws under switchEthereumChain", () => {
-    const reason = new TypeError("Cannot read properties of undefined (reading 'request')")
-    reason.stack = `TypeError: ${reason.message}\n    at e.request (https://wallet.zk.money/assets/dist-abc.js:11:159174)\n    at e.switchEthereumChain (https://wallet.zk.money/assets/dist-abc.js:11:173625)`
-    const event = new Event("unhandledrejection", { cancelable: true }) as Event & {
-      reason: unknown
-    }
-    event.reason = reason
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    expect(event.defaultPrevented).toBe(true)
-    expect(container.textContent).toBe("")
-  })
-
-  it("surfaces the same TypeError when no switchEthereumChain frame threw it", () => {
-    const reason = new TypeError("Cannot read properties of undefined (reading 'request')")
-    reason.stack = `TypeError: ${reason.message}\n    at sendDeposit (https://wallet.zk.money/assets/index-abc.js:3:100)`
-    const event = new Event("unhandledrejection") as Event & { reason: unknown }
-    event.reason = reason
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    expect(container.textContent).toContain("sendDeposit")
-  })
-
-  it("ignores an uncaught expired WalletConnect proposal", () => {
-    const reason = new Error("Proposal expired")
-    reason.stack = `Error: ${reason.message}\n    at https://wallet.zk.money/assets/index.es-abc.js:2:4111`
-    const event = new Event("unhandledrejection", { cancelable: true }) as Event & {
-      reason: unknown
-    }
-    event.reason = reason
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    expect(event.defaultPrevented).toBe(true)
-    expect(container.textContent).toBe("")
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it("ignores the muted error of a cross-origin script, which carries no error object", () => {
-    act(() => {
-      window.dispatchEvent(new ErrorEvent("error", { message: "Script error." }))
-    })
-    expect(container.textContent).toBe("")
-  })
-
-  it("surfaces a thrown error whose message is Script error.", () => {
-    const error = new Error("Script error.")
-    act(() => {
-      window.dispatchEvent(new ErrorEvent("error", { message: error.message, error }))
-    })
-    expect(container.textContent).toContain("errorModalHost.test")
-  })
-
-  it("ignores the browser's ResizeObserver loop notice, which carries no error object", () => {
-    act(() => {
-      window.dispatchEvent(
-        new ErrorEvent("error", {
-          message: "ResizeObserver loop completed with undelivered notifications.",
-        }),
-      )
-    })
-    expect(container.textContent).toBe("")
-  })
-
-  it("surfaces an uncaught error event that has a message and no error object", () => {
-    act(() => {
-      window.dispatchEvent(
-        new ErrorEvent("error", { message: "Uncaught ReferenceError: x is not defined" }),
-      )
-    })
-    expect(container.textContent).toContain("Uncaught ReferenceError: x is not defined")
-  })
-
-  it("surfaces an error caught by a screen action instead of swallowing it into toast state", async () => {
-    function CaughtAction() {
-      const { run } = useAsyncAction()
-      return (
-        <button
-          onClick={() =>
-            void run(async () => {
-              throw new Error("caught action failed")
-            }, "caught_action")
-          }
-        >
-          Run caught action
-        </button>
-      )
-    }
-
-    act(() =>
-      root.render(
-        <>
-          <ErrorModalHost />
-          <CaughtAction />
-        </>,
-      ),
-    )
-    await act(async () => {
-      button("Run caught action")!.click()
-    })
-
-    expect(container.textContent).toContain("Unexpected error")
-    expect(container.textContent).toContain("caught action failed")
-    expect(container.textContent).toContain("errorModalHost.test")
-    expect(button("Copy")).toBeDefined()
-    expect(button("Report")).toBeDefined()
-    expect(button("Close")).toBeDefined()
-  })
-})
-
 describe("the device a report says it came from", () => {
   const CREATE = {
     rpId: "localhost",
@@ -324,18 +42,19 @@ describe("the device a report says it came from", () => {
     userName: "@alice",
     prfFirstSalt: new Uint8Array(32),
   }
-  const ASSERT = { rpId: "localhost", challenge: new Uint8Array(32) }
 
   let container: HTMLDivElement
   let root: Root
   let raise: (title: string) => void
+  let report: import("../../src/errors/errorModal").ErrorModal["report"]
+  /** What an earlier visit recorded. */
+  let earlier: PasskeyEnvironment | null = null
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true } as Response))
 
   beforeEach(() => {
     vi.stubGlobal("fetch", fetchMock)
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
   })
 
   afterEach(() => {
@@ -343,18 +62,36 @@ describe("the device a report says it came from", () => {
     container.remove()
     fetchMock.mockClear()
     vi.unstubAllGlobals()
-    localStorage.removeItem(PASSKEY_ENVIRONMENT_KEY)
+    earlier = null
   })
 
   /** A fresh page load: its own tracker and modal, over an iCloud Keychain authenticator. */
   async function load() {
     vi.resetModules()
-    const { passkeyTelemetry } = await import("../../src/lib/passkeyTelemetry")
-    const errors = await import("../../src/errors/errorModal")
+    const { AnalyticsContext, createAnalytics } = await import("../../src/lib/analytics")
+    const { createDemoMode, DemoModeContext } = await import("../../src/dev/demoFlag")
+    const { captureLanding } = await import("../../src/lib/trafficSource")
+    const demo = createDemoMode()
+    const analytics = createAnalytics(captureLanding(Date.now()), demo)
+    const { tracker: passkeyTelemetry, bindEnvironment } = analytics.passkeys
+    bindEnvironment(() => earlier)
+    const { createErrorModal, ErrorModalContext } = await import("../../src/errors/errorModal")
+    const errors = createErrorModal(passkeyTelemetry)
     const { ErrorModalHost: Host } = await import("../../src/errors/ErrorModalHost")
-    act(() => root.render(<Host />))
-    raise = (title) =>
-      act(() => errors.showErrorModal({ title, message: "failed", showReport: true }))
+    root = (await import("../support/uiRoot")).uiRoot(container)
+    act(() =>
+      root.render(
+        <DemoModeContext.Provider value={demo}>
+          <AnalyticsContext.Provider value={analytics}>
+            <ErrorModalContext.Provider value={errors}>
+              <Host network={Network.SANDBOX} now={() => 0} />
+            </ErrorModalContext.Provider>
+          </AnalyticsContext.Provider>
+        </DemoModeContext.Provider>,
+      ),
+    )
+    raise = (title) => act(() => errors.report(new Error("failed"), title))
+    report = errors.report
     const fake = new FakePasskeyCeremony({
       aaguid: APPLE_ICLOUD_AAGUID,
       onRequest: passkeyTelemetry.requestHook,
@@ -362,30 +99,29 @@ describe("the device a report says it came from", () => {
     return { fake, ceremony: passkeyTelemetry.wrap(fake), passkeyTelemetry }
   }
 
+  const copied: string[] = []
+  beforeEach(() => {
+    copied.length = 0
+    Object.assign(navigator, {
+      clipboard: { writeText: async (text: string) => void copied.push(text) },
+    })
+  })
+
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === label)
 
-  /** Reports the modal on screen, then closes it; the device its report sent. */
-  async function reportedEnv(): Promise<Record<string, unknown>> {
+  /** Reports the modal on screen, then closes it; the body its report sent. */
+  async function reported(): Promise<Record<string, unknown>> {
+    const sent = () => fetchMock.mock.calls.filter(([url]) => url.endsWith("/error-reports"))
+    const before = sent().length
     await act(async () => button("Report")!.click())
-    const [, init] = fetchMock.mock.calls.filter(([url]) => url.endsWith("/error-reports")).at(-1)!
+    await act(() => vi.waitFor(() => expect(sent()).toHaveLength(before + 1)))
+    const [, init] = sent().at(-1)!
     act(() => button("Close")!.click())
-    return JSON.parse(String(init!.body)).env
+    return JSON.parse(String(init!.body)) as Record<string, unknown>
   }
-
-  const reportedProvider = async () => (await reportedEnv()).provider
-
-  const recordEarlierVisit = (aaguid: string | undefined) =>
-    localStorage.setItem(
-      PASSKEY_ENVIRONMENT_KEY,
-      JSON.stringify(
-        buildPasskeyEnvironment({
-          aaguid,
-          posture: "laptop",
-          userAgent: parseUserAgent({ userAgent: "" }),
-        }),
-      ),
-    )
+  const reportedEnv = async () => (await reported()).env as Record<string, unknown>
+  const reference = () => container.querySelector('[data-testid="error-report-reference"]')
 
   it("keeps on a queued report the AAGUID of the other provider current when it was raised", async () => {
     const unnamed = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
@@ -403,43 +139,114 @@ describe("the device a report says it came from", () => {
     expect(second).not.toHaveProperty("aaguid")
   })
 
-  it("names no provider after a request for a passkey this page did not create, rejected before an answer", async () => {
-    const { ceremony } = await load()
-    await ceremony.create(CREATE)
-    raise("Created")
-    expect(await reportedProvider()).toBe("icloud_keychain")
+  describe("a report carrying a passkey snapshot", () => {
+    /** Bytes that look like real output: every byte distinct, so any slice of an encoding is found. */
+    const secret = (seed: number) =>
+      Uint8Array.from({ length: 32 }, (_, i) => (seed * 31 + i * 7 + 11) & 0xff)
+    const CHALLENGE = secret(7)
+    const SALT_FIRST = secret(5)
+    const SALT_SECOND = secret(6)
 
-    const assertion = ceremony.assert({ ...ASSERT, credentialIds: ["not-on-this-authenticator"] })
-    await expect(assertion).rejects.toThrow("unknown credential")
-    raise("Asserted")
-    expect(await reportedProvider()).toBe("unknown")
-  })
+    /** Every way a value could carry the bytes: hex, base64url, base64 and a run of its numbers. */
+    const forms = (bytes: Uint8Array) => {
+      const buffer = Buffer.from(bytes)
+      return [
+        buffer.toString("hex"),
+        buffer.toString("base64url").slice(0, 16),
+        buffer.toString("base64").slice(0, 16),
+        Array.from(bytes.slice(0, 6)).join(","),
+      ]
+    }
 
-  it("names the passkey just created over the one an earlier visit recorded", async () => {
-    recordEarlierVisit(ONEPASSWORD_AAGUID)
-    const { ceremony } = await load()
-    raise("Before")
-    expect(await reportedProvider()).toBe("1password")
+    /** Fails on any string holding the ceremony's challenge, salts, credential id or user name. */
+    function expectClean(text: string, credentialId: string, where: string): void {
+      const secrets = { CHALLENGE, SALT_FIRST, SALT_SECOND }
+      for (const [name, bytes] of Object.entries(secrets)) {
+        for (const form of forms(bytes)) expect(text, `${where}: ${name}`).not.toContain(form)
+      }
+      expect(text, `${where}: the credential id`).not.toContain(credentialId)
+      expect(text, `${where}: the user name`).not.toContain("alice")
+    }
 
-    await ceremony.create(CREATE)
-    raise("After")
-    expect(await reportedProvider()).toBe("icloud_keychain")
-  })
+    /** A sign-in whose passkey answered without PRF: the snapshot of a real ceremony's reads. */
+    async function refusedSignIn() {
+      const { ceremony, passkeyTelemetry } = await load()
+      const { credentialId } = await ceremony.create({ ...CREATE, prfFirstSalt: SALT_FIRST })
+      const thrown = await passkeyTelemetry
+        .track({ ceremony: "sign_in", flow: "enter" }, async (own) => {
+          await own(ceremony).assert({
+            rpId: "localhost",
+            challenge: CHALLENGE,
+            credentialIds: [credentialId],
+            prfFirstSalt: SALT_FIRST,
+            prfSecondSalt: SALT_SECOND,
+          })
+          throw noPrf()
+        })
+        .catch((e: unknown) => e)
+      return { credentialId, thrown, diagnostics: passkeyTelemetry.diagnostics(thrown) }
+    }
 
-  it("still shows and reports the error, with no device, when the device cannot be read", async () => {
-    const { passkeyTelemetry } = await load()
-    vi.spyOn(passkeyTelemetry, "snapshot").mockImplementation(() => {
-      throw new Error("no environment")
+    it("copies the snapshot's text, sends the snapshot and shows its reference, with none of the ceremony's secrets", async () => {
+      const { credentialId, thrown, diagnostics } = await refusedSignIn()
+      act(() => report(thrown, "passkey", { title: "Passkey refused", diagnostics }))
+
+      expect(reference()?.textContent).toContain(diagnostics.reference)
+      expect(container.textContent).toContain(reportIncludesPasskey)
+      await act(async () => button("Copy")!.click())
+      expect(copied).toHaveLength(1)
+      expect(copied[0]).toContain(passkeyDiagnosticsText(diagnostics))
+      expectClean(copied[0]!, credentialId, "copied text")
+
+      const body = await reported()
+      expect(body.diagnostics).toEqual(JSON.parse(JSON.stringify(diagnostics)))
+      expectClean(JSON.stringify(body), credentialId, "sent report")
     })
-    raise("Unreadable")
-    expect(container.textContent).toContain("Unreadable")
 
-    await act(async () => button("Report")!.click())
-    const reports = fetchMock.mock.calls.filter(([url]) => url.endsWith("/error-reports"))
-    expect(reports).toHaveLength(1)
-    const body = JSON.parse(String(reports[0]![1]!.body))
-    expect(body).toMatchObject({ title: "Unreadable", message: "failed", platform: "web" })
-    expect(body).not.toHaveProperty("env")
-    expect(button("Sent")).toBeDefined()
+    it("copies and sends a failure's name and words with any key or id in them redacted", async () => {
+      await load()
+      const leaked = {
+        "a PRF output": secret(8),
+        "a key": secret(9),
+        "a credential id": secret(10).slice(0, 16),
+        "a user handle": secret(11).slice(0, 24),
+        "a signature": Uint8Array.from({ length: 70 }, (_, i) => (i * 13 + 5) & 0xff),
+      }
+      const encodings = (bytes: Uint8Array) =>
+        (["hex", "base64", "base64url"] as const).map((form) => Buffer.from(bytes).toString(form))
+      // The worker's own text, as Firefox's SQLite worker refused the PXE store.
+      const workerText = "Unknown failure"
+      const message = `${workerText}: ${Object.values(leaked).flatMap(encodings).join(", ")}`
+      const thrown = Object.assign(new Error(message), { name: "OperationError" })
+      thrown.stack = `OperationError: ${message}\n    at resolve (${location.origin}/assets/sqlite-opfs.js:6:3701)`
+      act(() => report(thrown, "pxe:boot", { title: "zk.money failed to start" }))
+      await act(async () => button("Copy")!.click())
+      const sent = JSON.stringify(await reported())
+
+      for (const [where, text] of [
+        ["copied text", copied[0]!],
+        ["sent report", sent],
+      ] as const) {
+        expect(text, where).toContain(thrown.name)
+        expect(text, where).toContain(workerText)
+        for (const [name, bytes] of Object.entries(leaked)) {
+          for (const encoded of encodings(bytes)) {
+            for (let at = 0; at + 16 <= encoded.length; at++)
+              expect(text, `${where}: ${name}`).not.toContain(encoded.slice(at, at + 16))
+          }
+        }
+      }
+    })
+
+    it("leaves a report without one as it was: no snapshot sent, copied or shown", async () => {
+      await load()
+      raise("Plain")
+
+      expect(reference()).toBeNull()
+      expect(container.textContent).not.toContain(reportIncludesPasskey)
+      await act(async () => button("Copy")!.click())
+      expect(copied[0]).not.toMatch(/^reference: /m)
+      expect(await reported()).not.toHaveProperty("diagnostics")
+    })
   })
 })

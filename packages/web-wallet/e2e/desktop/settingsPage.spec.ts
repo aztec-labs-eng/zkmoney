@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 
 // The desktop launcher's settings page from the built bundle, with the wallet's own code blocked:
 // it has to open and save when the wallet cannot start. No launcher runs here, so the test injects

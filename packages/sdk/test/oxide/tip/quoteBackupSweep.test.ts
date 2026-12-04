@@ -1,21 +1,19 @@
 /** A rotation sweep priced as the relayer prices it, over a fake executor and subsidy. */
 import { describe, expect, it, vi } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { OperationExecutorAbi } from "@oxide/l1-contracts"
-import { LegacyOperationExecutorAbi } from "@oxide/l1-contracts/legacy_operation_executor.js"
+import { OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { LegacyOperationExecutorAbi } from "@obsidion/l1-contracts/legacy_operation_executor.js"
 import {
   ETH_USD_FEED_DECIMALS,
   ETH_USD_MAX_PRICE_AGE_SECONDS,
-  weiToUSD,
-} from "@oxide/oxide-client/eth_usd_price_feed.js"
+} from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   GAS_COST_ARGS_CALLDATA_GAS,
-  WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
   gasCostInToken,
-} from "@oxide/oxide-client/l1_operation_quote.js"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   encodeFunctionResult,
   getAbiItem,
@@ -28,18 +26,20 @@ import {
   type StateOverride,
 } from "viem"
 import {
+  RevertingSweepError,
   UnprofitableSweepError,
   assertBackupSweepProfitable,
   quoteBackupSweep,
 } from "../../../src/oxide/tip/l1OperationQuote.js"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
 const EXECUTOR = addr("e0")
 const SUBSIDY = addr("5b5")
 const TOKEN = addr("70")
+const PAYOUT_TOKEN = addr("7a")
 const SIPA = addr("51a")
-const FEED = addr("feed")
 const SENDER = addr("b0b")
 const TOKEN_SLOT = 2n
 const NOW = 1_800_000_000n
@@ -50,15 +50,18 @@ const FEES = await estimateL1OperationFeeValues({
   getBlock: async () => BLOCK,
   estimateMaxPriorityFeePerGas: async () => PRIORITY_FEE,
 } as unknown as PublicClient)
-const ETH_USD = 3000n * 10n ** ETH_USD_FEED_DECIMALS
-const TOKEN_WEI_PER_ETH = weiToUSD(WEI_PER_ETH, ETH_USD)
+const USD_PER_ETH = 3000n
+const ETH_USD = USD_PER_ETH * 10n ** ETH_USD_FEED_DECIMALS
+const PAYOUT_TOKEN_DECIMALS = 6
+/** Off mainnet the oracle prices every token at 1 USD. */
+const TOKEN_WEI_PER_ETH = USD_PER_ETH * 10n ** BigInt(PAYOUT_TOKEN_DECIMALS)
 const GAS_USED = 500_000n
 const GAS_TO_COVER = GAS_USED + GAS_COST_ARGS_CALLDATA_GAS
 const FLOOR = gasCostAtQuotePrice(GAS_TO_COVER, BLOCK, FEES, TOKEN_WEI_PER_ETH)
 const FUNDING = 3n * 10n ** 18n
 const OPERATION = {
   target: EthAddress.fromString(SUBSIDY),
-  payoutToken: EthAddress.fromString(TOKEN),
+  payoutToken: EthAddress.fromString(PAYOUT_TOKEN),
   calldata: Buffer.from("abcdef", "hex"),
   condition: L1OperationCondition.immediate(),
 }
@@ -73,28 +76,31 @@ function fakeClient(opts: {
   payout: bigint
   legacy?: boolean
   feedUpdatedAt?: bigint
-  reverts?: boolean
+  /** The run that reverts: the first, with no payout demanded, or the second, demanding it. */
+  reverts?: "run" | "priced"
 }) {
-  const { payout, legacy = false, feedUpdatedAt = NOW, reverts = false } = opts
+  const { payout, legacy = false, feedUpdatedAt = NOW, reverts } = opts
   const abi = legacy ? LegacyOperationExecutorAbi : OperationExecutorAbi
   const selector = toFunctionSelector(getAbiItem({ abi, name: "execute" }))
-  return {
+  return withMulticall({
     getCode: vi.fn(async () => `0x6080${selector.slice(2)}` as Hex),
     readContract: vi.fn(
       async ({
+        address,
         functionName,
         args,
         stateOverride,
       }: {
+        address: Address
         functionName: string
         args?: readonly unknown[]
         stateOverride?: StateOverride
       }) => {
         switch (functionName) {
-          case "PRICE_FEED":
-            return FEED
           case "latestRoundData":
             return [0n, ETH_USD, 0n, feedUpdatedAt, 0n]
+          case "decimals":
+            return address === PAYOUT_TOKEN ? PAYOUT_TOKEN_DECIMALS : 8
           case "balanceOf": {
             const wanted = mappingSlot(args![0] as Address, TOKEN_SLOT)
             const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
@@ -105,6 +111,7 @@ function fakeClient(opts: {
         }
       },
     ),
+    getChainId: vi.fn(async () => 31337),
     getBlock: vi.fn(async () => BLOCK),
     estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
     simulateBlocks: vi.fn(
@@ -114,14 +121,15 @@ function fakeClient(opts: {
         blocks: { stateOverrides: StateOverride; calls: SimulatedCall[] }[]
       }) => {
         const minPayout = blocks[0]!.calls[0]!.args[3] as bigint
-        if (reverts || minPayout > payout) {
+        const reverted = reverts === (minPayout === 0n ? "run" : "priced")
+        if (reverted || minPayout > payout) {
           return [
             {
               calls: [
                 {
                   status: "failure",
                   error: new Error(
-                    reverts ? "SIPA__SweepBelowCharges" : "OperationExecutor__InsufficientPayout",
+                    reverted ? "SIPA__SweepBelowCharges" : "OperationExecutor__InsufficientPayout",
                   ),
                   gasUsed: 0n,
                 },
@@ -144,7 +152,7 @@ function fakeClient(opts: {
         ]
       },
     ),
-  }
+  })
 }
 
 const quote = (client: ReturnType<typeof fakeClient>) =>
@@ -154,7 +162,6 @@ const quote = (client: ReturnType<typeof fakeClient>) =>
     sender: SENDER,
     sipa: SIPA,
     token: TOKEN,
-    depositSubsidy: SUBSIDY,
     funding: FUNDING,
   })
 
@@ -179,14 +186,14 @@ describe("quoteBackupSweep", () => {
       baseFeePerGas: BASE_FEE,
       maxFeePerGas: FEES.maxFeePerGas,
       maxPriorityFeePerGas: FEES.maxPriorityFeePerGas,
-      usdPerEth: ETH_USD,
+      tokenWeiPerEth: TOKEN_WEI_PER_ETH,
     })
     expect(() => assertBackupSweepProfitable(result)).not.toThrow()
 
     const [first, second] = simulated(client)
     const call = first!.calls[0]!
     expect([call.to, call.functionName]).toEqual([EXECUTOR, "execute"])
-    expect(call.args).toEqual([SUBSIDY, "0xabcdef", TOKEN, 0n, 0n, 0n])
+    expect(call.args).toEqual([SUBSIDY, "0xabcdef", PAYOUT_TOKEN, 0n, 0n, 0n])
     expect(second!.calls[0]!.args[3]).toBe(FLOOR + 1n)
     // The SIPA holds the funding by storage override in both runs.
     for (const block of [first!, second!]) {
@@ -221,12 +228,20 @@ describe("quoteBackupSweep", () => {
     expect(simulated(client)[0]!.calls[0]!.args).toHaveLength(4)
   })
 
-  it("refuses a sweep that reverts, and a stale feed", async () => {
-    await expect(quote(fakeClient({ payout: FLOOR, reverts: true }))).rejects.toThrow(
-      /does not run/,
+  it("refuses a sweep that reverts in either run as a reverting sweep", async () => {
+    const run = quote(fakeClient({ payout: FLOOR, reverts: "run" }))
+    await expect(run).rejects.toThrow(/does not run: SIPA__SweepBelowCharges/)
+    await expect(run).rejects.toBeInstanceOf(RevertingSweepError)
+    const priced = quote(fakeClient({ payout: FLOOR, reverts: "priced" }))
+    await expect(priced).rejects.toThrow(/does not pay its own payout/)
+    await expect(priced).rejects.toBeInstanceOf(RevertingSweepError)
+  })
+
+  it("refuses a stale feed as a failed read, not a reverting sweep", async () => {
+    const stale = quote(
+      fakeClient({ payout: FLOOR, feedUpdatedAt: NOW - ETH_USD_MAX_PRICE_AGE_SECONDS - 1n }),
     )
-    await expect(
-      quote(fakeClient({ payout: FLOOR, feedUpdatedAt: NOW - ETH_USD_MAX_PRICE_AGE_SECONDS - 1n })),
-    ).rejects.toThrow(/stale/)
+    await expect(stale).rejects.toThrow(/stale/)
+    await expect(stale).rejects.not.toBeInstanceOf(RevertingSweepError)
   })
 })

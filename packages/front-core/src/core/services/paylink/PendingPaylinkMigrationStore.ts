@@ -1,13 +1,14 @@
 /**
  * PendingPaylinkMigrationStore — creator paylinks left behind on a retired oxide deployment because
  * the migration ran while their claim window was open. The contract only refunds outside the
- * window, so these wait here until chain time passes `untilClaimable`. The create row in
- * The activity store stays the source of truth; every field here re-derives from it on reconcile.
+ * window, so these wait here until chain time passes `untilClaimable`. The link's record in
+ * `paylinks` stays the source of truth: every field here re-derives from it on reconcile.
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { PaylinkTransaction } from "../../../types/transactions"
 import { RecordStorage } from "../bridge/RecordStorage"
+import { WalletError } from "../../../engine/errors"
 
 export type PendingPaylinkMigrationStatus = "waiting" | "claimable" | "resolved"
 
@@ -31,10 +32,13 @@ export interface PendingPaylinkMigrationRecord {
 export const PENDING_PAYLINK_MIGRATION_STORAGE_KEY = "@obsidion/paylink-migration/pending"
 
 export class PendingPaylinkMigrationStore {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
   private static instance: PendingPaylinkMigrationStore | null = null
   private store: RecordStorage<PendingPaylinkMigrationRecord>
 
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   constructor(storage: IStorageAdapter) {
+    // eslint-disable-next-line local/legacy-store -- ZKM-1625
     this.store = new RecordStorage<PendingPaylinkMigrationRecord>({
       storage,
       storageKey: PENDING_PAYLINK_MIGRATION_STORAGE_KEY,
@@ -47,17 +51,14 @@ export class PendingPaylinkMigrationStore {
   static get(storage?: IStorageAdapter): PendingPaylinkMigrationStore {
     if (!PendingPaylinkMigrationStore.instance) {
       if (!storage) {
-        throw new Error(
+        throw new WalletError(
+          "invariant",
           "First call to PendingPaylinkMigrationStore.get() requires a storage adapter",
         )
       }
       PendingPaylinkMigrationStore.instance = new PendingPaylinkMigrationStore(storage)
     }
     return PendingPaylinkMigrationStore.instance
-  }
-
-  static resetForTests(): void {
-    PendingPaylinkMigrationStore.instance = null
   }
 
   async load(): Promise<void> {

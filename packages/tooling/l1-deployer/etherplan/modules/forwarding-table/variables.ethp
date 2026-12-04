@@ -1,0 +1,21 @@
+variable "mixer" {
+  type = string
+}
+variable "owner" {
+  type = address
+}
+variable "rollupVersion" {
+  type = string
+}
+variable "initialBeneficiary" {
+  type = address
+  description = "Fixed at the first deployment: the first beneficiary of the seed."
+}
+variable "beneficiary" {
+  type = address
+  description = "The jar of the fees: an output of the fees module."
+}
+variable "previousBeneficiary" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}

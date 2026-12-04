@@ -94,10 +94,9 @@ sequenceDiagram
   API-->>U: 2xx
 ```
 
-- Error reports follow the same path to `/v1/usage/error-reports` and are stored only in Postgres. The cloud console reads them through a restricted view; see [Cloud console read contract](../cloud-console-read-contract.md).
+- Error reports follow the same path to `/v1/usage/error-reports`. zkmoney-api stores them in Postgres, or sends them on to Sentry in a tier with `SENTRY_DSN`; see [Error reports](../analytics/dashboards.md#error-reports-ult-827). The deprecated cloud console read them through a restricted view; see [Cloud console read contract](../cloud-console-read-contract.md).
 - Feedback goes to `/v1/usage/feedback` and is emailed through Mailgun.
 - Delivery is fire-and-forget: if zkmoney-api is down, events are dropped, not queued.
-- Per-tier destinations: [Metrics environments](../analytics/environments.md).
 
 ## Address screening
 
@@ -174,7 +173,7 @@ Detail: [Withdrawals](../bridge/withdrawals.md).
 
 ## JWK refresh
 
-The `oidc-jwk-cron` backend task is retired. Backend deployments do not build its image or provision its hourly schedule. Its source and the manual OIDC administration workflow remain available for operator use.
+The OIDC JWK cron was deleted with the email paylink removal; its source is in git history. Nothing refreshes the OidcKeyRegistry JWKS on a schedule; the contract deploy seeds them add-only.
 
 ## Tag link
 

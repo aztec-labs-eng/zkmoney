@@ -1,0 +1,42 @@
+# A merged flaky-test PR starts a LabsBox deflake session. This tags a person in the thread of the
+# session's card (.github/scripts/ping-deflake.mjs). The job checks out only the base commit, so nothing
+# from the PR runs.
+name: Ping about a deflake
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  ping:
+    if: github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'flaky-test')
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: |
+            /.github/scripts/
+            /.github/ci-people.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Ping
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_MERGER: ${{ github.event.pull_request.merged_by.login }}
+          PR_MERGED_AT: ${{ github.event.pull_request.merged_at }}
+        run: node .github/scripts/ping-deflake.mjs

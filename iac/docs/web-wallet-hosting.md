@@ -26,7 +26,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 
 | Rule | Why | If it breaks |
 | --- | --- | --- |
-| COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving; the X sign-in popup relies on COOP exactly | Proving fails; X sign-in breaks |
+| COOP `same-origin` and COEP `require-corp` on every response | Enables `SharedArrayBuffer` for threaded proving | Proving fails |
 | SPA fallback only for paths without an extension | Missing `/assets/*` or `*.wasm` must 404 | `index.html` is served as wasm and the PXE hangs at boot |
 | `/link`, `/request` and `/pay/<tag>` serve `link.html`, `request.html` and `pay.html` | Shared payment links and pay pages get their own preview card | Link previews describe the wrong page |
 | `.wasm` served as `application/wasm` | Set as S3 metadata by the publish script | PXE hangs at boot |
@@ -40,23 +40,23 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 
 ## Publish
 
-Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scripts/web-wallet-publish.sh).
+Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh`](../../packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh).
 
 | From | Command |
 | --- | --- |
-| CI, manual staging publish | Dispatch `CD — Web Wallet` |
+| CI, staging | A merge to `main` (`Deploy Staging Wallet`), or dispatch `Deploy zkMoney` with only `web_wallet` |
 | CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release, or a code-only dispatch from `main`) |
 | Workstation, after building the bundle | `pnpm deployctl web deploy --target <env>` |
 
 The script:
 
-1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair.
+1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair, and holds no source map ([Source maps](#source-maps)).
 2. Rolls the svc proxy Lambda code from `iac/modules/app-tier/modules/web-wallet/lambda/index.mjs`.
 3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html`, `request.html` and `pay.html`, then `index.html` last.
 4. Removes any maintenance-page copies.
 5. Invalidates `/`, `/index.html`, `/link`, `/link.html`, `/request`, `/request.html`, `/pay/*`, `/pay.html` and the sqlite pair.
 
-Every published build compiles Oxide's refund circuits with the pinned Aztec toolchain (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
+Every published build extracts Oxide's pinned refund circuits and fails without them (`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them, and the wallet refuses a stub. A workstation build sets the variable itself.
 
 The build bakes in the live config profile as a boot fallback. On the first deploy of a new profile id (a new tier, or a `MANIFEST_AZTEC_VERSION` bump) there is no live profile yet, so run `Deploy zkMoney` with `bootstrap_generation` and without `web_wallet` first, then again with only `web_wallet`. For production, select `bootstrap` in `Release Prod` for the first run; its `-bootstrap` tag selects these inputs. After it succeeds, use a wallet-only dispatch from `main` or a regular release to publish the wallet.
 
@@ -86,13 +86,13 @@ Add `-u user:pass` while the basic-auth gate is on. In a browser: `crossOriginIs
 
 Old hashed assets are never deleted, so the three HTML entry pages decide which release users get.
 
-The simple way: re-publish the last good commit (`Deploy zkMoney` with only `web_wallet`, or `CD — Web Wallet` on staging at that commit).
+The simple way: re-publish the last good commit (`Deploy zkMoney` with only `web_wallet`).
 
 The fast way, by hand:
 
 ```sh
-BUCKET=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/bucket)
-DIST=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/distribution-id)
+BUCKET=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/bucket)
+DIST=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/distribution-id)
 aws s3api list-object-versions --bucket "$BUCKET" --prefix index.html --max-items 5 \
   --query 'Versions[].[VersionId,LastModified,IsLatest]' --output table
 # Repeat for each page with the version from the same release:
@@ -109,6 +109,44 @@ If the sqlite runtime changed between the two releases, restore `assets/sqlite3.
 
 If the CDN itself is down, users can run the desktop launcher, which serves the bundle locally.
 
+## Source maps
+
+A source map lets Sentry show the wallet's source lines in an error report, instead of positions in the built bundle. Reports reach Sentry through zkmoney-api ([services](services.md)). The browser never loads a map and never contacts Sentry.
+
+- **Build.** Every build through `deployctl web prepare`, and so every `Deploy zkMoney` run, makes source maps and moves them from `packages/web-wallet/dist` to `packages/web-wallet/dist-source-maps`, beside a `release` file that holds the build's `VITE_APP_VERSION`. The built JavaScript names no map, so `dist` holds the same bytes as a build without maps. PR previews and the desktop launcher build no maps.
+- **Publish.** No map reaches the CDN: `dist` holds none, and the publish script refuses a bundle that holds one.
+- **Upload.** After the deploy, `Deploy zkMoney` runs [`packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh`](../../packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh). It creates a Sentry release named after the build's `release` file, which a deploy run sets to its commit, and uploads the built JavaScript with its maps to it, as one bundle of about 76 MB. It runs for dev, staging and prod, and not for a playground deployment. A failed upload leaves the deploy green.
+
+Sentry finds a report's maps by two values that the report carries: its release, which is the commit of the build, and the path of each frame, such as `/assets/index-abc.js`.
+
+### Turn the upload on
+
+Set both in the tier's GitHub environment (`dev`, `staging` or `production`):
+
+| Setting | Kind | Value |
+| --- | --- | --- |
+| `SENTRY_AUTH_TOKEN` | Secret | An organization token of the Sentry organization that holds the project. Create it in Sentry under Settings > Developer Settings > Organization Tokens. Sentry limits such a token to CI tasks such as this upload. |
+| `SENTRY_PROJECT` | Variable | The slug of the project that receives the tier's error reports |
+
+With either unset, the step uploads nothing and says so in a notice. The script refuses a personal token, and a token of an organization outside sentry.io's US region, where the reports are kept.
+
+### Check an upload
+
+The step's log ends with the upload report: the release, and each script with the map it points to. In Sentry, the project's Source Maps settings list the bundle under that release. A report sent from that release then shows source files and lines in its stack trace.
+
+When the step fails, that release's reports keep their bundle positions, and the next deploy uploads its own maps. To upload the failed release's maps, dispatch `Deploy zkMoney` with only `web_wallet` on the same commit. The run builds and publishes that commit's wallet again before it uploads, so use it only while the tier still serves that commit. A prod dispatch builds `main`, so it repeats the release only while `main` is still at the release's commit.
+
+### Upload from a workstation
+
+After a deploy from a workstation, upload the maps of the bundle it built: `deployctl` does not. Build that bundle with `VITE_APP_VERSION` set to the commit: its reports carry that value as their release, and the script refuses a bundle built without it. With `sentry-cli` 3.8.2 on `PATH`, and `SENTRY_AUTH_TOKEN` and `SENTRY_PROJECT` exported:
+
+```sh
+VITE_APP_VERSION="$(git rev-parse HEAD)" pnpm deployctl web prepare --target $ENV
+packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh
+```
+
+These maps resolve reports from the bundle built with them. They resolve a CI deploy's reports only if the build reproduces that bundle's file names, which change with any baked setting.
+
 ## The svc proxy
 
 A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM.
@@ -122,6 +160,8 @@ A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from Clo
 
 That is prod's `PROXY_ROUTES`. Header values name other keys in the same SSM bundle, which the proxy injects. A request to `/svc/<route>/<path>` goes to `<upstream><path>`.
 
+The proxy answers with the upstream's status, body and content type only. One exception: the mobile app's wallet page posts to the `usage` route from its own origin, `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android, as `text/plain`, which never preflights. When a `usage` request names one of those two origins exactly, the answer adds `access-control-allow-origin` for that origin and `vary: origin`, so the page can read whether its event or report arrived. No other route or origin gets a CORS header, and an `OPTIONS` request still gets 405. While the basic-auth gate is on, only `/events` and `/error-reports` reach the proxy from the app, since the page sends no credential; the gate's 401 on the other usage paths carries no CORS header.
+
 | Change | How | Takes effect |
 | --- | --- | --- |
 | Rotate the Predicate key | `iac/scripts/seed-secrets.sh $ENV --rotate web-wallet/PREDICATE_API_KEY` | Within 5 minutes (proxy cache) |
@@ -134,11 +174,43 @@ The proxy runs in the VPC, so its calls to `api.<zone>` leave through the tier's
 
 An Android app can use the tier's passkeys only when `https://<rpId>/.well-known/assetlinks.json` lists its package and signing-key fingerprint; Credential Manager reads it before every passkey request from the app. On dev and staging the RP ID is the zone apex, which serves nothing else.
 
-`web_wallet_android_apps` in `iac/zkmoney-app/environment.tf` lists the apps per tier. When a tier lists any, the apex becomes an alias of the wallet distribution (the edge certificate gains the apex as a second name) and an A record points it there. The viewer-request function answers the apex with the generated JSON for GET and HEAD `/.well-known/assetlinks.json`, without basic auth, and 404 for everything else.
+List the app under both `delegate_permission/common.get_login_creds` and `delegate_permission/common.handle_all_urls`, as Google's credential sharing guide does. With `get_login_creds` alone, Google Play services 26.45 on a Pixel 7a refused the keyboard prototype's requests with `[50152] RP ID cannot be validated`, although Google's `assetlinks:check` reported the app linked. `android_apps` grants the first and `android_link_apps` the second. An app without link intent filters opens no links through `handle_all_urls`.
+
+The apex is served by [`iac/websites`](../websites/README.md). Its `android_apps` lists the apps per tier, and its viewer-request function answers GET and HEAD `/.well-known/assetlinks.json` with the generated JSON.
 
 Check it with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://staging.zk.money&relation=delegate_permission/common.get_login_creds`.
 
 Prod's RP is `auth.zk.money`, served by auth-web, so prod's asset links belong in `packages/auth-web/public/.well-known/`.
+
+## iOS web credentials
+
+An iOS app can use the tier's passkeys only when `https://<rpId>/.well-known/apple-app-site-association` lists its app ID (`<team ID>.<bundle ID>`) under `webcredentials`, and the app's entitlement names `webcredentials:<rpId>`. iOS reads the file through Apple's CDN, which caches it for up to a day.
+
+On staging the RP is the zone apex: the apex's `ios_apps` lists the apps, and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, is served by auth-web, so its list is `packages/auth-web/public/.well-known/apple-app-site-association`.
+
+## iOS universal links
+
+A link opens the iOS app instead of Safari only when its host's `/.well-known/apple-app-site-association` lists the app's ID under `applinks` with a component matching the path, and the app's entitlement names `applinks:<host>`. Apple's CDN fetches the file without credentials or redirects and caches it for up to a day; the app reads it at install and on updates.
+
+| Host | Answered by | Paths | App |
+| --- | --- | --- | --- |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_ios_link_apps`) | `/link`, `/p`, `/pay/<tag>`, `/request`, `/r`, `/connect` | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| the zone apex | the apex's function ([`iac/websites`](../websites/README.md), `ios_link_apps`) | `/p`, `/r`, `/connect`, `/pay/<tag>` | the same |
+
+The paths are the wallet's link pages and the apex's short-link redirects. Every other wallet page, `/claim` included, stays in the browser. A link's fragment never reaches either host.
+
+## Android app links
+
+A link opens the Android app instead of the browser only when the app's intent filter names the host and path, and the host's `/.well-known/assetlinks.json` lists the app's package and signing-key fingerprint under `delegate_permission/common.handle_all_urls`. Android (12 and later) fetches each host's file without credentials or redirects when the app is installed, and verifies every host on its own. The paths live in the app's intent filters (`packages/mobile/app.config.ts`), the same as the AASA's.
+
+| Host | Answered by | App |
+| --- | --- | --- |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| the zone apex | the apex's function ([`iac/websites`](../websites/README.md), `android_link_apps`) | the same |
+
+Each entry carries the fingerprints of the keys that sign the installed app: Google Play's three app signing keys for the store build (the classical key, and the hybrid classical and ML-DSA keys Android 17 and later check; never the upload key), the same three `auth.zk.money` lists, and the team's staging key for the staging build. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+
+Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
 
 ## PR previews
 
@@ -154,6 +226,16 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 - Staging previews share the canonical wallet's basic-auth key.
 - A PR whose base is older than the link pages must merge `main` before its preview publishes.
 
+### Shared preview role cutover
+
+Wallet and marketing preview publication and cleanup use `github-actions-preview-staging`, defined in `iac/accounts/staging`. Credentialed jobs run in the main-only `preview-deployments` environment and read its `AWS_PREVIEW_ROLE_ARN` variable. The build environments `Preview` and `preview-prod` hold configuration, not AWS roles.
+
+1. Create `preview-deployments` with a deployment branch policy allowing only `main`.
+2. Review and apply the staging account plan, then set `preview-deployments`'s `AWS_PREVIEW_ROLE_ARN` variable from the `preview_role_arn` output.
+3. Merge the workflow switch and verify publication and cleanup for both wallet preview kinds and marketing previews. Let jobs using the old role or environment finish.
+4. Remove the legacy `github-actions-web-wallet-prod-preview-staging` role and its `web_wallet_prod_preview_publish_role_arn` output from `iac/zkmoney-app`. Review a staging app plan that deletes only the obsolete role and policy before applying it.
+5. After checking workflow and live-job references and preserving any needed environment values, delete `web-wallet-preview-prod`. Keep `Preview` and `preview-prod`.
+
 ## Prod-backed preview host
 
 `preview-prod` builds the wallet PR against **prod**: mainnet, prod contracts and `account.zk.money`. Users and funds are real. It is hosted in the staging account under its own passkey RP, `preview.zk.money`, so no prod passkey is ever reachable from PR code. A tester onboards one preview account (a real, paid name) and reuses it on every prod-backed preview.
@@ -161,19 +243,18 @@ A labeled pull request publishes its bundle to a per-PR prefix in a staging-acco
 | Fact | Value |
 | --- | --- |
 | Zone | `preview.zk.money` in the staging account, delegated from prod |
-| Distribution | One wildcard distribution accepting only `wallet-pr-<n>` host labels; other hosts return 404 |
+| Distribution | One wildcard distribution accepting only `wallet-pr-<n>` host labels, plus the zone apex, which answers only the passkey RP's [well-known documents](#ios-web-credentials); other hosts return 404 |
 | WAF | `obsidion-staging-web-wallet-prod-previews`: per-IP rate rule on `/svc/*`; geo counts only; the 8 KiB body-size rule exempts only `POST /svc/usage/error-reports` on wallet preview hosts (the API caps reports at 16 KiB) |
 | Gate | Optional KVS key `preview-basic-auth` in `obsidion-staging-web-wallet-prod-previews-auth`. Absent means public |
 | Wallet `/svc/*` | Staging's proxy and staging's routes: analytics and screening use staging credentials |
-| Publish role | `github-actions-web-wallet-prod-preview-staging`, only `previews/*` |
+| Publish role | Shared `github-actions-preview-staging`, only `previews/*` |
 
 ### Bring up the host
 
-1. **Zone.** Apply `iac/accounts/staging`. Note `terraform output preview_zone_name_servers`.
+1. **Account.** Follow the first two [shared-role cutover steps](#shared-preview-role-cutover). Note `terraform output preview_zone_name_servers`.
 2. **Delegation.** Make the `preview` NS record in `iac/accounts/prod/dns.tf` match, apply prod, and wait until `dig NS preview.zk.money +short` answers. The certificate validates in this zone.
-3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF, publish role and the `web-wallet/prod-preview/*` facts. Note the outputs `web_wallet_prod_preview_publish_role_arn` and `web_wallet_prod_preview_auth_kvs_arn`.
-4. **GitHub.** Environment `web-wallet-preview-prod`: branch policy `main` only, variable `AWS_PREVIEW_ROLE_ARN` = the publish role. Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`.
-5. **Google sign-in (optional).** Keep one PR open forever with `preview-prod` and `preview-keep`, and register `https://wallet-pr-<n>.preview.zk.money` and its `/auth/google/callback` on the prod Google client. Other prod-backed previews are passkey-only.
+3. **Host.** Apply `iac/zkmoney-app` as staging. It creates the certificate, record, bucket, distribution, KeyValueStore, WAF and the `web-wallet/prod-preview/*` facts. Note the output `web_wallet_prod_preview_auth_kvs_arn`.
+4. **GitHub.** Environment `preview-prod`: same branch policy as `Preview`, variables only, copied from `production` with `WEB_WALLET_PREVIEW_*` names, plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `preview.zk.money`.
 
 Before the first preview, confirm prod's node gateway, L1 RPC keys and Oxide enclave accept the `*.preview.zk.money` origin.
 
@@ -192,7 +273,7 @@ Entry pages are `no-store`, so the hosts go dark at once. Then remove the PR's `
 
 The campaign preview relay is removed from the configuration. Completing its retirement in a deployed environment requires these operator steps:
 
-1. Review and apply the staging app plan. It must remove the campaign origin, `/api/*` and `/invite/*` behaviors and campaign publish permissions, and replace the global WAF body-size exception with the wallet-report exception, while retaining the wallet preview distribution, bucket, DNS, certificate, auth store and publish role.
+1. Review and apply the staging app plan. It must remove the campaign origin, `/api/*` and `/invite/*` behaviors and campaign publish permissions, and replace the global WAF body-size exception with the wallet-report exception, while retaining the wallet preview distribution, bucket, DNS, certificate and auth store.
 2. Wait for the CloudFront deployment to finish. Confirm unauthenticated GETs to `https://launch-pr-1.preview.zk.money/`, `/og.png`, `/api/admission/verify`, `/api/registration/claimed`, `/api/og-images/test.png`, `/api/reminders/unsubscribe` and `/invite/test` return 404. Check an existing wallet preview still serves its bundle, link cards and `/svc/*` under the configured auth policy.
 3. Delete the `origin-secret` key from `obsidion-staging-web-wallet-prod-previews-auth` using the current KeyValueStore ETag. Preserve `preview-basic-auth`; Terraform does not manage either key's contents. Retire the corresponding `CAMPAIGN_PREVIEW_ORIGIN_SECRET` wherever campaign secrets remain, and never reuse it.
 4. Delete only `campaign/previews/` objects from `obsidion-staging-web-wallet-prod-previews` and invalidate `/*` on that distribution. Preserve `previews/` wallet bundles.
@@ -241,9 +322,9 @@ Staging (canonical wallet, then every wallet preview in both preview buckets):
 
 ```bash
 if account_is staging; then
-  bucket="$(.github/scripts/read-ssm-facts.sh staging web-wallet/bucket)"
+  bucket="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/bucket)"
   seed_link_pages "${bucket}" "" no-cache
-  for b in "${bucket}" "$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/bucket)"; do
+  for b in "${bucket}" "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/bucket)"; do
     for prefix in $(aws s3api list-objects-v2 --bucket "${b}" --prefix previews/wallet-pr- --delimiter / \
       --query 'CommonPrefixes[].Prefix' --output text); do
       [ "${prefix}" = None ] || seed_link_pages "${b}" "${prefix}" "no-store,max-age=0"
@@ -255,7 +336,7 @@ fi
 Prod, before the release tag whose run first applies these functions:
 
 ```bash
-account_is prod && seed_link_pages "$(.github/scripts/read-ssm-facts.sh prod web-wallet/bucket)" "" no-cache
+account_is prod && seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh prod web-wallet/bucket)" "" no-cache
 ```
 
 Rolling back to a release older than the link pages: after its `index.html` is live, replace the pages from it and invalidate.
@@ -263,9 +344,9 @@ Rolling back to a release older than the link pages: after its `index.html` is l
 ```bash
 target=prod
 account_is "${target}" &&
-  seed_link_pages "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
+  seed_link_pages "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
   aws cloudfront create-invalidation --no-cli-pager \
-    --distribution-id "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/distribution-id)" \
+    --distribution-id "$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh "${target}" web-wallet/distribution-id)" \
     --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
 ```
 

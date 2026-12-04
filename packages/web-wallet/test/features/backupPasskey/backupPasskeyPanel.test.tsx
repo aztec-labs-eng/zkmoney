@@ -1,15 +1,24 @@
+/** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
+import { WalletError } from "@obsidion/core/errors"
+import { createPace } from "@obsidion/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
-  type BackupRotationStore,
+  type BackupAddRelease,
+  type BackupRotations,
   fundingLocalId,
+  memoryStore,
+  RESUME_POLL_MS,
+  queries,
   type BackupRotationRecord,
+  fasterOffers,
 } from "@obsidion/front-core"
-import { BackupCredentialIdLengthError, type PersistedRotationVerdict } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -34,15 +43,15 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 /** The explorer links read the booted app's config, which a unit test has none of. */
-vi.mock("../../../src/ui/detailRows", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/ui/detailRows")>()),
+vi.mock("../../../src/ui/parts/detailRows", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/ui/parts/detailRows")>()),
   l1TxUrl: () => undefined,
   l1AddressUrl: () => undefined,
   whenLabel: () => "19 August, 12:00",
 }))
 
 /** The Settings recovery sheet: its wallet and its L1 transaction are not the panel's to test. */
-vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () => ({
+vi.mock("../../../src/ui/deposit/DepositExitModal/DepositExitModal", () => ({
   DepositExitModal: ({
     stranded,
     onRecovered,
@@ -61,36 +70,53 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
   ),
 }))
 
-import { BackupPasskeyPanel, errorLine } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
-import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
-import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
-import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
+import { BackupPasskeyScreens } from "../../../src/ui/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
+import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
+import {
+  holdCopy,
+  panelCopy,
+  recoveryCopy,
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
+import { BackupStandIn } from "../../../src/ui/backupPasskey/BackupPasskeyPanel"
+import type { BackupActions } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/ui/withdraw/speedChoice"
+import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
+import { fmt } from "../../../src/lib/fmt"
+import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
+import { openTestSession } from "../../support/session"
+import { balancesOf } from "../../support/balances"
+import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 import {
   OWNER,
   PLAN,
   SIPA,
-  createdRecord,
+  fasterQuote,
   makeBackupAddDeps,
   makeFlowDeps,
   phaseLine,
   receipt,
+  paid,
   sent,
   signedRecord,
+  TWO_KEY,
   word,
   type World,
 } from "../../support/backupAdd"
+import { closeTestSession, pageRoot } from "../../support/page"
 
-/** The store's first record as an external store, delivered the way the modal's subscription is. */
-function recordState(store: BackupRotationStore) {
+/** The store's first record as an external store, as the modal reads the view. */
+function recordState(store: BackupRotations) {
   let current: BackupRotationRecord | null = null
   const listeners = new Set<() => void>()
-  const set = (records: readonly BackupRotationRecord[]) => {
-    current = records[0] ?? null
+  const set = () => {
+    current = store.view.get().records[0] ?? null
     for (const listener of listeners) listener()
   }
-  store.onChanged(set)
-  void store.list().then(set)
+  store.view.subscribe(set)
+  set()
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener)
@@ -100,36 +126,41 @@ function recordState(store: BackupRotationStore) {
   }
 }
 
-/** Renders the panel over whatever the store holds, as the modal does. */
+/** Renders the screens over whatever the store holds, as the host does once the deps are built. */
 function Host({
   deps,
   approver,
-  onCancelled,
   onFinished,
 }: {
   deps: BackupFlowDeps
   approver?: string
-  onCancelled: () => void
   onFinished: () => void
 }) {
   const [state] = useState(() => recordState(deps.store))
   const record = useSyncExternalStore(state.subscribe, state.get, state.get)
-  return record ? (
-    <BackupPasskeyPanel
-      record={record}
-      deps={deps}
-      approver={approver}
-      onCancelled={onCancelled}
-      onFinished={onFinished}
+  return (
+    <BackupPasskeyScreens
+      keys={{
+        keys: [
+          {
+            pubkeyHex: "ab",
+            role: "sign-up",
+            signsHere: true,
+            ...(approver && { name: approver }),
+          },
+        ],
+        count: 1,
+      }}
+      saved={record}
+      walletBuilt={false}
+      flow={{ state: "ready", retry: () => {} }}
+      onReadKeys={onFinished}
     />
-  ) : (
-    <p data-testid="no-record" />
   )
 }
 
 let root: Root
 let container: HTMLDivElement
-const onCancelled = vi.fn()
 const onFinished = vi.fn()
 
 const flush = async (rounds = 1) => {
@@ -141,6 +172,7 @@ type Made = ReturnType<typeof makeFlowDeps>
 /** A poll that never fires within a test, for the cases that drive the recheck by hand. */
 const NO_POLL = 60_000
 
+/** The panel over `record`, with the withdraw Operation of a funding no chain fact holds yet. */
 async function mount(
   record: BackupRotationRecord,
   opts: Parameters<typeof makeFlowDeps>[0] = {},
@@ -148,44 +180,88 @@ async function mount(
   approver?: string,
 ) {
   const made = makeFlowDeps(opts)
+  if (record.fundings.some((f) => !f.outcome)) await paid(made.operations)
   await made.store.put(record)
   return render(made, false, pollMs, approver)
 }
 
 /** Flushes until the stored record reaches `phase`, or gives up after `cap` rounds. */
-async function untilPhase(store: BackupRotationStore, phase: string, cap = 40) {
+async function untilPhase(store: BackupRotations, phase: string, cap = 40) {
   for (let i = 0; i < cap; i++) {
     if ((await store.get(OWNER))?.phase === phase) return
     await flush()
   }
 }
 
-/** Flushes until the text shows, or gives up after `cap` rounds. */
-async function untilText(line: string, cap = 40) {
+/** Flushes until `found` holds, or gives up after `cap` rounds. */
+async function until(found: () => boolean, cap = 40) {
   for (let i = 0; i < cap; i++) {
-    if (text().includes(line)) return
+    if (found()) return
     await flush()
   }
 }
 
-/** The session's driver over the test's store, as the wallet's mount starts it. */
-function drive(made: Made, pollMs: number) {
-  getRotationDriver().start({
-    store: made.store,
-    deps: async () => made.deps,
-    owns: () => true,
-    pollMs,
+const untilText = (line: string) => until(() => text().includes(line))
+
+/** Each test's rotations Task, ended after it. */
+const ends: (() => void)[] = []
+let rotation: ReturnType<typeof rotations>
+
+/**
+ * The session's rotations Task over the test's store, as the session builds it, its services ready
+ * once `built`; each poll waits at most `pollMs`.
+ */
+function rotations(made: Made, pollMs: number, built = true) {
+  const work = rotationWork(made.store, made.deps, {
+    address: TWO_KEY,
+    pace: createPace({ maxMs: pollMs }),
+    built,
   })
+  ends.push(work.end)
+  return work
 }
 
+/** Main's balance as the session shows it; the Fund step reads its fit again when it moves. */
+const SHOWN_BALANCE = balancesOf({
+  main: 3n * 10n ** 18n,
+  readThisSession: true,
+  known: true,
+}).view.get()
+const mainBalance = memoryStore(SHOWN_BALANCE)
+/** The pace the faster option re-quotes on: a wake quotes again at once. */
+const offerPace = createPace()
+/** The funding's release read: a minute to land, 30 minutes to release, 10 with a tip. */
+const RELEASE: BackupAddRelease = {
+  landingSeconds: 60,
+  standardEtaSeconds: 1800,
+  tippedEtaSeconds: 600,
+  l1SlotSeconds: 12,
+}
+const released = memoryStore({ status: "ready", value: RELEASE, refreshing: false } as const)
+const openSession = (made: Made, work: ReturnType<typeof rotations>) =>
+  openTestSession({
+    backupRotation: work.work,
+    operations: made.operations,
+    config: { l1ChainId: 31337, features: {} } as never,
+    // A built wallet: the Fund step's Speed row quotes once it is.
+    wallet: {},
+    balances: { view: mainBalance.readonly, records: balancesOf().records },
+    fasterOffer: fasterOffers(
+      queries({ pace: offerPace, visible: memoryStore(true).readonly, now: () => Date.now() }),
+      made.quoteFaster,
+      () => Date.now(),
+    ),
+    backupAddRelease: () => released.readonly,
+  })
+
 async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
-  drive(made, pollMs)
+  // The deposit address's broadcast row reads the session's deposit records, its links the L1.
+  rotation = rotations(made, pollMs)
+  openSession(made, rotation)
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
-  const host = (
-    <Host deps={made.deps} approver={approver} onCancelled={onCancelled} onFinished={onFinished} />
-  )
+  root = pageRoot(container)
+  const host = <Host deps={made.deps} approver={approver} onFinished={onFinished} />
   await act(async () => {
     root.render(strict ? <StrictMode>{host}</StrictMode> : host)
   })
@@ -194,8 +270,11 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
 }
 
 const text = () => container.textContent ?? ""
-const button = (label: string) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === label)
+/** A button by its label or its test id. */
+const button = (name: string) =>
+  [...container.querySelectorAll("button")].find(
+    (b) => b.textContent === name || b.dataset.testid === name,
+  )
 const click = async (label: string) => {
   const b = button(label)
   if (!b) throw new Error(`no button ${label}`)
@@ -203,190 +282,77 @@ const click = async (label: string) => {
   await flush()
 }
 const current = () => container.querySelector('[aria-current="step"]')?.textContent
-const steps = () =>
-  [...container.querySelectorAll(".ww-backup__step")].map((li) =>
-    li.className.includes("--done")
-      ? "done"
-      : li.className.includes("--current")
-      ? "current"
-      : "todo",
-  )
 const row = (label: string) =>
   [...container.querySelectorAll(".ww-sheet__fact")]
     .find((fact) => fact.firstElementChild?.textContent === label)
     ?.querySelector("b")?.textContent
-const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
+const fundButton = () =>
+  container.querySelector<HTMLButtonElement>('[data-testid="backup-fund-continue"]')
+/** The Speed row's trigger, reading the chosen speed; absent without an offer. */
+const speed = () => container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')
+const speedOptions = async () => {
+  await act(async () => speed()!.click())
+  return [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+}
+const pickSpeed = async (key: WithdrawalSpeed) => {
+  const option = (await speedOptions()).find((o) => o.textContent?.startsWith(speedCopy[key]))!
+  await act(async () => option.click())
+  await flush()
+}
 const errorText = () => container.querySelector('[data-testid="backup-error"]')?.textContent
 const badge = () => container.querySelector('[data-testid="badge"]')?.textContent
 
 const FIRST_HASH = word(0x101)
-const DONE_LINE = "Your backup passkey is ready."
-const DECLINED = "The passkey request was closed or timed out."
-
-/** Past the re-root, its funding swept, with nothing moved yet. */
-const rerooted = () =>
-  signedRecord({
-    phase: "rerooted",
-    ...sent(5, { outcome: "swept" }),
-    sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
-  })
-
 const approveMove = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="backup-move-approve"]')
-
-/**
- * Finalizes every transaction the fake node holds and approves each chunk's send as it asks, until
- * the record is done or `cap` rounds pass.
- */
-async function settleMove(made: Made, cap = 40) {
-  for (let i = 0; i < cap; i++) {
-    if ((await made.store.get(OWNER))?.phase === "done") return
-    const approve = approveMove()
-    if (approve && !approve.disabled) await act(async () => approve.click())
-    for (const hash of made.world.receipts.keys()) {
-      made.world.receipts.set(hash, receipt(TxStatus.FINALIZED))
-    }
-    await flush()
-  }
-}
-
-/** The world once the funding mined and the sweep ran, so the record moves to swept. */
-async function swept(made: Made) {
-  made.world.receipts.set(FIRST_HASH, receipt(TxStatus.FINALIZED))
-  made.world.sweep = { index: "1", blockNumber: 90, blockHash: word(0x90), credited: 1400n }
-  for (const funding of (await made.store.get(OWNER))?.fundings ?? []) {
-    made.world.rows.set(funding.localId, {
-      phase: "done",
-      l2TxHash: funding.txHash,
-      withdrawalId: word(0x77),
-      startTime: funding.sentAt,
-      recipient: SIPA,
-    })
-  }
-}
+const retryMove = () => container.querySelector('[data-testid="backup-move-retry"]')
 
 afterEach(async () => {
-  getRotationDriver().stop()
+  for (const end of ends.splice(0)) end()
   await act(async () => root.unmount())
   container.remove()
+  closeTestSession()
   vi.clearAllMocks()
+  vi.useRealTimers()
+  mainBalance.set(SHOWN_BALANCE)
 })
 
-describe("BackupPasskeyPanel", () => {
-  it("walks a created attempt through the approval, the publish, the Fund screen and the funding", async () => {
-    const made = await mount(createdRecord())
-    const { store, deps } = made
-    expect(steps()).toEqual(["done", "current", "todo", "todo", "todo"])
-    expect(current()).toContain("Approve with your current passkey")
-    expect(button("Cancel")).toBeDefined()
-
-    await click("Approve with your current passkey")
-    await untilPhase(store, "published")
-    expect(deps.prepare).toHaveBeenCalledTimes(1)
-    expect(deps.sign).toHaveBeenCalledTimes(1)
-    expect(deps.publish).toHaveBeenCalledTimes(1)
-    await flush(3)
-    expect(current()).toContain("Fund")
-    expect(fundScreen()).not.toBeNull()
-    expect(row("Your new account")).toBe(`${word(0x2b).slice(0, 6)}…${word(0x2b).slice(-4)}`)
-    expect(row("Fees")).toBe("0.60 DAI")
-    expect(row("You'll receive")).toBe("1.40 DAI")
-    expect(row("Approvals")).toBe("1 now, then 2 to move your balance")
-    expect(row("Takes")).toBe("Up to 40 minutes")
-    expect(text()).toContain(
-      "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
-    )
-    expect(text()).toContain("The approval you gave stays usable until your account next changes.")
-
-    await click("Fund and continue")
-    await flush(3)
-    expect(deps.fund).toHaveBeenCalledTimes(1)
-    const funded = (await store.get(OWNER))!
-    expect(funded.fundings[0]).toMatchObject({ txHash: FIRST_HASH, outcome: "pending" })
-    expect(fundScreen()).toBeNull()
-    expect(current()).toContain("Waiting for the network")
-    expect(text()).toContain("Your funding is on its way.")
-    expect(text()).toContain("can take up to 40 minutes")
-    expect(text()).toContain("You can close this tab and come back later")
-    expect(button("Cancel")).toBeUndefined()
-
-    await swept(made)
-    await untilPhase(store, "rerooted")
-    expect(deps.reroot).toHaveBeenCalledTimes(1)
-    await untilText("Approve moving part 1 of 2 of your balance to your new account.")
-    expect(steps()).toEqual(["done", "done", "done", "done", "current"])
-    expect(button("Cancel")).toBeUndefined()
-    expect(deps.move.send).not.toHaveBeenCalled()
-    await settleMove(made)
-    expect(await store.get(OWNER)).toMatchObject({ phase: "done" })
-    expect(deps.move.send).toHaveBeenCalledTimes(2)
-    await untilText(DONE_LINE)
-    await click("Done")
-    expect(onFinished).toHaveBeenCalledTimes(1)
-    expect(await store.get(OWNER)).toBeNull()
-  })
-
-  it("keeps Check again and Cancel on a parked route whose only funding never went out", async () => {
-    await mount(
-      signedRecord({
-        phase: "attention",
-        attention: "route",
-        suspended: "published",
-        ...sent(5, { outcome: "never-sent" }),
-      }),
-      { world: { route: "route" } },
-      NO_POLL,
-    )
-    await flush(2)
-    expect(text()).toContain("The network is not paying for this right now.")
-    expect(button("Check again")).toBeDefined()
-    expect(button("Cancel")).toBeDefined()
-  })
-
+describe("BackupPasskeyScreens", () => {
   it("keeps Cancel beside Try again when a signed record's checks fail", async () => {
     const made = makeFlowDeps()
     ;(made.deps.route as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc down"))
     await made.store.put(signedRecord())
     await render(made, false)
     await flush(3)
-    expect(errorText()).toBe("Could not check, try again")
+    expect(current()).toContain(panelCopy.unverifiable)
+    // Announced, since the tracker's own line is not a live region.
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(panelCopy.unverifiable)
     expect(button("Try again")).toBeDefined()
     expect(button("Cancel")).toBeDefined()
     await click("Cancel")
-    expect(onCancelled).toHaveBeenCalledTimes(1)
-  })
-
-  it("refuses to cancel once the deposit address shows money, and says so", async () => {
-    // Cancel ignores less than the plan's deposit, less its fee margin, as someone else's dust.
-    const made = makeFlowDeps({ world: { balance: BigInt(PLAN.fundingAmount) } })
-    made.deps.publish = vi.fn(() => new Promise<void>(() => {}))
-    await made.store.put(signedRecord())
-    await render(made, false)
-    await flush(2)
-    await click("Cancel")
-    expect(errorText()).toContain("money may have reached its deposit address")
-    expect(onCancelled).not.toHaveBeenCalled()
-    expect((await made.store.get(OWNER))?.phase).toBe("signed")
+    expect(await made.store.get(OWNER)).not.toBeNull()
+    await click("backup-cancel-confirm")
+    expect(await made.store.get(OWNER)).toBeNull()
+    expect(text()).toContain(panelCopy.leftoverPasskey)
   })
 
   it("a parked route whose recheck fails says so, and the next recheck can still return it", async () => {
     const made = await mount(signedRecord(), { world: { route: "route" } }, NO_POLL)
     await untilPhase(made.store, "attention")
     await flush(2)
-    expect(text()).toContain("The network is not paying for this right now.")
+    expect(errorText()).toBeUndefined()
     const route = made.deps.route as ReturnType<typeof vi.fn>
     route.mockRejectedValueOnce(new Error("rpc down"))
-    await click("Check again")
+    await click("backup-failed-check")
     await flush(3)
-    expect(text()).toContain("Could not check, try again")
-    expect(text()).not.toContain("The network is not paying for this right now.")
+    expect(errorText()).toBe(panelCopy.unverifiable)
     expect((await made.store.get(OWNER))?.attention).toBe("route")
-    expect(button("Cancel")).toBeDefined()
+    expect(button("backup-failed-cancel")).toBeDefined()
     made.world.route = "ok"
-    await click("Check again")
+    await click("backup-failed-check")
     await untilPhase(made.store, "published")
     await flush(3)
-    expect(fundScreen()).not.toBeNull()
+    expect(fundButton()).not.toBeNull()
   })
 
   it("a published record whose funding may still land waits instead of offering the Fund screen", async () => {
@@ -394,8 +360,8 @@ describe("BackupPasskeyPanel", () => {
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
     })
     await flush(3)
-    expect(fundScreen()).toBeNull()
-    expect(current()).toContain("Waiting for the network")
+    expect(fundButton()).toBeNull()
+    expect(current()).toContain(trackerCopy.waiting)
     expect(button("Cancel")).toBeUndefined()
   })
 
@@ -403,7 +369,8 @@ describe("BackupPasskeyPanel", () => {
     const made = makeFlowDeps()
     await made.store.put(signedRecord())
     const seen: string[] = []
-    made.store.onChanged(([r]) => {
+    made.store.view.subscribe(() => {
+      const r = made.store.view.get().records[0]
       const line = r ? phaseLine(r) : "gone"
       if (line !== "signed" && seen.at(-1) !== line) seen.push(line)
     })
@@ -415,201 +382,29 @@ describe("BackupPasskeyPanel", () => {
   })
 
   it("offers to retry a resume that failed, asks again on its own, and keeps the record", async () => {
+    // The Runtime's backoff waits on a timer, which the test moves on.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const backoff = () => act(() => vi.advanceTimersByTimeAsync(RESUME_POLL_MS))
     const made = makeFlowDeps({
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
     })
+    // Sent now, so the add is still within its time.
+    await paid(made.operations, Date.now())
     await made.store.put(signedRecord({ phase: "funded", ...sent() }))
     const sweep = made.deps.l1.sweep as ReturnType<typeof vi.fn>
     sweep.mockRejectedValue(new Error("rpc down"))
-    await render(made, false)
+    await render(made, false, NO_POLL)
     await flush(3)
-    expect(errorText()).toBe("Could not check, try again")
+    expect(current()).toContain(panelCopy.unverifiable)
     expect(container.querySelector('[data-testid="backup-watch-retry"]')).not.toBeNull()
     expect((await made.store.get(OWNER))?.phase).toBe("funded")
     const asked = sweep.mock.calls.length
-    await flush(3)
+    await backoff()
     expect(sweep.mock.calls.length).toBeGreaterThan(asked)
     sweep.mockResolvedValue(undefined)
-    await flush(3)
-    expect(errorText()).toBe("")
-    expect(current()).toContain("Waiting for the network")
-  })
-
-  it("keeps watching a retried chunk whose send failed after its hash", async () => {
-    const made = makeFlowDeps()
-    const send = made.deps.move.send as ReturnType<typeof vi.fn>
-    const late = word(0x1f0)
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-    send.mockImplementationOnce(async (_token: string, _amount: bigint, onTxHash) => {
-      await onTxHash(late, { expiresAtMs: 5000 })
-      made.world.receipts.set(late, receipt(TxStatus.PENDING))
-      throw new Error("wait timed out")
-    })
-    await made.store.put(rerooted())
-    await render(made, false)
-    await untilText("Approve moving")
-    await act(async () => approveMove()!.click())
-    await untilText(DECLINED)
-    await click("Try again")
-    expect(send).toHaveBeenCalledTimes(2)
-    await settleMove(made)
-    expect((await made.store.get(OWNER))?.phase).toBe("done")
-  })
-
-  it("keeps watching the move when a retry overtakes the resume its own phase change started", async () => {
-    const made = makeFlowDeps()
-    // The retry plans first; the resume plans once the retry's send is out, so its write is refused.
-    let retryPlans!: () => void
-    let resumePlans!: () => void
-    let sends!: () => void
-    const retryPlanned = new Promise<void>((resolve) => (retryPlans = resolve))
-    const resumePlanned = new Promise<void>((resolve) => (resumePlans = resolve))
-    const sending = new Promise<void>((resolve) => (sends = resolve))
-    let shapes = 0
-    ;(made.deps.move.shape as ReturnType<typeof vi.fn>).mockImplementation(async () => {
-      const call = ++shapes
-      if (call === 1) await retryPlanned
-      if (call === 2) await resumePlanned
-      return made.world.shape
-    })
-    const send = made.deps.move.send as ReturnType<typeof vi.fn>
-    const live = send.getMockImplementation()!
-    send.mockImplementationOnce(async (...args: Parameters<typeof live>) => {
-      resumePlans()
-      await sending
-      return live(...args)
-    })
-    await made.store.put({
-      ...rerooted(),
-      phase: "attention",
-      attention: "move",
-      suspended: "rerooted",
-    })
-    await render(made, false)
-    await click("Try again")
-    retryPlans()
-    await flush(10)
-    sends()
-    await settleMove(made)
-    expect((await made.store.get(OWNER))?.phase).toBe("done")
-  })
-
-  it("renders each attention reason with only its permitted actions", async () => {
-    const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
-    const corrupt = {
-      verdict: {
-        verdict: "corrupt",
-        reason: "the signature",
-      } as unknown as PersistedRotationVerdict,
-    }
-    const cases: [BackupRotationRecord, Partial<World>, string, string[]][] = [
-      [
-        signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
-        pending,
-        "Adding this backup stopped. Your funding is safe at its deposit address.",
-        ["Recover funds"],
-      ],
-      [
-        signedRecord({
-          phase: "attention",
-          attention: "stranded",
-          suspended: "funded",
-          recovery: { txHash: word(0xab) },
-          ...sent(),
-        }),
-        pending,
-        "Recovery sent. Ethereum finalizes it within about 20 minutes.",
-        ["Check the address"],
-      ],
-      [
-        signedRecord({ phase: "attention", attention: "corrupt", suspended: "funded", ...sent() }),
-        { ...pending, ...corrupt },
-        "This attempt's record is damaged. Its funding is safe at the deposit address.",
-        ["Recover funds"],
-      ],
-      [
-        signedRecord({ phase: "attention", attention: "corrupt", suspended: "signed" }),
-        corrupt,
-        "This attempt's record is damaged.",
-        ["Start over"],
-      ],
-      [
-        signedRecord({ phase: "attention", attention: "move", suspended: "rerooted", ...sent() }),
-        pending,
-        "It stays yours on your previous account.",
-        ["Try again"],
-      ],
-      [
-        signedRecord({ phase: "attention", attention: "route", suspended: "funded", ...sent() }),
-        { ...pending, route: "route" },
-        "The network is not paying for this right now.",
-        [],
-      ],
-      // Funded from outside, with no funding of ours: the money's salt cannot be dropped.
-      [
-        signedRecord({ phase: "attention", attention: "route", suspended: "funded" }),
-        { route: "route", balance: BigInt(PLAN.fundingAmount) },
-        "The network is not paying for this right now.",
-        ["Check again"],
-      ],
-      [
-        createdRecord({ phase: "conflict" }),
-        {},
-        "Your passkeys changed on another device.",
-        ["Start over"],
-      ],
-      [
-        signedRecord({ phase: "conflict", ...sent() }),
-        pending,
-        "Your passkeys changed on another device.",
-        [],
-      ],
-    ]
-    for (const [record, world, line, actions] of cases) {
-      await mount(record, { world }, NO_POLL)
-      await flush(2)
-      expect(text()).toContain(line)
-      expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(actions)
-      expect(container.querySelector('[aria-current="step"]')).toBeNull()
-      await act(async () => root.unmount())
-      container.remove()
-    }
-    await mount(createdRecord())
-  })
-
-  it("keeps the generic line for an approval that fails for another reason", async () => {
-    const made = await mount(createdRecord(), {}, 0, "Security key")
-    made.deps.sign = vi.fn(async () => {
-      throw new Error("rpc")
-    })
-    await click("Approve with Security key")
-    expect(errorText()).toBe("Could not check, try again")
-  })
-
-  it("names the approving passkey when the approval prompt ends without it", async () => {
-    const made = await mount(createdRecord(), {}, 0, "Security key")
-    made.deps.sign = vi.fn(async () => {
-      throw new DOMException("closed", "NotAllowedError")
-    })
-    await click("Approve with Security key")
-    expect(errorText()).toBe(
-      "Use Security key, the passkey you signed in with. The new backup can't approve itself.",
-    )
-    expect(container.querySelector('[data-testid="backup-error"] b')?.textContent).toBe(
-      "Security key",
-    )
-    expect((await made.store.get(OWNER))?.phase).toBe("created")
-    await act(async () => root.unmount())
-    container.remove()
-
-    const unnamed = await mount(createdRecord())
-    unnamed.deps.sign = vi.fn(async () => {
-      throw new DOMException("closed", "NotAllowedError")
-    })
-    await click("Approve with your current passkey")
-    expect(errorText()).toBe(
-      "Use the passkey you signed in with. The new backup can't approve itself.",
-    )
+    await backoff()
+    expect(current()).not.toContain(panelCopy.unverifiable)
+    expect(current()).toContain(trackerCopy.waiting)
   })
 
   it("recovers a stranded funding, ends the attempt at recovered once final, and lets a new add start", async () => {
@@ -618,12 +413,13 @@ describe("BackupPasskeyPanel", () => {
         phase: "attention",
         attention: "stranded",
         suspended: "funded",
-        ...sent(5, { outcome: "mined" }),
+        ...sent({ outcome: "mined" }),
       }),
       { world: { balance: 1400n } },
     )
     await untilText("Adding this backup stopped.")
     expect(container.querySelector(".ww-backup__step")).toBeNull()
+    expect(container.querySelector(".zkm-sheet-shell h2")?.textContent).toBe(panelCopy.title)
     expect(badge()).toBe("Needs recovery")
     // What reached the address, not the 2.00 DAI sent: the withdrawal kept its charges.
     expect(row("Funding")).toBe("1.80 DAI")
@@ -657,26 +453,6 @@ describe("BackupPasskeyPanel", () => {
     await expect(startBackupAdd(add.deps)).resolves.toMatchObject({ phase: "created" })
   })
 
-  it("says why the recovery cannot open, in the recovery's own words", async () => {
-    const made = await mount(
-      signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
-      { world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) } },
-      NO_POLL,
-    )
-    await flush(2)
-    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
-      new DepositReadError("That address is not an ERC-20 token on this network."),
-    )
-    await click("Recover funds")
-    expect(errorText()).toBe("That address is not an ERC-20 token on this network.")
-    expect(button("Recover 1.4 DAI")).toBeUndefined()
-    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
-      new Error("no account factory predicts the account from this wallet's keys"),
-    )
-    await click("Recover funds")
-    expect(errorText()).toBe("Could not check, try again")
-  })
-
   it("says plainly when the deposit address holds nothing, without an error, and checks again", async () => {
     const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
     const held = await mount(
@@ -685,7 +461,9 @@ describe("BackupPasskeyPanel", () => {
       NO_POLL,
     )
     await flush(2)
-    vi.mocked(held.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    vi.mocked(held.deps.strandedDeposit).mockRejectedValueOnce(
+      new WalletError("recovery.depositEmpty"),
+    )
     await click("Recover funds")
     expect(errorText()).toBe("")
     expect(text()).toContain("Nothing at the deposit address right now. This updates shortly.")
@@ -705,7 +483,9 @@ describe("BackupPasskeyPanel", () => {
       NO_POLL,
     )
     await flush(2)
-    vi.mocked(sentBack.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    vi.mocked(sentBack.deps.strandedDeposit).mockRejectedValueOnce(
+      new WalletError("recovery.depositEmpty"),
+    )
     await click("Check the address")
     expect(errorText()).toBe("")
     expect(text()).toContain("Nothing new at the deposit address.")
@@ -717,14 +497,56 @@ describe("BackupPasskeyPanel", () => {
     expect((await sentBack.store.get(OWNER))?.recovery?.txHash).toBe(`0x${"ab".repeat(32)}`)
   })
 
+  it("keeps an empty deposit address to the attempt it was checked under", async () => {
+    const stranded = (attemptId: string) =>
+      signedRecord({
+        attemptId,
+        phase: "attention",
+        attention: "stranded",
+        suspended: "funded",
+        ...sent(),
+      })
+    const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
+    const made = await mount(stranded("attempt-1"), { world: pending }, NO_POLL)
+    await flush(2)
+    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
+      new WalletError("recovery.depositEmpty"),
+    )
+    await click("Recover funds")
+    expect(text()).toContain(recoveryCopy.nothingYet)
+    await act(async () => void (await made.store.put(stranded("attempt-2"))))
+    await flush(2)
+    expect(text()).not.toContain(recoveryCopy.nothingYet)
+    expect(text()).toContain(recoveryCopy.gas)
+  })
+
+  it("says an attempt was dropped while the key read is out, and once it failed", async () => {
+    openTestSession()
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = pageRoot(container)
+    const idle = new Proxy({}, { get: () => () => {} }) as BackupActions
+    const cancelled = () => container.querySelector('[data-testid="backup-cancelled"]')
+    for (const screen of [
+      { id: "loading", rotation: false, cancelled: true },
+      { id: "unreadable", read: "keys", cancelled: true },
+    ] as const) {
+      await act(async () => root.render(<BackupStandIn screen={screen} actions={idle} />))
+      expect(cancelled()).not.toBeNull()
+    }
+  })
+
   it("offers a declined move's retry only once no earlier chunk is back in flight", async () => {
     const made = makeFlowDeps()
     const first = word(0x1a0)
     made.world.receipts.set(first, receipt(TxStatus.PENDING))
+    await made.operations.begin({ operationId: "op-first", flow: "backup-move", summary: "" })
+    await made.operations.apply("op-first", { type: "sent", txHash: first })
+    made.operations.release("op-first")
     await made.store.put(
       signedRecord({
         phase: "rerooted",
-        ...sent(5, { outcome: "swept" }),
+        ...sent({ outcome: "swept" }),
         move: {
           runs: [
             {
@@ -733,8 +555,8 @@ describe("BackupPasskeyPanel", () => {
               depositBound: false,
               declined: true,
               chunks: [
-                { token: "tok", amount: "1", state: "submitted", txHash: first, expiresAtMs: 5000 },
-                { token: "tok", amount: "1", state: "planned" },
+                { token: "tok", amount: "1", operationId: "op-first", expiresAtMs: 5000 },
+                { token: "tok", amount: "1" },
               ],
             },
           ],
@@ -742,38 +564,32 @@ describe("BackupPasskeyPanel", () => {
       }),
     )
     let built!: (deps: BackupFlowDeps) => void
-    getRotationDriver().start({
-      store: made.store,
-      deps: () => new Promise((resolve) => (built = resolve)),
-      owns: () => true,
-      pollMs: NO_POLL,
-    })
+    rotation = rotations(made, NO_POLL, false)
+    rotation.flow.mockImplementationOnce(() => new Promise((resolve) => (built = resolve)))
+    rotation.build()
+    openTestSession({ backupRotation: rotation.work, operations: made.operations })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
-      root.render(<Host deps={made.deps} onCancelled={onCancelled} onFinished={onFinished} />)
+      root.render(<Host deps={made.deps} onFinished={onFinished} />)
     })
     await flush(3)
     // Checking: the earlier chunk may be back in flight, so no decline is offered yet.
-    expect(button("Try again")).toBeUndefined()
-    expect(errorText()).toBe("")
-    expect(text()).toContain("Moving your balance (0 of 2).")
+    expect(retryMove()).toBeNull()
     built(made.deps)
     await flush(5)
-    expect(button("Try again")).toBeUndefined()
-    expect(errorText()).toBe("")
+    expect(retryMove()).toBeNull()
     made.world.receipts.set(first, receipt(TxStatus.PROPOSED))
-    getRotationDriver().check(OWNER)
-    await untilText(DECLINED)
-    expect(button("Try again")).toBeDefined()
-    expect(text()).toContain("Approve moving part 2 of 2 of your balance to your new account.")
+    rotation.work.check(OWNER)
+    await until(() => retryMove() !== null)
+    expect(retryMove()).not.toBeNull()
     expect(made.deps.move.send).not.toHaveBeenCalled()
   })
 
   it("asks for no passkey after the panel closes mid-approval", async () => {
-    const made = await mount(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
-    await untilText("Approve moving part 1 of 2")
+    const made = await mount(signedRecord({ phase: "rerooted", ...sent({ outcome: "swept" }) }))
+    await until(() => approveMove() !== null)
     const shape = made.deps.move.shape as ReturnType<typeof vi.fn>
     let read!: () => void
     shape.mockImplementationOnce(
@@ -781,40 +597,304 @@ describe("BackupPasskeyPanel", () => {
     )
     await act(async () => approveMove()!.click())
     await flush(3)
-    expect(getRotationDriver().drive(OWNER)?.approving).toBe(true)
+    expect(rotation.drive(OWNER)?.approving).toBe(true)
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     read()
     await flush(5)
     expect(made.deps.move.send).not.toHaveBeenCalled()
-    expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
-    expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
+    expect(rotation.drive(OWNER)?.resume).toEqual({ wait: "approval" })
+    expect(
+      (await made.joined((await made.store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).state,
+    ).toBe("planned")
   })
 
-  it("shows Checking… and reads nothing until the session's driver runs", async () => {
+  it("shows Checking… and reads nothing until the session's Task runs", async () => {
     const made = makeFlowDeps()
     await made.store.put(signedRecord({ phase: "published" }))
-    getRotationDriver().stop()
+    rotation = rotations(made, 0, false)
+    openSession(made, rotation)
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
-      root.render(<Host deps={made.deps} onCancelled={onCancelled} onFinished={onFinished} />)
+      root.render(<Host deps={made.deps} onFinished={onFinished} />)
     })
     await flush(5)
-    expect(text()).toContain("Checking…")
-    expect(text()).not.toContain("Could not check")
+    expect(fundButton()?.disabled ?? true).toBe(true)
+    expect(text()).not.toContain(panelCopy.unverifiable)
     expect(made.deps.verify).not.toHaveBeenCalled()
-    drive(made, 0)
+    rotation.build()
     await flush(3)
-    expect(fundScreen()).not.toBeNull()
+    expect(fundButton()?.disabled).toBe(false)
   })
 })
 
-describe("errorLine", () => {
-  it("names a credential id the account cannot store, which no retry changes", () => {
-    expect(errorLine(new BackupCredentialIdLengthError(129))).toBe(
-      "This passkey can't be a backup: its credential id is longer than the account can store. Cancel and use another passkey.",
+describe("the pay step's speed", () => {
+  const DAI = 10n ** 18n
+  const TIP = (4n * DAI) / 10n
+  const OFFER = {
+    proverTip: TIP,
+    standardEtaSeconds: 1800,
+    tippedEtaSeconds: 600,
+    worstSpeedupSeconds: 900,
+    measured: true,
+  }
+  const TIPPED = { fundingAmount: (2n * DAI + TIP).toString(), proverTip: TIP.toString() }
+  const UNTIPPED = { fundingAmount: (2n * DAI).toString() }
+  /**
+   * The figures over the plan's 2 DAI funding, its 1.8 DAI deposit and the 1.4 DAI that comes back,
+   * at either speed.
+   */
+  const figures = {
+    standard: { fee: "$0.60", withdrawalFee: "$0.20", total: "$2.00" },
+    faster: { fee: "$1.00", withdrawalFee: "$0.60", total: "$2.40" },
+  }
+  /** The whole wait at a speed: the landing, the release, two relayer pickups, then the settle. */
+  const wait = (releaseSeconds: number) => {
+    const tail = (2 * 2 + Number(L1_SETTLED_DEPTH)) * RELEASE.l1SlotSeconds
+    const minutes = Math.ceil((RELEASE.landingSeconds + releaseSeconds + tail) / 60)
+    return String(minutes)
+  }
+  const time = {
+    standard: wait(RELEASE.standardEtaSeconds),
+    faster: wait(RELEASE.tippedEtaSeconds),
+  }
+  /** A fact's value by its label. */
+  const fact = (label: string) =>
+    [...container.querySelectorAll(".zkm-fact-box__row")]
+      .find((r) => r.querySelector("dt")?.firstChild?.textContent === label)
+      ?.querySelector("dd")?.textContent
+  const breakdown = () => container.querySelector('[role="tooltip"]')?.textContent ?? ""
+  /** The sheet's lead, which names the wait. */
+  const lead = () => container.querySelector(".zkm-sheet-shell__lead")?.textContent ?? ""
+
+  /**
+   * The pay step over a published record; the cap admits the tipped funding unless `world` says
+   * otherwise.
+   */
+  const payStep = async (world: Partial<World> = {}) => {
+    const made = await mount(signedRecord({ phase: "published" }), {
+      world: { cap: 5n * DAI, ...world },
+    })
+    await flush(3)
+    expect(fundButton()).not.toBeNull()
+    return made
+  }
+  const sentPlan = (made: Made) => vi.mocked(made.deps.fund).mock.calls[0]![0].plan
+  const pay = async (made: Made) => {
+    await click("backup-fund-continue")
+    await flush(3)
+    expect(made.deps.fund).toHaveBeenCalledTimes(1)
+    return (await made.store.get(OWNER))!.plan!
+  }
+
+  it("opens on Faster, prices the cost and the time with the tip, and sends it inside the funding", async () => {
+    const made = await payStep({ faster: OFFER })
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
+    expect(breakdown()).toContain(figures.faster.withdrawalFee)
+    expect(fact(holdCopy.label)).toBe(fmt(holdCopy.value, { amount: "$1.40" }))
+    expect(fact(moveCopy.total)).toBe(figures.faster.total)
+    expect(lead()).toContain(time.faster)
+    // The button names what leaves the balance, the hold included.
+    expect(fundButton()!.textContent).toContain(figures.faster.total)
+    expect(fundButton()!.disabled).toBe(false)
+    const stored = await pay(made)
+    expect(sentPlan(made)).toMatchObject(TIPPED)
+    expect(stored).toMatchObject({ ...TIPPED, deposited: PLAN.deposited, credited: PLAN.credited })
+    await untilPhase(made.store, "funded")
+    await flush()
+    expect(fundButton()).toBeNull()
+  })
+
+  it("sends no tip once Standard is picked, and says how long Standard takes", async () => {
+    const made = await payStep({ faster: OFFER })
+    await pickSpeed("standard")
+    expect(speed()?.textContent).toBe(speedCopy.standard)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(fact(moveCopy.total)).toBe(figures.standard.total)
+    expect(fundButton()!.textContent).toContain(figures.standard.total)
+    expect(lead()).toContain(time.standard)
+    const stored = await pay(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("prices Standard without the tip a send that never went out saved in the plan", async () => {
+    const made = await mount(signedRecord({ phase: "published", plan: { ...PLAN, ...TIPPED } }), {
+      world: { cap: 5n * DAI, faster: OFFER },
+    })
+    await flush(3)
+    await pickSpeed("standard")
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(fact(moveCopy.total)).toBe(figures.standard.total)
+    expect(fundButton()!.textContent).toContain(figures.standard.total)
+    await pay(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+  })
+
+  it("prices a plan that credits a single unit as its fee alone, with no hold or total", async () => {
+    await mount(signedRecord({ phase: "published", plan: { ...PLAN, credited: "1" } }), {
+      world: { cap: 5n * DAI, faster: OFFER },
+    })
+    await flush(3)
+    await pickSpeed("standard")
+    expect(fact(moveCopy.fee)).toBe(figures.standard.total)
+    expect(fact(holdCopy.label)).toBeUndefined()
+    expect(fact(moveCopy.total)).toBeUndefined()
+    expect(fundButton()!.textContent).toContain(figures.standard.total)
+  })
+
+  it("refuses Faster when one transfer cannot carry the funding and the tip, and sends none", async () => {
+    // The cap equals the untipped funding, so the tip on top never fits.
+    const made = await payStep({ faster: OFFER, cap: 2n * DAI })
+    expect(speed()?.textContent).toBe(speedCopy.standard)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(lead()).toContain(time.standard)
+    const [standard, blocked] = await speedOptions()
+    expect(standard!.textContent).toContain(etaLabel(OFFER.standardEtaSeconds))
+    expect(blocked!.textContent).toContain(BALANCE_TIP_BLOCKED_COPY)
+    expect(blocked!.disabled).toBe(true)
+    await act(async () => standard!.click())
+    const stored = await pay(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("refuses Faster when the balance itself is short of the funding and the tip", async () => {
+    const held = (22n * DAI) / 10n
+    await payStep({ faster: OFFER, shape: { notes: [held], depositTotal: 0n, balance: held } })
+    expect(speed()?.textContent).toBe(speedCopy.standard)
+    const [, blocked] = await speedOptions()
+    expect(blocked!.textContent).toContain(BALANCE_TIP_BLOCKED_COPY)
+    expect(blocked!.disabled).toBe(true)
+  })
+
+  it("reads the fit again once Main's balance moves, so funds that land open Faster", async () => {
+    const held = (22n * DAI) / 10n
+    mainBalance.set({ ...SHOWN_BALANCE, main: { atomic: held } })
+    const made = await payStep({
+      faster: OFFER,
+      shape: { notes: [held], depositTotal: 0n, balance: held },
+    })
+    expect(speed()?.textContent).toBe(speedCopy.standard)
+    made.world.shape = { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }
+    await act(async () => mainBalance.set({ ...SHOWN_BALANCE, main: { atomic: 3n * DAI } }))
+    await flush(3)
+    await pickSpeed("faster")
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
+    const stored = await pay(made)
+    expect(sentPlan(made)).toMatchObject(TIPPED)
+    expect(stored).toMatchObject(TIPPED)
+  })
+
+  it("burns no tip on an offer that would not save a minute, and shows Faster closed", async () => {
+    const made = await payStep({ faster: { ...OFFER, worstSpeedupSeconds: 30 } })
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(speed()?.disabled).toBe(true)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(lead()).toContain(time.standard)
+    const stored = await pay(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("holds the button while the first quote is out, then opens on Faster with it", async () => {
+    const made = makeFlowDeps({ world: { cap: 5n * DAI } })
+    let answer = () => {}
+    made.quoteFaster.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve(fasterQuote(OFFER)))),
     )
+    await made.store.put(signedRecord({ phase: "published" }))
+    await render(made, false)
+    await flush(3)
+    expect(container.querySelector('[aria-busy="true"]')?.textContent).toContain(speedCopy.checking)
+    expect(fundButton()!.disabled).toBe(true)
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    await act(async () => answer())
+    await flush()
+    expect(fundButton()!.disabled).toBe(false)
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
+  })
+
+  it("drops the tip with the offer once Faster was chosen", async () => {
+    const made = await payStep({ faster: OFFER })
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
+    made.world.faster = undefined
+    await act(async () => offerPace.wake())
+    await flush()
+    expect(speed()).toBeNull()
+    expect(fact(moveCopy.fee)).toBe(figures.standard.fee)
+    expect(lead()).toContain(time.standard)
+    const stored = await pay(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("lets the tip through when the fit cannot be read", async () => {
+    const made = makeFlowDeps({ world: { faster: OFFER, cap: 2n * DAI } })
+    vi.mocked(made.deps.fundable).mockRejectedValue(new Error("unreadable"))
+    await made.store.put(signedRecord({ phase: "published" }))
+    await render(made, false)
+    await flush(3)
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(fundButton()!.disabled).toBe(false)
+    const stored = await pay(made)
+    expect(sentPlan(made)).toMatchObject(TIPPED)
+    expect(stored).toMatchObject(TIPPED)
+  })
+
+  it("holds the button on Faster while the fit is unread, and opens it on Standard", async () => {
+    const made = makeFlowDeps({ world: { faster: OFFER, cap: 5n * DAI } })
+    vi.mocked(made.deps.fundable).mockImplementation(() => new Promise(() => {}))
+    await made.store.put(signedRecord({ phase: "published" }))
+    await render(made, false)
+    await flush(3)
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(fundButton()!.disabled).toBe(true)
+    await pickSpeed("standard")
+    expect(fundButton()!.disabled).toBe(false)
+    const stored = await pay(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  /**
+   * Holds the route read the send starts with until the returned release runs: the pay step stays
+   * on screen with its send in flight, as over a slow chain.
+   */
+  const holdRoute = (made: Made) => {
+    const route = vi.mocked(made.deps.route)
+    let release = () => {}
+    route.mockImplementation(
+      () =>
+        new Promise<"ok" | "route">((resolve) => {
+          release = () => {
+            route.mockImplementation(async () => made.world.route)
+            resolve("ok")
+          }
+        }),
+    )
+    return () => act(async () => release())
+  }
+
+  it("keeps the choice and the figures it was sent with while the funding goes out", async () => {
+    const made = await payStep({ faster: OFFER })
+    const release = holdRoute(made)
+    await click("backup-fund-continue")
+    await flush()
+    // The quote stops while the funding goes out: the figures are the choice it was sent with.
+    expect(fundButton()!.disabled).toBe(true)
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(speed()?.disabled).toBe(true)
+    expect(fact(moveCopy.fee)).toBe(figures.faster.fee)
+    expect(lead()).toContain(time.faster)
+    await release()
+    await untilPhase(made.store, "funded")
+    expect(sentPlan(made)).toMatchObject(TIPPED)
+    expect((await made.store.get(OWNER))!.plan).toMatchObject(TIPPED)
   })
 })

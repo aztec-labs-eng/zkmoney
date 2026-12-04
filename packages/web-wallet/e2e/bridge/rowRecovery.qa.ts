@@ -1,11 +1,18 @@
 import { execFileSync } from "node:child_process"
 import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
-import { L1_RPC } from "../support/l1"
+import { L1_RPC, L1_WALLET as WALLET, connectInjectedWallet, injectWallet } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { navigateTo, openDepositSheet, waitForDepositAddress } from "../support/wallet"
+import {
+  continueToAddress,
+  depositAddressDialog,
+  navigateTo,
+  openDepositCoinStep,
+  recoverFromSettings,
+  waitForDepositAddress,
+} from "../support/wallet"
 
 /**
  * Manual QA on the two-row sandbox (DAI and sUSDS). The deposit surfaces offer only Main's DAI. A token the table has
@@ -14,8 +21,6 @@ import { navigateTo, openDepositSheet, waitForDepositAddress } from "../support/
  * provider that forwards to anvil, which signs for its own dev account.
  */
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
-/** Anvil dev account 7: no sandbox service sends from it. */
-const WALLET = "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955"
 const MINT_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const AMOUNT = 5n * 10n ** 18n
 
@@ -48,49 +53,6 @@ async function unlistedToken(): Promise<string> {
   throw new Error("the sandbox lists no row over another token")
 }
 
-async function injectWallet(page: Page) {
-  await page.addInitScript(
-    ({ rpc, account }) => {
-      const send = async (method: string, params: unknown[] = []) => {
-        const res = await fetch(rpc, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params }),
-        })
-        const body = await res.json()
-        if (body.error) throw Object.assign(new Error(body.error.message), body.error)
-        return body.result
-      }
-      // RainbowKit lists only its configured wallets; an injected provider flagged as Rabby is one.
-      const provider = {
-        isRabby: true,
-        on: () => provider,
-        removeListener: () => provider,
-        request: async ({ method, params }: { method: string; params?: unknown[] }) => {
-          switch (method) {
-            case "eth_requestAccounts":
-            case "eth_accounts":
-              return [account]
-            case "wallet_requestPermissions":
-            case "wallet_getPermissions":
-              return [{ parentCapability: "eth_accounts" }]
-            case "wallet_switchEthereumChain":
-              return null
-            case "eth_sendTransaction": {
-              const [tx] = params as [Record<string, unknown>]
-              return send(method, [{ ...tx, from: account }])
-            }
-            default:
-              return send(method, params)
-          }
-        },
-      }
-      Object.defineProperty(window, "ethereum", { value: provider, configurable: true })
-    },
-    { rpc: L1_RPC, account: WALLET },
-  )
-}
-
 test("a token with no row sent to a deposit address is recovered from Settings", async ({
   context,
   page,
@@ -108,20 +70,11 @@ test("a token with no row sent to a deposit address is recovered from Settings",
   expect(balanceOf(token, sipa)).toBe(AMOUNT)
   const before = balanceOf(token, WALLET)
 
-  await navigateTo(page, "Settings")
-  await page.getByText("Recover a Deposit", { exact: true }).click()
-  const form = page.getByRole("dialog", { name: "Recover a deposit token" })
-  await form.getByLabel("Deposit address").fill(sipa)
-  await form.getByLabel("Token address").fill(token)
-  await form.getByRole("button", { name: "Continue" }).click()
+  await recoverFromSettings(page, sipa, token)
 
   const sheet = page.getByRole("dialog").filter({ hasText: "USDS" }).last()
   await expect(sheet).toBeVisible({ timeout: 120_000 })
-  const connect = sheet.getByRole("button", { name: "Connect wallet" })
-  if (await connect.isVisible().catch(() => false)) {
-    await connect.click()
-    await page.getByRole("button", { name: "Rabby Wallet" }).first().click()
-  }
+  await connectInjectedWallet(page, sheet)
   // "Recover", or "Recover to <address>" once the wallet is connected: either sends.
   await sheet
     .getByRole("button", { name: /^Recover( to |$)/ })
@@ -157,16 +110,20 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
 
   await onboard(page, suiteHandle("rm"), FLOW_TIMEOUT)
   await navigateTo(page, "Deposit")
-  await expect(page.locator(".ww-deposit__coin").first()).toBeVisible({ timeout: 60_000 })
+  // The page's flow opens on its coin picker; over Home the coin step has its own.
+  const coinStep = await openDepositCoinStep(page)
+  const select = coinStep.getByTestId("deposit-coin-select")
+  if (await select.isVisible()) await select.click()
   const coins = await page
-    .locator('[data-testid^="deposit-coin-"]')
+    .locator('[data-testid^="picker-"]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")))
   expect(coins).toHaveLength(1)
-  expect(coins).not.toContain(`deposit-coin-${savings}`)
-  const main = coins[0]!.replace("deposit-coin-", "")
-
-  await openDepositSheet(page, 180_000)
-  const sheet = page.getByRole("dialog", { name: "Deposit address" })
+  expect(coins).not.toContain(`picker-${savings}`)
+  const main = coins[0]!.replace("picker-", "")
+  await page.getByTestId(`picker-${main}`).click()
+  await continueToAddress(page, coinStep, 180_000)
+  await expect(page.getByTestId("deposit-address")).toBeVisible({ timeout: 180_000 })
+  const sheet = depositAddressDialog(page)
   await expect(sheet).not.toContainText(savings)
   await sheet.getByRole("button", { name: "Close" }).click()
   await navigateTo(page, "Settings")
@@ -193,7 +150,7 @@ async function shareRow(): Promise<{ share: string; asset: string; portal: strin
 
 /** Holds the sandbox relayer still, so the deposit waits at its address for a hand sweep. */
 function relayer(signal: "STOP" | "CONT") {
-  const pids = execFileSync("pgrep", ["-f", "oxide-relayer/dest/bin/oxide-relayer.js"], {
+  const pids = execFileSync("pgrep", ["-f", "oxide-relayer/dist/bin/oxide-relayer.js"], {
     encoding: "utf8",
   })
     .trim()
@@ -256,11 +213,7 @@ test("a listed token's deposit is swept by hand on its own row", async ({ contex
     await row.click()
     await page.getByRole("button", { name: "Sweep manually" }).click({ timeout: 180_000 })
     const sheet = page.getByRole("dialog").filter({ hasText: "Sweep now" }).last()
-    const connect = sheet.getByRole("button", { name: "Connect wallet" })
-    if (await connect.isVisible().catch(() => false)) {
-      await connect.click()
-      await page.getByRole("button", { name: "Rabby Wallet" }).first().click()
-    }
+    await connectInjectedWallet(page, sheet)
     await sheet.getByRole("button", { name: "Sweep now" }).click({ timeout: 120_000 })
 
     await expect

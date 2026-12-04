@@ -97,7 +97,10 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  "paylink_landing_view",
+  "marketing_landing_view",
+  "marketing_cta_clicked",
+  "marketing_film_opened",
+  "marketing_section_viewed",
   // Campaign crossing + registration deposit (ULT-777).
   "registration_terms_accepted",
   "registration_deposit_shown",
@@ -161,6 +164,37 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing of
+  // its QR code, and each control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
+  // The v5 to v6 upgrade funnel (consented).
+  "migration_prompted",
+  "migration_started",
+  "migration_stage",
+  "migration_step_failed",
+  "migration_resumed",
+  "migration_completed",
+  // The backup passkey flow (consented).
+  "backup_passkey_add",
+  "backup_passkey_sign_in",
+  "backup_rotation_unreadable",
+  "backup_sheet_opened",
+  "backup_add_tapped",
+  "backup_add_checked",
+  "backup_intro_answered",
+  "backup_place_chosen",
+  "backup_pay_submitted",
+  "backup_rotation_phase",
+  "backup_step_failed",
+  "backup_cancelled",
+  "backup_failure_answered",
+  "backup_leave_prompted",
+  "backup_block_action",
+  "backup_delayed",
+  "backup_recovery",
+  "account_history_checked",
+  "account_history_move_ended",
 ])
 
 /** Event properties referenced by seeded analytics panels. */
@@ -173,6 +207,8 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "choice",
   "claim_status",
   "code",
+  "cta",
+  "section",
   "custody_to_confirmed_ms",
   "deposit_intent",
   "duration_ms",
@@ -191,7 +227,6 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "named",
   "outcome",
   "page",
-  "path",
   "phase",
   "pooled",
   "address_source",
@@ -237,6 +272,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "provider",
   "credential_created",
   "backup_eligible",
+  "reported_rk",
   "route",
   "prompts",
   "attempt",
@@ -245,6 +281,13 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "device_class",
   "os",
   "os_major",
+  "os_minor",
+  "max_touch_points",
+  "prf_requested",
+  "prf_first",
+  "prf_first_len",
+  "prf_second",
+  "prf_second_len",
   "browser",
   "browser_major",
   "when",
@@ -255,6 +298,20 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "sheet_open",
   "sheet_route",
   "close_answer",
+  "batches",
+  "gap_ms",
+  "legs",
+  "sessions",
+  "since_start_ms",
+  "step",
+  "answer",
+  "block",
+  "default",
+  "delay",
+  "faster",
+  "prev_phase_ms",
+  "result",
+  "state",
   // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
   "geo_country",
   "geo_region",
@@ -285,6 +342,8 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "proton_pass",
   "samsung_pass",
   "yubikey",
+  "ledger",
+  "trezor",
   "not_reported",
   "other",
   "unknown",
@@ -301,6 +360,8 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "1_10s",
   "10_60s",
   "over_60s",
+  "backup",
+  "ios",
 ])
 
 /** Wallet usage prop values that seeded HogQL quotes, from zkmoney-api's FORWARDED_PROPS. */
@@ -320,6 +381,7 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "request_link",
   "pay_page",
   "invite",
+  "site",
   "none",
   "x-post",
   "x-ads",
@@ -500,6 +562,8 @@ export const trends = (
 
 interface FunnelOpts {
   breakdown?: string
+  /** The step, from 0, whose value the breakdown takes; the first step's when unset. */
+  breakdownStep?: number
   windowDays?: number
 }
 
@@ -516,6 +580,9 @@ const funnel = (
       funnelVizType: "steps",
       funnelWindowInterval: opts.windowDays ?? 14,
       funnelWindowIntervalUnit: "day",
+      ...(opts.breakdownStep !== undefined
+        ? { breakdownAttributionType: "step", breakdownAttributionValue: opts.breakdownStep }
+        : {}),
     },
     ...(opts.breakdown
       ? { breakdownFilter: { breakdown: opts.breakdown, breakdown_type: "event" } }
@@ -716,7 +783,7 @@ group by week order by week desc`,
     {
       name: "Accounts by link type",
       description:
-        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, or none.",
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
@@ -725,8 +792,8 @@ select toStartOfWeek(timestamp) as week,
   countIf(channel = 'request_link') as request_link,
   countIf(channel = 'pay_page') as pay_page,
   countIf(channel = 'invite') as invite,
-  countIf(channel = 'none') as none,
-  countIf(channel = 'unknown') as unknown
+  countIf(channel = 'site') as site,
+  countIf(channel in ('none', 'unknown')) as none
 from (${ACQUISITION_ROWS})
 where event = 'onboarding_account_created' and mode = 'create'
 group by week order by week`,
@@ -734,7 +801,7 @@ group by week order by week`,
         {
           display: "stackedBar",
           x: "week",
-          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "none", "unknown"],
+          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"],
         },
       ),
     },
@@ -827,6 +894,12 @@ group by method, code order by failures desc`,
     },
   ],
 }
+
+const UPGRADE_DIGEST_URL = "https://aztecprotocol.slack.com/archives/C0C9C1PE3KR"
+
+/** The dashboard defaults to all environments, where its panels show staging's test token. */
+const UPGRADE_GRAFANA_URL =
+  "https://grafana.aztec-labs.com/d/oxide-observability/oxide-e28094-observability?var-env=prod&from=now-14d&to=now"
 
 export const DASHBOARDS: DashboardSpec[] = [
   {
@@ -1481,7 +1554,7 @@ group by week order by week desc`,
   {
     name: "Paylink",
     description:
-      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Landing page views carry no identifier and need no consent. Exact numbers are in the Postgres k=5 views.",
+      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
     insights: [
       {
         name: "Lifecycle funnel (delayed)",
@@ -1573,14 +1646,6 @@ group by week order by week desc`,
         query: trends([ev("paylink_ticket_paused", { label: "Paused ticket signups" })], {
           interval: "week",
           dateFrom: "-90d",
-        }),
-      },
-      {
-        name: "Landing page views (request and legacy claim links)",
-        description:
-          "Views of the paylink-web landing page; they carry no identifier. /request is payment requests; /claim is older paylinks shared through the landing page. Current paylinks open at the wallet's /link and never reach this page, so do not use it to count paylink opens.",
-        query: trends([ev("paylink_landing_view", { label: "Landing views" })], {
-          breakdown: ["path"],
         }),
       },
       {
@@ -1729,7 +1794,7 @@ order by week desc`,
   {
     name: "Wallet geography",
     description:
-      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, paylink page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
+      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, marketing page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
     insights: [
       {
         name: "Active wallet devices by country",
@@ -1770,7 +1835,7 @@ order by active_devices desc, region`,
         name: "Deposits and sends by country",
         formerNames: ["Entries, deposits and sends by country"],
         description:
-          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from browsers that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
+          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from web wallets and app installs that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
         query: hogql(
           `
 select country,
@@ -1793,7 +1858,7 @@ order by swept_deposit_devices desc, country`,
       {
         name: "Wallet events with a country, weekly",
         description:
-          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+          "Share of the web wallet's events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,
@@ -1920,7 +1985,7 @@ order by week`,
   {
     name: "Campaign — waitlist funnel",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only. See docs/analytics/campaign-dashboards.md §6.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only.",
     insights: [
       {
         name: "Waitlist funnel",
@@ -2179,7 +2244,7 @@ group by day order by day desc`,
   {
     name: "Campaign — queue mechanics",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes. See docs/analytics/campaign-dashboards.md §7.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes.",
     insights: [
       {
         name: "Daily campaign signups by source",
@@ -2462,6 +2527,26 @@ order by week desc, front, creations desc`,
         ),
       },
       {
+        name: "iOS passkey results by version",
+        description:
+          "Diagnosis. Passkey actions on iOS by version (os_major.os_minor), touch points (more than 1 behind a Mac user agent is an iPad or an iPhone asking for the desktop site), outcome, reason, provider and PRF shape: which salts were asked for, and whether each returned. Groups under 5 actions are hidden. Rows from builds before these props show them empty. Default: last 30 days.",
+        query: hogql(
+          `
+select properties.os_major as os_major, properties.os_minor as os_minor,
+  properties.max_touch_points as touch_points, properties.outcome as outcome,
+  properties.reason as reason, properties.provider as provider,
+  properties.prf_requested as prf_requested, properties.prf_first as prf_first,
+  properties.prf_second as prf_second, count() as actions
+from events
+where event = 'passkey_ceremony' and properties.os = 'ios' and {filters}
+group by os_major, os_minor, touch_points, outcome, reason, provider, prf_requested, prf_first, prf_second
+having actions >= 5
+order by os_major desc, os_minor desc, actions desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
         name: "Refusals by reason and provider",
         description:
           "Provider policy. Refused passkey actions by reason (rows) and provider (columns), campaign and wallet. Provider is only known on creation, so sign-in, unlock and approval refusals count as unknown.",
@@ -2480,6 +2565,8 @@ select properties.reason as reason,
   countIf(properties.provider = 'proton_pass') as proton_pass,
   countIf(properties.provider = 'samsung_pass') as samsung_pass,
   countIf(properties.provider = 'yubikey') as yubikey,
+  countIf(properties.provider = 'ledger') as ledger,
+  countIf(properties.provider = 'trezor') as trezor,
   countIf(properties.provider = 'not_reported') as not_reported,
   countIf(properties.provider = 'other') as other,
   countIf(properties.provider = 'unknown') as unknown
@@ -2927,6 +3014,22 @@ group by day order by day`,
         }),
       },
       {
+        name: "Wallet phone hand-off shown",
+        description:
+          "The QR code and link that Your phone opens on the sign-up sheet where this computer can't reach a phone, by os. Every showing counts, so Back and Continue again count twice: displays, not people. A paylink's sign-up hands over the paylink itself; any other, the home page with the visit's invite.",
+        query: trends([ev("onboarding_phone_handoff_shown", { label: "Codes shown" })], {
+          breakdown: ["os"],
+        }),
+      },
+      {
+        name: "Wallet phone hand-off taps",
+        description:
+          "Taps on the hand-off's Copy link (copy_link) and Back (back). Every tap counts. Scanning the code sends nothing, so taps over codes shown is not a share of people who moved to the phone.",
+        query: trends([ev("onboarding_phone_handoff_exit", { label: "Taps" })], {
+          breakdown: ["control"],
+        }),
+      },
+      {
         name: "Registration deposit conversion",
         description:
           "Registration deposits in the range: addresses shown, funded, swept, and quotes that lapsed unfunded, with funded as a percent of shown and swept as a percent of funded. A ticket signup asks no deposit.",
@@ -2998,6 +3101,352 @@ from (
             label: "Funded to registered, median ms",
           }),
         ]),
+      },
+    ],
+  },
+  {
+    name: "Upgrade",
+    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 DAI portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
+    insights: [
+      {
+        name: "Upgrade funnel",
+        description:
+          "The upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days.",
+        query: funnel([
+          ev("migration_prompted", {
+            label: "Prompt shown",
+            filters: [where("action", "shown")],
+          }),
+          ev("migration_started", { label: "Started" }),
+          ev("migration_completed", { label: "Completed" }),
+        ]),
+      },
+      {
+        name: "Upgrade prompt answers",
+        description:
+          "What users do with the prompt: upgrade, withdraw instead, or close the approval sheet.",
+        query: trends(
+          [ev("migration_prompted", { label: "Answers", filters: [whereNot("action", "shown")] })],
+          { breakdown: ["action"] },
+        ),
+      },
+      {
+        name: "Time to upgrade",
+        description:
+          "The median and p90 time from the first start to the end, in this browser, across page loads.",
+        query: trends([
+          ev("migration_completed", {
+            math: "median",
+            mathProperty: "duration_ms",
+            label: "Start to end, median ms",
+          }),
+          ev("migration_completed", {
+            math: "p90",
+            mathProperty: "duration_ms",
+            label: "Start to end, p90 ms",
+          }),
+        ]),
+      },
+      {
+        name: "Time to each upgrade stage",
+        description:
+          "The median time from the start to the first entry into each stage of the run.",
+        query: trends(
+          [
+            ev("migration_stage", {
+              math: "median",
+              mathProperty: "since_start_ms",
+              label: "Start to stage, median ms",
+            }),
+          ],
+          { breakdown: ["stage"] },
+        ),
+      },
+      {
+        name: "Upgrade failures",
+        description:
+          "Stops and shown errors by the last stage reached, kind and code; check is a failed check.",
+        query: trends([ev("migration_step_failed", { label: "Failures" })], {
+          breakdown: ["step", "kind", "code"],
+        }),
+      },
+      {
+        name: "Upgrade restarts",
+        description: "Restarts after a stop, and the median time since the upgrade last moved.",
+        query: trends(
+          [
+            ev("migration_resumed", { label: "Restarts" }),
+            ev("migration_resumed", {
+              math: "median",
+              mathProperty: "gap_ms",
+              label: "Restart gap, median ms",
+            }),
+          ],
+          { breakdown: ["stage"] },
+        ),
+      },
+    ],
+  },
+  {
+    name: "Backup passkey",
+    description:
+      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
+    insights: [
+      {
+        name: "Backup sheet to protected",
+        description:
+          "From the Passkeys sheet opening on its keys screen to the account protected, within 30 days: Add tapped, Add found ready (its Continue tapped on Before you start), the passkey added, the payment sent and the change done.",
+        query: funnel(
+          [
+            ev("backup_sheet_opened", {
+              label: "Sheet opened",
+              filters: [where("screen", "keys")],
+            }),
+            ev("backup_add_tapped", { label: "Add tapped" }),
+            ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
+            ev("backup_passkey_add", {
+              label: "Passkey added",
+              filters: [where("outcome", "succeeded")],
+            }),
+            ev("backup_pay_submitted", { label: "Paid" }),
+            ev("backup_rotation_phase", { label: "Protected", filters: [where("phase", "done")] }),
+          ],
+          { windowDays: 30 },
+        ),
+      },
+      {
+        name: "Backup add, step by step",
+        description:
+          "From Add found ready (its Continue tapped on Before you start) to the change done, within 14 days, by where the passkey is saved (the add step's choice): the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
+        query: funnel(
+          [
+            ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
+            ev("backup_passkey_add", {
+              label: "Passkey added",
+              filters: [where("outcome", "succeeded")],
+            }),
+            ev("backup_rotation_phase", { label: "Signed", filters: [where("phase", "signed")] }),
+            ev("backup_pay_submitted", { label: "Paid" }),
+            ev("backup_rotation_phase", { label: "Funded", filters: [where("phase", "funded")] }),
+            ev("backup_rotation_phase", {
+              label: "Rerooted",
+              filters: [where("phase", "rerooted")],
+            }),
+            ev("backup_rotation_phase", { label: "Done", filters: [where("phase", "done")] }),
+          ],
+          { breakdown: "choice", breakdownStep: 1 },
+        ),
+      },
+      {
+        name: "Backup unblocking",
+        description:
+          "From an add found blocked or short of balance to the passkey added, within 7 days, by what blocked it: a way out taken, an add found ready (its Continue tapped on Before you start), the passkey added.",
+        query: funnel(
+          [
+            ev("backup_add_checked", {
+              label: "Blocked add",
+              filters: [where("entry", "blocked", "low_balance")],
+            }),
+            ev("backup_block_action", { label: "Way out taken" }),
+            ev("backup_add_checked", { label: "Ready add", filters: [where("entry", "ready")] }),
+            ev("backup_passkey_add", {
+              label: "Passkey added",
+              filters: [where("outcome", "succeeded")],
+            }),
+          ],
+          { breakdown: "block", windowDays: 7 },
+        ),
+      },
+      {
+        name: "Where backups are saved",
+        description:
+          "Places picked for the backup passkey, by the pick (choice) and the place the picker opened on (default). A pick equal to its default kept it.",
+        query: trends([ev("backup_place_chosen", { label: "Places picked" })], {
+          breakdown: ["choice", "default"],
+        }),
+      },
+      {
+        name: "Backup add outcome by place",
+        description:
+          "Backup passkey adds by where the passkey is saved, stacked to 100% by outcome. none is an add with no picker. Adds from builds that send no place are left out.",
+        query: hogql(
+          `
+select properties.choice as choice,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  countIf(properties.outcome = 'cancelled') as cancelled,
+  countIf(properties.outcome = 'refused') as refused,
+  countIf(properties.outcome = 'failed') as failed
+from events
+where event = 'backup_passkey_add' and properties.choice is not null and {filters}
+group by choice
+order by choice`,
+          "-30d",
+          {
+            display: "stackedBar100",
+            x: "choice",
+            y: ["succeeded", "cancelled", "refused", "failed"],
+          },
+        ),
+      },
+      {
+        name: "Backup speed",
+        description:
+          "Backup payments by the speed picked (standard or faster) and whether faster was offered, blocked or not on offer (none).",
+        query: trends([ev("backup_pay_submitted", { label: "Payments" })], {
+          breakdown: ["speed", "faster"],
+        }),
+      },
+      {
+        name: "Backup entry blocks",
+        description:
+          "What each Add tap found, once (entry: ready when Before you start's Continue is tapped; blocked, low_balance, unavailable, first_passkey or unreadable as that sheet opens) and, on a blocked sheet, what held the backup back (block). A tap that leaves Before you start without Continue, or closes the sheet while it loads, is not counted.",
+        query: trends([ev("backup_add_checked", { label: "Add checks" })], {
+          breakdown: ["entry", "block"],
+        }),
+      },
+      {
+        name: "Backup failures",
+        description:
+          "Failed backup steps by step and kind, and the failure sheet's answers by the control tapped (retry, phone, back, cancel, keys, check, report).",
+        query: trends(
+          [
+            ev("backup_step_failed", { label: "Failed steps" }),
+            ev("backup_failure_answered", { label: "Failure sheet answers" }),
+          ],
+          { breakdown: ["step", "kind", "control"] },
+        ),
+      },
+      {
+        name: "Backup abandonment",
+        description:
+          "Leave prompts by kind (leave the sheet or cancel the backup) and answer (stay or confirm), and cancelled backups, both by the rotation's phase.",
+        query: trends(
+          [
+            ev("backup_leave_prompted", { label: "Leave prompts" }),
+            ev("backup_cancelled", { label: "Cancelled" }),
+          ],
+          { breakdown: ["kind", "answer", "phase"] },
+        ),
+      },
+      {
+        name: "Backup approval prompts",
+        description:
+          "Passkey approvals the backup asks for (the account change, its funding and the move), per day, stacked by outcome. Only browsers that agreed to analytics report.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  countIf(properties.outcome = 'cancelled') as cancelled,
+  countIf(properties.outcome = 'refused') as refused,
+  countIf(properties.outcome = 'failed') as failed,
+  countIf(properties.outcome = 'abandoned') as abandoned
+from events
+where event = 'passkey_ceremony' and properties.platform = 'web'
+  and properties.ceremony = 'approve_tx' and properties.flow = 'backup' and {filters}
+group by day order by day`,
+          "-30d",
+          {
+            display: "stackedBar",
+            x: "day",
+            y: ["succeeded", "cancelled", "refused", "failed", "abandoned"],
+          },
+        ),
+      },
+      {
+        name: "Time to protected",
+        description:
+          "The median and p90 time from the add's start to the account protected (phase done), and the median time since the previous phase, by phase. A phase reported after a gap sends neither time.",
+        query: trends(
+          [
+            ev("backup_rotation_phase", {
+              math: "median",
+              mathProperty: "since_start_ms",
+              filters: [where("phase", "done")],
+              label: "Start to done, median ms",
+            }),
+            ev("backup_rotation_phase", {
+              math: "p90",
+              mathProperty: "since_start_ms",
+              filters: [where("phase", "done")],
+              label: "Start to done, p90 ms",
+            }),
+            ev("backup_rotation_phase", {
+              math: "median",
+              mathProperty: "prev_phase_ms",
+              label: "Since previous phase, median ms",
+            }),
+          ],
+          { breakdown: ["phase"] },
+        ),
+      },
+      {
+        name: "Backup delays and stranded funding",
+        description:
+          "Paid adds held up, by delay (the route, the sponsor's uses, or late); stranded backup fundings, by where they stand (held, sent, recovered, empty); and saved rotations this device could not read.",
+        query: trends(
+          [
+            ev("backup_delayed", { label: "Delays" }),
+            ev("backup_recovery", { label: "Stranded fundings" }),
+            ev("backup_rotation_unreadable", { label: "Unreadable rotations" }),
+          ],
+          { breakdown: ["delay", "state"] },
+        ),
+      },
+      {
+        name: "Backup sign-ins",
+        description:
+          "Sign-ins whose passkey is a backup, by outcome and route: the sign-in screen (enter) or the unlock.",
+        query: trends([ev("backup_passkey_sign_in", { label: "Sign-ins" })], {
+          breakdown: ["outcome", "route"],
+        }),
+      },
+      {
+        name: "Funds at the earlier address",
+        description:
+          "Checks of the account's earlier address for funds sent after the backup, by result (empty, found, unclaimed, incomplete), and moves of those funds, by how they ended (moved, partial, declined, refused, stuck, failed).",
+        query: trends(
+          [
+            ev("account_history_checked", { label: "Checks" }),
+            ev("account_history_move_ended", { label: "Moves ended" }),
+          ],
+          { breakdown: ["result", "outcome"] },
+        ),
+      },
+    ],
+  },
+  {
+    name: "Marketing site",
+    description:
+      "zk.money page views, outbound clicks, film opens and sections reached (docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
+    insights: [
+      {
+        name: "Page views by source",
+        description:
+          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again.",
+        query: trends([ev("marketing_landing_view", { label: "Page views" })], {
+          breakdown: ["source"],
+        }),
+      },
+      {
+        name: "Clicks by call to action",
+        description:
+          "Clicks on the page's wallet, docs, desktop and GitHub links, by the link's place on the page. The wallet reports the arrival under the visit's original source, not as zk.money.",
+        query: trends([ev("marketing_cta_clicked", { label: "Clicks" })], {
+          breakdown: ["cta"],
+        }),
+      },
+      {
+        name: "Film opens",
+        description: 'Opens of the "Watch with sound" film dialog.',
+        query: trends([ev("marketing_film_opened", { label: "Film opens" })]),
+      },
+      {
+        name: "Sections reached",
+        description:
+          "Page loads that showed each section, top to bottom: how far down the page visitors get. A section counts once per load, when half of it is on screen or it fills half the screen.",
+        query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
+          breakdown: ["section"],
+        }),
       },
     ],
   },

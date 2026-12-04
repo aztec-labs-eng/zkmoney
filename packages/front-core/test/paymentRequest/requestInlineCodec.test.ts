@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { encode as cborEncode, decode as cborDecode } from "cbor-x"
+import { Encoder, encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import {
   decodeRequestInline,
   encodeRequestInline,
-  RequestDecodeError,
   randomCodeRequestId,
-  RequestEncodeError,
   type RequestInlinePacket,
 } from "../../src/index.js"
+import type { Failure } from "../../src/engine/errors"
 
 /* -------------------------------------------------------------------------- */
 /*  Fixtures                                                                  */
@@ -20,6 +19,10 @@ const TOKEN_ADDRESS_HEX = `0x${"1b".repeat(32)}`
 const REQUESTER_ADDRESS_HEX = `0x${"2c".repeat(32)}`
 const SIPA_ADDRESS_HEX = `0x${"3d".repeat(20)}`
 const BN254_FR_MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
+
+const INVALID: Failure = { code: "request.linkInvalid", detail: "Invalid payment-request link" }
+const rejected = expect.objectContaining(INVALID)
+const invariant = (detail: string) => expect.objectContaining({ code: "invariant", detail })
 
 function fullPacket(): RequestInlinePacket {
   return {
@@ -182,29 +185,31 @@ describe("requestInlineCodec", () => {
   describe("v3 field slots (requestId / tokenAddress / requesterAddress)", () => {
     it("requires tokenAddress on encode", () => {
       const { tokenAddress: _, ...rest } = minimalPacket()
-      expect(() => encodeRequestInline(rest as RequestInlinePacket)).toThrow(RequestEncodeError)
+      expect(() => encodeRequestInline(rest as RequestInlinePacket)).toThrow(
+        invariant("Missing tokenAddress"),
+      )
     })
 
     it("rejects a non-field requestId on encode (legacy text, short hex, zero, >= modulus)", () => {
-      for (const bad of [
-        "req-1750000000000-ab12cd",
-        "0xabcd",
-        `0x${"00".repeat(32)}`,
-        `0x${bigintTo32(BN254_FR_MODULUS).toString("hex")}`,
+      for (const [bad, detail] of [
+        ["req-1750000000000-ab12cd", "Invalid hex"],
+        ["0xabcd", "Invalid hex"],
+        [`0x${"00".repeat(32)}`, "Out of range"],
+        [`0x${bigintTo32(BN254_FR_MODULUS).toString("hex")}`, "Out of range"],
       ]) {
         expect(() => encodeRequestInline({ ...minimalPacket(), requestId: bad })).toThrow(
-          RequestEncodeError,
+          invariant(detail),
         )
       }
     })
 
     it("rejects malformed tokenAddress / requesterAddress on encode", () => {
       expect(() => encodeRequestInline({ ...minimalPacket(), tokenAddress: "0x12" })).toThrow(
-        RequestEncodeError,
+        invariant("Invalid hex"),
       )
       expect(() =>
         encodeRequestInline({ ...minimalPacket(), requesterAddress: `0x${"00".repeat(32)}` }),
-      ).toThrow(RequestEncodeError)
+      ).toThrow(invariant("Out of range"))
     })
 
     it("accepts mixed-case hex on encode and decodes to lowercase", () => {
@@ -224,20 +229,20 @@ describe("requestInlineCodec", () => {
       ]) {
         const entries = v3Entries()
         entries.set(2, bad)
-        expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+        expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
       }
     })
 
     it("rejects a v3 fragment missing the tokenAddress key", () => {
       const entries = v3Entries()
       entries.delete(10)
-      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
 
     it("rejects a present-but-null requesterAddress (fail-closed)", () => {
       const entries = v3Entries()
       entries.set(11, null)
-      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
   })
 
@@ -253,9 +258,14 @@ describe("requestInlineCodec", () => {
     }
 
     it("rejects a 32-byte field, short hex, or the zero address on encode", () => {
-      for (const bad of [TOKEN_ADDRESS_HEX, "0x12", `0x${"00".repeat(20)}`, "0xabcd"]) {
+      for (const [bad, detail] of [
+        [TOKEN_ADDRESS_HEX, "Invalid hex"],
+        ["0x12", "Invalid hex"],
+        [`0x${"00".repeat(20)}`, "Out of range"],
+        ["0xabcd", "Invalid hex"],
+      ]) {
         expect(() => encodeRequestInline({ ...minimalPacket(), sipaAddress: bad })).toThrow(
-          RequestEncodeError,
+          invariant(detail),
         )
       }
     })
@@ -269,20 +279,20 @@ describe("requestInlineCodec", () => {
       ]) {
         const entries = v3WithSipa()
         entries.set(12, bad)
-        expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+        expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
       }
     })
 
     it("rejects a present-but-null SIPA (fail-closed)", () => {
       const entries = v3WithSipa()
       entries.set(12, null)
-      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
 
     it("rejects format 4 — SIPA rides on v3", () => {
       const entries = v3WithSipa()
       entries.set(1, 4)
-      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
   })
 
@@ -305,11 +315,11 @@ describe("requestInlineCodec", () => {
     it("refuses a preimage without its SIPA, either way", () => {
       const preimage = { intentHash: INTENT, recovery: cases[0][1] }
       expect(() => encodeRequestInline({ ...minimalPacket(), sipaPreimage: preimage })).toThrow(
-        RequestEncodeError,
+        invariant("sipaPreimage without sipaAddress"),
       )
       const entries = v3Entries()
       entries.set(13, Buffer.alloc(64, 1))
-      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
 
     it("rejects a preimage of any other length", () => {
@@ -317,7 +327,7 @@ describe("requestInlineCodec", () => {
         const entries = v3Entries()
         entries.set(12, fieldBytes(SIPA_ADDRESS_HEX))
         entries.set(13, Buffer.alloc(len, 1))
-        expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+        expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
       }
     })
   })
@@ -372,74 +382,74 @@ describe("requestInlineCodec", () => {
             [10, fieldBytes(TOKEN_ADDRESS_HEX)],
           ]),
         ),
-      ).toThrow(RequestDecodeError)
+      ).toThrow(rejected)
     })
 
     it("rejects an out-of-range tokenDecimals on encode", () => {
       expect(() => encodeRequestInline({ ...minimalPacket(), tokenDecimals: -1 })).toThrow(
-        RequestEncodeError,
+        invariant("Invalid tokenDecimals"),
       )
       expect(() => encodeRequestInline({ ...minimalPacket(), tokenDecimals: 37 })).toThrow(
-        RequestEncodeError,
+        invariant("Invalid tokenDecimals"),
       )
     })
 
     it("rejects a present-but-null decimals key (fail-closed)", () => {
       const entries = v3Entries()
       entries.set(9, null)
-      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
   })
 
   describe("encode guards", () => {
     it("rejects a negative amount", () => {
       expect(() => encodeRequestInline({ ...minimalPacket(), amountAtomic: -1n })).toThrow(
-        RequestEncodeError,
+        invariant("amount out of u128 range"),
       )
     })
 
     it("rejects an amount at/above the u128 ceiling", () => {
       expect(() => encodeRequestInline({ ...minimalPacket(), amountAtomic: 1n << 128n })).toThrow(
-        RequestEncodeError,
+        invariant("amount out of u128 range"),
       )
     })
 
     it("rejects a missing requestId / requesterTag / networkId", () => {
       expect(() => encodeRequestInline({ ...minimalPacket(), requestId: "" })).toThrow(
-        RequestEncodeError,
+        invariant("Missing requestId"),
       )
       expect(() => encodeRequestInline({ ...minimalPacket(), requesterTag: "" })).toThrow(
-        RequestEncodeError,
+        invariant("Missing requesterTag"),
       )
       expect(() => encodeRequestInline({ ...minimalPacket(), networkId: "" })).toThrow(
-        RequestEncodeError,
+        invariant("Missing networkId"),
       )
     })
   })
 
   describe("fail-closed decode", () => {
     it("rejects non-base64url input", () => {
-      expect(() => decodeRequestInline("not base64url!!")).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline("not base64url!!")).toThrow(rejected)
     })
 
     it("rejects an empty string", () => {
-      expect(() => decodeRequestInline("")).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline("")).toThrow(rejected)
     })
 
     it("rejects garbage that isn't CBOR", () => {
-      expect(() => decodeRequestInline("AAAA")).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline("AAAA")).toThrow(rejected)
     })
 
     it("rejects an unknown key on a v3 fragment", () => {
       const entries = v3Entries()
       entries.set(14, "surprise")
-      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
 
     it("rejects a payload over the size cap", () => {
       const entries = v3Entries()
       entries.set(6, "x".repeat(600)) // note blows past MAX_FRAGMENT_BYTES=512
-      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
 
     it("collapses any tampering to a single opaque error", () => {
@@ -449,8 +459,25 @@ describe("requestInlineCodec", () => {
       try {
         decodeRequestInline(tampered)
       } catch (err) {
-        expect(err).toBeInstanceOf(RequestDecodeError)
+        expect(err).toMatchObject(INVALID)
       }
+    })
+
+    it("wraps only a throw from outside the codec, such as a map key Number cannot convert", () => {
+      const encoder = new Encoder({ useRecords: true, useTag259ForMaps: true })
+      const unconvertible = { valueOf: 0, toString: 0 }
+      const map = new Map<unknown, number>().set(1, 3).set(unconvertible, 0)
+      const fragment = Buffer.from(encoder.encode(map))
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "")
+      expect(() => decodeRequestInline(fragment)).toThrow(
+        expect.objectContaining({ ...INVALID, cause: expect.any(TypeError) }),
+      )
+      expect(() => decodeRequestInline("")).toThrow(
+        expect.not.objectContaining({ cause: expect.anything() }),
+      )
     })
   })
 
@@ -475,15 +502,38 @@ describe("requestInlineCodec", () => {
         expect(decodeRequestInline(encodeRequestInline(packet))).toEqual(packet)
     })
 
+    it("pins the requester by the first 8 bytes of their address", () => {
+      const decoded = decodeRequestInline(
+        encodeRequestInline(code({ requesterAddress: REQUESTER_ADDRESS_HEX })),
+      )
+      expect(decoded.requesterPin).toBe(REQUESTER_ADDRESS_HEX.slice(0, 18))
+      expect(decoded.requesterAddress).toBeUndefined()
+      expect(decodeRequestInline(encodeRequestInline(code())).requesterPin).toBeUndefined()
+    })
+
+    it("rejects a pin of any other length", () => {
+      for (const length of [7, 9, 32])
+        expect(() =>
+          decodeRequestInline(
+            rawFragment([
+              [1, 4],
+              [2, Buffer.alloc(16, 1)],
+              [3, "alice"],
+              [11, Buffer.alloc(length, 0x2c)],
+            ]),
+          ),
+        ).toThrow(rejected)
+    })
+
     it("is a fraction of the full request it replaces", () => {
-      const blank = encodeRequestInline(code())
+      const blank = encodeRequestInline(code({ requesterAddress: REQUESTER_ADDRESS_HEX }))
       expect(blank.length).toBeLessThan(110)
       expect(blank.length * 2).toBeLessThan(encodeRequestInline(fullPacket()).length)
     })
 
     it("carries the address only with its deployment tag", () => {
       expect(() => encodeRequestInline(code({ sipaDeployment: undefined }))).toThrow(
-        RequestEncodeError,
+        invariant("A code's address needs its deployment"),
       )
       expect(() =>
         decodeRequestInline(
@@ -494,7 +544,7 @@ describe("requestInlineCodec", () => {
             [12, Buffer.from(SIPA_ADDRESS_HEX.slice(2), "hex")],
           ]),
         ),
-      ).toThrow(RequestDecodeError)
+      ).toThrow(rejected)
       expect(
         decodeRequestInline(
           encodeRequestInline(code({ sipaAddress: undefined, sipaDeployment: undefined })),
@@ -504,9 +554,11 @@ describe("requestInlineCodec", () => {
 
     it("refuses an id too wide for a code, and an amount without decimals", () => {
       expect(() => encodeRequestInline(code({ requestId: REQUEST_ID_HEX }))).toThrow(
-        RequestEncodeError,
+        invariant("requestId does not fit a code"),
       )
-      expect(() => encodeRequestInline(code({ amountAtomic: 1n }))).toThrow(RequestEncodeError)
+      expect(() => encodeRequestInline(code({ amountAtomic: 1n }))).toThrow(
+        invariant("A code's amount needs its decimals"),
+      )
     })
 
     it("rejects keys a code does not carry", () => {
@@ -518,7 +570,7 @@ describe("requestInlineCodec", () => {
       expect(decodeRequestInline(rawFragment(entries)).compact).toBe(true)
       expect(() =>
         decodeRequestInline(rawFragment([...entries, [10, fieldBytes(TOKEN_ADDRESS_HEX)]])),
-      ).toThrow(RequestDecodeError)
+      ).toThrow(rejected)
     })
   })
 })

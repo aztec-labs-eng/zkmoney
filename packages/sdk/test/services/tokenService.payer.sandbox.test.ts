@@ -1,14 +1,14 @@
 /**
  * A sponsored send whose fee note belongs to another account of the same wallet: the payer holds
  * the ClaimFPC subscription, the acting account holds the tokens and signs the intent. The batch
- * spends the payer's note, the payer signs nothing, and the acting account stays unsubscribed.
+ * spends the payer's note, the payer signs nothing, and the acting account stays unsubscribed. A
+ * request's short link publishes on the payer's note the same way.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PXE } from "@aztec-labs/pxe/server"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   ContractService,
@@ -19,7 +19,9 @@ import {
 } from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
+  buildClaimSponsorPayload,
   type ClaimFpcRailPolicy,
+  claimFpcSponsoredFee,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
@@ -35,8 +37,16 @@ import {
   type ClaimSponsorContext,
   hasClaimFpcSubscription,
 } from "../../src/services/claimFpc/claimSponsor.js"
+import { sponsoredAccounts } from "../../src/services/claimFpc/sponsoredAccounts.js"
+import {
+  findLinkPayloads,
+  linkAnnounceInteraction,
+  LinkKind,
+  randomLinkKey,
+} from "../../src/services/paylink/link/linkLocator.js"
 import { getChainTimestamp, TIMEOUT, waitForPaylinkDepositMined } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -74,18 +84,6 @@ describe("sponsored send paid by another account's note", () => {
     getPasskeySet: () => over.getPasskeySet(),
     createAuthWit: () => Promise.reject(new Error("the payer signs nothing on this device")),
   })
-
-  /** Accounts register through the contract-service singleton's PXE, so a fresh PXE takes it over. */
-  const repoint = async (pxe: PXE) => {
-    ContractService.resetInstance()
-    await ContractService.getInstance(
-      new NodeContractServiceStorage(Network.SANDBOX),
-      sandbox.node,
-      pxe,
-      Network.SANDBOX,
-      { source: "local-ledger", oxideEnvProfile: null },
-    ).setContractAddress(DEFAULT_CONTRACTS.oxideToken, sandbox.tokenContract.address)
-  }
 
   const payerUses = async () =>
     (
@@ -279,43 +277,50 @@ describe("sponsored send paid by another account's note", () => {
     async () => {
       // The device opened with the backup key: the payer's note is read and nullified with the
       // master key, and only the acting account signs.
-      const fresh = await ObsidionWalletTest.create(sandbox.node, {
-        dataDirectory: `pxe-payer-fresh-${Date.now()}`,
-      })
-      await repoint(fresh.pxe)
-      try {
-        const payerHere = await fresh.createObsidionAccount(payerSecret, neverSigns(payerSigns))
-        expect(payerHere.getAddress().toString()).toBe(payer.getAddress().toString())
-        const actingHere = await fresh.createObsidionAccount(actingSecret, actingSigns)
-        await fresh.registerContract(
-          (await sandbox.node.getContract(fpc.fpcAddress))!,
-          fpc.fpcArtifact,
-        )
-        await fresh.registerContract(
-          (await sandbox.node.getContract(sandbox.tokenContract.address))!,
-          sandbox.tokenContract.artifact,
-        )
-        await fresh.pxe.sync()
-        const service = await TokenService.create(
-          fresh,
-          actingHere,
-          sandbox.tokenContract.address,
-          sandbox.teeSigner,
-        )
-        const before = { acting: await balanceOf(acting), uses: await payerUses() }
-        const sent = await service.sendTokenSponsored(
-          sandbox.accounts[1]!.getAddress(),
-          AMOUNT.toString(),
-          { ...sponsor, payer: payer.getAddress() },
-          { userAccount: actingHere, useRawAmount: true },
-        )
-        expect(sent.txHash).toBeTruthy()
-        await sandbox.wallet.pxe.sync()
-        expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
-        expect(await payerUses()).toBe(before.uses - 1)
-      } finally {
-        await repoint(sandbox.wallet.pxe)
-      }
+      const storage = new NodeContractServiceStorage(Network.SANDBOX)
+      await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, sandbox.tokenContract.address)
+      const fresh = await ObsidionWalletTest.create(
+        sandbox.node,
+        { dataDirectory: `pxe-payer-fresh-${Date.now()}` },
+        undefined,
+        {
+          contractService: (node, pxe) =>
+            new ContractService(storage, node, pxe, Network.SANDBOX, {
+              source: "local-ledger",
+              oxideEnvProfile: null,
+            }),
+          tokenImmutables: sandboxTokenImmutables,
+        },
+      )
+      const payerHere = await fresh.createObsidionAccount(payerSecret, neverSigns(payerSigns))
+      expect(payerHere.getAddress().toString()).toBe(payer.getAddress().toString())
+      const actingHere = await fresh.createObsidionAccount(actingSecret, actingSigns)
+      await fresh.registerContract(
+        (await sandbox.node.getContract(fpc.fpcAddress))!,
+        fpc.fpcArtifact,
+      )
+      await fresh.registerContract(
+        (await sandbox.node.getContract(sandbox.tokenContract.address))!,
+        sandbox.tokenContract.artifact,
+      )
+      await fresh.pxe.sync()
+      const service = await TokenService.create(
+        fresh,
+        actingHere,
+        sandbox.tokenContract.address,
+        sandbox.teeSigner,
+      )
+      const before = { acting: await balanceOf(acting), uses: await payerUses() }
+      const sent = await service.sendTokenSponsored(
+        sandbox.accounts[1]!.getAddress(),
+        AMOUNT.toString(),
+        { ...sponsor, payer: payer.getAddress() },
+        { userAccount: actingHere, useRawAmount: true },
+      )
+      expect(sent.txHash).toBeTruthy()
+      await sandbox.wallet.pxe.sync()
+      expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
+      expect(await payerUses()).toBe(before.uses - 1)
     },
     TIMEOUT * 3,
   )
@@ -334,7 +339,6 @@ describe("sponsored send paid by another account's note", () => {
         acting,
         tokens,
         sandbox.contractService,
-        undefined,
         sandbox.teeSigner,
       )
       const paid = { ...sponsor, payer: payer.getAddress() }
@@ -363,5 +367,62 @@ describe("sponsored send paid by another account's note", () => {
       expect(await subscribed(acting)).toBe(false)
     },
     TIMEOUT * 2,
+  )
+
+  it(
+    "publishes a request's short link on the payer's note",
+    async () => {
+      // The announce as the wallet's announceCode sends it: one sponsored call that no passkey signs.
+      const key = randomLinkKey()
+      const packet = "a request from a wallet with a backup passkey"
+      const innerCalls = (
+        await (
+          await linkAnnounceInteraction(
+            sandbox.wallet,
+            sandbox.contractService,
+            LinkKind.Request,
+            key,
+            new TextEncoder().encode(packet),
+          )
+        ).request()
+      ).calls
+      const announce = async (paying: ReturnType<typeof sponsoredAccounts>) =>
+        sandbox.wallet.sendTx(
+          await buildClaimSponsorPayload({
+            fpcAddress: fpc.fpcAddress,
+            fpcArtifact: fpc.fpcArtifact,
+            railId: rail.railId,
+            policy: rail.policy,
+            ...paying.args,
+            innerCalls,
+            classWitnesses: [],
+          }),
+          {
+            from: NO_FROM,
+            sendMessagesAs: acting.getAddress(),
+            additionalScopes: paying.scopes,
+            fee: claimFpcSponsoredFee(rail.policy, innerCalls),
+          },
+        )
+      const published = async () =>
+        (
+          await findLinkPayloads(sandbox.node, sandbox.contractService, LinkKind.Request, key.seed)
+        ).map((found) => new TextDecoder().decode(found.bytes))
+
+      // Named as its own payer, the acting account has no note to spend.
+      await expect(announce(sponsoredAccounts(sponsor, acting.getAddress()))).rejects.toThrow(
+        /No active subscription/,
+      )
+      expect(await published()).toEqual([])
+
+      const before = await payerUses()
+      await announce(
+        sponsoredAccounts({ ...sponsor, payer: payer.getAddress() }, acting.getAddress()),
+      )
+      expect(await published()).toEqual([packet])
+      expect(await payerUses()).toBe(before - 1)
+      expect(await subscribed(acting)).toBe(false)
+    },
+    TIMEOUT,
   )
 })

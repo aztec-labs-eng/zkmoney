@@ -10,31 +10,19 @@
  * at a time: the active tab's. Without OPFS (Safari Private Browsing) and in demo mode the database
  * is in memory and nothing persistent is touched.
  */
-import { createLogger } from "@aztec-labs/foundation/log"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import {
-  AztecSQLiteOPFSStore,
-  listStores,
-  storePoolDirectory,
-} from "@aztec-labs/kv-store/sqlite-opfs"
-import type { DatabaseBackend, RangeOptions } from "@obsidion/front-core"
-import { mapRange } from "./mapRange"
-import { openPooledStore } from "./openPooledStore"
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
+import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
 
 /** One write: a value, or `null` for a removal. */
 export type WalletOp = readonly [key: string, value: string | null]
 
 /** The database surface the module uses; the test suite substitutes an in-memory one. */
-export interface WalletDb {
+export interface WalletDb extends DatabaseBackend {
   readonly persistent: boolean
   load(): Promise<{ state: Map<string, string> }>
-  get(key: string): Promise<string | undefined>
-  getMany(keys: readonly string[]): Promise<(string | undefined)[]>
-  /** `DatabaseBackend.range`, read as one transaction. */
-  range(prefix: string, opts?: RangeOptions): Promise<[string, string][]>
-  /** Applies `ops` as one transaction. */
-  apply(ops: readonly WalletOp[]): Promise<void>
   close(): Promise<void>
 }
 
@@ -44,16 +32,9 @@ export interface WalletDbBackend {
   list(): Promise<string[]>
 }
 
-const DB_PREFIX = "wallet_"
-
 const opfsDatabases: WalletDbBackend = {
   async open(version, persistent) {
-    const log = createLogger("web-wallet:wallet-store")
-    const name = `${DB_PREFIX}${version}`
-    const store = persistent
-      ? await openPooledStore(log, name, storePoolDirectory(name))
-      : await AztecSQLiteOPFSStore.open(log, undefined, true)
-    const state = store.openMap<string, string>("state")
+    const { state, ...db } = await openWalletDatabase(version, persistent)
     return {
       persistent,
       async load() {
@@ -61,26 +42,10 @@ const opfsDatabases: WalletDbBackend = {
         for await (const [key, value] of state.entriesAsync()) entries.set(key, value)
         return { state: entries }
       },
-      // A read outside a transaction would run inside one in flight and see its uncommitted writes.
-      get: (key) => store.transactionAsync(() => state.getAsync(key)),
-      getMany: (keys) => store.transactionAsync(() => state.getManyAsync([...keys])),
-      range: (prefix, opts) => store.transactionAsync(() => mapRange(state, prefix, opts)),
-      apply(ops) {
-        return store.transactionAsync(async () => {
-          for (const [key, value] of ops) {
-            if (value === null) await state.delete(key)
-            else await state.set(key, value)
-          }
-        })
-      },
-      close: () => store.close(),
+      ...db,
     }
   },
-  async list() {
-    return (await listStores())
-      .filter((name) => name.startsWith(DB_PREFIX))
-      .map((name) => name.slice(DB_PREFIX.length))
-  },
+  list: listWalletDatabases,
 }
 
 /** Another document holds this database. */
@@ -102,13 +67,13 @@ type StoreState = {
   opening?: Promise<void>
   openingTarget?: string
   /** Opens and closes, chained; `lifecycleBusy` counts those not yet settled. */
-  lifecycle: Promise<void>
+  lifecycle: Promise<unknown>
   lifecycleBusy: number
   /** Advances on every close, so late callbacks from a closed store touch nothing. */
   generation: number
   committed: Map<string, string>
   pending: Entry[]
-  chain: Promise<void>
+  chain: Promise<unknown>
   lostWrite?: unknown
   /** The open `batch`, whose writes join one transaction. */
   batch?: Entry
@@ -116,11 +81,13 @@ type StoreState = {
 
 /** One store per page, shared by every instance of this module. */
 const STORE_STATE = Symbol.for("zk.money/wallet-store")
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const store: StoreState = ((globalThis as { [STORE_STATE]?: StoreState })[STORE_STATE] ??= {
   backend: opfsDatabases,
   generation: 0,
   lifecycle: Promise.resolve(),
   lifecycleBusy: 0,
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
   committed: new Map(),
   pending: [],
   chain: Promise.resolve(),
@@ -176,7 +143,7 @@ export function openWalletStore(
 function inLifecycle(task: () => Promise<void>): Promise<void> {
   store.lifecycleBusy++
   const run = store.lifecycle.then(task).finally(() => store.lifecycleBusy--)
-  store.lifecycle = run.catch(() => {})
+  store.lifecycle = Promise.allSettled([run])
   return run
 }
 
@@ -215,7 +182,7 @@ async function openNow(version: string, persistent: boolean): Promise<void> {
     testHook?.opened()
   } catch (e) {
     if (store.db === db) resetState()
-    await db.close().catch(() => {})
+    await bestEffort("storage.unavailable", db.close())
     throw e
   }
 }
@@ -312,13 +279,8 @@ function commitEntry(entry: Entry): Promise<void> {
         }
         drop()
         if (current()) {
-          for (const listener of [...commitListeners]) {
-            try {
-              listener(ops)
-            } catch (e) {
-              console.error("[walletStorage] commit listener failed:", e)
-            }
-          }
+          for (const listener of [...commitListeners])
+            bestEffortSync("invariant", () => listener(ops), undefined)
         }
       },
       (e: unknown) => {
@@ -326,10 +288,11 @@ function commitEntry(entry: Entry): Promise<void> {
         throw e
       },
     )
-  store.chain = settled.catch(() => {})
+  store.chain = Promise.allSettled([settled])
   return settled
 }
 
+// eslint-disable-next-line no-restricted-syntax, local/listener-set -- ZKM-1625
 const commitListeners = new Set<(ops: readonly WalletOp[]) => void>()
 
 function background(ops: readonly WalletOp[]): void {
@@ -390,7 +353,9 @@ export const walletStorage = {
    * queued before it, to the persistent stores' keys too, is removed with the rest.
    */
   commitRemoveUnder(prefix: string): Promise<void> {
-    if (store.batch) throw new Error("walletStorage.commitRemoveUnder runs outside a batch")
+    if (store.batch) {
+      throw new WalletError("invariant", "walletStorage.commitRemoveUnder runs outside a batch")
+    }
     const shown: WalletOp[] = this.keys()
       .filter((key) => key.startsWith(prefix))
       .map((key) => [key, null])
@@ -421,15 +386,16 @@ export const walletStorage = {
     let settle!: { resolve: () => void; reject: (e: unknown) => void }
     const settled = new Promise<void>((resolve, reject) => (settle = { resolve, reject }))
     // A nested caller that never awaits must not surface as an unhandled rejection.
-    settled.catch(() => {})
+    void bestEffort("unknown", settled)
     const entry: Entry = { ops: [], settled }
     store.pending.push(entry)
     store.batch = entry
     try {
       const result = write() as unknown
       if (result instanceof Promise) {
-        result.catch(() => {})
-        throw new Error(
+        void bestEffort("storage.unavailable", result)
+        throw new WalletError(
+          "invariant",
           "walletStorage.batch takes a synchronous write: writes after an await would fall outside it",
         )
       }
@@ -467,13 +433,15 @@ export const opfsBackend: DatabaseBackend = {
 }
 
 /** Reads of other databases in flight, by store generation and key. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const otherReads = new Map<string, Promise<string[]>>()
 /** Work on other databases runs one at a time, since each holds the databases it opens. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let otherWork: Promise<unknown> = Promise.resolve()
 
 function onOtherDatabases<T>(work: () => Promise<T>): Promise<T> {
   const run = otherWork.then(work, work)
-  otherWork = run.catch(() => {})
+  otherWork = Promise.allSettled([run])
   return run
 }
 
@@ -492,25 +460,8 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
       const ops = keys.map((key): WalletOp => [key, null])
       for (const db of opened) await db.apply(ops)
     } finally {
-      await Promise.all(opened.map((db) => db.close().catch(() => {})))
+      await Promise.all(opened.map((db) => bestEffort("storage.unavailable", db.close())))
     }
-  })
-}
-
-/**
- * Removes every key `match` selects from every other rollup's database. A database another document
- * holds, or one that fails, is skipped and left whole; a later call finishes it.
- */
-export function removeMatchingFromOtherDatabases(match: (key: string) => boolean): Promise<void> {
-  return onOtherDatabases(async () => {
-    await visitOtherDatabases(
-      async (_, db) => {
-        const { state } = await db.load()
-        const ops = [...state.keys()].filter(match).map((key): WalletOp => [key, null])
-        if (ops.length) await db.apply(ops)
-      },
-      { verb: "edit" },
-    )
   })
 }
 
@@ -599,65 +550,33 @@ export function loadFromOtherDatabases<T>(
  */
 async function visitOtherDatabases<T>(
   visit: (version: string, db: WalletDb) => Promise<T>,
-  opts: { strict?: boolean; verb?: string } = {},
+  opts: { strict?: boolean } = {},
 ): Promise<T[]> {
   if (!walletStoreIsPersistent()) return []
   const others = (await store.backend.list()).filter((version) => version !== store.version)
   const results: T[] = []
   for (const version of others) {
-    let db: WalletDb | undefined
-    try {
-      db = await store.backend.open(version, true)
-      results.push(await visit(version, db))
-    } catch (error) {
-      if (opts.strict) throw error
-      if (!isWalletOpenElsewhere(error))
-        console.warn(`[wallet-store] could not ${opts.verb ?? "read"} wallet_${version}:`, error)
-    } finally {
-      await db?.close().catch(() => {})
+    const visited = store.backend.open(version, true).then(async (db) => {
+      try {
+        return { result: await visit(version, db) }
+      } finally {
+        await bestEffort("storage.unavailable", db.close())
+      }
+    })
+    if (opts.strict) {
+      results.push((await visited).result)
+      continue
     }
+    const read = await bestEffort(
+      "storage.unavailable",
+      visited.catch((error: unknown) => {
+        if (isWalletOpenElsewhere(error)) return undefined
+        throw new WalletError("storage.unavailable", `wallet_${version}`, { cause: error })
+      }),
+    )
+    if (read) results.push(read.result)
   }
   return results
-}
-
-/** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
-export async function leavePage(url: string, replace = false): Promise<void> {
-  await flushForExit()
-  if (replace) location.replace(url)
-  else location.assign(url)
-}
-
-export async function reloadPage(): Promise<void> {
-  await flushForExit()
-  location.reload()
-}
-
-/**
- * A database that stops answering must not trap the user on the page: an exit gives up once no
- * write has been saved for this long. A queue that keeps saving is waited out however long it is.
- */
-const EXIT_STALL_MS = 5_000
-
-async function flushForExit(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let stall!: () => void
-  const stalled = new Promise<never>((_, reject) => {
-    stall = () => reject(new Error(`no write saved for ${EXIT_STALL_MS}ms`))
-  })
-  const arm = () => {
-    clearTimeout(timer)
-    timer = setTimeout(stall, EXIT_STALL_MS)
-  }
-  const off = walletStorage.onCommit(arm)
-  arm()
-  try {
-    await Promise.race([walletStorage.flush(), stalled])
-  } catch (e) {
-    console.error("[walletStorage] leaving with a lost write:", e)
-  } finally {
-    clearTimeout(timer)
-    off()
-  }
 }
 
 /**
@@ -692,13 +611,21 @@ const testHook =
     ? installTestHook()
     : undefined
 
-async function withOther<T>(version: string, use: (db: WalletDb) => Promise<T>): Promise<T> {
+async function withOther<T>(version: string, run: (db: WalletDb) => Promise<T>): Promise<T> {
   const db = await store.backend.open(version, true)
   try {
-    return await use(db)
+    return await run(db)
   } finally {
     await db.close()
   }
+}
+
+/** The page's database, so a test's writes reach the stores that follow its commits. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+let testDatabase: Database | undefined
+
+export function bindTestDatabase(database: Database): void {
+  if (testHook) testDatabase = database
 }
 
 function installTestHook(): { opened(): void } | undefined {
@@ -706,6 +633,12 @@ function installTestHook(): { opened(): void } | undefined {
   if (!target) return undefined
   let opened!: () => void
   const ready = new Promise<void>((resolve) => (opened = resolve))
+  const commit = (key: string, value: string | null) =>
+    testDatabase
+      ? testDatabase.write(async (w) => (value === null ? w.remove(key) : w.put(key, value)))
+      : value === null
+      ? walletStorage.commitRemove(key)
+      : walletStorage.commitItem(key, value)
   target.__zkmWalletStorage = {
     ready,
     keys: async () => (await walletStorage.rangeQueued("")).map(([key]) => key),
@@ -713,12 +646,16 @@ function installTestHook(): { opened(): void } | undefined {
       isStoreKey(key)
         ? (await walletStorage.rangeQueued(key)).find(([at]) => at === key)?.[1] ?? null
         : walletStorage.getItem(key),
-    write: (key, value) => walletStorage.commitItem(key, value),
-    remove: (key) => walletStorage.commitRemove(key),
+    write: (key, value) => commit(key, value),
+    remove: (key) => commit(key, null),
     flush: () => walletStorage.flush(),
-    seedOther: (version, entries) => withOther(version, (db) => db.apply(Object.entries(entries))),
+    // In turn with the page's own reads of other databases, which hold each one while they run.
+    seedOther: (version, entries) =>
+      onOtherDatabases(() => withOther(version, (db) => db.apply(Object.entries(entries)))),
     readOther: (version) =>
-      withOther(version, async (db) => Object.fromEntries((await db.load()).state)),
+      onOtherDatabases(() =>
+        withOther(version, async (db) => Object.fromEntries((await db.load()).state)),
+      ),
   }
   return { opened: () => opened() }
 }
@@ -738,6 +675,7 @@ async function applyTestSeed(): Promise<void> {
   await enqueue(Object.entries(seed))
 }
 
+// eslint-disable-next-line local/test-export -- ZKM-1625
 export function __setWalletDbBackendForTests(backend: WalletDbBackend | undefined): void {
   store.backend = backend ?? opfsDatabases
 }

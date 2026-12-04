@@ -1,0 +1,758 @@
+{
+  "chainId": 1,
+  "registryAddress": "0x3333333333333333333333333333333333333333",
+  "registryCodeHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+  "rollupVersion": "2070860440",
+  "rollup": "0x4444444444444444444444444444444444444444",
+  "inbox": "0x6666666666666666666666666666666666666666",
+  "outbox": "0x7777777777777777777777777777777777777777",
+  "portalOwner": "0x9999999999999999999999999999999999999999",
+  "operationExecutorCodeHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "bridgeFactory": {
+    "mixer": "oxide/v6-prod/bfc-v6",
+    "pcr0Hash": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "teeRegistryL2Recipient": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "teeAttestation": null
+  },
+  "bridges": {
+    "dai": {
+      "mixer": "oxide/v6-prod/brg-dai-v6",
+      "underlyingAddress": "0x1111111111111111111111111111111111111111",
+      "underlyingCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "withdrawalPriceFeedAddress": "0x5555555555555555555555555555555555555555",
+      "withdrawalPriceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "withdrawalExecutorCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "withdrawalSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+      "plainWithdrawalExecutorFee": "100",
+      "fpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
+      "fpcInputToken": "0x1111111111111111111111111111111111111111",
+      "subsidyPolicyEnabled": true,
+      "subsidyPerProverClaim": "1",
+      "flowPricing": {
+        "flow0": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow1": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow2": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow3": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        }
+      },
+      "stablecoinPricing": [
+        "1",
+        "2"
+      ],
+      "previousStablecoinPricing": [
+        "0",
+        "0"
+      ],
+      "portal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "portalCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999",
+      "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "txAmountCap": "1000",
+      "rate": "1",
+      "globalLimit": "10"
+    },
+    "steakusdc": {
+      "mixer": "oxide/v6-prod/brg-steakusdc-v6",
+      "underlyingAddress": "0x2222222222222222222222222222222222222222",
+      "underlyingCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "withdrawalPriceFeedAddress": "0x5555555555555555555555555555555555555555",
+      "withdrawalPriceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "withdrawalExecutorCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "withdrawalSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+      "plainWithdrawalExecutorFee": "100",
+      "fpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
+      "fpcInputToken": null,
+      "subsidyPolicyEnabled": true,
+      "subsidyPerProverClaim": "1",
+      "flowPricing": {
+        "flow0": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow1": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow2": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow3": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        }
+      },
+      "stablecoinPricing": [
+        "1",
+        "2"
+      ],
+      "previousStablecoinPricing": [
+        "0",
+        "0"
+      ],
+      "portal": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "portalCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999",
+      "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "txAmountCap": "1000",
+      "rate": "1",
+      "globalLimit": "10"
+    },
+    "susds": {
+      "mixer": "oxide/v6-prod/brg-susds-v6",
+      "underlyingAddress": "0x3333333333333333333333333333333333333333",
+      "underlyingCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "withdrawalPriceFeedAddress": "0x5555555555555555555555555555555555555555",
+      "withdrawalPriceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "withdrawalExecutorCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "withdrawalSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+      "plainWithdrawalExecutorFee": "100",
+      "fpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
+      "fpcInputToken": null,
+      "subsidyPolicyEnabled": true,
+      "subsidyPerProverClaim": "1",
+      "flowPricing": {
+        "flow0": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow1": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow2": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        },
+        "flow3": {
+          "pricing": [
+            "1",
+            "2"
+          ],
+          "previous": [
+            "0",
+            "0"
+          ]
+        }
+      },
+      "stablecoinPricing": [
+        "1",
+        "2"
+      ],
+      "previousStablecoinPricing": [
+        "0",
+        "0"
+      ],
+      "portal": "0xcccccccccccccccccccccccccccccccccccccccc",
+      "portalCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999",
+      "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "txAmountCap": "1000",
+      "rate": "1",
+      "globalLimit": "10"
+    }
+  },
+  "channels": {
+    "main": {
+      "mixer": "oxide/v6-prod/chn-v6"
+    }
+  },
+  "accounts": {
+    "main": {
+      "mixer": "oxide/v6-prod/acc-v6",
+      "owner": "0x9999999999999999999999999999999999999999",
+      "domainOwner": "0x8888888888888888888888888888888888888888",
+      "accountFactoryCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "accountImplementationCodeHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "previousAccountMetadataRegistry": null,
+      "existing": null
+    }
+  },
+  "forwardingTables": {
+    "main": {
+      "mixer": "oxide/v6-prod/ftb-v6a",
+      "owner": "0x9999999999999999999999999999999999999999",
+      "initialBeneficiary": "0x2222222222222222222222222222222222222222",
+      "previousBeneficiary": null
+    }
+  },
+  "forwardingRows": {
+    "row0abcdef0": {
+      "table": "main",
+      "bridge": "dai",
+      "token": "0x1111111111111111111111111111111111111111",
+      "create": true,
+      "beforePortal": "0x0000000000000000000000000000000000000000",
+      "checks": {
+        "deposit": {
+          "written": true,
+          "factory": "0x6666666666666666666666666666666666666666",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x1111111111111111111111111111111111111111"
+            ]
+          }
+        },
+        "registration": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x1111111111111111111111111111111111111111"
+            ]
+          }
+        },
+        "add_passkey": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x1111111111111111111111111111111111111111"
+            ]
+          }
+        }
+      },
+      "previous": null,
+      "factories": [
+        [
+          "0x6666666666666666666666666666666666666666",
+          "1",
+          "2"
+        ]
+      ]
+    },
+    "row1abcdef0": {
+      "table": "main",
+      "bridge": "steakusdc",
+      "token": "0x2222222222222222222222222222222222222222",
+      "create": true,
+      "beforePortal": "0x0000000000000000000000000000000000000000",
+      "checks": {
+        "deposit": {
+          "written": true,
+          "factory": "0x6666666666666666666666666666666666666666",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x2222222222222222222222222222222222222222"
+            ]
+          }
+        },
+        "registration": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x2222222222222222222222222222222222222222"
+            ]
+          }
+        },
+        "add_passkey": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x2222222222222222222222222222222222222222"
+            ]
+          }
+        }
+      },
+      "previous": "row0abcdef0",
+      "factories": [
+        [
+          "0x6666666666666666666666666666666666666666",
+          "1",
+          "2"
+        ]
+      ]
+    },
+    "row2abcdef0": {
+      "table": "main",
+      "bridge": "susds",
+      "token": "0x3333333333333333333333333333333333333333",
+      "create": true,
+      "beforePortal": "0x0000000000000000000000000000000000000000",
+      "checks": {
+        "deposit": {
+          "written": true,
+          "factory": "0x6666666666666666666666666666666666666666",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x3333333333333333333333333333333333333333"
+            ]
+          }
+        },
+        "registration": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x3333333333333333333333333333333333333333"
+            ]
+          }
+        },
+        "add_passkey": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x3333333333333333333333333333333333333333"
+            ]
+          }
+        }
+      },
+      "previous": "row1abcdef0",
+      "factories": [
+        [
+          "0x6666666666666666666666666666666666666666",
+          "1",
+          "2"
+        ]
+      ]
+    }
+  },
+  "nameCores": {
+    "main": {
+      "mixer": "oxide/v6-prod/nc-v6",
+      "accounts": "main",
+      "forwardingTable": "main",
+      "lastForwardingRow": "row2abcdef0",
+      "feeTokenBridge": "dai",
+      "feeTokenAddress": "0x1111111111111111111111111111111111111111",
+      "feeTokenCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "depositSIPAFactoryCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "depositSIPAFactoryImplementationCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "registrationSIPAFactoryCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "registrationSIPAFactoryImplementationCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "addPasskeySIPAFactoryCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "addPasskeySIPAFactoryImplementationCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "registrationMin": "1",
+      "registrationFee": "1",
+      "registrationFactories": {
+        "current": {
+          "factory": null,
+          "allowed": true,
+          "previous": null
+        },
+        "f44444444444": {
+          "factory": "0x4444444444444444444444444444444444444444",
+          "allowed": true,
+          "previous": "current"
+        }
+      },
+      "lastRegistrationFactory": "f44444444444",
+      "previousRegistrationController": null,
+      "previousResolver": null
+    }
+  },
+  "nameRows": {
+    "dai": {
+      "mixer": "oxide/v6-prod/nc-v6",
+      "owner": "0x9999999999999999999999999999999999999999",
+      "nameCore": "main",
+      "channel": "main",
+      "bridge": "dai",
+      "constructorPortal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "token": "0x1111111111111111111111111111111111111111",
+      "priceFeedAddress": "0x5555555555555555555555555555555555555555",
+      "priceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "depositConfig": [
+        "1",
+        "2",
+        "3"
+      ],
+      "previousDepositConfig": [
+        "0",
+        "0",
+        "0"
+      ],
+      "sweepGasCeilings": {
+        "deposit": {
+          "type": "deposit",
+          "gas": "278000",
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "registration": {
+          "type": "registration",
+          "gas": "855000",
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "addpasskey": {
+          "type": "add_passkey",
+          "gas": "820000",
+          "previous": [
+            false,
+            "0"
+          ]
+        }
+      }
+    },
+    "steakusdc": {
+      "mixer": "oxide/v6-prod/nc-v6",
+      "owner": "0x9999999999999999999999999999999999999999",
+      "nameCore": "main",
+      "channel": "main",
+      "bridge": "steakusdc",
+      "constructorPortal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "token": "0x2222222222222222222222222222222222222222",
+      "priceFeedAddress": "0x5555555555555555555555555555555555555555",
+      "priceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "depositConfig": [
+        "1",
+        "2",
+        "3"
+      ],
+      "previousDepositConfig": [
+        "0",
+        "0",
+        "0"
+      ],
+      "sweepGasCeilings": {
+        "deposit": {
+          "type": "deposit",
+          "gas": "278000",
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "registration": {
+          "type": "registration",
+          "gas": "855000",
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "addpasskey": {
+          "type": "add_passkey",
+          "gas": "820000",
+          "previous": [
+            false,
+            "0"
+          ]
+        }
+      }
+    },
+    "susds": {
+      "mixer": "oxide/v6-prod/nc-v6",
+      "owner": "0x9999999999999999999999999999999999999999",
+      "nameCore": "main",
+      "channel": "main",
+      "bridge": "susds",
+      "constructorPortal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "token": "0x3333333333333333333333333333333333333333",
+      "priceFeedAddress": "0x5555555555555555555555555555555555555555",
+      "priceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "depositConfig": [
+        "1",
+        "2",
+        "3"
+      ],
+      "previousDepositConfig": [
+        "0",
+        "0",
+        "0"
+      ],
+      "sweepGasCeilings": {
+        "deposit": {
+          "type": "deposit",
+          "gas": "278000",
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "registration": {
+          "type": "registration",
+          "gas": "855000",
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "addpasskey": {
+          "type": "add_passkey",
+          "gas": "820000",
+          "previous": [
+            false,
+            "0"
+          ]
+        }
+      }
+    }
+  },
+  "acrossFeatures": {
+    "across": {
+      "mixer": "oxide/v6-prod/fea-across-v6",
+      "daiUnderlying": "0x1111111111111111111111111111111111111111",
+      "daiCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "usdcAddress": "0x2222222222222222222222222222222222222222",
+      "usdcCodeHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "usdtAddress": "0x3333333333333333333333333333333333333333",
+      "usdtCodeHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "curveThreePoolAddress": "0x4444444444444444444444444444444444444444",
+      "curveThreePoolCodeHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "acrossSpokePoolAddress": "0x5555555555555555555555555555555555555555",
+      "acrossSpokePoolCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "acrossBridgeEscrowFactoryCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "acrossBridgeEscrowFactoryImplementationCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777"
+    }
+  },
+  "cctpFeatures": {
+    "cctp": {
+      "mixer": "oxide/v6-prod/fea-cctp-v6",
+      "daiUnderlying": "0x1111111111111111111111111111111111111111",
+      "daiCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "usdcAddress": "0x2222222222222222222222222222222222222222",
+      "usdcCodeHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "curveThreePoolAddress": "0x4444444444444444444444444444444444444444",
+      "curveThreePoolCodeHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "cctpTokenMessengerAddress": "0x5555555555555555555555555555555555555555",
+      "cctpTokenMessengerCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "hyperEvmCctpForwarderAddress": "0x6666666666666666666666666666666666666666",
+      "cctpBridgeEscrowFactoryCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "cctpBridgeEscrowFactoryImplementationCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777"
+    }
+  },
+  "swapFeatures": {
+    "swap": {
+      "mixer": "oxide/v6-prod/fea-swap-v6",
+      "daiUnderlying": "0x1111111111111111111111111111111111111111",
+      "daiCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "usdcAddress": "0x2222222222222222222222222222222222222222",
+      "usdcCodeHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "usdtAddress": "0x3333333333333333333333333333333333333333",
+      "usdtCodeHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "wethAddress": "0x4444444444444444444444444444444444444444",
+      "wethCodeHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "uniswapUniversalRouterAddress": "0x5555555555555555555555555555555555555555",
+      "uniswapUniversalRouterCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "curveThreePoolAddress": "0x6666666666666666666666666666666666666666",
+      "curveThreePoolCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "ethUsdFeedAddress": "0x7777777777777777777777777777777777777777",
+      "ethUsdFeedCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+      "uniswapV2DaiWethPairAddress": "0x8888888888888888888888888888888888888888",
+      "uniswapV2DaiWethPairCodeHash": "0x8888888888888888888888888888888888888888888888888888888888888888",
+      "swapEscrowFactoryCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999",
+      "swapEscrowFactoryImplementationCodeHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "migrationFeatures": {
+    "migdai": {
+      "mixer": "oxide/v6-prod/fea-migdai-v6",
+      "destinationBridge": "dai",
+      "destinationUnderlying": "0x1111111111111111111111111111111111111111",
+      "sourcePortal": "0x2222222222222222222222222222222222222222",
+      "sourcePortalCodeHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "payoutToken": "0x3333333333333333333333333333333333333333",
+      "payoutTokenCodeHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "priceFeed": "0x4444444444444444444444444444444444444444",
+      "priceFeedCodeHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "migrationExecutorCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "migrationExecutorSubsidyCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "subsidyConfig": [
+        "1",
+        "2"
+      ],
+      "previousConfig": [
+        "0",
+        "0"
+      ]
+    },
+    "migsusds": {
+      "mixer": "oxide/v6-prod/fea-migsusds-v6",
+      "destinationBridge": "susds",
+      "destinationUnderlying": "0x1111111111111111111111111111111111111111",
+      "sourcePortal": "0x7777777777777777777777777777777777777777",
+      "sourcePortalCodeHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "payoutToken": "0x3333333333333333333333333333333333333333",
+      "payoutTokenCodeHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "priceFeed": "0x4444444444444444444444444444444444444444",
+      "priceFeedCodeHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "migrationExecutorCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "migrationExecutorSubsidyCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "subsidyConfig": [
+        "1",
+        "2"
+      ],
+      "previousConfig": [
+        "0",
+        "0"
+      ]
+    }
+  },
+  "multistepFeatures": {
+    "multistep": {
+      "mixer": "oxide/v6-prod/fea-multistep-v6",
+      "uniswapUniversalRouterAddress": "0x1111111111111111111111111111111111111111",
+      "uniswapUniversalRouterCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "wethAddress": "0x2222222222222222222222222222222222222222",
+      "wethCodeHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "acrossSpokePoolAddress": "0x3333333333333333333333333333333333333333",
+      "acrossSpokePoolCodeHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "cctpTokenMessengerAddress": "0x4444444444444444444444444444444444444444",
+      "cctpTokenMessengerCodeHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "usdcAddress": "0x5555555555555555555555555555555555555555",
+      "usdcCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "skyDaiUsds": {
+        "address": "0x6666666666666666666666666666666666666666",
+        "codeHash": "0x6666666666666666666666666666666666666666666666666666666666666666"
+      }
+    }
+  },
+  "skyFeatures": {
+    "sky": {
+      "mixer": "oxide/v6-prod/fea-sky-v6",
+      "sUsdsBridge": "susds",
+      "sUsdsUnderlying": "0x3333333333333333333333333333333333333333",
+      "daiBridge": null,
+      "daiPortal": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "daiPortalCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "skyDaiAddress": "0x1111111111111111111111111111111111111111",
+      "skyDaiCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "skyUsdsAddress": "0x2222222222222222222222222222222222222222",
+      "skyUsdsCodeHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "skySUsdsCodeHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "skyDaiUsdsAddress": "0x4444444444444444444444444444444444444444",
+      "skyDaiUsdsCodeHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "withdrawalPriceFeedAddress": "0x5555555555555555555555555555555555555555",
+      "withdrawalPriceFeedCodeHash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "skyWithdrawalExecutorCodeHash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "skyWithdrawalExecutorSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+      "skyEscrowFactoryCodeHash": "0x8888888888888888888888888888888888888888888888888888888888888888",
+      "skyEscrowFactoryImplementationCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999"
+    }
+  },
+  "fees": {
+    "main": {
+      "mixer": "oxide/v6-prod/fee-v6",
+      "rollup": "0x4444444444444444444444444444444444444444",
+      "fundedFpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
+      "feeAssetAddress": "0x1212121212121212121212121212121212121212",
+      "feeAssetCodeHash": "0x1212121212121212121212121212121212121212121212121212121212121212",
+      "minFundableBalance": "100000000000000000000",
+      "amountPerPeriod": "1000000000000000000000",
+      "period": "86400",
+      "idleTimeout": "31536000",
+      "activeUntil": "1798329600",
+      "reserve": "100000000000000000000000",
+      "feeJarFactoryAddress": "0xdddddddddddddddddddddddddddddddddddddddd",
+      "feeJarFactoryCodeHash": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "ethUsdFeedAddress": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "ethUsdFeedCodeHash": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "feeJarTargetUsd": "50000000000000000000",
+      "feeJarOwner": "0x000000000000000000000000000000000000dEaD",
+      "feeJarClosedThreshold": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+      "feeJarSalt": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "feeJar": "0xffffffffffffffffffffffffffffffffffffffff",
+      "feeJarReleaser": "0xcccccccccccccccccccccccccccccccccccccccc"
+    }
+  }
+}

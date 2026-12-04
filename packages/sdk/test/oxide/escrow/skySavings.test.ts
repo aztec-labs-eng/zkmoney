@@ -1,45 +1,55 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
+  encodeAbiParameters,
+  encodeEventTopics,
   encodeFunctionData,
   encodeFunctionResult,
+  getAddress,
   parseGwei,
   type Address,
   type Hex,
   type PublicClient,
   type StateOverride,
 } from "viem"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
+  SkyEscrowAbi,
   SkyEscrowFactoryAbi,
   SkyRoute,
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
-} from "@oxide/experiments/sky/sky_savings.js"
-import { PlainWithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
+} from "@obsidion/app-client/sky/sky_savings.js"
+import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { L1_OPERATION_BROADCAST_TIERS } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { decodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { multicall3Abi } from "viem"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
-import { MULTICALL3_ADDRESS } from "../../../src/services/sipa/sipaClaim.js"
 import {
   ETH_USD_FEED_DECIMALS,
   ETH_USD_MAX_PRICE_AGE_SECONDS,
   weiToUSD,
-} from "@oxide/oxide-client/eth_usd_price_feed.js"
+} from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
-} from "@oxide/oxide-client/l1_operation_quote.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
 import {
   SKY_RELEASE_GAS,
   SkyTipExceedsFundingError,
-  buildSkyEscrowRecoverCall,
-  buildSkyEscrowRunCall,
+  buildSkyEscrowMove,
+  encodeSkyEscrowDeployOnly,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
+  readSkyEscrowOutcome,
 } from "../../../src/oxide/escrow/skySavings.js"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { memoryLogsClient, type HeldLog } from "../../utils/memoryLogs.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const FACTORY = "0x00000000000000000000000000000000000fac70" as Address
 const EXECUTOR = "0x0000000000000000000000000000000000e0e0e0" as Address
@@ -61,7 +71,6 @@ const deployment = {
   skyEscrowFactory: FACTORY,
   operationExecutor: EXECUTOR,
   dai: DAI,
-  withdrawalSubsidy: SUBSIDY,
 }
 
 /** The relayer's floor for `gas` at the fakes' fees, with the wallet's margin. */
@@ -76,13 +85,15 @@ const floorFor = (gas: bigint) => {
 }
 
 function fakeClient({ feedUpdatedAt = NOW } = {}) {
-  return {
+  return withMulticall({
     readContract: vi.fn(
       async ({
+        address,
         functionName,
         args,
         stateOverride,
       }: {
+        address: Address
         functionName: string
         args?: readonly unknown[]
         stateOverride?: StateOverride
@@ -92,6 +103,8 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
             return FEED
           case "latestRoundData":
             return [0n, ETH_USD, 0n, feedUpdatedAt, 0n]
+          case "decimals":
+            return address === DAI ? 18 : 8
           case "balanceOf": {
             const wanted = mappingSlot(args![0] as Address, DAI_BALANCE_SLOT)
             const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
@@ -103,6 +116,7 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
       },
     ),
     getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: BASE_FEE, timestamp: NOW })),
+    getChainId: vi.fn(async () => 31337),
     estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
     // The executor takes the six-argument `execute` only.
     simulateBlocks: vi.fn(async ({ blocks }: { blocks: { calls: { args: unknown[] }[] }[] }) => [
@@ -114,7 +128,7 @@ function fakeClient({ feedUpdatedAt = NOW } = {}) {
         ],
       },
     ]),
-  }
+  })
 }
 
 const quote = (client: ReturnType<typeof fakeClient>, escrowFunding: bigint) =>
@@ -137,7 +151,7 @@ describe("quoteSkyEscrowTip", () => {
       minPayout,
       gasUsed: GAS_USED,
       maxFeePerGas: FEES.maxFeePerGas,
-      usdPerEth: ETH_USD,
+      tokenWeiPerEth: weiToUSD(WEI_PER_ETH, ETH_USD),
       baseFee: BASE_FEE,
       priorityFee: FEES.maxPriorityFeePerGas,
     })
@@ -245,46 +259,195 @@ describe("Sky escrow exits", () => {
     relayerTip: 7n,
     nonce: `0x${"ef".repeat(32)}` as Hex,
   }
-  const ESCROW = predictSkyEscrowAddressLocally(FACTORY, args)
-  const recover = {
-    escrow: ESCROW,
-    factory: FACTORY,
-    args,
-    recovery: { account: SENDER, salt: new Fr(42n) },
-    signature: "0x1234" as Hex,
-    target: SENDER,
-    token: DAI,
-    nonce: `0x${"01".repeat(32)}` as Hex,
-    deadline: 99n,
-  }
-  const recoverData = encodeEscrowRecoverERC20({
-    recoverySalt: recover.recovery.salt.toString() as Hex,
-    account: SENDER,
-    signature: recover.signature,
-    target: SENDER,
-    token: DAI,
-    nonce: recover.nonce,
-    deadline: 99n,
-  })
 
-  it("runs the escrow through the factory", () => {
-    expect(buildSkyEscrowRunCall(FACTORY, args)).toEqual({
-      to: FACTORY,
-      data: encodeSkyEscrowDeploy(args),
+  it("deploys the clone without its run", () => {
+    const deploy = decodeFunctionData({
+      abi: SkyEscrowFactoryAbi,
+      data: encodeSkyEscrowDeployOnly(args),
     })
-  })
-
-  it("recovers from a deployed escrow directly, and deploys one that never ran in the same call", () => {
-    expect(buildSkyEscrowRecoverCall({ ...recover, deployed: true })).toEqual({
-      to: ESCROW,
-      data: recoverData,
-    })
-    const undeployed = buildSkyEscrowRecoverCall({ ...recover, deployed: false })
-    expect(undeployed.to).toBe(MULTICALL3_ADDRESS)
-    const [calls] = decodeFunctionData({ abi: multicall3Abi, data: undeployed.data })
-      .args as readonly [readonly { target: Address; callData: Hex }[]]
-    const deploy = decodeFunctionData({ abi: SkyEscrowFactoryAbi, data: calls[0]!.callData })
     expect([deploy.functionName, deploy.args[0]]).toEqual(["deploy", args])
-    expect(calls[1]).toMatchObject({ target: ESCROW, callData: recoverData })
+  })
+})
+
+describe("buildSkyEscrowMove", () => {
+  const ONE = 10n ** 18n
+  const PORTAL = "0x000000000000000000000000000000000000da10" as Address
+  const BROADCASTER = AztecAddress.fromBigIntUnsafe(0xb0n)
+  // The run's broadcast interaction is built from the binding and left to the burn to rebuild.
+  const broadcaster = {
+    address: BROADCASTER,
+    methods: Object.fromEntries(
+      L1_OPERATION_BROADCAST_TIERS.map(({ method }) => [method, () => ({})]),
+    ),
+  } as never
+  const salt = new Fr(42n)
+  // The route only passes through to oxide; front-core's build test runs both.
+  const route = SkyRoute.Unstake
+  const move = () =>
+    buildSkyEscrowMove({
+      broadcaster,
+      factory: FACTORY,
+      dai: DAI,
+      from: AztecAddress.fromBigIntUnsafe(9n),
+      portal: PORTAL,
+      executor: { address: EXECUTOR, fee: ONE / 10n },
+      amount: 100n * ONE,
+      route,
+      recipientCommitment: `0x${"ab".repeat(32)}`,
+      recovery: { salt, account: SENDER },
+      nonce: `0x${"ef".repeat(32)}`,
+      escrowTip: ONE / 2n,
+      releaseTip: ONE,
+    })
+
+  it("burns into the escrow its args derive, and runs it once the release pays it DAI", () => {
+    const { escrow, args, options } = move()
+    expect(args).toEqual({
+      route,
+      recipientCommitment: `0x${"ab".repeat(32)}`,
+      recoveryCommitment: deriveRecoveryCommitment(salt, EthAddress.fromString(SENDER)).toString(),
+      relayerTip: ONE / 2n,
+      nonce: `0x${"ef".repeat(32)}`,
+    })
+    expect(getAddress(escrow)).toBe(predictSkyEscrowAddressLocally(FACTORY, args))
+    expect(options.escrow.equals(EthAddress.fromString(escrow))).toBe(true)
+    const payload = decodePlainWithdrawalPayload(options.userPayload)
+    expect([payload.recipient.toString(), payload.relayerTip]).toEqual([escrow, ONE])
+    const run = options.l1Operation
+    expect(run.target.equals(EthAddress.fromString(FACTORY))).toBe(true)
+    expect(`0x${run.calldata.toString("hex")}`).toBe(encodeSkyEscrowDeploy(args))
+    expect(run.condition.token.equals(EthAddress.fromString(DAI))).toBe(true)
+    expect(run.condition.recipient.equals(EthAddress.fromString(escrow))).toBe(true)
+    expect(options).toMatchObject({
+      broadcaster: BROADCASTER.toString(),
+      memo: { sky: { ...args, factory: FACTORY } },
+      executor: EXECUTOR,
+      withdrawalFee: ONE / 10n,
+    })
+  })
+})
+
+describe("readSkyEscrowOutcome", () => {
+  const ESCROW = getAddress(`0x${"ec".repeat(20)}`)
+  const OTHER_ESCROW = getAddress(`0x${"ed".repeat(20)}`)
+  const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
+  const TO = getAddress(`0x${"7a".repeat(20)}`)
+  const TX = `0x${"ce".repeat(32)}` as Hex
+
+  const DAI_AMOUNT = 95n
+  const ran = (escrow: Address, blockNumber: bigint): HeldLog => ({
+    address: escrow,
+    topics: encodeEventTopics({
+      abi: SkyEscrowAbi,
+      eventName: "SkyEscrowExecuted",
+      args: { route: SkyRoute.Stake, tipRecipient: SENDER },
+    }) as Hex[],
+    data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [DAI_AMOUNT, 90n]),
+    blockNumber,
+    transactionHash: TX,
+  })
+  const recovered = (
+    blockNumber: bigint,
+    token: Address = DAI,
+    at = ESCROW,
+    amount = 5n,
+  ): HeldLog => ({
+    address: at,
+    topics: encodeEventTopics({
+      abi: SkyEscrowAbi,
+      eventName: "EscrowRecovered",
+      args: { token, target: TO },
+    }) as Hex[],
+    data: encodeAbiParameters([{ type: "uint256" }], [amount]),
+    blockNumber,
+    transactionHash: TX,
+  })
+  const releasedAt = (blockNumber: bigint, logIndex = 0) => ({ blockNumber, logIndex })
+  const read = (logs: HeldLog[], release = releasedAt(4n)) =>
+    readSkyEscrowOutcome(memoryLogsClient(logs), {
+      escrow: ESCROW,
+      fromBlock: 5n,
+      toBlock: 9n,
+      release,
+      token: DAI,
+    })
+  const ranAt = (blockNumber: bigint, logIndex = 0) => ({
+    kind: "ran",
+    assets: DAI_AMOUNT,
+    txHash: TX,
+    blockNumber,
+    logIndex,
+  })
+
+  it.each([
+    { name: "another escrow's run", logs: [ran(OTHER_ESCROW, 6n)] },
+    { name: "another escrow's recovery", logs: [recovered(6n, DAI, OTHER_ESCROW)] },
+    { name: "a run and a recovery before the range", logs: [ran(ESCROW, 4n), recovered(4n)] },
+    { name: "a run and a recovery past the range", logs: [ran(ESCROW, 10n), recovered(10n)] },
+  ])("reads nothing while the escrow waits, over $name", async ({ logs }) => {
+    expect(await read(logs)).toBeUndefined()
+  })
+
+  it("reads the run, its DAI and its log at either end of the range", async () => {
+    expect(await read([ran(ESCROW, 5n)])).toEqual(ranAt(5n))
+    expect(await read([ran(ESCROW, 9n)])).toEqual(ranAt(9n))
+  })
+
+  // Anyone can fund and run the escrow before its release; the run after the release is the move's.
+  it("reads only the first run logged after the release, in its block by log index", async () => {
+    const release = releasedAt(7n, 1)
+    const stranger = [ran(ESCROW, 6n), ran(ESCROW, 7n), recovered(7n, DAI, OTHER_ESCROW)]
+    expect(await read([...stranger, ran(ESCROW, 7n), ran(ESCROW, 8n)], release)).toEqual(
+      ranAt(7n, 2),
+    )
+    expect(await read([...stranger, ran(ESCROW, 8n)], release)).toEqual(ranAt(8n))
+    expect(await read(stranger, release)).toBeUndefined()
+  })
+
+  // Anyone can submit the release, in a tx of their own that runs the escrow before it.
+  it("reads nothing of a run logged before the release in its block, its tx included", async () => {
+    const release = releasedAt(7n, 1)
+    expect(await read([ran(ESCROW, 7n)], release)).toBeUndefined()
+    expect(await read([ran(ESCROW, 7n), ran(OTHER_ESCROW, 7n), ran(ESCROW, 7n)], release)).toEqual(
+      ranAt(7n, 2),
+    )
+  })
+
+  it("reads a recovery after a stranger's run before the release", async () => {
+    expect(await read([ran(ESCROW, 5n), recovered(8n)], releasedAt(6n))).toMatchObject({
+      kind: "recovered",
+      recoveries: [{ blockNumber: 8n }],
+    })
+  })
+
+  it("reads nothing of a recovery before the release, which took back none of what it paid", async () => {
+    expect(await read([recovered(5n)], releasedAt(6n))).toBeUndefined()
+  })
+
+  // Anyone can fund and run the escrow once its user took the release's DAI back (ZKM-1967).
+  it("reads a recovery after the release over a stranger's later run", async () => {
+    expect(await read([recovered(7n), ran(ESCROW, 8n)], releasedAt(6n))).toMatchObject({
+      kind: "recovered",
+      recoveries: [{ blockNumber: 7n }],
+    })
+  })
+
+  it("reads every recovery of its token in the range, in log order: what each took back, whom it paid and when", async () => {
+    const logs = [recovered(6n, SUSDS, ESCROW, 3n), recovered(7n), recovered(8n, DAI, ESCROW, 4n)]
+    expect(await read(logs)).toEqual({
+      kind: "recovered",
+      recoveries: [
+        { txHash: TX, token: getAddress(DAI), amount: 5n, to: TO, blockNumber: 7n },
+        { txHash: TX, token: getAddress(DAI), amount: 4n, to: TO, blockNumber: 8n },
+      ],
+    })
+  })
+
+  it("reads a run over a recovery of another token before it", async () => {
+    expect(await read([recovered(6n, SUSDS), ran(ESCROW, 7n)])).toEqual(ranAt(7n))
+  })
+
+  it("reads a run over a later recovery", async () => {
+    expect(await read([ran(ESCROW, 6n), recovered(8n)])).toEqual(ranAt(6n))
   })
 })

@@ -1,24 +1,26 @@
 import { act, createElement } from "react"
-import { createRoot } from "react-dom/client"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { getOxideTuple } from "../../../../src/config/oxideTuple"
-import { useFreshAddressAvailable } from "../../../../src/features/withdraw/freshAddressAvailability"
-import { useEtherfiAvailable } from "../../../../src/features/withdraw/etherfi"
-
-vi.hoisted(() => vi.stubEnv("VITE_FRESH_ADDRESS_SHOWCASE", "true"))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ network: Network.TESTNET }) }))
-vi.mock("../../../../src/config/oxideTuple", () => ({ getOxideTuple: vi.fn() }))
+import {
+  useFreshAddressAvailable,
+  useSwapEscrowAvailable,
+} from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
+import { openTestSession } from "../../../support/session"
+import { pageRoot } from "../../../support/page"
 
 describe.each([
   ["useFreshAddressAvailable", useFreshAddressAvailable],
-  ["useEtherfiAvailable", useEtherfiAvailable],
+  ["useSwapEscrowAvailable", useSwapEscrowAvailable],
 ])("%s", (_, hook) => {
   it("opens under the showcase flag without reading the manifest", async () => {
+    const session = openTestSession({
+      config: { network: Network.TESTNET, features: {}, swapRouteShowcase: true } as never,
+    })
+    const { chain } = session.page
     const host = document.createElement("div")
-    const Probe = () => createElement("span", null, String(hook()))
-    await act(async () => createRoot(host).render(createElement(Probe)))
+    const Probe = () => createElement("span", null, String(hook(session)))
+    await act(async () => pageRoot(host).render(createElement(Probe)))
     expect(host.textContent).toBe("true")
-    expect(getOxideTuple).not.toHaveBeenCalled()
+    expect(chain.oxideTuple.get()).toEqual({ status: "pending", refreshing: true })
   })
 })

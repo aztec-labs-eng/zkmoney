@@ -33,7 +33,7 @@ aws sts get-caller-identity --query Account --output text   # must match the tie
 Look up any published resource name with the facts helper or a Terraform output:
 
 ```sh
-.github/scripts/read-ssm-facts.sh $ENV web-wallet/bucket config-service/distribution-id
+packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV web-wallet/bucket config-service/distribution-id
 iac/scripts/tf.sh $ENV zkmoney-app output                # all outputs
 ```
 
@@ -145,8 +145,8 @@ Every published profile is kept as `profiles/v5/<version>.json`. `current.json` 
 live one. Rolling back means copying an older version over it.
 
 ```sh
-BUCKET=$(.github/scripts/read-ssm-facts.sh $ENV config-service/bucket)
-DIST=$(.github/scripts/read-ssm-facts.sh $ENV config-service/distribution-id)
+BUCKET=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV config-service/bucket)
+DIST=$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh $ENV config-service/distribution-id)
 aws s3 ls "s3://$BUCKET/profiles/v5/"                         # pick the previous version
 aws s3 cp "s3://$BUCKET/profiles/v5/<version>.json" "s3://$BUCKET/profiles/v5/current.json" \
   --cache-control "max-age=60, must-revalidate" --content-type application/json --metadata-directive REPLACE
@@ -161,8 +161,7 @@ run; wallets on their next load.
 The wallet bucket is versioned and old hashed assets are never deleted, so restoring the three HTML
 entry pages restores the whole app.
 
-- **Easiest:** re-run the publish at the last good commit (`Deploy zkMoney` with only `web_wallet`,
-  or `CD — Web Wallet` on staging).
+- **Easiest:** re-run the publish at the last good commit (`Deploy zkMoney` with only `web_wallet`).
 - **Fast, by hand:** restore the previous versions of `index.html`, `link.html`, `request.html` and
   `pay.html`, then invalidate `/`, `/index.html`, `/link`, `/link.html`, `/request`,
   `/request.html`, `/pay/*`, `/pay.html`. See
@@ -174,25 +173,26 @@ Swaps the wallet's live HTML for a static notice page, and back: `under-load` (t
 `maintenance` (planned downtime). Pages that are open reload every 60 seconds, so they come back by
 themselves after `off`.
 
-Run it from Actions as **Web Wallet Maintenance** (target, `on`/`off`, page, and an optional end
-time `YYYY-MM-DD HH:MM` in UTC that the maintenance page shows as "Back around …" in the visitor's
-local time until it passes; the under-load page refuses one), dispatched from `main` for staging and prod or from any branch for dev. A prod run waits for a reviewer on the `maintenance-production` environment, then uses
-the prod admin role; dev and staging run in their deploy environments. It shares the wallet publish mutex, so it queues
-behind a publish instead of racing it.
+Run it from Actions as **Web Wallet Maintenance** (target, `on`/`off`, page, and an optional end time `YYYY-MM-DD HH:MM` in UTC that the maintenance page shows as "Back around …" in the visitor's local time until it passes; the under-load page refuses one), dispatched from `main`. Staging runs in `maintenance-staging` as `github-actions-maintenance-staging`; prod runs in `maintenance-production` as `github-actions-maintenance-prod`. Each environment supplies `AWS_MAINTENANCE_ROLE_ARN` as a variable. The workflow shares the wallet publish mutex, so it queues behind a publish instead of racing it.
+
+Each maintenance role can get and put only `index.html`, `link.html`, `request.html`, `pay.html` and their `.live.html` parked copies in its canonical wallet bucket. It can delete only the parked copies, list that bucket to distinguish missing pages, read exactly the bucket and distribution-id hosting facts, and invalidate distributions in its own account.
 
 Or by hand, with that tier's AWS credentials. Do not run it by hand while a wallet publish is
 running:
 
 ```sh
-.github/scripts/web-wallet-maintenance.sh $ENV on maintenance "2026-10-26 13:00"
-.github/scripts/web-wallet-maintenance.sh $ENV off
+packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh $ENV on maintenance "2026-10-26 13:00"
+packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh $ENV off
 ```
 
-The v5 wallet also freezes itself at 2026-10-26 07:30 UTC, 30 minutes before the v6 payload, with or
-without this swap. Open tabs reload within 15 seconds, and every later load of a v5 build shows this
-maintenance page, back around 13:00 UTC. The times are `FREEZE_AT` and `WINDOW_ENDS` in
-`packages/web-wallet/src/upgradeFreeze.ts`. A release that changes them is the only way to move or
-lift the freeze.
+### Maintenance role cutover
+
+1. Finish review and required CI before separately authorized provisioning, immediately before merge. Recheck the repository's reported OIDC subject prefix against the roles' exact environment subjects.
+2. Reuse `maintenance-production` and create `maintenance-staging` if absent. Preserve existing deployment branch and reviewer settings; this role migration adds no environment protections. The workflow keeps its `main` guard before credential setup.
+3. From a workstation, verify each account identity, backend bucket/key, live wallet bucket, encryption and hosting facts. Review fresh full plans for `iac/accounts/staging` and `iac/accounts/prod`: each must create only one role and one inline policy, with no unrelated changes or deletions. Apply only those freshly reviewed saved plans with separate authorization.
+4. Set each environment's `AWS_MAINTENANCE_ROLE_ARN` variable from its account root's `maintenance_role_arn` output. Read back exact trust, permissions, one-hour session, variable and environment protections; require clean full post-apply plans before merging the approved head with passing required CI.
+5. After the workflow switches, confirm `deploy-new-version.yml` and `deploy-infra.yml` are the only exact-name `AWS_DEPLOY_ROLE_STAGING` consumers and both use `staging`. With separate authorization, verify or populate the `staging` environment secret from `deploy_role_arn`, then remove the repository copy. Leave `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` unchanged.
+6. Agree the target, notice page, maintenance window and restoration procedure before a live check. Provisioning roles does not authorize a maintenance interruption. For an authorized `on`/`off` run, verify role identity, page parking/restoration, parked-copy deletion and route invalidation.
 
 ## Open or close the basic-auth gate
 
@@ -224,7 +224,9 @@ aws cloudfront-keyvaluestore delete-key --region us-east-1 --kvs-arn "$KVS_ARN" 
 ```
 
 - Even when open, `POST /svc/usage/events` and `/svc/usage/error-reports`, and `GET` of `/link`,
-  `/request`, `/pay/<tag>`, `/og.png` and `/favicon.png`, are always public.
+  `/request`, `/pay/<tag>`, `/og.png`, `/favicon.png` and the Home Screen app's files
+  (`/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`,
+  `/startup/<width>x<height>.png`), are always public.
 - If the function cannot read the store, it returns 503 (fails closed).
 - `web_wallet_basic_auth_required` in `iac/zkmoney-app/environment.tf` is `false` on every tier, so
   a missing key means open. Set it to `true` for a tier to make a missing key return 503 instead.

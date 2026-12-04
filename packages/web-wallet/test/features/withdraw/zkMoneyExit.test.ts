@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
 type Refund = { ids: string[]; usd: string; l1TxHash?: string }
@@ -11,9 +12,10 @@ const m = vi.hoisted(() => ({
   pending: [] as Record[],
   settle: vi.fn(),
   producing: vi.fn(),
+  unread: false,
 }))
-vi.mock("@obsidion/front-core", () => ({ runMetadataMigration: m.register }))
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   FrozenMetadataMigrationSource: class {},
   // One batch per candidate that moves at least the minimum.
   planFrozenSelfRefunds: (o: { candidates: { amount: string }[]; minimumAmount: bigint }) =>
@@ -21,14 +23,18 @@ vi.mock("@obsidion/sdk", () => ({
       .filter((c) => BigInt(c.amount) >= o.minimumAmount)
       .map((c) => ({ amount: BigInt(c.amount) })),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
-}))
-vi.mock("../../../src/features/migration/freezeWatch", () => ({ pause: async () => {} }))
-vi.mock("../../../src/features/withdraw/oldVersionWithdrawals", () => ({
+const page = {
+  now: () => Date.now(),
+  seconds: { get: () => 0, subscribe: () => () => {} },
+  chain: { l1Client: () => ({ getBlockNumber: async () => 100n } as never) },
+  platform: { storage: { account: {} as never } },
+}
+// Ethereum is read again at once rather than after a live network's interval.
+const exit = () => zkMoneyExit({} as never, page, createPace({ maxMs: 0 }), m.register)
+vi.mock("../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", () => ({
   getOldVersionWithdrawalStore: () => ({
     load: async () => {},
+    isLoaded: () => !m.unread,
     list: () => m.pending,
     put: async (record: Record) => {
       m.saved.push(record)
@@ -48,7 +54,7 @@ vi.mock("../../../src/features/withdraw/oldVersionWithdrawals", () => ({
 }))
 
 const { FrozenMetadataMigrationSource } = await import("@obsidion/sdk")
-const { zkMoneyExit } = await import("../../../src/features/withdraw/zkMoneyExit")
+const { zkMoneyExit } = await import("@obsidion/wallet-features/flows/withdraw/zkMoneyExit")
 
 const TO = `0x${"12".repeat(20)}` as const
 
@@ -85,13 +91,14 @@ beforeEach(() => {
   m.order = []
   m.saved = []
   m.pending = []
+  m.unread = false
   m.producing.mockReset()
   m.register.mockReset().mockImplementation(async () => {
     m.order.push("register")
     return { phase: "done" }
   })
   // The portals run the refunds on the second look.
-  m.settle.mockReset().mockImplementation(async (id: string) => {
+  m.settle.mockReset().mockImplementation(async (_config: unknown, _moves: unknown, id: string) => {
     const record = m.saved.at(-1)!
     expect(record.id).toBe(id)
     return m.settle.mock.calls.length < 2
@@ -109,12 +116,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const savings = source("s", true, [5n * TIP])
     const main = source("m", false, [3n * TIP])
 
-    const result = await zkMoneyExit().run(
-      [savings.ws, main.ws],
-      TO,
-      (stage) => m.order.push(stage),
-      usd,
-    )
+    const result = await exit().run([savings.ws, main.ws], TO, (stage) => m.order.push(stage), usd)
 
     // Safe to close only once every refund is broadcast.
     expect(m.order).toEqual(["preparing", "register", "refund m", "refund s", "sending"])
@@ -135,12 +137,16 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
   })
 
   it("sends nothing when the name claim stops", async () => {
-    m.register.mockResolvedValue({ phase: "needsAttention", error: "The record update failed" })
+    m.register.mockResolvedValue({
+      phase: "needsAttention",
+      error: { code: "migration.stepUnfinished", detail: "The record update failed" },
+    })
     const main = source("m", false, [3n * TIP])
 
-    await expect(zkMoneyExit().run([main.ws], TO, () => {}, usd)).rejects.toThrow(
-      "The record update failed",
-    )
+    await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toMatchObject({
+      code: "withdraw.oldVersionSetupFailed",
+      detail: "The record update failed",
+    })
     expect(main.frozen.refundTo).not.toHaveBeenCalled()
   })
 
@@ -151,21 +157,34 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const main = source("m", false, [3n * TIP])
     const stages: string[] = []
 
-    expect(await zkMoneyExit().fee([main])).toEqual({
+    expect(await exit().fee([main])).toEqual({
       moving: { main: 0n, savings: 0n },
       tips: { main: 0n, savings: 0n },
     })
     await expect(
-      zkMoneyExit().run([main.ws], TO, (stage) => stages.push(stage), usd),
-    ).rejects.toThrow("Nothing is left to send")
+      exit().run([main.ws], TO, (stage) => stages.push(stage), usd),
+    ).rejects.toMatchObject({ code: "withdraw.nothingToSend" })
     expect(stages).toEqual(["preparing"])
+  })
+
+  it("quotes, claims, sends and saves nothing while this browser's records don't read", async () => {
+    m.unread = true
+    const main = source("m", false, [3n * TIP])
+
+    await expect(exit().fee([main])).rejects.toMatchObject({ code: "withdraw.recordsUnread" })
+    await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toMatchObject({
+      code: "withdraw.recordsUnread",
+    })
+    expect(m.register).not.toHaveBeenCalled()
+    expect(main.frozen.refundTo).not.toHaveBeenCalled()
+    expect(m.saved).toEqual([])
   })
 
   it("quotes what the refunds move and one tip for each refund that covers it", async () => {
     const main = source("m", false, [3n * TIP, TIP, 2n * TIP])
     const savings = source("s", true, [5n * TIP])
 
-    expect(await zkMoneyExit().fee([main, savings])).toEqual({
+    expect(await exit().fee([main, savings])).toEqual({
       moving: { main: 5n * TIP, savings: 5n * TIP },
       tips: { main: 2n * TIP, savings: TIP },
     })

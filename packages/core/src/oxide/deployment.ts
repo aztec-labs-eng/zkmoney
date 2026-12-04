@@ -4,17 +4,18 @@
 // The manifest names the bridges. The terms (each intent's sweep tip and beneficiary fee, the portal's cap) live on
 // L1; sdk's `readDeploymentTable` reads them into an {@link OxideDeploymentTable}.
 
-import type { OxideEnvTuple, OxideFeature } from "../types/index.js"
+import type { OxideEnvTuple, OxideFeature, SipaGeneration } from "../types/index.js"
+import { sipaGenerations } from "./sipaGenerations.js"
 
 export type { OxideFeature }
 
 /** The intents a forwarding-table row prices, by the name a SIPA record carries. */
-export type SipaIntentName = "deposit" | "registration" | "user-op"
+export type SipaIntentName = "deposit" | "registration" | "add-passkey"
 
 export const SIPA_INTENT_NAMES: readonly SipaIntentName[] = [
   "deposit",
   "registration",
-  "user-op",
+  "add-passkey",
 ]
 
 /** One portal for one token. In an app deployment each bridge is one row of the forwarding table. */
@@ -40,7 +41,9 @@ export interface OxideDeployment {
   rollupVersion: string
   /** The table every SIPA of the deployment commits to; absent on a bridge-only deployment. */
   forwardingTable?: string
-  /** The token registrations, metadata updates and user operations settle in. */
+  /** The SIPA contracts new addresses are derived under; absent on a bridge-only deployment. */
+  sipaGeneration?: SipaGeneration
+  /** The token registrations, metadata updates and passkey additions settle in. */
   feeToken?: string
   /** In manifest order. */
   bridges: readonly OxideBridge[]
@@ -98,11 +101,13 @@ export function deploymentOfTuples(
   tuples: readonly [OxideEnvTuple, ...OxideEnvTuple[]],
 ): OxideDeployment {
   const [first] = tuples
+  const [sipaGeneration] = sipaGenerations(first)
   return {
     label: first.version,
     ...(first.chainId ? { chainId: first.chainId } : {}),
     rollupVersion: first.rollupVersion,
     ...(first.forwardingTable ? { forwardingTable: first.forwardingTable } : {}),
+    ...(sipaGeneration ? { sipaGeneration } : {}),
     ...(first.feeToken ? { feeToken: first.feeToken } : {}),
     bridges: tuples.map(bridgeOfTuple),
     ...(first.features?.length ? { features: first.features } : {}),

@@ -1,12 +1,14 @@
-const SEPARATORS = new Set([",", "٫", "．", "，"])
+const SEPARATORS: ReadonlySet<string> = new Set([",", "٫", "．", "，"])
 
 // Every decimal digit the runtime can format, keyed by glyph. Algorithmic systems (roman…) are filtered out.
-const DIGITS = new Map<string, string>()
-for (const numberingSystem of Intl.supportedValuesOf("numberingSystem"))
-  for (let d = 0; d <= 9; d++) {
-    const glyph = new Intl.NumberFormat("en", { numberingSystem }).format(d)
-    if (/^\p{Nd}$/u.test(glyph)) DIGITS.set(glyph, String(d))
-  }
+const DIGITS: ReadonlyMap<string, string> = new Map(
+  Intl.supportedValuesOf("numberingSystem").flatMap((numberingSystem) =>
+    Array.from({ length: 10 }, (_, d) => {
+      const glyph = new Intl.NumberFormat("en", { numberingSystem }).format(d)
+      return /^\p{Nd}$/u.test(glyph) ? [[glyph, String(d)] as const] : []
+    }).flat(),
+  ),
+)
 
 /**
  * Ungrouped amount entry: dot, comma or Arabic decimal separators and localized digits folded to

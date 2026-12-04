@@ -2,6 +2,7 @@ import type { IStorageAdapter, StorageLock } from "../storages/adapter"
 import {
   advanceMetadataMigration,
   newMetadataMigration,
+  parseMetadataMigrationRecord,
   type MetadataMigrationRecord,
   type MetadataMigrationSteps,
   type MetadataMigrationSummary,
@@ -11,10 +12,12 @@ import type { ApprovalGate } from "./savedApprovals"
 /** Durable migration driver. The host supplies storage and the SDK contract adapter. */
 export class MetadataMigrationController {
   private running?: Promise<MetadataMigrationRecord | null>
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   private listeners = new Set<() => void>()
   private record: MetadataMigrationRecord | null = null
 
   constructor(
+    // eslint-disable-next-line local/legacy-store -- ZKM-1625
     private readonly storage: Pick<IStorageAdapter, "getItem" | "setItem">,
     private readonly steps: MetadataMigrationSteps,
     private readonly key: string,
@@ -23,6 +26,7 @@ export class MetadataMigrationController {
   ) {}
 
   getSnapshot = () => this.record
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => {
@@ -38,16 +42,16 @@ export class MetadataMigrationController {
   /** Load without opening a signing prompt. Resume remains an explicit user action after launch. */
   async load(): Promise<void> {
     const raw = await this.storage.getItem(this.key)
-    this.publish(raw ? (JSON.parse(raw) as MetadataMigrationRecord) : null)
+    this.publish(raw ? parseMetadataMigrationRecord(raw) : null)
   }
 
   /**
    * start=true is the user's initial action; subsequent calls reconcile the same saved plan.
-   * `observeOnly` never prepares, signs or sends, and `promptless` never prepares, signs or
-   * broadcasts a bootstrap; `onPrepared` fires once a start has approved and proven everything it
-   * needs. `prompts` (default `start`) off lets a start run on saved approvals. A start saves
-   * `summary`, what it was quoted, with the record. `exclusive` runs each step that sends one
-   * transaction.
+   * `observeOnly` never prepares or signs and sends only what the run sent before, and
+   * `promptless` never prepares, signs or broadcasts a bootstrap; `onPrepared` fires once a start
+   * has approved and proven everything it needs. `prompts` (default `start`) off lets a start run
+   * on saved approvals. A start saves `summary`, what it was quoted, with the record. `exclusive`
+   * runs each step that sends one transaction.
    */
   advance(
     start = false,
@@ -83,7 +87,7 @@ export class MetadataMigrationController {
         this.gate.approvalsOnly = approvalsOnly
       }
       const raw = await this.storage.getItem(this.key)
-      const existing = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : null
+      const existing = raw ? parseMetadataMigrationRecord(raw) : null
       if (!existing && !start) return null
       const record = existing ?? newMetadataMigration(this.key, await this.steps.binding())
       const result = await advanceMetadataMigration(

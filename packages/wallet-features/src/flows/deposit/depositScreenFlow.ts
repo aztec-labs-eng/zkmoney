@@ -1,0 +1,414 @@
+/** The deposit screen's flow: its sheets, the wallet steps it holds, and the router's start. */
+import type { Address } from "viem"
+import type { SipaIntentName } from "@obsidion/core/oxide"
+import {
+  isTagPresentationPending,
+  memoryStore,
+  unresolvedSendState,
+  userFlowActive,
+  type DepositDisplayFacts,
+  type DepositTokenOption,
+  type IdentityView,
+  type ProvingState,
+  type QueryEntry,
+  type ReadonlyStore,
+  type RecordSet,
+  type RegistrationReads,
+  type SipaDeposit,
+  type UnresolvedSend,
+  type Page,
+  type SavedL1Wallet,
+  type L1Wallet,
+  type WalletPlatform,
+  amountBucket,
+  clockPasses,
+} from "@obsidion/front-core/headless"
+import { actionFailed } from "../../failureCode"
+import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
+import type { SipaAddresses } from "./sipaAddresses"
+import {
+  depositScreenTransition,
+  walletWaitOutcome,
+  type AccountWait,
+  type CarriedAmount,
+  type ConnectWait,
+  type DepositEntry,
+  type DepositScreenEvent,
+  type DepositScreenState,
+  type DepositSheet,
+} from "./depositScreenTransition"
+import { selectDemoAddress, selectDepositHold, selectPoolRead } from "./depositScreenView"
+import { settledInCoin, type DepositTarget, type ShownAddress } from "../../sipa/depositTarget"
+import type { WalletKind } from "../../deposit/depositStart"
+
+/** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */
+export const COPIED_MS = 2_000
+
+export interface DepositScreenInputs {
+  /** The location that carried `startDeposit` in its router state: it opens the deposit modal. */
+  startKey?: string
+  /** Clears the router state that opened the deposit modal. */
+  clearStart: () => void
+  /** The desktop launcher sends with no connected wallet. */
+  bridgeMode: boolean
+  /** Carries a held step on with the wallet as it is now. */
+  resume: (kind: WalletKind | "pick", saved?: SavedL1Wallet) => void
+  /** The shown address's funds are read: a coin is picked, and the page is no demo. */
+  watching: boolean
+  /** The picked coin's decimals, and those of the row token the rail reads balances in. */
+  decimals: { coin: number; settlement: number }
+  /** Leaves Home's sheet: the registration's funds landed, and Home carries its progress. */
+  leave: () => void
+}
+
+export interface DepositScreenDeps {
+  l1Wallet: Pick<L1Wallet, "view">
+  /** Where the screen reports, and the hand-out's clock. */
+  platform: Pick<WalletPlatform, "telemetry" | "errors" | "now">
+  clock: Pick<Page, "now" | "seconds">
+  initial: DepositScreenState
+  /** The rail's records, and when its last pass read L1. */
+  records: ReadonlyStore<{ records: readonly SipaDeposit[] }>
+  passedAt?: ReadonlyStore<number | undefined>
+  /** Whether the wallet owes its registration deposit. */
+  owed: ReadonlyStore<boolean>
+  /** The quote of the row a token settles on, for an intent: the page's `depositQuote`. */
+  quotes: (token: Address, intent: SipaIntentName) => QueryEntry<DepositDisplayFacts>
+  /** The registration's address, shown in place of a handed-out one. */
+  target: ReadonlyStore<DepositTarget | undefined>
+  /** The account the screen hands out for, and its claims: none while its name is being claimed. */
+  identity: ReadonlyStore<IdentityView>
+  registrations: RegistrationReads
+  /** The account's address source. */
+  sipaAddresses: Pick<SipaAddresses, "depositAddress"> | null
+  /** A demo page's fixture address for a name, shown in place of a handed-out one. */
+  demoDepositAddress?: (tag: string) => ShownAddress
+  /** The page's proofs: the pool is not read while a user flow runs. */
+  prover: ReadonlyStore<ProvingState>
+  /** The saved send that holds new funding. */
+  holds: ReadonlyStore<RecordSet<UnresolvedSend>>
+}
+
+export interface DepositScreenFlow {
+  state: ReadonlyStore<DepositScreenState>
+  /** The registration's address, shown in place of a handed-out one. */
+  target: ReadonlyStore<DepositTarget | undefined>
+  start(signal: AbortSignal): void
+  /** The screen's address. */
+  handOut: Omit<ReturnType<typeof openDepositHandOutFlow>, "start">
+  /** The shown address, watched for a send from elsewhere while no sheet tracks its funds. */
+  watched(): string | undefined
+  /** The picked coin's quote: its row's, for a registration's deposit while one is owed. */
+  quote(): QueryEntry<DepositDisplayFacts>
+  /** The coin to deposit: the sheet sends it, and its row's quote shows. */
+  pickToken(token: DepositTokenOption): void
+  entry(entry?: DepositEntry): void
+  /** The open modal's sender changed: to `saved`, or to an account no saved wallet names. */
+  sender(saved?: SavedL1Wallet): void
+  pick(step: DepositScreenState["picking"]): void
+  open(sheet: DepositSheet): void
+  shut(kind: DepositSheet["kind"]): void
+  /** Closes the deposit modal and every sheet over it. */
+  close(): void
+  /** The address was copied: after the copied note, the sheet waits for the funds, or goes on waiting. */
+  copied(): void
+  /** Back to the address: a copy's pending hand-off goes with it. */
+  showAddress(): void
+  /** The address sheet for `symbol`, handing out an address when none shows. */
+  coin(symbol: string): void
+  /** The held address was spent or may be: the next sheet derives a fresh one. */
+  dropAddress(): void
+  readFailed(): void
+  carry(amount: CarriedAmount): void
+  /** Holds `wait` until the wallet the picker asks for connects. */
+  awaitConnect(wait: ConnectWait): void
+  /** Holds `wait` until the wallet grants its saved account. */
+  awaitAccount(wait: AccountWait): void
+  dropAccount(): void
+  held(send?: UnresolvedSend): void
+  holdError(on: boolean): void
+  arrivalClosed(address: string): void
+}
+
+/**
+ * The screen's state and address over the page's L1 wallet and the rail's reads. While the screen
+ * shows, each change of the wallet settles the steps held for it, an address sheet with nothing
+ * coming closes, and the first funds the watched address holds are kept.
+ */
+export function openDepositScreenFlow(
+  {
+    l1Wallet,
+    platform,
+    clock,
+    initial,
+    records,
+    passedAt = memoryStore<number | undefined>(undefined).readonly,
+    owed,
+    quotes,
+    target,
+    identity,
+    registrations,
+    sipaAddresses,
+    demoDepositAddress,
+    prover,
+    holds,
+  }: DepositScreenDeps,
+  latest: () => DepositScreenInputs,
+): DepositScreenFlow {
+  const state = memoryStore<DepositScreenState>(initial)
+  const claiming = () => isTagPresentationPending(registrations, identity.get().value)
+  /** The account, and its address source once its name is settled. */
+  const source = (): HandOutSource => {
+    const { value } = identity.get()
+    return {
+      handle: value?.handle,
+      account: value?.address,
+      addresses: (!claiming() && sipaAddresses) || undefined,
+    }
+  }
+  const handOut = openDepositHandOutFlow(
+    () => ({ sheetOpen: state.get().sheet?.kind === "address" }),
+    source,
+    records,
+    platform,
+  )
+  const dispatch = (event: DepositScreenEvent) =>
+    state.set(depositScreenTransition(state.get(), event))
+  let screen: AbortSignal | undefined
+  let handOff: AbortController | undefined
+  const dropHandOff = () => {
+    handOff?.abort()
+    handOff = undefined
+    dispatch({ type: "copied", on: false })
+  }
+  const demo = () =>
+    selectDemoAddress(demoDepositAddress, state.get(), identity.get().value?.handle, claiming())
+  const shown = () => target.get()?.address ?? handOut.state.get().address ?? demo()
+  const reported = new Set<string>()
+  let owing = false
+
+  const quote = () => quotes(state.get().token.settlesIn, owed.get() ? "registration" : "deposit")
+  /** The quote the screen shows, followed while it shows so each failed read is reported once. */
+  let quoted: { entry: QueryEntry<DepositDisplayFacts>; off: () => void } | undefined
+  const followQuote = () => {
+    const entry = quote()
+    if (quoted?.entry === entry) return
+    quoted?.off()
+    let failure = entry.get().error
+    const report = () => {
+      const { error } = entry.get()
+      if (error === undefined || error === failure) return
+      failure = error
+      actionFailed(platform.telemetry.event, "deposit:facts", error)
+    }
+    quoted = { entry, off: entry.subscribe(report) }
+  }
+
+  /** A connect was out at the wallet's last change: the account it lands came from the picker. */
+  let wasConnecting = false
+  const settle = () => {
+    const view = l1Wallet.view.get()
+    const { bridgeMode, resume } = latest()
+    const { waits } = state.get()
+    const outcome = walletWaitOutcome(waits, {
+      canFund: bridgeMode || !!view.account,
+      account: view.account,
+      accounts: view.accounts,
+      pickerOpen: view.pickerOpen || view.connecting || wasConnecting,
+    })
+    wasConnecting = view.connecting
+    dispatch({
+      type: "settled",
+      connect: outcome.connect !== "wait",
+      account: outcome.account !== "wait",
+    })
+    if (outcome.connect === "land") resume(waits.connect!.kind, waits.connect!.saved)
+    if (outcome.account === "land") resume(waits.account!.kind, waits.account!.saved)
+  }
+
+  /** The address sheet closes with nothing to show and nothing coming, and reports each address it shows. */
+  const sheet = () => {
+    const s = state.get()
+    if (s.sheet?.kind !== "address") return
+    const address = shown()
+    const { running, capped } = handOut.state.get()
+    const holding = s.start?.address === "creating" || s.start?.address === "capped"
+    if (!address) return void (!running && !capped && !holding && shut("address"))
+    if (target.get() || reported.has(address.address)) return
+    reported.add(address.address)
+    platform.telemetry.event("deposit_address_shown", { address_source: address.source })
+  }
+
+  const watched = () => {
+    const { sheet, funded } = state.get()
+    if (!latest().watching || funded !== undefined) return undefined
+    if (sheet?.kind === "fund" || sheet?.kind === "sent") return undefined
+    return shown()?.address
+  }
+
+  /** The watched address's record, once a pass of this page has read it. */
+  const observed = () => {
+    const key = watched()?.toLowerCase()
+    if (!key || passedAt.get() === undefined) return undefined
+    const record = records.get().records.find((r) => r.sipaAddress.toLowerCase() === key)
+    return record?.observedFrom ? record : undefined
+  }
+
+  /** The watched address's first funds; a target's address waits for its floor. */
+  const watch = () => {
+    const record = observed()
+    if (!record || state.get().funded !== undefined) return
+    const { decimals } = latest()
+    const registration = target.get()
+    const coin = 10n ** BigInt(decimals.coin)
+    const unit = 10n ** BigInt(decimals.settlement)
+    const amount = settledInCoin(BigInt(record.heldBalance ?? 0), decimals)
+    // Rounded up, so a coin with fewer decimals still covers all of the floor.
+    const floor =
+      registration?.floor === undefined ? undefined : (registration.floor * coin + unit - 1n) / unit
+    if (amount === 0n || (registration && (floor === undefined || amount < floor))) return
+    dispatch({ type: "funded", amount })
+    platform.telemetry.event("deposit_funded", {
+      funding: "external",
+      amount_bucket: amountBucket(amount, decimals.coin),
+      ...(registration && { registration: true }),
+    })
+  }
+
+  /** A pass, or a newly watched address, clears a failed check once it has a read; funds are kept. */
+  let looked: string | undefined
+  const look = (pass: boolean) => {
+    const address = watched()
+    const moved = address !== looked
+    looked = address
+    if ((pass || moved) && observed()) dispatch({ type: "read" })
+    watch()
+  }
+
+  /** The registration's funds landed: Home carries its progress, not a plain deposit screen. */
+  const follow = () => {
+    if (owed.get()) {
+      if (!owing) platform.telemetry.onboardingEvent("registration_deposit_opened")
+      owing = true
+    } else if (owing) {
+      owing = false
+      latest().leave()
+    }
+  }
+
+  /** What this start last decided the pool read under: it asks again only when one changes. */
+  let poolAsked: (Pick<HandOutSource, "handle" | "addresses"> & { opens: boolean }) | undefined
+  /**
+   * Reads the pool once the screen may, and again when the account or its address source changes
+   * while it may: `handOut` joins a read in flight.
+   */
+  const readPool = () => {
+    const { handle, addresses } = source()
+    const saved = unresolvedSendState(holds.get())
+    const { hold } = selectDepositHold(state.get(), saved, records.get().records)
+    const busy = userFlowActive(prover.get())
+    const opens = selectPoolRead(state.get(), handOut.state.get(), shown(), busy, hold)
+    const asked = poolAsked
+    if (asked?.opens === opens && asked.handle === handle && asked.addresses === addresses) return
+    poolAsked = { opens, handle, addresses }
+    if (opens) void handOut.handOut(0)
+  }
+
+  const shut = (kind: DepositSheet["kind"]) => {
+    if (kind === "address") dropHandOff()
+    dispatch({ type: "shut", kind })
+  }
+
+  return {
+    state: state.readonly,
+    target,
+    handOut,
+    watched,
+    quote,
+    start(signal) {
+      screen = signal
+      poolAsked = undefined
+      handOut.start(signal)
+      settle()
+      sheet()
+      look(false)
+      follow()
+      followQuote()
+      readPool()
+      const offs = [
+        state.subscribe(followQuote),
+        owed.subscribe(followQuote),
+        l1Wallet.view.subscribe(settle),
+        state.subscribe(sheet),
+        handOut.state.subscribe(sheet),
+        state.subscribe(() => look(false)),
+        handOut.state.subscribe(() => look(false)),
+        records.subscribe(watch),
+        passedAt.subscribe(() => look(true)),
+        owed.subscribe(follow),
+        ...[state, handOut.state, target, records, holds, prover, identity, registrations.view].map(
+          (store) => store.subscribe(readPool),
+        ),
+      ]
+      signal.addEventListener("abort", () => {
+        for (const off of offs) off()
+        quoted?.off()
+        quoted = undefined
+        dropHandOff()
+      })
+    },
+    pickToken: (token) => dispatch({ type: "token", token }),
+    entry: (entry) => dispatch({ type: "entry", entry, startKey: latest().startKey }),
+    sender: (saved) => dispatch({ type: "sender", saved }),
+    pick: (step) => dispatch({ type: "picking", step }),
+    open(sheet) {
+      // A withheld address is never funded: its broadcast lands first. Nor is a paused one.
+      if (sheet.kind === "fund" && (shown()?.withheld || shown()?.paused)) return
+      dispatch({ type: "open", sheet })
+    },
+    shut,
+    close() {
+      dropHandOff()
+      const { startKey, clearStart } = latest()
+      dispatch({ type: "close", startKey })
+      if (startKey !== undefined) clearStart()
+    },
+    copied() {
+      if (screen?.aborted) return
+      dropHandOff()
+      dispatch({ type: "copied", on: true })
+      const beat = (handOff = new AbortController())
+      void clockPasses(clock.seconds, clock.now() + COPIED_MS, beat.signal).then((passed) => {
+        if (!passed || beat.signal.aborted) return
+        handOff = undefined
+        dispatch({ type: "awaiting", on: true })
+      })
+    },
+    showAddress() {
+      dropHandOff()
+      dispatch({ type: "awaiting", on: false })
+    },
+    coin(symbol) {
+      const { sheetCoin, funded } = state.get()
+      if (funded === undefined) {
+        if (sheetCoin !== undefined && sheetCoin !== symbol) dropHandOff()
+        // Handed out before the sheet opens, so the sheet never shows with nothing coming.
+        if (!shown()) void handOut.handOut()
+      }
+      dispatch({ type: "coin", symbol })
+    },
+    dropAddress() {
+      handOut.drop()
+      dropHandOff()
+      dispatch({ type: "dropped" })
+    },
+    readFailed: () => dispatch({ type: "readFailed" }),
+    carry: (amount) => dispatch({ type: "carry", amount }),
+    awaitConnect: (wait) => dispatch({ type: "awaitConnect", wait }),
+    awaitAccount: (wait) => dispatch({ type: "awaitAccount", wait }),
+    dropAccount: () => dispatch({ type: "dropAccount" }),
+    held: (send) => dispatch({ type: "held", send }),
+    holdError: (on) => dispatch({ type: "holdError", on }),
+    arrivalClosed: (address) => dispatch({ type: "arrivalClosed", address }),
+  }
+}

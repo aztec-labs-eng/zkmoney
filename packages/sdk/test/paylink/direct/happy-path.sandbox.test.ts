@@ -115,12 +115,11 @@ describe("PaylinkDirect: deposit flows", () => {
       senderAccount,
       tokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
 
     // Set up receiver PXE
-    const receiverSetup = await setupAdditionalPXE(node)
+    const receiverSetup = await setupAdditionalPXE(wallet)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(
@@ -138,7 +137,6 @@ describe("PaylinkDirect: deposit flows", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
   }, 600_000)

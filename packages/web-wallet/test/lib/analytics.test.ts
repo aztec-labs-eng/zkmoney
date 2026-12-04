@@ -1,28 +1,22 @@
 import { describe, expect, it, vi } from "vitest"
-import {
-  baseMetricsId,
-  bindAnalyticsConsent,
-  failureCode,
-  fireEvent,
-  lapTimer,
-  reportId,
-  requestAmountBucket,
-  sessionId,
-  viewportBucket,
-} from "../../src/lib/analytics"
-import { resetDemoFlagForTests } from "../../src/dev/demoFlag"
+import { createAnalytics, viewportBucket } from "../../src/lib/analytics"
+import { captureLanding } from "../../src/lib/trafficSource"
 import { sendErrorReport } from "../../src/errors/shareErrorReport"
 
-/** Latches ?demo=<scenario> for the callback, then restores a clean flag. */
+/** The page's demo switch, which {@link inDemoMode} turns on. */
+let demoOn = false
+const pageDemo = { active: () => demoOn }
+
+/** A page load's analytics. */
+const pageAnalytics = () => createAnalytics(captureLanding(Date.now()), pageDemo)
+
+/** Runs the callback with the page in demo mode. */
 async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
-  window.history.replaceState({}, "", "/?demo=activity")
-  resetDemoFlagForTests()
+  demoOn = true
   try {
     await run()
   } finally {
-    window.history.replaceState({}, "", "/")
-    sessionStorage.removeItem("webwallet.demo")
-    resetDemoFlagForTests()
+    demoOn = false
   }
 }
 
@@ -47,20 +41,22 @@ describe("base metrics identifier", () => {
   }
 
   it("derives both wire ids from the base id (pinned vectors)", () => {
+    const analytics = pageAnalytics()
     withBase(KNOWN_BASE, () => {
-      expect(sessionId()).toBe(KNOWN_SID)
-      expect(reportId()).toBe(KNOWN_RID)
+      expect(analytics.sessionId()).toBe(KNOWN_SID)
+      expect(analytics.reportId()).toBe(KNOWN_RID)
     })
   })
 
   it("baseMetricsId returns the persisted base itself, minting one when absent", () => {
-    withBase(KNOWN_BASE, () => expect(baseMetricsId()).toBe(KNOWN_BASE))
+    const analytics = pageAnalytics()
+    withBase(KNOWN_BASE, () => expect(analytics.baseMetricsId()).toBe(KNOWN_BASE))
     localStorage.removeItem("zkm_bid")
     try {
-      const minted = baseMetricsId()
+      const minted = analytics.baseMetricsId()
       expect(minted).toBe(localStorage.getItem("zkm_bid"))
-      expect(minted).not.toBe(sessionId())
-      expect(minted).not.toBe(reportId())
+      expect(minted).not.toBe(analytics.sessionId())
+      expect(minted).not.toBe(analytics.reportId())
     } finally {
       localStorage.removeItem("zkm_bid")
     }
@@ -70,7 +66,7 @@ describe("base metrics identifier", () => {
     localStorage.removeItem("zkm_bid")
     localStorage.setItem("zkm_sid", "legacy-sid")
     localStorage.setItem("zkm_rid", "legacy-rid")
-    const sid = sessionId()
+    const sid = pageAnalytics().sessionId()
     expect(localStorage.getItem("zkm_sid")).toBeNull()
     expect(localStorage.getItem("zkm_rid")).toBeNull()
     expect(localStorage.getItem("zkm_bid")).not.toBeNull()
@@ -83,13 +79,17 @@ describe("base metrics identifier", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
     localStorage.setItem("zkm_bid", KNOWN_BASE)
     try {
-      const analytics = await import("../../src/lib/analytics")
-      analytics.bindAnalyticsConsent(() => true)
+      const { createAnalytics: freshAnalytics } = await import("../../src/lib/analytics")
+      const { captureLanding: freshLanding } = await import("../../src/lib/trafficSource")
+      const analytics = freshAnalytics(freshLanding(Date.now()), pageDemo)
+      analytics.bindConsent(() => true)
       analytics.fireEvent("send_submitted", { flow: "send" })
       const { sendErrorReport: freshSendErrorReport } = await import(
         "../../src/errors/shareErrorReport"
       )
-      await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
+      await expect(freshSendErrorReport({ title: "t", message: "m" }, analytics)).resolves.toBe(
+        true,
+      )
       expect(fetchSpy).toHaveBeenCalledTimes(2)
       const bodies = fetchSpy.mock.calls.map(
         ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
@@ -118,26 +118,27 @@ describe("storage-hostile environments", () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError")
     })
+    const analytics = pageAnalytics()
     try {
-      bindAnalyticsConsent(() => true)
-      expect(() => fireEvent("send_submitted", { flow: "send" })).not.toThrow()
-      expect(sessionId()).toBe(sessionId())
-      expect(reportId()).toBe(reportId())
-      expect(reportId()).not.toBe(sessionId())
+      analytics.bindConsent(() => true)
+      expect(() => analytics.fireEvent("send_submitted", { flow: "send" })).not.toThrow()
+      expect(analytics.sessionId()).toBe(analytics.sessionId())
+      expect(analytics.reportId()).toBe(analytics.reportId())
+      expect(analytics.reportId()).not.toBe(analytics.sessionId())
     } finally {
       getItem.mockRestore()
       setItem.mockRestore()
-      bindAnalyticsConsent(() => false)
     }
   })
 
   it("read-only storage (writes throw) still yields a stable id", () => {
     localStorage.removeItem("zkm_bid")
+    const analytics = pageAnalytics()
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError")
     })
     try {
-      expect(sessionId()).toBe(sessionId())
+      expect(analytics.sessionId()).toBe(analytics.sessionId())
     } finally {
       setItem.mockRestore()
     }
@@ -161,15 +162,6 @@ describe("viewportBucket", () => {
   })
 })
 
-describe("requestAmountBucket", () => {
-  it("reports any-amount links as 'any' and buckets the rest", () => {
-    expect(requestAmountBucket(0)).toBe("any")
-    expect(requestAmountBucket(Number.NaN)).toBe("any")
-    expect(requestAmountBucket(3)).toBe("<5")
-    expect(requestAmountBucket(2000)).toBe(">=1k")
-  })
-})
-
 // Demo mode drives UI reviews and recordings off fixture data; none of it may reach PostHog or
 // Postgres, even on an origin whose user granted consent.
 describe("demo mode", () => {
@@ -177,9 +169,9 @@ describe("demo mode", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
     try {
       await inDemoMode(async () => {
-        await expect(sendErrorReport({ title: "Demo", message: "fixture error" })).resolves.toBe(
-          true,
-        )
+        await expect(
+          sendErrorReport({ title: "Demo", message: "fixture error" }, pageAnalytics()),
+        ).resolves.toBe(true)
         expect(fetchSpy).not.toHaveBeenCalled()
       })
     } finally {
@@ -188,58 +180,31 @@ describe("demo mode", () => {
   })
 })
 
-describe("failureCode", () => {
-  // The dangerous shapes: a tag may contain hyphens, and the verification errors carry a bare wire
-  // name beside the account address with no @ anywhere. Both must reduce to a label.
-  it("labels a hyphenated tag without echoing the tag", () => {
-    expect(failureCode(new Error("@alice-bob is already taken"))).toBe("tag_taken")
-  })
-
-  it("degrades an unrecognised message to unknown rather than passing it through", () => {
-    expect(failureCode(new Error("@alice-bob.zk.money exploded at 0xbeef"))).toBe("unknown")
-  })
-
-  it("accepts non-Error throws", () => {
-    expect(failureCode("Google sign-in was cancelled")).toBe("signin_cancelled")
-  })
-
-  it("maps a backup passkey whose envelope did not open by the error's name", () => {
-    const err = new Error("passkey envelope: decrypt")
-    err.name = "PasskeyEnvelopeError"
-    expect(failureCode(err)).toBe("backup_envelope_failed")
-  })
-
-  it("gives a creation the browser mislabelled and left incomplete its own code", () => {
-    // Its own bucket, so the Safari cohort is not folded into the provider refusals.
-    const err = new Error("This browser didn't return everything the wallet needs from your phone.")
-    err.name = "IncompleteCreationError"
-    expect(failureCode(err)).toBe("passkey_incomplete_creation")
-  })
-
-  it("has no code for a browser that can't run passkeys, whichever way it says so", () => {
-    // Android web views and iOS app browsers; their refusal card must not change these codes.
-    const unsupported = new DOMException(
-      "Error connecting to Web Authentication service",
-      "NotSupportedError",
-    )
-    const closed = new DOMException(
-      "The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.",
-      "NotAllowedError",
-    )
-    expect(failureCode(unsupported)).toBe("unknown")
-    expect(failureCode(closed)).toBe("unknown")
-  })
-})
-
-describe("lapTimer", () => {
-  it("measures from creation to the first call, then between calls", () => {
-    const now = vi.spyOn(performance, "now")
-    now.mockReturnValueOnce(1000) // created
-    const lap = lapTimer()
-    now.mockReturnValueOnce(1250)
-    expect(lap()).toBe(250)
-    now.mockReturnValueOnce(1400)
-    expect(lap()).toBe(150)
-    now.mockRestore()
+describe("reportLanding", () => {
+  it("reports the first landing page in a tab, once", async () => {
+    vi.resetModules()
+    vi.stubEnv("VITE_ZKMONEY_API_URL", "/svc/usage")
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true } as Response))
+    vi.stubGlobal("fetch", fetch)
+    sessionStorage.removeItem("zkm.once.landing_viewed")
+    try {
+      const { createAnalytics: freshAnalytics } = await import("../../src/lib/analytics")
+      const { captureLanding: freshLanding } = await import("../../src/lib/trafficSource")
+      const analytics = freshAnalytics(freshLanding(Date.now()), pageDemo)
+      analytics.reportLanding("paylink")
+      analytics.reportLanding("signup")
+      expect(fetch).toHaveBeenCalledOnce()
+      const [url, init] = fetch.mock.calls[0]!
+      expect(url).toBe("/svc/usage/events")
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        event: "landing_viewed",
+        props: { page: "paylink" },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+      vi.resetModules()
+      sessionStorage.removeItem("zkm.once.landing_viewed")
+    }
   })
 })

@@ -9,12 +9,15 @@ import vm from "node:vm"
 
 const CANONICAL = "wallet.staging.zk.money"
 const CREDENTIAL = "Basic dGVzdDpwYXNz"
-
-const RP = "staging.zk.money"
-const ASSET_LINKS = JSON.stringify([
+const AASA = "/.well-known/apple-app-site-association"
+const LINKS = JSON.stringify({
+  applinks: { details: [{ appIDs: ["YL5MS3Z639.money.zk.mobile.staging"], components: [{ "/": "/link" }] }] },
+})
+const ASSET_LINKS = "/.well-known/assetlinks.json"
+const APP_LINKS = JSON.stringify([
   {
-    relation: ["delegate_permission/common.get_login_creds"],
-    target: { namespace: "android_app", package_name: "money.zk.android.poc", sha256_cert_fingerprints: ["AA:BB"] },
+    relation: ["delegate_permission/common.handle_all_urls"],
+    target: { namespace: "android_app", package_name: "money.zk.mobile.staging", sha256_cert_fingerprints: ["AB:CD"] },
   },
 ])
 
@@ -24,17 +27,12 @@ function load(
   canonical = CANONICAL,
   basicAuthRequired = true,
   readError = null,
-  rp = "",
-  assetLinks = "[]",
-  apexLinks = false,
+  wellKnown = {},
 ) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
     .replace("${wallet_hostname}", canonical)
     .replace("${basic_auth_required}", String(basicAuthRequired))
-    .replace("${rp_hostname}", rp)
-    // Terraform passes jsonencode(<json text>): a JS string literal.
-    .replace("${asset_links}", JSON.stringify(assetLinks))
-    .replace("${apex_links}", String(apexLinks))
+    .replace("${well_known}", JSON.stringify(wellKnown))
     .replace("import cf from 'cloudfront';", "")
     .replace("import crypto from 'crypto';", "")
   const context = {
@@ -177,65 +175,7 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   }
 })
 
-test("RP host: only GET/HEAD /.well-known/assetlinks.json is served, without the credential", async () => {
-  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, RP, ASSET_LINKS)
-  const get = await handler(request(RP, "/.well-known/assetlinks.json"))
-  assert.equal(get.statusCode, 200)
-  assert.equal(get.headers["content-type"].value, "application/json")
-  assert.deepEqual(JSON.parse(get.body), JSON.parse(ASSET_LINKS))
-  const head = await handler(request(RP, "/.well-known/assetlinks.json", undefined, "HEAD"))
-  assert.equal(head.statusCode, 200)
-  assert.equal(head.body, "")
-  for (const [uri, method] of [
-    ["/", "GET"],
-    ["/index.html", "GET"],
-    ["/svc/usage/events", "POST"],
-    ["/.well-known/webauthn", "GET"],
-    ["/.well-known/assetlinks.json", "POST"],
-  ]) {
-    assert.equal((await handler(request(RP, uri, CREDENTIAL, method))).statusCode, 404, `${method} ${uri}`)
-  }
-  // The wallet alias keeps its gate and never answers the asset links.
-  assert.equal((await handler(request(CANONICAL, "/.well-known/assetlinks.json"))).statusCode, 401)
-})
-
-test("RP host: without Android apps the apex is not special", async () => {
-  const handler = load({}, CANONICAL, false)
-  assert.equal((await handler(request(RP, "/.well-known/assetlinks.json"))).statusCode, 404)
-})
-
-test("apex short links: /p, /r, /connect and /pay/<tag> redirect to the wallet's pages, without the credential", async () => {
-  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, RP, ASSET_LINKS, true)
-  for (const [uri, page] of [
-    ["/p", "/link"],
-    ["/r", "/request"],
-    ["/connect", "/connect"],
-    ["/pay/river", "/pay/river"],
-  ]) {
-    for (const method of ["GET", "HEAD"]) {
-      const res = await handler(request(RP, uri, undefined, method))
-      assert.equal(res.statusCode, 302, `${method} ${uri}`)
-      assert.equal(res.headers.location.value, `https://${CANONICAL}${page}`)
-    }
-  }
-  assert.equal((await handler(request(RP, "/.well-known/assetlinks.json"))).statusCode, 200)
-  for (const [uri, method] of [
-    ["/", "GET"],
-    ["/link", "GET"],
-    ["/p/extra", "GET"],
-    ["/pay/a/b", "GET"],
-    ["/p", "POST"],
-  ]) {
-    assert.equal((await handler(request(RP, uri, CREDENTIAL, method))).statusCode, 404, `${method} ${uri}`)
-  }
-})
-
-test("apex short links: off, the apex redirects nothing", async () => {
-  const handler = load({}, CANONICAL, false, null, RP, ASSET_LINKS)
-  assert.equal((await handler(request(RP, "/p"))).statusCode, 404)
-})
-
-test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
+test("link previews and Home Screen files: GET and HEAD of /og.png, the icons, the manifest, the startup images, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
   const PREVIEW = "wallet-pr-12.staging.zk.money"
   const served = [
     ["/og.png", "/og.png"],
@@ -243,6 +183,11 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and 
     ["/link", "/link.html"],
     ["/request", "/request.html"],
     ["/pay/river", "/pay.html"],
+    ["/manifest.webmanifest", "/manifest.webmanifest"],
+    ["/apple-touch-icon.png", "/apple-touch-icon.png"],
+    ["/icon-192.png", "/icon-192.png"],
+    ["/icon-512.png", "/icon-512.png"],
+    ["/startup/1206x2622.png", "/startup/1206x2622.png"],
   ]
   // Gated, key missing, key unreadable: the exemption never reads
   // the credential, so the preview paths serve while every protected path still fails closed.
@@ -310,6 +255,12 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and 
     "/assets/og.png",
     "/favicon.png/",
     "/assets/favicon.png",
+    "/manifest.json",
+    "/icon-1024.png",
+    "/assets/icon-512.png",
+    "/startup/",
+    "/startup/x.png",
+    "/startup/1206x2622.png/",
     "/assets/app.js",
     "/bridge.html",
     "/svc/usage",
@@ -331,6 +282,60 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link, /request and 
     }
     assert.equal((await handler(request(host, "/link.html", CREDENTIAL))).uri, `${prefix}/link.html`)
   }
+})
+
+test("the wallet alias answers the AASA as JSON to GET and HEAD, whatever the credential's state", async () => {
+  for (const [condition, keys, readError] of [
+    ["armed", { "basic-auth": CREDENTIAL }, null],
+    ["key missing", {}, null],
+    ["key unreadable", { "basic-auth": CREDENTIAL }, new Error("KVS unavailable")],
+  ]) {
+    const handler = load(keys, CANONICAL, true, readError, { [AASA]: LINKS })
+    const get = await handler(request(CANONICAL, AASA))
+    assert.equal(get.statusCode, 200, condition)
+    assert.equal(get.headers["content-type"].value, "application/json", condition)
+    assert.equal(get.body, LINKS, condition)
+    const head = await handler(request(CANONICAL, AASA, undefined, "HEAD"))
+    assert.equal(head.statusCode, 200, condition)
+    assert.equal(head.body, "", condition)
+  }
+})
+
+test("the AASA is the wallet alias's alone: other hosts, methods and paths keep the gate, and a tier with no app serves none", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, { [AASA]: LINKS })
+  for (const host of ["wallet-pr-12.staging.zk.money", "d123.cloudfront.net", "wallet.zk.money", undefined]) {
+    assert.equal((await handler(request(host, AASA))).statusCode, 401, `${host}`)
+  }
+  for (const method of ["POST", "OPTIONS", "PUT", "PATCH", "DELETE"]) {
+    assert.equal((await handler(request(CANONICAL, AASA, undefined, method))).statusCode, 401, method)
+  }
+  for (const path of [
+    AASA + ".json",
+    AASA + "/",
+    "/apple-app-site-association",
+    "/.well-known/assetlinks.json",
+    "/__proto__",
+  ]) {
+    assert.equal((await handler(request(CANONICAL, path))).statusCode, 401, path)
+  }
+  const none = load({}, CANONICAL, false)
+  assert.equal((await none(request(CANONICAL, AASA))).uri, "/index.html")
+})
+
+test("the wallet alias answers its asset links beside the AASA, to GET and HEAD, and only there", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, { [AASA]: LINKS, [ASSET_LINKS]: APP_LINKS })
+  for (const [uri, document] of [
+    [AASA, LINKS],
+    [ASSET_LINKS, APP_LINKS],
+  ]) {
+    const get = await handler(request(CANONICAL, uri))
+    assert.equal(get.statusCode, 200, uri)
+    assert.equal(get.headers["content-type"].value, "application/json", uri)
+    assert.equal(get.body, document, uri)
+    assert.equal((await handler(request(CANONICAL, uri, undefined, "HEAD"))).body, "", uri)
+  }
+  assert.equal((await handler(request("wallet-pr-12.staging.zk.money", ASSET_LINKS))).statusCode, 401)
+  assert.equal((await handler(request(CANONICAL, ASSET_LINKS, undefined, "POST"))).statusCode, 401)
 })
 
 test("metrics: only the two exact POST paths on the wallet alias bypass basic auth", async () => {

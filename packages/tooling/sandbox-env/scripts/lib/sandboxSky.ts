@@ -1,23 +1,28 @@
 /**
- * Sky savings as a bridge of the sandbox deployment, laid out as staging's: mock USDS, DaiUsds and sUSDS, an sUSDS
- * Portal from the deployment's own PortalFactory, the SkyWithdrawalExecutor that redeems the Portal's withdrawals to
- * DAI, and the SkyEscrowFactory that moves funds between the DAI and sUSDS Portals.
+ * Sky savings as a bridge of the sandbox deployment, laid out as staging's: USDS, DaiUsds and sUSDS (mocks, or the
+ * contracts the caller names), an sUSDS Portal from the deployment's own PortalFactory, the SkyWithdrawalExecutor
+ * that redeems the Portal's withdrawals to DAI, and the SkyEscrowFactory that moves funds between the DAI and sUSDS
+ * Portals.
  */
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { MintableTokenAbi, MintableTokenBytecode, deployProverSubsidy } from "@oxide/l1-contracts"
-import { MockDaiUsdsAbi, MockDaiUsdsBytecode } from "@oxide/l1-contracts/abis/MockDaiUsds.js"
-import { MockSUsdsAbi, MockSUsdsBytecode } from "@oxide/l1-contracts/abis/MockSUsds.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import { deployProverSubsidy } from "@oxide/l1-contracts/deploy/index.js"
+import { MockDaiUsdsAbi, MockDaiUsdsBytecode } from "@obsidion/l1-contracts/abis/MockDaiUsds.js"
+import { MockSUsdsAbi, MockSUsdsBytecode } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import {
   SkyEscrowFactoryAbi,
   SkyEscrowFactoryBytecode,
-} from "@oxide/l1-contracts/abis/SkyEscrowFactory.js"
+} from "@obsidion/l1-contracts/abis/SkyEscrowFactory.js"
 import {
   SkyWithdrawalExecutorAbi,
   SkyWithdrawalExecutorBytecode,
-} from "@oxide/l1-contracts/abis/SkyWithdrawalExecutor.js"
+} from "@obsidion/l1-contracts/abis/SkyWithdrawalExecutor.js"
 import type { Abi, Address, Hex } from "viem"
+import type { SkyContracts } from "./sandboxFork.js"
+
+type Deploy = (abi: Abi, bytecode: Hex, args: readonly unknown[]) => Promise<Address>
 
 export interface SkyBridge {
   sUsds: Address
@@ -39,17 +44,16 @@ export async function deploySkyBridge(params: {
   priceFeed: EthAddress
   /** Publishes the L2 token and deploys the Portal of `underlying` from the deployment's factory. */
   deployPortal: (underlying: Address) => Promise<{ portal: EthAddress; l2Token: string }>
+  /** Sky contracts already on the L1, bound in place of the mocks. */
+  existing?: Omit<SkyContracts, "dai">
 }): Promise<SkyBridge> {
   const { client, dai } = params
   const owner = params.owner.toString() as Address
-  const deploy = async (abi: Abi, bytecode: Hex, args: readonly unknown[]): Promise<Address> =>
+  const deploy: Deploy = async (abi, bytecode, args) =>
     (await deployL1Contract(client, abi, bytecode, args)).address.toString() as Address
 
-  console.log("Deploying the Sky L1 contracts...")
   const deployedAtBlock = String(await client.getBlockNumber())
-  const usds = await deploy(MintableTokenAbi, MintableTokenBytecode, ["USDS", "USDS", 18])
-  const daiUsds = await deploy(MockDaiUsdsAbi, MockDaiUsdsBytecode, [dai, usds, owner])
-  const sUsds = await deploy(MockSUsdsAbi, MockSUsdsBytecode, [usds, owner])
+  const { usds, daiUsds, sUsds } = params.existing ?? (await deployMockSky(deploy, dai, owner))
 
   console.log("Publishing zk-sUSDS and deploying its portal...")
   const { portal, l2Token } = await params.deployPortal(sUsds)
@@ -76,4 +80,16 @@ export async function deploySkyBridge(params: {
     proverSubsidy: proverSubsidy.toString() as Address,
     skyEscrowFactory,
   }
+}
+
+async function deployMockSky(
+  deploy: Deploy,
+  dai: Address,
+  owner: Address,
+): Promise<Omit<SkyContracts, "dai">> {
+  console.log("Deploying the Sky L1 contracts...")
+  const usds = await deploy(MintableTokenAbi, MintableTokenBytecode, ["USDS", "USDS", 18])
+  const daiUsds = await deploy(MockDaiUsdsAbi, MockDaiUsdsBytecode, [dai, usds, owner])
+  const sUsds = await deploy(MockSUsdsAbi, MockSUsdsBytecode, [usds, owner])
+  return { usds, daiUsds, sUsds }
 }

@@ -1,6 +1,6 @@
 /**
- * The PRF → MSK reduction with the real `Fr`, against the vectors @obsidion/passkey-web's
- * Aztec-free derivation is pinned to. mskPrf.test.ts mocks `Fr` and cannot host this.
+ * The PRF → MSK reduction with the real `Fr`, against the shared reduction vectors. mskPrf.test.ts
+ * mocks `Fr` and cannot host this.
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"

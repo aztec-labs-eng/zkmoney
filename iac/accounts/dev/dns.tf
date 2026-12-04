@@ -10,3 +10,9 @@ resource "aws_route53_zone" "service" {
     prevent_destroy = true
   }
 }
+
+resource "aws_route53_zone" "plyg" {
+  name = "plyg.zk.money"
+  tags = { env = "playground" }
+  lifecycle { prevent_destroy = true }
+}

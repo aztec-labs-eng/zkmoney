@@ -53,6 +53,12 @@ describe("planMove with notes only", () => {
     expect(amounts(plan)).toEqual([CAP, 50n * DAI])
   })
 
+  it("refuses a cap that is not positive", () => {
+    expect(() => planMove(shape([DAI]), 0n, NONE)).toThrow(
+      expect.objectContaining({ code: "invariant" }),
+    )
+  })
+
   it("plans nothing over an empty balance", () => {
     expect(planMove(shape([]), CAP, NONE)).toEqual({ chunks: [], m: 0, bound: "exact" })
   })
@@ -101,6 +107,27 @@ describe("planMove with an unknown deposit set", () => {
       { amount: 50n * DAI, proven: false },
     ])
     expect(plan.bound).toBe("upper")
+  })
+
+  it.each<[string, bigint[], bigint, { amount: bigint; proven: boolean }[]]>([
+    [
+      "notes and a deposit under the cap go as one attempt",
+      [737n * (DAI / 100n)],
+      DAI / 100n,
+      [{ amount: 738n * (DAI / 100n), proven: false }],
+    ],
+    [
+      "the notes past 18 go first, then the rest with the deposits",
+      Array(20).fill(DAI),
+      DAI / 100n,
+      [
+        { amount: 18n * DAI, proven: true },
+        { amount: 2n * DAI + DAI / 100n, proven: false },
+      ],
+    ],
+  ])("%s", (_, notes, depositTotal, chunks) => {
+    const s: SpendShape = { notes, depositTotal, balance: sum(notes) + depositTotal }
+    expect(planMove(s, CAP, UNKNOWN).chunks).toEqual(chunks)
   })
 
   it("always makes progress", () => {

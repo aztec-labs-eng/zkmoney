@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit && eslint",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
     "test": "vitest run",
@@ -28,13 +28,14 @@
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",
+    "@obsidion/metrics-policy": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",
     "@types/pg": "^8.11.11",
     "eslint": "^9.36.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "typescript": "5.7.3"

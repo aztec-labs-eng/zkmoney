@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const SCRIPT = join(REPO_ROOT, ".github/scripts/publish-manifest.sh")
+const SCRIPT = join(REPO_ROOT, "packages/tooling/deployctl/bash/config_profile/snapshot_config_profile.sh")
 const dirs: string[] = []
 
 function harness(current: unknown | undefined, previous?: unknown, target = "staging") {
@@ -50,13 +50,14 @@ case "$2:$key" in
 esac`,
   )
   const run = (bootstrap: boolean, noPrevious = false) =>
-    spawnSync("bash", [SCRIPT, "snapshot-current", target], {
+    spawnSync("bash", [SCRIPT, target], {
       cwd: REPO_ROOT,
       encoding: "utf8",
       env: {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         READ_SSM_FACTS_BIN: join(bin, "read-ssm-facts.sh"),
+        DEPLOY_TARGETS_DIR: join(dir, "targets"),
         MANIFEST_AZTEC_VERSION: "v6",
         MANIFEST_DIR: out,
         GITHUB_OUTPUT: outputPath,

@@ -10,11 +10,13 @@
 !*.tfvars.example
 tfplan
 *.tfplan
-# tf-plan.sh / tf-apply.sh render these from the plan; plan.json embeds prior_state.
+# deployctl's infra scripts render these from the plan; plan.json embeds prior_state.
 plan.json
 plan.txt
 plan_output.txt
 crash.log
+# The resolver's origin authorizer, zipped by its archive_file at plan time.
+.origin-authorizer.zip
 override.tf
 override.tf.json
 *_override.tf

@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test"
+import { FIRST_LOAD_MS } from "../support/onboarding"
+import { expect, test } from "../support/test"
 import {
   continueSignIn,
   collectPageErrors,
@@ -60,7 +61,8 @@ test("home boots the PXE against the local stack with no console errors", async 
 
 // A browser that last ran a build keeping wallet state in localStorage: its session, cached key
 // included, at the top level, in this rollup's partition and in another's. None of it is read, and
-// the boot removes it; device, third-party and live sign-in relay keys stay.
+// the boot removes it, with an older build's Google sign-in relay; device and third-party keys
+// stay.
 test("old wallet keys in localStorage are removed at boot and never read", async ({
   page,
   request,
@@ -81,10 +83,10 @@ test("old wallet keys in localStorage are removed at boot and never read", async
     for (const [key, value] of Object.entries(SESSION)) old[`${prefix}${key}`] = value
     old[`${prefix}webwallet.msk`] = cachedKey
   }
+  old[`rollup.${rollup}.obsidion-google-callback-alive:s`] = "0"
   const kept = {
     "webwallet.hide-balances": "true",
     "rk-recent": "third-party",
-    [`rollup.${rollup}.obsidion-google-callback-alive:s`]: "0",
   }
   await page.addInitScript(
     (seed) => {
@@ -96,7 +98,7 @@ test("old wallet keys in localStorage are removed at boot and never read", async
   )
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
-  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: FIRST_LOAD_MS })
 
   const stored = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))
   await expect
@@ -115,7 +117,7 @@ test("old wallet keys in localStorage are removed at boot and never read", async
 test("visiting the wallet without an identity redirects to the claim page", async ({ page }) => {
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
-  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: FIRST_LOAD_MS })
 })
 
 test("a passkey without a completed claim also redirects to the claim page", async ({ page }) => {
@@ -131,7 +133,9 @@ test("a passkey without a completed claim also redirects to the claim page", asy
 
 test("claim landing renders without waiting for the PXE", async ({ page }) => {
   await page.goto("/claim/smoketest")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   // The claim-link handle prefills the input, so the valid check and the CTA are live.
   await expect(page.getByTestId("handle-valid-check")).toBeVisible()
   await expect(page.getByTestId("unlock-access")).toBeEnabled()

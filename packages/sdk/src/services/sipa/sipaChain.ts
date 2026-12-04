@@ -1,12 +1,13 @@
 /**
  * The L1 logs every tracked SIPA shares, read for any number of SIPAs per request. Each filter names
  * its SIPAs in an indexed topic: the portal's deposits by commitment, token transfers by sender or
- * recipient. See docs/bridge/sipa-pipeline.md.
+ * recipient.
  */
 
 import type { Address, Hex, PublicClient } from "viem"
 import { erc20Abi, parseEventLogs } from "viem"
-import { OxidePortalEventsAbi, SIPAAbi } from "@oxide/l1-contracts"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
+import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
 
 /** Topic values per filter. */
@@ -66,7 +67,7 @@ type RawLog = {
 
 /** Every `Deposit` of `portals` to one of `commitments` in `[fromBlock, toBlock]`, in chain order. */
 export async function readPortalDeposits(
-  publicClient: PublicClient,
+  publicClient: Pick<PublicClient, "getContractEvents">,
   portals: readonly Address[],
   commitments: readonly Hex[],
   fromBlock: bigint,

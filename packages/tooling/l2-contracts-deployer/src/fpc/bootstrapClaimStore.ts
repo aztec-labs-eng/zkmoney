@@ -51,7 +51,7 @@ export interface BootstrapClaimStore {
   clear(address: string): Promise<void>
 }
 
-/** Also named in `.github/scripts/contracts-deploy.sh`, which round-trips it through S3. */
+/** Also named in `packages/tooling/deployctl/bash/contracts/run_contract_deployer.sh`, which round-trips it through S3. */
 export const BOOTSTRAP_CLAIM_FILE = "passwordFpcBootstrap.json"
 
 interface StoreFile {

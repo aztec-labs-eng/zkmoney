@@ -2,7 +2,8 @@
  * The reader runs against a real viem client over an in-memory `eth_getLogs`, so the event filter
  * is encoded to topics and the portal's `WithdrawalOrRefund` logs are decoded exactly as on L1.
  */
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   type Hex,
   type PublicClient,
@@ -11,10 +12,13 @@ import {
   encodeAbiParameters,
   encodeEventTopics,
   numberToHex,
+  parseAbi,
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
+import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
 import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
+import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
 
 const PORTAL = ("0x" + "1A".repeat(20)) as Hex
 const OTHER_PORTAL = ("0x" + "88".repeat(20)) as Hex
@@ -38,19 +42,11 @@ interface Release {
   tx: Hex
 }
 
-type Topic = Hex | Hex[] | null
-
-function topicMatches(filter: Topic | undefined, topic: Hex | undefined) {
-  if (filter === undefined || filter === null) return true
-  const wanted = Array.isArray(filter) ? filter : [filter]
-  return wanted.some((t) => t.toLowerCase() === topic?.toLowerCase())
-}
-
 /** A viem client whose node holds `releases`, recording each `eth_getLogs` range it serves. */
 function chain(releases: Release[], head = 1_000n) {
   const ranges: [bigint, bigint][] = []
-  const logs = releases.map((release, i) => ({
-    address: (release.portal ?? PORTAL).toLowerCase() as Hex,
+  const logs: HeldLog[] = releases.map((release) => ({
+    address: release.portal ?? PORTAL,
     topics: encodeEventTopics({
       abi: OxidePortalAbi,
       eventName: "WithdrawalOrRefund",
@@ -59,31 +55,13 @@ function chain(releases: Release[], head = 1_000n) {
     data: encodeAbiParameters([{ type: "uint256" }], [1_000n]),
     blockNumber: release.block,
     transactionHash: release.tx,
-    logIndex: i,
   }))
   const request = vi.fn(async ({ method, params }: { method: string; params?: unknown }) => {
     if (method === "eth_blockNumber") return numberToHex(head)
     if (method !== "eth_getLogs") throw new Error(`unexpected ${method}`)
-    const [filter] = params as [{ address: Hex; topics: Topic[]; fromBlock: Hex; toBlock: Hex }]
-    const from = BigInt(filter.fromBlock)
-    const to = BigInt(filter.toBlock)
-    ranges.push([from, to])
-    return logs
-      .filter(
-        (log) =>
-          log.address === filter.address.toLowerCase() &&
-          log.blockNumber >= from &&
-          log.blockNumber <= to &&
-          filter.topics.every((topic, i) => topicMatches(topic, log.topics[i])),
-      )
-      .map((log) => ({
-        ...log,
-        blockNumber: numberToHex(log.blockNumber),
-        logIndex: numberToHex(log.logIndex),
-        blockHash: "0x" + "bb".repeat(32),
-        transactionIndex: "0x0",
-        removed: false,
-      }))
+    const [filter] = params as [LogFilter]
+    ranges.push([BigInt(filter.fromBlock), BigInt(filter.toBlock)])
+    return getLogs(logs, filter)
   })
   const client = createPublicClient({ transport: custom({ request }) }) as PublicClient
   return { client, request, ranges }
@@ -175,17 +153,17 @@ describe("resolveL1TxHash", () => {
     expect(request.mock.calls.map(([{ method }]) => method)).toEqual(["eth_getLogs"])
   })
 
-  it("never throws — swallows RPC errors and returns undefined (cosmetic link)", async () => {
+  it("propagates RPC errors: the release decides whether a payout was recovered", async () => {
     const headDown = {
       getBlockNumber: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    expect(await reader(headDown).resolveL1TxHash(WID_A)).toBeUndefined()
+    await expect(reader(headDown).resolveL1TxHash(WID_A)).rejects.toThrow("rpc down")
 
     const logsDown = {
       getBlockNumber: vi.fn(async () => 10n),
       getContractEvents: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    expect(await reader(logsDown).resolveL1TxHash(WID_A)).toBeUndefined()
+    await expect(reader(logsDown).resolveL1TxHash(WID_A)).rejects.toThrow("rpc down")
   })
 })
 
@@ -202,5 +180,74 @@ describe("l1TxTimestampMs", () => {
       getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("not found"))),
     } as unknown as PublicClient
     expect(await reader(missing).l1TxTimestampMs!(TX1)).toBeUndefined()
+  })
+})
+
+describe("recoveryIn", () => {
+  const TO = ("0x" + "c3".repeat(20)) as Hex
+  const recovered = (executor: Hex, withdrawalId: Hex) => ({
+    address: executor,
+    topics: encodeEventTopics({
+      abi: StablecoinWithdrawalExecutorAbi,
+      eventName: "Recovered",
+      args: { withdrawalId, recipient: TO },
+    }),
+    data: encodeAbiParameters([{ type: "uint256" }], [99n]),
+    blockNumber: 7n,
+    transactionHash: TX1,
+    logIndex: 0,
+  })
+  const receipt = (logs: ReturnType<typeof recovered>[]) =>
+    ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
+
+  it("reads who the executor's recover paid for the withdrawal, and how much", async () => {
+    const client = receipt([recovered(EXECUTOR, WID_B), recovered(EXECUTOR, WID_A)])
+    expect(await reader(client).recoveryIn!(TX1, EXECUTOR, WID_A)).toEqual({
+      recipient: expect.stringMatching(new RegExp(TO, "i")),
+      amount: 99n,
+    })
+  })
+
+  it("is undefined for a usual release, or another contract's log", async () => {
+    expect(await reader(receipt([])).recoveryIn!(TX1, EXECUTOR, WID_A)).toBeUndefined()
+    const other = receipt([recovered(OTHER_PORTAL, WID_A)])
+    expect(await reader(other).recoveryIn!(TX1, EXECUTOR, WID_A)).toBeUndefined()
+  })
+
+  it("propagates RPC errors: the answer decides the record's phase", async () => {
+    const down = {
+      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
+    } as unknown as PublicClient
+    await expect(reader(down).recoveryIn!(TX1, EXECUTOR, WID_A)).rejects.toThrow("rpc down")
+  })
+})
+
+describe("gasShareIn", () => {
+  const WETH = MAINNET_WETH.toString() as Hex
+  const WITHDRAWAL = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
+  const unwrapped = (weth: Hex, src: Hex, wad: bigint) => ({
+    address: weth,
+    topics: encodeEventTopics({ abi: WITHDRAWAL, eventName: "Withdrawal", args: { src } }),
+    data: encodeAbiParameters([{ type: "uint256" }], [wad]),
+    blockNumber: 7n,
+    transactionHash: TX1,
+    logIndex: 0,
+  })
+  const receipt = (logs: ReturnType<typeof unwrapped>[]) =>
+    ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
+
+  it("reads the ETH the executor unwrapped from WETH, and none when it skipped the share", async () => {
+    const paid = receipt([unwrapped(WETH, OTHER_PORTAL, 5n), unwrapped(WETH, EXECUTOR, 7n)])
+    expect(await reader(paid).gasShareIn!(TX1, EXECUTOR)).toBe(7n)
+    expect(await reader(receipt([])).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+    const forged = receipt([unwrapped(OTHER_PORTAL, EXECUTOR, 7n)])
+    expect(await reader(forged).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+  })
+
+  it("propagates RPC errors: the answer decides what the screens say arrived", async () => {
+    const down = {
+      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
+    } as unknown as PublicClient
+    await expect(reader(down).gasShareIn!(TX1, EXECUTOR)).rejects.toThrow("rpc down")
   })
 })

@@ -1,0 +1,86 @@
+name: Publish feature config
+
+# Each cdn-{production,staging} environment supplies AWS_ROLE_ARN for a role that trusts it.
+# Provision the environments and roles separately.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target whose committed feature config will be published
+        required: true
+        type: choice
+        options: [staging, prod]
+      dry_run:
+        description: Validate and show the publication plan without writing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-feature-config-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cdn-${{ inputs.target == 'prod' && 'production' || inputs.target }}
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - name: Check publish configuration
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ "$TARGET" = prod ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Production feature config must be published from main"
+            exit 1
+          fi
+          if [ -z "$AWS_ROLE_ARN" ]; then
+            echo "::error::Set AWS_ROLE_ARN in the selected GitHub environment"
+            exit 1
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Resolve target
+        id: target
+        run: |
+          node packages/tooling/deployctl/src/target/write_resolved_target.ts \
+            "$TARGET" "$RUNNER_TEMP/feature-config-target.json"
+          jq -r '"aws_region=\(.awsRegion)", "generation=\(.generation)"' \
+            "$RUNNER_TEMP/feature-config-target.json" >> "$GITHUB_OUTPUT"
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter '@obsidion/config-service-host...' --ignore-scripts
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ steps.target.outputs.aws_region }}
+          role-session-name: feature-config-${{ github.run_id }}
+          role-duration-seconds: 1800
+
+      - name: Publish feature config
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ steps.target.outputs.generation }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          # The publisher's config-client/core dependencies expose their TypeScript sources.
+          NODE_OPTIONS: --conditions=source
+        run: |
+          args=("$TARGET")
+          [ "$DRY_RUN" != true ] || args+=(--dry-run)
+          packages/tooling/deployctl/bash/config_profile/publish_features.sh "${args[@]}"

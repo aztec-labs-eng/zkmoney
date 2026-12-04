@@ -5,12 +5,12 @@
  * counts, same bar as L2 send verification.
  */
 import { depositAmounts } from "../services/deposits/depositAmounts.js"
-import type { SIPADepositRecord } from "../services/deposits/SIPADepositStore.js"
-import type { StoredRequest } from "../../engine/requests.js"
+import type { SipaDeposit } from "../../engine/deposits/sipaDeposits"
+import type { StoredRequest } from "../../engine/messaging/requests.js"
 
 type SipaFulfillmentRecord = Pick<
-  SIPADepositRecord,
-  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "claimTxHash" | "sweepTxHash"
+  SipaDeposit,
+  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "sweepTxHash"
 >
 
 type SipaFulfillmentRequest = Pick<StoredRequest, "direction" | "sipaAddress" | "amountAtomic">
@@ -27,15 +27,4 @@ export function sipaDepositFulfillsRequest(
   const requested = BigInt(request.amountAtomic ?? "0")
   if (requested === 0n) return true
   return depositAmounts(record).netAtomic >= requested
-}
-
-/** Lowercased SIPA addresses stamped on stored requests — Activity hides matching deposits. */
-export function requestLinkedSipaAddresses(
-  requests: ReadonlyArray<Pick<StoredRequest, "sipaAddress">>,
-): Set<string> {
-  const out = new Set<string>()
-  for (const request of requests) {
-    if (request.sipaAddress) out.add(request.sipaAddress.toLowerCase())
-  }
-  return out
 }

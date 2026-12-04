@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { parseGwei, type Address, type PublicClient } from "viem"
-import { ETH_USD_FEED_DECIMALS } from "@oxide/oxide-client/eth_usd_price_feed.js"
-import { estimateL1OperationFeeValues } from "@oxide/oxide-client/l1_operation_quote.js"
+import { ETH_USD_FEED_DECIMALS } from "@obsidion/app-client/eth_usd_price_feed.js"
+import { estimateL1OperationFeeValues } from "@obsidion/app-client/l1_operation_quote.js"
 import {
   PAR_TIP_TOKEN,
   ethUsdFeedOf,
@@ -10,6 +10,7 @@ import {
   tipQuote,
   type TipTokenPrice,
 } from "../../../src/oxide/tip/tipQuote.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const NOW = 1_800_000_000n
 const ETH_FEED = ethUsdFeedOf({ chainId: 1n }).toLowerCase()
@@ -26,7 +27,7 @@ function fakeClient({
   updatedAt = NOW,
   tokenUpdatedAt = NOW,
 } = {}) {
-  return {
+  return withMulticall({
     getBlock: vi.fn(async () => ({ ...BLOCK, timestamp: NOW })),
     estimateMaxPriorityFeePerGas: vi.fn(async () => parseGwei("1")),
     readContract: vi.fn(
@@ -37,7 +38,7 @@ function fakeClient({
           : [1n, usdPerToken, 0n, tokenUpdatedAt, 1n]
       },
     ),
-  }
+  })
 }
 
 async function tipIn(token: TipTokenPrice, client = fakeClient()) {

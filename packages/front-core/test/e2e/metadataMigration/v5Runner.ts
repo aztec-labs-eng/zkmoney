@@ -17,14 +17,14 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
-import { fetchArtifact, runnerSpawnArgs, unpackArtifact } from "@oxide/migration-lib/artifact.js"
-import { RunnerClient } from "@oxide/migration-lib/runner_client.js"
-import { sourceProtocol } from "@oxide/migration-lib/scenarios.js"
+import { fetchArtifact, runnerSpawnArgs, unpackArtifact } from "@obsidion/migration-lib/artifact.js"
+import { RunnerClient } from "@obsidion/migration-lib/runner_client.js"
+import { sourceProtocol } from "@obsidion/migration-lib/scenarios.js"
 import {
   isFromCheckout,
   readSourceList,
   type PinnedSource,
-} from "@oxide/migration-lib/source_list.js"
+} from "@obsidion/migration-lib/source_list.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import {
   createPublicClient,
@@ -43,10 +43,10 @@ import {
 import { foundry } from "viem/chains"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 
-/** The pinned Oxide v5 release in vendor/oxide's source list. */
+/** The pinned Oxide v5 release in migration-lib's source list. */
 const SOURCE_ID = "oxide-v1-aztec-v5"
 const SOURCE_LIST = fileURLToPath(
-  new URL("../../../../../vendor/oxide/migration/sources.json", import.meta.url),
+  new URL("../../../../migration-lib/migration/sources.json", import.meta.url),
 )
 const ENCLAVE = fileURLToPath(new URL("./v5Enclave.mjs", import.meta.url))
 const RUNNER_CALL = { timeoutMs: 20 * 60_000 }
@@ -104,6 +104,14 @@ async function downloadReleaseAsset(file: string, dir: string) {
   const partial = join(dir, `${file}.partial`)
   await pipeline(Readable.fromWeb(download.body as ReadableStream), createWriteStream(partial))
   await rename(partial, join(dir, file))
+}
+
+/**
+ * Downloads the pinned runner artifact into `dir`, for `MIGRATION_SOURCE_ARTIFACTS` to name: CI fetches it before the
+ * suite's isolated container starts, which holds no token.
+ */
+export async function downloadPinnedV5Runner(dir: string) {
+  await downloadReleaseAsset((await pinnedSource()).artifact.file, dir)
 }
 
 /**
@@ -291,7 +299,8 @@ export type V5Source = Awaited<ReturnType<typeof startV5Source>>
 /**
  * Funds `owner`'s v5 address and freezes the source: the test deposits each `V5_DEPOSITS` amount, and a runner
  * scenario of its own carries them into a proven block. Then `destinationRollup` becomes canonical in the source
- * Registry, the runner freezes the portal as a non-owner, and the source node keeps serving the frozen chain.
+ * Registry and the runner freezes the portal as a non-owner. With `readFrom: "live-node"` the source node keeps
+ * serving the frozen chain. With `"snapshot"` the runner captures the chain, stops the node and serves the snapshot.
  */
 export async function fundAndFreezeV5Source(
   v5: V5Source,
@@ -300,6 +309,7 @@ export async function fundAndFreezeV5Source(
     l1: WalletClient
     owner: AztecAddress
     destinationRollup: Address
+    readFrom: "live-node" | "snapshot"
     /** The owner's deposits. `V5_DEPOSITS` by default. */
     deposits?: readonly bigint[]
     /** Settled notes the runner sends to outside owners before the freeze, `amount` split in `notes`. */
@@ -366,8 +376,19 @@ export async function fundAndFreezeV5Source(
     await anvil.stopImpersonatingAccount({ address: owner })
   }
   await v5.runner.call("freeze", { portal: v5.start.portals[0]!.label }, RUNNER_CALL)
-  await v5.runner.call("capture", { readFrom: "live-node" }, RUNNER_CALL)
+  const { frozenChain } = await v5.runner.call("capture", { readFrom: o.readFrom }, RUNNER_CALL)
+  const nodeUrl = frozenChain.url ?? v5.nodeUrl
+  if (o.readFrom === "snapshot") {
+    if (nodeUrl === v5.nodeUrl) throw new Error("The v5 runner returned no snapshot URL")
+    const answered = await fetch(v5.nodeUrl, { signal: AbortSignal.timeout(5_000) }).then(
+      () => true,
+      () => false,
+    )
+    if (answered) throw new Error("The v5 source node still answers after the snapshot capture")
+  }
   return {
+    /** Where a wallet reads the frozen chain. */
+    nodeUrl,
     descriptors,
     /** Who sent the seeded notes: the owners' wallets find them only with these as senders. */
     senders: [...senders],

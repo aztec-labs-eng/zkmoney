@@ -3,7 +3,11 @@ import type { Logger } from "@aztec-labs/foundation/log"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { Contract, type SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import {
+  Contract,
+  DefaultWaitOpts,
+  type SendInteractionOptions,
+} from "@aztec-labs/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { type Account, type BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -23,7 +27,7 @@ import {
   waitForSandboxL1ToL2Message,
   type EmptyTxFeePaymentMethod,
 } from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest, pxeDataDirectory } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 import type { PXE, PXECreationOptions } from "@aztec-labs/pxe/server"
@@ -34,6 +38,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { waitForTx } from "@aztec-labs/aztec.js/node"
 import { sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { sandboxTokenImmutables } from "./oxide/sandboxTokenImmutables.js"
 dotenv.config()
 
 // SDK unit tests use `test_token` as the asset rather than the production
@@ -66,19 +71,48 @@ export interface TestSetupResult {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
+/** The in-process light node test/lightnode/setup.ts starts for this file, when LIGHT_NODE is set. */
+const lightNode = (globalThis as { __lightNode?: AztecNode }).__lightNode
+/** Each file's light node is a new chain, so its PXE stores must not be reused across files. */
+const pxeRun = lightNode ? `-${Math.random().toString(16).slice(2, 10)}` : ""
+export const getTestNode = (): AztecNode => lightNode ?? createAztecNodeClient(SANDBOX_URL)
+/** Where this file's `setupTest` PXE keeps its store. */
+export const testPxeDirectory = async (node: AztecNode = getTestNode()) =>
+  pxeDataDirectory(
+    `pxe-${(await node.getL1ContractAddresses()).rollupAddress}-${
+      process.env.VITEST_POOL_ID ?? "0"
+    }${pxeRun}`,
+  )
+
 export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSetupResult> => {
-  const node = createAztecNodeClient(SANDBOX_URL)
+  // The local network mines a tx in well under a second, but aztec.js polls for its receipt
+  // every 1s by default.
+  DefaultWaitOpts.interval = 0.05
+  const node = await getTestNode()
   // One store per vitest worker: files that run side by side must not open the same PXE.
-  const rollup = (await node.getL1ContractAddresses()).rollupAddress
   const wallet = await ObsidionWalletTest.create(
     node,
     {
-      dataDirectory: sharedStack()
-        ? process.env.E2E_PXE_DIRECTORY!
-        : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
+      dataDirectory: sharedStack() ? process.env.E2E_PXE_DIRECTORY! : await testPxeDirectory(node),
     },
     pxeOptions,
+    {
+      contractService: (node, pxe) =>
+        new ContractService(
+          new NodeContractServiceStorage(Network.SANDBOX),
+          node,
+          pxe,
+          Network.SANDBOX,
+          {
+            // The addresses this file writes into storage are the whole truth.
+            source: "local-ledger",
+            oxideEnvProfile: null,
+          },
+        ),
+      tokenImmutables: sandboxTokenImmutables,
+    },
   )
+  const contractService = wallet.contractService
   const accountsData = sharedStack()
     ? Array.from({ length: 3 }, () => ({
         secret: Fr.random(),
@@ -107,23 +141,6 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
   )
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
-
-  const storage = new NodeContractServiceStorage(Network.SANDBOX)
-
-  // clear the contract service instance if exits
-  ContractService.resetInstance()
-
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    Network.SANDBOX,
-    {
-      // The addresses this file writes into storage are the whole truth.
-      source: "local-ledger",
-      oxideEnvProfile: null,
-    },
-  )
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
 
@@ -170,15 +187,28 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
   }
 }
 
+/** What an additional PXE shares with the primary setup. */
+type Primary = { node: AztecNode; contractService: ContractService }
+
+/** A wallet over a fresh PXE at `dataDirectory` with no account, on `primary`'s node and contract service. */
+export const additionalWallet = (
+  { node, contractService }: Primary,
+  dataDirectory: string,
+  options: { proverEnabled?: boolean } = {},
+) =>
+  ObsidionWalletTest.create(node, { dataDirectory, ...options }, undefined, {
+    contractService: () => contractService,
+    tokenImmutables: sandboxTokenImmutables,
+  })
+
 /**
- * Setup an additional PXE that shares the same node.
+ * Setup an additional PXE that shares the primary setup's node and contract service.
  * Useful for two-PXE testing scenarios (e.g., user PXE + admin PXE).
  *
- * @param node - The shared AztecNode from the primary setup
  * @param dataDirectory - Optional unique data directory (defaults to pxe-{timestamp})
  */
 export const setupAdditionalPXE = async (
-  node: AztecNode,
+  primary: Primary,
   dataDirectory?: string,
   options: { proverEnabled?: boolean } = {},
 ): Promise<{
@@ -190,10 +220,11 @@ export const setupAdditionalPXE = async (
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }> => {
   // Create a new PXE with a unique data directory
-  const wallet = await ObsidionWalletTest.create(node, {
-    dataDirectory: dataDirectory ?? `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
-    ...options,
-  })
+  const wallet = await additionalWallet(
+    primary,
+    dataDirectory ?? `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
+    options,
+  )
 
   // Get initial test accounts - create all three accounts for flexibility
   const accountsData = await getInitialTestAccountsData()

@@ -9,12 +9,12 @@ import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideToken
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import type { TokenService } from "../../../sdk/src/index.js"
 
-import { createRequests, type Requests, type StoredRequest } from "../../src/engine/requests"
-import { createActivity, type Activity } from "../../src/engine/activity"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createRequests, type Requests, type StoredRequest } from "../../src/engine/messaging/requests"
+import { createTransfers, type Transfers } from "../../src/engine/transfers/transfers"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
-import { derived } from "../../src/engine/store"
+import { derived } from "../../src/engine/store/store"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 /**
@@ -51,7 +51,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
 
   // B's device state.
   let requests: Requests
-  let transactions: Activity
+  let transactions: Transfers
   /** B's row as screens read it: paid once a receive carrying its id is stored. */
   const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
 
@@ -65,8 +65,8 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     rawAmount = await tokenService.parseAmount(AMOUNT_HUMAN)
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
-    transactions = createActivity({ db: openDatabase(memoryBackend()) })
-    const paying = transactions.query("request", {})
+    transactions = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
+    const paying = transactions.where("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),

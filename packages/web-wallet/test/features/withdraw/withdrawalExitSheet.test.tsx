@@ -4,15 +4,18 @@
  * the burn's relayer tip settles to the submitting wallet, and a relayer that wins the race makes
  * the portal revert this transaction without moving anything.
  */
+import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
+import { sepolia } from "viem/chains"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
+import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
+import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 
-const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
+const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
@@ -23,18 +26,13 @@ const l1 = vi.hoisted(() => ({
   switchNetwork: vi.fn(),
 }))
 
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, l1Chain: { name: "Sepolia" } }),
+vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/withdraw/selfFinalize")
+  >()),
+  selfFinalize: h.selfFinalize,
 }))
-vi.mock("../../../src/features/withdraw/selfFinalize", () => ({ selfFinalize: h.selfFinalize }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-}))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => l1,
 }))
@@ -64,14 +62,15 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
+  RowChevron: () => null,
   Spinner: () => null,
   TopNavIconButton: () => null,
 }))
 
-const { WithdrawalExitModal } = await import("../../../src/features/withdraw/WithdrawalExitModal")
+const { WithdrawalExitModal } = await import("../../../src/ui/withdraw/WithdrawalExitModal")
+const { ManualExitSheet } = await import("../../../src/ui/withdraw/ManualExitSheet")
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
@@ -95,9 +94,108 @@ function SlotProbe() {
 
 beforeEach(() => {
   openTestSession({
+    config: { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia },
     wallet: { node: {} },
     account: { getAddress: () => ({}) },
     teeSigner: {},
+  })
+})
+afterEach(closeTestSession)
+
+describe("ManualExitSheet", () => {
+  type Run = React.ComponentProps<typeof ManualExitSheet>["run"]
+  const SECOND_TX = `0x${"cd".repeat(32)}` as Hex
+  const onError = vi.fn()
+  let container: HTMLDivElement
+  let root: Root
+
+  const send = () =>
+    act(async () =>
+      Array.from(container.querySelectorAll("button"))
+        .find((b) => b.textContent === "Send")!
+        .click(),
+    )
+  const slotOpen = () =>
+    container.querySelector<HTMLElement>('[data-testid="wallet-slot"]')!.dataset.open
+  const render = (props: { run: Run; blocked?: boolean; refusal?: () => string | undefined }) =>
+    act(async () =>
+      root.render(
+        <>
+          <ManualExitSheet
+            label="Exit"
+            title="Exit"
+            doneTitle="Sent"
+            explainer=""
+            facts={null}
+            buttonTitle="Send"
+            preparing="Proving"
+            onError={onError}
+            done="All sent"
+            onClose={vi.fn()}
+            {...props}
+          />
+          <SlotProbe />
+        </>,
+      ),
+    )
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    l1.account = CONNECTED
+    l1.wrongChain = false
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = pageRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    vi.clearAllMocks()
+  })
+
+  it("holds the wallet slot for each batch's request, and lists each hash", async () => {
+    let next = () => {}
+    let stage = (_: "signing" | "confirming") => {}
+    let finish = (_: Hex[]) => {}
+    await render({
+      run: (opts) => {
+        next = opts.nextRequest
+        stage = opts.onStage
+        return new Promise<Hex[]>((resolve) => (finish = resolve))
+      },
+    })
+    await send()
+    await act(async () => stage("confirming"))
+    expect(slotOpen()).toBe("false")
+    await act(async () => next())
+    expect(slotOpen()).toBe("true")
+    expect(container.textContent).toContain("Proving")
+    await act(async () => finish([L1_TX, SECOND_TX]))
+    expect(slotOpen()).toBe("false")
+    expect(container.textContent).toContain("All sent")
+    expect(container.querySelectorAll(`a[href*="0x"]`).length).toBe(2)
+  })
+
+  it("shows a refusal on the form without reporting it", async () => {
+    await render({
+      run: async () => {
+        throw new Error("busy")
+      },
+      refusal: () => "Try again later",
+    })
+    await send()
+    expect(container.querySelector('[data-testid="withdrawal-exit-refused"]')?.textContent).toBe(
+      "Try again later",
+    )
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it("holds the button while blocked", async () => {
+    const run = vi.fn<Run>(async () => L1_TX)
+    await render({ run, blocked: true })
+    await send()
+    expect(run).not.toHaveBeenCalled()
   })
 })
 
@@ -119,7 +217,7 @@ describe("WithdrawalExitModal", () => {
     l1.wrongChain = false
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(
         <>
@@ -178,32 +276,30 @@ describe("WithdrawalExitModal", () => {
       return held
     }
 
-    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
-    afterEach(() => {
-      vi.useRealTimers()
-      clearWalletPrompt()
-    })
+    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }))
+    afterEach(() => vi.useRealTimers())
 
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()
       await finalize()
       expect(container.textContent).toContain("Approve the transaction in your wallet")
-      await act(async () => vi.advanceTimersByTime(29_999))
+      // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+      await act(async () => vi.advanceTimersByTime(30_000))
       expect(note()).toBeNull()
-      await act(async () => vi.advanceTimersByTime(1))
+      await act(async () => vi.advanceTimersByTime(1_000))
       expect(note()!.textContent).toContain("Still waiting for MetaMask.")
       await cancel()
       expect(note()).toBeNull()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
       await act(async () => held.reject(new Error("wallet closed")))
-      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(testErrors().report).not.toHaveBeenCalled()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
     })
 
     it("refuses a second release while the wallet holds the first, then lands its late hash", async () => {
       const held = atPrompt()
       await finalize()
-      await act(async () => vi.advanceTimersByTime(30_000))
+      await act(async () => vi.advanceTimersByTime(31_000))
       await cancel()
       await finalize()
       expect(h.selfFinalize).toHaveBeenCalledTimes(1)
@@ -254,7 +350,7 @@ describe("WithdrawalExitModal", () => {
     const tuple = { portal: `0x${"71".repeat(20)}` }
     const signer = { id: "sky" }
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(
         <WithdrawalExitModal
@@ -270,5 +366,26 @@ describe("WithdrawalExitModal", () => {
       expect.objectContaining({ node: {}, signer }),
       expect.objectContaining({ tuple }),
     )
+  })
+
+  it("finalizes a link's burn from the request its record kept, with no account, as a visitor does", async () => {
+    closeTestSession()
+    openTestSession({
+      config: { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia },
+      wallet: { node: {} },
+      teeSigner: {},
+    })
+    const link = {
+      ...record,
+      source: "paylink",
+      finalizationRequest: `0x${"ab".repeat(80)}`,
+    } as WithdrawalRecord
+    await act(async () => root.unmount())
+    root = pageRoot(container)
+    await act(async () => {
+      root.render(<WithdrawalExitModal record={link} onClose={vi.fn()} />)
+    })
+    await act(async () => button("Finalize this withdrawal")!.click())
+    expect(h.selfFinalize).toHaveBeenCalledWith(link, { node: {}, signer: {} }, expect.anything())
   })
 })

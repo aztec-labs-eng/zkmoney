@@ -3,37 +3,44 @@
  * tip is priced the way the swap escrow's is, by oxide's relayer quote: the relayer's exact
  * `OperationExecutor.execute`, simulated against the counterfactual escrow funded by state override.
  */
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
+  SkyEscrowAbi,
   SkyEscrowFactoryAbi,
   SkyRoute,
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
   type SkyEscrowArgs,
-} from "@oxide/experiments/sky/sky_savings.js"
-import { PlainWithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
+} from "@obsidion/app-client/sky/sky_savings.js"
+import { buildSkyEscrowWithdrawal } from "@obsidion/app-client/sky/withdraw_escrow.js"
+import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
+import type { L1OperationBroadcaster } from "@obsidion/app-client/broadcaster_calls.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
-} from "@oxide/oxide-client/l1_operation_quote.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
 import {
   decodeFunctionResult,
   encodeFunctionData,
+  isAddressEqual,
   keccak256,
-  multicall3Abi,
   numberToHex,
   type Address,
+  type Hash,
   type Hex,
   type PublicClient,
 } from "viem"
-import { MULTICALL3_ADDRESS } from "../../services/sipa/sipaClaim.js"
+import type { WithdrawalOptions } from "../../services/withdrawal/plainWithdrawal.js"
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
-import type { SwapEscrowCall, SwapRecovery } from "./swapOnWithdraw.js"
+import type { SwapRecovery } from "./swapOnWithdraw.js"
 import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"
 import {
   PAR_TIP_TOKEN,
   netOfSubsidy,
   readTipPrices,
   tipQuote,
+  tokenWeiPerEth,
   withTipMargin,
   type TipTokenPrice,
 } from "../tip/tipQuote.js"
@@ -56,8 +63,6 @@ export interface SkyEscrowDeployment {
   operationExecutor: Address
   /** What the escrow holds and pays its tip in: DAI on both routes. */
   dai: Address
-  /** A withdrawal subsidy on the same chain; its `PRICE_FEED` prices the relayer's gas. */
-  withdrawalSubsidy: Address
 }
 
 /** The escrow would hold too little to pay the tip that runs it. */
@@ -72,7 +77,12 @@ export class SkyTipExceedsFundingError extends RangeError {
 export async function quoteSkyEscrowTip(
   client: Pick<
     PublicClient,
-    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract"
+    | "getBlock"
+    | "estimateMaxPriorityFeePerGas"
+    | "simulateBlocks"
+    | "readContract"
+    | "multicall"
+    | "getChainId"
   >,
   deployment: SkyEscrowDeployment,
   args: {
@@ -91,19 +101,10 @@ export async function quoteSkyEscrowTip(
     nonce: SIMULATION_NONCE,
   }
   const escrow = predictSkyEscrowAddressLocally(deployment.skyEscrowFactory, escrowArgs)
-  const [balanceOfSlot, ethUsdFeed] = await Promise.all([
-    findBalanceOfSlot(client, deployment.dai),
-    client.readContract({
-      address: deployment.withdrawalSubsidy,
-      abi: PlainWithdrawalSubsidyAbi,
-      functionName: "PRICE_FEED",
-    }),
-  ])
+  const balanceOfSlot = await findBalanceOfSlot(client, deployment.dai)
   const tip = await quoteL1OperationTip(client, {
     executor: deployment.operationExecutor,
     sender: args.sender,
-    eth: { feed: ethUsdFeed },
-    token: SKY_TIP_TOKEN,
     payout: SIMULATION_TIP,
     operation: {
       target: deployment.skyEscrowFactory,
@@ -147,7 +148,10 @@ const WITHDRAWAL_FLOW = 0
  * oxide's quote prices its measured gas.
  */
 export async function quoteSkyReleaseTip(
-  client: Pick<PublicClient, "call" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract">,
+  client: Pick<
+    PublicClient,
+    "call" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract" | "multicall"
+  >,
   /** The source deployment's withdrawal subsidy, which the release claims. */
   withdrawalSubsidy: Address,
   route: SkyRoute,
@@ -195,57 +199,178 @@ export async function quoteSkyReleaseTip(
     minPayout,
     gasUsed,
     maxFeePerGas: feeValues.maxFeePerGas,
-    usdPerEth: prices.usdPerEth,
+    tokenWeiPerEth: tokenWeiPerEth(prices),
     baseFee,
     priorityFee: feeValues.maxPriorityFeePerGas,
     subsidy,
   }
 }
 
-/** Run a Sky escrow nobody relayed: `deployAndExecute(args)`, which pays the sender its tip. Any EOA can send it. */
-export function buildSkyEscrowRunCall(factory: Address, args: SkyEscrowArgs): SwapEscrowCall {
-  return { to: factory, data: encodeSkyEscrowDeploy(args) }
+export interface SkyEscrowMoveArgs {
+  /** Main's broadcaster binding, on both routes: Main's relayer runs every Sky escrow. */
+  broadcaster: L1OperationBroadcaster & { address: AztecAddress }
+  factory: Address
+  /** What the escrow holds and tips in. */
+  dai: Address
+  /** The account that burns. */
+  from: AztecAddress
+  /** The source portal, which releases the burn. */
+  portal: Address
+  /** The executor the burn pays, which must deliver DAI to the escrow, and its fee as priced. */
+  executor: { address: Address; fee: bigint }
+  amount: bigint
+  route: SkyRoute
+  /** The secret hash of the deposit the escrow makes. */
+  recipientCommitment: Hex
+  recovery: SwapRecovery
+  nonce: Hex
+  /** DAI the escrow pays whoever runs it. */
+  escrowTip: bigint
+  /** DAI the release pays the relayer. */
+  releaseTip: bigint
+}
+
+export interface SkyEscrowMove {
+  /** The counterfactual escrow the burn pays. */
+  escrow: Address
+  args: SkyEscrowArgs
+  /** The burn's `WithdrawalOptions.escrow`. */
+  options: NonNullable<WithdrawalOptions["escrow"]>
 }
 
 /**
- * `recoverERC20` on a Sky escrow, signed by its recovery account. An escrow that never ran has no code,
- * so the factory's deploy-only `deploy` and the recovery then ride one Multicall3 `aggregate3`, as the
- * swap escrow's recovery does. Any EOA can send it.
+ * The burn into a counterfactual Sky escrow, and the L1 operation that runs the escrow once the
+ * release has paid it its DAI.
  */
-export function buildSkyEscrowRecoverCall(params: {
-  deployed: boolean
-  factory: Address
-  escrow: Address
-  args: SkyEscrowArgs
-  recovery: SwapRecovery
-  signature: Hex
-  target: Address
-  token: Address
-  nonce: Hex
-  /** Unix seconds after which the escrow refuses the signature. */
-  deadline: bigint
-}): SwapEscrowCall {
-  const recoverData = encodeEscrowRecoverERC20({
-    recoverySalt: params.recovery.salt.toString() as Hex,
-    account: params.recovery.account,
-    signature: params.signature,
-    target: params.target,
-    token: params.token,
-    nonce: params.nonce,
-    deadline: params.deadline,
+export function buildSkyEscrowMove(move: SkyEscrowMoveArgs): SkyEscrowMove {
+  const built = buildSkyEscrowWithdrawal({
+    broadcaster: move.broadcaster,
+    skyEscrowFactory: EthAddress.fromString(move.factory),
+    dai: EthAddress.fromString(move.dai),
+    from: move.from,
+    withdrawalExecutor: {
+      address: EthAddress.fromString(move.executor.address),
+      fee: move.executor.fee,
+    },
+    amount: move.amount,
+    withdrawalRelayerTip: move.releaseTip,
+    // A move's burn pays no prover tip.
+    proverTip: 0n,
+    portal: EthAddress.fromString(move.portal),
+    route: move.route,
+    recipientCommitment: move.recipientCommitment,
+    recoveryAccount: EthAddress.fromString(move.recovery.account),
+    relayerTip: move.escrowTip,
+    nonce: move.nonce,
+    recoverySalt: move.recovery.salt,
   })
-  if (params.deployed) return { to: params.escrow, data: recoverData }
-  const deploy = encodeFunctionData({
-    abi: SkyEscrowFactoryAbi,
-    functionName: "deploy",
-    args: [params.args],
-  })
-  const calls = [
-    { target: params.factory, allowFailure: false, callData: deploy },
-    { target: params.escrow, allowFailure: false, callData: recoverData },
-  ]
   return {
-    to: MULTICALL3_ADDRESS,
-    data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
+    escrow: built.escrow.toString() as Address,
+    args: built.escrowArgs,
+    options: {
+      escrow: built.escrow,
+      userPayload: built.operation.userPayload,
+      l1Operation: built.l1Operation,
+      broadcaster: move.broadcaster.address.toString(),
+      memo: { sky: { ...built.escrowArgs, factory: move.factory } },
+      executor: move.executor.address,
+      withdrawalFee: move.executor.fee,
+    },
   }
+}
+
+/** One `EscrowRecovered`: a token the escrow's recovery account took back. */
+export interface SkyEscrowRecovery {
+  txHash: Hash
+  /** The token the read asked for. */
+  token: Address
+  amount: bigint
+  to: Address
+  blockNumber: bigint
+}
+
+/**
+ * What became of an escrow's DAI: its factory ran it, or its recovery account took tokens back. A
+ * recovery lists each time it took back the token the read asked for, in log order. `assets`: the
+ * run's DAI after its tip, which a Stake puts into the vault as USDS.
+ */
+export type SkyEscrowOutcome =
+  | ({ kind: "ran"; assets: bigint; txHash: Hash } & L1LogPosition)
+  | { kind: "recovered"; recoveries: SkyEscrowRecovery[] }
+
+/** Where a log sits on L1: chain order is by block, then by the log's index in its block. */
+export interface L1LogPosition {
+  blockNumber: bigint
+  logIndex: number
+}
+
+const loggedBefore = (log: L1LogPosition, at: L1LogPosition) =>
+  log.blockNumber < at.blockNumber ||
+  (log.blockNumber === at.blockNumber && log.logIndex < at.logIndex)
+
+/**
+ * The escrow's outcome in `fromBlock..toBlock`: the first of its `SkyEscrowExecuted` and its
+ * `EscrowRecovered` of `token` logged after the `release` that paid it; undefined while it waits.
+ * The caller bounds the range to what its provider serves. Anyone can fund and run the escrow, any
+ * number of times, and anyone can submit the release in a tx of their own, so a run logged before
+ * the release's log is a stranger's: neither Sky executor runs the escrow, they only pay it. The
+ * first run or recovery after the release takes all it paid, and whatever reaches the escrow later
+ * is someone else's. A recovery lists the `token` taken back before any such run.
+ */
+export async function readSkyEscrowOutcome(
+  client: Pick<PublicClient, "getContractEvents">,
+  args: {
+    escrow: Address
+    fromBlock: bigint
+    toBlock: bigint
+    release: L1LogPosition
+    token: Address
+  },
+): Promise<SkyEscrowOutcome | undefined> {
+  const { escrow, fromBlock, toBlock, release, token } = args
+  const [ran, recovered] = await Promise.all([
+    client.getContractEvents({
+      address: escrow,
+      abi: SkyEscrowAbi,
+      eventName: "SkyEscrowExecuted",
+      fromBlock,
+      toBlock,
+      strict: true,
+    }),
+    client.getContractEvents({
+      address: escrow,
+      abi: SkyEscrowAbi,
+      eventName: "EscrowRecovered",
+      fromBlock,
+      toBlock,
+      strict: true,
+    }),
+  ])
+  const run = ran.find((log) => loggedBefore(release, log))
+  const back = recovered.filter(
+    (log) =>
+      loggedBefore(release, log) &&
+      isAddressEqual(log.args.token, token) &&
+      !(run && loggedBefore(run, log)),
+  )
+  if (back.length > 0) {
+    return {
+      kind: "recovered",
+      recoveries: back.map((log) => ({
+        txHash: log.transactionHash,
+        token: log.args.token,
+        amount: log.args.amount,
+        to: log.args.target,
+        blockNumber: log.blockNumber,
+      })),
+    }
+  }
+  if (!run) return undefined
+  const { transactionHash: txHash, blockNumber, logIndex } = run
+  return { kind: "ran", assets: run.args.daiAmount, txHash, blockNumber, logIndex }
+}
+
+/** `factory.deploy(args)`: the Sky clone without the run. */
+export function encodeSkyEscrowDeployOnly(args: SkyEscrowArgs): Hex {
+  return encodeFunctionData({ abi: SkyEscrowFactoryAbi, functionName: "deploy", args: [args] })
 }

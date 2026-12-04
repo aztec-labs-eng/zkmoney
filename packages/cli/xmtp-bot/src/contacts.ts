@@ -4,10 +4,12 @@
  * retired ens-gateway is not consulted.
  */
 
-import type { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import type { Contact } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
-import type { RegistryTagResolution } from "@obsidion/front-core/dist/core/services/RegistryTagResolver.js"
+import type {
+  Contact,
+  Contacts,
+  IStorageAdapter,
+  RegistryTagResolution,
+} from "@obsidion/front-core/headless"
 import type { HandshakeInlinePacket } from "./handshake.ts"
 import { log } from "./log.ts"
 
@@ -48,7 +50,7 @@ export async function lookupXmtpBinding(
 
 /** Persist the peer identity a scanned handshake packet carries (sharer side of the link). */
 export async function persistScannedContact(
-  contacts: ContactStorage,
+  contacts: Pick<Contacts, "addOrMergeContact">,
   storage: IStorageAdapter,
   packet: HandshakeInlinePacket,
 ): Promise<void> {
@@ -78,11 +80,11 @@ export async function persistScannedContact(
  */
 export async function resolveRecipient(args: {
   recipient: string
-  contacts: ContactStorage
+  contacts: Pick<Contacts, "all">
   storage: IStorageAdapter
   resolveTag: (tag: string) => Promise<RegistryTagResolution>
 }): Promise<ResolvedRecipient> {
-  const entries = await args.contacts.getEntries().catch(() => [] as Contact[])
+  const entries = await args.contacts.all().catch((): readonly Contact[] => [])
   const contact = entries.find(
     (e) =>
       e.tag === args.recipient &&

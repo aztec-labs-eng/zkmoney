@@ -23,13 +23,14 @@
 #   5. `runtime`  — the deploy tree on the bare base. tsx executes the service
 #                   entry point directly; no transpile step at container boot.
 #
-# Base: Node 22 on trixie-slim, pinned to a patch release so a rebuild never
-# changes Node unseen. Alpine is out — musl can't load bb.js's glibc-linked
+# Base: the .nvmrc Node.js release on trixie-slim, pinned by digest so a rebuild
+# never changes the base unseen. .github/scripts/node-version.test.mjs fails when
+# the tag and .nvmrc differ. Alpine is out — musl can't load bb.js's glibc-linked
 # nodejs_module.node, which needs up to GLIBC_2.34 and statically links libstdc++.
 #
 # Requires BuildKit (default in Docker 20.10+).
 
-ARG NODE_IMAGE=node:22.23.4-trixie-slim
+ARG NODE_IMAGE=node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
 
 # ── Stage 0: manifests ───────────────────────────────────────────────────────
 # vendor/oxide/yarn-project/* are listed in pnpm-workspace.yaml; their
@@ -99,20 +100,18 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate
 
 # Foundry (forge) is needed by build-oxide-tee.mjs to compile
-# vendor/oxide/l1-contracts/, and git to fetch its pinned .deps/. Pin to the
-# nightly tag at commit 99634144b6c9371982dcfc551a7975c5dbf9fad8 (2025-06-06)
-# — this is the forge build-oxide-tee.mjs's author developed and tested
-# against. v1.2.3 release was tried but compiles different files than this
-# nightly does (the test/oxide/fixtures/*.sol fixtures gen_abis.mjs needs
-# don't land in out/ on bare `forge build` under v1.2.3, but do under this
-# nightly). Rolling `nightly` was also tried and failed the same way.
-#
-# Asset file in a nightly release tag is named `foundry_nightly_*` (NOT
-# `foundry_nightly-<sha>_*`) regardless of the tag's commit SHA.
+# vendor/oxide/l1-contracts/, and by @obsidion/l1-contracts' build to compile
+# packages/l1-contracts/solidity/ against it; git fetches the pinned .deps/.
+# account-service's closure reaches both: it imports @obsidion/l1-contracts, whose
+# generated ABIs come from that forge build and whose write helpers import
+# @oxide/l1-contracts. Pin to v1.8.5, the forge the pinned Aztec toolchain ships:
+# packages/l1-contracts/solidity/foundry.toml uses forge 1.8 settings, and the
+# 2025 nightly this used before resolves its file-level remappings to the wrong file.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates git \
  && rm -rf /var/lib/apt/lists/* \
- && curl -fsSL https://github.com/foundry-rs/foundry/releases/download/nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8/foundry_nightly_linux_amd64.tar.gz -o /tmp/foundry.tar.gz \
+ && curl -fsSL https://github.com/foundry-rs/foundry/releases/download/v1.8.5/foundry_v1.8.5_linux_amd64.tar.gz -o /tmp/foundry.tar.gz \
+ && echo "6c66ffcc55fa4249197721baa3098bc208014ea1d8aa04b2ed50ac6bccffb226  /tmp/foundry.tar.gz" | sha256sum -c - \
  && mkdir -p /opt/foundry/bin \
  && tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin \
  && rm /tmp/foundry.tar.gz \
@@ -149,6 +148,8 @@ COPY vendor vendor
 COPY packages/lint-config packages/lint-config
 COPY packages/core packages/core
 COPY packages/oxide-build packages/oxide-build
+# account-service reads the name registry, account and deploy helpers that moved here from Oxide.
+COPY packages/l1-contracts packages/l1-contracts
 COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
 COPY packages/passkey-web packages/passkey-web
@@ -218,5 +219,5 @@ USER app
 # command carrying a variable expansion, and as PID 1 it forwards nothing, so without this the
 # service is always SIGKILLed after stopTimeout and its shutdown handler never runs.
 #
-# db-migrate.sh overrides this with the migration entry, relative to the same WORKDIR.
+# run_db_migration.sh overrides this with the migration entry, relative to the same WORKDIR.
 CMD ["sh", "-c", "exec node --import tsx ${ENTRY}"]

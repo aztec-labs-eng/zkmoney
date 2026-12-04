@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { profiler } from "../../src/profiling"
+import { Profiler } from "../../src/profiling"
 import { installFetchInterceptor } from "../../src/profiling/interceptors"
+
+/** The suite's profiler, as the panel builds one for its page. */
+const profiler = new Profiler()
 
 /** One recording, so a test asserts on the spans its own body produced. */
 async function record(run: () => Promise<void> | void) {
@@ -187,6 +190,48 @@ describe("instrumentWallet", () => {
     expect(names(report)).toContain("getBlockNumber")
   })
 
+  it("logs a method it cannot wrap with its name, and leaves it unwrapped", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const node = {}
+    Object.defineProperty(node, "getBlockNumber", { value: async () => 7, enumerable: true })
+    const wallet: any = { node }
+
+    profiler.instrumentWallet(wallet)
+    const report = await record(async () => {
+      expect(await wallet.node.getBlockNumber()).toBe(7)
+    })
+
+    expect(names(report)).toEqual([])
+    expect(warn).toHaveBeenCalledWith(
+      "[unknown]",
+      expect.objectContaining({ code: "unknown", detail: "node.getBlockNumber" }),
+    )
+    warn.mockRestore()
+  })
+
+  it("logs a reference it cannot repoint at a facade with its key, and leaves it as it was", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const target = { getBlockNumber: async () => 3 }
+    const trapped = new Proxy(target, {
+      get: (t, p) => {
+        const v = Reflect.get(t, p)
+        return typeof v === "function" ? v.bind(t) : v
+      },
+    })
+    const pxe = {}
+    Object.defineProperty(pxe, "cachedNode", { value: trapped, enumerable: true })
+    const wallet: any = { pxe }
+
+    profiler.instrumentWallet(wallet)
+
+    expect(wallet.pxe.cachedNode).toBe(trapped)
+    expect(warn).toHaveBeenCalledWith(
+      "[unknown]",
+      expect.objectContaining({ code: "unknown", detail: "cachedNode" }),
+    )
+    warn.mockRestore()
+  })
+
   it("skips a queue-like object, whose blocking get() is idle time rather than work", async () => {
     const queue = { get: async () => "item", put: async () => {} }
     const wallet: any = { pxe: { jobQueue: queue } }
@@ -210,7 +255,7 @@ describe("instrumentWallet", () => {
 })
 
 describe("TEE signer interceptor", () => {
-  /** The seam the token resource drives: a service inherits setTeeSigner, and the signer goes in through it. */
+  /** The seam the token service drives: a service inherits setTeeSigner, and the signer goes in through it. */
   class FakeServiceBase {
     _teeSigner: any
     setTeeSigner(signer: any) {
@@ -279,7 +324,7 @@ describe("TEE signer interceptor", () => {
   it("leaves a cleared signer as undefined rather than facading it", () => {
     const restore = installOn(FakeServiceBase.prototype)
     const service = new FakeServiceBase()
-    // The token resource clears it before every reconnect; a facade over undefined would break the
+    // The token service clears it before every reconnect; a facade over undefined would break the
     // "TEE signer not wired" guard downstream.
     service.setTeeSigner(undefined)
     expect(service._teeSigner).toBeUndefined()

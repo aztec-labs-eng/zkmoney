@@ -1,3 +1,4 @@
+import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { formatUnits, parseUnits } from "viem"
 import type { WithdrawalRecord } from "./types"
 
@@ -93,25 +94,51 @@ export interface SwapWithdrawalAmounts {
 type SwapWithdrawalAmountFields = WithdrawalAmountFields &
   Pick<
     WithdrawalRecord,
+    | "stablecoinPayout"
+    | "receivedAmount"
     | "swapOutput"
     | "swapRelayerTip"
     | "swapEstimatedOut"
     | "swapOutputDecimals"
     | "swapDaiForGas"
     | "swapEstimatedGasOut"
+    | "bridgeOut"
   >
 
-/** Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. */
+/** Across's input tokens on Ethereum, USDC and USDT, have 6 decimals. */
+export const ACROSS_INPUT_DECIMALS = 6
+
+/** What the recipient gets when a swap runs: a swap escrow's or a swapped payout's output. */
+export function withdrawalOutput(
+  record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
+): WithdrawalRecord["swapOutput"] {
+  return record.swapOutput ?? record.stablecoinPayout?.output
+}
+
+/**
+ * Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. A swapped payout has no escrow: its
+ * swap input is what the executor routes, and its output what arrived, else its quote. A gas share the executor skipped
+ * stayed in the route.
+ */
 export function swapWithdrawalAmounts(
   record: SwapWithdrawalAmountFields,
 ): SwapWithdrawalAmounts | undefined {
-  if (record.swapOutput == null) return undefined
+  const payout = record.stablecoinPayout
+  if (record.swapOutput == null && !payout) return undefined
   const { grossAtomic, feeAtomic: directFeeAtomic } = withdrawalAmounts(record)
 
-  const feeAtomic =
-    directFeeAtomic + (record.swapRelayerTip != null ? BigInt(record.swapRelayerTip) : 0n)
+  // A bridge-out keeps its escrow tip and Across's cut on `bridgeOut`.
+  const { bridgeOut } = record
+  const relayerTip = record.swapRelayerTip ?? bridgeOut?.relayerTip
+  const acrossFee = bridgeOut
+    ? BigInt(bridgeOut.acrossFee) * 10n ** BigInt(record.tokenDecimals - ACROSS_INPUT_DECIMALS)
+    : 0n
+  const feeAtomic = directFeeAtomic + (relayerTip != null ? BigInt(relayerTip) : 0n) + acrossFee
   const feeKnown = record.relayerTip != null
-  const gasAtomic = record.swapDaiForGas != null ? BigInt(record.swapDaiForGas) : 0n
+  const payoutGas =
+    payout?.daiForGas != null && payout.gasDelivered !== "0" ? BigInt(payout.daiForGas) : 0n
+  const gasAtomic = record.swapDaiForGas != null ? BigInt(record.swapDaiForGas) : payoutGas
+  const gasOut = record.swapEstimatedGasOut ?? payout?.gasDelivered ?? payout?.estimatedGasOut
   const diff = grossAtomic - feeAtomic - gasAtomic
   const swapInputAtomic = diff > 0n ? diff : 0n
   const gas =
@@ -119,24 +146,22 @@ export function swapWithdrawalAmounts(
       ? {
           daiAtomic: gasAtomic,
           daiDisplay: formatUnits(gasAtomic, record.tokenDecimals),
-          ...(record.swapEstimatedGasOut != null
-            ? { ethOutDisplay: formatUnits(BigInt(record.swapEstimatedGasOut), 18) }
-            : {}),
+          ...(gasOut != null ? { ethOutDisplay: formatUnits(BigInt(gasOut), 18) } : {}),
         }
       : undefined
 
   let estimate: SwapWithdrawalAmounts["estimate"]
-  if (
-    feeKnown &&
-    swapInputAtomic > 0n &&
-    record.swapEstimatedOut != null &&
-    record.swapOutputDecimals != null
-  ) {
-    const outAtomic = BigInt(record.swapEstimatedOut)
-    const outDisplay = formatUnits(outAtomic, record.swapOutputDecimals)
+  // A filled bridge-out's paid amount, else the quote: the swap's estimate or the bridge's floor.
+  const estimatedOut = payout
+    ? record.receivedAmount ?? payout.estimatedOut
+    : bridgeOut?.filledAmount ?? record.swapEstimatedOut ?? bridgeOut?.minReceived
+  const outDecimals = payout ? stablecoinPayoutDecimals(payout.output) : record.swapOutputDecimals
+  if (feeKnown && swapInputAtomic > 0n && estimatedOut != null && outDecimals != null) {
+    const outAtomic = BigInt(estimatedOut)
+    const outDisplay = formatUnits(outAtomic, outDecimals)
     estimate = {
       outAtomic,
-      outDecimals: record.swapOutputDecimals,
+      outDecimals,
       outDisplay,
       rate: Number(outDisplay) / Number(formatUnits(swapInputAtomic, record.tokenDecimals)),
     }

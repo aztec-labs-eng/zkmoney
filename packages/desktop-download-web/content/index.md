@@ -10,10 +10,12 @@ Ethereum gas on payments inside zk.money, although sending a deposit from Ethere
 requires Ethereum gas, and these deposit transactions from Ethereum are public (as are all Ethereum
 transactions).
 
-Because zk.money is non-custodial and powered by immutable smart contracts, any crypto held in
-zk.money wallets remains completely under the user's control. No one can spend or move funds in
-zk.money, apart from the user themselves. There is no privileged admin role in the system and there
-is no centralized zk.money server whatsoever with admin keys to move funds.
+zk.money is self-custodial. No zk.money or Oxide service holds your signing key, and no service or
+operator in the zk.money system can move your funds without a signature from your device.
+
+An operator, such as an Oxide enclave, a relayer, or an Aztec node, can decline to take part in
+your transaction, but no operator can spend funds for you. You may also choose to run your own
+[Oxide enclave](/docs/run-an-enclave) and/or an Aztec node.
 
 ## Before you start
 
@@ -22,8 +24,8 @@ no escrow. No one can restore your account if the passkey is lost.
 
 Every deposit, payment, and withdrawal will initially be restricted to be below $5,000.
 
-Each deposit address is single-use. Take a fresh one for every payment you receive, so the
-payments into your wallet cannot be linked to each other.
+Each deposit gets a new address. An address you already shared keeps working, but use each one
+only once, so the payments into your wallet cannot be linked to each other.
 
 ## High-level glossary
 
@@ -41,7 +43,7 @@ transaction.
 
 Oxide is a separate protocol from zk.money, and every role in it is permissionless. zk.money runs
 the default enclave and resolver, but anyone, including you, can run their own and point the wallet
-at it.
+at their enclave.
 
 **[Aztec Network](/docs/glossary#aztec-network)** is the decentralized and private network on which
 your notes and zk.money balance ultimately live.

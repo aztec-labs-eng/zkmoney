@@ -9,8 +9,8 @@ in a single private note until a recipient proves they satisfy the link's claim 
 covers both flavour contracts and the shared library they are built on.
 
 For the end-to-end product view (link format, client-side storage, refund UX) see
-[paylinks.md](paylinks.md). For how the email flavour's zkJWT proof is generated, cached, and reused
-on-device, see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
+[paylinks.md](paylinks.md). The wallet no longer makes or claims email links; the email contract
+stays on chain, refundable by its creator, until a ClaimFPC roll retires it.
 
 > Source of truth: the Noir contracts under `packages/contracts/contracts/paylink/` and the shared
 > library `packages/contracts/contracts/libs/paylink_note/src/lib.nr`.
@@ -226,8 +226,7 @@ fn claim(
   bounded-vector `len` do not affect the final partial chunk.
 - `assert_valid(h_iss, aud_hash, jwk_id, iat)` checks the issuer-scoped signing key and OAuth client
   against the on-chain `OidcKeyRegistry`, then asserts `now <= iat + 14 days`. The proof binds
-  `iat`, so the contract rejects the proof after `iat + 14 days`. The client cache can check the
-  allowlists before reuse — see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
+  `iat`, so the contract rejects the proof after `iat + 14 days`.
 
 ## 5b. Claim to L1
 
@@ -245,12 +244,12 @@ fn claim_to_l1(..., executor: EthAddress, user_payload_hash: Field, prover_tip: 
 - **Who pays.** Any subscriber's ClaimFPC batch may carry `claim_to_l1` like any other call, and a
   link its creator gifted a voucher to pays for itself: the escrow spends its own single-use note on
   the FPC's `voucher` rail, as the batch's `user`, with no account call in the batch
-  (`exitPaylinkWithVoucher`; see
-  [Fee sponsorship §1.10](../fees/fpc.md#110-vouchers-a-subscription-minted-by-a-gift)).
+  (`exitPaylinkWithVoucher`; the rail is `CLAIM_FPC_RAILS` in
+  `packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts`).
 - **Same nullifier.** An L1 claim consumes the escrow nullifier from §3, so any later `claim`,
   `claim_to_l1`, or refund fails, and `isPaylinkClaimed` reports it the same way.
-- **The payout is a caller parameter.** The escrow commits to whatever `executor`, `user_payload_hash` and `prover_tip` the party producing the call (the bearer, or the proof holder) supplies, and enforces no floor or ceiling; the token asserts `prover_tip <= amount`. Wallet callers burn to the deployment's `PlainWithdrawalExecutor` with the payload `(recipient, WITHDRAW_RELAYER_TIP)` (sdk `planPayout`, `paylinkL1ClaimArgs`). At release the portal keeps the prover tip and hands the rest to the executor, which pays the relayer tip to the releasing relayer and the remainder to the recipient.
-- **An L1 claim is public.** The finalization request is public calldata — executor, amount, prover tip, randomness, the enclave signature and the plain executor's `(recipient, relayerTip)` payload — and rides the same transaction as the deterministic escrow nullifier, so the creator or any other link holder can learn the claimer's Ethereum address and the amount. Claiming on L2 stays private.
+- **The payout is a caller parameter.** The escrow commits to whatever `executor`, `user_payload_hash` and `prover_tip` the party producing the call (the bearer, or the proof holder) supplies, and enforces no floor or ceiling; the token asserts `prover_tip <= amount`. Wallet callers burn to the deployment's `StablecoinWithdrawalExecutor` with its DAI payload to the recipient at `WITHDRAW_RELAYER_TIP` (sdk `planPayout`, `paylinkL1ClaimArgs`), and a swap or bridge route to its escrow through the `PlainWithdrawalExecutor`. At release the portal keeps the prover tip and hands the rest to the executor, which pays the relayer tip to the releasing relayer and the remainder to the recipient.
+- **An L1 claim is public.** The finalization request is public calldata — executor, amount, prover tip, randomness, the enclave signature and the user payload, which names the recipient — and rides the same transaction as the deterministic escrow nullifier, so the creator or any other link holder can learn the claimer's Ethereum address and the amount. Claiming on L2 stays private.
 - The escrow note can never exceed the token's `maxNoteAmount` (its portal's `TX_AMOUNT_CAP()`),
   because `deposit` funds it through `transfer`, which enforces it. `claim_to_l1` therefore needs no
   amount guard.

@@ -1,0 +1,59 @@
+{
+  "fea-sky": {
+    "rateName": "Sky Savings Rate",
+    "yieldFrom": "Sky Savings Rate, set by Sky governance",
+    "moveBack": "Any time",
+    "risk": "Low · backed 1:1 by dollar assets",
+    "provider": "Sky",
+    "terms": [
+      {
+        "label": "Terms of Use",
+        "url": "https://docs.sky.money/legal/skybase-international/terms-of-use"
+      },
+      {
+        "label": "User Risks",
+        "url": "https://docs.sky.money/legal/skybase-international/user-risks"
+      }
+    ]
+  },
+  "fea-vault-svdai": {
+    "rateName": "Sandbox Vault Rate",
+    "yieldFrom": "A test vault on the sandbox",
+    "moveBack": "Any time",
+    "risk": "Test funds only",
+    "provider": "the sandbox vault",
+    "terms": [
+      {
+        "label": "Terms of Use",
+        "url": "https://docs.zk.money/terms"
+      }
+    ]
+  },
+  "fea-vault-svdai2": {
+    "rateName": "Sandbox Vault Two Rate",
+    "yieldFrom": "A second test vault on the sandbox",
+    "moveBack": "Any time",
+    "risk": "Test funds only",
+    "provider": "the second sandbox vault",
+    "terms": [
+      {
+        "label": "Terms of Use",
+        "url": "https://docs.zk.money/terms"
+      }
+    ]
+  },
+  "fea-vault-steakusdc": {
+    "rateName": "Steakhouse Prime on Morpho",
+    "new": true,
+    "yieldFrom": "Interest from USDC loans on Morpho",
+    "moveBack": "When the vault has funds free",
+    "risk": "Medium · lent to borrowers, curated by Steakhouse",
+    "provider": "Morpho",
+    "terms": [
+      {
+        "label": "Terms of Use",
+        "url": "https://morpho.org/terms-of-use"
+      }
+    ]
+  }
+}

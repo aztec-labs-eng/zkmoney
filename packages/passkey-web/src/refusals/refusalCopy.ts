@@ -1,59 +1,49 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "../rules/laptopCreation.js"
-import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../browser/passkeyCapabilities.js"
-import {
-  type UserAgentInfo,
-  IOS_PASSKEY_FLOOR,
-  macosSyncedCopyReadsRight,
-} from "../browser/userAgentInfo.js"
+import type { PhoneReach } from "../browser/passkeyCapabilities.js"
+import { type UserAgentInfo, macosSyncedCopyReadsRight } from "../browser/userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
   "Use a recent version of Chrome, Safari, Edge or Firefox to create your account."
 
 /**
- * The words a screen shows for a refusal, the phone steps, and the iOS floor notice. Data only:
- * each consumer renders it with its own components, so both web fronts say the same thing.
+ * The rows of the refusal cards, and the words of the phone steps and the passkey sheets. Data
+ * only: each consumer renders it with its own components, so both web fronts say the same thing.
  */
 
 /**
- * A refusal's title and whether another attempt can help; `message` replaces the error's own body.
- * `openInBrowser` marks a row whose way out is the phone's own browser.
+ * What a refusal card is, apart from its words: whether another attempt can help, the part of the
+ * code's words it shows, and `openInBrowser` for a row whose way out is the phone's own browser.
+ * The words are wallet-features' card copy, by the same key.
  */
-export type RefusalRow = { title: string; retry: boolean; message?: string; openInBrowser?: true }
+export type RefusalRow = { retry: boolean; part?: string; openInBrowser?: true }
 
-/** One row per policy error, keyed by the error's stable name. */
+/** One row per policy refusal, keyed by its code. */
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
-  // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
-  // about reaching a phone is no longer at hand, and both routes are open on every laptop.
-  RelatedOriginPasskeyError: { title: "Passkeys unavailable on this site", retry: false },
-  PhoneRequiredError: { title: "Use your phone or a security key", retry: true },
-  LocalPasskeyRequiredError: { title: "Use this phone or a security key", retry: true },
-  SecurityKeyRequiredError: { title: "Keep using the same security key", retry: true },
-  DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
-  IncompleteCreationError: { title: "This browser couldn't finish", retry: true },
-  NoPrfError: { title: "Try a different passkey manager", retry: true },
-  SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
-  SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
-  UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
-  LaptopPasskeyRefusedError: { title: "Save the passkey somewhere else", retry: true },
-  PhoneUnreachableError: { title: "Update this browser, or use Chrome", retry: false },
-  NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
-  RotatedCredentialError: { title: "This passkey's key changed", retry: false },
-  AmbiguousPasskeyError: { title: "Contact support", retry: false },
+  "passkey.relatedOrigin": { retry: false },
+  "passkey.phoneRequired": { retry: true },
+  "passkey.localPasskeyRequired": { retry: true },
+  "passkey.securityKeyRequired": { retry: true },
+  "passkey.deviceBound": { retry: true },
+  "passkey.creationIncomplete": { retry: true },
+  "passkey.noPrf": { retry: true },
+  "passkey.securityKeyNoPrf": { retry: true },
+  "passkey.singleSalt": { retry: true },
+  "passkey.providerUnsupported": { retry: true },
+  "passkey.laptopRefused": { retry: true },
+  "passkey.phoneUnreachable": { retry: false },
+  "passkey.noWallet": { retry: true },
+  "passkey.credentialRotated": { retry: false },
+  "passkey.ambiguous": { retry: false },
 }
 
-export const REFUSAL_FALLBACK: RefusalRow = { title: "Couldn't use this passkey", retry: true }
+export const REFUSAL_FALLBACK: RefusalRow = { retry: true }
 
 /** An iOS app's built-in browser rejected the passkey the way a closed sheet does. */
 export const IN_APP_BROWSER_REFUSAL = "InAppBrowser"
 
-const IN_APP_ROW: RefusalRow = {
-  title: "This browser couldn't use a passkey",
-  retry: true,
-  openInBrowser: true,
-  message: "If you opened this link inside another app, open it in your phone's browser instead.",
-}
+const IN_APP_ROW: RefusalRow = { retry: true, openInBrowser: true }
 
 /**
  * A browser that cannot run a passkey, most often an app's built-in one. Apart from
@@ -123,15 +113,15 @@ export const UPDATE_CHROME_COPY = {
   maybeAfter: " and open this page again, or use another browser.",
 } as const
 
-/** What a screen keeps of a refusal: the error's stable name and its own words. */
-export type RefusalState = { name: string; message: string }
-
-/** The row for an error; a consumer's `extraRows` add rows for its own errors or replace shared ones. */
+/**
+ * The row for a card, by its key: a refusal's code or the name a flow wrote. A consumer's
+ * `extraRows` add rows for its own cards or replace shared ones.
+ */
 export function refusalFor(
-  error: { name: string },
+  key: string,
   extraRows?: Readonly<Record<string, RefusalRow>>,
 ): RefusalRow {
-  return extraRows?.[error.name] ?? REFUSAL_ROWS[error.name] ?? REFUSAL_FALLBACK
+  return extraRows?.[key] ?? REFUSAL_ROWS[key] ?? REFUSAL_FALLBACK
 }
 
 /** The device to fetch, drawn above the steps, and the line that says so for readers who skim. */
@@ -147,6 +137,8 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
 
 const USE_SECURITY_KEY = "Use a security key"
 const USE_PHONE = "Use my phone"
+/** How the sheet names the security keys it supports. */
+export const SECURITY_KEY_NAME = "YubiKey 5, Trezor or Ledger security key"
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -174,11 +166,14 @@ export const PHONE_STEPS_COPY = {
   supported: {
     label: "Supported passkeys",
     title: "Works with",
+    // Proposed copy, pending review: Proton Pass and Windows Hello added.
     providers: [
-      "iCloud Keychain",
+      "Apple Passwords",
       "Google Password Manager",
       "1Password",
-      "YubiKey 5, Trezor or Ledger security key",
+      "Proton Pass",
+      "Windows Hello on Windows 11",
+      SECURITY_KEY_NAME,
     ],
     refused: "Other password managers aren't supported yet.",
   },
@@ -213,8 +208,8 @@ export const PHONE_STEPS_COPY = {
     /** Heads the collapsed note and models lines. */
     detailsLabel: "About security keys",
     note:
-      "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
-      "backup, and there is no account recovery: lose the key, lose the wallet.",
+      "Your security key keeps the only copy of your passkey, and there is no account recovery. " +
+      "Add a backup passkey in Settings once you're in; until then, lose the key, lose the wallet.",
     /** The key families the wallet admits; not every model of each is measured. */
     models: "YubiKey 5 series, Trezor and Ledger keys are supported today",
     /** Back to the phone variant; offered only where a phone route exists. */
@@ -229,7 +224,7 @@ export const PHONE_STEPS_COPY = {
   local: {
     title: "Create your passkey",
     /** Under Continue, to the help page's list of the passkeys that work. */
-    docs: { label: "Supported passkeys and how they work", anchor: "which-passkeys-work" },
+    docs: { label: "How passkeys work on zk.money", anchor: "which-passkeys-work" },
     /** A Mac row with 1Password alone, where the Mac's passkey window offers it. */
     pickOnePassword: "When your browser asks where to save the passkey, pick 1Password.",
     /** Under it where a phone is reachable: the Mac's provider may be Apple Passwords alone. */
@@ -261,8 +256,8 @@ export const PHONE_STEPS_COPY = {
     },
   },
   /**
-   * Where another browser on Windows or Linux keeps phone creation and Chrome would not: a line over
-   * the picker, its lead set in bold.
+   * Where another browser on Windows or Linux can save only in an extension or Windows Hello and
+   * Chrome would save in Google Password Manager: a line over the picker, its lead set in bold.
    */
   chromeTip: {
     lead: "Chrome recommended.",
@@ -276,18 +271,13 @@ export const PHONE_STEPS_COPY = {
  */
 export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
 
-/**
- * Ends a laptop sign-up's refusal when Bitwarden's extension answered. Its excluded domains match
- * the exact host, so the line names the page's own.
- */
-export const bitwardenLineFor = (host: string): string =>
-  `To stop Bitwarden popping up here, add ${host} to Bitwarden's excluded domains, then try again.`
-
 /** How the sheet names each manager. */
 export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
-  "apple": "iCloud Keychain",
+  "apple": "Apple Passwords",
   "gpm": "Google Password Manager",
+  "windows_hello": "Windows Hello",
   "1password": "1Password",
+  "proton": "Proton Pass",
 }
 
 /** The "Supported passkeys" tip: its label, heading, the names listed, and what is refused. */
@@ -332,7 +322,7 @@ export const PHONE_HELP_COPY = {
     title: "Sign up on your phone",
     body: "Scan this code with your phone's camera to open zk.money there.",
     inviteKept: "Your invite is kept.",
-    qrLabel: "QR code that opens this page on your phone",
+    qrLabel: "QR code that opens zk.money on your phone",
   },
   question: {
     title: "What happened?",
@@ -360,6 +350,18 @@ export const SIGN_UP_SHEET_COPY = {
     label: "1Password",
     description: "Saved by the 1Password extension in this browser",
   },
+  // Proposed: the Proton Pass option and its warning.
+  proton: {
+    label: "Proton Pass",
+    description: "Saved by the Proton Pass extension in this browser",
+    warning: {
+      label: "About Proton Pass",
+      note:
+        // Proposed copy, pending review.
+        "Your passkey works on this computer through Proton Pass's extension, and on your phone " +
+        "with the Proton Pass app. On an iPhone, update the app to version 1.23 or later.",
+    },
+  },
   /** Over the running button while a script zk.money cannot use answers the page's creation. */
   extensionWarning:
     "Unsupported browser extension detected! If it opens its own pop-up, close it and use the " +
@@ -371,10 +373,22 @@ export const SIGN_UP_SHEET_COPY = {
     savedIn: "Saved in",
     /** A Mac row with 1Password alone and no extension-backed 1Password option. */
     macWindow: "Saved in 1Password through your Mac's passkey window",
+    /** Where Client Hints say Windows 10, whose Windows Hello gives no key, before the prompt. */
+    windows10:
+      "On Windows 10, Windows Hello can't hold your passkey. When Chrome asks where to save it, " +
+      "pick Google Password Manager.",
+    /** Where the row admits Windows Hello, which keeps the only copy, as a key does. */
+    helloWarning: {
+      label: "About Windows Hello",
+      note:
+        "Windows Hello keeps your passkey on this computer only. Resetting Windows or moving to " +
+        "a new computer deletes it, so add a backup passkey in Settings once you're in.",
+    },
   },
   phone: {
     label: "Your phone",
     description: "Scan a QR code to save it on your phone",
+    linkDescription: "Scan a QR code to sign up on your phone",
   },
   key: {
     label: "Security key",
@@ -400,17 +414,38 @@ export const SIGN_UP_SHEET_COPY = {
 
 /** The settings sheet's backup picker; `backupAddOptionsFor` picks among these and the sign-up's. */
 export const BACKUP_ADD_SHEET_COPY = {
-  pickerLabel: "Where should your backup passkey live?",
-  /** The destination, not the script: on some browsers the extension hands the request back. */
-  onePassword: { description: "Saved in 1Password" },
-  proton: { label: "Proton Pass", description: "Saved in Proton Pass" },
-  computer: { description: "Saved by your browser's own passkey prompt" },
-  phone: {
-    /** The managers admitted over QR; any other on the phone is refused by name. */
-    managers:
-      "On your phone, save it in iCloud Keychain, Google Password Manager or 1Password. Other " +
-      "passkey managers can't hold a backup over QR.",
+  // Proposed copy, pending review: reworded from "Where to save your backup passkey".
+  pickerLabel: "Where should your backup live?",
+  /** A backup beside the sign-up passkey is lost with it; `{manager}` names where that one lives. */
+  pickerLead: {
+    named: "Keep it apart from {manager}, where your sign-up passkey is.",
+    unnamed: "Keep it apart from where your sign-up passkey is.",
   },
+  recommended: "Recommended",
+  /** In an option's card, to the help page's list of managers; each front supplies the URL. */
+  managersLink: {
+    label: "Which passkey managers work?",
+    anchor: PHONE_STEPS_COPY.local.docs.anchor,
+  },
+  /** The destination, not the script: on some browsers the extension hands the request back. */
+  proton: { label: "Proton Pass", description: "Saved in Proton Pass" },
+  /** This computer's managers and 1Password's extension, under one option. */
+  manager: {
+    label: "Another password manager",
+    named: "Like 1Password. Not {manager}.",
+    /** Where the sign-up passkey is in 1Password itself. */
+    notNamed: "Not {manager}.",
+    unnamed: "Like 1Password.",
+  },
+  // Proposed copy, pending review: reworded from "Scan a QR code to save it."
+  phone: {
+    description:
+      "Scan a QR code and save it to Apple Passwords, Google Password Manager or 1Password.",
+  },
+  // Proposed copy, pending review.
+  phoneOrKey: { description: "Scan a QR code and save it on your phone, or use a security key." },
+  /** The sign-up sheet's own line, so both sheets name the same keys. */
+  key: { description: SIGN_UP_SHEET_COPY.key.description },
   /** A key keeps the only copy of the backup; the wallet's other passkey still opens it. */
   keyWarning: {
     label: PHONE_STEPS_COPY.noPhone.detailsLabel,
@@ -435,28 +470,15 @@ export const SIGN_IN_SHEET_COPY = {
 } as const
 
 /**
- * The card for a record mismatch, by verdict. `wrong-key` is certain — this computer's copy is
+ * The row for a record mismatch, by verdict. `wrong-key` is certain — this computer's copy is
  * returning a key that is not the account's, a known Apple bug — so there is no retry: the same
  * copy would answer again, and the card sends the user to "Show passkeys" to pick another device.
  * `not-reproduced` is the weaker "this attempt didn't open it", which a re-run or another device
  * may still resolve.
  */
-export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", RefusalRow>> = {
-  "wrong-key": {
-    title: "This computer is returning the wrong key",
-    retry: false,
-    message:
-      "This computer's copy of your passkey is returning the wrong key — a known Apple bug on some " +
-      "macOS versions. Your wallet is fine; choose Show passkeys and, in the browser's prompt, pick " +
-      "your phone (scan the QR code with it) or a security key.",
-  },
-  "not-reproduced": {
-    title: "That didn't open your wallet",
-    retry: true,
-    message:
-      "That passkey didn't open your wallet this time. Try again, or open it with your phone or a " +
-      "security key.",
-  },
+export const MISMATCH_ROWS: Readonly<Record<"wrong-key" | "not-reproduced", RefusalRow>> = {
+  "wrong-key": { retry: false },
+  "not-reproduced": { retry: true },
 }
 
 const MAC_UPDATE_FIXED = "later versions fixed this on the Macs we tested."
@@ -477,14 +499,7 @@ export function macUpdateAdviceFor(ua: UserAgentInfo): MacUpdateAdvice | undefin
 }
 
 /** The certain wrong key on a Mac, whose card leads with the phone. */
-export const MAC_WRONG_KEY_COPY: RefusalRow = {
-  title: "This computer is returning the wrong key",
-  retry: false,
-  message:
-    "This Mac's copy of your passkey is returning the wrong key, a known Apple bug on some macOS " +
-    "versions. Your wallet is fine. Use your phone this time and scan the QR code with it. After " +
-    "that, you stay signed in until you sign out or this browser clears its data.",
-}
+export const MAC_WRONG_KEY_ROW: RefusalRow = { retry: false }
 
 /**
  * A phone's one-tap step before a sign-in's second prompt. The first approval could not settle
@@ -508,17 +523,6 @@ type PhoneStepsCopy = typeof PHONE_STEPS_COPY | typeof PHONE_STEPS_COPY.noPhone
 export function stepsCopyFor(reach: PhoneReach): PhoneStepsCopy {
   return reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
 }
-
-/** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
-export const IOS_FLOOR_COPY =
-  `zk.money needs iOS ${IOS_PASSKEY_FLOOR} or later to use passkeys. Update iOS in Settings, or ` +
-  "use another device."
-
-/** The refusal for a Mac browser below the sign-up floor. Safari updates apart from macOS. */
-export const MAC_BROWSER_FLOOR_COPY =
-  `Signing up on a Mac needs Safari ${MAC_SAFARI_FLOOR} or later, or Firefox ${MAC_FIREFOX_FLOOR} ` +
-  "or later. Update this browser, or sign up in Chrome or on your phone. Safari updates are in " +
-  "System Settings > General > Software Update."
 
 /** Which wording the advice takes: `use` where 1Password's script answers the page's creation. */
 export type ExtensionAdvice = "use" | "install"

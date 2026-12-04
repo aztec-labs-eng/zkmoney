@@ -18,18 +18,32 @@ Your passkey gives zk.money two keys: one for your funds and one for your privac
 
 zk.money works with a passkey saved in:
 
-- iCloud Keychain (Apple Passwords)
+- Apple Passwords
 - Google Password Manager
 - 1Password
-- a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
-  account name on the sign-in screen: it does not appear under **Show passkeys**)
+- Proton Pass: on a computer through its browser extension, on a phone through its app. On an
+  iPhone, use version 1.23 or later of the app.
+- Windows Hello, on Windows 11: the passkey stays on this computer only, so add a backup passkey.
+- Samsung Pass, on a Samsung Galaxy phone: sign up on the phone, in any browser. A computer may not
+  reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
+  phone.
+- a security key (a Ledger's passkey is reached only by typing your tag on the sign-in screen: it
+  does not appear under **Show passkeys**):
+  - YubiKey 5 series
+  - Trezor Model T, Safe 3, Safe 5 or Safe 7, on universal firmware. The Trezor Model One and
+    Bitcoin-only firmware can't make a passkey.
+  - Ledger Nano S, Nano S Plus, Nano X, Nano Gen5, Flex or Stax, with Ledger's Security Key app
 
-It refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello.
+It refuses other passkey managers, such as Bitwarden, LastPass or Dashlane.
 zk.money has not tested that they give the same secret key on every device, and a secret key that
 changes would lock you out of your wallet.
 
 A password manager syncs your passkey to your other devices, and that sync is your backup. A
 security key holds the only copy: lose the key and you lose the wallet.
+
+**Settings > Passkeys** rates how well your account survives losing a passkey: **Poor** when your
+only passkey stays on one device, such as a security key; **Good** when your only passkey syncs
+through a password manager; **Excellent** when your account has two or more passkeys.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
@@ -49,6 +63,8 @@ places this browser can use. Pick one, then choose **Continue**:
   1Password app can take it there. If a password manager's extension pops up, dismiss it and use
   the browser's own prompt.
 - **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
+  If this computer can't reach a phone, zk.money shows its own QR code instead. Scan it to open
+  zk.money on your phone and sign up there.
 - **Security key**: a YubiKey 5, Trezor or Ledger you plug in or tap. Open **About security keys**
   under it first: the key keeps the only copy of your passkey.
 
@@ -59,8 +75,9 @@ It shows when the sheet has recognized an extension zk.money cannot use.
 
 Safari and Firefox can't be asked to open their prompt on a phone or on a security key, so there the
 two are one option, **Your phone or a security key**, and you pick the device in the browser's
-prompt. In Firefox on Windows, choose "iPhone, iPad or Android device" for your phone, or "Security
-key", not Windows Hello.
+prompt. In Firefox on Windows, after picking **Your phone or a security key**, choose "iPhone, iPad
+or Android device" for your phone, or "Security key", not Windows Hello. Where the computer can't
+reach a phone, the two stay apart and **Your phone** shows zk.money's own QR code.
 
 1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
 Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see
@@ -78,7 +95,7 @@ Mac with no QR code.
 
 **On a computer, at sign-in**, the browser offers whatever it can reach:
 
-- a copy of your passkey on this computer: iCloud Keychain on a Mac, Google Password Manager in a
+- a copy of your passkey on this computer: Apple Passwords on a Mac, Google Password Manager in a
   Chrome signed in to the same Google account, the 1Password browser extension, or the 1Password app
   as the Mac's passkey provider
 - your phone, through the QR code
@@ -94,7 +111,8 @@ When zk.money refuses a passkey at sign-up, the passkey may already have been sa
 ### <span id="provider-refused"></span>"That passkey provider isn't supported"
 
 The passkey was saved in a manager zk.money does not accept. Pick one from
-[Which passkeys work](#which-passkeys-work) and sign up again.
+[Which passkeys work](#which-passkeys-work) and sign up again. Samsung Pass works only on a Galaxy
+phone: open zk.money there and sign up.
 
 Bitwarden's browser extension answers every passkey request on a computer, whatever you pick, so
 the message says how to keep it out: in the extension's settings, add the site's address the
@@ -130,6 +148,21 @@ the wallet. Use a password manager that syncs, or a security key.
 
 Your passkey manager did not give zk.money your secret key. Use another one from
 [Which passkeys work](#which-passkeys-work).
+
+### <span id="use-this-phone"></span>"Use this phone or a security key"
+
+You signed up on a phone, and another phone answered. Sign up again and save the passkey on this
+phone, or use a security key you plug in or tap.
+
+### <span id="same-security-key"></span>"Keep using the same security key"
+
+You picked a security key, and the passkey came from somewhere else. Sign up again with the key you
+started with, and keep it in place until it finishes.
+
+### <span id="browser-couldnt-finish"></span>"This browser couldn't finish"
+
+The browser did not return everything zk.money needs from your new passkey. Try again, update Safari
+or use Chrome, or sign up on your phone.
 
 ### <span id="security-key-no-key"></span>"This device can't use that security key"
 
@@ -192,7 +225,7 @@ option and scan it with the phone. Turn on Bluetooth on both devices and keep bo
 code appears, look for "More options" or "Use a different device". Closing the QR window instead
 makes zk.money say "Passkey not on this device".
 
-On a Mac, Chrome can use iCloud Keychain only if you allow it in **System Settings > Privacy &
+On a Mac, Chrome can use Apple Passwords only if you allow it in **System Settings > Privacy &
 Security > Passkeys Access for Web Browsers**.
 
 If no option appears at all, update your browser.
@@ -206,7 +239,7 @@ Manager PIN or your Android screen lock the first time. A passkey you just made 
 minutes to reach the computer. Scanning the QR code with your phone may also need a Chrome signed in
 to that account.
 
-iCloud Keychain passkeys do not depend on Google.
+Apple Passwords passkeys do not depend on Google.
 
 ### <span id="1password-extension"></span>1Password on a computer: use the browser extension
 
@@ -256,4 +289,4 @@ Desktop.
 - Otherwise, a password manager's browser extension may have blocked the request. Turn off the
   extension's passkey option for this site, or use another browser. If the message names Bitwarden,
   add the address it gives to Bitwarden's excluded domains. An out-of-date browser can also refuse,
-  so update it. If it still fails, contact support.
+  so update it.

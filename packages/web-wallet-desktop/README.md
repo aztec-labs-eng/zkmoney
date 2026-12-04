@@ -52,12 +52,11 @@ npm run build:web
 # SKIP_MONOREPO_BUILD=1 npm run build:web     # fast path when front-core is already built
 
 # For a real tier, override the target via shell env (shell wins over desktop.env),
-# e.g. testnet — the same values deploy-web-wallet.yml bakes (account-service is optional); the two RPC URLs
+# e.g. testnet — the same values deploy-new-version.yml bakes; the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
   VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v5/current.json \
   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
-  VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
   VITE_PASSKEY_ENVIRONMENT=staging \
   DESKTOP_PAGE_HOSTNAME=wallet.staging.zk.money \
   npm run build:web
@@ -204,7 +203,7 @@ degrade in these ways:
   one saved in the wallet, and the wallet's boot error names an unreachable one and offers the
   editor.
 
-Account-service has deliberately no override: it only gates onboarding (X sign-in, sponsored
+Account-service has deliberately no override: it only gates onboarding (name
 claims), which is single-origin by design — when zk.money is down, existing accounts keep working
 and new registrations don't.
 
@@ -260,14 +259,13 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 ## Releasing
 
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
-`WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
+`WEB_WALLET_*` vars/secrets and caches as `deploy-new-version.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` from the bundle metadata, with page hostname independent of RP and no enclave proxy), and attaches them — plus a `SHA256SUMS` file,
 electron-updater's `latest*.yml` metadata, and the docs site's own `content/desktop.md` and
 `content/how-it-works.md` — to a draft GitHub release. The notes link each guide's source on GitHub,
 pinned to the release's tag. The attached copies are the offline fallback, since the hosted pages go
 down with the rest of zk.money.
-Trigger: push a `desktop-v*` tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release. Stable tags select the `production` GitHub environment; prerelease tags select `staging`. Manual runs select `prod` or `staging`. **Currently disabled**: it no-ops until the repo variable
-`WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
+In `obsidion-wallet`, **Deploy Production Release** calls this workflow after a successful `vX.Y.Z` production deployment, using the same tagged commit and `production` GitHub environment. The installer version is `X.Y.Z`. Bootstrap tags skip desktop. **Currently disabled**: the caller and manual runs skip desktop until the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`. A branch `workflow_dispatch` selects `prod` or `staging` and uploads artifacts without creating a release. The legacy `zkmoney-public` mirror retains its standalone `release-desktop.yml` workflow on `desktop-v*` tags until that repository is retired.
 
 **GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
 either from the releases page directly or through the download page's stable permalinks
@@ -283,10 +281,7 @@ explicit `--arm64`/`--x64` flags in the release workflow's matrix, so it cannot 
 **Two channels, one human gesture.** Publishing the draft as a **full release** is the prod channel:
 `releases/latest` permalinks resolve to it immediately. Publishing it as a **pre-release** is the
 staging channel: GitHub excludes pre-releases from `latest`, so permalinks and (later) default
-updaters never see it — testers install it from the release page itself. A hyphenated tag
-(`desktop-v1.2.3-rc1`) drafts as pre-release automatically; the checkbox can still be toggled before
-publishing. Promoting to prod is publishing a full release of its own tag, not re-flagging the
-pre-release.
+updaters never see it — testers install it from the release page itself. A manual dispatch from a hyphenated `v` tag (`v1.2.3-rc1`) drafts as pre-release automatically; the checkbox can still be toggled before publishing. Promoting to prod is publishing a full release of its own tag, not re-flagging the pre-release.
 
 **macOS signing + notarization** activates automatically when these repo secrets exist (absent →
 deterministic unsigned build, so releases never block on credentials):
@@ -327,11 +322,10 @@ downloadable).
 
 1. **GitHub settings** (Settings → Secrets and variables → Actions): set the repo variable
    `WEB_WALLET_DESKTOP_RELEASE_ENABLED` to `true`, and make sure the `WEB_WALLET_*` build vars and
-   secrets used by `deploy-web-wallet.yml` exist (the desktop bundle bakes the same tier). Signing
+   secrets used by `deploy-new-version.yml` exist (the desktop bundle bakes the same tier). Signing
    is optional and independently switchable — the macOS and Windows secret tables above; unsigned
    releases still ship.
-2. **Cut a release**: push a `desktop-v*` tag, wait for the draft release, check it, publish
-   (pre-release for the staging channel, full release for prod). That's the whole pipeline.
+2. **Cut a release in `obsidion-wallet`**: run **Release Prod** for a normal `vX.Y.Z` release, wait for the production deployment and desktop draft release, check the installers, then publish the draft.
 
 **The download page is optional and can come later.** Users can be pointed straight at the GitHub
 releases page from day one. When the page is wanted, its Vercel project + `download.zk.money` domain

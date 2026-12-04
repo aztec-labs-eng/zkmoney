@@ -1,79 +1,118 @@
 /**
- * Resolver payments, shown the moment they land on L1.
+ * Resolver payments, found and published by the wallet.
  *
  * A sender who pays a tag through the ENS resolver funds an address the resolver derived for one
  * `(day, nonce)`: an ECDH salt between the resolver's key and the account's registered stealth key,
  * where `day` is the L1 block's UTC day and the nonce counts up from 0 per account and day, one per
- * resolve. The ECDH is symmetric, so the wallet derives the same addresses from its own key. It
- * polls the ones the resolver could have handed out and records a funded one as an incoming
- * deposit straight away, instead of waiting for the resolver's L2 broadcast to reach discovery.
+ * resolve. The ECDH is symmetric, so the wallet derives the same addresses from its own key. The
+ * scan reads the ones the resolver could have handed out, records a funded one as an incoming
+ * deposit and owes its broadcast: the resolver does not publish the addresses it hands out.
  *
- * The record carries the salt and the full origin, so the sync pass claims it like any other, and
- * the event discovery later finds is pinned to it by salt rather than recorded again.
+ * The record carries the salt and the full origin, so the pipeline claims and publishes it like any
+ * other, and the event its broadcast sends is pinned to it by salt rather than recorded again.
  */
 
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildDepositIntent,
+  deriveSelfSipaSecret,
   epochDay,
   readAccountResolution,
+  isIntentGeneration,
   readDepositSIPAImplementation,
-  type SipaHoldingRead,
+  selfSipaNonce,
 } from "@obsidion/sdk"
+import { sipaFactoryFor, sipaGenerations } from "@obsidion/core/oxide"
 import { logger } from "../utils/logger"
 
-import { computeAccountSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import {
+  computeAccountSIPAAddress,
+  computeIntentSIPAAddress,
+} from "../core/services/deposits/sipa/sipaAddress"
 import {
   computeStealthRecipientHash,
   deriveSharedSecret,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
-import type {
-  SIPADepositRecord,
-  SIPADepositStore,
-} from "../core/services/deposits/SIPADepositStore"
+import type { SipaDeposit, SipaDepositFields } from "../engine/deposits/sipaDeposits"
 import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
-
-/** One L1 block: a balance cannot change between two reads closer together than that. */
-export const RESOLVER_PAYMENT_POLL_MS = 12_000
-
-/** Longest wait after consecutive failed reads. */
-export const RESOLVER_PAYMENT_MAX_BACKOFF_MS = 5 * 60_000
 
 /**
  * Unused nonces watched past the highest one in use. Every resolve takes a nonce, paid or not (a
  * sender's wallet can resolve the name several times before it sends), so the window has to reach
  * past a few unpaid ones.
  */
-export const RESOLVER_NONCE_LOOKAHEAD = 8
+export const RESOLVER_NONCE_LOOKAHEAD = 15
 
 /** Nonces per day the window ever reaches; bounds derivation and the call size. */
-export const RESOLVER_MAX_NONCES_PER_DAY = 32
+export const RESOLVER_MAX_NONCES_PER_DAY = 60
+
+/** Chain days the window reads, today included. A payment older than that has no record. */
+export const RESOLVER_LOOKBACK_DAYS = 24
 
 /** The oxide gateway resolves every name to a resweepable address. */
 const RESOLVER_RESWEEPABLE = true
 
-/** A deployment whose resolver can hand out this account's addresses. */
-export interface ResolverDeployment {
+const DAY_MS = 86_400_000
+
+/** A deployment an address of this account's commits to. */
+export interface SipaDeployment {
   portal: Address
+  /** The deposit factory. */
   sipaFactory: Address
+  /** `account` for the intent factory, whose addresses also commit to the rollup version and table. */
+  protocol: "account" | "factory"
   /** The ForwardingTable every address the resolver hands out commits to. */
   forwardingTable: Address
   /** The factory's deposit implementation, which every address the resolver hands out clones. */
   implementation: Address
   /** The rollup version the account's user record names. */
   rollupVersion: bigint
-  /** The resolver operator's key, the ECDH counterparty. */
-  resolverPublicKey: SipaK1Point
   /** The account the name registry records, which the recovery commitment binds. */
   recoveryAccount: Address
   accountFactory: Address
   /** Tokens a SIPA on this deployment is swept in, the credited one first. */
-  tokens: readonly [SipaFundingToken, ...SipaFundingToken[]]
+  tokens: readonly SipaFundingToken[]
+}
+
+/** A deployment whose resolver can hand out this account's addresses. */
+export interface ResolverDeployment extends SipaDeployment {
+  /** The resolver operator's key, the ECDH counterparty. */
+  resolverPublicKey: SipaK1Point
+}
+
+/** The pinned deployment the wallet hands out its own addresses on, if they bind a recovery account. */
+export function selfDeployment(
+  tuple: OxideEnvTuple,
+  implementation: Address,
+  recoveryAccount: Address,
+  tokens: readonly SipaFundingToken[],
+): SipaDeployment | undefined {
+  const { forwardingTable, accountFactory } = tuple
+  const sipaFactory = sipaFactoryFor(tuple, "deposit")
+  if (
+    tuple.sipaRecoveryProtocol !== "account" ||
+    !forwardingTable ||
+    !accountFactory ||
+    !sipaFactory
+  )
+    return
+  return {
+    portal: tuple.portal as Address,
+    sipaFactory: sipaFactory as Address,
+    protocol: isIntentGeneration(tuple) ? "account" : "factory",
+    forwardingTable: forwardingTable as Address,
+    accountFactory: accountFactory as Address,
+    implementation,
+    rollupVersion: BigInt(tuple.rollupVersion),
+    recoveryAccount,
+    tokens,
+  }
 }
 
 /** A profile deployment the resolver might serve, with the tokens its SIPAs take. */
@@ -121,9 +160,15 @@ export async function readResolverDeployments(deps: {
       continue
     }
     const table = resolution.operator.forwardingTable.toLowerCase()
-    const source = deps.sources.find((s) => s.tuple.forwardingTable?.toLowerCase() === table)
-    const { sipaFactory, accountFactory } = source?.tuple ?? {}
-    if (!source || !sipaFactory || !accountFactory) {
+    const found = deps.sources.flatMap((source) =>
+      sipaGenerations(source.tuple)
+        .filter((candidate) => candidate.forwardingTable?.toLowerCase() === table)
+        .map((generation) => ({ source, generation })),
+    )[0]
+    const source = found?.source
+    const sipaFactory = found && sipaFactoryFor(found.generation, "deposit")
+    const accountFactory = source?.tuple.accountFactory
+    if (!found || !source || !sipaFactory || !accountFactory) {
       logger.warn(`[resolverPayments] the resolver routes through ${table}, outside this profile`)
       continue
     }
@@ -131,8 +176,9 @@ export async function readResolverDeployments(deps: {
     out.push({
       portal: source.tuple.portal as Address,
       sipaFactory: sipaFactory as Address,
-      forwardingTable: source.tuple.forwardingTable as Address,
-      implementation: await readDepositSIPAImplementation(deps.publicClient, sipaFactory as Address),
+      protocol: isIntentGeneration(found.generation) ? "account" : "factory",
+      forwardingTable: found.generation.forwardingTable as Address,
+      implementation: await readDepositSIPAImplementation(deps.publicClient, found.generation),
       rollupVersion: resolution.rollupVersion,
       resolverPublicKey: resolution.operator.resolverPublicKey,
       recoveryAccount: deps.recoveryAccount,
@@ -147,28 +193,68 @@ export async function readResolverDeployments(deps: {
 export interface ResolverPaymentKeys {
   /** The registered stealth scalar (`deriveStealthKey(masterSecret).scalar`). */
   stealthScalar: bigint
+  /** The wallet-only key its own addresses' salts hash from (`deriveSelfSipaKey`). */
+  selfSipaKey: Fr
   recipient: AztecAddress
 }
 
-/** An address the resolver hands out at `(day, nonce)`, with what its record needs. */
+/**
+ * How a window numbers a day's addresses and salts them, the `resweepable` flag their CREATE2
+ * commits to, and how far past the last used slot it looks.
+ */
+export interface SipaSlots<D extends SipaDeployment> {
+  salt(deployment: D, keys: ResolverPaymentKeys, day: number, nonce: number): Fr
+  nonce(slot: number): number
+  resweepable: boolean
+  lookahead: number
+  /** Slots a day ever reaches; bounds derivation and the call size. */
+  perDay: number
+}
+
+/** The resolver's: an ECDH salt, nonces counting up from 0. */
+export const RESOLVER_SLOTS: SipaSlots<ResolverDeployment> = {
+  salt: (d, keys, day, nonce) =>
+    deriveSharedSecret(d.resolverPublicKey, keys.stealthScalar, day, nonce),
+  nonce: (slot) => slot,
+  resweepable: RESOLVER_RESWEEPABLE,
+  lookahead: RESOLVER_NONCE_LOOKAHEAD,
+  perDay: RESOLVER_MAX_NONCES_PER_DAY,
+}
+
+/**
+ * The wallet's own (`SipaSelfResolver`): a salt from the self-SIPA key, nonces counting down. A new
+ * address is refused while `lookahead` are unpublished, so every one shown stays in the window.
+ */
+export const SELF_SLOTS: SipaSlots<SipaDeployment> = {
+  salt: (_, keys, day, nonce) => deriveSelfSipaSecret(keys.selfSipaKey, day, nonce),
+  nonce: (slot) => selfSipaNonce(slot),
+  // `SELF_BROADCAST_RESWEEPABLE`, which a test pins: the hand-out's address commits to it.
+  resweepable: true,
+  lookahead: 3,
+  // The cap keeps the window within 3 of the last used slot, so a busy day needs no ceiling.
+  perDay: Infinity,
+}
+
+/** An address the resolver or the wallet hands out at `(day, nonce)`, with what its record needs. */
 export interface ResolverCandidate {
-  deployment: ResolverDeployment
+  deployment: SipaDeployment
   day: number
   nonce: number
   sipaAddress: Address
   messageSecret: string
   recipientHash: string
-  origin: NonNullable<SIPADepositRecord["origin"]>
+  origin: NonNullable<SipaDeposit["origin"]>
 }
 
-/** The address `deployment`'s resolver hands out at `(day, nonce)`, derived offline. */
-export async function deriveResolverCandidate(
-  deployment: ResolverDeployment,
+/** The address of `salt` at `(day, nonce)` on `deployment`, derived offline. */
+async function deriveCandidate(
+  deployment: SipaDeployment,
   keys: ResolverPaymentKeys,
   day: number,
   nonce: number,
+  salt: Fr,
+  resweepable: boolean,
 ): Promise<ResolverCandidate> {
-  const salt = deriveSharedSecret(deployment.resolverPublicKey, keys.stealthScalar, day, nonce)
   const recipientHash = await computeStealthRecipientHash(salt, keys.recipient)
   const recoveryCommitment = deriveRecoveryCommitment(
     salt,
@@ -178,15 +264,22 @@ export async function deriveResolverCandidate(
     implementation: deployment.implementation,
     recipientCommitment: recipientHash.toString() as Hex,
   })
-  const sipaAddress = computeAccountSIPAAddress({
+  const common = {
     sipaFactory: EthAddress.fromString(deployment.sipaFactory),
     implementation: EthAddress.fromString(deployment.implementation),
     intentHash: Buffer.from(intentHash.slice(2), "hex"),
     recoveryCommitment,
-    forwardingTable: EthAddress.fromString(deployment.forwardingTable),
-    rollupVersion: deployment.rollupVersion,
-    resweepable: RESOLVER_RESWEEPABLE,
-  }).toString() as Address
+    resweepable,
+  }
+  const sipaAddress = (
+    deployment.protocol === "account"
+      ? computeIntentSIPAAddress({
+          ...common,
+          forwardingTable: EthAddress.fromString(deployment.forwardingTable),
+          rollupVersion: deployment.rollupVersion,
+        })
+      : computeAccountSIPAAddress(common)
+  ).toString() as Address
   return {
     deployment,
     day,
@@ -195,12 +288,13 @@ export async function deriveResolverCandidate(
     messageSecret: salt.toString(),
     recipientHash: recipientHash.toString(),
     origin: {
-      protocol: "account",
+      ...(deployment.protocol === "account"
+        ? { protocol: "account", rollupVersion: deployment.rollupVersion.toString() }
+        : { protocol: "factory" }),
       sipaFactory: deployment.sipaFactory,
       implementation: deployment.implementation,
       intentHash,
-      rollupVersion: deployment.rollupVersion.toString(),
-      resweepable: RESOLVER_RESWEEPABLE,
+      resweepable,
       accountFactory: deployment.accountFactory,
       forwardingTable: deployment.forwardingTable,
       recoveryAccount: deployment.recoveryAccount,
@@ -209,168 +303,137 @@ export async function deriveResolverCandidate(
   }
 }
 
-export interface ResolverPaymentWatcherDeps {
-  /** Deployments whose resolver can hand out this account's addresses. */
-  deployments: () => Promise<readonly ResolverDeployment[]>
-  /** Null while the wallet is locked. */
-  keys: () => Promise<ResolverPaymentKeys | null>
-  /** Every holding and the L1 block timestamp, in one call (`readSipaHoldingsAtHead`). */
-  readHoldings: (
-    holdings: SipaHoldingRead[],
-  ) => Promise<{ timestamp: bigint; balances: Map<string, Map<string, bigint>> }>
-  store: Pick<SIPADepositStore, "get" | "list" | "create">
-  l1ChainId: number
-  /** The wallet's network, stamped on the records a tick creates. */
-  networkId: string
-  /** The records a tick created, so the caller can run the sync pass now. */
-  onFunded?: (records: SIPADepositRecord[]) => void
-  now?: () => number
-}
-
 /**
- * Polls the addresses the resolver could have handed out for today and yesterday (it watches an
- * unpaid one into the next day) with one Multicall3 call per tick. Per deployment and day, the
- * window is every nonce up to {@link RESOLVER_NONCE_LOOKAHEAD} past the highest one with a record:
- * a nonce below that was handed out and may still be paid. A recorded address is the sync pass's
- * to follow, so it is not polled.
+ * The addresses `slots` could have handed out over the last `lookback` chain days, by default
+ * {@link RESOLVER_LOOKBACK_DAYS}. Per deployment and day, the window is every slot up to
+ * `slots.lookahead` past the highest one with a record or among the `known` salts: a slot below
+ * that was handed out and may still be paid. A recorded address is the scan's to follow, so it is
+ * left out. Derivations are kept for the days the window still covers.
  */
-export class ResolverPaymentWatcher {
-  private day: number | undefined
-  private failures = 0
-  private readonly derived = new Map<string, ResolverCandidate>()
-
-  constructor(private readonly deps: ResolverPaymentWatcherDeps) {}
-
-  /** One poll. Resolves to the delay before the next one; never rejects. */
-  async tick(): Promise<number> {
-    try {
-      const created = await this.poll()
-      this.failures = 0
-      if (created.length) this.deps.onFunded?.(created)
-      return RESOLVER_PAYMENT_POLL_MS
-    } catch (err) {
-      this.failures += 1
-      logger.warn("[resolverPayments] poll failed, backing off:", err)
-      return Math.min(
-        RESOLVER_PAYMENT_POLL_MS * 2 ** this.failures,
-        RESOLVER_PAYMENT_MAX_BACKOFF_MS,
-      )
+export function createResolverWindow<D extends SipaDeployment>(
+  slots: SipaSlots<D>,
+): (
+  keys: ResolverPaymentKeys,
+  deployments: readonly D[],
+  records: readonly SipaDeposit[],
+  now: number,
+  known?: ReadonlySet<string>,
+  lookback?: number,
+) => Promise<ResolverCandidate[]> {
+  const derived = new Map<string, ResolverCandidate>()
+  return async (
+    keys,
+    deployments,
+    records,
+    now,
+    known = new Set(),
+    lookback = RESOLVER_LOOKBACK_DAYS,
+  ) => {
+    const today = epochDay(Math.floor(now / 1000))
+    const days = Array.from({ length: Math.min(lookback, today + 1) }, (_, i) => today - i)
+    for (const key of derived.keys()) {
+      if (!days.includes(Number(key.split(":")[0]))) derived.delete(key)
     }
-  }
-
-  private async window(
-    keys: ResolverPaymentKeys,
-    deployments: readonly ResolverDeployment[],
-  ): Promise<ResolverCandidate[]> {
-    const now = this.deps.now?.() ?? Date.now()
-    // The chain's day once a read has returned one; the clock's until then.
-    const today = this.day ?? epochDay(Math.floor(now / 1000))
-    const days = today > 0 ? [today - 1, today] : [today]
-    for (const key of this.derived.keys()) {
-      if (!days.includes(Number(key.split(":")[1]))) this.derived.delete(key)
-    }
-    const secrets = new Set(
-      this.deps.store
-        .list()
-        .flatMap((r) => (r.messageSecret ? [r.messageSecret.toLowerCase()] : [])),
-    )
+    const addresses = new Set(records.map((r) => r.sipaAddress.toLowerCase()))
+    // Every account of one master secret shares its salts: only this account's records count.
+    const account = keys.recipient.toString().toLowerCase()
+    const secrets = new Set([
+      ...known,
+      ...records.flatMap((r) =>
+        r.messageSecret && r.recipientL2Address?.toLowerCase() === account
+          ? [r.messageSecret.toLowerCase()]
+          : [],
+      ),
+    ])
     const recorded = (c: ResolverCandidate) =>
-      !!this.deps.store.get(c.sipaAddress) || secrets.has(c.messageSecret.toLowerCase())
+      addresses.has(c.sipaAddress.toLowerCase()) || secrets.has(c.messageSecret.toLowerCase())
     const out: ResolverCandidate[] = []
     for (const deployment of deployments) {
+      // Every input to the address but its slot; the day leads, the window prunes by it.
+      const inputs = `${keys.recipient}:${JSON.stringify(deployment, (_, v: unknown) =>
+        typeof v === "bigint" ? v.toString() : v,
+      )}`.toLowerCase()
       for (const day of days) {
-        let end = RESOLVER_NONCE_LOOKAHEAD
-        for (let nonce = 0; nonce < Math.min(end, RESOLVER_MAX_NONCES_PER_DAY); nonce++) {
-          const candidate = await this.candidate(deployment, keys, day, nonce)
-          if (recorded(candidate)) end = nonce + 1 + RESOLVER_NONCE_LOOKAHEAD
-          else out.push(candidate)
+        let end = slots.lookahead
+        for (let slot = 0; slot < Math.min(end, slots.perDay); slot++) {
+          const nonce = slots.nonce(slot)
+          const key = `${day}:${nonce}:${inputs}`
+          let found = derived.get(key)
+          if (!found) {
+            const salt = slots.salt(deployment, keys, day, nonce)
+            found = await deriveCandidate(deployment, keys, day, nonce, salt, slots.resweepable)
+            derived.set(key, found)
+          }
+          if (recorded(found)) end = slot + 1 + slots.lookahead
+          else out.push(found)
         }
       }
     }
     return out
   }
+}
 
-  private async candidate(
-    deployment: ResolverDeployment,
-    keys: ResolverPaymentKeys,
-    day: number,
-    nonce: number,
-  ): Promise<ResolverCandidate> {
-    // The day stays second: `window()` prunes by it. The rest is every input to the address.
-    const key = [
-      deployment.portal,
-      day,
-      nonce,
-      keys.recipient,
-      deployment.sipaFactory,
-      deployment.forwardingTable,
-      deployment.implementation,
-      deployment.rollupVersion,
-      deployment.resolverPublicKey.x,
-      deployment.resolverPublicKey.y,
-      deployment.recoveryAccount,
-    ]
-      .join(":")
-      .toLowerCase()
-    let candidate = this.derived.get(key)
-    if (!candidate) {
-      candidate = await deriveResolverCandidate(deployment, keys, day, nonce)
-      this.derived.set(key, candidate)
-    }
-    return candidate
-  }
+/**
+ * This account's own address `sipa`, searched offline from chain day `fromDay` to `toDay`, past the
+ * slots in `records` and its `SIPA` event `salts`.
+ */
+export async function findOwnSlot(
+  keys: ResolverPaymentKeys,
+  deployment: SipaDeployment,
+  sipa: Address,
+  records: readonly SipaDeposit[],
+  salts: ReadonlySet<string>,
+  fromDay: number,
+  toDay: number,
+): Promise<ResolverCandidate | undefined> {
+  const days = toDay - fromDay + 1
+  const all = await createResolverWindow(SELF_SLOTS)(
+    keys,
+    [deployment],
+    records,
+    toDay * DAY_MS,
+    salts,
+    days,
+  )
+  return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
+}
 
-  private async poll(): Promise<SIPADepositRecord[]> {
-    const keys = await this.deps.keys()
-    if (!keys) return []
-    const candidates = await this.window(keys, await this.deps.deployments())
-    // Read even with no candidates: the block's timestamp is what moves the window to a new day.
-    const { timestamp, balances } = await this.deps.readHoldings(
-      candidates.map((c) => ({
-        sipa: c.sipaAddress,
-        tokens: c.deployment.tokens.map((t) => t.address),
-      })),
-    )
-    this.day = epochDay(timestamp)
-    const created: SIPADepositRecord[] = []
-    for (const candidate of candidates) {
-      const held = holding(candidate, balances.get(candidate.sipaAddress.toLowerCase()))
-      if (!held) continue
-      const { token, balance } = held
-      // Another writer may have recorded the address since the window was read.
-      const record = await this.deps.store.create(candidate.sipaAddress, {
-        phase: "sweeping",
-        recipientL2Address: keys.recipient.toString(),
-        messageSecret: candidate.messageSecret,
-        recipientHash: candidate.recipientHash,
-        recoveryAddress: "",
-        origin: candidate.origin,
-        l1ChainId: this.deps.l1ChainId,
-        networkId: this.deps.networkId,
-        amount: formatUnits(balance, token.decimals),
-        tokenAddress: token.address,
-        tokenSymbol: token.symbol,
-        tokenDecimals: token.decimals,
-        fundingTokenSymbol: token.symbol,
-        startTime: this.deps.now?.() ?? Date.now(),
-      })
-      if (!record) continue
-      created.push(record)
-      logger.log(
-        `[resolverPayments] ${candidate.sipaAddress.slice(0, 10)}… holds ${token.symbol} ` +
-          `(day ${candidate.day}, nonce ${candidate.nonce})`,
-      )
-    }
-    return created
+/**
+ * The record a resolver payment opens: the address holds one of its deployment's tokens, else ETH.
+ * Undefined while it holds nothing.
+ */
+export function resolverPaymentFields(
+  candidate: ResolverCandidate,
+  balances: ReadonlyMap<string, bigint>,
+  context: { recipient: AztecAddress; l1ChainId: number; networkId: string; now: number },
+): SipaDepositFields | undefined {
+  const held = holding(candidate, balances)
+  if (!held) return undefined
+  const { token, balance } = held
+  return {
+    sipaAddress: candidate.sipaAddress,
+    phase: "sweeping",
+    recipientL2Address: context.recipient.toString(),
+    messageSecret: candidate.messageSecret,
+    recipientHash: candidate.recipientHash,
+    recoveryAddress: "",
+    origin: candidate.origin,
+    l1ChainId: context.l1ChainId,
+    networkId: context.networkId,
+    amount: formatUnits(balance, token.decimals),
+    tokenAddress: token.address,
+    tokenSymbol: token.symbol,
+    tokenDecimals: token.decimals,
+    fundingTokenSymbol: token.symbol,
+    startTime: context.now,
   }
 }
 
 /** The first of the deployment's tokens the address holds, else its ETH. */
 function holding(
   candidate: ResolverCandidate,
-  balances: Map<string, bigint> | undefined,
+  balances: ReadonlyMap<string, bigint>,
 ): { token: SipaFundingToken; balance: bigint } | undefined {
-  if (!balances) return undefined
   for (const token of [...candidate.deployment.tokens, NATIVE_ETH]) {
     const balance = balances.get(token.address.toLowerCase()) ?? 0n
     if (balance > 0n) return { token, balance }

@@ -71,9 +71,10 @@ export type RecoveryMetadata = {
   /**
    * Set on a backup credential: the Ethereum account its envelope is bound to and the envelope
    * itself, `0x`-prefixed hex. Present exactly when the record opens the wallet without deriving
-   * the MSK.
+   * the MSK. `pointer` is the recovery entry sealed under the passkey's PRF output when it was
+   * made, as `recoveryEntryToHex` stores it, for the transaction that installs it to write.
    */
-  backup?: { account: string; envelope: string }
+  backup?: { account: string; envelope: string; pointer?: string }
   /**
    * Every key of the account, as `pubkey` is encoded, in the account's order; `l2Address` derives
    * from all of them. Absent means `pubkey` alone.
@@ -132,8 +133,7 @@ export interface AlphaAuthService {
    * Derive a 32-byte symmetric key bound to the MSK and a domain string.
    * Implementations MUST use poseidon2 with a domain-separator selector
    * (see `DOMAIN_SEPARATORS` in front-core's `derived-key-domains.ts`).
-   * The derived key is used by the platform `CryptoProvider` to encrypt
-   * persistent stores.
+   * The platform's `ProofSealer` uses it to seal records at rest.
    *
    * Throws if the MSK is not available or the domain is unknown.
    */

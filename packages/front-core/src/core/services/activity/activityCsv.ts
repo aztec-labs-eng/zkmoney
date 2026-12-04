@@ -8,18 +8,23 @@
  * phase, intent or feed item kind fails the build until someone decides how it is reported.
  */
 import { formatUnits } from "viem"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, displayTokenSymbol } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
-import { requestLinkedSipaAddresses } from "../../paymentRequest/sipaRequestFulfillment"
-import type { PaymentRequest } from "../../../engine/requests"
-import type { ActivityItem } from "../bridge/BridgeActivityFeed"
+import type { PaylinkRecord } from "../../../engine/paylinks/paylinkTransition"
+import { fundingKeys, isLinkFunding } from "../../../engine/paylinks/paylinks"
+import type { PaymentRequest } from "../../../engine/messaging/requests"
+import type { ActivityItem } from "../../../engine/feed/feedRules"
+import { bridgeInPaying } from "../../../engine/deposits/bridgeIns"
+import { depositFunder } from "../../../engine/deposits/depositFunding"
+import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
-import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
-import type { SIPADepositRecord, SIPASweep } from "../deposits/SIPADepositStore"
-import { savingsMoveBasis } from "../savings/savingsBasis"
-import type { SavingsMoveRecord } from "../savings/types"
+import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
+import type { HoldingPrice } from "../holdings/holdingFigures"
+import type { SipaDeposit, SIPASweep } from "../../../engine/deposits/sipaDeposits"
+import type { MoveRecord } from "../../../engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
+import { rescale } from "../../../utils/rescale"
 
 export const ACTIVITY_CSV_COLUMNS = [
   "Date",
@@ -57,7 +62,8 @@ export type ActivityCsvType =
 interface Counterparty {
   name?: string
   address?: string
-  network?: "Aztec" | "Ethereum"
+  /** "Aztec", "Ethereum", or a bridge's origin chain. */
+  network?: string
 }
 
 interface Money {
@@ -85,16 +91,26 @@ export interface ActivityCsvToken {
 
 export interface ActivityCsvSources {
   walletToken: ActivityCsvToken
+  /** Transfers; a listed link's funding transfer is left out, as the link reports it. */
   transactions: readonly Transaction[]
+  /** Created links, with their funding's state. */
+  links?: readonly { link: PaylinkRecord; status: TransactionStatus }[]
   items: readonly ActivityItem[]
   requests: readonly PaymentRequest[]
+  /** What paid the deposits from another chain. */
+  bridgeIns: readonly BridgeInRecord[]
+  chainName: (chainId: number) => string
+  /** Whether the profile reads deposits' funding for bridge fills. */
+  readsFills: boolean
 }
 
 export interface SavingsCsvSources {
   walletToken: ActivityCsvToken
-  moves: readonly SavingsMoveRecord[]
+  moves: readonly MoveRecord[]
   /** The moves' burns by local id. */
   burns: ReadonlyMap<string, WithdrawalRecord>
+  /** Each priced holding's asset decimals, by holding id: a vault's figures are in its asset. */
+  prices: ReadonlyMap<string, Pick<HoldingPrice, "assetDecimals">>
 }
 
 /** Only settled transactions moved funds; pending ones may still fail. */
@@ -113,6 +129,7 @@ const WITHDRAWAL_SETTLED: Record<WithdrawalPhase, boolean> = {
   awaiting_proven: false,
   finalizing_l1: false,
   swapping: false,
+  bridging: false,
   recoverable: false,
   failed: false,
 }
@@ -209,14 +226,14 @@ function withdrawalKind(record: WithdrawalRecord): WithdrawalKind {
   return record.source ?? "balance"
 }
 
-type DepositKind = NonNullable<SIPADepositRecord["intent"]> | "migration" | "request" | "deposit"
+type DepositKind = NonNullable<SipaDeposit["intent"]> | "migration" | "request" | "deposit"
 
 const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
   "deposit": "Deposit",
   "request": "Payment request paid",
   "registration": "Name registration",
   "migration": "Upgrade in",
-  "user-op": "Backup passkey added",
+  "add-passkey": "Backup passkey added",
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
@@ -224,8 +241,15 @@ type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
 interface ItemContext {
   walletToken: ActivityCsvToken
   migrationArrivals: ReadonlySet<string>
-  requestAddresses: ReadonlySet<string>
+  /** The deposit payments fulfilled requests count, by `paymentKey`. */
+  requestPayments: ReadonlySet<string>
+  bridgeIns: readonly BridgeInRecord[]
+  chainName: (chainId: number) => string
+  readsFills: boolean
 }
+
+const paymentKey = (address: string, inboxIndex: string | undefined) =>
+  `${address.toLowerCase()}:${inboxIndex ?? ""}`
 
 /** Feed items by kind. Transfer kinds are reported from the stored transactions instead. */
 const ITEM_KIND: Record<ActivityItem["kind"], ItemRows> = {
@@ -233,9 +257,9 @@ const ITEM_KIND: Record<ActivityItem["kind"], ItemRows> = {
     item.kind === "bridge.withdrawal" && WITHDRAWAL_SETTLED[item.record.phase]
       ? [withdrawalRow(item.record)]
       : [],
-  // A token split out of its address's record is reported among that record's sweeps.
+  // A past payment split out of its address's record is reported among that record's sweeps.
   "bridge.sipaDeposit": (item, ctx) =>
-    item.kind === "bridge.sipaDeposit" && !item.credit ? depositRows(item.record, ctx) : [],
+    item.kind === "bridge.sipaDeposit" && !item.payment ? depositRows(item.record, ctx) : [],
   "upgrade.batch": (item, ctx) =>
     item.kind === "upgrade.batch" && UPGRADE_SETTLED[item.batch.state]
       ? [upgradeRow(item.batch, ctx.walletToken)]
@@ -266,9 +290,21 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
         i.kind === "upgrade.batch" ? [i.batch.recipient.toLowerCase()] : [],
       ),
     ]),
-    requestAddresses: requestLinkedSipaAddresses(sources.requests),
+    requestPayments: new Set(
+      sources.requests.flatMap(({ paidByDeposit: paid }) =>
+        paid ? [paymentKey(paid.sipaAddress, paid.inboxIndex)] : [],
+      ),
+    ),
+    bridgeIns: sources.bridgeIns,
+    chainName: sources.chainName,
+    readsFills: sources.readsFills,
   }
-  const txRows = sources.transactions.flatMap((tx) => {
+  const funded = fundingKeys((sources.links ?? []).map(({ link }) => link))
+  const transfers = sources.transactions.filter((tx) => !isLinkFunding(tx, funded))
+  const links = (sources.links ?? []).map(
+    ({ link, status }) => ({ ...link, status, action: PaylinkActionEnum.PAY } as Transaction),
+  )
+  const txRows = [...transfers, ...links].flatMap((tx) => {
     const row = TRANSACTION_ACTION[tx.action]
     return row && TRANSACTION_SETTLED[tx.status] ? [row(tx, sources.walletToken)] : []
   })
@@ -279,29 +315,36 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
 /**
  * The Savings account's rows: each move as that side sees it, in the wallet token, once its deposit
  * is claimed where the funds land. In: what the vault took, the figure the earnings basis counts,
- * or the burn's gross when nothing was read. Out: what landed on Main, with the rest of what the
- * vault paid as the fee.
+ * else its quote's, else what the move burned. Out: what landed on Main, with the rest of what the
+ * vault paid as the fee. A vault's figures are unknown while its holding is unpriced.
  */
 export function buildSavingsCsvRows({
   walletToken: { symbol, decimals },
   moves,
   burns,
+  prices,
 }: SavingsCsvSources): ActivityCsvRow[] {
   return moves
     .flatMap((move): ActivityCsvRow[] => {
-      if (!move.deposit?.claimed) return []
-      const burn = burns.get(move.withdrawalLocalId)
-      const landed = BigInt(move.deposit.amount)
-      const paid = move.vault ? BigInt(move.vault.assets) : undefined
+      // A swap's funds stay in Savings.
+      if (move.phase !== "claimed" || !move.deposit || move.intoHoldingId !== undefined) return []
+      const burn =
+        move.withdrawalLocalId === undefined ? undefined : burns.get(move.withdrawalLocalId)
+      const landed = move.deposit.amount
+      const price = prices.get(move.holdingId)
+      /** An amount of the vault's asset, in the wallet token's units. */
+      const assets = (amount: bigint | undefined) =>
+        amount === undefined || !price ? undefined : rescale(amount, price.assetDecimals, decimals)
+      const paid = assets(move.assets)
       const hashes = {
-        aztecTxHash: burn?.l2TxHash,
-        ethereumTxHash: move.vault?.txHash ?? move.deposit.txHash,
+        aztecTxHash: burn?.l2TxHash ?? move.replayedFrom,
+        ethereumTxHash: move.l1?.depositTx ?? move.l1?.releaseTx,
       }
       if (move.direction === "in") {
-        const took = savingsMoveBasis(move, burn) ?? BigInt(move.amount)
+        const took = paid ?? assets(move.quote?.conversionOut) ?? move.amount
         return [
           {
-            timestampMs: move.deposit.at ?? move.endTime ?? move.startTime,
+            timestampMs: move.deposit.at,
             type: "Savings deposit",
             received: money(took, decimals, symbol),
             ...hashes,
@@ -355,10 +398,7 @@ function csvFile(rows: readonly ActivityCsvRow[]): string {
   return lines.map((line) => line.join(",")).join("\r\n") + "\r\n"
 }
 
-export function activityCsvFileName(
-  now: Date = new Date(),
-  account: "main" | "savings" = "main",
-): string {
+export function activityCsvFileName(now: Date, account: "main" | "savings" = "main"): string {
   const feed = account === "savings" ? "savings-activity" : "activity"
   return `zkmoney-${feed}-${now.toISOString().slice(0, 10)}.csv`
 }
@@ -385,7 +425,7 @@ function txMoney(tx: Transaction, walletToken: ActivityCsvToken): Money | undefi
     amount: atomic
       ? formatUnits(BigInt(atomic), tx.token.decimals)
       : tx.token.amount.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 }),
-    currency: tx.token.symbol || walletToken.symbol,
+    currency: displayTokenSymbol(tx.token.symbol || walletToken.symbol),
   }
 }
 
@@ -399,10 +439,6 @@ function aztecCounterparty(nameOrAddress?: string, address?: string): Counterpar
   return { name, address: resolved, network: "Aztec" }
 }
 
-function rescale(amount: bigint, from: number, to: number): bigint {
-  return to >= from ? amount * 10n ** BigInt(to - from) : amount / 10n ** BigInt(from - to)
-}
-
 /** Undefined for a non-positive amount: a fee the chain shows as none is left blank, not 0. */
 function money(atomic: bigint, decimals: number, currency: string): Money | undefined {
   return atomic > 0n ? { amount: formatUnits(atomic, decimals), currency } : undefined
@@ -410,17 +446,23 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const gross = withdrawalAmounts(record).grossAtomic
-  const { tokenSymbol: currency, tokenDecimals: decimals } = record
-  const paidTo = (record.phase === "recovered" && record.recoveryTarget) || record.recipient
+  const currency = displayTokenSymbol(record.tokenSymbol)
+  const decimals = record.tokenDecimals
+  // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
+  const recovered = record.phase === "recovered" && record.recoveryTarget
+  const paidTo = recovered || record.recipient
+  const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
   const received =
-    record.receivedAmount != null && !record.swapOutput ? BigInt(record.receivedAmount) : undefined
+    record.receivedAmount != null && !withdrawalOutput(record)
+      ? BigInt(record.receivedAmount)
+      : undefined
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],
     sent: money(received ?? gross, decimals, currency),
     fee: received === undefined ? undefined : money(gross - received, decimals, currency),
-    counterparty: { name: record.recipientAlias, address: paidTo, network: "Ethereum" },
+    counterparty: { name: record.recipientAlias, address: paidTo, network },
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
   }
@@ -440,35 +482,43 @@ function upgradeRow(batch: UpgradeBatchItem, token: ActivityCsvToken): ActivityC
 /**
  * The sweeps a deposit is reported from: every ledger entry, whatever the address's current phase,
  * since a re-used address is mid-sweep again while its earlier credits stand. A record claimed
- * before the ledger existed has its latest, with no gross, once it is settled.
+ * before the ledger existed has its latest, in its own token with no gross, once it is settled.
  */
-function settledSweeps(record: SIPADepositRecord): readonly Partial<SIPASweep>[] {
+function settledSweeps(record: SipaDeposit): readonly Partial<SIPASweep>[] {
   if (record.sweeps?.length) return record.sweeps
   if (!DEPOSIT_SETTLED[record.phase]) return []
   return [
-    { inboxIndex: record.inboxIndex, sweepTxHash: record.sweepTxHash, netAmount: record.netAmount },
+    {
+      inboxIndex: record.inboxIndex,
+      sweepTxHash: record.sweepTxHash,
+      netAmount: record.netAmount,
+      tokenSymbol: record.tokenSymbol,
+      tokenDecimals: record.tokenDecimals,
+    },
   ]
 }
 
 /** One row per claimed sweep: a re-used address is credited once per sweep. */
-function depositRows(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow[] {
+function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
   const address = record.sipaAddress.toLowerCase()
-  const type =
-    DEPOSIT_TYPE[
-      record.intent ??
-        (ctx.migrationArrivals.has(address)
-          ? "migration"
-          : ctx.requestAddresses.has(address)
-          ? "request"
-          : "deposit")
-    ]
-  const counterparty: Counterparty | undefined = record.fundingFromAddress
-    ? { address: record.fundingFromAddress, network: "Ethereum" }
+  const kind = (sweep: Partial<SIPASweep>): DepositKind =>
+    record.intent ??
+    (ctx.migrationArrivals.has(address)
+      ? "migration"
+      : ctx.requestPayments.has(paymentKey(address, sweep.inboxIndex))
+      ? "request"
+      : "deposit")
+  const bridged = bridgeInPaying(ctx.bridgeIns, record.sipaAddress)
+  const funder = depositFunder(record, ctx.readsFills)
+  const counterparty: Counterparty | undefined = bridged
+    ? { address: bridged.depositor, network: ctx.chainName(bridged.originChainId) || undefined }
+    : funder
+    ? { address: funder, network: "Ethereum" }
     : undefined
   return settledSweeps(record).map((sweep, i) => {
-    // A sweep is credited in its row's token; one recorded before rows carries the record's.
-    const currency = sweep.tokenSymbol || record.tokenSymbol || ctx.walletToken.symbol
-    const decimals = sweep.tokenDecimals ?? record.tokenDecimals ?? ctx.walletToken.decimals
+    // As in `creditOf`: a sweep that names no token credited the wallet token.
+    const currency = sweep.tokenSymbol || ctx.walletToken.symbol
+    const decimals = sweep.tokenDecimals ?? ctx.walletToken.decimals
     const sentCurrency = sweep.fundingTokenSymbol ?? currency
     const sentDecimals = sweep.fundingTokenDecimals ?? decimals
     const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined
@@ -481,11 +531,10 @@ function depositRows(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRo
     return {
       // Dated at the sweep, when the funds it settled left the address and were credited.
       timestampMs: sweep.settledAt ?? record.startTime,
-      type,
+      type: DEPOSIT_TYPE[kind(sweep)],
       received: money(gross ?? net ?? 0n, decimals, currency),
       fee: gross === undefined ? undefined : money(gross - net!, decimals, currency),
       counterparty,
-      aztecTxHash: sweep.inboxIndex === record.inboxIndex ? record.claimTxHash : undefined,
       // The funding transfer is the user's own transaction, and it belongs to the first sweep.
       ethereumTxHash: (i === 0 ? record.fundingTxHash : undefined) ?? sweep.sweepTxHash,
     }

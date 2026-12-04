@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { SipaProcessingState } from "@obsidion/front-core"
+import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import {
   capacityAmount,
   heldDepositLine,
   processingCopy,
-} from "../../../src/features/deposit/processingCopy"
+} from "@obsidion/wallet-features/deposit/processingCopy"
 
 const E18 = 10n ** 18n
 const AT = Date.UTC(2026, 8, 25, 12)
@@ -162,5 +163,17 @@ describe("heldDepositLine", () => {
     expect(heldDepositLine({ reason: { kind: "checking" }, blocker })).toBe(
       "Network capacity was insufficient when last checked.",
     )
+  })
+
+  it("takes the current blocker's headline when the read confirms it", () => {
+    const opCap = { kind: "operation-cap" as const, observedAt: AT }
+    expect(heldDepositLine({ reason: opCap, blocker: opCap })).toBe(
+      `${processingReasonCopy["operation-cap"].headline}.`,
+    )
+  })
+
+  it("is undefined when nothing holds the deposit", () => {
+    expect(heldDepositLine(undefined)).toBeUndefined()
+    expect(heldDepositLine({ reason: { kind: "checking" } })).toBeUndefined()
   })
 })

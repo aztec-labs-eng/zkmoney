@@ -4,7 +4,7 @@ import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { foundry } from "viem/chains"
 import type { Address, Hex } from "viem"
-import { MintableTokenAbi } from "@oxide/l1-contracts"
+import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { L1_RPC_URL } from "@obsidion/core/constants"
 import {
   buildWithdrawFinalizationCall,
@@ -23,14 +23,14 @@ export interface ReleaseExecutor {
 
 /**
  * Exercise the production finalization builder against the real portal; assert actual ERC20
- * delivery, and the executor's fee reaching its beneficiary. `owner` is the account the burn spent
- * from; `wallet` holds its keys and reads its recovery events. `release` is the executor the burn
- * named; the harness's by default.
+ * delivery, and the executor's fee reaching its beneficiary. `source` is the account the burn spent
+ * from, whose recovery events `wallet` reads, or the burn's finalization request, which needs no
+ * wallet. `release` is the executor the burn named; by default the one `sandbox.withdrawal` pays.
  */
 export async function finalizePaylinkWithdrawal(
   sandbox: OxideTokenSandbox,
   burnTxHash: Hex,
-  owner: AztecAddress,
+  source: AztecAddress | Hex,
   recipient: Address,
   expectedNet: bigint,
   wallet: Pick<Wallet, "getPrivateEvents"> = sandbox.wallet,
@@ -42,9 +42,9 @@ export async function finalizePaylinkWithdrawal(
     sandbox.oxideStack.relayerPrivateKey,
     foundry,
   )
-  const executor = release?.address ?? sandbox.withdrawal.tuple?.plainWithdrawalExecutor
+  const executor = release?.address ?? sandbox.withdrawal.tuple?.stablecoinWithdrawalExecutor
   if (!executor)
-    throw new Error("The sandbox withdrawal deployment has no plain withdrawal executor")
+    throw new Error("The sandbox withdrawal deployment has no stablecoin withdrawal executor")
   const { fee, beneficiary } = release ?? {
     fee: HARNESS_WITHDRAWAL_FEE,
     beneficiary: HARNESS_FEE_BENEFICIARY,
@@ -60,16 +60,19 @@ export async function finalizePaylinkWithdrawal(
   const feeBefore = await balance(beneficiary)
   for (let attempt = 0; attempt < 24; attempt++) {
     try {
+      const tipRecipient = client.account.address
       const call = await buildWithdrawFinalizationCall(
         {
           node: sandbox.node,
-          wallet,
+          ...(typeof source === "string" ? {} : { wallet }),
           signer: sandbox.teeSigner,
           portal: sandbox.portalDomain,
           executor: executor as Hex,
           l1: publicClient,
         },
-        { burnTxHash, owner, tipRecipient: client.account.address },
+        typeof source === "string"
+          ? { burnTxHash, finalizationRequest: source, tipRecipient }
+          : { burnTxHash, owner: source, tipRecipient },
       )
       // The bare estimate leaves the executor's subsidy call short of gas. Buffer it like the
       // wallet's L1 channel does.

@@ -47,35 +47,35 @@ describe("prfOutputFor", () => {
 
   it("refuses a device-bound or unreadable passkey before looking at the slots", () => {
     expect(() => prfOutputFor({ backupEligible: false, prfFirst: first }, "first")).toThrow(
-      expect.objectContaining({ name: "DeviceBoundPasskeyError" }),
+      expect.objectContaining({ code: "passkey.deviceBound" }),
     )
     expect(() => prfOutputFor({ prfFirst: first }, "first")).toThrow(
-      expect.objectContaining({ name: "DeviceBoundPasskeyError" }),
+      expect.objectContaining({ code: "passkey.deviceBound" }),
     )
   })
 
   it("lets a security key past the backup gate, but never an unreadable flag", () => {
     expect(prfOutputFor({ backupEligible: false, prfFirst: first }, "first", true)).toBe(first)
     expect(() => prfOutputFor({ prfFirst: first }, "first", true)).toThrow(
-      expect.objectContaining({ name: "DeviceBoundPasskeyError" }),
+      expect.objectContaining({ code: "passkey.deviceBound" }),
     )
   })
 
   it("still refuses a security key that returned no usable slot", () => {
     expect(() => prfOutputFor({ backupEligible: false }, "first", true)).toThrow(
-      expect.objectContaining({ name: "NoPrfError" }),
+      expect.objectContaining({ code: "passkey.noPrf" }),
     )
   })
 
   it("tells a one-salt provider from no PRF at all", () => {
     expect(() => prfOutputFor({ backupEligible: true, prfFirst: first }, "second")).toThrow(
-      expect.objectContaining({ name: "SingleSaltProviderError" }),
+      expect.objectContaining({ code: "passkey.singleSalt" }),
     )
     expect(() => prfOutputFor({ backupEligible: true, prfSecond: second }, "first")).toThrow(
-      expect.objectContaining({ name: "SingleSaltProviderError" }),
+      expect.objectContaining({ code: "passkey.singleSalt" }),
     )
     expect(() => prfOutputFor({ backupEligible: true }, "first")).toThrow(
-      expect.objectContaining({ name: "NoPrfError" }),
+      expect.objectContaining({ code: "passkey.noPrf" }),
     )
   })
 })
@@ -90,11 +90,22 @@ describe("candidatesFrom", () => {
 
   it("refuses an answer with no valid slot", () => {
     expect(() => candidatesFrom({ backupEligible: true })).toThrow(
-      expect.objectContaining({ name: "NoPrfError" }),
+      expect.objectContaining({ code: "passkey.noPrf" }),
     )
     expect(() =>
       candidatesFrom({ backupEligible: true, prfFirst: bytes(31), prfSecond: bytes(0) }),
-    ).toThrow(expect.objectContaining({ name: "NoPrfError" }))
+    ).toThrow(expect.objectContaining({ code: "passkey.noPrf" }))
+  })
+
+  it("tells an iPhone with no key that a Proton Pass passkey cannot open the wallet there", () => {
+    expect(() => candidatesFrom({ backupEligible: true }, "ios")).toThrow(
+      expect.objectContaining({ code: "passkey.noPrf", data: { advice: "signInOnIos" } }),
+    )
+    for (const os of ["android", "windows", undefined] as const) {
+      expect(() => candidatesFrom({ backupEligible: true }, os)).toThrow(
+        expect.objectContaining({ code: "passkey.noPrf", data: {} }),
+      )
+    }
   })
 
   it("accepts another device's answer that cannot be backed up, and only that", () => {
@@ -111,11 +122,28 @@ describe("candidatesFrom", () => {
         authenticatorAttachment: "platform",
         prfFirst: first,
       }),
-    ).toThrow(expect.objectContaining({ name: "DeviceBoundPasskeyError" }))
+    ).toThrow(expect.objectContaining({ code: "passkey.deviceBound" }))
     // Unreadable flags stay a refusal whatever answered.
     expect(() =>
       candidatesFrom({ authenticatorAttachment: "cross-platform", prfFirst: first }),
-    ).toThrow(expect.objectContaining({ name: "DeviceBoundPasskeyError" }))
+    ).toThrow(expect.objectContaining({ code: "passkey.deviceBound" }))
+  })
+
+  it("accepts this device's answer that cannot be backed up on Windows alone, for Windows Hello", () => {
+    const local: Evidence = {
+      backupEligible: false,
+      authenticatorAttachment: "platform",
+      prfSecond: second,
+    }
+    expect(candidatesFrom(local, "windows")).toEqual({ second })
+    for (const os of ["macos", "linux", "android", "ios", "unknown", undefined] as const) {
+      expect(() => candidatesFrom(local, os)).toThrow(
+        expect.objectContaining({ code: "passkey.deviceBound" }),
+      )
+    }
+    expect(() =>
+      candidatesFrom({ authenticatorAttachment: "platform", prfSecond: second }, "windows"),
+    ).toThrow(expect.objectContaining({ code: "passkey.deviceBound" }))
   })
 })
 

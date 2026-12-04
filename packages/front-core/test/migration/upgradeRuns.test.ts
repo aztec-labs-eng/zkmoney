@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest"
 import type { SIPADepositPhase } from "@obsidion/core/types"
-import type { ActivityItem } from "../../src/core/services/bridge/BridgeActivityFeed"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { ActivityItem } from "../../src/engine/feed/feedRules"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import {
-  upgradeBatchStatus,
-  upgradeLegStatus,
+  upgradeBatchStep,
+  upgradeLegStep,
   upgradeRecipients,
   upgradeRunsOf,
-  upgradeRunStatus,
+  upgradeRunStep,
   upgradeRunValue,
   type UpgradeLeg,
 } from "../../src/core/migration/upgradeRuns"
@@ -33,7 +33,7 @@ const batch = (
   },
 })
 
-const deposit = (sipa: string, phase: SIPADepositPhase, over: Partial<SIPADepositRecord> = {}) =>
+const deposit = (sipa: string, phase: SIPADepositPhase, over: Partial<SipaDeposit> = {}) =>
   ({
     kind: "bridge.sipaDeposit",
     record: {
@@ -45,7 +45,7 @@ const deposit = (sipa: string, phase: SIPADepositPhase, over: Partial<SIPADeposi
       startTime: 1_100,
       ...(phase === "claimed" ? { endTime: 1_200 } : {}),
       ...over,
-    } as SIPADepositRecord,
+    } as SipaDeposit,
   } as ActivityItem)
 
 describe("upgrade runs", () => {
@@ -87,48 +87,48 @@ describe("upgrade runs", () => {
   })
 
   it("names a batch's step until its deposit is seen and funded", () => {
-    expect(upgradeBatchStatus({ state: "planned", approved: false })).toBe("Waiting for approval")
-    expect(upgradeBatchStatus({ state: "planned", approved: true })).toBe("Approved")
-    expect(upgradeBatchStatus({ state: "sent", approved: true })).toBe("Releasing")
-    expect(upgradeBatchStatus({ state: "refunded", approved: true })).toBe("Releasing")
+    expect(upgradeBatchStep({ state: "planned", approved: false })).toBe("awaitingApproval")
+    expect(upgradeBatchStep({ state: "planned", approved: true })).toBe("approved")
+    expect(upgradeBatchStep({ state: "sent", approved: true })).toBe("releasing")
+    expect(upgradeBatchStep({ state: "refunded", approved: true })).toBe("releasing")
     // Received on the destination is not credited yet: the deposit still has to be claimed.
-    expect(upgradeBatchStatus({ state: "received", approved: true })).toBe("Receiving")
+    expect(upgradeBatchStep({ state: "received", approved: true })).toBe("funded")
   })
 
-  it("speaks for a leg in its deposit's words once that is funded, for every batch state", () => {
+  it("speaks for a leg by its deposit's phase once that is funded, for every batch state", () => {
     const leg = (state: UpgradeBatchItem["state"], arrival?: ActivityItem): UpgradeLeg => ({
       batch: (batch("remaining-1", state) as { batch: UpgradeBatchItem }).batch,
-      arrival: (arrival as { record: SIPADepositRecord } | undefined)?.record,
+      arrival: (arrival as { record: SipaDeposit } | undefined)?.record,
     })
     const unfunded = deposit("0xremaining-1", "resolved", { amount: "0" })
-    const phases: [SIPADepositPhase, string][] = [
-      ["funded", "Receiving"],
-      ["broadcast", "Receiving"],
-      ["sweeping", "Receiving"],
-      ["pendingClaim", "Crediting"],
-      ["claimed", "Completed"],
-      ["recoverable", "Needs recovery"],
-      ["recovered", "Recovered"],
-      ["failed", "Deposit failed"],
+    const phases: SIPADepositPhase[] = [
+      "funded",
+      "broadcast",
+      "sweeping",
+      "pendingClaim",
+      "claimed",
+      "recoverable",
+      "recovered",
+      "failed",
     ]
     for (const state of ["planned", "sent", "refunded", "received"] as const) {
-      const own = upgradeBatchStatus(leg(state).batch)
-      expect(upgradeLegStatus(leg(state))).toBe(own)
-      expect(upgradeLegStatus(leg(state, unfunded))).toBe(own)
-      for (const [phase, status] of phases) {
+      const own = upgradeBatchStep(leg(state).batch)
+      expect(upgradeLegStep(leg(state))).toBe(own)
+      expect(upgradeLegStep(leg(state, unfunded))).toBe(own)
+      for (const phase of phases) {
         expect(
-          upgradeLegStatus(leg(state, deposit("0xremaining-1", phase))),
+          upgradeLegStep(leg(state, deposit("0xremaining-1", phase))),
           `${state}/${phase}`,
-        ).toBe(status)
+        ).toBe(phase)
       }
     }
   })
 
   it("shows the run's least advanced step, a stop first, and nothing once it settled", () => {
     const runOf = (...items: ActivityItem[]) => upgradeRunsOf(items)[0]!
-    expect(upgradeRunStatus(runOf(batch("remaining-0", "received")))).toBe("Receiving")
+    expect(upgradeRunStep(runOf(batch("remaining-0", "received")))).toBe("funded")
     expect(
-      upgradeRunStatus(
+      upgradeRunStep(
         runOf(
           batch("remaining-0", "received"),
           deposit("0xremaining-0", "pendingClaim"),
@@ -136,29 +136,27 @@ describe("upgrade runs", () => {
           batch("remaining-2", "planned", { approved: false }),
         ),
       ),
-    ).toBe("Waiting for approval")
+    ).toBe("awaitingApproval")
     expect(
-      upgradeRunStatus(
+      upgradeRunStep(
         runOf(
           batch("remaining-0", "received"),
           deposit("0xremaining-0", "claimed"),
           batch("remaining-1", "sent"),
         ),
       ),
-    ).toBe("Releasing")
+    ).toBe("releasing")
     expect(
-      upgradeRunStatus(
+      upgradeRunStep(
         runOf(
           batch("remaining-0", "received"),
           deposit("0xremaining-0", "recoverable"),
           batch("remaining-1", "sent"),
         ),
       ),
-    ).toBe("Needs recovery")
+    ).toBe("recoverable")
     expect(
-      upgradeRunStatus(
-        runOf(batch("remaining-0", "received"), deposit("0xremaining-0", "claimed")),
-      ),
+      upgradeRunStep(runOf(batch("remaining-0", "received"), deposit("0xremaining-0", "claimed"))),
     ).toBeUndefined()
   })
 })
@@ -167,7 +165,7 @@ describe("upgrade dollar values", () => {
   const mainToken = "0xDai"
   const savingsToken = "0xSavings"
   const pricing = { mainToken, savingsToken, sharePrice: (125n * DAI) / 100n }
-  const run = (tokenAddress: string, extra: Partial<SIPADepositRecord> = {}) =>
+  const run = (tokenAddress: string, extra: Partial<SipaDeposit> = {}) =>
     upgradeRunsOf([
       batch("remaining-0", "received"),
       deposit("0xremaining-0", "claimed", {

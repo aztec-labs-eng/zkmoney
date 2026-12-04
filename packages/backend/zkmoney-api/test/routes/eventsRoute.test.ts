@@ -4,14 +4,16 @@ import type { Server } from "node:http"
 import express from "express"
 
 import {
+  FORWARDED_EVENTS,
   FORWARDED_PROPS,
   PASSKEY_CEREMONY_ENUM_PROPS,
   STORED_ONLY_PROPS,
   WALLET_USAGE_EVENTS,
   createEventsRouter,
+  sanitizeForwardedProps,
 } from "../../src/routes/events.js"
 import type { Pool } from "../../src/db/pool.js"
-import { PosthogForwarder, type FetchLike } from "../../src/posthog/forwarder.js"
+import { PosthogForwarder, type FetchLike, type PosthogEvent } from "../../src/posthog/forwarder.js"
 import { omit } from "../support/omit.js"
 
 // Route-level coverage without a live Postgres: a stub pool captures the INSERT.
@@ -19,7 +21,7 @@ const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-// Mirrors app.ts: text/plain parses as JSON for the paylink-web landing ping.
+// Mirrors app.ts: text/plain parses as JSON for the marketing-web page pings.
 app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 app.use("/events", createEventsRouter(pool))
 
@@ -67,19 +69,19 @@ describe("POST /events", () => {
     expect(query).not.toHaveBeenCalled()
   })
 
-  it("accepts the text/plain body the landing ping arrives as", async () => {
+  it("accepts the text/plain body a marketing page ping arrives as", async () => {
     const res = await fetch(`${baseUrl}/events`, {
       method: "POST",
       headers: { "content-type": "text/plain" },
       body: JSON.stringify({
-        event: "paylink_landing_view",
-        platform: "paylink-web",
-        props: { path: "/claim" },
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        props: { source: "direct" },
       }),
     })
     expect(res.status).toBe(204)
     const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
-    expect(params[0]).toBe("paylink_landing_view")
+    expect(params[0]).toBe("marketing_landing_view")
     expect(params[1]).toBeNull() // no session id, by design
   })
 
@@ -90,6 +92,45 @@ describe("POST /events", () => {
     expect(await res.json()).toEqual({ error: "internal error" })
   })
 
+  it("stamps each PostHog copy with the time the API received it", async () => {
+    const capture = vi.fn()
+    let clock = Date.parse("2026-11-06T01:07:28.000Z")
+    const stampApp = express()
+    stampApp.use(express.json())
+    stampApp.use(
+      "/events",
+      createEventsRouter(
+        pool,
+        { capture } as unknown as PosthogForwarder,
+        () => new Date((clock += 300)),
+      ),
+    )
+    const stampServer = await new Promise<Server>((resolve) => {
+      const s = stampApp.listen(0, () => resolve(s))
+    })
+    try {
+      const url = `http://127.0.0.1:${(stampServer.address() as AddressInfo).port}/events`
+      for (const action of ["shown", "upgrade"]) {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            event: "migration_prompted",
+            platform: "web",
+            props: { action, legs: 1 },
+          }),
+        })
+        expect(res.status).toBe(204)
+      }
+      expect(capture.mock.calls.map((c) => [c[0].properties.action, c[0].timestamp])).toEqual([
+        ["shown", "2026-11-06T01:07:28.300Z"],
+        ["upgrade", "2026-11-06T01:07:28.600Z"],
+      ])
+    } finally {
+      await new Promise<void>((resolve) => stampServer.close(() => resolve()))
+    }
+  })
+
   it("forwards to PostHog after the insert, keyed by the client analytics id", async () => {
     const capture = vi.fn()
     const app2 = express()
@@ -97,8 +138,8 @@ describe("POST /events", () => {
     app2.use(
       "/events",
       createEventsRouter(pool, {
-        capture,
-      } as unknown as import("../../src/posthog/forwarder.js").PosthogForwarder),
+        capture: (e: PosthogEvent) => capture(omit(e, "timestamp")),
+      } as unknown as PosthogForwarder),
     )
     const server2 = await new Promise<Server>((resolve) => {
       const s = app2.listen(0, () => resolve(s))
@@ -120,9 +161,10 @@ describe("POST /events", () => {
         props: {
           duration_ms: 1234.6, // rounded server-side
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           unknown_key: "anything", // key not in the schema
+          email_locked: false, // an older build's key, no longer in the schema
           stage: "dGVzdGV4ZmlsdA", // allowlisted key, out-of-enum (base64-shaped) value
           reason: "alice", // allowlisted key, out-of-enum (name-shaped) value
           action: "smuggledtag", // allowlisted key, out-of-enum value
@@ -139,7 +181,7 @@ describe("POST /events", () => {
         properties: {
           duration_ms: 1235,
           amount_bucket: "<50",
-          email_locked: false,
+          deposit_intent: false,
           code: "tag_taken",
           platform: "web",
           app_version: "dev",
@@ -164,7 +206,7 @@ describe("POST /events", () => {
       }
 
       // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
-      // A 0x address is not a UUID; "paylink-web/1"-style versions and free-text platforms drop.
+      // A 0x address is not a UUID; "marketing-web/1"-style versions and free-text platforms drop.
       capture.mockClear()
       await post2({
         event: "send_submitted",
@@ -318,6 +360,54 @@ describe("POST /events", () => {
           event: "campaign_reminder_clicked",
           distinctId: "anonymous",
           properties: { source: "email", platform: "campaign-web", app_version: "1" },
+        },
+      ])
+
+      // marketing-web's pings: identifier-free, closed props; an off-list cta drops alone.
+      capture.mockClear()
+      await post2({
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { source: "search" },
+      })
+      await post2({
+        event: "marketing_cta_clicked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { cta: "hero_wallet" },
+      })
+      await post2({
+        event: "marketing_cta_clicked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { cta: "https://evil.example" },
+      })
+      await post2({ event: "marketing_film_opened", platform: "marketing-web", app_version: "1" })
+      await post2({
+        event: "marketing_section_viewed",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { section: "faq" },
+      })
+      const envelope = { platform: "marketing-web", app_version: "1" }
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "marketing_landing_view",
+          distinctId: "anonymous",
+          properties: { source: "search", ...envelope },
+        },
+        {
+          event: "marketing_cta_clicked",
+          distinctId: "anonymous",
+          properties: { cta: "hero_wallet", ...envelope },
+        },
+        { event: "marketing_cta_clicked", distinctId: "anonymous", properties: envelope },
+        { event: "marketing_film_opened", distinctId: "anonymous", properties: envelope },
+        {
+          event: "marketing_section_viewed",
+          distinctId: "anonymous",
+          properties: { section: "faq", ...envelope },
         },
       ])
 
@@ -564,7 +654,7 @@ describe("POST /events", () => {
           sheet_route: "phone_qr",
           os: "windows 11",
           close_answer: "my phone died",
-          control: "back",
+          control: "dismiss",
         },
       })
       // A phone's page load reached from the card's link, and its reservation.
@@ -847,7 +937,12 @@ describe("POST /events", () => {
     const capture = vi.fn()
     const backupApp = express()
     backupApp.use(express.json())
-    backupApp.use("/events", createEventsRouter(pool, { capture } as unknown as PosthogForwarder))
+    backupApp.use(
+      "/events",
+      createEventsRouter(pool, {
+        capture: (e: PosthogEvent) => capture(omit(e, "timestamp")),
+      } as unknown as PosthogForwarder),
+    )
     let backupServer: Server
     let backupUrl: string
 
@@ -899,19 +994,175 @@ describe("POST /events", () => {
       }
     })
 
-    it("forwards every outcome, provider and refusal reason a backup event sends", async () => {
+    it("forwards every outcome, provider, refusal reason and Windows release a backup event sends", async () => {
       const outcomes = ["succeeded", "cancelled", "refused", "failed"]
       const providers = [...PASSKEY_CEREMONY_ENUM_PROPS.get("provider")!]
-      const reasons = ["provider", "no-prf", "key-no-prf", "unverified", "other-credential"]
+      const reasons = [
+        "provider",
+        "no-prf",
+        "key-no-prf",
+        "unverified",
+        "other-credential",
+        "same-manager",
+      ]
       const sent = [
         ...outcomes.map((outcome) => ({ outcome })),
         ...providers.map((provider) => ({ provider })),
         ...reasons.map((reason) => ({ reason })),
+        ...["10", "11"].map((windows_release) => ({ windows_release })),
       ]
       for (const props of sent) {
         capture.mockClear()
         await postBackup({ event: "backup_passkey_add", session_id: sid, props })
         expect(capture.mock.calls[0]![0].properties).toEqual(props)
+      }
+    })
+
+    it("never forwards a Windows version finer than its release", async () => {
+      for (const windows_release of ["15.0.0", "10.0.26100", "12"]) {
+        capture.mockClear()
+        const props = { outcome: "refused", windows_release }
+        await postBackup({ event: "backup_passkey_add", session_id: sid, props })
+        expect(capture.mock.calls[0]![0].properties).toEqual({ outcome: "refused" })
+      }
+    })
+
+    it("forwards every prop and value the backup funnel sends", () => {
+      const reached = [
+        "signed",
+        "published",
+        "funded",
+        "swept",
+        "installed",
+        "rerooted",
+        "moved",
+        "done",
+        "conflict",
+        "recovered",
+        "attention",
+      ]
+      const phase = ["created", ...reached, "none"]
+      const places = ["phone", "phone-or-key", "key", "1password", "proton", "computer"]
+      const approvals = ["1", "2-3", "4+"]
+      const block = [
+        "first_passkey",
+        "registered",
+        "route",
+        "savings",
+        "withdrawal",
+        "link",
+        "upgrade",
+        "migration",
+        "balance",
+        "pieces",
+        "synced",
+        "uses",
+      ]
+      const sent: Record<string, Record<string, unknown[]>> = {
+        backup_sheet_opened: {
+          from: ["home_card", "settings_card", "settings_row", "activity"],
+          screen: [
+            "keys",
+            "blocked",
+            "low_balance",
+            "unavailable",
+            "first_passkey",
+            "approve",
+            "adding",
+            "finish",
+            "done",
+            "recovery",
+            "failed",
+            "unreadable",
+          ],
+        },
+        backup_add_tapped: {},
+        backup_add_checked: {
+          entry: ["ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"],
+          block,
+          blocks: ["1", "2", "3+"],
+          links: ["0", "1", "2+"],
+        },
+        backup_intro_answered: {
+          action: ["continue", "back"],
+          picker: [true, false],
+          eta: ["<5m", "<15m", "<30m", ">=30m"],
+        },
+        backup_place_chosen: {
+          choice: places,
+          default: places,
+          options: [4],
+          windows10_warning: [true, false],
+        },
+        backup_pay_submitted: {
+          speed: ["standard", "faster"],
+          faster: ["offered", "blocked", "none"],
+          amount_bucket: ["<5", "<10", "<50", "<100", "<500", "<1k", ">=1k"],
+          approvals,
+        },
+        backup_rotation_phase: {
+          phase: reached,
+          attention: ["stranded", "route", "corrupt", "move"],
+          since_start_ms: [184_000],
+          prev_phase_ms: [12_000],
+        },
+        backup_step_failed: {
+          step: ["add", "approve", "fund", "move", "cancel", "recover", "finish"],
+          kind: [
+            "declined",
+            "refused",
+            "credential-too-long",
+            "changed",
+            "first-passkey",
+            "route-not-live",
+            "route",
+            "corrupt",
+            "funding-open",
+            "not-cancellable",
+            "deposit-read",
+            "unknown",
+          ],
+          charged: ["nothing", "funding"],
+          leftover: [true, false],
+          phase,
+        },
+        backup_cancelled: {
+          phase,
+          from: ["cancel", "failure_sheet", "check_passkeys"],
+          charged: ["nothing", "funding"],
+        },
+        backup_failure_answered: {
+          sheet: ["closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"],
+          control: ["retry", "phone", "back", "cancel", "keys", "check", "report", "close"],
+        },
+        backup_leave_prompted: { kind: ["leave", "cancel"], answer: ["stay", "confirm"], phase },
+        backup_block_action: {
+          block,
+          action: ["deposit", "activity", "savings", "migration", "sign_out"],
+        },
+        backup_delayed: { delay: ["route", "uses", "late"], phase },
+        backup_recovery: { state: ["held", "sent", "recovered", "empty"], extra: [true, false] },
+        account_history_checked: {
+          result: ["empty", "found", "unclaimed", "incomplete"],
+          holdings: ["main", "savings", "both"],
+        },
+        account_history_move_ended: {
+          outcome: ["moved", "partial", "declined", "refused", "stuck", "failed"],
+          approvals,
+        },
+        backup_passkey_add: { choice: [...places, "none"], attempt: ["1", "2+"] },
+        backup_passkey_sign_in: { route: ["enter", "unlock"] },
+      }
+      for (const [event, props] of Object.entries(sent)) {
+        expect(WALLET_USAGE_EVENTS.has(event), event).toBe(true)
+        expect(FORWARDED_EVENTS.has(event), event).toBe(true)
+        for (const [key, values] of Object.entries(props)) {
+          for (const value of values) {
+            expect(sanitizeForwardedProps({ [key]: value }), `${event}.${key}=${value}`).toEqual({
+              [key]: value,
+            })
+          }
+        }
       }
     })
 
@@ -1072,7 +1323,7 @@ describe("POST /events", () => {
       expect(await sentBatch()).toEqual([])
     })
 
-    it("keeps the wallet session id and the default time, and exports no commit SHA", async () => {
+    it("keeps the wallet session id and the receive time, and exports no commit SHA", async () => {
       const props = {
         ceremony: "approve_tx",
         outcome: "succeeded",
@@ -1104,11 +1355,12 @@ describe("POST /events", () => {
       expect(capture.mock.calls[0][0]).toStrictEqual({
         event: "passkey_ceremony",
         distinctId: sid,
+        timestamp: clock,
         properties: { ...props, platform: "web" },
       })
       const batch = await sentBatch()
       expect(batch).toHaveLength(1)
-      expect(batch[0]).not.toHaveProperty("timestamp")
+      expect(batch[0].timestamp).toBe(clock)
       expect(batch[0].distinct_id).toBe(sid)
       expect(JSON.stringify(batch)).not.toContain(sha)
     })
@@ -1155,7 +1407,7 @@ describe("POST /events", () => {
         name: "a wallet release version",
         body: { platform: "web", session_id: sid, app_version: "1.4.0-rc.2" },
         stored: [sid, "web", "1.4.0-rc.2"],
-        forwarded: { platform: "web" },
+        forwarded: { platform: "web", app_version: "1.4.0-rc.2" },
       },
       {
         name: "a wallet dev build",
@@ -1170,8 +1422,8 @@ describe("POST /events", () => {
         forwarded: { platform: "web", app_version: "dev" },
       },
       {
-        name: "the paylink-web platform",
-        body: { platform: "paylink-web", session_id: sid, app_version: "1" },
+        name: "the marketing-web platform",
+        body: { platform: "marketing-web", session_id: sid, app_version: "1" },
         stored: [null, null, null],
         forwarded: null,
       },
@@ -1229,11 +1481,12 @@ describe("POST /events", () => {
         expect(capture.mock.calls[0][0]).toStrictEqual({
           event: "passkey_ceremony",
           distinctId: sessionId ?? "anonymous",
+          timestamp: clock,
           properties: { outcome: "succeeded", ...forwarded },
         })
         const [sent] = await sentBatch()
         expect(sent.distinct_id).toBe(sessionId ?? "anonymous")
-        expect(sent).not.toHaveProperty("timestamp")
+        expect(sent.timestamp).toBe(clock)
         expect(sent).not.toHaveProperty("uuid")
         expect(sent.properties.platform).toBe(forwarded.platform)
         expect(sent.properties.app_version).toBe(forwarded.app_version)
@@ -1342,6 +1595,7 @@ describe("POST /events", () => {
       expect(capture.mock.calls[0][0]).toStrictEqual({
         event: "campaign_reserve_started",
         distinctId: sid,
+        timestamp: clock,
         properties: { duration_ms: 12, platform: "campaign-web", app_version: "1" },
       })
     })
@@ -1363,10 +1617,22 @@ describe("POST /events", () => {
         ["the campaign platform", { platform: "campaign-web" }],
         ["a wallet session id", { platform: "web", session_id: sid }],
         ["a non-string session id", { session_id: 7, app_version: 3 }],
+        ["the iOS app", { platform: "ios", session_id: sid }],
+        ["the Android app", { platform: "android" }],
+        ["a platform outside the set", { platform: "iOS" }],
       ])("stores %s at the hour with no ids and no inline capture", async (_, envelope) => {
-        for (const [event, props] of [
-          ["handoff_received", received],
-          ["handoff_adopted", adopted],
+        for (const [event, props, stored] of [
+          ["handoff_received", received, received],
+          ["handoff_adopted", adopted, adopted],
+          // The daily wallet ping keeps nothing but its name and envelope.
+          ["wallet_opened", { has_account: true, viewport: "sm" }, {}],
+          // The phone hand-off keeps the computer's OS and the control, never the link it showed.
+          ["onboarding_phone_handoff_shown", { os: "linux" }, { os: "linux" }],
+          [
+            "onboarding_phone_handoff_exit",
+            { os: "windows", control: "copy_link", url: "https://zk.money/link#secret" },
+            { os: "windows", control: "copy_link" },
+          ],
         ] as const) {
           query.mockClear()
           const res = await postHandoff({ event, app_version: sha, ...envelope, props })
@@ -1376,14 +1642,14 @@ describe("POST /events", () => {
             "date_trunc('hour', COALESCE($7::timestamptz, now()) AT TIME ZONE 'UTC')",
           )
           const platform = (envelope as { platform?: unknown }).platform
-          const kept = platform === "web-signup"
+          const kept = ["web-signup", "ios", "android"].includes(platform as string)
           expect(params).toEqual([
             event,
             null,
-            kept ? "web-signup" : null,
+            kept ? platform : null,
             kept ? sha : null,
             null,
-            JSON.stringify(props),
+            JSON.stringify(stored),
             clock,
           ])
         }
@@ -1414,6 +1680,32 @@ describe("POST /events", () => {
           JSON.stringify(received),
           clock,
         ])
+        expect(capture).not.toHaveBeenCalled()
+      })
+
+      it("keeps the mobile app's platform and its semver build version on the daily wallet ping", async () => {
+        for (const [platform, app_version, stored] of [
+          ["ios", "0.0.1", ["ios", "0.0.1"]],
+          ["ios", "0.0.1+202611271002", ["ios", "0.0.1+202611271002"]],
+          ["android", "0.0.1+29409840", ["android", "0.0.1+29409840"]],
+          ["android", "1.2.3-beta.4", ["android", "1.2.3-beta.4"]],
+          ["ios", "v0.0.1", ["ios", null]],
+          ["android", "0.0.1+abc", ["android", null]],
+          ["ios", "0.0.1+", ["ios", null]],
+          ["mobile", "0.0.1", [null, null]],
+        ] as const) {
+          query.mockClear()
+          const res = await postHandoff({ event: "wallet_opened", platform, app_version })
+          expect(res.status).toBe(204)
+          expect(insertParams()[0]).toEqual([
+            "wallet_opened",
+            null,
+            ...stored,
+            null,
+            JSON.stringify({}),
+            clock,
+          ])
+        }
         expect(capture).not.toHaveBeenCalled()
       })
 
@@ -1477,6 +1769,22 @@ describe("POST /events", () => {
           { step: "draw", code: "tag_taken" },
           { mode: "create", duration_ms: 1235, route: "paid" },
           { shuffle: true },
+        ])
+      })
+
+      it("keeps whether a completed signup resumed an earlier visit's passkey, as a boolean only", async () => {
+        for (const resumed of [true, false, "yes"]) {
+          const res = await postHandoff({
+            event: "onboarding_completed",
+            platform: "web-signup",
+            props: { total_duration_ms: 1200, named: true, resumed },
+          })
+          expect(res.status).toBe(204)
+        }
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          { total_duration_ms: 1200, named: true, resumed: true },
+          { total_duration_ms: 1200, named: true, resumed: false },
+          { total_duration_ms: 1200, named: true },
         ])
       })
 

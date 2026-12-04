@@ -45,7 +45,7 @@ resolve_node() {
       return
     fi
   done
-  echo "node is required but was not found. Load nvm or install Node.js >= 20.10.0."
+  echo "node is required but was not found. Run nvm use, or install the Node.js release in .nvmrc."
   exit 1
 }
 
@@ -166,6 +166,7 @@ fi
 
 if [ "$NEEDS_DEPLOY" = "1" ]; then
   echo "Deploying sandbox oxide stack..."
+  drop_oxide_service_state
   (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
   echo ""
   # A fresh oxide deploy means a fresh (or reset) chain — run the Obsidion deploy too; its
@@ -212,7 +213,7 @@ ACCOUNT_PORT=$((5060 + PORT_OFFSET))
 CONFIG_PORT=8083
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
 
-# account-service tenant DB (domain_claims / app_attest_keys) —
+# account-service tenant DB (domain_claims) —
 # its postgres came up with account-service/docker-compose.yml above. Apply migrations
 # (idempotent); retry while postgres is not yet accepting connections, then give up. Without the
 # tables the domain signer's /sign 503s "name policy store unavailable" and onboarding never
@@ -368,11 +369,10 @@ stop_services() {
   "$SANDBOX_ENV_DIR/oxide-relayer/run.sh") &
 PID_RELAYER=$!
 
-# run.sh builds its runtime copy before the relayer process exists — minutes on a cold checkout.
-# Steady state does not include it: nothing needs a sweeper until a deposit is funded, and the
-# caller reaches that long after this returns (the e2e blocks on the sweeper in its own global
-# setup). A short probe still catches a runner that dies on the spot.
-RELAYER_BIN="$SANDBOX_ENV_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+# Nothing needs a sweeper until a deposit is funded, and the caller reaches that long after this
+# returns (the e2e blocks on the sweeper in its own global setup). A short probe still catches a
+# runner that dies on the spot.
+RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/dist/bin/oxide-relayer.js"
 echo "Oxide relayer starting in the background..."
 for _ in $(seq 1 6); do
   pgrep -f "$RELAYER_BIN" > /dev/null 2>&1 && break
@@ -384,9 +384,8 @@ for _ in $(seq 1 6); do
   sleep 5
 done
 
-# run.sh builds the resolver runtime before the process exists, so a refused connection means
-# "still building" or "died" and only the pid separates them. sandbox-up.sh derives this deadline
-# from its own, so this wait always expires first.
+# A refused connection means "still starting" or "died", and only the pid separates them.
+# sandbox-up.sh derives this deadline from its own, so this wait always expires first.
 RESOLVER_READY_SECS="${RESOLVER_READY_SECS:-420}"
 # A caller that shrinks the outer budget below the 60s sandbox-up.sh subtracts would hand us a
 # useless deadline. Take the floor instead of failing a bring-up over it.

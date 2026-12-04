@@ -19,9 +19,11 @@ pnpm build:packages
 
 Those commands use pnpm's dependency selectors and recursive runner. pnpm topologically orders the selected closure; it does not replace package management and there is no second project graph to maintain.
 
-Canonical package tests are sandbox-free and convention-owned. In the SDK every `*.test.ts` is a unit test; tests that need the sandbox opt in with `.sandbox.test.ts`, which `vitest.sandbox.config.ts` collects behind `pnpm test:sandbox`, and CI cuts that inventory across runners with Vitest's `--shard`, so there is no shard list to maintain and a forgotten suffix fails in the sandbox-free job instead of vanishing. The canonical config contains broad patterns plus a quarantine of individually named files that fail for reasons unrelated to any environment, each with its reason; it also replaces `fetch` so a test that reaches past loopback fails rather than passing on a runner with internet. Sandbox, live-testnet, native and environment-backed tests have separate tasks or workflows, also by suffix: front-core's anvil-backed L1 tests are `*.anvil.test.ts` under `pnpm test:anvil`, and account-service's Docker Postgres suites are `*.pg.test.ts` under `pnpm test:pg`. A canonical `test` must pass on a machine with no Foundry, Docker, sandbox or network.
+Canonical package tests are sandbox-free and convention-owned. In the SDK every `*.test.ts` is a unit test; tests that need the sandbox opt in with `.sandbox.test.ts`, which `vitest.sandbox.config.ts` collects behind `pnpm test:sandbox`, and CI cuts that inventory across runners with Vitest's `--shard`, so there is no shard list to maintain and a forgotten suffix fails in the sandbox-free job instead of vanishing. The canonical config contains broad patterns plus a quarantine of individually named files that fail for reasons unrelated to any environment, each with its reason; it also replaces `fetch` so a test that reaches past loopback fails rather than passing on a runner with internet. Sandbox, live-testnet, native and environment-backed tests have separate tasks or workflows, also by suffix: front-core's L1 tests are `*.l1.test.ts` under `pnpm test:l1` (an in-process L1 sim, so no Foundry; node rather than the unit config's jsdom), and account-service's Docker Postgres suites are `*.pg.test.ts` under `pnpm test:pg`. A canonical `test` must pass on a machine with no Foundry, Docker, sandbox or network.
 
-Committed-artifact freshness checks that need no environment are canonical package tests, not CI capabilities. The contracts package's paylink freshness test reads the committed zkJWT verification key and the two core pins directly, so ordinary graph selection covers changes to the checker, constants or contract artifact without a dedicated workflow.
+A test that crosses a package boundary belongs in the consuming package's graph through a declared development dependency; a test that exercises higher-layer behavior must live in that higher layer.
+
+Committed-artifact freshness checks that need no environment are canonical package tests. The contracts package's paylink freshness test reads the committed zkJWT verification key and the two core pins directly, so it needs no dedicated workflow.
 
 Shared behavior must also have one dependency-free owner rather than being duplicated to avoid a dependency. `@obsidion/core/oxide` owns platform-neutral Oxide manifest validation, acquisition and pinned-entry policy for front-core and backend consumers; it adds no workspace or runtime dependency and keeps backend-only work free of the Aztec-heavy front-end graph. `@obsidion/metrics-policy` similarly owns the web products' shared analytics build target, artifact check and deployment-configuration audit without becoming the metrics API.
 
@@ -44,6 +46,8 @@ Every package with a tsconfig extends `@obsidion/lint-config/tsconfig.strict.jso
 
 The stock build scripts in the vendored Oxide workspace are not equivalent to the subset this repository supports: `build-oxide-tee.mjs` also prepares the pinned Foundry artifacts, generates ABIs, stubs frozen refund artifacts, and deliberately excludes the unrelated `noir-contracts.js` path from the TEE build. `packages/oxide-build/scripts/build-oxide-tee.mjs` implements it. `@obsidion/oxide-build` represents that boundary as a private build-only workspace node. Packages that need compiled `@oxide/*` output reach the adapter through their declared dependency closure; root graph builds exclude the upstream `@oxide/*` package scripts themselves.
 
+`@obsidion/l1-deployer` imports no workspace package. It reads the forge output of `@obsidion/l1-contracts` (`packages/l1-contracts/solidity/out`) and two files of `@obsidion/contracts`: its pin list and the Broadcaster artifact that its pin extract writes. It declares neither package as a dependency, because either edge would put that package's TypeScript build and the Oxide adapter in the deployer's closure. Root `build:l1-deployer` runs the forge compile alone (`build:solidity`), the pin extract, and then the deployer's own closure. An install for the deployer names `@obsidion/l1-contracts` beside that closure, for the libraries the forge project compiles against. The Oxide periphery workflows prepare with exactly that install and that command, not with `pnpm bootstrap`: the deployer uses none of the contract bindings that bootstrap regenerates and checks.
+
 Contract compilation, codegen and artifact transformation live under `packages/contracts/scripts/`, selected through normal package ownership. Root `pnpm build-contracts` and `pnpm codegen` remain the entry points. The transformer uses `.cjs` to retain CommonJS execution inside the contracts ESM package.
 
 ## Graph guard
@@ -56,72 +60,8 @@ pnpm graph:check
 
 Every workspace import, including `@oxide/*`, must be declared in the importing package's manifest.
 
-The guard parses TypeScript and JavaScript imports and fails when a workspace edge is undeclared, when a relative import escapes into an unowned repository path, when the workspace graph contains a cycle, when an atomic task orchestrates another package, or when an Oxide consumer cannot reach the build adapter. Obsidion packages are the audit surface, while every root-workspace package—including vendored `@oxide/*` packages—is a resolvable import target. Because an uninitialized Oxide submodule would otherwise remove those targets from pnpm's inventory and blind the import audit, the guard fails when any declared Oxide target is absent; the repository-invariants job initializes the pinned submodule. Generated standalone Oxide runtime copies are excluded, and so are `generation-v5`'s adapter and checkout: they compile inside the pinned v5 wallet commit against that commit's packages. Its `build:bundle` builds another checkout, so it is not a `build` task: the planner never selects it, `ci-generation-v5.yml` runs it when its inputs change, and the web deploys restore or run it. The guard also pins repository-wide parity fixtures outside any one consumer package.
+The guard parses TypeScript and JavaScript imports and fails when a workspace edge is undeclared, when a relative import escapes into an unowned repository path, when the workspace graph contains a cycle, when an atomic task orchestrates another package, or when an Oxide consumer cannot reach the build adapter. Obsidion packages are the audit surface, while every root-workspace package—including vendored `@oxide/*` packages—is a resolvable import target. Because an uninitialized Oxide submodule would otherwise remove those targets from pnpm's inventory and blind the import audit, the guard fails when any declared Oxide target is absent. Generated standalone Oxide runtime copies are excluded, and so are `generation-v5`'s adapter and checkout: they compile inside the pinned v5 wallet commit against that commit's packages. Its `build:bundle` builds another checkout, so it is not a `build` task: `ci-generation-v5.yml` runs it when its inputs change, and the web deploys restore or run it. The guard also pins repository-wide parity fixtures outside any one consumer package.
 
 Core's runtime-isolation assertion is collected by its canonical `node --test` suite in `packages/core/test/isolation.test.mjs`; it checks every declared runtime export after the package build. The reorg driver lives beside its front-core E2E consumer in `packages/front-core/test/e2e/reorg-l1.mjs`, so it needs no unowned-import exception or cross-package edge.
 
 The sandbox bring-up scripts, fixtures and resolver-circuit builder live in `packages/tooling/sandbox-env`. Its canonical `test` collects the sandbox-free shell regressions from `test/dev-env/`; Foundry-backed publisher checks live under `test/native/` and run through `test:native` in the existing sandbox workflow.
-
-## Environment capability owners
-
-Environment-backed suites are represented by private, code-free workspace packages under `packages/ci/`. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, SDK sandbox, sandbox FPC and front-core's environment-backed suites (its anvil suite and its metadata-migration sandbox suites) each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `packages/tooling/ci-planner/ci-plan.mjs`.
-
-The planner contains only the stable translation from capability-owner package names to GitHub workflow outputs. Terraform and the standalone Electron launcher remain explicit external targets because they are not members of the root pnpm workspace.
-
-## Affected selection
-
-`@obsidion/ci-planner` owns the planner, executor, graph checker and planner tests in `packages/tooling/ci-planner`. It has no product dependencies or consumers, so changes to it select only its own canonical test. The root `ci:plan`, `ci:run-plan` and `graph:check` commands remain entry points; the planner uses only Node built-ins and pnpm's manifest inventory, so CI can load it before installing dependencies.
-
-`packages/tooling/ci-planner/ci-plan.mjs` is the CI planning boundary. It owns no package groups. It finds the workspace package that contains each changed file, asks pnpm for that package's dependent closure, then asks pnpm for the dependency closure needed to build those affected packages. Finally, it exposes only the `build`, `test`, and `typecheck` tasks that those packages actually declare.
-
-```shell
-pnpm ci:plan
-pnpm ci:plan --base origin/main
-pnpm ci:plan --base origin/main --json
-```
-
-The human-readable output is useful locally. The JSON form is the stable hand-off to `packages/tooling/ci-planner/run-ci-plan.mjs` and contains:
-
-- `directPackages`: packages that own a changed file;
-- `affectedPackages`: those packages plus their transitive dependents;
-- `buildPackages`: the dependency closure required to build the affected set;
-- `tasks`: declared build, test, and typecheck commands for those sets;
-- `capabilities`: environment-backed suites selected from affected package owners;
-- `requirements`: heavyweight prerequisites such as the Oxide build boundary and compiled contract artifacts.
-
-The executor reads only `version` and `tasks`. CI passes those two fields as `CI_PLAN_VERSION` and `CI_PLAN_TASKS`, not the whole plan: a plan's file lists grow with the diff and can pass Linux's 128 KB limit on one env string. Locally, pass the whole plan with `pnpm ci:run-plan --plan <path>`.
-
-Repository invariants run on every CI run that passes the existing draft guard, including documentation-only changes. They build core for the manifest-factory and publication checks' parser CLI. They are unconditional workflow work, not a planner capability. Files without a package owner or explicit external mapping add no package tasks or environment capabilities. There is no global-input category, repository-only allowlist, or unknown-input fallback to the complete graph. Root manifests, lockfiles, scripts, configuration and `.github/` changes therefore do not widen package or environment selection, alone or alongside a package change; CODEOWNERS review protects `.github/`.
-
-A small number of sources outside package directories retain explicit ownership: the vendored Oxide tree seeds `@obsidion/oxide-build`, and the error-report reader provisioner `iac/scripts/cloud-console-reader.sh` seeds `@obsidion/zkmoney-api`, whose Postgres suite runs its SQL. The provisioner also selects the Terraform target. These are explicit exceptions to ordinary directory ownership; pnpm derives their consumers from declared dependencies.
-
-`@obsidion/deployctl` owns the deployment router and uses normal package selection. The backend image recipe and its Dockerfile-specific ignore file live together in `packages/backend`, so normal package ownership selects them. Terraform and the standalone Electron launcher are explicit external targets. Ordinary markdown adds no package or environment tasks; bundled product markdown resolves to its owning package. Explicit `--all` selection and an incomplete event diff still select the complete graph and all external targets.
-
-The required gate asks the planner for the changed-file inventory, executes the returned build tasks topologically, then runs only the affected packages' canonical `test` and `typecheck` tasks. If a package declares byte-identical `build` and `typecheck` commands, the latter is omitted as a duplicate. Environment-backed suites are attached to package owners: for example, the full sandbox e2e suite has a graph-only package that depends on every service it boots, so changing config-service reaches that suite through an ordinary dependency edge rather than a routing-table path. The runner shares the existing pnpm and Noir package caches; unaffected package tasks are omitted entirely.
-
-Affected leaf applications run their declared production builds as ordinary package tasks: for example, a front-core change reaches web-wallet and runs its complete Vite bundle with the configured 8 GB Node heap. This is deliberate dependent-build validation, and the measured full graph remains within the package job's budget.
-
-A test that crosses a package boundary belongs in the consuming package's graph through a declared development dependency; a test that exercises higher-layer behavior must live in that higher layer. Adding a new package or dependency therefore changes CI selection through the same manifest edit needed to build the code—there is no second domain map to update.
-
-## Planner behaviour contract
-
-The plan JSON carries `version: 7`; the executor rejects any other. Version 7 removes the `workspaceGlobalFiles`, `repositoryFiles`, and `outsideWorkspaceFiles` fields and the `repoChecks` capability. Repository invariants run unconditionally in the workflow. `pnpm --filter @obsidion/ci-planner test` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. Normal package selection schedules this test; the repository-invariants job runs the graph checker.
-
-- A changed file belongs to the most specific workspace package containing it.
-- An explicit changed-file list is isolated from unrelated working-tree changes.
-- A package change selects that package, its transitive dependents, and the dependency closure required to build their declared tasks.
-- Structural inputs outside package directories seed a real package boundary: Oxide inputs seed `@obsidion/oxide-build`, and the error-report reader provisioner seeds `@obsidion/zkmoney-api` in addition to the Terraform target.
-- Every package the planner names by string — structural-input owners, capability owners and the build requirements — must exist in the workspace; a stale name fails the plan rather than selecting nothing.
-- Repository invariants run on every CI run that passes the existing draft guard, independently of planner outputs.
-- Files without package or explicit external ownership add no package tasks or capabilities, including new files the planner has never seen.
-- Root manifests, lockfiles, shared configuration, scripts and `.github/` changes never widen package or environment selection.
-- Ordinary documentation adds no package or environment tasks; bundled product documentation selects the package and external bundle that consume it.
-- A rename affects both the old and new package owners.
-- Pull-request planning uses the complete PR file list; push planning uses the complete pushed range.
-- File count never widens selection. PR inventories must match GitHub's reported changed-file count; pushes use a Git tree diff between the before and after commits, fetching missing commits in shallow checkouts. An unavailable or incomplete diff still fails open.
-- A draft workflow dispatch resolves the open pull request at the dispatched head; if it cannot establish that diff completely, planning fails open.
-- Only declared `build`, `test`, and `typecheck` scripts become package tasks.
-- A byte-identical `typecheck` following `build` is omitted as duplicate work.
-- Package build tasks are emitted before package test and typecheck tasks; an empty task plan is valid and unknown plan schema versions are rejected.
-- Environment-backed suites are enabled from affected graph owners rather than file-domain lists.
-- Terraform and the standalone Electron launcher remain explicit external targets and do not widen the root package graph.

@@ -1,14 +1,7 @@
-import * as actual from "../../../src/features/onboarding/oxideOnboarding"
+import * as actual from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { fixtureState, pause } from "./control"
-export * from "../../../src/features/onboarding/oxideOnboarding"
+export * from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 
-export const reusePasskeyAccount: typeof actual.reusePasskeyAccount = async (...args) => {
-  if (!fixtureState()) return actual.reusePasskeyAccount(...args)
-  await pause(1500)
-  const state = new URLSearchParams(location.search).get("registrationFixture")
-  if (state === "passkey-mismatch") throw new actual.PasskeyMismatchError()
-  throw new DOMException("Capture passkey is unavailable", "NotAllowedError")
-}
 export const getClaimStatus: typeof actual.getClaimStatus = async (...args) => {
   if (!fixtureState()) return actual.getClaimStatus(...args)
   await pause()

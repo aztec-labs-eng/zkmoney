@@ -3,8 +3,8 @@
  *
  * Derivation check: `deriveClaimFpcGasBudgets` carries its own cross-checks and throws on any of:
  * `CLAIM_FPC_OVERHEAD_GAS` disagreeing with the kernel's metering constants or the measured table; a
- * fixed-shape model (authorize_intents, the registration gate, the SIPA notify, the publish_da
- * chunking) not reproducing its measured marginal to the gas; a worst-case spend budget failing to
+ * fixed-shape model (authorize_intents, the registration gate, the SIPA notify, the noticeboard
+ * post, the publish_da chunking) not reproducing its measured marginal to the gas; a worst-case spend budget failing to
  * cover its measured shape. Fails when an aztec bump moves the metering constants, when Noir and TS drift
  * apart, or when the checked-in gas table goes stale — the fix is updating the model / re-measuring
  * (CLAIMFPC_GAS_REPORT=1, sdk fpc suites), never editing numbers. The ladder case pins the modeled
@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { GasFees } from "@aztec-labs/stdlib/gas"
 import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
 import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
 import {
@@ -141,6 +142,17 @@ describe("ClaimFPC gas derivation", () => {
     expect(() => deriveClaimFpcGasBudgets(drifted)).toThrow(/overhead gas drift/)
   })
 
+  it("rejects a noticeboard post row its model does not reproduce", () => {
+    const row = "subscribe[registration,noticeboard.post]"
+    const measured = CLAIM_FPC_GAS_TABLE[row]!
+    try {
+      CLAIM_FPC_GAS_TABLE[row] = { ...measured, daGas: measured.daGas + 32 }
+      expect(() => deriveClaimFpcGasBudgets()).toThrow(/model drift for noticeboard\.post/)
+    } finally {
+      CLAIM_FPC_GAS_TABLE[row] = measured
+    }
+  })
+
   it("mirrors the vendored oxide token's spend ladder", () => {
     const src = readFileSync(OXIDE_TOKEN_MAIN, "utf8")
     const noirGlobal = (name: string): number => {
@@ -161,6 +173,7 @@ describe("ClaimFPC per-call inventory", () => {
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
     expect(claimFpcCallGas({ name: "notify_sipa_recipient" })).toEqual(budgets.mSipaNotify)
     expect(claimFpcCallGas({ name: "announce" })).toEqual(budgets.mLinkAnnounce)
+    expect(claimFpcCallGas({ name: "post" })).toEqual(budgets.mNoticeboardPost)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_2k" })).toEqual(budgets.mL1Operation)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_4k" })).toEqual(budgets.mL1Operation4k)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_pair_2k" })).toEqual(
@@ -168,7 +181,7 @@ describe("ClaimFPC per-call inventory", () => {
     )
     expect(claimFpcCallGas({ name: "gift_voucher" })).toEqual(budgets.mGift)
     expect(claimFpcCallGas({ name: "transfer" })).toEqual(budgets.mTransfer)
-    expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
+    expect(claimFpcCallGas({ name: "withdraw", recoveryChunks: 7 })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "deposit" })).toEqual(budgets.mPaylinkDeposit)
     expect(claimFpcCallGas({ name: "claim" })).toEqual(budgets.mPaylinkClaim)
     expect(claimFpcCallGas({ name: "refund" })).toEqual(budgets.mPaylinkClaim)
@@ -232,6 +245,26 @@ const OPEN_POLICY_ONLY = new Set([
   "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
 ])
 
+describe("ClaimFPC withdraw declarations", () => {
+  /** An escrow burn's price, which every burn of up to two chunks keeps. */
+  const ESCROW_BURN = { daGas: 2944, l2Gas: 1233214 }
+
+  it("prices a burn that declares no chunks, one or two as an escrow burn", () => {
+    expect(
+      [undefined, 1, 2].map((recoveryChunks) =>
+        claimFpcCallGas({ name: "withdraw", recoveryChunks }),
+      ),
+    ).toEqual([ESCROW_BURN, ESCROW_BURN, ESCROW_BURN])
+  })
+
+  it("prices a longer burn by its chunks, up to the budget's, and refuses more", () => {
+    const four = claimFpcCallGas({ name: "withdraw", recoveryChunks: 4 })
+    expect(four.l2Gas).toBeGreaterThan(ESCROW_BURN.l2Gas)
+    expect(four.l2Gas).toBeLessThan(claimFpcCallGas({ name: "withdraw", recoveryChunks: 7 }).l2Gas)
+    expect(() => claimFpcCallGas({ name: "withdraw", recoveryChunks: 8 })).toThrow(/7 recovery/)
+  })
+})
+
 describe("ClaimFPC flat batch caps", () => {
   it("declares the caps for any batch an open policy sponsors", async () => {
     const policy = await openPolicy()
@@ -244,6 +277,17 @@ describe("ClaimFPC flat batch caps", () => {
         CLAIM_FPC_BATCH_CAPS,
       )
     }
+  })
+
+  it("declares the fee-per-gas its FPC sponsors at", async () => {
+    const fee = 10n ** 15n
+    const budget = maxPossibleFee(CLAIM_FPC_BATCH_CAPS, fee, fee)
+    const policy = await buildClaimFpcPolicy(
+      [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: budget }],
+      fee,
+    )
+    const { maxFeesPerGas } = claimFpcSponsoredFee(policy, []).gasSettings
+    expect([maxFeesPerGas.feePerDaGas, maxFeesPerGas.feePerL2Gas]).toEqual([fee, fee])
   })
 
   it("covers every measured shape and every per-call inventory sum", () => {
@@ -262,6 +306,20 @@ describe("ClaimFPC flat batch caps", () => {
         inventory.l2Gas,
       )
     }
+  })
+
+  it("covers a registration broadcast that carries a full noticeboard post", () => {
+    const { mNoticeboardPost } = deriveClaimFpcGasBudgets()
+    const broadcast =
+      CLAIM_FPC_GAS_TABLE[
+        "subscribe[nameClaim,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]"
+      ]!
+    expect(CLAIM_FPC_BATCH_CAPS.daGas).toBeGreaterThanOrEqual(
+      broadcast.daGas + mNoticeboardPost.daGas,
+    )
+    expect(CLAIM_FPC_BATCH_CAPS.l2Gas).toBeGreaterThanOrEqual(
+      broadcast.l2Gas + mNoticeboardPost.l2Gas,
+    )
   })
 
   it("leaves fee headroom the defaults would spend", () => {
@@ -291,7 +349,7 @@ describe("ClaimFPC refuel", () => {
     // exactly; claimFpcRefuelFee declares the table entry, and the sandbox e2e pins the live send.
     const measured = CLAIM_FPC_GAS_TABLE["refuel"]!
     expect(claimFpcRefuelGas()).toEqual({ daGas: measured.daGas, l2Gas: measured.l2Gas })
-    const { gasSettings } = claimFpcRefuelFee()
+    const { gasSettings } = claimFpcRefuelFee(new GasFees(CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS))
     expect(gasSettings.teardownGasLimits.l2Gas).toBe(0)
     expect({ daGas: gasSettings.gasLimits.daGas, l2Gas: gasSettings.gasLimits.l2Gas }).toEqual(
       claimFpcRefuelGas(),

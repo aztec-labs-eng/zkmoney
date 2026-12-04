@@ -1,0 +1,10 @@
+{
+  "name": "@obsidion/package-graph",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Package graph validation.",
+  "dependencies": {
+    "typescript": "5.7.3"
+  }
+}

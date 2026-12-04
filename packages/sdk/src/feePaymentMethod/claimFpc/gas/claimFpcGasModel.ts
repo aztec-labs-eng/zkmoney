@@ -62,9 +62,14 @@ export interface SideEffects {
 
 /** Every MessageDelivery.onchain_* note-delivery and event log is 16 fields. */
 const DELIVERY_LOG_LENGTH = SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH
-/** The recovery chunk events a wallet withdrawal emits: one, plus one for an escrow's memo
+/** The recovery chunk events a plain wallet withdrawal emits: one, plus one for an escrow's memo
  * (`withdrawalMemo.ts`). */
-const WITHDRAWAL_RECOVERY_CHUNKS = 2
+export const WITHDRAWAL_RECOVERY_CHUNKS = 2
+/**
+ * The most recovery chunks a sponsored withdrawal may emit, which its per-call budget is priced at:
+ * a vault move's route takes up to five, and a swap from a USDC vault into a USDS vault seven.
+ */
+export const MAX_WITHDRAWAL_RECOVERY_CHUNKS = 7
 /** TEEMetadata: 4 pubkey limbs, the anchor block hash and the signer's registration leaf index. */
 export const TEE_METADATA_FIELDS = 6
 
@@ -252,6 +257,14 @@ export const linkAnnounceEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
+/** noticeboard.post: one log per post, each the tag plus a full ciphertext. */
+export const noticeboardPostEffects = (posts: number): SideEffects => ({
+  nullifiers: 0,
+  noteHashes: 0,
+  privateLogEmittedLengths: Array.from({ length: posts }, () => 1 + PRIVATE_LOG_CIPHERTEXT_LEN),
+  l2ToL1Msgs: 0,
+})
+
 /** The token's `Transfer` event, delivered to both parties. */
 const transferEventEffects = () => eventEffects(2)
 
@@ -305,17 +318,24 @@ function publicCallSurcharge(
   return { daGas: Math.max(0, surcharge.daGas), l2Gas: surcharge.l2Gas }
 }
 
-/** An L1-operation broadcast emits nothing privately, so its entry is the surcharge alone. */
+/**
+ * An L1-operation broadcast emits nothing privately, so its entry is the surcharge, except for DA.
+ * Every operation after a batch's first adds `operationDa` of its own, which the first one's
+ * surcharge nets against the base's DA, and an entry can't know where its operations fall in a batch.
+ * So every entry declares at least `operationDa` per operation it broadcasts, a lone one included.
+ */
 export function operationBroadcastMarginal(
   measured: ClaimFpcMeasuredTx,
   publicCalls: 1 | 2,
   budgetedBase: ClaimFpcMeasuredTx,
+  operationDa: number,
 ): ClaimFpcMeasuredTx {
-  return publicCallSurcharge(
+  const surcharge = publicCallSurcharge(
     operationAvmExecutionGas(measured, publicCalls),
     publicCalls,
     budgetedBase,
   )
+  return { ...surcharge, daGas: Math.max(surcharge.daGas, publicCalls * operationDa) }
 }
 
 /**
@@ -393,17 +413,20 @@ export function worstTransferMarginal(): ClaimFpcMeasuredTx {
 
 /** The burn's own emissions beside the spend: the L2->L1 message and its recovery chunk events,
  * delivered to the withdrawer. */
-const withdrawEffects = (): SideEffects =>
+const withdrawEffects = (recoveryChunks = WITHDRAWAL_RECOVERY_CHUNKS): SideEffects =>
   mergeEffects(
     { ...NO_EFFECTS, l2ToL1Msgs: 1 },
-    ...Array.from({ length: WITHDRAWAL_RECOVERY_CHUNKS }, () => eventEffects(1)),
+    ...Array.from({ length: recoveryChunks }, () => eventEffects(1)),
   )
 
-/** Worst-case oxide_token.withdraw marginal: a ladder spend with a change note only, and the
- * burn's emissions. */
-export function worstWithdrawMarginal(): ClaimFpcMeasuredTx {
+/** Worst-case oxide_token.withdraw marginal of a burn emitting `recoveryChunks` recovery chunks: a
+ * ladder spend with a change note only, and the burn's emissions. */
+export function worstWithdrawMarginal(recoveryChunks: number): ClaimFpcMeasuredTx {
+  if (!Number.isInteger(recoveryChunks) || recoveryChunks < 1) {
+    throw new RangeError(`a withdrawal emits at least one recovery chunk, not ${recoveryChunks}`)
+  }
   return publicSideEffectGas(
-    mergeEffects(spendEffects({ recipientNote: false }), withdrawEffects()),
+    mergeEffects(spendEffects({ recipientNote: false }), withdrawEffects(recoveryChunks)),
   )
 }
 

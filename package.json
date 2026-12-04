@@ -11,12 +11,11 @@
     "update-versions": "scripts/update_versions.sh --oldVersion v6.0.0-nightly.20261014 --newVersion v6.0.0",
     "codegen": "packages/contracts/scripts/codegen.sh",
     "build-contracts": "packages/contracts/scripts/build_contracts.sh",
+    "build:oxide-circuits": "scripts/build-oxide-circuits.sh",
     "bootstrap": "scripts/bootstrap-worktree.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
-    "graph:check": "node packages/tooling/ci-planner/check-package-graph.mjs",
-    "ci:plan": "node packages/tooling/ci-planner/ci-plan.mjs",
-    "ci:run-plan": "node packages/tooling/ci-planner/run-ci-plan.mjs",
+    "graph:check": "node packages/tooling/package-graph/check-package-graph.mjs",
     "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
     "build:contracts": "pnpm --filter '@obsidion/contracts...' --filter '!@oxide/*' -r --if-present run build",
     "build:service-runtime": "pnpm --filter '@obsidion/service-runtime...' --filter '!@oxide/*' -r --if-present run build",
@@ -24,14 +23,14 @@
     "build:passkey-web": "pnpm --filter '@obsidion/passkey-web...' --filter '!@oxide/*' -r --if-present run build",
     "build:sdk": "pnpm --filter '@obsidion/sdk...' --filter '!@oxide/*' -r --if-present run build",
     "build:front-core": "pnpm --filter '@obsidion/front-core...' --filter '!@oxide/*' -r --if-present run build",
-    "build:web-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
+    "build:web-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '@obsidion/passkey-web...' --filter '@obsidion/wallet-features...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
     "build:web-wallet": "pnpm --filter '@obsidion/web-wallet...' --filter '!@oxide/*' -r --if-present run build",
     "build:launch-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
     "build:backend": "pnpm --filter '{packages/backend/**}...' --filter '!@oxide/*' -r --if-present run build",
     "build:tooling": "pnpm --filter '{packages/tooling/**}...' --filter '!@oxide/*' -r --if-present run build",
+    "build:l1-deployer": "pnpm --filter @obsidion/l1-contracts run build:solidity && node packages/contracts/scripts/pinned-contracts.mjs extract && pnpm --filter '@obsidion/l1-deployer...' --filter '!@oxide/*' -r --if-present run build",
     "build:packages": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
     "build": "pnpm build:backend",
-    "clean-build": "./scripts/nuke-and-rebuild.sh",
     "sandbox:up": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-down.sh",
     "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
@@ -39,7 +38,7 @@
     "deployctl": "packages/tooling/deployctl/bin/deployctl"
   },
   "engines": {
-    "node": ">=20.10.0"
+    "node": "24.x"
   },
   "packageManager": "pnpm@9.14.4+sha512.c8180b3fbe4e4bca02c94234717896b5529740a6cbadf19fa78254270403ea2f27d4e1d46a08a0f56c89b63dc8ebfd3ee53326da720273794e6200fcf0d184ab",
   "pnpm": {
@@ -56,7 +55,47 @@
       "react-dom": "19.2.0",
       "zod": "^4.4.3",
       "qr": "0.5.5",
-      "@walletconnect/ethereum-provider": "2.23.10"
+      "@walletconnect/ethereum-provider": "2.23.10",
+      "@aztec-labs/end-to-end>@aztec-foundation/bb.js": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-foundation/l1-artifacts": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/accounts": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/archiver": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/aztec": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/aztec-node": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/aztec.js": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/bb-prover": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/blob-client": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/blob-lib": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/bot": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/cli": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/constants": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/entrypoints": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/epoch-cache": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/ethereum": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/foundation": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/kv-store": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/node-keystore": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/noir-contracts.js": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/noir-protocol-circuits-types": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/noir-test-contracts.js": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/p2p": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/protocol-contracts": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/prover-client": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/prover-node": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/pxe": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/sequencer-client": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/simulator": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/slasher": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/standard-contracts": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/stdlib": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/telemetry-client": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/validator-client": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/validator-ha-signer": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/wallet-sdk": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/wallets": "6.0.0",
+      "@aztec-labs/end-to-end>@aztec-labs/world-state": "6.0.0",
+      "@aztec-labs/end-to-end>viem": "2.57.1",
+      "@oxide/deployer>typescript": "5.7.3"
     },
     "packageExtensions": {
       "@vercel/static-build": {
@@ -66,7 +105,11 @@
       }
     },
     "patchedDependencies": {
-      "@aztec-labs/pxe@6.0.0": "patches/@aztec-labs__pxe@6.0.0.patch"
+      "@aztec-labs/aztec@6.0.0": "patches/@aztec-labs__aztec@6.0.0.patch",
+      "@aztec-labs/pxe@6.0.0": "patches/@aztec-labs__pxe@6.0.0.patch",
+      "@aztec-labs/sqlite3mc-wasm@6.0.0": "patches/@aztec-labs__sqlite3mc-wasm@6.0.0.patch",
+      "@ethereumjs/vm@10.1.3": "patches/@ethereumjs__vm@10.1.3.patch",
+      "@aztec-labs/kv-store@6.0.0": "patches/@aztec-labs__kv-store@6.0.0.patch"
     }
   },
   "devDependencies": {

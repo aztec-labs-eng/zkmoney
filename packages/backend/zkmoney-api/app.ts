@@ -1,14 +1,17 @@
 /**
  * zkmoney-api — self-hosted analytics ingest (the repo takes no third-party trackers). Three
  * append-only tables: clients fire-and-forget POST /events (allowlisted analytics), the error
- * modal's Report button POSTs full diagnostics to /error-reports, and the paylink lifecycle funnel
+ * modal's Report button POSTs a scrubbed report to /error-reports, and the paylink lifecycle funnel
  * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
  * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
  * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime, except passkey results not from the wallet, which ship
  * hourly once their hour has closed; paylink rows ship only as a delayed, further-coarsened copy,
- * in acknowledged batches (src/posthog/). Error reports stay in Postgres and are not exported.
- * Postgres stays authoritative.
+ * in acknowledged batches (src/posthog/). Error reports are never exported to PostHog. With
+ * SENTRY_DSN set they go to Sentry instead of Postgres, scrubbed and rebuilt here (src/sentry.ts).
+ * Postgres stays authoritative for everything else. One read sits beside the ingest: GET
+ * /v1/app/minimum-version tells the mobile app the oldest build each platform may still run, from
+ * SSM (src/routes/minimumVersion.ts).
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -34,7 +37,9 @@ import { resolveMailer } from "./src/mailgun.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
+import { createMinimumVersionRouter, resolveMinimumVersions } from "./src/routes/minimumVersion.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
+import { requireStorableText } from "./src/storableText.js"
 
 dotenv.config()
 
@@ -49,9 +54,10 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // req.ip is the CloudFront hop in front of the ALB; limiters key on the /svc viewer header first (viewerKey).
   app.set("trust proxy", 1)
   app.use(cors())
-  // text/plain is parsed as JSON too: the paylink-web landing beacon POSTs with a text/plain
-  // content type — a CORS-simple request that never preflights, so nothing races the page redirect.
+  // text/plain is parsed as JSON too: marketing-web's page pings POST with a text/plain content
+  // type — a CORS-simple request that never preflights, so nothing races a click leaving the page.
   app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
+  app.use(requireStorableText)
 
   const pool = createPool()
 
@@ -83,6 +89,9 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
     ingestGate,
     createPaylinkEventsRouter(pool, pepper, pepperVersion),
   )
+
+  // The mobile app's oldest allowed build per platform, which it reads at launch. Public and ungated.
+  app.use("/v1/app/minimum-version", createMinimumVersionRouter(resolveMinimumVersions()))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {

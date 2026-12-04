@@ -8,25 +8,45 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./dist/*": "./dist/*"
+    "./headless": {
+      "source": "./src/headless.ts",
+      "types": "./dist/headless.d.ts",
+      "default": "./dist/headless.js"
+    },
+    "./react": {
+      "source": "./src/react/index.ts",
+      "types": "./dist/react/index.d.ts",
+      "default": "./dist/react/index.js"
+    },
+    "./assets": {
+      "source": "./src/assets/index.ts",
+      "types": "./dist/assets/index.d.ts",
+      "default": "./dist/assets/index.js"
+    },
+    "./opfs": {
+      "source": "./src/opfs/index.ts",
+      "types": "./dist/opfs/index.d.ts",
+      "default": "./dist/opfs/index.js"
+    }
   },
   "private": true,
   "license": "(MIT-0 OR Apache-2.0)",
   "type": "module",
   "scripts": {
     "build": "rm -rf dist && mkdir -p dist && cp -r src/assets dist/assets && tsc -b tsconfig.build.json && tsc-alias -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit && eslint",
+    "typecheck": "tsc -p tsconfig.json --noEmit && eslint --max-warnings 0 && node scripts/check-headless.mjs",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
-    "test:anvil": "vitest run -c vitest.anvil.config.ts",
+    "test:l1": "vitest run -c vitest.l1.config.ts",
     "bench:sipa": "vitest run -c vitest.bench.config.ts",
     "test:testnet:tee-smoke": "vitest run -c vitest.testnet.config.ts",
-    "test:e2e:reorg": "vitest run -c vitest.e2e.config.ts test/e2e/reorgSandbox.e2e.ts",
+    "test:e2e:reorg": "scripts/run_test.sh test/e2e/reorg.e2e.ts",
     "test:e2e:requests": "vitest run -c vitest.e2e.config.ts test/e2e/requestMetaFulfillment.e2e.ts",
     "test:e2e:transfer-scan": "vitest run -c vitest.e2e.config.ts test/e2e/webWalletTransferScan.e2e.ts",
     "test:e2e:metadata-settlement": "vitest run -c vitest.e2e.config.ts test/e2e/metadataSettlement.e2e.ts",
     "test:e2e:v5-reads": "vitest run -c vitest.e2e.config.ts test/e2e/v5FrozenReads.e2e.ts",
     "test:e2e:sipa-rows": "vitest run -c vitest.e2e.config.ts test/e2e/sipaRowSweeps.e2e.ts",
+    "test:e2e:fake-l2": "vitest run -c vitest.e2e.config.ts test/e2e/fakeL2.e2e.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
@@ -42,55 +62,55 @@
     "@aztec-labs/stdlib": "v6.0.0",
     "@aztec-labs/simulator": "v6.0.0",
     "@noble/curves": "^1.7.0",
+    "@noble/hashes": "^1.7.0",
     "@obsidion/core": "workspace:*",
-    "@obsidion/proving-progress": "workspace:*",
     "@obsidion/sdk": "workspace:*",
-    "@oxide/experiments": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
-    "@react-oauth/google": "^0.12.1",
-    "@testing-library/react": "^16.3.0",
-    "@types/lodash-es": "^4.17.12",
+    "@sentry/browser": "11.11.0",
     "cbor-x": "^1.6.4",
-    "classnames": "^2.5.1",
-    "eventemitter3": "^5.0.1",
-    "lodash-es": "^4.17.21",
     "ox": "^0.6.9",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "react-router-dom": "^6.30.0",
     "ts-essentials": "^10.0.2",
     "uuid": "^11.1.0",
     "viem": "2.57.1",
     "zod": "^4.4.3",
-    "@oxide/oxide-lib": "workspace:*"
+    "@oxide/oxide-lib": "workspace:*",
+    "@obsidion/l1-contracts": "workspace:*",
+    "@obsidion/app-client": "workspace:*"
   },
   "devDependencies": {
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/generation-v5": "workspace:*",
+    "@obsidion/l1-sim": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
-    "@oxide/migration-lib": "workspace:*",
+    "@obsidion/oxide-relayer": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
-    "@playwright/test": "^1.61.1",
+    "@playwright/test": "1.63.0",
+    "@testing-library/react": "^16.3.0",
     "@types/node": "^18.7.23",
     "@types/react": "~19.1.0",
     "@types/react-dom": "~19.1.0",
-    "@vitest/coverage-v8": "^2.1.5",
+    "@vitest/coverage-v8": "^4.1.12",
     "buffer": "^6.0.3",
     "eslint": "^9.36.0",
     "jsdom": "^25.0.1",
-    "prettier": "^2.8.8",
-    "prettier-plugin-packagejson": "^2.5.8",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "rollup-plugin-visualizer": "^5.14.0",
-    "ts-node": "^10.9.2",
     "tsc-alias": "^1.8.16",
     "typescript": "5.7.3",
     "vite": "^6.0.11",
-    "vitest": "^2.1.5"
+    "vitest": "^4.1.12",
+    "@obsidion/migration-lib": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.1.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   },
   "engines": {
-    "node": ">=20.10.0"
+    "node": "24.x"
   }
 }

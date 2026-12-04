@@ -8,9 +8,27 @@ export * from "./oxide/withdrawal/withdrawalFinalization.js"
 export * from "./oxide/portal/portalIdentity.js"
 export * from "./oxide/withdrawal/withdrawFinalizationCall.js"
 export * from "./oxide/withdrawal/withdrawalExecutor.js"
+export * from "./oxide/withdrawal/donationTotal.js"
+export * from "./oxide/withdrawal/multiStepRecovery.js"
+export * from "./oxide/withdrawal/stablecoinPayoutQuote.js"
+export * from "./oxide/withdrawal/stablecoinWithdrawalRecovery.js"
 export * from "./oxide/escrow/swapOnWithdrawSimulator.js"
 export * from "./oxide/escrow/swapOnWithdraw.js"
 export * from "./oxide/escrow/skySavings.js"
+export * from "./oxide/escrow/acrossBridgeOnWithdraw.js"
+export * from "./oxide/escrow/skyEscrowBurns.js"
+export * from "./oxide/holdings/holdingDeployment.js"
+export * from "./oxide/holdings/adapters.js"
+export * from "./oxide/holdings/conversion.js"
+export * from "./oxide/holdings/conversions/index.js"
+export * from "./oxide/holdings/terms.js"
+export * from "./oxide/holdings/terms/index.js"
+export * from "./oxide/holdings/terms/erc4626.js"
+export * from "./oxide/holdings/moveRoute.js"
+export * from "./oxide/holdings/vaultSwapRoute.js"
+export * from "./oxide/holdings/moveQuote.js"
+export * from "./oxide/holdings/vaultSwapQuote.js"
+export * from "./oxide/holdings/moveBurns.js"
 export * from "./oxide/escrow/swapEscrowReader.js"
 export * from "./oxide/portal/portalCapacity.js"
 export * from "./oxide/portal/portalFreeze.js"
@@ -23,11 +41,18 @@ export * from "./oxide/tip/tipQuote.js"
 export {
   assertBackupSweepProfitable,
   quoteBackupSweep,
+  RevertingSweepError,
   UnprofitableSweepError,
   type BackupSweepQuote,
 } from "./oxide/tip/l1OperationQuote.js"
 export type { PlainWithdrawalContext } from "./oxide/withdrawal/plainWithdrawal.js"
-export { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
+export { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
+export { Fr } from "@aztec-labs/aztec.js/fields"
+export {
+  encodeAddPasskeyIntentData,
+  encodeAddPasskeyProofs,
+} from "@obsidion/l1-contracts/add_passkey_intent.js"
+export { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
 export * from "./obsidion/index.js"

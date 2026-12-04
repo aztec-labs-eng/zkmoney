@@ -6,6 +6,7 @@ import {
   RegistryTagResolver,
   type RegistryTagResolution,
 } from "../core/services/RegistryTagResolver"
+import { WalletError } from "../engine/errors"
 import { loadOxideManifestTuple } from "./loadOxideManifestTuple"
 
 export interface RegistryTagResolutionOpts {
@@ -50,7 +51,8 @@ async function buildResolver(
       expectedGitSha: opts.expectedGitSha,
     }))
   if (!tuple.registry || !tuple.accountMetadataRegistry || !tuple.ensDomain) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "oxide manifest lacks the Registry surface " +
         "(registry / accountMetadataRegistry / ensDomain) — " +
         "forward tag resolution requires a dev.json-shaped deployment",
@@ -59,7 +61,8 @@ async function buildResolver(
   // rollupVersion scopes the resolved record to the live rollup (a record on a different rollup
   // surfaces as staleRollup), so a missing/blank value must fail hard rather than coerce to 0n.
   if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
         "forward tag resolution needs it to scope the record to the rollup",
     )
@@ -74,8 +77,8 @@ async function buildResolver(
 }
 
 /**
- * Resolve a bare tag to its Registry record, scoped to the live rollup. Throws `TagValidationError`
- * on invalid input and rethrows RPC/transport failures; a confirmed unregistered name is `notFound`,
+ * Resolve a bare tag to its Registry record, scoped to the live rollup. Throws `name.invalid` on
+ * invalid input and rethrows RPC/transport failures; a confirmed unregistered name is `notFound`,
  * a record on another rollup is `staleRollup` unless `retiredRollupVersions` lists it.
  */
 export async function resolveTagViaRegistry(
@@ -84,16 +87,4 @@ export async function resolveTagViaRegistry(
 ): Promise<RegistryTagResolution> {
   const { resolver, currentRollupVersion } = await buildResolver(opts)
   return resolver.resolveTag(tag, currentRollupVersion, opts.retiredRollupVersions)
-}
-
-/**
- * Availability probe for onboarding: `true` when the name maps to any Registry account (registered,
- * including a record on a stale rollup), `false` when the name is free to claim.
- */
-export async function isTagRegisteredOnRegistry(
-  tag: string,
-  opts: RegistryTagResolutionOpts,
-): Promise<boolean> {
-  const resolution = await resolveTagViaRegistry(tag, opts)
-  return resolution.status !== "notFound"
 }

@@ -1,30 +1,21 @@
+// Guards: no save of a changed or cancelled verification; a stale lookup never wins.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { setIdentity } from "../../support/identity"
+import { assignReads } from "../../support/fakeReads"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
-const mocks = vi.hoisted(() => ({
-  resolve: vi.fn(),
-  fresh: vi.fn(),
-  add: vi.fn(),
-  entries: vi.fn(),
-  probe: vi.fn(),
-}))
-vi.mock("../../../src/features/onboarding/nameAvailability", () => ({
-  probeNameAvailability: mocks.probe,
-}))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: mocks.resolve,
-  resolveTagForCommit: mocks.fresh,
-}))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ handle: "me" }),
-}))
-vi.mock("@obsidion/front-core", async (original) => ({
-  ...(await original<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ addEntry: mocks.add, getEntries: mocks.entries }) },
-}))
-import { useInlineContactSearch } from "../../../src/features/contacts/useInlineContactSearch"
+import { useSession } from "../../../src/session/session"
+import { useScreenFlow } from "../../../src/ui/parts/useScreenFlow"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import {
+  contactSearchFlowDeps,
+  openContactSearchFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+import { closeTestSession, pageRoot } from "../../support/page"
+
+const mocks = { resolve: vi.fn(), fresh: vi.fn() }
 
 const hit = (address = "0xalice"): RegistryTagResolution => ({
   status: "resolved",
@@ -44,16 +35,35 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 let current: ReturnType<typeof useInlineContactSearch>
-const contacts: [] = []
-const refresh = vi.fn(async () => {})
+let seen: string[] = []
+const rows: [] = []
 function Probe({ query }: { query: string }) {
-  current = useInlineContactSearch(contacts, query, refresh)
+  const session = useSession()
+  const search = useScreenFlow({ query }, (latest) =>
+    openContactSearchFlow(contactSearchFlowDeps(session), latest),
+  )
+  current = useInlineContactSearch(session, search, rows, query)
+  seen.push(`${query}:${current.panel.kind}`)
   return (
     <p>
       {current.panel.kind} {current.isSaving ? "busy" : "ready"} {current.saveError}
     </p>
   )
 }
+
+const { openTestSession } = await import("../../support/session")
+const { testContacts } = await import("../../support/contacts")
+let add: MockInstance
+beforeEach(async () => {
+  const contacts = testContacts()
+  add = vi.spyOn(contacts, "addEntry")
+  assignReads(openTestSession({ contacts }).page.chain, {
+    resolveTag: (tag: string, { fresh }: { fresh: boolean }) =>
+      (fresh ? mocks.fresh : mocks.resolve)(tag),
+  })
+  await setIdentity({ handle: "me" })
+})
+afterEach(closeTestSession)
 
 describe("shared inline contact verification", () => {
   let root: Root
@@ -70,88 +80,18 @@ describe("shared inline contact verification", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
+    seen = []
     mocks.resolve.mockResolvedValue(hit())
     mocks.fresh.mockResolvedValue(hit())
-    mocks.add.mockResolvedValue(undefined)
-    mocks.entries.mockResolvedValue([])
-    mocks.probe.mockResolvedValue({ status: "unknown", grantValid: false, grantBound: false })
+    add.mockResolvedValue(undefined)
     container = document.createElement("div")
     document.body.append(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
     vi.useRealTimers()
-  })
-
-  it.each([
-    ["reserved", "reserved"],
-    ["available", "no-user-found"],
-  ])(
-    "keeps a miss looking up until the claim server answers: %s reads %s",
-    async (status, kind) => {
-      mocks.resolve.mockResolvedValue({ status: "notFound" })
-      const answer = deferred<{ status: string; grantValid: boolean; grantBound: boolean }>()
-      mocks.probe.mockReturnValueOnce(answer.promise)
-      await resolveQuery("bob")
-      expect(current.panel).toEqual({ kind: "looking-up", tag: "bob" })
-      await act(async () => answer.resolve({ status, grantValid: false, grantBound: false }))
-      expect(current.panel).toEqual({ kind, tag: "bob" })
-      await render("bob")
-      expect(mocks.probe).toHaveBeenCalledTimes(1)
-    },
-  )
-
-  it("asks again on a later search, so an unknown answer does not stick", async () => {
-    mocks.resolve.mockResolvedValue({ status: "notFound" })
-    await resolveQuery("bob")
-    await act(async () => {})
-    expect(current.panel).toEqual({ kind: "no-user-found", tag: "bob" })
-    mocks.probe.mockResolvedValue({ status: "reserved", grantValid: false, grantBound: false })
-    await resolveQuery("bo")
-    await resolveQuery("bob")
-    await act(async () => {})
-    expect(current.panel).toEqual({ kind: "reserved", tag: "bob" })
-  })
-
-  it("shows busy and prevents repeat Add while fresh verification is pending", async () => {
-    await resolveQuery()
-    const fresh = deferred<RegistryTagResolution>()
-    mocks.fresh.mockReturnValue(fresh.promise)
-    let first!: Promise<unknown>
-    act(() => {
-      first = current.save("alice")
-    })
-    expect(current.isSaving).toBe(true)
-    expect(mocks.add).not.toHaveBeenCalled()
-    expect(await current.save("alice")).toBeNull()
-    expect(mocks.fresh).toHaveBeenCalledTimes(1)
-    await act(async () => {
-      fresh.resolve(hit())
-      await first
-    })
-    expect(mocks.add).toHaveBeenCalledTimes(1)
-    expect(mocks.add).toHaveBeenCalledWith(
-      expect.objectContaining({ tag: "alice", address: "0xalice" }),
-    )
-    expect(current.isSaving).toBe(false)
-  })
-
-  it("shows a recoverable fresh-verification failure and allows another Add", async () => {
-    await resolveQuery()
-    mocks.fresh.mockRejectedValueOnce(new Error("offline"))
-    await act(async () => {
-      expect(await current.save("alice")).toBeNull()
-    })
-    expect(current.saveError).toContain("Couldn't verify")
-    expect(current.isSaving).toBe(false)
-    expect(mocks.add).not.toHaveBeenCalled()
-    await act(async () => {
-      await current.save("alice")
-    })
-    expect(mocks.add).toHaveBeenCalledTimes(1)
-    expect(current.saveError).toBe("")
   })
 
   it("never saves a cached address that fresh verification changed", async () => {
@@ -160,7 +100,7 @@ describe("shared inline contact verification", () => {
     await act(async () => {
       await current.save("alice")
     })
-    expect(mocks.add).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
     expect(current.saveError).toContain("Contact details changed")
     expect(mocks.resolve).toHaveBeenCalledTimes(2)
   })
@@ -182,9 +122,22 @@ describe("shared inline contact verification", () => {
         fresh.resolve(hit())
         await saving
       })
-      expect(mocks.add).not.toHaveBeenCalled()
+      expect(add).not.toHaveBeenCalled()
     },
   )
+
+  it("keeps showing a typed-back tag's answer while it is read again", async () => {
+    await resolveQuery("alice")
+    const reread = deferred<RegistryTagResolution>()
+    mocks.resolve.mockReturnValue(reread.promise)
+    await resolveQuery("alicex")
+    seen = []
+    await resolveQuery("alice")
+    expect(mocks.resolve.mock.calls.map(([tag]) => tag)).toEqual(["alice", "alicex", "alice"])
+    await act(async () => reread.resolve(hit()))
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.filter((s) => s !== "alice:add-offer")).toEqual([])
+  })
 
   it("keeps the latest result across repeated edits with an earlier lookup in flight", async () => {
     const earlier = deferred<RegistryTagResolution>()
@@ -194,15 +147,5 @@ describe("shared inline contact verification", () => {
     await resolveQuery("bob")
     await act(async () => earlier.resolve(hit()))
     expect(current.panel).toEqual({ kind: "add-offer", tag: "bob" })
-  })
-
-  it("retains persistence errors in the shared result state", async () => {
-    await resolveQuery()
-    mocks.add.mockRejectedValue(new Error("Storage unavailable"))
-    await act(async () => {
-      await current.save("alice")
-    })
-    expect(current.saveError).toBe("Storage unavailable")
-    expect(current.isSaving).toBe(false)
   })
 })

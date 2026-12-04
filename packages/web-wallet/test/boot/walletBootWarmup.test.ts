@@ -6,22 +6,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
-  warmBarretenberg: vi.fn(async () => {}),
+  warmSyncBackend: vi.fn(async () => {}),
   originWasFresh: vi.fn(async () => true),
   getHardcodedArtifact: vi.fn(async (_name: string) => ({})),
 }))
-vi.mock("../../src/platform/bbWasm", () => ({ warmBarretenberg: h.warmBarretenberg }))
-vi.mock("../../src/platform/storage/freshOrigin", () => ({ originWasFresh: h.originWasFresh }))
+vi.mock("../../src/platform/barretenberg", () => ({ warmSyncBackend: h.warmSyncBackend })) // debt-check-ignore: the test counts the boot's warm-up calls; a real warm-up loads bb.js's wasm
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   getHardcodedArtifact: h.getHardcodedArtifact,
 }))
 
-import { warmBoot } from "../../src/bootWarmup"
+import { memoryStore } from "@obsidion/front-core"
+import { warmBoot as warm } from "../../src/bootWarmup"
+
+const origin = { check: h.originWasFresh, fresh: memoryStore<boolean | undefined>(undefined) }
+const warmBoot = (pathname: string) => warm(pathname, origin)
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  h.warmBarretenberg.mockClear()
+  h.warmSyncBackend.mockClear()
   h.originWasFresh.mockClear()
   h.getHardcodedArtifact.mockClear()
 })
@@ -35,14 +38,11 @@ describe("warmBoot", () => {
     await vi.waitFor(() => expect(h.getHardcodedArtifact).toHaveBeenCalledWith("paylinkDirect"))
   })
 
-  it.each(["/pay/brisk-otter", "/auth/google/callback"])(
-    "leaves bb.js for later on %s, whose PXE may never boot",
-    async (path) => {
-      await warmBoot(path)
-      expect(h.warmBarretenberg).not.toHaveBeenCalled()
-      expect(h.originWasFresh).toHaveBeenCalledTimes(1)
-    },
-  )
+  it("leaves bb.js for later on a pay page, whose PXE may never boot", async () => {
+    await warmBoot("/pay/brisk-otter")
+    expect(h.warmSyncBackend).not.toHaveBeenCalled()
+    expect(h.originWasFresh).toHaveBeenCalledTimes(1)
+  })
 
   const locks = (held: string[]) =>
     vi.stubGlobal("navigator", {
@@ -54,7 +54,7 @@ describe("warmBoot", () => {
     locks(["webwallet.active-tab"])
     await warmBoot("/link")
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(h.warmBarretenberg).not.toHaveBeenCalled()
+    expect(h.warmSyncBackend).not.toHaveBeenCalled()
     expect(h.getHardcodedArtifact).not.toHaveBeenCalled()
     expect(h.originWasFresh).toHaveBeenCalledTimes(1)
   })
@@ -62,7 +62,7 @@ describe("warmBoot", () => {
   it("starts them when no tab holds the wallet", async () => {
     locks(["another-lock"])
     await warmBoot("/link")
-    expect(h.warmBarretenberg).toHaveBeenCalledTimes(1)
+    expect(h.warmSyncBackend).toHaveBeenCalledTimes(1)
     await vi.waitFor(() => expect(h.getHardcodedArtifact).toHaveBeenCalledWith("paylinkDirect"))
   })
 })

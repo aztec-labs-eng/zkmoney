@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
@@ -7,6 +7,7 @@ import {
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
+  releaseWalletStores,
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
@@ -60,6 +61,8 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   })
   await expect(page).toHaveURL(/\/claim$/)
   const signedBefore = await assertionCount(authenticator)
+  // The /claim page's PXE holds its store; /enter opened before it lets go finds the store held.
+  await releaseWalletStores(page)
   await page.goto("/enter")
   // /enter holds at the phone steps once the PXE is up, then fires the prompt itself; the wipe
   // left a clean store behind it, so the recovered account resolves first time. A "Retry" here is a regression, not weather.

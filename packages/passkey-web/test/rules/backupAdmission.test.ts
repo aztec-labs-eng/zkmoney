@@ -20,7 +20,7 @@ import {
   sameBackupManager,
   windowsHelloBackupWarning,
 } from "../../src/rules/backupAdmission.js"
-import { BackupPasskeyRefusedError } from "../../src/refusals/passkeyErrors.js"
+import { backupRefused } from "../../src/refusals/passkeyErrors.js"
 import { type OsFamily, parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { PROTON_PASS as PROTON_PASS_NAME, WINDOWS_HELLO } from "../../src/rules/passkeyProviders.js"
 
@@ -37,6 +37,8 @@ const DASHLANE = "531126d6-e717-415c-9320-3d9aa6981239"
 const CHROME_PROFILE = "adce0002-35bc-c60a-648b-0b25f1f05503"
 const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"
 const UNLISTED = "abcdef12-3456-4789-abcd-ef1234567890"
+const LEDGER_NANO_S_PLUS = "58b44d0b-0a7c-f33a-fd48-f7153c871352"
+const TREZOR = "d6d0bdc3-62ee-c4db-de8d-7a656e4a4487"
 
 const OS_FAMILIES: readonly OsFamily[] = [
   "ios",
@@ -88,6 +90,9 @@ describe("backupProviderAllowed", () => {
   it("admits any security key whose id names no manager", () => {
     const key = { securityKey: true, attachment: "cross-platform" as const }
     expect(backupProviderAllowed(answer(YUBIKEY_5_NFC_AAGUID, key))).toBe(true)
+    // Named, but keys: a Ledger and a Trezor whose browser reports the id.
+    expect(backupProviderAllowed(answer(LEDGER_NANO_S_PLUS, key))).toBe(true)
+    expect(backupProviderAllowed(answer(TREZOR, key))).toBe(true)
     expect(backupProviderAllowed(answer(UNLISTED, key))).toBe(true)
     expect(backupProviderAllowed(answer("not-a-uuid", key))).toBe(true)
     expect(backupProviderAllowed(answer("constructor", key))).toBe(true)
@@ -103,7 +108,7 @@ describe("backupProviderAllowed", () => {
 
   const SHIPPED: [string, readonly string[], readonly OsFamily[]][] = [
     ["Windows Hello", WINDOWS_HELLO_IDS, ["windows"]],
-    ["Proton Pass", [PROTON_PASS], OS_FAMILIES.filter((osFamily) => osFamily !== "ios")],
+    ["Proton Pass", [PROTON_PASS], OS_FAMILIES],
     ["Samsung Pass", [SAMSUNG_PASS], ["android"]],
   ]
   it.each(SHIPPED)(
@@ -272,7 +277,7 @@ describe("backupSignInFacts", () => {
   })
 })
 
-describe("BackupPasskeyRefusedError", () => {
+describe("backupRefused", () => {
   const iphone = parseUserAgent({
     userAgent:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, " +
@@ -287,20 +292,21 @@ describe("BackupPasskeyRefusedError", () => {
       ...(platformVersion ? { userAgentData: { platform: "Windows", platformVersion } } : {}),
     })
 
-  it("says Proton Pass's iPhone app can't make one, and nothing of the sort elsewhere", () => {
-    const proton = (userAgent: ReturnType<typeof parseUserAgent>) =>
-      new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS_NAME, userAgent })
-        .message
-    const elsewhere = new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS_NAME })
-    expect(proton(iphone)).not.toBe(elsewhere.message)
-    expect(proton(windows())).toBe(elsewhere.message)
+  it("gives Proton Pass on an iPhone the refusal it gets elsewhere", () => {
+    const proton = (userAgent?: ReturnType<typeof parseUserAgent>) =>
+      backupRefused("provider", { providerName: PROTON_PASS_NAME, userAgent }).data
+    const elsewhere = proton()
+    expect(elsewhere).toEqual({ kind: "provider", variant: "provider", provider: PROTON_PASS_NAME })
+    expect(proton(iphone)).toEqual(elsewhere)
+    expect(proton(windows())).toEqual(elsewhere)
   })
 
   it("tells Windows Hello on Windows 10 to use another manager, and otherwise to update", () => {
     const hello = (userAgent?: ReturnType<typeof parseUserAgent>) =>
-      new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO, userAgent }).message
+      backupRefused("no-prf", { providerName: WINDOWS_HELLO, userAgent }).data?.variant
     const update = hello()
-    expect(hello(windows("10.0.0"))).not.toBe(update)
+    expect(update).toBe("noPrfWindowsHello")
+    expect(hello(windows("10.0.0"))).toBe("noPrfWindows10")
     for (const userAgent of [windows("19.0.0"), windows()]) {
       expect(hello(userAgent)).toBe(update)
     }

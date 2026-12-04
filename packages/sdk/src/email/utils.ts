@@ -4,7 +4,6 @@ import { assert } from "ts-essentials"
 import { z } from "zod"
 import type { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 import { bnToLimbStrArray } from "./BigNumParamGen.js"
 
 // JWT structure constants - keep in sync with Noir JWTInput struct
@@ -85,6 +84,26 @@ export function poseidon2HashPackedString(value: string, maxLen: number): bigint
 
 export function processIssuer(iss: string): `0x${string}` {
   return fieldToHex(poseidon2HashPackedString(iss, JWT_ISS_MAX_LEN))
+}
+
+/** The zkJWT circuit's `main(jwt, caller)` parameters as an ABI input map. */
+export function zkJwtInputMap(input: JwtInput, caller: string) {
+  const hex = (x: string | bigint) => "0x" + BigInt(x).toString(16)
+  return {
+    caller: fieldToHex(BigInt(caller)),
+    jwt: {
+      base64_decode_offset: input.base64_decode_offset,
+      signature_limbs: input.signature_limbs.map(hex),
+      public_key_e: hex(input.public_key_e),
+      public_key_limbs: input.public_key_limbs.map(hex),
+      public_key_redc_limbs: input.public_key_redc_limbs.map(hex),
+      nonce_preimage: fieldToHex(input.nonce_preimage),
+      header_and_payload: {
+        len: input.header_and_payload.len,
+        storage: input.header_and_payload.storage,
+      },
+    },
+  }
 }
 
 export type JwtProvider = "google" | "apple"
@@ -195,49 +214,6 @@ export function decodeAppleJwt(jwt: string) {
   return {
     header: HeaderSchema.parse(header),
     payload: PayloadSchema.parse(payload),
-  }
-}
-
-/** Wrong Google/Apple account for an email-locked paylink — notify the user, don't report. */
-export class EmailMismatchError extends Error {
-  readonly signedInAs?: string
-  /** Plaintext claim email from the link (display hint; commitment is what the contract checks). */
-  readonly lockedTo?: string
-
-  constructor(opts?: { signedInAs?: string; lockedTo?: string }) {
-    const signedInAs = opts?.signedInAs
-    const lockedTo = opts?.lockedTo
-    let message =
-      "The account you signed in with does not match the email this link is locked to. Sign in with the right account and try again."
-    if (lockedTo && signedInAs) {
-      message = `This link is locked to ${lockedTo} — you signed in as ${signedInAs}. Sign in with the right account and try again.`
-    } else if (lockedTo) {
-      message = `This link is locked to ${lockedTo}. Sign in with that account and try again.`
-    } else if (signedInAs) {
-      message = `This link is locked to a different email — you signed in as ${signedInAs}. Sign in with the right account and try again.`
-    }
-    super(message)
-    this.name = "EmailMismatchError"
-    this.signedInAs = signedInAs
-    this.lockedTo = lockedTo
-    Object.setPrototypeOf(this, EmailMismatchError.prototype)
-  }
-}
-
-/**
- * Fail fast when the id_token's email can't claim this link: hash(email) must equal the link's
- * commitment. The circuit re-enforces this; the guard only spares a wasted prove.
- * `lockedTo` is the link's plaintext email hint — included in the error so the UI can name it.
- */
-export function assertJwtEmailMatchesCommitment(
-  jwt: string,
-  provider: JwtProvider,
-  commitment: FieldLike,
-  lockedTo?: string,
-): void {
-  const { payload } = provider === "google" ? decodeJwt(jwt) : decodeAppleJwt(jwt)
-  if (poseidon2HashPackedString(payload.email, EMAIL_LEN) !== BigInt(commitment.toString())) {
-    throw new EmailMismatchError({ signedInAs: payload.email, lockedTo })
   }
 }
 

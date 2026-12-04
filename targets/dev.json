@@ -1,13 +1,57 @@
 {
   "target": "dev",
+  "tier": "dev",
   "awsAccountId": "537528034684",
   "awsRegion": "eu-west-2",
   "network": "testnet",
   "ssmPrefix": "/obsidion/dev",
   "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+  "l1ChainId": 11155111,
+  "domain": "dev.zk.money",
+  "zkmoneyApi": true,
+  "claimFpcMaxFeePerGas": "1000000000000000",
   "shared": {
-    "l1ChainId": 11155111,
     "xmtpEnv": "dev",
     "rollupVersion": "679261766"
+  },
+  "holdingCopy": {
+    "fea-sky-mig-v6-4": {
+      "rateName": "Sky Savings Rate",
+      "yieldFrom": "Sky Savings Rate, set by Sky governance",
+      "moveBack": "Any time",
+      "risk": "Low · backed 1:1 by dollar assets",
+      "provider": "Sky",
+      "terms": [
+        {
+          "label": "Terms of Use",
+          "url": "https://docs.sky.money/legal/skybase-international/terms-of-use"
+        },
+        {
+          "label": "User Risks",
+          "url": "https://docs.sky.money/legal/skybase-international/user-risks"
+        }
+      ]
+    }
+  },
+  "oxidePeriphery": {
+    "oxideEnvironment": "v6-dev",
+    "awsCliProfile": "zkmoney-dev",
+    "manifestCdnDomain": "cdn.dev.zk.money",
+    "catalogPrefix": "oxide-poc/v6-dev/",
+    "ciAllowedRefs": ["refs/heads/main", "refs/heads/next"],
+    "chain": {
+      "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
+      "registryAddress": "0xA0BFb1B494FB49041e5c6e8c2C1BE09cD171c6Ba",
+      "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
+    },
+    "allowUnprofitableRelayer": true,
+    "sharedSeeds": true,
+    "nightly": {
+      "branch": "main",
+      "features": ["sky", "multistep"]
+    },
+    "l1ObserverTokenSymbols": ["TST", "sUSDS"],
+    "globalMetricsEnabled": true,
+    "bridgeSite": "https://v6-dev.oxide.dev.zk.money/v6/v6-dev/"
   }
 }

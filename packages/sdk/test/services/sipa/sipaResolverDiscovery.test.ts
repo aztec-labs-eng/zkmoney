@@ -5,13 +5,16 @@
  * no PXE.
  */
 
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import type { PublicClient } from "viem"
 import {
-  fetchHistoricalResolverPublicKeys,
-  fetchSipaResolverOperators,
+  fetchHistoricalResolverKeys,
+  fetchHistoricalSipaResolverOperators,
   readAccountResolution,
+  readSipaResolverOperatorEvents,
+  resetResolverOperatorHistoryForTests,
   selectManifestResolverOperator,
+  sipaResolverOperatorsOf,
   type SipaResolverOperatorRecord,
 } from "../../../src/services/sipa/sipaResolverDiscovery.js"
 
@@ -45,13 +48,28 @@ function assertServedRange(args: { fromBlock?: unknown; toBlock?: unknown }): vo
   if (toBlock - fromBlock > RPC_MAX_RANGE) throw new Error("exceed maximum block range: 50000")
 }
 
-/**
- * `owners` is the ResolverOperatorUpdated history — repeats are expected (one log per
- * re-registration) and the reader dedupes them.
- */
-function stubClient(owners: string[], head = 11_670_012n): PublicClient {
+type Entry = {
+  publicKey: { x: bigint; y: bigint }
+  l2Address: string
+  url: string
+  oxidePortal: string
+}
+
+/** A `ResolverOperatorUpdated` log, as viem decodes it. */
+const written = (owner: string, entry: Entry, blockNumber = 11_660_000n, logIndex = 0) => ({
+  args: { resolverOperator: owner, entry },
+  blockNumber,
+  logIndex,
+  removed: false,
+})
+const entryOf = (owner: string): Entry => {
+  const [publicKey, l2Address, url, oxidePortal] = RECORDS[owner]!
+  return { publicKey: publicKey as Entry["publicKey"], l2Address, url, oxidePortal }
+}
+
+/** A registry whose operator writes are `logs`. A per-operator read throws: records come from the logs. */
+function stubClient(logs: ReturnType<typeof written>[]): PublicClient {
   return {
-    getBlockNumber: async () => head,
     getContractEvents: async (args: {
       eventName: string
       fromBlock?: unknown
@@ -61,25 +79,26 @@ function stubClient(owners: string[], head = 11_670_012n): PublicClient {
         throw new Error(`unexpected event scan: ${args.eventName}`)
       }
       assertServedRange(args)
-      return owners.map((owner) => ({ args: { resolverOperator: owner } }))
+      return logs
     },
-    readContract: async (args: { functionName: string; args?: unknown[] }) => {
-      if (args.functionName === "resolverOperators") {
-        const [owner] = args.args as [string]
-        // An address with a log but no record reads back zero-initialized (empty url).
-        return RECORDS[owner] ?? [{ x: 0n, y: 0n }, `0x${"00".repeat(32)}`, "", ZERO]
-      }
+    readContract: async (args: { functionName: string }) => {
       throw new Error(`unexpected read: ${args.functionName}`)
     },
   } as unknown as PublicClient
 }
 
-describe("fetchSipaResolverOperators", () => {
-  it("maps every logged operator to its current record, deduping repeat registrations", async () => {
-    const records = await fetchSipaResolverOperators(
-      stubClient([OWNER_LIVE, OWNER_STALE, OWNER_LIVE]),
-      METADATA_REGISTRY,
-      RANGE,
+const operators = async (client: PublicClient, range = RANGE) =>
+  sipaResolverOperatorsOf(await readSipaResolverOperatorEvents(client, METADATA_REGISTRY, range))
+
+describe("readSipaResolverOperatorEvents and sipaResolverOperatorsOf", () => {
+  it("builds each operator's record from its last event, with no per-operator read", async () => {
+    const replaced = { ...entryOf(OWNER_LIVE), url: "https://gw.old/{sender}/{data}.json" }
+    const records = await operators(
+      stubClient([
+        written(OWNER_LIVE, replaced, 1n),
+        written(OWNER_STALE, entryOf(OWNER_STALE), 2n),
+        written(OWNER_LIVE, entryOf(OWNER_LIVE), 3n),
+      ]),
     )
     expect(records).toHaveLength(2)
     expect(records[0]).toEqual({
@@ -93,14 +112,25 @@ describe("fetchSipaResolverOperators", () => {
     expect(records[1]!.owner).toBe(OWNER_STALE)
   })
 
-  it("drops an address that has a log but no record (empty url sentinel)", async () => {
-    expect(await fetchSipaResolverOperators(stubClient([ZERO]), METADATA_REGISTRY, RANGE)).toEqual(
-      [],
-    )
+  it("drops an operator whose last write left no record (empty url sentinel)", async () => {
+    const cleared = {
+      publicKey: { x: 0n, y: 0n },
+      l2Address: `0x${"00".repeat(32)}`,
+      url: "",
+      oxidePortal: ZERO,
+    }
+    expect(
+      await operators(
+        stubClient([
+          written(OWNER_LIVE, entryOf(OWNER_LIVE), 1n),
+          written(OWNER_LIVE, cleared, 2n),
+        ]),
+      ),
+    ).toEqual([])
   })
 
   it("returns an empty array when no operator has ever registered", async () => {
-    expect(await fetchSipaResolverOperators(stubClient([]), METADATA_REGISTRY, RANGE)).toEqual([])
+    expect(await operators(stubClient([]))).toEqual([])
   })
 
   it("serves the caller's window in chunks the RPC accepts, covering both ends", async () => {
@@ -114,12 +144,11 @@ describe("fetchSipaResolverOperators", () => {
       }) => {
         assertServedRange(args)
         ranges.push({ fromBlock: args.fromBlock, toBlock: args.toBlock })
-        return [{ args: { resolverOperator: OWNER_LIVE } }]
+        return [written(OWNER_LIVE, entryOf(OWNER_LIVE), args.fromBlock)]
       },
-      readContract: async () => RECORDS[OWNER_LIVE],
     } as unknown as PublicClient
 
-    const records = await fetchSipaResolverOperators(client, METADATA_REGISTRY, wide)
+    const records = await operators(client, wide)
 
     expect(records).toHaveLength(1)
     expect(ranges.length).toBeGreaterThan(1)
@@ -129,129 +158,134 @@ describe("fetchSipaResolverOperators", () => {
   })
 })
 
+const SQUATTER = "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
+const URL_OLD = "https://gw.old/{sender}/{data}.json"
+const URL_NEW = "https://gw.live/{sender}/{data}.json"
+const URL_NEXT = "https://gw.next/{sender}/{data}.json"
+
+const recordOf = (
+  owner: string,
+  forwardingTable: string,
+  url: string,
+  l2Address: string,
+): SipaResolverOperatorRecord => ({
+  owner: owner as SipaResolverOperatorRecord["owner"],
+  l2Address: l2Address as SipaResolverOperatorRecord["l2Address"],
+  url,
+  forwardingTable: forwardingTable as SipaResolverOperatorRecord["forwardingTable"],
+  resolverPublicKey: RESOLVER_KEY,
+})
+
 describe("selectManifestResolverOperator", () => {
-  const records: SipaResolverOperatorRecord[] = [
-    {
-      owner: OWNER_STALE,
-      l2Address: L2_STALE,
-      url: "https://gw.stale/{sender}/{data}.json",
-      forwardingTable: TABLE_STALE,
-      resolverPublicKey: RESOLVER_KEY,
-    },
-    {
-      owner: OWNER_LIVE,
-      l2Address: L2_LIVE,
-      url: "https://gw.live/{sender}/{data}.json",
-      forwardingTable: TABLE_LIVE,
-      resolverPublicKey: RESOLVER_KEY,
-    },
-  ]
+  const live = recordOf(OWNER_LIVE, TABLE_LIVE, URL_NEW, L2_LIVE)
+  const stale = recordOf(OWNER_STALE, TABLE_STALE, URL_OLD, L2_STALE)
+  // Copies every field of the live record but its owner, and registered first.
+  const squatter = { ...live, owner: SQUATTER as SipaResolverOperatorRecord["owner"] }
 
-  it("picks the record matching the manifest forwarding table, skipping stale ones", () => {
-    const chosen = selectManifestResolverOperator(records, { forwardingTable: TABLE_LIVE })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-    expect(chosen.l2Address).toBe(L2_LIVE)
+  it.each([
+    [
+      "the named owner, past a squatter with its table and URL",
+      [squatter, stale, live],
+      { forwardingTable: TABLE_LIVE, resolverOperator: OWNER_LIVE, resolverGatewayUrl: URL_NEW },
+    ],
+    [
+      "the named owner when the manifest's URL differs from its record's",
+      [squatter, live],
+      {
+        forwardingTable: TABLE_LIVE.toLowerCase(),
+        resolverOperator: OWNER_LIVE.toLowerCase(),
+        resolverGatewayUrl: URL_OLD,
+      },
+    ],
+    [
+      "the one owner matching table and URL when the manifest names none",
+      [stale, live],
+      { forwardingTable: TABLE_LIVE.toLowerCase(), resolverGatewayUrl: URL_NEW },
+    ],
+  ])("picks %s", (_, records, manifest) => {
+    expect(selectManifestResolverOperator(records, manifest)).toEqual(live)
   })
 
-  it("matches case-insensitively (manifest vs checksummed record casing)", () => {
-    const chosen = selectManifestResolverOperator(records, {
-      forwardingTable: TABLE_LIVE.toLowerCase(),
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-  })
-
-  it("throws when no record matches the live deployment", () => {
-    expect(() =>
-      selectManifestResolverOperator(records, {
-        forwardingTable: "0x9999999999999999999999999999999999999999",
-      }),
-    ).toThrow(/no resolver-operator record matches/)
-  })
-
-  it("also matches the gateway URL when the manifest carries one", () => {
-    expect(() =>
-      selectManifestResolverOperator(records, {
-        forwardingTable: TABLE_LIVE,
-        resolverGatewayUrl: "https://gw.other/{sender}/{data}.json",
-      }),
-    ).toThrow(/no resolver-operator record matches/)
-    const chosen = selectManifestResolverOperator(records, {
-      forwardingTable: TABLE_LIVE,
-      resolverGatewayUrl: "https://gw.live/{sender}/{data}.json",
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-  })
-
-  it("prefers the known operator over an earlier squatter with identical record fields", () => {
-    const squatter: SipaResolverOperatorRecord = {
-      owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
-      l2Address: L2_STALE,
-      url: "https://gw.live/{sender}/{data}.json",
-      forwardingTable: TABLE_LIVE,
-      resolverPublicKey: RESOLVER_KEY,
-    }
-    const chosen = selectManifestResolverOperator([squatter, ...records], {
-      forwardingTable: TABLE_LIVE,
-      preferredOwner: OWNER_LIVE.toLowerCase(),
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-    // without the preference, ordering would have picked the squatter
-    const unpreferred = selectManifestResolverOperator([squatter, ...records], {
-      forwardingTable: TABLE_LIVE,
-    })
-    expect(unpreferred.owner).toBe(squatter.owner)
+  it.each([
+    [
+      "the named owner has no record for the table",
+      [squatter, stale],
+      { forwardingTable: TABLE_LIVE, resolverOperator: OWNER_LIVE },
+      /no resolver-operator record/,
+    ],
+    [
+      "no record matches the table and URL of a manifest that names no owner",
+      [live, stale],
+      { forwardingTable: TABLE_LIVE, resolverGatewayUrl: URL_OLD },
+      /no resolver-operator record/,
+    ],
+    [
+      "two owners match a manifest that names none",
+      [squatter, live],
+      { forwardingTable: TABLE_LIVE, resolverGatewayUrl: URL_NEW },
+      /anti-squatter fail-closed/,
+    ],
+  ])("throws when %s", (_, records, manifest, error) => {
+    expect(() => selectManifestResolverOperator(records, manifest)).toThrow(error)
   })
 })
 
-describe("selectManifestResolverOperator — failOnAmbiguousMatch (mainnet fail-closed)", () => {
-  const twoMatching: SipaResolverOperatorRecord[] = [
-    {
-      owner: OWNER_LIVE,
-      l2Address: L2_LIVE,
-      url: "https://gw.live/{sender}/{data}.json",
-      forwardingTable: TABLE_LIVE,
-      resolverPublicKey: RESOLVER_KEY,
-    },
-    {
-      owner: "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0",
-      l2Address: L2_STALE,
-      url: "https://gw.live/{sender}/{data}.json",
-      forwardingTable: TABLE_LIVE,
-      resolverPublicKey: RESOLVER_KEY,
-    },
+describe("fetchHistoricalSipaResolverOperators", () => {
+  afterEach(() => resetResolverOperatorHistoryForTests())
+
+  const L2_ROTATED = `0x${"12".repeat(32)}`
+  const L2_SQUATTER = `0x${"34".repeat(32)}`
+  const entry = (oxidePortal: string, url: string, l2Address: string): Entry => ({
+    publicKey: RESOLVER_KEY,
+    l2Address,
+    url,
+    oxidePortal,
+  })
+  // The operator serves another table, then this one, then rotates its sender as it moves its
+  // gateway. A squatter copies its table and each URL.
+  const operator = [
+    written(OWNER_LIVE, entry(TABLE_STALE, URL_OLD, L2_STALE), 1n),
+    written(OWNER_LIVE, entry(TABLE_LIVE, URL_OLD, L2_LIVE), 2n),
+    written(OWNER_LIVE, entry(TABLE_LIVE, URL_NEW, L2_ROTATED), 4n),
+  ]
+  const squatter = [
+    written(SQUATTER, entry(TABLE_LIVE, URL_OLD, L2_SQUATTER), 3n),
+    written(SQUATTER, entry(TABLE_LIVE, URL_NEW, L2_SQUATTER), 5n),
   ]
 
-  it("fails closed on multiple manifest-matching candidates with no preferred owner", () => {
-    expect(() =>
-      selectManifestResolverOperator(twoMatching, {
-        forwardingTable: TABLE_LIVE,
-        failOnAmbiguousMatch: true,
-      }),
-    ).toThrow(/anti-squatter fail-closed/)
-  })
+  it.each([
+    [
+      "names its owner, and a URL no record carries yet",
+      [...operator, ...squatter],
+      { forwardingTable: TABLE_LIVE, resolverOperator: OWNER_LIVE, resolverGatewayUrl: URL_NEXT },
+    ],
+    [
+      "names no owner, and one owner's record matches its table and URL",
+      operator,
+      { forwardingTable: TABLE_LIVE, resolverGatewayUrl: URL_OLD },
+    ],
+  ])(
+    "keeps the operator's senders across a URL change when the manifest %s",
+    async (_, logs, manifest) => {
+      const senders = await fetchHistoricalSipaResolverOperators(
+        stubClient(logs),
+        METADATA_REGISTRY,
+        RANGE,
+        manifest,
+      )
+      expect(senders.map((record) => record.l2Address)).toEqual([L2_LIVE, L2_ROTATED])
+    },
+  )
 
-  it("returns the sole candidate under failOnAmbiguousMatch when unambiguous", () => {
-    const chosen = selectManifestResolverOperator([twoMatching[0]!], {
-      forwardingTable: TABLE_LIVE,
-      failOnAmbiguousMatch: true,
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-  })
-
-  it("still honors a matching preferred owner even with failOnAmbiguousMatch set", () => {
-    const chosen = selectManifestResolverOperator(twoMatching, {
-      forwardingTable: TABLE_LIVE,
-      preferredOwner: OWNER_LIVE,
-      failOnAmbiguousMatch: true,
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
-  })
-
-  it("first-matches (no throw) when failOnAmbiguousMatch is off — testnet behavior", () => {
-    const chosen = selectManifestResolverOperator(twoMatching, {
-      forwardingTable: TABLE_LIVE,
-    })
-    expect(chosen.owner).toBe(OWNER_LIVE)
+  it("refuses to pick between two owners when the manifest names none", async () => {
+    await expect(
+      fetchHistoricalSipaResolverOperators(
+        stubClient([...operator, ...squatter]),
+        METADATA_REGISTRY,
+        RANGE,
+        { forwardingTable: TABLE_LIVE, resolverGatewayUrl: URL_OLD },
+      ),
+    ).rejects.toThrow(/anti-squatter fail-closed/)
   })
 })
 
@@ -299,8 +333,8 @@ describe("readAccountResolution", () => {
   })
 })
 
-describe("fetchHistoricalResolverPublicKeys", () => {
-  it("returns every key the registry published, a rotated one under the same sender included", async () => {
+describe("fetchHistoricalResolverKeys", () => {
+  it("returns every operator and key the registry published, a rotated key included", async () => {
     const entry = (owner: string, l2Address: string, publicKey: { x: bigint; y: bigint }) => ({
       args: {
         resolverOperator: owner,
@@ -319,10 +353,11 @@ describe("fetchHistoricalResolverPublicKeys", () => {
       ],
     } as unknown as PublicClient
 
-    expect(await fetchHistoricalResolverPublicKeys(client, METADATA_REGISTRY, RANGE)).toEqual([
-      { x: 1n, y: 2n },
-      { x: 7n, y: 8n },
-      { x: 3n, y: 4n },
+    expect(await fetchHistoricalResolverKeys(client, METADATA_REGISTRY, RANGE)).toEqual([
+      { owner: OWNER_LIVE, resolverPublicKey: { x: 1n, y: 2n } },
+      { owner: OWNER_LIVE, resolverPublicKey: { x: 7n, y: 8n } },
+      { owner: OWNER_STALE, resolverPublicKey: { x: 1n, y: 2n } },
+      { owner: OWNER_STALE, resolverPublicKey: { x: 3n, y: 4n } },
     ])
   })
 })

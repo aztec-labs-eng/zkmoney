@@ -14,18 +14,22 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { OxidePortalEventsAbi } from "@oxide/l1-contracts"
+import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   composeWireNameHash,
+  createRotationMarks,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
   registrationCommitments,
-  resetDeploymentScanRangeForTests,
 } from "@obsidion/front-core"
-import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
+import type { ProbeSteps } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
+import { answered } from "../../support/query"
 
 const HEAD = 25_000n
-const HEADER_READ_BUDGET_PER_TUPLE = 16
 const CHAIN_START_SEC = Math.floor(Date.parse("2026-08-01T00:00:00Z") / 1000)
 const SEC_PER_BLOCK = 10
 
@@ -57,7 +61,6 @@ interface Chain {
    * `commitment` overrides the one derived from the address.
    */
   sweeps: { address: string; block: bigint; commitment?: Hex }[]
-  rejectGetBlock?: boolean
   rejectSources?: boolean
 }
 
@@ -143,7 +146,6 @@ function countingClient(chain: Chain): CountingClient {
       }
       if (method === "eth_getCode") return "0x6001"
       if (method === "eth_getBlockByNumber") {
-        if (chain.rejectGetBlock) throw new Error("pruned history unavailable")
         const [block] = params as [string]
         return { number: block, timestamp: toHex(blockTime(BigInt(block))) }
       }
@@ -177,33 +179,58 @@ const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle: string } | null },
 }))
 
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => h.identity.current,
-}))
-
-vi.mock("../../../src/platform/session", () => ({
-  session: () => ({
-    activity: { all: async () => [] },
-    withdrawals: { ready: Promise.resolve(), all: async () => [] },
-    notifications: {},
-  }),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  PendingPaylinkMigrationService: class {
-    reconcile = async () => []
-    recordPending = async () => undefined
-    retire = async () => undefined
+const pageChain = {
+  otherManifestSources: answered([]),
+  holdings: answered({ holdings: [], rejected: [] }),
+  l1MulticallClient: () => (h.active.current as CountingClient).client,
+}
+/** The session the probe runs in. */
+const session = {
+  page: {
+    config: {
+      oxideProfile: {
+        manifestUrl: "https://manifest.example/staging.v4.json",
+        portal: "0x" + "01".repeat(20),
+      },
+      network: "sandbox",
+      l1ChainId: 11155111,
+      assets: [],
+    },
+    chain: pageChain,
+    platform: {
+      storage: { account: {} },
+      session: { stillCommitted: () => true },
+      // Every source is on this rollup, so it is read through the active wallet.
+      sourceChainOpener: () => async (active: object) => ({ kind: "pxe", ...active }),
+    },
   },
-  PendingPaylinkMigrationStore: { get: () => ({}) },
-  deriveStealthKey: () => ({ publicKey: "pk" }),
-  deriveRefundableSipaSources: h.sources,
-  setupSipaDiscovery: async () => ({ broadcaster: "0x" + "bb".repeat(20) }),
-}))
+  namespace: { id: "acct" },
+  device: { get: () => ({ storageId: "acct" }) },
+  transfers: { all: async () => [] },
+  paylinks: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+  operations: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+  withdrawals: { ready: Promise.resolve(), all: async () => [] },
+  notifications: {},
+  auth: { getSecretKey: async () => "0x01" },
+  rotationMarks: createRotationMarks({ db: openDatabase(memoryBackend()) }),
+} as never
+/** The probe's front-core parts: its scans' derivations and no pending paylink records. */
+const steps: ProbeSteps = {
+  derivation: {
+    deriveStealthKey: (() => ({ publicKey: "pk" })) as never,
+    deriveRefundableSipaSources: h.sources,
+    setupSipaDiscovery: async () => ({ broadcaster: "0x" + "bb".repeat(20) } as never),
+  },
+  pendingPaylinks: () => ({
+    reconcile: async () => [],
+    recordPending: async () => undefined,
+    retire: async () => undefined,
+  }),
+}
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   detectHistoricDeployments: h.detect,
-  fetchHistoricalResolverPublicKeys: async () => [],
+  fetchHistoricalResolverKeys: async () => [],
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: async () => [],
   readSipaDepositsConsumed: async (_node: unknown, _scope: unknown, keys: unknown[]) =>
@@ -211,36 +238,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readDepositSIPAImplementation: async () => "0x" + "dd".repeat(20),
   TokenService: { create: async () => ({ getBalance: async () => h.balance.current }) },
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({
-    oxideProfile: {
-      manifestUrl: "https://manifest.example/staging.v4.json",
-      portal: "0x" + "01".repeat(20),
-    },
-    network: "sandbox",
-    l1ChainId: 11155111,
-    assets: [],
-  }),
-}))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => (h.active.current as CountingClient).client,
-  l1MulticallClient: () => (h.active.current as CountingClient).client,
-  getOtherManifestSources: async () => [],
-}))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: async () => undefined,
-}))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => "0x01" }),
-}))
-vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "acct" }))
-vi.mock("../../../src/features/paylink/chainTime", () => ({
-  latestChainSeconds: async () => 1_700_000_000,
-}))
 
 const { probeAccountResiduals } = await import(
-  "../../../src/features/migration/probeAccountResiduals"
+  "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 )
 
 const DEPLOY_BLOCKS: Record<number, bigint> = { 1: 12_000n, 2: 21_000n, 9: 24_000n }
@@ -251,6 +251,7 @@ const tuple = (n: number): OxideEnvTuple =>
     gitSha: "",
     timestamp: new Date(blockTime(HEAD) * 1000).toISOString(),
     deployedAt: new Date(blockTime(DEPLOY_BLOCKS[n] ?? 0n) * 1000).toISOString(),
+    deployedAtBlock: String(DEPLOY_BLOCKS[n] ?? 0n),
     portal: "0x" + n.toString(16).padStart(40, "0"),
     token: "0x" + "cc".repeat(20),
     l2Token: "0x" + n.toString(16).padStart(64, "0"),
@@ -261,7 +262,15 @@ const tuple = (n: number): OxideEnvTuple =>
   } as OxideEnvTuple)
 
 const current = tuple(9)
-const wallet = { node: {}, pxe: {} } as never
+const wallet = {
+  node: {
+    // The node's tip: the probe reads the chain's time from it.
+    getBlockData: async () => ({
+      header: { globalVariables: { timestamp: BigInt(1_700_000_000) } },
+    }),
+  },
+  pxe: {},
+} as never
 const account = {
   getAddress: () => ({ toString: () => "0x" + "0e".repeat(32) }),
   makeDepositSpendMetadataResolver: async () => async () => ({ masterNullifierHidingKey: 1 }),
@@ -297,19 +306,23 @@ async function boot(
     if (chain.rejectSources) throw new Error("exceed maximum block range: 50000")
     return sourcesOf(sources)
   })
-  const found = await probeAccountResiduals(wallet, account)
+  const found = await probeAccountResiduals(
+    session,
+    wallet,
+    account,
+    h.identity.current?.handle,
+    steps,
+  )
   return { l1, residuals: found?.residuals ?? [] }
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   h.identity.current = null
-  // Every row here is the cost of a COLD boot; the deployment-block cache spans a session.
-  resetDeploymentScanRangeForTests()
 })
 
 describe("migration scan budget of one wallet boot", () => {
-  it("one historic entry, 0 sources: the freeze check and the head read only, no block search", async () => {
+  it("one historic entry, 0 sources: the freeze check and the head read only", async () => {
     const { l1 } = await boot([tuple(1)], 0)
     expect(l1.calls).toEqual({ eth_blockNumber: 1, eth_call: 1 })
   })
@@ -322,7 +335,7 @@ describe("migration scan budget of one wallet boot", () => {
       // The portal's freeze check, and one multicall of every balance.
       expect(l1.calls.eth_call).toBe(2)
       expect(l1.calls.eth_getCode).toBeUndefined()
-      expect(l1.calls.eth_getBlockByNumber).toBeLessThanOrEqual(HEADER_READ_BUDGET_PER_TUPLE)
+      expect(l1.calls.eth_getBlockByNumber).toBeUndefined()
       expect(l1.getLogs[0]).toMatchObject({ fromBlock: toHex(12_000n), toBlock: toHex(HEAD) })
       expect(l1.getLogs.at(-1)).toMatchObject({ toBlock: toHex(HEAD) })
       expect(l1.getLogs.every((r) => BigInt(r.fromBlock) >= 12_000n)).toBe(true)
@@ -358,18 +371,18 @@ describe("migration scan budget of one wallet boot", () => {
     expect(residuals[0]).toMatchObject({ sweptDeposits: 1, incomplete: false })
   })
 
-  it("block search fails at zero balance: no sweep scan runs and the row stays incomplete", async () => {
-    const { l1, residuals } = await boot([tuple(1)], 5, {
-      rejectGetBlock: true,
-    })
+  const unplaced = () => ({ ...tuple(1), deployedAtBlock: undefined } as OxideEnvTuple)
+
+  it("an entry naming no start block at zero balance: no sweep scan runs and the row stays incomplete", async () => {
+    const { l1, residuals } = await boot([unplaced()], 5)
     expect(l1.calls.eth_getLogs).toBeUndefined()
     expect(residuals).toEqual([
       expect.objectContaining({ incomplete: true, balance: 0n, hasResiduals: false }),
     ])
   })
 
-  it("block search fails on a funded deployment: the row is reported as incomplete", async () => {
-    const { residuals } = await boot([tuple(1)], 5, { rejectGetBlock: true }, 9n)
+  it("an entry naming no start block on a funded deployment: the row is reported as incomplete", async () => {
+    const { residuals } = await boot([unplaced()], 5, {}, 9n)
     expect(residuals).toHaveLength(1)
     expect(residuals[0]).toMatchObject({ incomplete: true, balance: 9n })
   })

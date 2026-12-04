@@ -18,18 +18,20 @@ runs:
           packages/config-client/dist
           packages/passkey-web/dist
           packages/contracts/dist
-          packages/proving-progress/dist
           packages/sdk/dist
           packages/front-core/dist
+          packages/wallet-features/dist
+          packages/l1-contracts/dist
+          packages/l1-contracts/src/abis
+          packages/app-client/dist
+          packages/migration-lib/dist
           vendor/oxide/yarn-project/oxide-lib-tee/dest
           vendor/oxide/yarn-project/oxide-lib/dest
-          vendor/oxide/yarn-project/resolver-lib/dest
           vendor/oxide/yarn-project/tee-enclave/dest
           vendor/oxide/yarn-project/l1-contracts/dest
           vendor/oxide/yarn-project/refund-proof/dest
           vendor/oxide/yarn-project/oxide-client/dest
-          vendor/oxide/yarn-project/experiments/dest
-          vendor/oxide/yarn-project/migration-lib/dest
+          vendor/oxide/yarn-project/telemetry/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
           vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
@@ -39,12 +41,20 @@ runs:
           'packages/config-client/src/**', 'packages/config-client/package.json',
           'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json', 'packages/passkey-web/src/**',
           'packages/passkey-web/package.json', 'packages/passkey-web/tsconfig.json', 'packages/passkey-web/tsconfig.build.json',
-          'packages/contracts/src/**', 'packages/contracts/package.json',
-          'packages/contracts/tsconfig.json', 'packages/proving-progress/src/**',
-          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
+          'packages/contracts/src/**', 'packages/contracts/pinned/**', 'packages/contracts/package.json',
+          'packages/contracts/tsconfig.json',
+          'packages/l1-contracts/src/**', 'packages/l1-contracts/scripts/**', 'packages/l1-contracts/solidity/**',
+          'packages/l1-contracts/package.json', 'packages/l1-contracts/tsconfig.json', 'packages/l1-contracts/tsconfig.build.json',
+          'packages/app-client/src/**', 'packages/app-client/package.json', 'packages/app-client/tsconfig.json',
+          'packages/app-client/tsconfig.build.json',
+          'packages/migration-lib/src/**', 'packages/migration-lib/package.json', 'packages/migration-lib/tsconfig.json',
+          'packages/migration-lib/tsconfig.build.json',
           'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/front-core/src/**', 'packages/front-core/package.json',
-          'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json', 'packages/oxide-build/package.json',
+          'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json',
+          'packages/wallet-features/src/**', 'packages/wallet-features/package.json',
+          'packages/wallet-features/tsconfig.json', 'packages/wallet-features/tsconfig.build.json',
+          'packages/oxide-build/package.json',
           'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
           'packages/lint-config/tsconfig.strict.json', 'vendor/oxide/**' ) }}
 
@@ -69,7 +79,7 @@ runs:
         AZTEC_VERSION: ${{ inputs.aztec-version }}
       run: node .github/scripts/noir-cache.mjs restore
 
-    # The dependency build compiles the refund circuits, so it needs the toolchain too.
+    # A dependency-cache miss builds with the toolchain on PATH.
     - if: steps.noir.outputs.all-hit != 'true' || steps.cache.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-aztec
       with:

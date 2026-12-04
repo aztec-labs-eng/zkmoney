@@ -1,6 +1,6 @@
 import type { Address, Hex } from "viem"
 
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import type { FundingBurn, PendingRegistrationRecord } from "../../src/core/services/registration"
 
 const ACCOUNT: Address = "0x00000000000000000000000000000000000000aa"
@@ -23,6 +23,8 @@ export function pendingRegistration(
 ): PendingRegistrationRecord {
   return {
     ...REG,
+    r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+    credentialId: "Y3JlZC1pZC0wMDE",
     depositToken: `0x${"bb".repeat(20)}`,
     broadcast: true,
     phase: "awaiting_deposit",
@@ -33,7 +35,7 @@ export function pendingRegistration(
 }
 
 /** The registration's rail deposit, as discovered and not yet swept. */
-export function sipaDeposit(over: Partial<SIPADepositRecord> = {}): SIPADepositRecord {
+export function sipaDeposit(over: Partial<SipaDeposit> = {}): SipaDeposit {
   return {
     sipaAddress: SIPA,
     recipientL2Address: L2,

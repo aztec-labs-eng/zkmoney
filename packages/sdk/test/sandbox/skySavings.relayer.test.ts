@@ -19,8 +19,8 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import { buildSkyEscrowWithdrawal } from "@oxide/experiments/sky/withdraw_escrow.js"
+import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import { buildSkyEscrowWithdrawal } from "@obsidion/app-client/sky/withdraw_escrow.js"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import {
@@ -147,7 +147,6 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
           skyEscrowFactory: factory,
           operationExecutor: dai.operationExecutor as Address,
           dai: dai.token as Address,
-          withdrawalSubsidy: subsidy,
         },
         { route, escrowFunding, sender: factory },
       )

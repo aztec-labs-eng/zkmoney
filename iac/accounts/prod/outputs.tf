@@ -18,6 +18,11 @@ output "dnssec_kms_key_arn" {
   value       = aws_kms_key.dnssec.arn
 }
 
+output "deploy_role_arn" {
+  description = "Set as AWS_DEPLOY_ROLE_PROD in the production GitHub environment."
+  value       = module.deploy.role_arn
+}
+
 output "slack_alerts_configuration_arn" {
   description = "Amazon Q Developer in chat applications configuration routing the account-owned regional production alert topics to Slack."
   value       = aws_chatbot_slack_channel_configuration.alerts.chat_configuration_arn
@@ -33,7 +38,17 @@ output "us_east_1_alert_topic_arn" {
   value       = module.us_east_1_alerts.arn
 }
 
-output "apex_links_function_arn" {
-  description = "The viewer-request function the site's distribution associates for short links."
-  value       = aws_cloudfront_function.apex_links.arn
+output "feature_config_publish_role_arn" {
+  description = "Set as the AWS_ROLE_ARN secret in the cdn-production GitHub environment."
+  value       = module.feature_config_publish.role_arn
+}
+
+output "maintenance_role_arn" {
+  description = "Set as the AWS_MAINTENANCE_ROLE_ARN variable in the maintenance-production GitHub environment."
+  value       = module.maintenance.role_arn
+}
+
+output "oxide_periphery_deploy_role_arns" {
+  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (oxide-periphery-prod)."
+  value       = { for environment, role in module.oxide_periphery_deploy : environment => role.role_arn }
 }

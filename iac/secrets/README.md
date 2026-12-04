@@ -23,7 +23,7 @@ Terraform's [`service-secret`](../modules/lib/service-secret) module only comput
 | `deploy/*` | The contracts deploy only |
 | `account-service/*`, `zkmoney-api/*` | That service's task role only |
 | `web-wallet/*` | The svc proxy Lambda |
-| `launch-campaign-facts/*` | The campaign's facts forwarder (staging, prod) |
+| `oxide-periphery/<target>/*` | The periphery deploy for that wallet target ([`oxide-periphery`](../oxide-periphery/README.md)). Its manifest entries are not `required`, so the app's deploy gate never waits for them |
 
 ## Manifest entries
 
@@ -66,7 +66,7 @@ Deployment overrides live under `/obsidion/plyg/deployments/p003/overrides/<path
 
 The manifest's optional `playgroundSource` overrides `source` for playground. The funding key and ClaimFPC password require configured defaults or deployment overrides. Populate the ClaimFPC default from the existing Oxide secret during setup; the deployer reads only the configured playground value. The contract deploy checks the resulting ClaimFPC address and domain-owner key against the selected Oxide deployment. Missing required defaults or AWS read failures stop preparation without printing values.
 
-Normal full deployments prepare secrets, application infrastructure, and the database automatically. `pnpm deployctl target prepare --target playground/p003` provisions those resources without deploying application code. Playground database bootstrap saves its password before creating the role so a retry uses the same credential.
+Normal full deployments prepare secrets, application infrastructure, and the database automatically. `pnpm deployctl infra deploy --target playground/p003` provisions those resources without deploying application code. Playground database bootstrap saves its password before creating the role so a retry uses the same credential.
 
 ## Add a secret
 
@@ -101,3 +101,7 @@ The same check runs in every deploy's `prepare` job and blocks it on any missing
 | `account-service/FREEZE` | One-off incident switch ([FREEZE](../docs/services.md#stop-all-signing-with-freeze)) |
 | `/obsidion/<tier>/state/*` | Written by services at runtime |
 | `/obsidion/<tier>/facts/*` | Plain strings written by Terraform for deploy scripts |
+| `oxide-periphery/<target>/runtime/l1-observer/state` | Written by the L1 observer at runtime |
+| `oxide-periphery/<target>/relayer/<relayer_id>/release` | A relayer's release settings, written by Terraform ([`oxide-periphery`](../oxide-periphery/services.md)) |
+| `oxide-periphery/<target>/deploy/*` Strings | The Oxide periphery deploy's plain settings (`AZTEC_NODE_URL`, `L1_DEPLOYERS`, the owner addresses), which the observer and the relayers read without decryption. `node dist/cli.js seed_aws_params <Oxide environment> --vars-only` in `packages/tooling/l1-deployer` writes them for the target that deploys that environment ([`env.json`](../oxide-periphery/env.json)) |
+| `zkmoney/<target>/shared/*` in Secrets Manager | The Oxide periphery services' shared secrets, written by an operator ([`oxide-periphery`](../oxide-periphery/services.md#write-the-shared-secrets)) |

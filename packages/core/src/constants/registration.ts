@@ -13,7 +13,7 @@
  * - `iac/docs/services.md` and `packages/backend/account-service/.env.example`
  * - `packages/desktop-download-web/content/{get-started.md,limits.md,faq.json}`
  * - `packages/web-wallet/scripts/ui-capture/plans/flows/limits-registration-origin.json` amounts
- * - `docs/paylink/golden-ticket.md` and `docs/limits-validation.md`
+ * - `docs/paylink/golden-ticket.md`
  */
 
 import type { RegistrationKind, RegistrationSchedule } from "../types/registration.js"
@@ -110,3 +110,10 @@ export function goldenTicketQuote(
     returned: sipaTarget - schedule.fee,
   }
 }
+
+/**
+ * A figure in base units: a non-negative integer string, as the claim server sends a golden
+ * ticket's threshold and a note's amount is kept.
+ */
+export const isBaseUnits = (value: string | undefined): value is string =>
+  value !== undefined && /^\d+$/.test(value)

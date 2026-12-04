@@ -1,12 +1,12 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { MigrationDirectDeposit, MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { depositAmounts } from "../services/deposits/depositAmounts"
 import {
   directDepositKey,
   isSettledSipaPhase,
-  type SIPADepositRecord,
-} from "../services/deposits/SIPADepositStore"
-import { logger } from "../../utils/logger"
+  type SipaDeposit,
+} from "../../engine/deposits/sipaDeposits"
 
 /** One refund batch of an upgrade, as activity shows it. */
 export interface UpgradeBatchItem {
@@ -35,7 +35,7 @@ export interface UpgradeBatchItem {
 }
 
 /** A batch has arrived once its deposit is credited; a recovery to Ethereum or a failure is not. */
-export function upgradeBatchArrived(arrival?: Pick<SIPADepositRecord, "phase">): boolean {
+export function upgradeBatchArrived(arrival?: Pick<SipaDeposit, "phase">): boolean {
   return arrival?.phase === "claimed"
 }
 
@@ -45,7 +45,7 @@ export function upgradeBatchArrived(arrival?: Pick<SIPADepositRecord, "phase">):
  */
 export function upgradeBatchFigure(
   batch: Pick<UpgradeBatchItem, "amount">,
-  arrival?: SIPADepositRecord,
+  arrival?: SipaDeposit,
 ): bigint {
   if (upgradeBatchArrived(arrival) || arrival?.netAmount != null)
     return depositAmounts(arrival!).netAtomic
@@ -56,7 +56,7 @@ export function upgradeBatchFigure(
 export function upgradeRunTotal(
   legs: readonly {
     batch: Pick<UpgradeBatchItem, "amount">
-    arrival?: SIPADepositRecord
+    arrival?: SipaDeposit
   }[],
 ): bigint {
   return legs.reduce(
@@ -76,14 +76,17 @@ const RUNS_KEY = "metadata-migration/runs"
  * reports each write through `changed`.
  */
 export class UpgradeActivity {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
   private static instances = new WeakMap<object, UpgradeActivity>()
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   private listeners = new Set<() => void>()
   private cached: UpgradeBatchItem[] = []
   private cachedRecipients: ReadonlySet<string> = new Set()
   private loads = 0
   private read = false
-  private registering = Promise.resolve()
+  private registering: Promise<unknown> = Promise.resolve()
 
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   static get(storage: Pick<IStorageAdapter, "getItem" | "setItem">): UpgradeActivity {
     let activity = UpgradeActivity.instances.get(storage)
     if (!activity) UpgradeActivity.instances.set(storage, (activity = new UpgradeActivity(storage)))
@@ -108,7 +111,7 @@ export class UpgradeActivity {
       const runs = await this.runs(storage)
       if (!runs.includes(key)) await storage.setItem(RUNS_KEY, JSON.stringify([...runs, key]))
     })
-    this.registering = register.catch(() => {})
+    this.registering = Promise.allSettled([register])
     return register
   }
 
@@ -126,9 +129,7 @@ export class UpgradeActivity {
       setItem: async (k, value) => {
         if (k === key) await this.register(key, storage)
         await storage.setItem(k, value)
-        void this.changed().catch((error) =>
-          logger.warn("[upgrade] activity refresh failed:", error),
-        )
+        void bestEffort("storage.unavailable", this.changed())
       },
     }
   }

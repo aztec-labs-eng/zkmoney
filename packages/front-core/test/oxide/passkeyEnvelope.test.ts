@@ -4,14 +4,13 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type Address, type Hex, bytesToHex, concat, hexToBytes, keccak256 } from "viem"
-import { passkeyMetadata } from "@oxide/oxide-client/passkey_rotation.js"
+import { passkeyMetadata } from "@obsidion/app-client/add_passkey.js"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import type { PrfSlot } from "@obsidion/core/types"
 
 import {
   PASSKEY_ENVELOPE_BYTES,
   PASSKEY_ENVELOPE_VERSION,
-  PasskeyEnvelopeError,
   credentialIdHash,
   envelopeSlot,
   matchKind,
@@ -58,8 +57,7 @@ async function expectFailure(promise: Promise<unknown>, reason: "version" | "dec
     () => undefined,
     (e: unknown) => e,
   )
-  expect(error).toBeInstanceOf(PasskeyEnvelopeError)
-  expect((error as PasskeyEnvelopeError).reason).toBe(reason)
+  expect(error).toMatchObject({ code: "passkey.envelopeUnopened", data: { reason } })
 }
 
 describe("sealMasterKey / openMasterKey", () => {
@@ -118,7 +116,6 @@ describe("sealMasterKey / openMasterKey", () => {
       envelope.subarray(0, 61),
       concatBytes(envelope, new Uint8Array(1)),
     ]) {
-      expect(() => envelopeSlot(bad)).toThrow(PasskeyEnvelopeError)
       expect(() => envelopeSlot(bad)).toThrow(/version/)
       await expectFailure(open(bad), "version")
     }

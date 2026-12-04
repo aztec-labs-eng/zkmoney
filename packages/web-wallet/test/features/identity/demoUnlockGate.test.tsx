@@ -1,15 +1,11 @@
-/**
- * The unlock gate under demo mode. A demo session commits a master key but never builds an account
- * contract (there is no PXE), so `obsidionAccount` stays undefined — without the demo branch the
- * wallet surface would sit on the boot splash forever.
- */
+/** Guards: the unlock gate hides the wallet surface while the account record is unread. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { leaveTestPage } from "../../support/page"
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -20,21 +16,13 @@ vi.setConfig({ testTimeout: 30_000 })
 let container: HTMLDivElement
 let root: Root
 
-/** Storage whose reads never land. */
-const unread = {
-  getItem: () => new Promise<string | null>(() => {}),
-  setItem: async () => {},
-  removeItem: async () => {},
-  clear: async () => {},
-}
-
 async function render(): Promise<string> {
-  const { UnlockGate } = await import("../../../src/features/identity/UnlockGate")
-  const { AccountStorage } = await import("@obsidion/front-core")
+  const { UnlockGate } = await import("../../../src/ui/identity/UnlockGate/UnlockGate")
+  const { memoryStore } = await import("@obsidion/front-core")
   const { openTestSession } = await import("../../support/session")
-  // A cold session before the storage probe lands: no wallet, no account, no error to retry from.
-  AccountStorage.get(unread)
-  openTestSession()
+  // A cold session before the account record loads: no wallet, no account, no error to retry from.
+  const unread = memoryStore({ value: undefined, loaded: false }).readonly
+  openTestSession({ accountRecord: { view: unread } })
   await act(async () => {
     root.render(
       <MemoryRouter>
@@ -49,23 +37,18 @@ async function render(): Promise<string> {
 
 beforeEach(async () => {
   vi.resetModules()
-  sessionStorage.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = (await import("../../support/page")).pageRoot(container)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  leaveTestPage()
 })
 
 describe("UnlockGate", () => {
-  it("opens the wallet surface in demo mode", async () => {
-    window.history.replaceState({}, "", "/?demo=fresh")
-    expect(await render()).toContain("wallet surface")
-  })
-
   it("holds the wallet surface behind the splash otherwise", async () => {
     window.history.replaceState({}, "", "/")
     const text = await render()

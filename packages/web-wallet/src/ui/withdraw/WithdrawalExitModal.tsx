@@ -1,0 +1,141 @@
+/**
+ * The one exit from a withdrawal the relayer has not released: submit its release yourself.
+ *
+ * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
+ * an argument.
+ */
+import { displayTokenSymbol } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { RegisteredTeeSigner } from "@obsidion/sdk"
+import type { Address } from "viem"
+import {
+  withdrawalRecipients,
+  type WithdrawalRecord,
+  NO_SERVICE,
+  serviceStatus,
+  withdrawKind,
+} from "@obsidion/front-core"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
+import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
+import { useStore } from "@obsidion/front-core/react"
+import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import { useAnalytics } from "../../lib/analytics"
+import type { DemoMode } from "../../dev/demoFlag"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { ManualExitSheet } from "./ManualExitSheet"
+import {
+  finalizeWalletFor,
+  selfFinalize,
+  type FinalizationBuilder,
+} from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
+import { useSession } from "../../session/session"
+import { fmt } from "../../lib/fmt"
+import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawalExitModal.copy"
+
+/**
+ * The dev demo's calldata, which has no node or enclave to derive it from. `import.meta.env.DEV` is
+ * a build-time literal, so a production build drops this body and the dynamic import with it.
+ */
+async function demoFinalizationStub(
+  demo: Pick<DemoMode, "active">,
+  portal: Address,
+): Promise<FinalizationBuilder | undefined> {
+  if (!import.meta.env.DEV || !demo.active()) return undefined
+  return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(portal)
+}
+
+export function WithdrawalExitModal({
+  record,
+  deployment,
+  onClose,
+}: {
+  record: WithdrawalRecord
+  /** The deployment and co-signer the burn was made on; Main's when absent. */
+  deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
+  onClose: () => void
+}) {
+  const analytics = useAnalytics()
+  const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
+  const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
+  const { release, viaEscrow } = withdrawalRecipients(record)
+  const swap = viaEscrow ? record.swapOutput : undefined
+  const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
+  const session = useSession()
+  const { config } = session.page
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
+  const signerBuilt = useStore(session.teeSigner, serviceStatus) === "ready"
+  const bridgeMode = isDesktopL1SubmitActive()
+
+  return (
+    <ManualExitSheet
+      label={recovery.label}
+      title={recovery.title}
+      doneTitle={recovery.doneTitle}
+      explainer={
+        <>
+          {record.source === "paylink" ? copy.paylinkLead : copy.walletLead}
+          {swap ? copy.swapExplainer : bridgeMode ? copy.desktopExplainer : copy.explainer}
+        </>
+      }
+      facts={
+        <>
+          <ConfirmationSheetDetailRow label={recovery.amount} value={amount} />
+          <ConfirmationSheetDetailRow
+            label={swap ? copy.releasedTo : recovery.recipient}
+            value={releasedTo}
+          />
+          {swap && (
+            <ConfirmationSheetDetailRow
+              label={copy.swappedTo}
+              value={fmt(copy.swappedFor, { swap, recipient })}
+            />
+          )}
+          <ConfirmationSheetDetailRow
+            label={recovery.network}
+            value={l1ChainFor(config.l1ChainId).name}
+          />
+        </>
+      }
+      buttonTitle={copy.button}
+      run={async ({ from, onHelperOpened, onStage }) => {
+        // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
+        // the dev demo, whose stubbed builder needs no wallet at all.
+        const own = deployment ? await deployment() : undefined
+        const wallet = await finalizeWalletFor(
+          session,
+          record,
+          { wallet: walletBuilt, account: unlocked, signer: signerBuilt },
+          own,
+        )
+        return await selfFinalize(record, wallet, {
+          tuple: own?.tuple,
+          session,
+          from,
+          onHelperOpened,
+          onStage,
+          stubBuilder: (portal) => demoFinalizationStub(session.page.demo, portal),
+        })
+      }}
+      // Timing only — the recipient is as identifying as the withdrawal itself.
+      onSent={(duration_ms) =>
+        analytics.fireEvent("withdrawal_self_finalized", {
+          duration_ms,
+          kind: withdrawKind(record),
+        })
+      }
+      onError={(e) => {
+        actionFailed(analytics.fireEvent, "withdrawal:self-finalize", e)
+        session.page.platform.errors.report(e, "withdrawal:finalize", { title: copy.failed })
+      }}
+      done={
+        swap
+          ? fmt(copy.releasedToEscrow, { amount, swap })
+          : fmt(recovery.released, { amount, recipient })
+      }
+      onClose={onClose}
+    />
+  )
+}

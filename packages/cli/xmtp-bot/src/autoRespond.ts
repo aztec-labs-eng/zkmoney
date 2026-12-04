@@ -4,7 +4,7 @@
  * as JSON lines. Over-cap or unaffordable requests are held for the operator.
  */
 
-import type { IncomingRequestInput } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
+import type { IncomingRequestInput } from "@obsidion/front-core/headless"
 import type { AztecWallet } from "./aztec.ts"
 import type { NodeXmtpClient } from "./pipeline/nodeXmtpClient.ts"
 import type { InboxPipeline } from "./pipeline/mount.ts"

@@ -1,5 +1,5 @@
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
+import { createContacts } from "@obsidion/front-core/headless"
 
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
@@ -22,14 +22,9 @@ export interface HandshakeScanOptions {
 }
 
 /**
- * Act as the *scanner* in the QR contact handshake: decode a link the app
- * generated (locally — no server), then send the connect-back over XMTP to the
- * sharer's handle — exactly what the wallet's scanner does. This lets you test the
- * phone's *generate* path + `ConnectBackReceiver` (the phone should add this bot
- * as a contact) with no second device.
- *
- * Get the link off the phone from the app's debug logs (it logs the minted
- * `buildHandshakeLink` output), or by decoding the on-screen QR with any reader.
+ * Act as the *scanner* in the QR contact handshake: decode a handshake link (locally — no
+ * server), then send the connect-back over XMTP to the sharer's handle, as the wallet's scanner
+ * does. The wallet mints no handshake links, so the sharer is another bot's `handshake-generate`.
  */
 export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void> {
   const encoded = parseConnectLink(opts.link)
@@ -81,7 +76,7 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
   // Persist the peer before the connect-back: the packet is the only channel that ever hands the
   // bot the sharer's tag and L2 address.
   const storage = botStorage(opts.config, opts.tag)
-  await persistScannedContact(ContactStorage.get(storage), storage, payload)
+  await persistScannedContact(createContacts({ db: storage.db, now: Date.now }), storage, payload)
 
   log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
@@ -92,7 +87,7 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
       uuid: payload.uuid,
       tag: opts.tag,
     })
-    log.info("connect-back sent — the sharer should add this bot and revoke its connect", {
+    log.info("connect-back sent", {
       to: payload.xmtpHandle,
       uuid: payload.uuid,
       messageId,

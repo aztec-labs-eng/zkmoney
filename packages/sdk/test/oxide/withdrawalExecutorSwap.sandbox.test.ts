@@ -1,21 +1,21 @@
 /**
  * A bridge that replaces its withdrawal executor strands no withdrawal burned before the change.
  * The account's rescan reads each burn's own executor and that executor's fee, and a burn releases
- * through the executor it named, which pays its fee to its own beneficiary.
+ * through the executor it named, which pays its fee to its own beneficiary. The earlier burn pays
+ * the plain executor; the later one a stablecoin executor, whose payload is longer.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
-import {
-  deployPlainWithdrawalExecutor,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
-} from "@oxide/l1-contracts"
+import { deployStablecoinWithdrawalExecutor } from "@obsidion/l1-contracts/deploy/index.js"
+import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from "@obsidion/l1-contracts/artifacts.js"
 import { getAddress, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { L1_RPC_URL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { fetchWithdrawalIds } from "../../src/oxide/withdrawal/burnWithdrawals.js"
 import { buildWithdrawFinalizationCall } from "../../src/oxide/withdrawal/withdrawFinalizationCall.js"
 import { readWithdrawalExecutor } from "../../src/oxide/withdrawal/withdrawalExecutor.js"
 import { createWithdrawEventSource } from "../../src/services/withdrawal/withdrawEventSource.js"
@@ -55,9 +55,9 @@ describe("a bridge that replaces its withdrawal executor", () => {
   beforeAll(async () => {
     sandbox = await setupOxideTokenSandbox()
     original = getAddress(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor)
-    before = await burn(sandbox.withdrawal)
+    before = await burn({ ...sandbox.withdrawal, stablecoin: undefined })
 
-    // The bridge deploys a new executor with another fee and beneficiary and lists it.
+    // The bridge deploys a stablecoin executor with another fee and beneficiary and lists it.
     const l1 = createExtendedL1Client(
       [process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL],
       sandbox.oxideStack.relayerPrivateKey,
@@ -69,18 +69,17 @@ describe("a bridge that replaces its withdrawal executor", () => {
       MockV3AggregatorBytecode,
       [8, 3000_00000000n],
     )
-    const { executor } = await deployPlainWithdrawalExecutor(
+    const executor = await deployStablecoinWithdrawalExecutor(
       l1,
       EthAddress.fromString(sandbox.oxideStack.l1Deployment.tokenPortal),
       SWAPPED_FEE,
       EthAddress.fromString(SWAPPED_BENEFICIARY),
-      EthAddress.fromString(l1.account.address),
       priceFeed,
     )
     swapped = getAddress(executor.toString())
     after = await burn({
       ...sandbox.withdrawal,
-      tuple: { ...sandbox.withdrawal.tuple!, plainWithdrawalExecutor: swapped },
+      tuple: { ...sandbox.withdrawal.tuple!, stablecoinWithdrawalExecutor: swapped },
     })
   }, TIMEOUT)
 
@@ -96,6 +95,13 @@ describe("a bridge that replaces its withdrawal executor", () => {
       })
       const events = await source.listWithdrawals(1, (await source.headBlock()) + 1)
       const of = (txHash: Hex) => events.find((event) => event.txHash === txHash)
+      const [attested] = await fetchWithdrawalIds(
+        sandbox.node,
+        TxHash.fromString(before.txHash),
+        sandbox.oxideStack.l1Deployment.l2Token,
+      )
+      // The id a finalizer keys the release on.
+      expect(of(before.txHash)?.withdrawalId).toBe(attested?.withdrawalId.toString())
       expect(of(before.txHash)).toMatchObject({
         executor: original,
         withdrawalFee: HARNESS_WITHDRAWAL_FEE,

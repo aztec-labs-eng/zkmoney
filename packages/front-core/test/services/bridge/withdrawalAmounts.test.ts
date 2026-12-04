@@ -162,6 +162,27 @@ describe("swapWithdrawalAmounts", () => {
     ).toBeUndefined()
   })
 
+  it("prices a USDC payout off its quote, then off what arrived, in USDC's decimals", () => {
+    const payout = {
+      tokenDecimals: 18,
+      amount: "100.1",
+      rawAmount: parseUnits("100.1", 18).toString(),
+      relayerTip: TIP,
+      stablecoinPayout: {
+        output: "USDC" as const,
+        minOut: "99000000",
+        nonce: `0x${"9c".repeat(32)}` as const,
+        estimatedOut: "99800000",
+      },
+    }
+    const quoted = swapWithdrawalAmounts(payout)!
+    expect(quoted.swapInputAtomic).toBe(parseUnits("100", 18))
+    expect(quoted.estimate?.outDisplay).toBe("99.8")
+    expect(
+      swapWithdrawalAmounts({ ...payout, receivedAmount: "99750000" })?.estimate?.outDisplay,
+    ).toBe("99.75")
+  })
+
   it("sums every pre-swap deduction into the fee and swaps the rest", () => {
     const s = swapWithdrawalAmounts(swapRecord)!
 
@@ -195,6 +216,39 @@ describe("swapWithdrawalAmounts", () => {
     expect(swapWithdrawalAmounts(swapRecord)!.gas).toBeUndefined()
   })
 
+  describe("a payout's gas share", () => {
+    const payoutRecord = (delivered?: string) => ({
+      tokenDecimals: 18,
+      amount: "100.1",
+      rawAmount: parseUnits("100.1", 18).toString(),
+      relayerTip: TIP,
+      stablecoinPayout: {
+        output: "DAI" as const,
+        minOut: "0",
+        daiForGas: parseUnits("5", 18).toString(),
+        nonce: `0x${"9c".repeat(32)}` as const,
+        estimatedOut: parseUnits("95", 18).toString(),
+        estimatedGasOut: parseUnits("0.0016", 18).toString(),
+        ...(delivered === undefined ? {} : { gasDelivered: delivered }),
+      },
+    })
+
+    it("comes out of the route's input, quoted until the release says what it bought", () => {
+      const quoted = swapWithdrawalAmounts(payoutRecord())!
+      expect(quoted.swapInputAtomic).toBe(parseUnits("95", 18))
+      expect(quoted.estimate?.outDisplay).toBe("95")
+      expect(quoted.gas?.ethOutDisplay).toBe("0.0016")
+      const paid = swapWithdrawalAmounts(payoutRecord(parseUnits("0.0015", 18).toString()))!
+      expect(paid.gas?.ethOutDisplay).toBe("0.0015")
+    })
+
+    it("stays in the route when the executor skipped it", () => {
+      const skipped = swapWithdrawalAmounts(payoutRecord("0"))!
+      expect(skipped.gas).toBeUndefined()
+      expect(skipped.swapInputAtomic).toBe(parseUnits("100", 18))
+    })
+  })
+
   it("carries no estimate when the record has no quote", () => {
     const s = swapWithdrawalAmounts({
       tokenDecimals: 18,
@@ -204,6 +258,47 @@ describe("swapWithdrawalAmounts", () => {
 
     expect(s.feeKnown).toBe(true)
     expect(s.estimate).toBeUndefined()
+  })
+
+  describe("a bridge-out", () => {
+    const bridgeRecord = {
+      tokenDecimals: 18,
+      amount: "100.25",
+      rawAmount: parseUnits("100.25", 18).toString(),
+      relayerTip: TIP, // 0.1
+      swapOutput: "USDC" as const,
+      swapOutputDecimals: 6,
+      bridgeOut: {
+        provider: "across" as const,
+        chainId: 8453,
+        chainName: "Base",
+        minReceived: "99000000",
+        acrossFee: "50000", // 0.05 USDC
+        nonce: `0x${"01".repeat(32)}` as const,
+        recoveryCommitment: `0x${"02".repeat(32)}` as const,
+        relayerTip: parseUnits("0.1", 18).toString(),
+      },
+    }
+
+    it("counts the escrow tip and Across's cut in the fee", () => {
+      const s = swapWithdrawalAmounts(bridgeRecord)!
+      expect(s.feeAtomic).toBe(parseUnits("0.25", 18))
+      expect(s.swapInputAtomic).toBe(parseUnits("100", 18))
+    })
+
+    it("estimates at the floor until the fill, then reads what the fill paid", () => {
+      expect(swapWithdrawalAmounts(bridgeRecord)!.estimate).toMatchObject({
+        outAtomic: 99_000_000n,
+        outDecimals: 6,
+        outDisplay: "99",
+      })
+      const filled = swapWithdrawalAmounts({
+        ...bridgeRecord,
+        bridgeOut: { ...bridgeRecord.bridgeOut, filledAmount: "99800000" },
+      })!
+      expect(filled.estimate).toMatchObject({ outAtomic: 99_800_000n, outDisplay: "99.8" })
+      expect(filled.estimate?.rate).toBeCloseTo(0.998, 10)
+    })
   })
 
   it("reports the fee unknown on a record without the relayer tip", () => {

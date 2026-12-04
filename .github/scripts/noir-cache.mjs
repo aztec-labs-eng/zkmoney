@@ -17,138 +17,29 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
-  appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync,
+  appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+import {
+  closure, compilablePackages as noirPackages, compileFlags, packageType, repoRoot, sourceDigest,
+} from '../../packages/contracts/scripts/noir-source.mjs';
+import {
+  extract, readPins, sourceKey, toolchainDrift,
+} from '../../packages/contracts/scripts/pinned-contracts.mjs';
+
 const KEY_SCHEMA = 'v2';
-
-// Mirrors packages/contracts/scripts/build_contracts.sh SEARCH_ROOTS.
-const SEARCH_ROOTS = [
-  'packages/contracts/contracts',
-  'packages/contracts/circuits',
-  'vendor/oxide/noir-projects/oxide_token_contract',
-  'vendor/oxide/noir-projects/broadcaster_contract',
-];
-// ...and the paths its find(1) prunes.
-const EXCLUDE_PARTS = ['/node_modules/', '/libs/', '/lib/', '/.git/'];
-
-// build_contracts.sh compiles these two with a non-default inliner setting so the
-// bytecode matches the contract class ids oxide deployed; different flags,
-// different output, different key. This list mirrors that script, and the
-// script's own digest is in every key, so drifting the two rotates the keys
-// rather than silently serving artifacts built under the other flags.
-const OXIDE_FLAG_PKGS = new Set(['oxide_token_contract', 'broadcaster_contract']);
 
 const ARTIFACT_TARGET = 'packages/contracts/src/artifacts/target';
 
-const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-  encoding: 'utf8',
-}).trim();
-
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const fileDigest = (p) => sha(readFileSync(p));
-const manifestOf = (d) => path.join(d, 'Nargo.toml');
 
-function packageType(d) {
-  const m = readFileSync(manifestOf(d), 'utf8').match(/^\s*type\s*=\s*"?(\w+)"?/m);
-  return m ? m[1] : '';
-}
-
-// Dependency entries are single-line inline tables in every manifest we compile,
-// so a line scan avoids vendoring a TOML parser.
-function declaredDeps(d) {
-  const text = readFileSync(manifestOf(d), 'utf8');
-  const local = [];
-  const git = [];
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    if (line.startsWith('#')) continue;
-    const p = line.match(/path\s*'?\s*=\s*'?"?([^'"]+)['"]/);
-    if (p) local.push(path.normalize(path.join(d, p[1])));
-    const g = line.match(/git\s*=\s*['"]([^'"]+)['"]/);
-    if (g) {
-      const t = line.match(/tag\s*=\s*['"]([^'"]+)['"]/);
-      const sub = line.match(/directory\s*=\s*['"]([^'"]+)['"]/);
-      git.push(`${g[1].replace(/\/+$/, '')}@${t ? t[1] : '?'}:${sub ? sub[1] : ''}`);
-    }
-  }
-  return { local, git };
-}
-
-function closure(root) {
-  const seen = new Set();
-  const gits = new Set();
-  const stack = [root];
-  while (stack.length) {
-    const d = stack.pop();
-    if (seen.has(d)) continue;
-    if (!existsSync(manifestOf(d))) {
-      throw new Error(`missing Nargo.toml for path dependency: ${path.relative(repoRoot, d)}`);
-    }
-    seen.add(d);
-    const { local, git } = declaredDeps(d);
-    git.forEach((g) => gits.add(g));
-    stack.push(...local);
-  }
-  return { pkgs: [...seen].sort(), gits: [...gits].sort() };
-}
-
-function sourceDigest(pkgdir) {
-  const h = createHash('sha256');
-  h.update(`M:${fileDigest(manifestOf(pkgdir))}`);
-  const src = path.join(pkgdir, 'src');
-  const found = [];
-  const walk = (dir) => {
-    if (!existsSync(dir)) return;
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith('.nr')) found.push(p);
-    }
-  };
-  walk(src);
-  for (const f of found.sort()) {
-    h.update(`${path.relative(pkgdir, f)}:${fileDigest(f)}`);
-  }
-  return h.digest('hex');
-}
-
-function findPackages() {
-  const out = [];
-  for (const root of SEARCH_ROOTS) {
-    const abs = path.join(repoRoot, root);
-    if (!existsSync(abs)) continue;
-    if (existsSync(manifestOf(abs))) {
-      out.push(abs);
-      continue;
-    }
-    const walk = (dir) => {
-      for (const e of readdirSync(dir, { withFileTypes: true })) {
-        if (!e.isDirectory()) continue;
-        const p = path.join(dir, e.name);
-        if (EXCLUDE_PARTS.some((x) => `${p}/`.includes(x))) continue;
-        if (existsSync(manifestOf(p))) out.push(p);
-        walk(p);
-      }
-    };
-    walk(abs);
-  }
-  return [...new Set(out)].sort();
-}
-
+// Pinned packages are extracted, never compiled, so they get no cache key.
 function compilablePackages() {
-  const pkgs = findPackages().filter((p) => ['contract', 'bin'].includes(packageType(p)));
-  if (pkgs.length === 0) {
-    throw new Error('no compilable Noir packages found — is the oxide submodule initialised?');
-  }
-  const names = pkgs.map((p) => path.basename(p));
-  // build_contracts.sh keys its output directory and its -e matching on the
-  // basename, so a collision would silently alias two packages' artifacts.
-  const dupes = names.filter((n, i) => names.indexOf(n) !== i);
-  if (dupes.length) throw new Error(`duplicate package basenames: ${[...new Set(dupes)].join(', ')}`);
-  return pkgs;
+  const pinned = new Set(Object.values(readPins()).map((p) => path.join(repoRoot, p.dir)));
+  return noirPackages().filter((p) => !pinned.has(p));
 }
 
 function keyFor(pkgdir, aztecVersion, transformDigest, buildScriptDigest) {
@@ -160,7 +51,7 @@ function keyFor(pkgdir, aztecVersion, transformDigest, buildScriptDigest) {
   // build_contracts.sh drives both the contract and the circuit compile — its
   // flags, its search roots, its skip list — so it belongs in every key.
   h.update(`build=${buildScriptDigest}|`);
-  h.update(`flags=${OXIDE_FLAG_PKGS.has(name) ? '--inliner-aggressiveness 0' : ''}|type=${type}|`);
+  h.update(`flags=${compileFlags(name)}|type=${type}|`);
   // codegen + transform-artifact.cjs shape the .ts that codegen.sh regenerates
   // from this target/, so a change to either must rotate contract keys.
   if (type === 'contract') h.update(`transform=${transformDigest}|`);
@@ -191,6 +82,8 @@ function emit(name, value) {
 }
 
 function restore(store) {
+  process.stdout.write(`extracted pinned ${extract().join(', ')}\n`);
+  for (const note of toolchainDrift()) process.stdout.write(`notice: ${note}\n`);
   const items = inventory();
   const hits = [];
   const misses = [];
@@ -270,6 +163,10 @@ function save(store, prune) {
 function storeKey() {
   const h = createHash('sha256');
   for (const e of inventory()) h.update(`${e.name}=${e.key}|`);
+  // A re-pin or an edit to a pinned package's source must also make a stamped artifact set stale.
+  for (const [name, pin] of Object.entries(readPins())) {
+    h.update(`pin:${name}=${sha(JSON.stringify(pin))}=${sourceKey(pin.dir)}|`);
+  }
   return `noir-store-${KEY_SCHEMA}-${h.digest('hex').slice(0, 32)}`;
 }
 

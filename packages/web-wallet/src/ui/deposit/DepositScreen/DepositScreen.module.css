@@ -1,0 +1,13 @@
+/* The deposit panel is narrower than Home: a smaller coin lane. */
+:global(.ww-shell) :global(.ww-banner--activate).claiming {
+  padding-right: 200px;
+}
+:global(.ww-shell) .claiming img {
+  right: 40px;
+  top: -24px;
+  width: 170px;
+}
+/* A list that reads top-down, however short. */
+.top {
+  justify-content: flex-start;
+}

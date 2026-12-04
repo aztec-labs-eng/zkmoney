@@ -1,7 +1,8 @@
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import { beforeEach, expect, it, vi } from "vitest"
 
-const demo = vi.hoisted(() => ({ enabled: true }))
-vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => demo.enabled }))
+const demo = { enabled: true }
+const { captureDemo } = await import("../../scripts/ui-capture/fixtures/control")
 const { readSipaPortalTerms } = await import("../../scripts/ui-capture/fixtures/sipa-terms")
 const { captureSipaPortalTerms, ORIGIN_PORTAL } = await import(
   "../../scripts/ui-capture/fixtures/processing-origin"
@@ -13,13 +14,14 @@ const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixt
 const ROUTE = {
   forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as `0x${string}`,
   token: DEMO_L1_TOKEN,
-  intent: 1,
+  rowKey: SipaIntent.Deposit,
 }
 const panel = () => readSipaPortalTerms(undefined as never, ROUTE)
 
 beforeEach(() => {
   sessionStorage.clear()
   demo.enabled = true
+  vi.spyOn(captureDemo, "active").mockImplementation(() => demo.enabled)
 })
 
 it("gives the funding panel the processing observer's terms for every origin fixture", async () => {

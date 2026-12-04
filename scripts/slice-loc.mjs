@@ -1,113 +1,92 @@
 #!/usr/bin/env node
-// Measures a slice of the web wallet refactor against its frozen baseline.
-// Baseline: the files the slice owns, at the commit the slice started from. Result: the net line change of every
-// source and test file in the wallet packages since that commit, committed or not, so call-site edits count too.
-// Usage: node scripts/slice-loc.mjs [--base <commit>] [--baseline <path>]...
-// Without arguments it measures slice 1.
+// Counts the wallet packages' lines at two revisions, in three buckets: app source, storage
+// migrations (any path with a `/storageMigrations/` segment) and tests.
+// Usage: node scripts/slice-loc.mjs --base <rev> [--head <rev>] [--json]
+// Without --head it counts the working tree, untracked files included.
+// Tests: `node --test scripts/slice-loc.test.mjs`.
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 
-const SLICE_1_BASELINE = [
-  "packages/front-core/src/core/paymentsChat.ts",
-  "packages/front-core/src/core/services/bridge/BridgeActivityFeed.ts",
-  "packages/front-core/src/core/services/GlobalEventEmitter.ts",
-  "packages/front-core/src/core/services/notifications/",
-  "packages/front-core/src/core/services/pending-tx/",
-  "packages/front-core/src/core/services/transactions/transactionFactories.ts",
-  "packages/front-core/src/core/services/transactions/TransactionTracker.ts",
-  "packages/front-core/src/core/services/transactions/TransferEventScanner.ts",
-  "packages/front-core/src/core/services/transactions/TxLifecycleService.ts",
-  "packages/front-core/src/core/services/transactions/WalletSyncCoordinator.ts",
-  "packages/front-core/src/core/storages/BalanceStorage.ts",
-  "packages/front-core/src/core/storages/RequestStorage.ts",
-  "packages/front-core/src/core/storages/TransactionStorage.ts",
-  "packages/front-core/src/hooks/useAsset.ts",
-  "packages/front-core/src/hooks/useBalance.ts",
-  "packages/front-core/src/hooks/useCachedRecords.ts",
-  "packages/front-core/src/hooks/usePendingTx.ts",
-  "packages/front-core/src/hooks/useStorage.ts",
-  "packages/front-core/src/hooks/useSyncCatchingUp.ts",
-  "packages/front-core/src/hooks/useTransactions.ts",
-  "packages/front-core/src/utils/requestRows.ts",
-  "packages/front-core/src/xmtp/requestFulfillmentReconciler.ts",
-  "packages/web-wallet/src/features/contacts/ContactDetailScreen.tsx",
-  "packages/web-wallet/src/features/contacts/useContactActivity.ts",
-  "packages/web-wallet/src/features/notifications/NotificationsMount.tsx",
-  "packages/web-wallet/src/features/operations/operationEntries.ts",
-  "packages/web-wallet/src/features/operations/OperationsMount.tsx",
-  "packages/web-wallet/src/features/requests/RequestsScreen.tsx",
-  "packages/web-wallet/src/features/requests/useNonContactRequests.ts",
-  "packages/web-wallet/src/platform/transactions/TransferScannerMount.tsx",
-  "packages/web-wallet/src/ui/NotificationsPanel.tsx",
-  "packages/web-wallet/src/ui/screens/ActivityScreen.tsx",
-  "packages/web-wallet/src/ui/screens/activityView.ts",
-  "packages/web-wallet/src/ui/screens/arrivingFunds.ts",
-  "packages/web-wallet/src/ui/screens/HomeScreen.tsx",
-  "packages/web-wallet/src/ui/screens/useActivityEntries.tsx",
-]
-
 const { values: args } = parseArgs({
-  options: { base: { type: "string" }, baseline: { type: "string", multiple: true } },
+  options: { base: { type: "string" }, head: { type: "string" }, json: { type: "boolean" } },
 })
-const BASE = args.base ?? "e6d8ee810c"
-const BASELINE = args.baseline ?? SLICE_1_BASELINE
-
-const PACKAGES = [
-  "packages/front-core",
-  "packages/web-wallet",
-  "packages/passkey-web",
-  "packages/cli/xmtp-bot",
-  "packages/lint-config",
-]
-const CODE = /\.(ts|tsx|mjs|js|json|css)$/
-const IGNORED = /(^|\/)(package\.json|tsconfig[^/]*\.json|dist\/|node_modules\/)|\.md$/
-const isTest = (path) => /\/(test|e2e)\/|\.test\.tsx?$|\.spec\.ts$/.test(path)
-
-const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 })
-const lines = (text) => (text.length === 0 ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0))
-const inScope = (path) => PACKAGES.some((p) => path.startsWith(`${p}/`)) && CODE.test(path) && !IGNORED.test(path)
-
-const baselineFiles = git("ls-tree", "-r", "--name-only", BASE, "--", ...BASELINE).split("\n").filter(Boolean)
-const baselineSrc = baselineFiles.reduce((sum, path) => sum + lines(git("show", `${BASE}:${path}`)), 0)
-
-// Test files at the base that import a baseline module.
-const modules = [...new Set(baselineFiles.map((path) => path.split("/").pop().replace(/\.tsx?$/, "")))]
-const importPattern = `from ["'][^"']*/(${modules.join("|")})(\\.js)?["']`
-let importing = ""
-try {
-  importing = git("grep", "-l", "-E", importPattern, BASE, "--", ...PACKAGES)
-} catch {}
-const baselineTestFiles = importing
-  .split("\n")
-  .filter(Boolean)
-  .map((line) => line.slice(BASE.length + 1))
-  .filter((path) => inScope(path) && isTest(path))
-const baselineTests = baselineTestFiles.reduce((sum, path) => sum + lines(git("show", `${BASE}:${path}`)), 0)
-
-const delta = { src: { added: 0, deleted: 0 }, test: { added: 0, deleted: 0 } }
-for (const row of git("diff", "--numstat", "--no-renames", BASE, "--", ...PACKAGES).split("\n").filter(Boolean)) {
-  const [added, deleted, path] = row.split("\t")
-  if (!inScope(path) || added === "-") continue
-  const bucket = delta[isTest(path) ? "test" : "src"]
-  bucket.added += Number(added)
-  bucket.deleted += Number(deleted)
-}
-for (const path of git("ls-files", "--others", "--exclude-standard", "--", ...PACKAGES).split("\n").filter(Boolean)) {
-  if (!inScope(path)) continue
-  delta[isTest(path) ? "test" : "src"].added += lines(readFileSync(path, "utf8"))
+if (!args.base) {
+  console.error("usage: node scripts/slice-loc.mjs --base <rev> [--head <rev>] [--json]")
+  process.exit(2)
 }
 
-const report = (label, baseline, { added, deleted }, threshold) => {
-  const net = added - deleted
-  const cut = baseline === 0 ? 0 : (-net / baseline) * 100
-  const verdict = cut >= threshold ? "pass" : "FAIL"
-  console.log(
-    `${label.padEnd(6)} baseline ${String(baseline).padStart(6)}  +${added} -${deleted} net ${net >= 0 ? "+" : ""}${net}` +
-      `  cut ${cut.toFixed(1)}% (needs ${threshold}%) ${verdict}`,
-  )
+// Paths are the repository's, wherever the caller runs.
+process.chdir(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim())
+
+const PACKAGES = ["front-core", "web-wallet", "passkey-web", "wallet-features"]
+const BUCKETS = ["app", "storageMigrations", "tests"]
+const LABELS = { app: "app source", storageMigrations: "storage migrations", tests: "tests" }
+const CODE = /\.(ts|tsx|mjs|js|css)$/
+const isTest = (f) => /\/(test|e2e)\/|\.test\.tsx?$|\.spec\.ts$/.test(f)
+const bucketOf = (f) =>
+  isTest(f) ? "tests" : f.includes("/storageMigrations/") ? "storageMigrations" : "app"
+const packageOf = (f) => PACKAGES.find((p) => f.startsWith(`packages/${p}/`))
+
+const git = (args, input) => execFileSync("git", args, { input, maxBuffer: 1 << 29 })
+const lines = (text) =>
+  text.length === 0 ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0)
+const paths = PACKAGES.map((p) => `packages/${p}`)
+
+// Lines per file at a revision, or in the working tree when `rev` is undefined.
+function countAt(rev) {
+  const counts = new Map()
+  if (rev === undefined) {
+    const files = git(["ls-files", "--cached", "--others", "--exclude-standard", "--", ...paths])
+      .toString("utf8")
+      .split("\n")
+    for (const f of new Set(files))
+      if (CODE.test(f) && existsSync(f)) counts.set(f, lines(readFileSync(f, "utf8")))
+    return counts
+  }
+  const files = git(["ls-tree", "-r", "--name-only", rev, "--", ...paths])
+    .toString("utf8")
+    .split("\n")
+    .filter((f) => CODE.test(f))
+  if (files.length === 0) return counts
+  const out = git(["cat-file", "--batch"], files.map((f) => `${rev}:${f}`).join("\n") + "\n")
+  let at = 0
+  for (const f of files) {
+    const eol = out.indexOf(10, at)
+    const size = Number(out.subarray(at, eol).toString().split(" ")[2])
+    counts.set(f, lines(out.subarray(eol + 1, eol + 1 + size).toString("utf8")))
+    at = eol + 1 + size + 1
+  }
+  return counts
 }
 
-console.log(`base ${BASE}: ${baselineFiles.length} source files, ${baselineTestFiles.length} test files`)
-report("source", baselineSrc, delta.src, 40)
-report("tests", baselineTests, delta.test, 70)
+const empty = () => Object.fromEntries(BUCKETS.map((b) => [b, { base: 0, head: 0, delta: 0 }]))
+const report = Object.fromEntries([...PACKAGES, "total"].map((p) => [p, empty()]))
+for (const [side, rev] of [
+  ["base", args.base],
+  ["head", args.head],
+])
+  for (const [f, n] of countAt(rev)) {
+    const bucket = bucketOf(f)
+    report[packageOf(f)][bucket][side] += n
+    report.total[bucket][side] += n
+  }
+for (const pkg of Object.values(report))
+  for (const bucket of Object.values(pkg)) bucket.delta = bucket.head - bucket.base
+
+const head = args.head ?? "working tree"
+if (args.json) console.log(JSON.stringify({ base: args.base, head, ...report }, null, 2))
+else {
+  console.log(`base ${args.base}, head ${head}`)
+  const width = Math.max(...PACKAGES.map((p) => p.length)) + 2
+  const row = (name, label, ...cols) =>
+    console.log(
+      name.padEnd(width) + label.padEnd(20) + cols.map((c) => `${c}`.padStart(8)).join(""),
+    )
+  row("", "", "base", "head", "delta")
+  for (const [name, pkg] of Object.entries(report))
+    for (const [i, bucket] of BUCKETS.entries()) {
+      const { base, head, delta } = pkg[bucket]
+      row(i === 0 ? name : "", LABELS[bucket], base, head, delta > 0 ? `+${delta}` : delta)
+    }
+}

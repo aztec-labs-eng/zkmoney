@@ -1,26 +1,28 @@
-/**
- * A ticket registration's speed starts on Faster, and its burn tips the prover only when that is
- * worth it and the note still covers the burn with the tip; Standard, a failed or a stalled quote, or
- * a signup that goes ahead before the quote, commits none.
- */
+// Guards: Standard when the note cannot cover the tip; no decision on an unread schedule.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WithdrawalSpeedupEstimate, WithdrawalSpeedupNode } from "@obsidion/front-core"
+import type { Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import {
+  type WithdrawalSpeedupEstimate,
+  fasterOffers,
+  type FasterWithdrawalQuote,
+} from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
 import {
-  REGISTRATION_TIP_BLOCKED_COPY,
   useRegistrationSpeed,
   type RegistrationSpeed,
-} from "../../../src/features/paylink/registrationProverTip"
+} from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
+import copy from "@obsidion/wallet-features/paylink/registrationSpeed.copy"
+import { useSession } from "../../../src/session/session"
+import { testQuery } from "../../support/query"
+import { openTestSession } from "../../support/session"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
-const NODE = {} as WithdrawalSpeedupNode
 const TICKET = { fee: dai(0.5), min: 0n }
 /** The source executor's withdrawal fee. */
 const FEE = dai(0.1)
@@ -45,62 +47,69 @@ describe("useRegistrationSpeed", () => {
   let container: HTMLDivElement
   let root: Root
   let seen: RegistrationSpeed
-  const onCommit = vi.fn((_tip: bigint, _speed: string) => {})
 
-  function Harness(props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) {
-    seen = useRegistrationSpeed({
+  function Harness(props: Partial<Parameters<typeof useRegistrationSpeed>[1]>) {
+    seen = useRegistrationSpeed(useSession(), {
       active: true,
-      node: NODE,
       noteAmount: dai(4),
       schedule: TICKET,
       withdrawalFee: FEE,
-      onCommit,
       ...props,
     })
     return null
   }
-  const render = (props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) =>
+  /** A session whose faster option quotes off `load`. */
+  const quoting = (load: () => Promise<FasterWithdrawalQuote>) => {
+    void openTestSession({
+      wallet: {},
+      fasterOffer: fasterOffers(testQuery(), load, () => Date.now()),
+    })
+  }
+  const render = (props: Partial<Parameters<typeof useRegistrationSpeed>[1]>) =>
     act(async () => {
       root.render(<Harness {...props} />)
     })
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    onCommit.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-    vi.useRealTimers()
+    closeTestSession()
   })
 
   it("falls back to Standard when the note cannot cover the tip", async () => {
-    await render({ load: async () => loaded(600), noteAmount: BURN + TIP })
-    expect(seen.outcome.blocked).toBe(REGISTRATION_TIP_BLOCKED_COPY)
+    quoting(async () => loaded(600))
+    await render({ noteAmount: BURN + TIP })
+    expect(seen.outcome.blocked).toBe(copy.tipBlocked)
     expect(seen.choice.speed).toBe("standard")
     expect(seen.proverTip).toBe(0n)
   })
 
-  it("commits Standard when the signup goes ahead before the quote, and a later quote keeps it", async () => {
+  it("settles a tap before the quote on Standard, and a later quote keeps it", async () => {
     let answer: (value: ReturnType<typeof loaded>) => void = () => {}
-    await render({ load: () => new Promise((resolve) => (answer = resolve)) })
-    expect(seen.proverTip).toBeUndefined()
-    await act(async () => seen.settle())
-    expect(onCommit).toHaveBeenLastCalledWith(0n, "standard")
+    quoting(() => new Promise((resolve) => (answer = resolve)))
+    await render({})
+    expect(seen.decision).toBeUndefined()
+    let settled: unknown
+    await act(async () => void (settled = seen.settle()))
+    expect(settled).toEqual({ tip: 0n, speed: "standard", withdrawalFee: FEE, picks: 0 })
     expect(seen.choice.speed).toBe("standard")
     await act(async () => answer(loaded(600)))
     expect(seen.choice.offer?.proverTip).toBe(TIP)
-    expect(seen.proverTip).toBe(0n)
-    expect(onCommit).toHaveBeenLastCalledWith(0n, "standard")
+    expect(seen.decision).toEqual({ tip: 0n, speed: "standard", withdrawalFee: FEE, picks: 0 })
   })
 
-  it("decides nothing while the schedule is unread", async () => {
-    await render({ load: async () => loaded(600), schedule: undefined })
-    expect(seen.proverTip).toBeUndefined()
-    expect(onCommit).not.toHaveBeenCalled()
+  it("decides nothing while the schedule is unread, or while inactive", async () => {
+    quoting(async () => loaded(600))
+    await render({ schedule: undefined })
+    expect(seen.decision).toBeUndefined()
+    await render({ active: false })
+    expect(seen.decision).toBeUndefined()
   })
 })

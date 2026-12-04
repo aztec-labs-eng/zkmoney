@@ -210,8 +210,8 @@ export function createProgram(): Command {
   program
     .command("handshake-scan <link>")
     .description(
-      "Act as the QR-handshake scanner: resolve a connect link from the app and send " +
-        "the connect-back over XMTP (the sharer adds this bot and revokes its connect)",
+      "Act as the QR-handshake scanner: resolve a connect link from another bot and send " +
+        "the connect-back over XMTP",
     )
     .action(async (link: string) => {
       const { tag, config } = await buildConfig(program, { needsRollupId: false })

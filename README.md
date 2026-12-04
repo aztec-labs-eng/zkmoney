@@ -6,7 +6,7 @@ The native iOS app is paused and lives in git history.
 
 ### Prerequisites
 
-- Node.js >= 20.10.0
+- Node.js: the release in `.nvmrc`
 - pnpm 9.14.4
 
 ### Install
@@ -28,7 +28,7 @@ curl -s -X POST http://localhost:8080 -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}'
 ```
 
-Then remove anvil's block timestamp interval ([why](packages/tooling/sandbox-env/README.md#l1-block-timestamp-interval)):
+Then remove anvil's block timestamp interval ([why](.claude/skills/run/stack.md#l1-block-timestamp-interval)):
 
 ```shell
 curl -s -X POST http://localhost:8545 -H "Content-Type: application/json" \
@@ -43,15 +43,16 @@ pnpm build-contracts       # Compile all Noir contracts + codegen
 pnpm build-contracts -c alpha_account  # Compile specific contract
 ```
 
-### Test SDK
+### Test
 
 ```shell
-cd packages/sdk
-pnpm test                                                   # Sandbox-free unit tests
-pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
+scripts/test-all.sh                                          # build, then every test at once
+scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts   # one test, on its own light node
 ```
 
-The `test:sandbox` commands require a running sandbox on `localhost:8080`.
+No test needs a sandbox: each runs in its own process against an in-process light node, L1 sim or
+E2E world. CI runs the same commands through CI3. The approach and its goals, which every change to
+the build or the tests keeps to, are in [Running every test at once](docs/conventions/test-all.md#goals).
 
 ## Alpha Account Contract
 
@@ -68,7 +69,6 @@ into its address (`immutables_hash`); no initializer, no key state:
 
 ```shell
 cd packages/backend/config-service && pnpm start     # Config profiles + sandbox oxide manifest (localhost:8083)
-cd packages/backend/oidc-jwk-cron && pnpm start      # OidcKeyRegistry JWK sync cron (no port)
 ```
 
 ## Testnet Deployment

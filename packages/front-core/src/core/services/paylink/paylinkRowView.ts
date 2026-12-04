@@ -1,24 +1,27 @@
-import { PaylinkActionEnum } from "@obsidion/core/constants"
-import type { PaylinkTransaction, TransactionStatus } from "../../../types/transactions"
-import { PAYLINK_STATUS_LABEL, paylinkStatusFor, type PaylinkStatusKind } from "./paylinkStatus"
+import type { LinkFacts, TransactionStatus } from "../../../types/transactions"
+import { paylinkStatusFor, type PaylinkStatusKind } from "./paylinkStatus"
 
 /** A creator's way back to an unclaimed link's escrow: in-window cancel, or post-expiry reclaim. */
 export type PaylinkRecovery = "cancel" | "reclaim"
 
-export type PaylinkRowStatusLabel =
-  | "Pending"
-  | "Failed"
-  | "Cancelling"
-  | "Reclaiming"
-  | "Cancelled"
-  | "Reclaimed"
-  | (typeof PAYLINK_STATUS_LABEL)[PaylinkStatusKind]
+/** Which link a row shows: one whose create is unsettled, one this account sent, or one it claimed. */
+export type PaylinkRowKind = "link" | "sent" | "received"
 
-const RECOVERED_LABEL = { cancel: "Cancelled", reclaim: "Reclaimed" } as const
+/** Where a paylink row stands: its transaction's state, a refund in flight or landed, or its lifecycle. */
+export type PaylinkRowState =
+  | "pending"
+  | "failed"
+  | "cancelling"
+  | "reclaiming"
+  | "cancelled"
+  | "reclaimed"
+  | PaylinkStatusKind
+
+const RECOVERED = { cancel: "cancelled", reclaim: "reclaimed" } as const
 
 export interface PaylinkRowView {
-  title: "Paylink" | "Sent via paylink" | "Received via paylink"
-  statusLabel?: PaylinkRowStatusLabel
+  kind: PaylinkRowKind
+  state?: PaylinkRowState
   /** The link can still be handed to a recipient. */
   canShare: boolean
   /** The recovery the row offers now. */
@@ -39,12 +42,16 @@ export interface PaylinkRowView {
  * withholds it. A refund is in flight from `refundStarting` (this page is running it, before its
  * hash exists) until the transaction behind `row.refundTxHash` settles: `refundStatus` "success"
  * reads refunded ahead of the reconciler's flag, and "failed" returns the link to its recovery (the
- * reconciler then clears the hash). A refunded link reads Cancelled or Reclaimed by the recovery
- * that ran, or Refunded where the row never recorded which.
+ * reconciler then clears the hash). A refunded link reads `cancelled` or `reclaimed` by the
+ * recovery that ran, or `refunded` where the row never recorded which.
  */
 export function paylinkRowView(
-  row: PaylinkTransaction,
+  row: LinkFacts,
   opts: {
+    /** The create's own state, or the claim's. */
+    status: TransactionStatus
+    /** A link this account created; else one it claimed. */
+    create: boolean
     /** A fresher lifecycle than the row's own flags, e.g. the detail sheet's chain recheck. */
     linkStatus?: PaylinkStatusKind
     offer?: PaylinkRecovery | null
@@ -55,14 +62,14 @@ export function paylinkRowView(
     nowSec: number
   },
 ): PaylinkRowView {
-  const create = row.action === PaylinkActionEnum.PAY
+  const { create } = opts
   const none = { canShare: false, recovery: null, recovering: null, refunded: false } as const
-  if (row.status === "failed") return { title: "Paylink", statusLabel: "Failed", ...none }
-  if (row.status === "pending") {
-    return { title: "Paylink", statusLabel: "Pending", ...none, canShare: create && !!row.paylink }
+  if (opts.status === "failed") return { kind: "link", state: "failed", ...none }
+  if (opts.status === "pending") {
+    return { kind: "link", state: "pending", ...none, canShare: create && !!row.paylink }
   }
-  if (!create) return { title: "Received via paylink", ...none }
-  const title = "Sent via paylink"
+  if (!create) return { kind: "received", ...none }
+  const kind = "sent"
   const refundLanded = !!row.refundTxHash && opts.refundStatus === "success"
   const linkStatus = refundLanded
     ? "refunded"
@@ -77,19 +84,16 @@ export function paylinkRowView(
       recorded ??
       (row.untilClaimable != null && opts.nowSec > row.untilClaimable ? "reclaim" : "cancel")
     return {
-      title,
-      statusLabel: recovering === "reclaim" ? "Reclaiming" : "Cancelling",
+      kind,
+      state: recovering === "reclaim" ? "reclaiming" : "cancelling",
       ...none,
       recovering,
     }
   }
   const refunded = linkStatus === "refunded"
   return {
-    title,
-    statusLabel:
-      refunded && row.refundKind
-        ? RECOVERED_LABEL[row.refundKind]
-        : PAYLINK_STATUS_LABEL[linkStatus],
+    kind,
+    state: refunded && row.refundKind ? RECOVERED[row.refundKind] : linkStatus,
     canShare: !opts.retired && linkStatus === "awaitingClaim" && !!row.paylink,
     recovery: unspent && !opts.retired ? opts.offer ?? null : null,
     recovering: null,

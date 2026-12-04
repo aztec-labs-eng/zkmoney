@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { CHAIN_POLL, mineBlocks } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -12,7 +12,10 @@ import {
 import { fundRegistrationDeposit } from "../support/l1"
 import {
   expectRegistrationSheet,
+  FIRST_LOAD_MS,
   hasSettledIdentity,
+  openActivationDeposit,
+  passReadyCard,
   pendingRegistrationRecord as pendingRecord,
 } from "../support/onboarding"
 
@@ -55,7 +58,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await page.addInitScript(() => {
     window.__zkmWalletSeed = {
       ...window.__zkmWalletSeed,
-      "obsidion.obsidion_config:analyticsAsked": "true",
+      "obsidion.obsidion_config:analyticsConsent": "false",
     }
   })
 
@@ -65,12 +68,15 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await page.route("**/domain/sign", (route) => route.abort("connectionrefused"))
 
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   // Real passkey ceremony + PXE boot; the chained claim fails against the blocked route.
   await page.getByRole("button", { name: /^Deposit/ }).click()
   await continuePastPhoneSteps(page)
+  await passReadyCard(page)
   await expect(page.getByText("You're almost in")).toBeVisible({ timeout: 180_000 })
   expect(await pendingRecord(page)).toBeNull()
 
@@ -84,8 +90,8 @@ test("registration checkpoints: a fault at every phase boundary still converges"
     if (await claimRetry.isVisible()) await claimRetry.click()
     await expect(deposit).toBeVisible({ timeout: 30_000 })
   }).toPass({ timeout: 180_000 })
-  // Home's activation card keeps the claimed tag and opens the deposit screen, which broadcasts.
-  await deposit.click()
+  // Home's deposit screen keeps the claimed tag and broadcasts.
+  await openActivationDeposit(page)
   await expect
     .poll(async () => (await pendingRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)

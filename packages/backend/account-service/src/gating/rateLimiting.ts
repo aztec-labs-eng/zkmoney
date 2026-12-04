@@ -115,8 +115,8 @@ const claimedName = (req: Request): string | null => {
  * concurrent submissions of the same new name cannot both believe they were first and each spend a
  * slot. Whoever loses the claim rides free; whoever wins pays the budget.
  *
- * A claim is given back when the limiter refuses, so a name it turned away is never recorded as
- * paid — otherwise a refusal could be replayed straight past the budget.
+ * A claim is given back before the limiter's refusal is sent, so a name it turned away is never
+ * recorded as paid — otherwise a retry of the refused name could ride free past the budget.
  */
 function perNameCharge(
   store: PgRateLimitStore,
@@ -141,21 +141,6 @@ function perNameCharge(
 
   return { rideFree, release }
 }
-
-/** The limiter answers its own refusal and never calls `next`; a refused request gives its claim
- * back so the name it named is still unpaid. */
-const releaseOnRefuse =
-  (limiter: RequestHandler, release: (req: Request) => Promise<void>): RequestHandler =>
-  (req, res, next) => {
-    let admitted = false
-    res.on("finish", () => {
-      if (!admitted) void release(req)
-    })
-    limiter(req, res, (err?: unknown) => {
-      admitted = true
-      next(err)
-    })
-  }
 
 /** Runs `first`, then `second` only if the first admitted. */
 const both =
@@ -212,6 +197,7 @@ export function createLimiters(
     message: string,
     key: (req: Request) => string,
     skip?: (req: Request) => Promise<boolean>,
+    beforeRefuse?: (req: Request) => Promise<void>,
   ): RequestHandler =>
     rateLimit({
       windowMs,
@@ -223,6 +209,14 @@ export function createLimiters(
       keyGenerator: key,
       message: { error: message },
       ...(skip ? { skip } : {}),
+      ...(beforeRefuse
+        ? {
+            handler: async (req, res, _next, options) => {
+              await beforeRefuse(req)
+              res.status(options.statusCode).send(options.message)
+            },
+          }
+        : {}),
     })
 
   const byViewer = viewerKey(trustedProxyToken)
@@ -272,15 +266,13 @@ export function createLimiters(
     onboardingRequests: requests,
     onboardingGated: both(
       requests,
-      releaseOnRefuse(
-        build(
-          "onboarding-gated",
-          ONBOARDING_WINDOW_MS,
-          ONBOARDING_GATED_MAX,
-          "Too many names attempted",
-          byViewer,
-          charge.rideFree,
-        ),
+      build(
+        "onboarding-gated",
+        ONBOARDING_WINDOW_MS,
+        ONBOARDING_GATED_MAX,
+        "Too many names attempted",
+        byViewer,
+        charge.rideFree,
         charge.release,
       ),
     ),

@@ -1,0 +1,113 @@
+# Every test in the repository through CI3 (ci3/, a submodule): ./.github/ci3.sh runs ./ci.sh, which runs
+# ./bootstrap.sh ci-fast (ci-full with the ci-full label or on main) on an EC2 spot instance in the devbox image.
+# Labels: ci-full, ci-skip, ci-no-fail-fast, no-cache; a draft PR runs only with ci-draft.
+name: CI3
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+
+concurrency:
+  group: ci3-${{ github.ref_name }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'ci-draft') || github.event_name != 'pull_request'
+    permissions:
+      id-token: write # OIDC assume-role with AWS
+      contents: read
+      actions: read # v5-deps waits on the commit's ci-generation-v5 run
+      statuses: write # per-job commit statuses posted with github.token
+    steps:
+      # No submodules here: ./bootstrap.sh init fetches ci3, and the build instance clones the rest itself.
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The PR's own commit, not its merge into the target.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ github.event.pull_request.commits || 1 }}
+          # Persisted for authenticated reads: bootstrap_ec2 asks origin, a private repository, whether the commit is
+          # pushed.
+          persist-credentials: true
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          aws-region: us-east-2
+          role-session-name: ci3-${{ github.run_id }}
+          role-duration-seconds: 9000 # 2.5h: the instance's longest shutdown time plus a margin
+
+      - name: Determine CI Mode
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          # Labels from a JSON env var, so a label name cannot inject shell.
+          mapfile -t LABELS < <(echo "$PR_LABELS_JSON" | jq -r '.[]')
+          ./.github/ci3_labels_to_env.sh "${LABELS[@]}"
+
+      - name: Run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          # The default branch, so ci3 files main's runs under its own dashboard section rather than asking the remote.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # Groups this workflow's CI dashboard entries under the run id (stable across re-runs).
+          RUN_ID: ${{ github.run_id }}
+          CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
+          CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}
+          AWS_OIDC_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          CI3_EVENT_ENDPOINT: ${{ vars.CI_OTEL_ENDPOINT || 'https://otel.aztec-labs.com' }}
+          CI3_EVENT_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
+          CI3_EVENT_PROJECT: ${{ vars.CI_OTEL_PROJECT || 'zkmoney' }}
+        # CI_MODE is set by the Determine CI Mode step.
+        run: ./.github/ci3.sh $CI_MODE
+
+      - name: Post-Actions
+        run: ./.github/ci3_success.sh
+
+  # Each test that failed on main gets a Linear issue assigned to the person responsible for the
+  # commit's PR, and a Slack ping.
+  file-failures:
+    needs: ci
+    if: failure() && github.event_name != 'pull_request' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+            /.github/ci-people.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: File the tests that failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          COMMIT_HASH: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: node .github/scripts/file-main-failures.mjs

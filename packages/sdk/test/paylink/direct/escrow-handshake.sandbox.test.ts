@@ -19,7 +19,8 @@ import {
   setupOxideTokenSandbox,
   type OxideTokenSandbox,
 } from "../../utils/oxide/oxideTokenSandbox.js"
-import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
+import { sandboxTokenImmutables } from "../../utils/oxide/sandboxTokenImmutables.js"
+import { type ContractService, DEFAULT_CONTRACTS } from "../../../src/index.js"
 import {
   computeEscrowTagSecret,
   deriveDeterministicPaylinkKeys,
@@ -126,12 +127,15 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
 
   /** No creator account, no registered senders. */
   async function newReader(name: string) {
-    const reader = await ObsidionWalletTest.create(node, {
-      dataDirectory: `pxe-${name}-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
-    })
+    const reader = await ObsidionWalletTest.create(
+      node,
+      { dataDirectory: `pxe-${name}-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}` },
+      undefined,
+      { contractService: () => contractService, tokenImmutables: sandboxTokenImmutables },
+    )
     await reader.pxe.registerContractClass(tokenArtifact)
     await reader.pxe.registerContract((await node.getContract(tokenAddress))!)
-    await TokenService.ensureImmutablesStored(reader, contractService, tokenAddress)
+    await reader.ensureTokenImmutablesStored(contractService, tokenAddress)
     const token = await Contract.at(tokenAddress, tokenArtifact, reader)
     const balanceOf = async (escrow: AztecAddress) => {
       await reader.pxe.sync()

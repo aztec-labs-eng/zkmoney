@@ -3,7 +3,7 @@
  * is a scripted `fetchFn`, so every failure shape viem produces — and the ABI selection and decoding
  * on the happy path — is the real one.
  */
-import { OxidePortalAbi } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import {
   BaseError,
   HttpRequestError,

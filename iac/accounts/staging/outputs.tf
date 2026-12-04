@@ -3,9 +3,9 @@ output "ens_anchor_zone_ds_record" {
   value       = aws_route53_key_signing_key.service.ds_record
 }
 
-output "admin_role_arn" {
+output "deploy_role_arn" {
   description = "Paste into the `staging` environment secret AWS_DEPLOY_ROLE_STAGING."
-  value       = module.admin.role_arn
+  value       = module.deploy.role_arn
 }
 
 output "plan_role_arn" {
@@ -18,23 +18,22 @@ output "preview_zone_name_servers" {
   value       = aws_route53_zone.preview.name_servers
 }
 
-output "cloud_console" {
-  description = "Handoff for the cloud-console repository: role ARNs and trusted subjects, the audience, the backend settings for infra/console, and the permissions boundary its roles must carry. Null while var.cloud_console is null."
-  value = local.cloud_console_enabled ? {
-    account_id = local.cloud_console_account
-    region     = local.cloud_console_region
-    audience   = "sts.amazonaws.com"
-    roles = {
-      for name, role in module.cloud_console_role : name => { arn = role.role_arn, subjects = role.subjects }
-    }
-    backend = {
-      bucket       = aws_s3_bucket.cloud_console_state[0].bucket
-      key          = local.cloud_console_state_key
-      region       = local.cloud_console_region
-      kms_key_id   = aws_kms_key.cloud_console_state[0].arn
-      use_lockfile = true
-      encrypt      = true
-    }
-    permissions_boundary_arn = aws_iam_policy.cloud_console_workload_boundary[0].arn
-  } : null
+output "feature_config_publish_role_arn" {
+  description = "Set as the AWS_ROLE_ARN secret in the cdn-staging GitHub environment."
+  value       = module.feature_config_publish.role_arn
+}
+
+output "preview_role_arn" {
+  description = "Set as the AWS_PREVIEW_ROLE_ARN variable in the preview-deployments GitHub environment."
+  value       = module.preview.role_arn
+}
+
+output "maintenance_role_arn" {
+  description = "Set as the AWS_MAINTENANCE_ROLE_ARN variable in the maintenance-staging GitHub environment."
+  value       = module.maintenance.role_arn
+}
+
+output "oxide_periphery_deploy_role_arns" {
+  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (oxide-periphery-staging)."
+  value       = { for environment, role in module.oxide_periphery_deploy : environment => role.role_arn }
 }

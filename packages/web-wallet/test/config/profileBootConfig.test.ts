@@ -1,10 +1,8 @@
 // @vitest-environment node
 /**
  * The boot path: `VITE_CONFIG_PROFILE_URL` names the profile that supplies the endpoints and the
- * contract snapshot, and the config it seeds is what every synchronous `getConfig()` consumer
- * reads.
+ * contract snapshot.
  */
-import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   endpointDigest,
@@ -12,12 +10,7 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "../../src/config/endpointOverrides"
-import {
-  fetchLiveProfilePortal,
-  getConfig,
-  resolveBootConfig,
-  type RuntimeEndpoints,
-} from "../../src/config/env"
+import { resolveBootConfig, type RuntimeEndpoints } from "../../src/config/env"
 import { analyticsUrl } from "../../src/lib/analytics"
 import { F32, PORTAL, sandboxProfile, testnetProfile } from "../fixtures/sandboxProfile"
 
@@ -59,13 +52,19 @@ const MAINNET_ENV = {
   VITE_PREDICATE_CHAIN: "ethereum",
 }
 
-function serve(document: unknown, status = 200) {
-  return vi.fn(async () => ({
-    ok: status < 400,
-    status,
-    json: async () => document,
-  })) as unknown as typeof fetch
+/** Answers the profile URL with `document`, and its features URL with `features`, else none. */
+function serve(document: unknown, status = 200, features?: unknown) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    if (!String(input).includes("/features/"))
+      return { ok: status < 400, status, json: async () => document }
+    return features
+      ? { ok: true, status: 200, json: async () => features }
+      : { ok: false, status: 404, json: async () => document }
+  }) as unknown as typeof fetch
 }
+
+const profileRequests = (fetchImpl: typeof fetch) =>
+  vi.mocked(fetchImpl).mock.calls.filter(([input]) => !String(input).includes("/features/")).length
 
 function boot(env: Record<string, string | undefined>, fetchImpl: typeof fetch) {
   return resolveBootConfig({ env, fetchImpl })
@@ -109,18 +108,17 @@ describe("profile mode", () => {
     expect(result.config.accountServiceUrl).toBe("http://profile-account.test")
     expect(result.config.xmtpEnv).toBe("local")
     expect(result.config.sourceRollupIssues).toEqual([])
-    expect(getConfig()).toBe(result.config)
 
     expect(result.contractServiceOptions.source).toBe("profile")
     expect(result.contractServiceOptions.config?.contracts.paylinkDirect).toEqual({
       classId: F32(106),
     })
     expect(result.contractServiceOptions.resolveClassArtifact).toBeTypeOf("function")
-    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(profileRequests(fetchImpl)).toBe(1)
     await expect(result.contractServiceOptions.resolveClassArtifact!(F32(999))).rejects.toThrow(
       /has no artifact manifest pin/,
     )
-    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(profileRequests(fetchImpl)).toBe(1)
   })
 
   it("warns and boots when a historical migration profile is unavailable", async () => {
@@ -152,6 +150,17 @@ describe("profile mode", () => {
     ])
   })
 
+  it("keeps a document with no holdings list apart from one whose list is empty", async () => {
+    expect((await boot(PROFILE_ENV, serve(sandboxProfile()))).config.holdings).toBeUndefined()
+    const listing = (holdings: string[]) => {
+      const profile = sandboxProfile() as Record<string, any>
+      profile.versions["0.0.1"].holdings = holdings
+      return boot(PROFILE_ENV, serve(profile))
+    }
+    expect((await listing([])).config.holdings).toEqual([])
+    expect((await listing(["fea-sky-v6"])).config.holdings).toEqual(["fea-sky-v6"])
+  })
+
   it("exposes the version's assets, and none where the document lists none", async () => {
     expect((await boot(PROFILE_ENV, serve(sandboxProfile()))).config.assets).toEqual([])
     const profile = sandboxProfile()
@@ -169,7 +178,6 @@ describe("profile mode", () => {
         ...PROFILE_ENV,
         VITE_NODE_URL: "http://env-node.test",
         VITE_L1_RPC_URL: "http://env-l1.test",
-        VITE_ACCOUNT_SERVICE_URL: "http://env-account.test",
         VITE_XMTP_ENV: "production",
       },
       serve(sandboxProfile()),
@@ -184,12 +192,12 @@ describe("profile mode", () => {
   it("routes only the browser-restricted local account-service port through the proxy", async () => {
     const profile = sandboxProfile()
     profile.versions["0.0.1"].accountServiceUrl = "http://localhost:5060"
-    const env = { ...PROFILE_ENV, VITE_ACCOUNT_SERVICE_URL: "http://env-account.test" }
-
-    expect((await boot(env, serve(profile))).config.accountServiceUrl).toBe("/svc/account")
+    expect((await boot(PROFILE_ENV, serve(profile))).config.accountServiceUrl).toBe("/svc/account")
 
     profile.versions["0.0.1"].accountServiceUrl = "http://localhost:8060"
-    expect((await boot(env, serve(profile))).config.accountServiceUrl).toBe("http://localhost:8060")
+    expect((await boot(PROFILE_ENV, serve(profile))).config.accountServiceUrl).toBe(
+      "http://localhost:8060",
+    )
   })
 
   it("leaves the analytics endpoint alone", async () => {
@@ -336,7 +344,6 @@ describe("a deployed bundle's empty-string env", () => {
     ...PROFILE_ENV,
     VITE_NODE_URL: "",
     VITE_L1_RPC_URL: "",
-    VITE_ACCOUNT_SERVICE_URL: "",
   }
 
   it("takes the profile's endpoints, not the empty strings", async () => {
@@ -707,19 +714,6 @@ describe("degradations", () => {
 
     await expect(boot(PROFILE_ENV, serve(profile))).rejects.toThrow(/is for network "testnet"/)
   })
-
-  it("vkey skew is reported and boot proceeds", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    const profile = sandboxProfile()
-    profile.versions["0.0.1"].vkeys.zkJwtVkeyHash = F32(7)
-
-    const result = await boot(PROFILE_ENV, serve(profile))
-
-    expect(result.zkJwtVkeySkew).toBe(true)
-    expect(result.config.nodeUrl).toBe("http://profile-node.test")
-    expect(error).toHaveBeenCalledWith(expect.stringContaining(F32(7)))
-    expect(error).toHaveBeenCalledWith(expect.stringContaining(ZKJWT_VKEY_HASH))
-  })
 })
 
 /**
@@ -985,6 +979,29 @@ describe("the v5 archive node", () => {
     expect(config.sourceRollupNodes?.get(PORTAL.toLowerCase())).toBe("https://archive.example")
   })
 
+  it.each([
+    ["names an archive node", { VITE_V5_ARCHIVE_NODE_URL: "https://archive.example" }],
+    ["names none", {}],
+  ])(
+    "reads the retired rollup through the v5Snapshot node, with no key, when the build %s",
+    async (_, archiveEnv) => {
+      const features = {
+        schemaVersion: "1",
+        profileId: "sandbox",
+        network: "sandbox",
+        features: { v5Snapshot: { nodeUrl: "https://snapshot.example" } },
+      }
+      const { config } = await boot(
+        { ...PROFILE_ENV, ...archiveEnv, VITE_NODE_API_KEY: "active-key" },
+        serve(withRetiredRollup(), 200, features),
+      )
+      expect(config.sourceRollups?.map((rollup) => rollup.nodeUrl)).toEqual([
+        "https://snapshot.example",
+      ])
+      expect(config.sourceRollupApiKey).toBeUndefined()
+    },
+  )
+
   it("keeps the retired rollup's own node when the build names none", async () => {
     const { config } = await boot(PROFILE_ENV, serve(withRetiredRollup()))
     expect(config.sourceRollups?.map((rollup) => rollup.nodeUrl)).toEqual([
@@ -994,7 +1011,7 @@ describe("the v5 archive node", () => {
   })
 })
 
-describe("fetchLiveProfilePortal", () => {
+describe("liveProfilePortal", () => {
   const NEW_PORTAL = "0x" + "77".repeat(20)
 
   function repointed() {
@@ -1004,26 +1021,20 @@ describe("fetchLiveProfilePortal", () => {
   }
 
   it("re-reads the profile with the boot's expectations and returns the portal it pins now", async () => {
-    await boot(PROFILE_ENV, serve(sandboxProfile()))
-    expect(getConfig().oxideProfile.portal).toBe(PORTAL)
-    const live = serve(repointed())
-    await expect(fetchLiveProfilePortal(live)).resolves.toBe(NEW_PORTAL)
-    expect(live).toHaveBeenCalledWith(PROFILE_URL, expect.anything())
-    expect(getConfig().oxideProfile.portal).toBe(PORTAL)
+    const live = serve(sandboxProfile())
+    const booted = await boot(PROFILE_ENV, live)
+    vi.mocked(live).mockImplementation(serve(repointed()))
+    await expect(booted.liveProfilePortal()).resolves.toBe(NEW_PORTAL)
+    expect(live).toHaveBeenLastCalledWith(PROFILE_URL, expect.anything())
+    expect(booted.config.oxideProfile.portal).toBe(PORTAL)
   })
 
   it("applies the identity check, so a wrong document never reports a repoint", async () => {
-    await boot(PROFILE_ENV, serve(sandboxProfile()))
+    const live = serve(sandboxProfile())
+    const booted = await boot(PROFILE_ENV, live)
     const wrong = repointed()
     wrong.profileId = "other"
-    await expect(fetchLiveProfilePortal(serve(wrong))).rejects.toThrow(/identifies as "other"/)
-  })
-
-  it("throws before boot", async () => {
-    vi.resetModules()
-    const fresh = await import("../../src/config/env")
-    await expect(fresh.fetchLiveProfilePortal(serve(sandboxProfile()))).rejects.toThrow(
-      /before resolveBootConfig/,
-    )
+    vi.mocked(live).mockImplementation(serve(wrong))
+    await expect(booted.liveProfilePortal()).rejects.toThrow(/identifies as "other"/)
   })
 })
