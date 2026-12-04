@@ -28,6 +28,7 @@ import {
   savingsWords,
   seedSavings,
 } from "./savings-seed"
+import { seedVerified, verifiedDeployment, verifiedFixture } from "./verified-seed"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pace } = {}) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
@@ -40,7 +41,9 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
     l2Broadcaster: `0x${"b0".repeat(32)}`,
   }
   const savings = savingsFixture()
-  const deployment = savings ? savingsDeployment(savings) : DEMO_OXIDE_DEPLOYMENT
+  const verified = verifiedFixture()
+  const plain = savings ? savingsDeployment(savings) : DEMO_OXIDE_DEPLOYMENT
+  const deployment = verified ? verifiedDeployment(plain) : plain
   // A savings fixture's profile lists its holdings and names them.
   const opened = savings
     ? {
@@ -96,6 +99,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   // A visitor holds no Savings: its landing reads the fixture's vaults alone.
   if (savings && !session.balanceStore) answerSavingsReads(config.l1RpcUrl, savings)
   else if (savings) await seedSavings(session, savings)
+  if (verified) await seedVerified(session, verified)
   // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings reads the
   // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()

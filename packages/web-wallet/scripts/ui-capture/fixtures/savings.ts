@@ -6,12 +6,12 @@ export * from "../../../../front-core/src/engine/balances/savingsLine"
 
 type Account = Parameters<typeof actual.savingsLine>[1]
 
-// The demo builds no account service; the line reads only the account's complete address.
-const account = memoryStore({
+// The demo builds no account service; the lines read only the account's complete address.
+export const demoAccount = memoryStore({
   status: "ready",
   value: { getCompleteAddress: () => DEMO_COMPLETE_ADDRESS },
 }).readonly as unknown as Account
 
 /** The session's Savings line under the demo account, whose shares the fixture seeds. */
 export const savingsLine: typeof actual.savingsLine = (session, owner, balances) =>
-  actual.savingsLine(session, savingsFixture() ? account : owner, balances)
+  actual.savingsLine(session, savingsFixture() ? demoAccount : owner, balances)
