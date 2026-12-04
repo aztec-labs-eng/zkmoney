@@ -63,6 +63,8 @@ export interface SplitLandingInputs {
   split: Split
   /** The payer has an account, so a share hands off to the contact send screen. */
   signedIn: boolean
+  /** The signed-in payer's tag, which picks their own share where the split lists it. */
+  payer?: string
   navigate: (to: string, options: { state: { request: LinkRequest } }) => void
   /** The landing's path and fragment, which the send screen links back to. */
   link: string
@@ -73,8 +75,8 @@ export interface SplitLandingFlow {
   start(signal: AbortSignal): void
   pick(share: number): void
   /**
-   * On with the picked share, or, where the split names nobody, its next open place: to its ways
-   * to pay, or with an account, to the send screen.
+   * On with the share the list has chosen: to its ways to pay, or with an account, to the send
+   * screen.
    */
   next(): void
   back(): void
@@ -190,8 +192,8 @@ export function openSplitLandingFlow(
     next() {
       const now = state.get()
       if (now.step !== "pick") return
-      const { split, signedIn, navigate, link } = latest()
-      const share = splitPicker(split).place ?? now.picked
+      const { split, signedIn, payer, navigate, link } = latest()
+      const share = splitPicker(split, payer, now.picked).chosen
       if (share === undefined) return
       if (!signedIn) return dispatch({ type: "continue", share })
       const tag = split.requester.tag

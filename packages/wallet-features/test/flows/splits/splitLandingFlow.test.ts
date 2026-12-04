@@ -76,9 +76,10 @@ interface Held<T> {
 /** A landing whose payee resolves and reports each wait until the test answers them. */
 function landing({
   signedIn = false,
+  payer,
   reports,
   split = () => SPLIT,
-}: { signedIn?: boolean; reports?: ShareReports; split?: () => Split } = {}) {
+}: { signedIn?: boolean; payer?: string; reports?: ShareReports; split?: () => Split } = {}) {
   const resolves: { packet: RequestInlinePacket; answer(r: AccountlessResolveResult): void }[] = []
   const sent: Held<{ report: ShareReport; address?: string; method?: number }>[] = []
   const handedOff: { to: string; request: LinkRequest }[] = []
@@ -105,6 +106,7 @@ function landing({
     () => ({
       split: split(),
       signedIn,
+      ...(payer && { payer }),
       navigate: (to, { state }) => void handedOff.push({ to, request: state.request }),
       link: "/split#fragment",
     }),
@@ -162,6 +164,27 @@ describe("picking a share", () => {
     withAccount.next()
     expect(handedOff.map(({ request: { id, amount } }) => ({ id, amount }))).toEqual([
       { id: splitShareRequestId(SEED, 2), amount: "30" },
+    ])
+  })
+
+  it("hands a signed-in payer the split lists their own share, whatever they tapped or others paid", () => {
+    const owed = (tag: string, amountAtomic: bigint) =>
+      ({ payer: { tag }, amountAtomic, state: "owed" } as const)
+    let split: Split = {
+      ...SPLIT,
+      shares: [owed("cy", 31_000_000n), owed("sam", 24_500_000n), SPLIT.shares[1]!],
+    }
+    const { flow, handedOff } = landing({ split: () => split, signedIn: true, payer: "sam" })
+    flow.pick(2)
+    split = {
+      ...split,
+      shares: split.shares.map((s, i) => (i === 0 ? { ...s, state: "paid" } : s)),
+    }
+    flow.next()
+    split = { ...split, shares: split.shares.map((s) => ({ ...s, state: "paid" })) }
+    flow.next()
+    expect(handedOff.map(({ request: { id, amount } }) => ({ id, amount }))).toEqual([
+      { id: splitShareRequestId(SEED, 1), amount: "24.5" },
     ])
   })
 

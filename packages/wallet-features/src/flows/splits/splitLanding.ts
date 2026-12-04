@@ -55,6 +55,11 @@ export interface SplitPicker {
   choices: readonly ShareChoice[]
   /** The open place a payer takes without being asked who they are: the split names nobody. */
   place?: number
+  /**
+   * The share Continue pays: the open place of a split that names nobody, the signed-in payer's
+   * own, or the payer's pick while the list still offers it.
+   */
+  chosen?: number
   /** Who has paid, and where nobody can take an open place, who to ask. */
   foot?: string
 }
@@ -82,24 +87,29 @@ function paidLine(split: Split): string | undefined {
   return count === 1 ? fmt(copy.paid.oneOther, { first }) : fmt(copy.paid.others, { first, count })
 }
 
-/** The split's list as a payer picks from it. */
-export function splitPicker(split: Split): SplitPicker {
+/**
+ * The split's list as a payer picks from it, with `picked` their pick. A signed-in payer pays only
+ * for themselves: where `payer`, their tag, owes a share, the list offers that share alone.
+ */
+export function splitPicker(split: Split, payer?: string, picked?: number): SplitPicker {
   const owed = split.cancelled
     ? []
     : split.shares.flatMap((s, share) => (s.state === "owed" ? [{ s, share }] : []))
-  const listed = owed.flatMap(({ s, share }) => {
+  const own = owed.find(({ s }) => "tag" in s.payer && s.payer.tag === payer)
+  const listed = (own ? [own] : owed).flatMap(({ s, share }) => {
     const name = payerName(s.payer)
     return name === undefined ? [] : [{ share, name, amount: shareAmount(split, s.amountAtomic) }]
   })
-  const open = owed.find(({ s }) => "open" in s.payer)
+  const open = own ? undefined : owed.find(({ s }) => "open" in s.payer)
   const choices: ShareChoice[] = open ? [...listed, { share: open.share, open: true }] : listed
-  const nobodyNamed = split.shares.every(({ payer }) => "open" in payer)
+  const place = open && split.shares.every(({ payer }) => "open" in payer) ? open.share : undefined
+  const chosen = place ?? own?.share ?? choices.find((c) => c.share === picked)?.share
   const total = split.shares.reduce((sum, s) => sum + s.amountAtomic, split.mineAtomic)
   const people = split.shares.length + 1
   const each = evenShare(total, people, split.token.decimals)
   const foot = [
     paidLine(split),
-    open ? undefined : fmt(copy.askToAdd, { tag: split.requester.tag }),
+    open || own ? undefined : fmt(copy.askToAdd, { tag: split.requester.tag }),
   ]
     .filter((line) => line !== undefined)
     .join(" ")
@@ -110,7 +120,8 @@ export function splitPicker(split: Split): SplitPicker {
     people,
     even: split.shares.every((s) => s.amountAtomic === each),
     choices,
-    ...(open && nobodyNamed && { place: open.share }),
+    ...(place !== undefined && { place }),
+    ...(chosen !== undefined && { chosen }),
     ...(foot && { foot }),
   }
 }

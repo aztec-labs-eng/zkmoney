@@ -76,10 +76,15 @@ interface LandingProps {
 
 export function SplitLandingScreen({
   seed: start,
+  account = false,
   ...props
 }: LandingProps & {
-  /** The split the page opens on (0x-hex seed), in place of the link's, as a visitor sees it. */
+  /**
+   * The split the page opens on (0x-hex seed), in place of the link's, as a visitor sees it, or
+   * with `account`, as the page's account does.
+   */
   seed?: Hex
+  account?: boolean
 }) {
   const { hash } = useLocation()
   const { page } = useSession()
@@ -88,7 +93,7 @@ export function SplitLandingScreen({
     return read && bytesToHex(read)
   }, [start, hash])
   if (!seed) return <Notice text={copy.unreadable} page={page} />
-  return <SplitRead key={seed} seed={seed} visitor={!!start} {...props} />
+  return <SplitRead key={seed} seed={seed} visitor={!!start && !account} {...props} />
 }
 
 function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: boolean }) {
@@ -169,29 +174,34 @@ function SplitLanding({
     useStore(session.device).passkeyMap,
     page.config.rpId,
   )
+  const entry = entered?.handle ? normalizeTag(entered.handle) : null
   // The requester on their own link sees it as a payer with no account does.
-  const own = !!entered?.handle && normalizeTag(entered.handle) === split.requester.tag
+  const own = entry !== null && entry === split.requester.tag
   const signedIn = entered !== null && !own && !visitor
+  // With an account, a payer pays only for themselves: their tag picks their own share.
+  const payer = signedIn && entry !== null ? entry : undefined
   useOpened(() => {
     if (entered === null && !visitor) analytics.reportLanding("split_link")
   })
   const [signup, setSignup] = useState(false)
-  const flow = useScreenFlow({ split, signedIn, navigate, link: here }, (latest) =>
-    openSplitLandingFlow(
-      {
-        page,
-        seed: hexToBytes(seed),
-        rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
-        publicClient: () =>
-          createPublicClient({
-            chain: page.config.l1Chain,
-            transport: l1Transport(page.config),
-          }) as PublicClient,
-        resolveRequest,
-        ...(reports && { reports }),
-      },
-      latest,
-    ),
+  const flow = useScreenFlow(
+    { split, signedIn, ...(payer && { payer }), navigate, link: here },
+    (latest) =>
+      openSplitLandingFlow(
+        {
+          page,
+          seed: hexToBytes(seed),
+          rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
+          publicClient: () =>
+            createPublicClient({
+              chain: page.config.l1Chain,
+              transport: l1Transport(page.config),
+            }) as PublicClient,
+          resolveRequest,
+          ...(reports && { reports }),
+        },
+        latest,
+      ),
   )
   const state = useStore(flow.state)
   const tag = split.requester.tag
@@ -228,7 +238,15 @@ function SplitLanding({
   const body = () => {
     switch (state.step) {
       case "pick":
-        return <Picker split={split} picked={state.picked} flow={flow} foot={accountFoot} />
+        return (
+          <Picker
+            split={split}
+            payer={payer}
+            picked={state.picked}
+            flow={flow}
+            foot={accountFoot}
+          />
+        )
       case "route":
         return (
           <>
@@ -312,20 +330,25 @@ function SplitLanding({
   )
 }
 
-/** S4: who is splitting, who has paid, and the shares to pick unless the split names nobody. */
+/**
+ * S4: who is splitting, who has paid, and the shares to pick unless the split names nobody. A
+ * signed-in payer the split lists sees only their own share, ticked.
+ */
 function Picker({
   split,
+  payer,
   picked,
   flow,
   foot,
 }: {
   split: Split
+  payer: string | undefined
   picked?: number
   flow: SplitLandingFlow
   foot: ReactNode
 }) {
   const tag = split.requester.tag
-  const picker = splitPicker(split)
+  const picker = splitPicker(split, payer, picked)
   const splitting = fmt(copy.splitting, { tag })
   if (picker.cancelled)
     return (
@@ -377,7 +400,7 @@ function Picker({
               key={choice.share}
               type="button"
               role="radio"
-              aria-checked={picked === choice.share}
+              aria-checked={picker.chosen === choice.share}
               className="zkm-btn-reset ww-choose-name__route"
               onClick={() => flow.pick(choice.share)}
             >
@@ -401,7 +424,7 @@ function Picker({
       {picker.foot && <p className="ww-invite-modal-foot">{picker.foot}</p>}
       <PrimaryGradientButton
         title={copy.continue}
-        isDisabled={picked === undefined && picker.place === undefined}
+        isDisabled={picker.chosen === undefined}
         onClick={flow.next}
       />
     </>

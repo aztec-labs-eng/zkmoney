@@ -268,8 +268,11 @@ export interface PageScreens {
   pay?: PayStart
   /** What stands in for the pay page's report of a payment made another way. */
   payReports?: RequestReports
-  /** A split's link: its seed (0x-hex), and what stands in for the payer's reports and rollup. */
-  split?: { seed: Hex; reports: ShareReports; chainIdentity: ChainIdentity }
+  /**
+   * A split's link: its seed (0x-hex), whether the demo account opens it as a payer rather than a
+   * visitor, and what stands in for the payer's reports and rollup.
+   */
+  split?: { seed: Hex; account?: true; reports: ShareReports; chainIdentity: ChainIdentity }
 }
 
 /** The boot's result: the resolved config and the page built over it. */

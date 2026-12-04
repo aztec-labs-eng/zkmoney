@@ -9,6 +9,7 @@ import type { WebWalletConfig } from "../config/env"
 import { buildErc20TransferUri } from "@obsidion/wallet-features/eip681"
 import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { holdPayment } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
+import { DEMO_HANDLE } from "./demoFixtures"
 import { DEMO_L1_TOKEN } from "./fakeL1Rpc"
 import { chainFor, type DemoMock } from "./demoMock"
 import type { PayMockName } from "../app/devRoutes"
@@ -30,8 +31,11 @@ const PAYEE = "brave-otter-42"
 const REQUEST_ID = `0x00${"5a".repeat(31)}` as Hex
 
 interface MockDef {
-  /** A split's link in place of the request: its shares as the list shows them. */
-  split?: "open" | "own" | "nameless" | "settled"
+  /**
+   * A split's link in place of the request: its shares as the list shows them. The demo account
+   * opens a split that names it as its payer, not as a visitor.
+   */
+  split?: "open" | "own" | "nameless" | "settled" | "mine"
   bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
   /** A payment from this browser may still land. */
   unresolved?: boolean
@@ -73,6 +77,7 @@ export const PAY_MOCKS: Record<PayMockName, MockDef> = {
   "split-own": { split: "own" },
   "split-nameless": { split: "nameless" },
   "split-settled": { split: "settled" },
+  "split-mine": { split: "mine" },
 }
 
 const SPLIT_SEED = `0x${"5b".repeat(16)}` as Hex
@@ -81,7 +86,8 @@ const SHARE = parseUnits("31", 18)
 
 /**
  * The split's shares: Ada and someone off the list have paid, Bo and Sam owe, one place is open.
- * A nameless split's three places are all open, and one is paid.
+ * The demo account's split names it in Sam's place. A nameless split's three places are all open,
+ * and one is paid.
  */
 function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
   if (kind === "nameless")
@@ -101,7 +107,7 @@ function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
   return [
     { payer: { name: "Ada" }, amountAtomic: SHARE, state: "paid" },
     { payer: { name: "Bo" }, amountAtomic: SHARE, state },
-    { payer: { name: "Sam" }, amountAtomic: SHARE, state },
+    { payer: kind === "mine" ? { tag: DEMO_HANDLE } : { name: "Sam" }, amountAtomic: SHARE, state },
     { payer: { open: true }, amountAtomic: SHARE, state: "paidOutside" },
     { payer: { open: true }, amountAtomic: SHARE, state },
   ]
@@ -184,6 +190,7 @@ export function payMock(
       seed: async () => ({
         split: {
           seed: SPLIT_SEED,
+          ...(def.split === "mine" && { account: true }),
           reports: { depositAddress: async () => undefined, paidAnotherWay: async () => undefined },
           chainIdentity: {
             l1ChainId: config.l1ChainId,

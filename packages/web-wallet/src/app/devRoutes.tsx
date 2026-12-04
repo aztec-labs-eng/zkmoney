@@ -226,6 +226,7 @@ const PAY_MOCKS = {
   "split-own": { group: SPLIT, about: "Own amounts, no open place: ask to be added" },
   "split-nameless": { group: SPLIT, about: "Nobody named: three open places, one paid" },
   "split-settled": { group: SPLIT, about: "Everyone has paid their share" },
+  "split-mine": { group: SPLIT, about: "Signed in, with a share in your name: only yours" },
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
@@ -324,6 +325,7 @@ export function DevMock({
         node={node}
         chainIdentity={screens.split.chainIdentity}
         seed={screens.split.seed}
+        account={!!screens.split.account}
         reports={screens.split.reports}
       />
     )
