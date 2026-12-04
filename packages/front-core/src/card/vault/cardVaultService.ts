@@ -7,6 +7,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
+  type TxHashCallback,
   deriveAccountSecretKey,
 } from "@obsidion/sdk"
 import {
@@ -33,6 +34,13 @@ import { WalletError } from "../../engine/errors"
 /** The JSON a vault registration sends to the card service, and the commitment its grant names. */
 export type PreparedVaultRegistration = { json: VaultRegistrationJson; commitment: string }
 
+/**
+ * What a send threads to the wallet: the caller's operation, and `onTxHash`, which saves the hash
+ * before the node receives the tx. With them a caller tracks the send (`trackSubmission`), and a
+ * failed receipt read keeps the hash.
+ */
+export type VaultSendAttempt = { operationId?: string; onTxHash?: TxHashCallback }
+
 /** The body of `POST /vaults` of the card service: the registration and its grant. */
 export type VaultRegistrationBody = VaultRegistrationJson & { grant: VaultGrant }
 
@@ -45,17 +53,22 @@ export interface CardVaultService {
   vaultOf(cardId: string): Promise<CardVault>
   /** Whether the vault is deployed: its private initializer ran. */
   isDeployed(vault: CardVault): Promise<boolean>
-  deploy(vault: CardVault): Promise<{ txHash: string }>
+  deploy(vault: CardVault, attempt?: VaultSendAttempt): Promise<{ txHash: string }>
   /** Moves `amount` token units from the primary balance into the vault, in one transaction. */
-  deposit(vault: CardVault, amount: bigint): Promise<{ txHash: string }>
+  deposit(vault: CardVault, amount: bigint, attempt?: VaultSendAttempt): Promise<{ txHash: string }>
   balances(vault: CardVault): Promise<VaultBalances>
   /** `blockNumber` is the request's block: `withdraw` takes it once `WITHDRAW_DELAY` seconds passed. */
   requestWithdrawal(
     vault: CardVault,
     amount: bigint,
+    attempt?: VaultSendAttempt,
   ): Promise<{ txHash: string; blockNumber: BlockNumber }>
   /** Moves the requested amount from the vault to the primary balance. */
-  withdraw(vault: CardVault, requestBlockNumber: BlockNumber): Promise<{ txHash: string }>
+  withdraw(
+    vault: CardVault,
+    requestBlockNumber: BlockNumber,
+    attempt?: VaultSendAttempt,
+  ): Promise<{ txHash: string }>
   /** A registration with a new salt. The cardholder API grants its commitment. */
   prepareRegistration(vault: CardVault): Promise<PreparedVaultRegistration>
   registrationBody(prepared: PreparedVaultRegistration, grant: VaultGrant): VaultRegistrationBody
@@ -97,12 +110,20 @@ export function createCardVaultService(deps: CardVaultDeps): CardVaultService {
   const from = account.getAddress()
   const fee = { paymentMethod: deps.feePaymentMethod }
 
-  const sendPlain = async ({ interaction, authWitnesses, additionalScopes }: VaultCall) => {
-    const { receipt } = await interaction.send({ from, fee, additionalScopes, authWitnesses })
+  const sendPlain = async (
+    { interaction, authWitnesses, additionalScopes }: VaultCall,
+    attempt: VaultSendAttempt = {},
+  ) => {
+    const payload = await interaction.request({ fee, authWitnesses })
+    const { receipt } = await wallet.sendTx(payload, { from, additionalScopes, ...attempt })
     return receipt
   }
 
-  const sendMovingTokens = async (vault: CardVault, call: VaultCall) => {
+  const sendMovingTokens = async (
+    vault: CardVault,
+    call: VaultCall,
+    attempt: VaultSendAttempt = {},
+  ) => {
     const resolveSpendMetadata = vaultSpendMetadata(
       vault,
       await account.makeSpendMetadataResolver(),
@@ -113,6 +134,7 @@ export function createCardVaultService(deps: CardVaultDeps): CardVaultService {
       additionalScopes: call.additionalScopes,
       resolveSpendMetadata,
       sendOptions: { from, fee },
+      ...attempt,
     })
     const { txHash } = await sent.txPromise
     return { txHash }
@@ -136,32 +158,33 @@ export function createCardVaultService(deps: CardVaultDeps): CardVaultService {
       return initializationStatus === ContractInitializationStatus.INITIALIZED
     },
 
-    async deploy(vault) {
+    async deploy(vault, attempt = {}) {
       const { payload, additionalScopes } = await deployVaultCall(vault)
       const feePayload = await deps.feePaymentMethod.getExecutionPayload()
       const { receipt } = await wallet.sendTx(mergeExecutionPayloads([feePayload, payload]), {
         from,
         additionalScopes,
+        ...attempt,
       })
       return { txHash: receipt.txHash.toString() }
     },
 
-    async deposit(vault, amount) {
+    async deposit(vault, amount, attempt) {
       const token = await tokenService.getTokenContract()
-      return sendMovingTokens(vault, await depositCall(wallet, vault, token, amount))
+      return sendMovingTokens(vault, await depositCall(wallet, vault, token, amount), attempt)
     },
 
     balances: (vault) => readVaultBalances(vault),
 
-    async requestWithdrawal(vault, amount) {
-      const receipt = await sendPlain(withdrawalRequestCall(vault, amount))
+    async requestWithdrawal(vault, amount, attempt) {
+      const receipt = await sendPlain(withdrawalRequestCall(vault, amount), attempt)
       if (receipt.blockNumber === undefined)
         throw new WalletError("invariant", "a mined withdrawal request has no block number")
       return { txHash: receipt.txHash.toString(), blockNumber: receipt.blockNumber }
     },
 
-    withdraw: (vault, requestBlockNumber) =>
-      sendMovingTokens(vault, withdrawalCall(vault, requestBlockNumber)),
+    withdraw: (vault, requestBlockNumber, attempt) =>
+      sendMovingTokens(vault, withdrawalCall(vault, requestBlockNumber), attempt),
 
     async prepareRegistration(vault) {
       const registration = await vaultRegistration(vault)

@@ -53,10 +53,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import {
-  type CardVaultService,
-  createCardVaultService,
-} from "../../src/card/vault/cardVaultService"
+import { type CardVaultService, createCardVaultService } from "@obsidion/front-core/card-vault"
 
 const card = JSON.parse(
   readFileSync(
@@ -184,6 +181,23 @@ async function control(path: string, body: object) {
   return (await response.json()) as Record<string, unknown>
 }
 
+/**
+ * Sends with an operation id and an `onTxHash` that records the hash, and checks that the wallet
+ * gave the hash before the send resolved, and that it is the sent tx's.
+ */
+async function tracked<T extends { txHash: string }>(
+  send: (attempt: {
+    operationId: string
+    onTxHash: (txHash: string) => Promise<void>
+  }) => Promise<T>,
+): Promise<T> {
+  const hashes: string[] = []
+  const operationId = `card-vault-${Math.random().toString(16).slice(2)}`
+  const sent = await send({ operationId, onTxHash: async (txHash) => void hashes.push(txHash) })
+  expect(hashes).toEqual([sent.txHash])
+  return sent
+}
+
 /** Reads the vault until `done` holds, or fails after `tries` reads. */
 async function balancesWhen(
   service: CardVaultService,
@@ -245,7 +259,7 @@ describe("card vault of an alpha account", () => {
   it("makes the vault and registers it with the card service", async () => {
     vault = await first.service.vaultOf(cardId)
     expect(await first.service.isDeployed(vault)).toBe(false)
-    await first.service.deploy(vault)
+    await tracked((attempt) => first.service.deploy(vault, attempt))
     expect(await first.service.isDeployed(vault)).toBe(true)
 
     const address = first.account.getAddress().toString()
@@ -265,7 +279,7 @@ describe("card vault of an alpha account", () => {
   })
 
   it("deposits from the primary balance in one transaction", async () => {
-    await first.service.deposit(vault, DEPOSIT)
+    await tracked((attempt) => first.service.deposit(vault, DEPOSIT, attempt))
     expect(await first.service.balances(vault)).toEqual({
       available: DEPOSIT,
       held: 0n,
@@ -292,12 +306,14 @@ describe("card vault of an alpha account", () => {
 
   it("withdraws the free funds after the delay", async () => {
     const free = DEPOSIT - HELD
-    ;({ blockNumber: requestBlock } = await first.service.requestWithdrawal(vault, free))
+    ;({ blockNumber: requestBlock } = await tracked((attempt) =>
+      first.service.requestWithdrawal(vault, free, attempt),
+    ))
     const requestTime = (await node.getBlockData(requestBlock))?.header.globalVariables.timestamp
     if (requestTime === undefined) throw new Error(`block ${requestBlock} has no header`)
     await warpSandboxTimeTo(node, Number(requestTime + WITHDRAW_DELAY + 1n), { nodeUrl: NODE_URL })
 
-    await first.service.withdraw(vault, requestBlock)
+    await tracked((attempt) => first.service.withdraw(vault, requestBlock, attempt))
     expect(await first.service.balances(vault)).toMatchObject({ available: 0n, held: HELD })
     expect(await first.tokenService.getBalance(first.account)).toBe(PRIMARY - HELD)
   })

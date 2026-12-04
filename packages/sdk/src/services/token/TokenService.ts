@@ -614,6 +614,7 @@ export class TokenService extends ServiceContractBase {
         kind: options.kind,
         confirmGate: options.confirmGate,
         silent: options.silent,
+        onTxHash: options.onTxHash,
       },
     )
   }
