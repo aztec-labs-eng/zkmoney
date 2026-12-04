@@ -527,6 +527,8 @@ export function createDemoEngineClient(
       max: "$5,000",
       minutes: 7,
     }),
+    // Its deposits never arrive, so none is stuck.
+    recoverDeposit: async () => refused(),
     // The demo's bell lists no entry of its own, only the requests contacts sent.
     async notificationsAction(params) {
       const notices = demoNotices(asks, marks)

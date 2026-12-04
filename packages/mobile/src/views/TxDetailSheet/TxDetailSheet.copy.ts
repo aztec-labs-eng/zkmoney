@@ -1,3 +1,5 @@
+import exit from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+
 export const copy = {
   /** A value the transaction does not have yet. */
   noValue: "--",
@@ -15,6 +17,7 @@ export const copy = {
   openContact: "Open {name}",
   share: "Share",
   copyPaylink: "Copy paylink",
+  recover: exit.recover,
   cancelLink: "Cancel link",
   /**
    * A deposit's recovery on the web. A deposit no sweep can move stays at its address,

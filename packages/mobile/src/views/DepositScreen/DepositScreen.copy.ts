@@ -1,6 +1,8 @@
+import exit from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+
 /**
  * `{symbol}` is a token's symbol, `{network}` the network it's sent on, `{minutes}` whole minutes,
- * `{sent}` and `{credited}` figures.
+ * `{sent}`, `{credited}` and `{amount}` figures, `{target}` where a recovery sent the funds.
  */
 export const copy = {
   title: "Add money",
@@ -39,7 +41,11 @@ export const copy = {
       title: "Your {symbol} didn’t arrive",
       lead: "Something stopped it on its way to your wallet.",
     },
+    recovering: { title: exit.title.recover, lead: exit.stage.confirming },
+    recovered: { title: exit.title.recovered, lead: exit.done.recovered },
   },
+  /** Where a recovery sent the funds. */
+  yourWallet: exit.done.yourWallet,
   /** Before the sweep names the figure. */
   addedNoFigure: "Funds added",
   steps: {

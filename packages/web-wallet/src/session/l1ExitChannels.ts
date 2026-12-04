@@ -7,9 +7,9 @@
 import type { Hex, PublicClient } from "viem"
 import type { Config } from "wagmi"
 import type { Pace } from "@obsidion/core/cadence"
-import { WalletError } from "@obsidion/core/errors"
 import {
   L1_RECEIPT_POLL_MS,
+  walletExitChannel,
   type HelperPageChannelParams,
   type L1ExitChannel,
   type L1ExitStage,
@@ -22,13 +22,8 @@ import { submitViaDesktopBridge } from "../platform/desktopBridge"
 import { getL1Clients } from "./l1Wallet"
 import copy from "./l1ExitChannels.copy"
 
-/**
- * The injected wallet pays the gas and is itself the destination. Receipts are polled over the
- * app's own RPC, not the wallet's: connected over a scanned QR the wallet is a phone behind a
- * WalletConnect relay, and plenty of mobile wallets answer no reads at all. `readClient` overrides
- * that for callers whose environment cannot reach the RPC.
- */
-export async function injectedWalletChannel(
+/** The injected wallet's exit channel. `readClient` replaces the app's RPC where it can't be reached. */
+export function injectedWalletChannel(
   config: WebWalletConfig,
   opts: {
     wagmi: Config
@@ -39,43 +34,16 @@ export async function injectedWalletChannel(
     pace: Pick<Pace, "foreignMs">
   },
 ): Promise<L1ExitChannel> {
-  const { walletClient, account, chain } = await getL1Clients(
-    opts.wagmi,
-    config.l1ChainId,
-    opts.from,
+  return walletExitChannel(
+    { clients: (chainId, from) => getL1Clients(opts.wagmi, chainId, from) },
+    {
+      chainId: config.l1ChainId,
+      publicClient: opts.readClient ?? l1PublicClient(config),
+      pace: opts.pace,
+      from: opts.from,
+      onStage: opts.onStage,
+    },
   )
-  const publicClient = opts.readClient ?? l1PublicClient(config)
-  return {
-    target: account,
-    sendTransaction: async (to, data) => {
-      const block = await publicClient.getBlock({ blockTag: "latest" })
-      // EIP-7825 caps individual transactions on Ethereum and Sepolia independently of the
-      // block limit. Local/other chains retain their own block limit.
-      const transactionCap = chain.id === 1 || chain.id === 11155111 ? 16_777_216n : block.gasLimit
-      const limit = block.gasLimit < transactionCap ? block.gasLimit : transactionCap
-      // Bound the estimate too: some RPCs otherwise simulate against the larger block limit.
-      // Propagate estimation errors before signing; never let a wallet substitute a fallback.
-      const estimate = await publicClient.estimateGas({ to, data, account, gas: limit })
-      if (estimate > limit) {
-        throw new WalletError(
-          "tx.overGasLimit",
-          `gas estimate ${estimate} exceeds the limit ${limit}`,
-        )
-      }
-      const buffered = (estimate * 120n + 99n) / 100n
-      const gas = buffered < limit ? buffered : limit
-      opts.onStage?.("signing")
-      return walletClient.sendTransaction({ to, data, account, chain, gas })
-    },
-    waitForReceipt: async (hash) => {
-      opts.onStage?.("confirming")
-      const receipt = await publicClient.waitForTransactionReceipt({
-        hash,
-        pollingInterval: opts.pace.foreignMs(L1_RECEIPT_POLL_MS),
-      })
-      return receipt.status === "success"
-    },
-  }
 }
 
 /**

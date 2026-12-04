@@ -22,6 +22,7 @@ import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
+import { DepositExit } from "../DepositExit/DepositExit"
 import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { ProgressStep } from "../ProgressStep/ProgressStep"
@@ -30,6 +31,9 @@ import { copy } from "./DepositScreen.copy"
 interface Props {
   engine: EngineClient
   token: DepositToken
+  /** The Ethereum wallet the app connected, which a stuck deposit recovers to. */
+  wallet?: string
+  onConnectWallet(): void
   /** Back, and Back to wallet: the page sits over Wallet. */
   onBack(): void
   /** The test network a test build takes deposits on, named where Ethereum would be. */
@@ -37,7 +41,14 @@ interface Props {
 }
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
-export function DepositScreen({ engine, token, onBack, testNetwork }: Props) {
+export function DepositScreen({
+  engine,
+  token,
+  wallet,
+  onConnectWallet,
+  onBack,
+  testNetwork,
+}: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -70,12 +81,17 @@ export function DepositScreen({ engine, token, onBack, testNetwork }: Props) {
     view === "added" && !deposit?.credited
       ? copy.addedNoFigure
       : fill(words.title, { symbol, network, credited: deposit?.credited ?? "" })
+  const lead =
+    view === "stuck" && deposit?.exit
+      ? deposit.exit.why
+      : fill(words.lead, { minutes, amount: deposit?.sent ?? "", target: copy.yourWallet })
   const onCopy = async () => {
     if (!offer) return
     if (await copyText("address", offer.address)) setCopied(true)
   }
 
   const showsAddress = view === "copy" || view === "waiting"
+  const exiting = view === "stuck" || view === "recovering" || view === "recovered"
   const details: DetailItem[] = !offer
     ? []
     : showsAddress
@@ -106,7 +122,7 @@ export function DepositScreen({ engine, token, onBack, testNetwork }: Props) {
           {title}
         </Text>
         <Text tone="secondary" align="center">
-          {fill(words.lead, { minutes })}
+          {lead}
         </Text>
       </View>
       {failure && (
@@ -148,7 +164,16 @@ export function DepositScreen({ engine, token, onBack, testNetwork }: Props) {
           </View>
         </Card>
       )}
-      {offer && !showsAddress && (
+      {offer && deposit && exiting && (
+        <DepositExit
+          engine={engine}
+          deposit={deposit}
+          wallet={wallet}
+          onConnectWallet={onConnectWallet}
+          onBack={onBack}
+        />
+      )}
+      {offer && !showsAddress && !exiting && (
         <Card padding={space[24]} style={styles.card}>
           <View>
             <ProgressStep state="done" title={fill(copy.steps.received, { network })} />

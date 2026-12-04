@@ -112,6 +112,8 @@ export async function bootWallet(
       now: page.now,
       linkOrigin,
       ...(wallet && { l1Wallet: providerL1Wallet(wallet) }),
+      l1ChainId,
+      l1PublicClient: l1({}),
       usage: page.usage,
       origin: page.origin,
     }),

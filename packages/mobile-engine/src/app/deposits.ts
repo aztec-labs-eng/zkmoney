@@ -7,7 +7,9 @@ import {
   depositAmounts,
   depositArrivalMinutes,
   depositArrivalSeconds,
+  depositExitOffer,
   derived,
+  isNativeEth,
   isUnfundedSipaDeposit,
   loadArrivalGrid,
   loadDepositDisplayFacts,
@@ -19,7 +21,10 @@ import {
   type Session,
   type SipaDeposit,
 } from "@obsidion/front-core/headless"
+import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
 import { usdFigure } from "@obsidion/wallet-features/format"
+import { recoverDeposit } from "@obsidion/wallet-features/flows/deposit/sipaRecovery"
 import { MINIMUM_DEPOSIT } from "@obsidion/wallet-features/deposit/minimumDeposit"
 import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
@@ -27,8 +32,9 @@ import { until } from "@obsidion/wallet-features/operations/operations"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import { formatUnits, getAddress } from "viem"
+import { formatUnits, getAddress, type Hex } from "viem"
 import type {
+  DepositExit,
   DepositOffer,
   DepositStage,
   DepositToken,
@@ -40,26 +46,47 @@ import type {
 const TARGET_MS = 30_000
 
 const ARRIVING: readonly SipaDeposit["phase"][] = ["funding", "funded", "sweeping", "pendingClaim"]
-const STUCK: readonly SipaDeposit["phase"][] = ["failed", "recoverable", "recovered"]
+const STUCK: readonly SipaDeposit["phase"][] = ["failed", "recoverable"]
 
 /** A record that swaps into its row token holds that token's amounts; a past payment its own. */
 export const recordDecimals = (record: SipaDeposit) =>
   record.rowToken ? DEFAULT_DECIMALS : record.tokenDecimals ?? DEFAULT_DECIMALS
 
+/** The recovery a deposit offers at `now`. A sweep the page can't send offers none. */
+export function depositExit(record: SipaDeposit, now: number): DepositExit | undefined {
+  // The page recovers plain deposits alone, and tracks no processing.
+  if (record.intent) return undefined
+  const reason = depositExitOffer(record, { now })?.reason
+  if (reason === "unsweepable")
+    return {
+      reason,
+      why: unsweepableCopy(record, {
+        amounts: depositAmounts(record, recordDecimals(record)),
+        nativeEth: isNativeEth(record.tokenAddress),
+      }),
+    }
+  if (reason === "stuck") return { reason, why: exitCopy.stuck }
+  return undefined
+}
+
 /** Where a deposit to the address stands. Funds seen on L1 before any sweep are arriving. */
-export function depositStage(record: SipaDeposit): DepositStage {
+export function depositStage(record: SipaDeposit, exit?: DepositExit): DepositStage {
   if (record.phase === "claimed") return "added"
-  if (STUCK.includes(record.phase)) return "stuck"
+  if (record.phase === "recovered") return "recovered"
+  if (record.recoveryTxHash) return "recovering"
+  if (exit || STUCK.includes(record.phase)) return "stuck"
   return ARRIVING.includes(record.phase) || depositAmounts(record).grossAtomic > 0n
     ? "arriving"
     : "waiting"
 }
 
-export function engineDeposit(record: SipaDeposit): EngineDeposit {
+export function engineDeposit(record: SipaDeposit, now: number): EngineDeposit {
   const amounts = depositAmounts(record, recordDecimals(record))
+  const exit = depositExit(record, now)
   return {
     address: record.sipaAddress.toLowerCase(),
-    stage: depositStage(record),
+    stage: depositStage(record, exit),
+    ...(exit && { exit }),
     ...(amounts.grossAtomic > 0n && { sent: usdFigure(amounts.grossDisplay) }),
     ...(amounts.feeKnown && {
       fee: usdFigure(amounts.feeDisplay),
@@ -113,9 +140,14 @@ export function shownUnfunded(
     ?.sipaAddress
 }
 
+/** A plain deposit's recovery refunds no registration. */
+const NO_REGISTRATION = { confirmed: async () => {} }
+
 export interface AccountDeposits {
   tokens(): Promise<DepositToken[]>
   address(token: string): Promise<DepositOffer>
+  /** Sends the deposit at `address` out to the connected wallet `from`. */
+  recover(address: string, from: string): Promise<{ hash: string }>
   list: ReadonlyStore<RecordsView<EngineDeposit>>
 }
 
@@ -183,12 +215,27 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         minutes: depositArrivalMinutes(seconds),
       }
     },
-    // Subscribed through the pipeline's `observedAt`, so the check reads L1 while the app watches.
+    async recover(address, from) {
+      const lower = address.toLowerCase()
+      const record = (await loadRecords(session.sipaDeposits.view)).find(
+        (r) => !r.intent && r.sipaAddress.toLowerCase() === lower,
+      )
+      if (!record) throw new WalletError("invariant", `no deposit at ${address}`)
+      const hash = await recoverDeposit(record, {
+        session: { ...session, registrationRecovery: NO_REGISTRATION },
+        from: from as Hex,
+      })
+      return { hash }
+    },
+    // Subscribed through the pipeline's `observedAt`, so the check reads L1 while the app watches;
+    // the wall clock moves a sweep past its stuck time.
     list: derived(
-      [session.sipaDeposits.view, sipaPipeline.observedAt] as const,
-      ({ records, loaded, failed }) => ({
+      [session.sipaDeposits.view, sipaPipeline.observedAt, page.wallClock] as const,
+      ({ records, loaded, failed }, _, now) => ({
         // The account's own addresses, and its registration's.
-        records: records.filter((r) => r.slot || r.intent === "registration").map(engineDeposit),
+        records: records
+          .filter((r) => r.slot || r.intent === "registration")
+          .map((r) => engineDeposit(r, now)),
         loaded,
         failed,
       }),

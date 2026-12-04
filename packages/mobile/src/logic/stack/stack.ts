@@ -4,6 +4,7 @@ export type Tab =
   | "activity"
   | "request"
   | "deposit"
+  | "recover"
   | "send"
   | "withdraw"
   | "contacts"

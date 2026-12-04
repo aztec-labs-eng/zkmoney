@@ -68,6 +68,7 @@ test("a typed send or withdrawal reads a saved wallet's name with spaces as one 
 test("a wallet's chat holds the withdrawals to it and the deposits from it, oldest first", () => {
   const l1Wallet = "0xAbC"
   const base = { pending: false, title: "", amount: "$1" }
+  const deposit = { address: "0xs", stage: "added" } as const
   const items: ActivityItem[] = [
     {
       ...base,
@@ -78,9 +79,9 @@ test("a wallet's chat holds the withdrawals to it and the deposits from it, olde
       state: "success",
       address: "0xabc",
     },
-    { ...base, id: "in", ts: 1, direction: "in", kind: "deposit", from: "0xABC" },
-    { ...base, id: "other", ts: 3, direction: "in", kind: "deposit", from: "0xdef" },
-    { ...base, id: "unread", ts: 4, direction: "in", kind: "deposit" },
+    { ...base, id: "in", ts: 1, direction: "in", kind: "deposit", from: "0xABC", deposit },
+    { ...base, id: "other", ts: 3, direction: "in", kind: "deposit", from: "0xdef", deposit },
+    { ...base, id: "unread", ts: 4, direction: "in", kind: "deposit", deposit },
   ]
   const chat = l1WalletChat(items, l1Wallet, 10)
   assert.deepEqual(

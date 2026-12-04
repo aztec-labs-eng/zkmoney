@@ -44,7 +44,7 @@ import {
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
-import { recordDecimals } from "./deposits"
+import { engineDeposit, recordDecimals } from "./deposits"
 import type { ContactAsk } from "./requestNotices"
 
 export interface ActivityDeps {
@@ -61,7 +61,10 @@ export interface ActivityDeps {
   links: LinkOrigins
   /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
-  /** The time, which ends a request that expires and moves a day's label. */
+  /**
+   * The time, which ends a request that expires, moves a day's label, and moves a sweep past its
+   * stuck time.
+   */
   clock: ReadonlyStore<number>
   /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
   chainClock: ChainClock
@@ -95,8 +98,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // Each poll reads a new time, and only a new block's moves the seconds.
   const chainNowSec = derived([deps.chainClock], chainSeconds)
   const read = derived(
-    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec] as const,
-    (sources, book, { records }, nowSec) => {
+    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec, deps.clock] as const,
+    (sources, book, { records }, nowSec, now) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         contacts: { rows: contacts, hydrated, failed },
@@ -108,7 +111,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       const items = activityItems(
         feed.items,
         (hash) => `${explorer}${hash}`,
-        { rows: sources.rows.records, contacts },
+        { rows: sources.rows.records, contacts, now },
         (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
         deps.links.origin,
       )
@@ -237,12 +240,13 @@ export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
   /**
-   * The rows that hold the receive that paid a request link, and the contacts that name its payer
-   * and a withdrawal's wallet.
+   * The rows that hold the receive that paid a request link, the contacts that name its payer and
+   * a withdrawal's wallet, and the wall time a deposit's stuck clock reads.
    */
-  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[] } = {
+  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[]; now: number } = {
     rows: [],
     contacts: [],
+    now: 0,
   },
   /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
   shareUrl: (stored: string) => string = (stored) => stored,
@@ -304,6 +308,7 @@ export function activityItems(
             ...labeled(row.statusLabel),
             ...fundingTx(record),
             kind: "deposit",
+            deposit: engineDeposit(record, paidBy.now),
             // As the web's chat: a resolved address was never funded.
             ...(record.walletAddress &&
               record.phase !== "resolved" && { from: record.walletAddress }),

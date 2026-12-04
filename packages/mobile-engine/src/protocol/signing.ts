@@ -13,6 +13,7 @@ export const signedRequests = {
   claimPaylink: true,
   cancelPaylink: true,
   withdraw: true,
+  recoverDeposit: true,
 } as const satisfies {
   [M in EngineMethod]?: true | Extract<EngineRequests[M]["params"], { action: string }>["action"]
 }

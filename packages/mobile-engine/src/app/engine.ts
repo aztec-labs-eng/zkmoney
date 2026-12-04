@@ -992,6 +992,7 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     depositTokens: async () => signedIn().deposits.tokens(),
     depositAddress: async ({ token }) => signedIn().deposits.address(token),
+    recoverDeposit: async ({ address, from }) => signedIn().deposits.recover(address, from),
   }
   return {
     state,

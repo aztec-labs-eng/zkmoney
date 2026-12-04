@@ -68,6 +68,7 @@ test("a deposit's badge draws the tone of the web's label, and a sentence drops 
     kind: "deposit",
     amount: "+$5",
     label: "Receiving",
+    deposit: { address: "0xs", stage: "arriving" },
   }
   assert.deepEqual(rowView(deposit).status, { label: "Receiving", tone: "pending" })
   assert.equal(signedFigure(deposit), "+$5")
@@ -143,6 +144,7 @@ test("a deposit shows money in, before and after the page knows its net", () => 
     kind: "deposit",
     amount,
     ...(label && { label }),
+    deposit: { address: "0xs", stage: "arriving" },
   })
   assert.equal(signedFigure(deposit("+$4.50", "Crediting")), "+$4.50")
   assert.equal(signedFigure(deposit("$5.00", "Awaiting funds")), "+$5.00")
@@ -159,6 +161,7 @@ test("a deposit that registered the tag reads Registration, and the tag's purcha
     amount: "+$22.50",
     kind: "deposit",
     tag: "ada",
+    deposit: { address: "0xs", stage: "added" },
   }
   assert.deepEqual(rowView(registered).status, { label: copy.registration, tone: "paid" })
   assert.deepEqual(sheetHead(registered), { title: "@ada", subtitle: copy.registration })
@@ -396,7 +399,15 @@ test("money received counts only settled transfers in, which nothing the person 
       state: "success",
       created: false,
     },
-    { ...at, id: "deposit", ts: NOW, direction: "in", amount: "+$5.00", kind: "deposit" },
+    {
+      ...at,
+      id: "deposit",
+      ts: NOW,
+      direction: "in",
+      amount: "+$5.00",
+      kind: "deposit",
+      deposit: { address: "0xs", stage: "arriving" },
+    },
     {
       ...at,
       id: "request",

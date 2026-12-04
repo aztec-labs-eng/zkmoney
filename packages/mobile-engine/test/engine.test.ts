@@ -155,6 +155,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   deposits: {
     tokens: () => Promise.resolve([]),
     address: () => Promise.reject(new Error("no deposit address")),
+    recover: () => Promise.reject(new Error("no deposit")),
     list: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   },
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,

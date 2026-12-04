@@ -63,6 +63,7 @@ const bare = (page: Page) =>
   page === "notifications" ||
   page === "request" ||
   page === "deposit" ||
+  page === "recover" ||
   page === "send" ||
   page === "withdraw" ||
   page === "contacts" ||
