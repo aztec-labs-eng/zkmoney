@@ -28,7 +28,7 @@ import {
   savingsWords,
   seedSavings,
 } from "./savings-seed"
-import { seedVerified, verifiedDeployment, verifiedFixture } from "./verified-seed"
+import { seedVerified, VERIFIED_PORTAL, verifiedDeployment, verifiedFixture } from "./verified-seed"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pace } = {}) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
@@ -45,7 +45,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   const plain = savings ? savingsDeployment(savings) : DEMO_OXIDE_DEPLOYMENT
   const deployment = verified ? verifiedDeployment(plain) : plain
   // A savings fixture's profile lists its holdings and names them.
-  const opened = savings
+  const withSavings = savings
     ? {
         ...boot,
         config: {
@@ -55,6 +55,16 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
         },
       }
     : boot
+  // A verified fixture's features document turns the Verified account on.
+  const opened = verified
+    ? {
+        ...withSavings,
+        config: {
+          ...withSavings.config,
+          features: { ...withSavings.config.features, verifiedPortal: VERIFIED_PORTAL },
+        },
+      }
+    : withSavings
   const seeded = await actual(scenario, opened, demo, errors, {
     primed: fixtureState() ? { tuple, deployment } : undefined,
     pace,
