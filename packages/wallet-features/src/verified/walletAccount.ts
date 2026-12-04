@@ -13,6 +13,15 @@ export const ACCOUNT_PATH: Record<WalletAccount, string> = {
   verified: "/verified",
 }
 
+/** Where an account's Activity is. */
+export const activityPath = (account: WalletAccount): string =>
+  account === "main" ? "/activity" : `/activity?account=${account}`
+
+/** The account Activity lists, by its `account` query parameter; Main's by default. */
+export function selectActivityAccount(param: string | null): WalletAccount {
+  return param === "savings" || param === "verified" ? param : "main"
+}
+
 /** The accounts the switcher lists, Main first. */
 export function selectAccounts(offered: OfferedAccounts): WalletAccount[] {
   return ["main", ...(["savings", "verified"] as const).filter((account) => offered[account])]

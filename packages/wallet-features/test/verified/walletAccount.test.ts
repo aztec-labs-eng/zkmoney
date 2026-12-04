@@ -1,6 +1,12 @@
-/** Which account a route shows and which the switcher lists. */
+/** Which account a route shows, which the switcher lists and which account Activity lists. */
 import { describe, expect, it } from "vitest"
-import { selectAccount, selectAccounts } from "../../src/verified/walletAccount"
+import {
+  activityPath,
+  selectAccount,
+  selectAccounts,
+  selectActivityAccount,
+  type WalletAccount,
+} from "../../src/verified/walletAccount"
 
 const BOTH = { savings: true, verified: true }
 const NEITHER = { savings: false, verified: false }
@@ -31,5 +37,19 @@ describe("selectAccount", () => {
     ["/deposit", BOTH, "main"],
   ])("%s with %j shows %s", (pathname, offered, account) => {
     expect(selectAccount(pathname, offered)).toBe(account)
+  })
+})
+
+describe("selectActivityAccount", () => {
+  it.each<WalletAccount>(["main", "savings", "verified"])(
+    "reads the path of %s's Activity",
+    (account) => {
+      const query = new URLSearchParams(activityPath(account).split("?")[1])
+      expect(selectActivityAccount(query.get("account"))).toBe(account)
+    },
+  )
+
+  it("lists Main's for a parameter it does not know", () => {
+    expect(selectActivityAccount("other")).toBe("main")
   })
 })

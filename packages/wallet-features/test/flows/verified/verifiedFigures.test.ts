@@ -1,6 +1,10 @@
 /** What the accounts hold together, and the Verified balance in Main's units. */
 import { describe, expect, it } from "vitest"
-import { selectTotal, verifiedAtMainDecimals } from "../../../src/flows/verified/verifiedFigures"
+import {
+  selectTotal,
+  selectVerifiedShown,
+  verifiedAtMainDecimals,
+} from "../../../src/flows/verified/verifiedFigures"
 
 describe("selectTotal", () => {
   it("adds the figures once each is read", () => {
@@ -9,6 +13,22 @@ describe("selectTotal", () => {
 
   it("is unknown while a figure is unread", () => {
     expect(selectTotal([5n, undefined])).toBeUndefined()
+  })
+})
+
+describe("selectVerifiedShown", () => {
+  const line = { token: "0x1", atomic: 250n, decimals: 18 }
+
+  it("counts the funds on their way in the balance", () => {
+    expect(selectVerifiedShown(line, 50n)).toEqual({ ...line, atomic: 300n })
+  })
+
+  it("stays unknown while the balance is unread, whatever is on its way", () => {
+    expect(selectVerifiedShown({ ...line, atomic: undefined }, 50n)?.atomic).toBeUndefined()
+  })
+
+  it("is no account for a wallet with no line", () => {
+    expect(selectVerifiedShown(null, 50n)).toBeNull()
   })
 })
 
