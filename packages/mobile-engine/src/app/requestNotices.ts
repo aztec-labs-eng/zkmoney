@@ -1,6 +1,6 @@
 // The open requests the account's contacts sent it and their reminders, which the bell lists beside
-// its own entries, and what the person did with each. The web's bell lists no request, so the page keeps these marks
-// itself, with the account's records.
+// its own entries, and what the person did with each. The web's bell lists no request, so the page
+// keeps these marks itself, with the account's records.
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   derived,
@@ -11,9 +11,6 @@ import {
 import type { RequestNotice } from "../protocol"
 
 const KEY = "mobile/requestNotices"
-
-/** How many ids each mark keeps, oldest dropped first. An answered request leaves the list anyway. */
-const KEPT = 200
 
 /** An open request one of the account's contacts sent it, or their reminder of it, as the feed lists it. */
 export type ContactAsk = Omit<RequestNotice, "read">
@@ -46,19 +43,26 @@ export interface RequestNotices {
 }
 
 /**
- * The requests in `asks` with the marks kept in `db`, the account's records. A mark that fails to
- * save holds for this page alone.
+ * The requests in `asks` with the marks kept in `db`, the account's records. Each save keeps the
+ * marks of the requests still open and drops the rest. A mark that fails to save holds for this page
+ * alone. When the kept marks fail to read, the page starts with none and saves nothing over them.
  */
 export function openRequestNotices(
   asks: ReadonlyStore<readonly ContactAsk[]>,
   db: Database,
 ): RequestNotices {
   const marks = memoryStore<Marks | undefined>(undefined)
-  void bestEffort("unknown", db.get(KEY)).then((kept) =>
+  let saves = false
+  void bestEffort(
+    "unknown",
+    db.get(KEY).then((kept) => ({ kept })),
+  ).then((read) => {
+    saves = read !== undefined
+    const kept = read?.kept
     marks.set(
       kept === undefined ? NONE : bestEffortSync("unknown", () => marksOf(JSON.parse(kept)), NONE),
-    ),
-  )
+    )
+  })
   const list = derived([asks, marks] as const, (asks, marks): RequestNotice[] =>
     marks
       ? asks
@@ -73,8 +77,17 @@ export function openRequestNotices(
       (id) => !current[which].includes(id),
     )
     if (more.length === 0) return
-    const next = { ...current, [which]: [...current[which], ...more].slice(-KEPT) }
+    // While the requests are being read again, `asks` is empty, and every mark still holds.
+    const open = new Set(asks.get().map(({ id }) => id))
+    const kept = (ids: readonly string[]) =>
+      open.size === 0 ? ids : ids.filter((id) => open.has(id))
+    const next = {
+      read: kept(current.read),
+      cleared: kept(current.cleared),
+      [which]: [...kept(current[which]), ...more],
+    }
     marks.set(next)
+    if (!saves) return
     void bestEffort(
       "unknown",
       db.write(async (w) => w.put(KEY, JSON.stringify(next))),

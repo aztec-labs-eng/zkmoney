@@ -1,6 +1,11 @@
 // The open requests the account's contacts sent it, as the bell lists them, and the marks the page
 // keeps for them: seen, or cleared.
-import { memoryBackend, memoryStore, openDatabase } from "@obsidion/front-core/headless"
+import {
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type Database,
+} from "@obsidion/front-core/headless"
 import { expect, it, vi } from "vitest"
 import { openRequestNotices, type ContactAsk } from "../src/app/requestNotices"
 
@@ -81,6 +86,36 @@ it("drops a request once it is answered, and lists none before the marks are rea
   const { source, notices: live, off } = await opened([ADA, BO], db)
   source.set([BO])
   expect(live.list.get().map(({ id }) => id)).toEqual(["from-bo"])
+  off()
+})
+
+it("keeps the marks of every open request, and drops those of answered ones when it saves", async () => {
+  const db = openDatabase(memoryBackend())
+  const many = Array.from({ length: 250 }, (_, i) => ask(`from-${i}`, i))
+  const { notices, source, off } = await opened(many, db)
+  notices.clear()
+  expect(notices.list.get()).toEqual([])
+  source.set([...many.slice(1), BO])
+  notices.read(["from-bo"])
+  await vi.waitFor(async () => {
+    const kept = JSON.parse((await db.get("mobile/requestNotices")) ?? "{}")
+    expect(kept.read).toEqual(["from-bo"])
+    expect(kept.cleared).toHaveLength(249)
+    expect(kept.cleared).not.toContain("from-0")
+  })
+  off()
+})
+
+it("starts with no marks when it cannot read the kept ones, and saves none over them", async () => {
+  const db = openDatabase(memoryBackend())
+  const saved = JSON.stringify({ read: [], cleared: ["from-ada"] })
+  await db.write(async (w) => w.put("mobile/requestNotices", saved))
+  const unreadable: Database = { ...db, get: () => Promise.reject(new Error("disk")) }
+  const { notices, off } = await opened([ADA, BO], unreadable)
+  notices.clear(["from-bo"])
+  expect(notices.list.get().map(({ id }) => id)).toEqual(["from-ada"])
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(await db.get("mobile/requestNotices")).toBe(saved)
   off()
 })
 
