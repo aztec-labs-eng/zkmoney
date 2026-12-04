@@ -398,9 +398,13 @@ function csvFile(rows: readonly ActivityCsvRow[]): string {
   return lines.map((line) => line.join(",")).join("\r\n") + "\r\n"
 }
 
-export function activityCsvFileName(now: Date, account: "main" | "savings" = "main"): string {
-  const feed = account === "savings" ? "savings-activity" : "activity"
-  return `zkmoney-${feed}-${now.toISOString().slice(0, 10)}.csv`
+const CSV_FEED = { main: "activity", savings: "savings-activity", verified: "verified-activity" }
+
+export function activityCsvFileName(
+  now: Date,
+  account: "main" | "savings" | "verified" = "main",
+): string {
+  return `zkmoney-${CSV_FEED[account]}-${now.toISOString().slice(0, 10)}.csv`
 }
 
 /** Quotes as RFC 4180 needs, and stops a spreadsheet reading text as a formula. */

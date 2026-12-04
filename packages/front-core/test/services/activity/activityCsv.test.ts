@@ -658,4 +658,10 @@ describe("the file", () => {
   it("is named by date", () => {
     expect(activityCsvFileName(new Date(T0))).toBe("zkmoney-activity-2026-01-02.csv")
   })
+
+  it("names the Verified account's export apart from Main's", () => {
+    expect(activityCsvFileName(new Date(T0), "verified")).toBe(
+      "zkmoney-verified-activity-2026-01-02.csv",
+    )
+  })
 })
