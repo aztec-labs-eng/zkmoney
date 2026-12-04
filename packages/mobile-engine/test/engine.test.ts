@@ -702,6 +702,16 @@ describe("engine kept account", () => {
     expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS, tag: "ada" })
   })
 
+  it("accepts a kept account marked a backup and hands the mark to reopen", async () => {
+    const reopened: KeptAccount[] = []
+    const reopen = (kept: KeptAccount) => (reopened.push(kept), Promise.resolve(found()))
+    const page = (open = running(() => Promise.resolve(booted({ reopen }))))
+    await page.settled()
+    const kept: KeptAccount = { ...KEPT, backup: true }
+    expect(await page.request("reopen", JSON.stringify(kept))).toMatchObject({ ok: true })
+    expect(reopened).toEqual([kept])
+  })
+
   it("opens one account for the page's life, kept or not", async () => {
     const page = (open = running(() => Promise.resolve(booted())))
     await page.settled()
@@ -726,6 +736,11 @@ describe("engine kept account", () => {
     {
       name: "one with no master key",
       params: JSON.stringify({ ...KEPT, msk: "0x" }),
+      refused: false,
+    },
+    {
+      name: "one whose backup mark is not true",
+      params: JSON.stringify({ ...KEPT, backup: "yes" }),
       refused: false,
     },
     { name: "nothing", params: "null", refused: false },
