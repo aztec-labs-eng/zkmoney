@@ -5,7 +5,7 @@ import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { type Account, NO_FROM } from "@aztec-labs/aztec.js/account"
 import { type AuthWitness, computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { decodeFromAbi, type FieldLike } from "@aztec-labs/aztec.js/abi"
-import type { Contract } from "@aztec-labs/aztec.js/contracts"
+import type { Contract, ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { TxHash, TxReceipt } from "@aztec-labs/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { type MethodOptions, ServiceContractBase } from "../ServiceBase.js"
@@ -42,6 +42,7 @@ import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { publishAndLockOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
+import { buildOperationCall as outerCallBuilder } from "../paylink/claim/paylinkClaimSubmit.js"
 
 /** A sponsored transfer as its intent fixes it; `meta` comes from the send's display fields. */
 function sponsoredTransferOp(
@@ -546,6 +547,73 @@ export class TokenService extends ServiceContractBase {
         // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
         silent: options?.silent,
+      },
+    )
+  }
+
+  /**
+   * Sends one call of another contract that moves this token, such as a card vault's `deposit` or
+   * `withdraw`, as an `outerCall` TEE operation: the enclave signs the call's token effects. The
+   * call runs in `userAccount`'s entrypoint, so the contract sees that account as its caller. No
+   * ClaimFPC: the fee is `sendOptions.fee`, or the wallet's default.
+   *
+   * `additionalScopes` names the addresses whose notes the call reads or spends, such as the
+   * contract's own. `resolveSpendMetadata` must cover every note the call nullifies: the account's
+   * and, for a contract that spends its own notes, the contract's.
+   */
+  public async sendOuterCall(
+    interaction: ContractFunctionInteraction,
+    options: MethodOptions<{
+      userAccount?: Account
+      authwits?: AuthWitness[]
+      additionalScopes?: AztecAddress[]
+      resolveSpendMetadata?: SpendMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+    }>,
+  ) {
+    const userAccount = options.userAccount ?? this.account
+    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
+    const resolveSpendMetadata = requireSpendMetadataResolver(options, "TokenService.sendOuterCall")
+    const resolveDepositSpendMetadata = await this.resolveDepositSpendMetadataFor(
+      userAccount,
+      options,
+    )
+    return this.sendAndWait(
+      async () => {
+        const { batchCall, sendOpts } = await buildTeeOperation(
+          {
+            wallet: this.wallet,
+            node: this.wallet.node,
+            paymentMethod: sendOptions.fee?.paymentMethod,
+            operationId: options.operationId,
+            benchmarkFlow: options.kind,
+          },
+          userAccount.getAddress(),
+          {
+            tokenContract: await this.getTokenContract(),
+            signer: this.getTeeSigner(),
+            operations: [
+              {
+                kind: "outerCall",
+                interaction,
+                authwits: options.authwits,
+                additionalScopes: options.additionalScopes,
+              },
+            ],
+            buildOperationCall: outerCallBuilder,
+            resolveSpendMetadata,
+            resolveDepositSpendMetadata,
+          },
+        )
+        return { interaction: batchCall, sendOpts }
+      },
+      ({ txHash, receipt }: { txHash: string; receipt: TxReceipt }) => ({ txHash, receipt }),
+      {
+        sendOptions,
+        operationId: options.operationId,
+        kind: options.kind,
+        confirmGate: options.confirmGate,
+        silent: options.silent,
       },
     )
   }
