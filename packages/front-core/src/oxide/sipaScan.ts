@@ -114,6 +114,7 @@ import {
   sipaDepositTransition,
   sipaSweepFields,
   sipaSweepKey,
+  verifiedDepositLimit,
   type SipaDepositEvent,
   type SipaDepositFields,
   type SipaDeposit,
@@ -121,6 +122,7 @@ import {
   type SipaObservation,
   type SIPAPendingSweep,
   type SIPASweep,
+  type VerifiedRail,
 } from "../engine/deposits/sipaDeposits"
 import type { Database } from "../engine/store/database"
 
@@ -1098,7 +1100,7 @@ interface SyncRunContext {
   ) => Promise<{ intent: SipaDeposit["intent"]; generation: SipaGeneration } | null>
   /** The implementation a deployed clone delegates to, from its code. Undefined for an address without one. */
   cloneImplementation: (clone: Address) => Promise<EthAddress | undefined>
-  /** A row portal's `TX_AMOUNT_CAP()`: the most one sweep may credit. */
+  /** A plain row portal's `TX_AMOUNT_CAP()`: the most one sweep there may credit. */
   txAmountCap: (row: SipaRow) => Promise<bigint>
   /** Every token a SIPA of `deps.rows` may be funded with; non-empty. */
   fundingTokens: SipaFundingToken[]
@@ -1733,12 +1735,21 @@ async function scanOne(due: DueScan): Promise<void> {
     )
     const priceable = intentRows.length > 0
     const rows = priceable ? intentRows : deps.rows
+    // A verified portal takes a deposit in parts up to the address's limit, so no portal cap
+    // bounds its sweep. Without a limit its row is unpriced.
+    const verified = (deps.store.get(sipaAddress) ?? record)?.verified ?? fallback.verified
+    const verifiedCeiling = async (rail: VerifiedRail) => {
+      const limit = verifiedDepositLimit(rail, deps.verified?.depositLimit)
+      if (limit === undefined)
+        throw new WalletError("config.invalid", "the verified set has no deposit limit")
+      return limit
+    }
     const terms = priceable
       ? await Promise.allSettled(
           rows.map(async (row) => {
             const [fee, cap] = await Promise.all([
               run.feeFor(factoryIntent, row, deps.store.get(sipaAddress) ?? record),
-              run.txAmountCap(row),
+              verified ? verifiedCeiling(verified) : run.txAmountCap(row),
             ])
             return { row, fee, cap }
           }),
@@ -1832,7 +1843,7 @@ async function scanOne(due: DueScan): Promise<void> {
       observe(deps, sipaAddress, { phase, ...funded, ...scanned })
     } else if (funding.balance > 0n && (!funding.sweepable || (paidAgain && !resweepable))) {
       // Outside the sweep window — the balance is at or below the sweep fee, or what clears it
-      // exceeds the per-transaction cap — or a second payment to an address that refuses a second
+      // exceeds what one sweep may credit — or a second payment to an address that refuses a second
       // sweep. No sweep moves it.
       observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned, ...reopened })
       result.recoverable += 1

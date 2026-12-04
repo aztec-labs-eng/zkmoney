@@ -72,7 +72,11 @@ export async function verifiedRail(
   const table = await page.chain.sipaDeploymentTable(routes.sipaGeneration.forwardingTable!).read()
   const rows = await sipaRows(table, page.config.l1ChainId, (token) => tokenMetadata(page, token))
   // A verified SIPA swaps nothing.
-  return { tuple: verifiedSipaSet(routes), rows: rows.map((row) => ({ ...row, swapped: [] })) }
+  return {
+    tuple: verifiedSipaSet(routes),
+    rows: rows.map((row) => ({ ...row, swapped: [] })),
+    depositLimit: BigInt(routes.bridge.verification.depositLimit),
+  }
 }
 
 /** The unlocked account's keys the rail derives, observes and claims with. */

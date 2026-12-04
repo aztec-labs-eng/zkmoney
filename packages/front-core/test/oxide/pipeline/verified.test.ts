@@ -10,6 +10,7 @@ import {
   VERIFIED,
   VERIFIED_FACTORY,
   VERIFIED_L2_TOKEN,
+  VERIFIED_PORTAL,
   VERIFIED_ROW,
   VERIFIED_SIPA,
   VERIFIED_TABLE,
@@ -82,6 +83,41 @@ describe("verified deposits", () => {
       [VERIFIED_L2_TOKEN, 7n],
       [VERIFIED_L2_TOKEN, 8n],
     ])
+  })
+
+  it("waits for the sweep of a verified funding above one portal cap and within its limit, then claims each part", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    w.l1.caps.set(VERIFIED_PORTAL.toLowerCase(), ONE)
+    const sipa = await w.announced(1, VERIFIED_SIPA)
+    w.pay(sipa.address, 3n * ONE)
+
+    const { scanned } = await w.pass()
+    expect(scanned.recoverable).toBe(0)
+    expect((await w.get(sipa.address))?.phase).toBe("sweeping")
+
+    w.sweep(sipa, 7n, { row: VERIFIED_ROW, parts: [ONE, ONE, ONE - FEE] })
+    await w.pass()
+    await w.pass()
+
+    expect((await w.get(sipa.address))?.phase).toBe("claimed")
+    expect(
+      w.l2.claims.map(({ l2Token, inboxIndex, amount }) => [l2Token, inboxIndex, amount]),
+    ).toEqual([
+      [VERIFIED_L2_TOKEN, 7n, ONE],
+      [VERIFIED_L2_TOKEN, 8n, ONE],
+      [VERIFIED_L2_TOKEN, 9n, ONE - FEE],
+    ])
+  })
+
+  it("leaves a verified funding above its limit to recovery", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    const sipa = await w.announced(1, VERIFIED_SIPA)
+    w.pay(sipa.address, VERIFIED.depositLimit! + FEE + 1n)
+
+    const scanned = await w.scan()
+
+    expect(scanned.recoverable).toBe(1)
+    expect((await w.get(sipa.address))?.phase).toBe("recoverable")
   })
 
   it("leaves a verified record alone while the verified set is off: no plain read or claim", async () => {

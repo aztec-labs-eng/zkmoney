@@ -87,6 +87,8 @@ export function sipaRowByPortal(rows: readonly SipaRow[], portal: string): SipaR
 export interface SipaSetRows {
   tuple: OxideEnvTuple
   rows: readonly SipaRow[]
+  /** The verified set's: its tier's limit on one deposit, raw units of the portal's token. */
+  depositLimit?: bigint
 }
 
 /**
