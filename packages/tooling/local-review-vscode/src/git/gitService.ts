@@ -416,13 +416,6 @@ export class GitService {
     );
   }
 
-  getFileUri(ref: string, filePath: string): vscode.Uri {
-    // Use git show to create a URI for the file at a specific ref
-    return vscode.Uri.parse(
-      `git-local-review://authority/${filePath}?ref=${encodeURIComponent(ref)}`,
-    );
-  }
-
   async getFileContent(ref: string, filePath: string): Promise<string> {
     try {
       return await this.execGit(`show ${ref}:${filePath}`);

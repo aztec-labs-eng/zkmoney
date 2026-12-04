@@ -21,6 +21,14 @@ this copy comes from at commit f1f1eeb. The original license is retained in
 - **Any worktree.** **Local Review: Set Review Worktree** reviews another
   worktree of the repository from this window. The panel reads that
   worktree's branch, files and `.vscode/local-reviews`, and its header names it.
+- **Stacks.** **Local Review: Review Stack…** reviews every worktree of a
+  change at once. `start-review` writes one stack file per umbrella issue to
+  `$(git rev-parse --git-common-dir)/local-review/stacks/<UMBRELLA-ID>.json`,
+  with the worktrees in stack order and the base each one diffs against.
+  Changed Files and Comments show a node per worktree, **Step through** walks
+  the To do threads of all of them in stack order, and each thread writes to
+  its own worktree's `.vscode/local-reviews`. A worktree whose path is gone
+  shows as missing. The same picker returns to a single worktree.
 - **Inline threads** on any line of a diff, through VS Code's native comment
   UI, with reply, **Suggest a Change** (a diff block that `/address-review`
   applies verbatim), and edit and delete on your own comments.
