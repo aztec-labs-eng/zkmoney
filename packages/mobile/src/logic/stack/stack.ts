@@ -9,6 +9,7 @@ export type Tab =
   /** Send to an address, which Send opens. */
   | "address"
   | "contacts"
+  | "requests"
   | "settings"
   | "notifications"
 
@@ -18,8 +19,8 @@ export type Tab =
  */
 export type BarTab = "wallet"
 
-/** A page that Contacts opens over. */
-export type Opener = Exclude<Tab, "contacts">
+/** A page that Contacts opens over. Requests opens over Contacts alone. */
+export type Opener = Exclude<Tab, "contacts" | "requests">
 
 /** A page in a tab's stack: one of the app's pages, or someone's page on top of one. */
 export type Page = Tab | "person"
@@ -57,6 +58,7 @@ function pagesOf(tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
   if (tab === "wallet") return [tab]
   if (tab === "contacts") return [...pagesOf(contactsFrom, contactsFrom), "contacts"]
   if (tab === "address") return ["wallet", "send", "address"]
+  if (tab === "requests") return [...pagesOf("contacts", contactsFrom), "requests"]
   return ["wallet", tab]
 }
 

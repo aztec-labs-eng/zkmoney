@@ -1,4 +1,5 @@
 import sendFromWalletCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import errors from "@obsidion/wallet-features/errorCatalog.copy"
 import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import type { FailureCopy } from "../../logic/failure/failure"
 
@@ -17,6 +18,8 @@ export const copy: FailureCopy = {
     // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
     "contact.notUpgraded": "They haven't upgraded yet. Try again once they do.",
     "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
+    /** A request's @tag names another account than the one it was made for. `{tag}` is the payee's. */
+    "contact.requestMismatch": errors["contact.requestMismatch"],
     "sponsorship.paused": "Payments aren't available on this network yet.",
     "sponsorship.feesTooHigh": "Network fees are too high right now. Your money wasn't sent.",
     "bridge.quoteFailed": withdrawCopy.amount.quoteFailed,

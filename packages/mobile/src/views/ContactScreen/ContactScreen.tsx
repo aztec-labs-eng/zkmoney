@@ -13,7 +13,15 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
-import { givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
+import {
+  bubbleFigure,
+  bubbleLabel,
+  givenName,
+  headWords,
+  personOf,
+  requestParty,
+  type Person,
+} from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -150,7 +158,7 @@ export function ContactScreen({
       <ChatScroll empty={chat.length === 0}>
         {chat.length === 0 &&
           (account.chats?.complete ? (
-            <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
+            <EmptyState icon="history-clock" title={copy.empty.title} body={copy.empty.body} />
           ) : (
             <Text variant="caption" tone="secondary" align="center">
               {detailCopy.catchingUp}
@@ -168,11 +176,11 @@ export function ContactScreen({
               )}
               <ChatBubble
                 side={line.side}
-                label={line.label}
+                label={bubbleLabel(line)}
                 icon={line.icon}
                 tone={toneOf(line)}
                 struck={line.struck}
-                amount={line.amount}
+                amount={bubbleFigure(line)}
                 memo={line.memo}
                 time={line.time}
                 tick={line.tick}
@@ -184,12 +192,7 @@ export function ContactScreen({
                 {...(open && {
                   accessibilityLabel: chatCopy.aria.request,
                   onPress: () =>
-                    onOpenRequest({
-                      tag,
-                      id: open.id,
-                      who: { title: words.title, initial: words.initial },
-                      canPay: !!address,
-                    }),
+                    onOpenRequest({ id: open.id, ...requestParty(account.contacts, person) }),
                 })}
               />
             </Fragment>

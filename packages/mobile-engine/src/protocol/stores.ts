@@ -2,9 +2,9 @@
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
-import type { LinkClaim } from "./links"
+import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
-import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
+import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
 import type { WithdrawTo } from "./withdraw"
 
 /**
@@ -42,6 +42,11 @@ export interface BridgedStores {
   notifications: EngineNotifications
   contacts: EngineContacts
   chats: EngineChats
+  /**
+   * The request link `createRequestLink` made last, with what its hand-out shares and its code
+   * holds. Undefined until the first.
+   */
+  requestLink: RequestLinkShare | undefined
   /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
   deposits: RecordsView<EngineDeposit>
   /**
@@ -49,10 +54,15 @@ export interface BridgedStores {
    * and outlives a sign-in. Undefined while no paylink is open.
    */
   linkClaim: LinkClaim | undefined
+  /**
+   * The request link the app opened last, until it closes. The page's own Store, as `linkClaim`.
+   * Undefined while no request link is open.
+   */
+  linkRequest: LinkRequest | undefined
 }
 
 /** The Stores the page holds for itself, which the app reads before any account signs in. */
-export type PageStoreName = "linkClaim"
+export type PageStoreName = "linkClaim" | "linkRequest"
 
 export type StoreName = keyof BridgedStores
 
@@ -72,9 +82,14 @@ export interface StoreRequests {
 export interface BridgedActions {
   /**
    * wallet-features' `sendToContact`: sends the amount to the account `tag` names, and adds them to
-   * the contact book. It asks the app for one signature. `requestId` names the request it pays.
+   * the contact book. It asks the app for one signature. `requestId` names the request it pays, and
+   * `requesterPin` the account a request link was made for, which the send refuses to pay should
+   * `tag` name another (`contact.requestMismatch`).
    */
-  send: { params: Payment & TagQuery & { requestId?: string }; result: Sent }
+  send: {
+    params: Payment & TagQuery & { requestId?: string; requesterPin?: string }
+    result: Sent
+  }
   /**
    * wallet-features' `createSponsoredLink`: puts the amount in a link that whoever holds it can
    * claim. It asks for one signature.

@@ -12,6 +12,7 @@ export type PaymentEvent =
       amount: string
       tag?: string
       requestId?: string
+      requesterPin?: string
       address?: string
       chainId?: number
       someoneElse?: boolean
@@ -63,6 +64,7 @@ export function paymentTransition(
       amount,
       tag,
       requestId,
+      requesterPin,
       address,
       chainId,
       someoneElse,
@@ -74,6 +76,7 @@ export function paymentTransition(
       amount,
       ...(tag && { tag }),
       ...(requestId && { requestId }),
+      ...(requesterPin && { requesterPin }),
       ...(address && { address }),
       ...(chainId !== undefined && { chainId }),
       ...(someoneElse && { someoneElse }),

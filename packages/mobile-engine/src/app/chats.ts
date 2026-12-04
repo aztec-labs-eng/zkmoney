@@ -54,7 +54,7 @@ export function chatLines(
           incoming: open.direction === "incoming",
           amount: String(open.amount),
           ...(open.note && { note: open.note }),
-          reminded: remindedRecently(open.remindedAt, now),
+          reminded: open.direction === "outgoing" && remindedRecently(open.remindedAt, now),
         },
       }),
     }

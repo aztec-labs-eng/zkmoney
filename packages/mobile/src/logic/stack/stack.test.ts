@@ -95,6 +95,23 @@ test("Activity opens over Wallet, so its swipe and Android's back return to Wall
   assert.deepEqual(seen, ["person", "activity", "wallet"])
 })
 
+test("Requests opens over Contacts, so back returns to Contacts, then to the page under it", () => {
+  const requests = at({ tab: "requests", contactsFrom: "send" })
+  assert.deepEqual(stackOf(requests), ["wallet", "send", "contacts", "requests"])
+  assert.deepEqual(stackOf(at({ tab: "requests" })), ["wallet", "contacts", "requests"])
+  assert.deepEqual(backAction(requests, FREE), {
+    kind: "page",
+    to: at({ tab: "contacts", contactsFrom: "send" }),
+  })
+  let where: Where | undefined = requests
+  const seen: Page[] = []
+  while (where) {
+    seen.push(stackOf(where).at(-1)!)
+    where = back(where)
+  }
+  assert.deepEqual(seen, ["requests", "contacts", "send", "wallet"])
+})
+
 test("an open sheet takes back first, including one that cannot be closed", () => {
   for (const where of [at({ tab: "send" }), at({ person: true }), at({})]) {
     assert.equal(backAction(where, { ...FREE, sheet: true }), undefined)

@@ -27,6 +27,7 @@ import {
   DECIMALS,
   demoAsks,
   demoChats,
+  demoNotices,
   demoLink,
   demoState,
   type DemoAsk,
@@ -143,22 +144,32 @@ export function createDemoEngineClient(
   let state: WalletState = demoState(start)
   /** The requests in the chats, which the page would read from its store. */
   let asks: DemoAsk[] = demoAsks(start)
+  /** The requests seen in Notifications, and the ones cleared there. */
+  const marks = { read: new Set<string>(), cleared: new Set<string>() }
+  /** Notifications is open: leaving it marks the requests it listed read. */
+  let notificationsShown = false
   /** A payment runs until it lands or fails: the page takes one at a time. */
   let paying = false
   /** Payments begun and links made so far, which number the next. */
   let made = 0
+  /** Each request link the demo made, by its id. */
+  const requestLinks = new Map<string, string>()
   const listeners = new Set<() => void>()
   const set = (next: WalletState) => {
     state = next
     for (const listener of listeners) listener()
   }
   const account = () => state.account as Required<WalletAccount>
-  /** Changes the account, and draws the chats again from its activity and the requests. */
+  /** Changes the account, and draws the chats and the requests in Notifications again. */
   const setAccount = (change: (current: Required<WalletAccount>) => WalletAccount) => {
     const next = change(account())
     set({
       ...state,
-      account: { ...next, chats: demoChats(next.activity?.items ?? [], asks, clock.now()) },
+      account: {
+        ...next,
+        chats: demoChats(next.activity?.items ?? [], asks, clock.now()),
+        notifications: { items: [], requests: demoNotices(asks, marks) },
+      },
     })
   }
   /** Changes an open request, or removes it: false when no open one has that id and direction. */
@@ -371,7 +382,15 @@ export function createDemoEngineClient(
     },
     createRequestLink: async () => {
       const id = ++made
-      return { url: demoLink("request", id), id: `demo-request-${id}` }
+      const link = { url: demoLink("request", id), id: `demo-request-${id}` }
+      requestLinks.set(link.id, link.url)
+      return link
+    },
+    // The demo publishes nothing: a hand-out gives the link as it was made.
+    shareRequestLink: async ({ id }) => {
+      const url = requestLinks.get(id)
+      if (!url) refuse("invariant", `the demo made no request link ${id}`)
+      return { url }
     },
     abandonContactRequest: async () => null,
     async requestFromContact({ tag: typed, amount, note }) {
@@ -388,6 +407,7 @@ export function createDemoEngineClient(
         kind: "request",
         paid: false,
         link: false,
+        counterparty: { tag: payee.tag, address: payee.address },
         ...(note && { note }),
       }
       asks = [
@@ -473,6 +493,7 @@ export function createDemoEngineClient(
     readScan: async ({ text }) => readDemoScan(text, account(), account().contacts.all),
     // App Review walks the demo alone: a link the phone opens the app with opens nothing in it.
     openLink: async () => ({ kind: "unknown" }),
+    showLink: async () => null,
     closeLink: async () => null,
     readLinkAgain: async () => refuse("invariant", "the demo holds no paylink to read"),
     claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),
@@ -530,8 +551,21 @@ export function createDemoEngineClient(
       max: "$5,000",
       minutes: 7,
     }),
-    // The demo lists no notifications.
-    notificationsAction: async () => null,
+    // The demo's bell lists no entry of its own, only the requests contacts sent.
+    async notificationsAction(params) {
+      const notices = demoNotices(asks, marks)
+      const listed = notices.map(({ id }) => id)
+      if (params.action === "show" || params.action === "hide") {
+        if (notificationsShown && params.action === "hide")
+          for (const id of listed) marks.read.add(id)
+        notificationsShown = params.action === "show"
+      } else if (params.action === "openRequest") {
+        for (const { id, requestId } of notices) if (requestId === params.id) marks.read.add(id)
+      } else if (params.action === "dismissRequest") marks.cleared.add(params.id)
+      else if (params.action === "clear") for (const id of listed) marks.cleared.add(id)
+      setAccount((current) => current)
+      return null
+    },
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
     // The demo's failures are no faults to report: it sends nothing, and Report reads Sent, as the

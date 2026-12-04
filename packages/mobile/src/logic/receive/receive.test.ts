@@ -1,14 +1,17 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, RequestLinkShare } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
 import {
   addressParts,
   depositView,
   funded,
+  linkCopied,
   onItsWay,
   paidRequest,
+  requestLinkCode,
   searchTokens,
+  testNetworkName,
   unfunded,
 } from "./receive.ts"
 
@@ -128,4 +131,130 @@ test("a request link is paid once its paying transfer succeeds, or its request i
   assert.equal(paidRequest([transfer], undefined), undefined)
   assert.equal(paidRequest([{ ...transfer, state: "pending" }], "r1"), undefined)
   assert.equal(paidRequest([{ ...transfer, state: "failed" }], "r1"), undefined)
+})
+
+test("Add money names the test network on a test build, and Ethereum's on mainnet and in the demo", () => {
+  assert.equal(testNetworkName("testnet"), "Sepolia")
+  assert.equal(testNetworkName("sandbox"), "Local test network")
+  assert.equal(testNetworkName("mainnet"), undefined)
+  assert.equal(testNetworkName("Demo"), undefined)
+  assert.equal(testNetworkName(undefined), undefined)
+  assert.equal(testNetworkName("constructor"), undefined)
+})
+
+test("Receive's code holds the full link until the page publishes its short one", () => {
+  const made = { id: "r1", url: "https://wallet.test/pay/ada#full" }
+  const short = "https://wallet.test/request#short"
+  const share = { id: "r1", url: short, qrUrl: made.url, status: "publishing" } as const
+  assert.deepEqual(requestLinkCode(undefined, share), {
+    url: undefined,
+    qrUrl: undefined,
+    status: "idle",
+  })
+  assert.deepEqual(requestLinkCode(made, undefined), {
+    url: made.url,
+    qrUrl: made.url,
+    status: "idle",
+  })
+  // The page already follows a newer link than the one Receive shows.
+  assert.deepEqual(requestLinkCode(made, { ...share, id: "r2" }), {
+    url: made.url,
+    qrUrl: made.url,
+    status: "idle",
+  })
+  assert.deepEqual(requestLinkCode(made, share), {
+    url: short,
+    qrUrl: made.url,
+    status: "publishing",
+  })
+  // A failed publish's share already holds the fresh short link that the next hand-out publishes.
+  const fresh = "https://wallet.test/request#fresh"
+  assert.deepEqual(requestLinkCode(made, { ...share, url: fresh, status: "failed" }), {
+    url: fresh,
+    qrUrl: made.url,
+    status: "failed",
+  })
+  assert.deepEqual(requestLinkCode(made, { ...share, qrUrl: short, status: "ready" }), {
+    url: short,
+    qrUrl: short,
+    status: "ready",
+  })
+})
+
+test("Copy link reads as copied only while a hand-out of the shown link still gives what it copied", () => {
+  const made = { id: "r1", url: "https://wallet.test/pay/ada#full" }
+  const first = "https://wallet.test/request#first"
+  const fresh = "https://wallet.test/request#fresh"
+  const share = (url: string, status: RequestLinkShare["status"], id = "r1"): RequestLinkShare => ({
+    id,
+    url,
+    qrUrl: status === "ready" ? url : made.url,
+    status,
+  })
+  const cases = [
+    {
+      name: "nothing copied",
+      current: made,
+      share: share(first, "idle"),
+      copied: undefined,
+      is: false,
+    },
+    {
+      name: "the short link, publishing",
+      current: made,
+      share: share(first, "publishing"),
+      copied: first,
+      is: true,
+    },
+    {
+      name: "the short link, published",
+      current: made,
+      share: share(first, "ready"),
+      copied: first,
+      is: true,
+    },
+    {
+      name: "the full link, with no short one",
+      current: made,
+      share: undefined,
+      copied: made.url,
+      is: true,
+    },
+    {
+      name: "the short link, after its publish failed",
+      current: made,
+      share: share(fresh, "failed"),
+      copied: first,
+      is: false,
+    },
+    {
+      name: "the failed link, while a retry publishes",
+      current: made,
+      share: share(fresh, "publishing"),
+      copied: first,
+      is: false,
+    },
+    {
+      name: "the fresh link, after the retry",
+      current: made,
+      share: share(fresh, "publishing"),
+      copied: fresh,
+      is: true,
+    },
+    {
+      name: "a link for an amount since changed",
+      current: undefined,
+      share: share(first, "publishing"),
+      copied: first,
+      is: false,
+    },
+    {
+      name: "a link the page replaced",
+      current: made,
+      share: share(first, "publishing", "r2"),
+      copied: first,
+      is: false,
+    },
+  ]
+  for (const c of cases) assert.equal(linkCopied(c.current, c.share, c.copied), c.is, c.name)
 })

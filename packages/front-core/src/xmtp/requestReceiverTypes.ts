@@ -10,6 +10,16 @@ export interface RequestStoreWrites {
   addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }>
   /** The payer turned the request down; `applied: false` = missing row or not pending. */
   decline(requestId: string): Promise<{ applied: boolean }>
+  /**
+   * The requester withdrew the request; `applied: false` = missing row, not one the account was
+   * asked, or not pending.
+   */
+  cancel(requestId: string): Promise<{ applied: boolean }>
+  /**
+   * `requesterTag` sent its request again at `at`, as a reminder. `applied: false` = no pending
+   * request of theirs, or none sent before `at`.
+   */
+  remind(requestId: string, requesterTag: string, at: number): Promise<{ applied: boolean }>
   /** Row lookup for the binding gate. Required when a binding resolver is wired. */
   findById?(requestId: string): Promise<StoredRequestView | null>
 }

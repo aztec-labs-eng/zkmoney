@@ -195,7 +195,8 @@ function FullRequestLanding({
         <ScreenNavBar title={copy.title} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            {copy.unreadable}
+            <div style={{ color: "var(--text-primary)" }}>{copy.unreadable}</div>
+            <div style={{ marginTop: 8 }}>{copy.unreadableBody}</div>
           </div>
         </Card>
       </div>

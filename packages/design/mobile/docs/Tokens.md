@@ -4,8 +4,8 @@ category: Foundations
 
 The design system's values, in `tokens.ts`. `palettes` holds each theme's `color`, `gradient`,
 `tone`, `badge`, `stops` and `shadow`: `@obsidion/design-core`'s dark and light themes, under the
-names the app uses. `space`, `radius`, `opacity`, `size`, `layer`, `layout`, `art`, `skeleton`,
-`motion`, `easing`, `font` and `type` are the same in both themes.
+names the app uses. `space`, `radius`, `opacity`, `size`, `layer`, `layout`, `skeleton`, `motion`,
+`easing`, `font` and `type` are the same in both themes.
 
 The app follows the phone's appearance, so a component takes its colors from the palette of the
 theme the phone shows. `usePalette()` returns that palette. `themedStyles` builds a component's

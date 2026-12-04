@@ -168,6 +168,12 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "send",
     params: { amount: "5.50", tag: "bob", note: "lunch", requestId: "r1" },
   })
+  // One that pays a request link also carries the account the link was made for, which the page checks.
+  const pinned = { ...send, requestId: "r1", requesterPin: "0xb0b" }
+  assert.deepEqual(payRequest("send", pinned, { ...BOB, typed }, BALANCE), {
+    method: "send",
+    params: { amount: "5.50", tag: "bob", note: "lunch", requestId: "r1", requesterPin: "0xb0b" },
+  })
   assert.deepEqual(payRequest("send", form({ amount: "3", target: "link" }), IDLE, BALANCE), {
     method: "createPaylink",
     params: { amount: "3.00" },

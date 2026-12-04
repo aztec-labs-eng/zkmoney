@@ -4,6 +4,7 @@ import {
   derived,
   loadRecords,
   normalizeTag,
+  requestAmountBucket,
   upsertSavedL1WalletContact,
   type Contacts,
   within,
@@ -15,6 +16,7 @@ import {
   sendToContact,
   type SendSession,
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { fireRequestPaid } from "@obsidion/wallet-features/flows/requestOpened"
 import {
   createSponsoredLink,
   recoverSponsoredLink,
@@ -122,13 +124,18 @@ const WORK: Record<string, BusyWork> = {
 
 /**
  * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
- * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it.
+ * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it. A
+ * send that paid a request pins the account it paid, so Try again pays that account or nothing.
  */
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks"> & Pick<WithdrawSession, "withdrawals">,
   op: OperationRecord,
 ): Promise<
-  Pick<PaymentRun, "amount" | "tag" | "requestId" | "url" | "address" | "chainId"> | undefined
+  | Pick<
+      PaymentRun,
+      "amount" | "tag" | "requestId" | "requesterPin" | "url" | "address" | "chainId"
+    >
+  | undefined
 > {
   if (op.flow === "withdraw") {
     const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
@@ -141,11 +148,11 @@ async function paidBy(
     )
   }
   if (op.kind === "send") {
-    const { amountAtomic, token, toTag, requestId } = op.payload
+    const { amountAtomic, token, to, toTag, requestId } = op.payload
     return {
       amount: formatUnits(BigInt(amountAtomic), token.decimals),
       ...(toTag && { tag: toTag }),
-      ...(requestId && { requestId }),
+      ...(requestId && { requestId, requesterPin: to }),
     }
   }
   if (op.kind === "paylink-claim" || op.kind === "paylink-refund") {
@@ -215,10 +222,10 @@ export function bridgedSession(
     payments: {
       send: {
         flow: "send",
-        async run({ tag, amount, note, requestId }, _link, gate) {
+        async run({ tag, amount, note, requestId, requesterPin }, _link, gate) {
           const payee = normalizeTag(tag)
           if (!payee) throw new WalletError("name.invalid", `"${tag}" is not a name`)
-          return sendToContact(
+          const sent = await sendToContact(
             session,
             {
               tag: payee,
@@ -226,6 +233,7 @@ export function bridgedSession(
               amountDisplay: amount,
               ...(note && { note }),
               ...(requestId && { requestId }),
+              ...(requesterPin && { requesterPin }),
               // Paying someone makes them a contact; a saved contact stays as it is.
               saveContact: true,
               walletAsset: WALLET_ASSET,
@@ -233,6 +241,15 @@ export function bridgedSession(
             },
             () => {},
           )
+          // As the web's send screen counts it. A request link's send carries a pin and a contact's
+          // request's doesn't, but Try again on one an earlier page left carries the address it paid.
+          if (requestId && sent.txHash)
+            fireRequestPaid(
+              session.page.platform.telemetry,
+              requesterPin ? "link" : "contact",
+              requestAmountBucket(Number(amount)),
+            )
+          return sent
         },
       },
       createPaylink: {
