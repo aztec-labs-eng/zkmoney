@@ -1,49 +1,45 @@
 import { Modal } from "../ui/parts/Modal"
 import { useState } from "react"
-import { bestEffort } from "@obsidion/core/errors"
+import type { Page } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useAnalytics } from "../lib/analytics"
 import { reportIncludesPasskey, reportReference } from "@obsidion/wallet-features/errorCatalog.copy"
+import { useCopy } from "../ui/parts/hooks"
 import { useErrorModal } from "./errorModal"
-import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
+import { errorReportText, sendErrorReport } from "./shareErrorReport"
 import words from "./ErrorModalHost.copy"
 import type { Network } from "@obsidion/core/constants"
 
 /**
  * The failure on screen in the page's error modal, over every route. The boot failure screen and
  * the app each mount one, never together, and both show the same queue. A copied report is stamped
- * with `now`. `exit` is a way off the page under the modal, offered in it: the modal sits in the
- * top layer, so nothing on the page can be reached while it is open.
+ * with the clock's time, and Copy reads Copied until the beat ends on that clock. `exit` is a way
+ * off the page under the modal, offered in it: the modal sits in the top layer, so nothing on the
+ * page can be reached while it is open.
  */
 export function ErrorModalHost({
   network,
-  now,
+  clock,
   exit,
 }: {
   network: Network
-  now: () => number
+  clock: Pick<Page, "now" | "seconds">
   exit?: { label: string; run: () => void }
 }) {
   const analytics = useAnalytics()
   const errors = useErrorModal()
   const payload = useStore(errors.shown, (shown) => shown[0])
-  const [copyLabel, setCopyLabel] = useState<string>(words.copy)
+  const { copied, copy: copyText } = useCopy(clock)
   const [reportLabel, setReportLabel] = useState<string>(words.report)
 
   if (!payload) return null
 
   const dismiss = () => {
-    setCopyLabel(words.copy)
     setReportLabel(words.report)
     errors.dismiss()
   }
-  // Clipboard denied: the label stays.
-  const copy = () =>
-    bestEffort(
-      "unknown",
-      copyErrorReport(payload, network, now()).then(() => setCopyLabel(words.copied)),
-    )
+  const copy = () => copyText(errorReportText(payload, network, clock.now()))
   const report = async () => {
     setReportLabel(words.sending)
     setReportLabel((await sendErrorReport(payload, analytics)) ? words.sent : words.failed)
@@ -127,7 +123,7 @@ export function ErrorModalHost({
         <>
           <div style={{ display: "flex", gap: 12 }}>
             <PrimaryGradientButton
-              title={copyLabel}
+              title={copied ? words.copied : words.copy}
               buttonStyle="secondary"
               onClick={() => void copy()}
               style={{ flex: 1 }}
