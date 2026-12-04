@@ -26,7 +26,7 @@ import {
   sipaReasonShown,
   type SipaProcessingState,
 } from "../../core/services/deposits/sipaProcessing"
-import { isFirstSipaPayment, sipaCredits } from "../../core/services/deposits/sipaCredits"
+import { sipaCredits } from "../../core/services/deposits/sipaCredits"
 import {
   isAccountMoveSipa,
   isSettledSipaPhase,
@@ -83,7 +83,6 @@ import {
   registrationFor,
   registrationTagForDeposit,
   registrationTagForSipa,
-  tagPriceOf,
   withdrawalExit,
   withdrawalIntent,
   type BackupFee,
@@ -278,8 +277,6 @@ export type FeedItem = Base &
         /** A backup passkey's deposit that was swept: the add ran. */
         added?: true
         tag?: string
-        /** The tag price its fee carries, in the record's units: a registration's first payment. */
-        tagPrice?: bigint
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
@@ -786,8 +783,6 @@ function depositItems(
     : offer?.waiting
     ? ("stuck" as const)
     : undefined
-  // The tag's price came out of the address's first payment before it reached L2.
-  const tagPrice = tag && isFirstSipaPayment(record) ? tagPriceOf(record) : 0n
   return [
     {
       kind: "deposit",
@@ -812,7 +807,6 @@ function depositItems(
         ? { added: true as const }
         : {}),
       tag,
-      ...(tagPrice ? { tagPrice } : {}),
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,

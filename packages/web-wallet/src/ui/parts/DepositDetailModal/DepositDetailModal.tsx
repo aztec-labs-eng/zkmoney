@@ -46,6 +46,7 @@ import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { selectDepositFeeSplit } from "@obsidion/wallet-features/flows/deposit/depositFeeSplit"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
 /** The sheet's badge per phase; the word is `DEPOSIT_PHASE_COPY`'s. */
@@ -77,7 +78,6 @@ export function DepositDetailModal({
   record,
   readsFills,
   registrationTag,
-  tagPrice = 0n,
   bridgeIn,
   exit,
   notice,
@@ -94,8 +94,6 @@ export function DepositDetailModal({
   readsFills: boolean
   /** Set when this SIPA registered a name: the detail names the registration identity. */
   registrationTag?: string
-  /** The tag price the deposit's fee carries, in the record's units. */
-  tagPrice?: bigint
   /** The bridge-in that paid this deposit: the user sent on its origin chain, not on Ethereum. */
   bridgeIn?: {
     record: BridgeInRecord
@@ -153,17 +151,13 @@ export function DepositDetailModal({
       },
       bridged.outputDecimals,
     )
-  // The tag's price came out of the deposit's fee; the sheet lists it on its own line.
-  const tagFigure =
-    showBreakdown && tagPrice > 0n
-      ? usdFigure(formatUnits(tagPrice, rowDecimals ?? DEFAULT_DECIMALS))
-      : undefined
-  const depositFee = tagFigure
-    ? formatUnits(amounts.feeAtomic - tagPrice, rowDecimals ?? DEFAULT_DECIMALS)
-    : amounts.feeDisplay
+  const split = showBreakdown ? selectDepositFeeSplit(record, registrationTag) : undefined
+  const figure = (atomic: bigint) => formatUnits(atomic, rowDecimals ?? DEFAULT_DECIMALS)
+  // A registration's tag price came out of the deposit's fee; the sheet lists it on its own line.
+  const tagFigure = split && split.tagPrice > 0n ? usdFigure(figure(split.tagPrice)) : undefined
   // One fee in dollars: the bridge's and the deposit's, whichever are known. The settlement coin
   // is a dollar coin.
-  const feeParts = [bridgedUsd, showBreakdown ? depositFee : undefined].filter(
+  const feeParts = [bridgedUsd, split && figure(split.fee)].filter(
     (part): part is string => part !== undefined,
   )
   const fee = feeParts.length > 0 ? feeParts.reduce(addDollars) : undefined

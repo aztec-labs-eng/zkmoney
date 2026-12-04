@@ -12,7 +12,7 @@ import { resolveRequests } from "../../../src/engine/messaging/requests"
 import { addr, deposit, E18, feedOf, HOUR, kinds, NOW, request, tx } from "../feedFixtures"
 
 describe("a past payment split out of its record", () => {
-  it("splits a past payment in another token into a row of its own, which carries its address's tag price", () => {
+  it("splits a past payment in another token into a row of its own, with no row for the tag it paid", () => {
     const record = deposit({
       tokenAddress: addr("a1"),
       inboxIndex: "8",
@@ -29,18 +29,15 @@ describe("a past payment split out of its record", () => {
         },
       },
     )
-    expect(kinds(feed.items)).toContain(`deposit:${record.sipaAddress}:7`)
-    // The tag's price came out of the first payment, and its sheet opens on it.
-    const priced = feed.items.filter(
-      (i): i is Extract<FeedItem, { kind: "deposit" }> => i.kind === "deposit" && !!i.tagPrice,
+    expect(kinds(feed.items).sort()).toEqual(
+      [`deposit:${record.sipaAddress}`, `deposit:${record.sipaAddress}:7`].sort(),
     )
-    expect(priced).toEqual([
-      expect.objectContaining({
-        payment: "7",
-        record: expect.objectContaining({ phase: "claimed" }),
-      }),
-    ])
-    const opened = depositDetailItem(feed.bridge, depositDetailId(priced[0]!))
+    // The tag's price came out of the first payment, whose sheet lists it.
+    const past = feed.items.find(
+      (i): i is Extract<FeedItem, { kind: "deposit" }> => i.kind === "deposit" && !!i.payment,
+    )!
+    expect(past).toMatchObject({ payment: "7", record: { phase: "claimed", amount: "4" } })
+    const opened = depositDetailItem(feed.bridge, depositDetailId(past))
     expect(opened?.record).toMatchObject({ inboxIndex: "7", amount: "4" })
   })
 

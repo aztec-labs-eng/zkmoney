@@ -10,7 +10,6 @@ import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
-  depositDetailId,
   depositDetailItem,
   depositDetailOffer,
   isWithdrawalDelayed,
@@ -561,11 +560,6 @@ export function ActivityDetailHost({
             ? [i.bridgeIn]
             : [],
         )[0]
-        const tagPrice = feed.items.flatMap((i) =>
-          i.kind === "deposit" && depositDetailId(i) === depositDetailId(item) && i.tagPrice
-            ? [i.tagPrice]
-            : [],
-        )[0]
         const funder =
           bridgeIn &&
           savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
@@ -590,7 +584,6 @@ export function ActivityDetailHost({
               }
             }
             registrationTag={registrationTagForDeposit(regs, record)}
-            tagPrice={tagPrice}
             exit={
               offer
                 ? {

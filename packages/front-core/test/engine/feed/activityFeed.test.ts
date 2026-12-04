@@ -242,15 +242,19 @@ describe("selectFeed", () => {
   })
 
   // Activity adds up to the balance: the tag's price is part of the one row's fee.
-  it("files a registration as one row that carries its tag price, from the deposit on", () => {
+  it("files a registration that paid for its tag as one row", () => {
     const record = deposit({ registrationFee: (3n * E18).toString() } as never)
-    const registrations = {
-      records: [{ sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" } as never],
-    }
-    const items = (d: SipaDeposit) => feedOf({ deposits: [d] }, { registrations }).items
-    const row = { kind: "deposit", intent: "registration", tag: "ada", tagPrice: (5n * E18) / 2n }
-    expect(items(record)).toEqual([expect.objectContaining(row)])
-    expect(items({ ...record, phase: "pendingClaim" })).toEqual([expect.objectContaining(row)])
+    const feed = feedOf(
+      { deposits: [record] },
+      {
+        registrations: {
+          records: [{ sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" } as never],
+        },
+      },
+    )
+    expect(feed.items).toEqual([
+      expect.objectContaining({ kind: "deposit", intent: "registration", tag: "ada" }),
+    ])
   })
 
   it("keeps the registration row unless a burn from this wallet paid it", () => {
