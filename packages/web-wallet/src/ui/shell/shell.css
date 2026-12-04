@@ -2623,7 +2623,8 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-deposit-actions > * {
   width: 100%;
 }
-.ww-deposit-actions .ww-invite-pill {
+.ww-deposit-actions .ww-invite-pill,
+.ww-deposit-actions .zkm-text-link {
   width: fit-content;
 }
 

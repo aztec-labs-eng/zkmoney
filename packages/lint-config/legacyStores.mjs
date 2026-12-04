@@ -45,6 +45,7 @@ const TAB = {
     "zkm.once.*",
     "pxeBoot.downloadReloads",
     "webwallet.demo",
+    "webwallet.loggingOut",
     "webwallet.preview-config-draft",
     "webwallet.preview-features-draft",
   ],

@@ -42,6 +42,8 @@ export default {
   legend: { clear: "Clear", weak: "At risk", direct: "Exposed" },
   /** A rated address's privacy level. */
   level: { High: "High", Medium: "Medium", Low: "Low" },
+  /** The privacy meter's label: a contact's level, named. */
+  meter: { High: "Privacy: high", Medium: "Privacy: medium", Low: "Privacy: low" },
   /** How the segments add up to each level. */
   rule: { High: "3 green", Medium: "1 or more yellow", Low: "1 or more red" },
   // Proposed copy, pending review.

@@ -550,7 +550,7 @@ function ContactDetail() {
         <PrivacyRating
           variant="pill"
           tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
-          label={badgeCopy.level[rating.level]}
+          label={badgeCopy.meter[rating.level]}
           hideLabel={compact}
           ariaLabel={fmt(copy.privacy, {
             level: badgeCopy.level[rating.level],

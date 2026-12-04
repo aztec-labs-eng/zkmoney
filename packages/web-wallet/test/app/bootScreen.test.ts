@@ -74,6 +74,17 @@ describe("createBootScreen", () => {
     expect(body.dataset.bootLeaving).toBeUndefined()
   })
 
+  it("ends a log-out's boot screen once the next page shows its first screen", async () => {
+    sessionStorage.setItem("webwallet.loggingOut", "")
+    document.documentElement.dataset.loggingOut = ""
+    const release = createBootScreen().hold(COPY)
+    expect(document.documentElement.dataset.loggingOut).toBe("")
+    release()
+    await frame()
+    expect(document.documentElement.dataset.loggingOut).toBeUndefined()
+    expect(sessionStorage.getItem("webwallet.loggingOut")).toBeNull()
+  })
+
   it("shows the newest held label, and the painted line once no hold names one", () => {
     const line = document.createElement("span")
     line.id = "boot-splash-label"

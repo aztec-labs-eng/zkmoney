@@ -6,6 +6,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { createContext, useContext } from "react"
+import { tabStash } from "../platform/storage/tabStash"
 import { sinceLoad } from "../platform/wallClock"
 import { afterAnimations } from "../ui/parts/afterAnimations"
 
@@ -33,6 +34,12 @@ export function createBootScreen(): BootScreen {
   const painted = label?.textContent ?? ""
   let shown = false
   const firstScreen = memoryStore(false)
+  // A log-out's reload says so until the signed-out page shows its first screen.
+  const showFirstScreen = () => {
+    firstScreen.set(true)
+    delete document.documentElement.dataset.loggingOut
+    tabStash.remove("webwallet.loggingOut")
+  }
   let watch: number | undefined
   let stopFade = () => {}
 
@@ -68,7 +75,7 @@ export function createBootScreen(): BootScreen {
         delete document.body.dataset.booting
         delete document.body.dataset.bootLeaving
       }
-      firstScreen.set(true)
+      showFirstScreen()
     })
     const look = () => {
       if (!rootShowsText() && sinceLoad() - since < SPLASH_MAX_WAIT_MS) {
@@ -76,7 +83,7 @@ export function createBootScreen(): BootScreen {
         return
       }
       shown = true
-      firstScreen.set(true)
+      showFirstScreen()
       document.body.dataset.bootLeaving = ""
       // The splash clears once its fade in index.html has ended.
       stopFade = afterAnimations(

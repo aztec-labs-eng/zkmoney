@@ -56,6 +56,7 @@ import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeSt
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
 import { leavePage } from "../platform/storage/pageExit"
+import { tabStash } from "../platform/storage/tabStash"
 import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
 import { enteredIdentity, saveIdentity } from "../session/account"
@@ -136,7 +137,13 @@ export function browserHost(
       enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
       reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },
-    navigation: { leavePage: () => leavePage("/claim"), leaveTo: (path) => leavePage(path) },
+    navigation: {
+      leavePage: () => {
+        tabStash.set("webwallet.loggingOut", "")
+        return leavePage("/claim")
+      },
+      leaveTo: (path) => leavePage(path),
+    },
     storage: platformStorage,
     errors: {
       logoutFailed: (error, retry) =>

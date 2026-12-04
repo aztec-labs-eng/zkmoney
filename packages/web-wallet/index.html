@@ -26,6 +26,12 @@
           document.querySelector('meta[name="theme-color"]').content = "#f4f3f9"
         }
       } catch {}
+      // A log-out reloads the page: its boot screen keeps saying so until the next screen shows
+      // (app/bootScreen.ts).
+      try {
+        if (sessionStorage.getItem("webwallet.loggingOut") !== null)
+          document.documentElement.dataset.loggingOut = ""
+      } catch {}
     </script>
     <title>zk.money</title>
     <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
@@ -141,6 +147,13 @@
         overflow-y: auto;
         z-index: 1;
       }
+      #boot-splash-logging-out,
+      html[data-logging-out] #boot-splash-label {
+        display: none;
+      }
+      html[data-logging-out] #boot-splash-logging-out {
+        display: inline;
+      }
       /* The box turns, not the svg, as the design system's Spinner does. */
       #boot-splash-spinner {
         animation: boot-splash-spin 1.4s linear infinite;
@@ -175,6 +188,7 @@
         </svg>
       </span>
       <span id="boot-splash-label">Loading zk.money…</span>
+      <span id="boot-splash-logging-out">Logging out…</span>
     </div>
     <script type="module" src="/src/boot.tsx"></script>
   </body>

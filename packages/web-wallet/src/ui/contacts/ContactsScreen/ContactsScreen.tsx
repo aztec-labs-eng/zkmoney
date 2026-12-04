@@ -75,7 +75,7 @@ function ContactList({
                 rating && (
                   <PrivacyRating
                     tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
-                    label={badgeCopy.level[rating.level]}
+                    label={badgeCopy.meter[rating.level]}
                   />
                 )
               )

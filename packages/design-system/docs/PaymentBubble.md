@@ -12,5 +12,5 @@ surface say who sent it. Lay bubbles out in a flex column and they align themsel
 
 `struck` and `metaTone="error"` mark a payment that failed or a request that was declined. `actions`
 are 31px capsules under the note, as Decline and "Pay $50.25" on a request; mark the one that pays
-`primary`. `onOpen` makes the bubble's text a button that opens the payment's details, with
-`openLabel` as its name; the actions stay buttons of their own beside it.
+`primary`. `onOpen` makes the whole bubble, its border and small print included, a button that opens the
+payment's details, with `openLabel` as its name; the actions stay buttons of their own beside it.

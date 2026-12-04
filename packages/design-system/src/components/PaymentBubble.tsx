@@ -53,7 +53,7 @@ export function PaymentBubble({
   return (
     <div className="zkm-payment-bubble" data-side={side}>
       <div
-        className={onOpen ? "zkm-hover zkm-payment-bubble__body" : "zkm-payment-bubble__body"}
+        className="zkm-payment-bubble__body"
         role={onOpen ? "button" : undefined}
         tabIndex={onOpen ? 0 : undefined}
         aria-label={onOpen ? openLabel : undefined}

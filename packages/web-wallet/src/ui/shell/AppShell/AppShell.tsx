@@ -530,7 +530,7 @@ export function SidebarLayout({
                         <div ref={setHeaderLead} className={styles.headerHost} />
                       ) : unlocked ? (
                         <TagSearchBar field placeholder={copy.searchNav} />
-                      ) : (
+                      ) : account ? null : (
                         <BrandLockup />
                       )}
                       <div className={styles.topbarActions}>
