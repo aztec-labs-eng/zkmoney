@@ -272,7 +272,6 @@ export function testPage(
     chain,
     demo: testDemo(),
     ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
-    liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,
     pace,

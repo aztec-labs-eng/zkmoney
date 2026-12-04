@@ -156,7 +156,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
-  liveProfilePortal: WebBootConfig["liveProfilePortal"]
   auth: WebAlphaAuthService
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
@@ -310,7 +309,11 @@ export function openPage(
     }),
     ...(demoNow && { now: demoNow }),
   }
-  const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
+  const engine = openEnginePage(
+    platform,
+    { ...config, contractServiceOptions, liveProfilePortal },
+    primed,
+  )
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
   const core = {
@@ -347,7 +350,6 @@ export function openPage(
     ...engine,
     config,
     chain,
-    liveProfilePortal,
     ...core,
     auth,
     signup: createSignupStash(tabStash),

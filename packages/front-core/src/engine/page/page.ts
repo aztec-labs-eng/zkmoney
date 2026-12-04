@@ -869,6 +869,8 @@ export interface PageIdentityConfig extends PageChainConfig {
 export interface PageConfig extends PageIdentityConfig {
   /** What the page's contract service is built from. */
   contractServiceOptions: ContractServiceOptions
+  /** The portal the live profile pins now. */
+  liveProfilePortal: () => Promise<string>
 }
 
 /**
@@ -954,7 +956,12 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
   })
   const chain = openPageChain(
     config,
-    { query, database, client: () => l1PublicClient(config) },
+    {
+      query,
+      database,
+      client: () => l1PublicClient(config),
+      liveProfilePortal: config.liveProfilePortal,
+    },
     config.contractServiceOptions.resolveClassArtifact,
     primed,
   )

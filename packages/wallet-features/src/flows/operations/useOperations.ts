@@ -9,6 +9,8 @@ import {
   type OperationRecord,
   type Operations,
   type Page,
+  type QueryState,
+  type ReadonlyStore,
   type RecordSet,
   type Session,
 } from "@obsidion/front-core/headless"
@@ -52,6 +54,20 @@ export const useUserFlowActive = (session: { page: Pick<Page, "prover"> }): bool
 
 export function useLeavingLosesTransaction(session: OpenSession): boolean {
   return !!useTabBoundOperation(session)
+}
+
+/**
+ * Whether the Reload prompt shows: the page is out of date, Later was not chosen, and a reload
+ * would end no transaction. `later` hides it for the rest of the page.
+ */
+export function useReloadAsked(
+  page: { chain: { outOfDate: ReadonlyStore<QueryState<boolean>> } },
+  session: OpenSession,
+): { asked: boolean; later(): void } {
+  const outOfDate = useStore(page.chain.outOfDate, (s) => s.status === "ready" && s.value)
+  const [later, setLater] = useState(false)
+  const losesTransaction = useLeavingLosesTransaction(session)
+  return { asked: outOfDate && !later && !losesTransaction, later: () => setLater(true) }
 }
 
 const NO_CLOCK = memoryStore(0).readonly
