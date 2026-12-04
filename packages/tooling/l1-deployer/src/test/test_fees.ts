@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import { type FeesBody, feesUnit, parseFeesSeed, readFeesSeed } from '../fees/fees.js';
 import { environmentsDirectory } from '../lib/commands.js';
+import { sharedSeeds } from '../lib/environment.js';
 import { readCurrent, requireAnchor } from '../lib/unit_record.js';
 import { requirePermanentContracts } from '../names/common.js';
 import { addBridge, dependsOn, feesCandidate, feesContract, feesSeed as seed, hex, memoryStore } from './fixtures.js';
@@ -50,7 +51,7 @@ test('every checked-in fees seed parses', () => {
     }
     for (const file of files) {
       const name = file.replace(/\.json$/, '');
-      const id = environment === 'v6-dev' ? `${name}-nightly` : name;
+      const id = sharedSeeds(environment) ? `${name}-nightly` : name;
       readFeesSeed(environment, id);
       count++;
     }
