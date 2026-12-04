@@ -219,7 +219,7 @@ describe("the happy path", () => {
     const record = (await store.get(OWNER))!
     await expect(
       signRotation(deps, record, { prepared, plan: PLAN, fromBlock: 50 }),
-    ).rejects.toMatchObject({ code: "phase" })
+    ).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(deps.sign).not.toHaveBeenCalled()
     expect(await store.get(OWNER)).toEqual(record)
   })

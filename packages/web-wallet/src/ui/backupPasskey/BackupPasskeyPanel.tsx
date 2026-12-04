@@ -3,7 +3,6 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"
 import { useL1Links, whenLabel } from "../parts/detailRows"
 import { shortAddr, toCents, usdFigure } from "../parts/format"
@@ -556,9 +555,9 @@ export function BackupStandIn({
         </p>
       ) : screen.cancelled ? (
         <CancelledLine />
-      ) : backupPasskeySettingsEnabled ? (
+      ) : (
         <KeysLoading />
-      ) : null
+      )
     case "keys":
       return withFailure(<KeysScreen screen={screen} actions={actions} />, failure)
     case "intro":

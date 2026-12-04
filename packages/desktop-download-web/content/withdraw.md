@@ -122,7 +122,7 @@ The fee is shown on the review before you confirm, and comes out of the amount y
   your funds on the portal side, and $0.10 to top up the fee-paying contract.
 - **A withdrawal as USDC, USDT or ETH, and a fresh-address withdrawal with a gas share,** adds the
   swap relayer's tip, priced at the Ethereum gas price at that moment.
-- **Faster** adds the prover tip shown on the Speed row.
+- **Fast** adds the prover tip shown on the Speed row.
 
 ## What to watch for
 

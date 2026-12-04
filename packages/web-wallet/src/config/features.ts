@@ -22,17 +22,5 @@ export const proveTxPerfLogsEnabled = import.meta.env.VITE_PROVE_TX_PERF_LOGS ==
  */
 export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST === "true"
 
-/**
- * Lets a user start adding a backup passkey from the Passkeys sheet in settings
- * (`VITE_BACKUP_PASSKEY_SETTINGS`). Off by default. The rotation signs a real L1 user operation,
- * moves the balance and re-roots the wallet. It must stay off until it takes turns with the
- * upgrade's record update, which uses the same nonce. Off hides the "Add a backup passkey" row and
- * an empty Settings → Account history; a rotation already saved still shows and runs to the end.
- */
-export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SETTINGS === "true"
-
-/** Offers a backup passkey at sign-up where the registration controller installs one. */
-export const backupPasskeySignupEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SIGNUP === "true"
-
 /** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
 export const etherfiEntryShown = false

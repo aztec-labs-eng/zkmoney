@@ -107,6 +107,9 @@ export class OxideTokenContract extends ContractBase {
     /** enumerate_owned_notes(owner: struct, offset: integer) */
     enumerate_owned_notes: ((owner: AztecAddressLike, offset: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** get_tx_amount_cap() */
+    get_tx_amount_cap: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** lock_update_delay() */
     lock_update_delay: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

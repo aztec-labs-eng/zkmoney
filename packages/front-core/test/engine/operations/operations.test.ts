@@ -332,6 +332,24 @@ describe("the move out of the page-wide blob", () => {
     visitor: { ...record({ operationId: "visitor" }), scope: null },
   })
 
+  it("reads a backup funding's failed Operation saved under the code it carried before, and its own", async () => {
+    const { entries, operations } = open()
+    for (const [operationId, code] of [
+      ["before", "unknown"],
+      ["after", "backupPasskey.fundingUnsaved"],
+    ] as const) {
+      await operations.begin(record({ operationId, flow: "withdraw" }))
+      await operations.apply(operationId, { type: "failed", failure: { code }, at: 5 })
+    }
+    const reopened = open(entries).operations
+    expect((await loadRecords(reopened.view)).map((r) => [r.operationId, r.failure])).toEqual(
+      expect.arrayContaining([
+        ["before", { code: "unknown" }],
+        ["after", { code: "backupPasskey.fundingUnsaved" }],
+      ]),
+    )
+  })
+
   it("carries this namespace's records without their scope, and leaves the blob", async () => {
     const { entries, operations } = open(new Map([[OPERATIONS_STORAGE_KEY, blob]]))
     expect(await loadRecords(operations.view)).toEqual([

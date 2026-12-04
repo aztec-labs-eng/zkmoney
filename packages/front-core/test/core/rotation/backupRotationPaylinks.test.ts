@@ -1,4 +1,5 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { TxRejectedError } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   moveRotation,
@@ -8,7 +9,7 @@ import {
 import { moveDeclined } from "../../../src/engine/backup/rotationTransition"
 import { WalletError } from "../../../src/engine/errors"
 import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
-import { harness, receipt } from "./rotationFlowHarness"
+import { harness, heldSendEnded, receipt, refuseWrites } from "./rotationFlowHarness"
 
 describe("taking back paylinks", () => {
   it("takes back each open link, one refund at a time, and plans the move once every refund is checkpointed", async () => {
@@ -107,6 +108,32 @@ describe("taking back paylinks", () => {
     expect(await Promise.all((await store.get(OWNER))!.refunds!.links.map(joined))).toEqual([
       { link: "row-a", state: "planned" },
     ])
+  })
+
+  it("parks a refused refund when neither its link reads nor a write over its claim saves, and logs each", async () => {
+    const { deps, store, asRefund } = harness({ links: ["row-a"] })
+    const diskFull = new Error("disk full")
+    const unread = new Error("rpc")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      asRefund(async (_l, onTxHash) => {
+        await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+        ;(deps.move.refundable as ReturnType<typeof vi.fn>).mockRejectedValueOnce(unread)
+        throw new TxRejectedError(word(0x1ff), new Error("Invalid tx: Invalid proof"), [
+          "Invalid proof",
+        ])
+      }),
+    )
+    refuseWrites(deps, diskFull, heldSendEnded)
+    await store.put(signedRecord("rerooted"))
+    const parked = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(parked.record).toMatchObject({ phase: "attention", attention: "move" })
+    expect(warn.mock.calls.filter(([, err]) => err === unread || err === diskFull)).toEqual([
+      ["[paylink.statusUnread]", unread],
+      ["[backupPasskey.recordUnsaved]", diskFull],
+      ["[backupPasskey.recordUnsaved]", diskFull],
+    ])
+    warn.mockRestore()
   })
 
   it("keeps a refund whose hash was saved before it failed, and settles it by that hash", async () => {
