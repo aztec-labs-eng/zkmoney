@@ -2,7 +2,7 @@
 // One `passkey_ceremony` per sign-in, read from what the sign-in returned or threw.
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { StoredAddressMismatchError } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
 import {
   createPasskeyTelemetry,
   type PasskeyCeremonyProps,
@@ -46,7 +46,12 @@ beforeEach(async () => {
     capabilities: () => new Promise(() => {}),
     pageHideTarget: pageHide,
     // The wallet tracker's reading of its record error (test/lib/passkeyTelemetry.test.ts).
-    extraNames: { StoredAddressMismatchError: { outcome: "refused", reason: "passkey_mismatch" } },
+    extraPredicates: [
+      {
+        test: (e) => e instanceof WalletError && e.code === "passkey.storedAddressMismatch",
+        classification: { outcome: "refused", reason: "passkey_mismatch" },
+      },
+    ],
   })
   harness = await passkeyTelemetryHarness(telemetry)
 })
@@ -121,9 +126,9 @@ describe("the arrival probe", () => {
 
   it("refused by this browser's record reports the refusal with no prompt", async () => {
     const { flow } = await arrive("", ({ io }) =>
-      io.enterWithPasskey.mockRejectedValueOnce(new StoredAddressMismatchError()),
+      io.enterWithPasskey.mockRejectedValueOnce(new WalletError("passkey.storedAddressMismatch")),
     )
-    expect(flow.state.get().refusal?.name).toBe("StoredAddressMismatchError")
+    expect(flow.state.get().refusal).toMatchObject({ code: "passkey.storedAddressMismatch" })
     expect(events).toEqual([
       expect.objectContaining({
         ceremony: "sign_in",
@@ -160,7 +165,7 @@ describe("a prompted sign-in", () => {
     answered(opened, () => nameless(opened.session))
     opened.flow.showPasskeys()
     await flush()
-    expect(opened.flow.state.get().refusal?.name).toBe("GrantedRegistrationError")
+    expect(opened.flow.state.get().refusal).toMatchObject({ name: "GrantedRegistrationError" })
     expect(events).toEqual([expect.objectContaining({ outcome: "succeeded" })])
   })
 

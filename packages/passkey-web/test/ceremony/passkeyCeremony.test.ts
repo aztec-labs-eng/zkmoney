@@ -44,13 +44,9 @@ import {
   decodeUserHandleProvenance,
   encodeUserHandle,
 } from "../../src/ceremony/userHandle.js"
-import {
-  RelatedOriginPasskeyError,
-  isPasskeyCancelled,
-  passkeyWritten,
-} from "../../src/refusals/passkeyErrors.js"
+import { isPasskeyCancelled, passkeyWritten } from "../../src/refusals/passkeyErrors.js"
 import { providerSlugFor } from "../../src/rules/passkeyProviders.js"
-import { IOS_FLOOR_COPY } from "../../src/refusals/refusalCopy.js"
+import { IOS_PASSKEY_FLOOR } from "../../src/browser/userAgentInfo.js"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
 /** A hook that records every signal, and the signals it heard. */
@@ -1653,7 +1649,7 @@ describe("related-origin failures", () => {
         () => undefined,
         (e: unknown) => e,
       )) as Error
-      expect(error.name).toBe("RelatedOriginPasskeyError")
+      expect(error).toMatchObject({ code: "passkey.relatedOrigin" })
       expect(error.cause).toBe(browserError)
       expect(browserRequest).toHaveBeenCalledTimes(1)
       const options = browserRequest.mock.calls[0]![0].publicKey
@@ -1690,9 +1686,9 @@ describe("extension refusals", () => {
 
   it("classifies Bitwarden's assert refusal on a related origin", async () => {
     const error = await rejection("assert", "auth.zk.money", bitwardenRefusal())
-    expect(error).toMatchObject({ name: "RelatedOriginPasskeyError", bitwarden: true })
+    expect(error).toMatchObject({ code: "passkey.relatedOrigin", data: { bitwarden: "true" } })
     const other = new DOMException("RP not authorized", "SecurityError")
-    expect(await rejection("assert", "auth.zk.money", other)).toMatchObject({ bitwarden: false })
+    expect(await rejection("assert", "auth.zk.money", other)).toHaveProperty("data", {})
   })
 
   it("keeps Bitwarden's assert refusal on the same RP", async () => {
@@ -1709,7 +1705,8 @@ describe("extension refusals", () => {
     const iphone = (version: string) =>
       `Mozilla/5.0 (iPhone; CPU iPhone OS ${version} like Mac OS X) AppleWebKit/605.1.15 ` +
       "(KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
-    const extensionCopy = new RelatedOriginPasskeyError().message
+    const belowFloor = { variant: "iosBelowFloor", iosFloor: IOS_PASSKEY_FLOOR }
+    const extension = {}
     const nativeUserAgent = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
     const claim = (userAgent: string) =>
       Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true })
@@ -1724,38 +1721,37 @@ describe("extension refusals", () => {
         claim(iphone("16_7"))
         const browserError = new DOMException("RP not authorized", "SecurityError")
         const error = (await rejection(operation, "auth.zk.money", browserError)) as Error
-        expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
-        expect(error.message).toBe(IOS_FLOOR_COPY)
+        expect(error).toMatchObject({ code: "passkey.relatedOrigin", data: belowFloor })
         expect(error.cause).toBe(browserError)
       },
     )
 
     it.each([
-      ["iOS 18.3.1", iphone("18_3_1"), IOS_FLOOR_COPY],
-      ["an iPhone with no version", "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15", extensionCopy],
+      ["iOS 18.3.1", iphone("18_3_1"), belowFloor],
+      ["an iPhone with no version", "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15", extension],
       [
         "an iPad on iOS 16",
         "Mozilla/5.0 (iPad; CPU OS 16_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
           "Version/16.6 Mobile/15E148 Safari/604.1",
-        IOS_FLOOR_COPY,
+        belowFloor,
       ],
       [
         "a Mac user agent with no touch points",
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
           "Version/16.6 Safari/605.1.15",
-        extensionCopy,
+        extension,
       ],
       [
         "an in-app browser on iOS 16",
         "Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15 " +
           "(KHTML, like Gecko) Mobile/15E148 Instagram 300.0.0.0.0",
-        IOS_FLOOR_COPY,
+        belowFloor,
       ],
-    ])("picks the wording for %s", async (_, userAgent, copy) => {
+    ])("picks the wording for %s", async (_, userAgent, data) => {
       claim(userAgent)
       const browserError = new DOMException("RP not authorized", "SecurityError")
-      const error = (await rejection("assert", "auth.zk.money", browserError)) as Error
-      expect(error.message).toBe(copy)
+      const error = await rejection("assert", "auth.zk.money", browserError)
+      expect(error).toHaveProperty("data", data)
     })
 
     it("says an iPad asking for the desktop site on iOS 16 needs a newer iOS, as an iPhone", async () => {
@@ -1766,8 +1762,8 @@ describe("extension refusals", () => {
       Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true })
       try {
         const browserError = new DOMException("RP not authorized", "SecurityError")
-        const error = (await rejection("assert", "auth.zk.money", browserError)) as Error
-        expect(error.message).toBe(IOS_FLOOR_COPY)
+        const error = await rejection("assert", "auth.zk.money", browserError)
+        expect(error).toMatchObject({ code: "passkey.relatedOrigin", data: belowFloor })
       } finally {
         Reflect.deleteProperty(navigator, "maxTouchPoints")
       }

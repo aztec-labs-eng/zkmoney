@@ -40,7 +40,7 @@ import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasske
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { BackupScreenPasskey } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import type { EntryConditions } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import { backupRefusal, type BackupCreationDriver } from "../../src/platform/auth/backupCreation"
+import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
 import {
   seededRotations,
@@ -428,6 +428,5 @@ export function makeFlowDeps(
 export const BACKUP_PASSKEY: BackupScreenPasskey = {
   isCancelled: isPasskeyCancelled,
   written: passkeyWritten,
-  backupRefusal,
   providerName: providerNameFor,
 }
