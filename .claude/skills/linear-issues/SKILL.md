@@ -1,12 +1,12 @@
 ---
 name: linear-issues
-description: Write a change's Linear issues in the team's shape - an umbrella with one sub-issue per PR, each with a plain title, a short body and an Excalidraw diagram. Use when the user asks to create or update the Linear issues for a plan or a branch, after plan-task's go, and when create-pr finds a branch with no sub-issue.
+description: Write a change's Linear issues in the team's shape - an umbrella with one sub-issue per PR, each with a plain title, a short body and an Excalidraw diagram. Use when the user asks to create or update the Linear issues for a plan or a branch, and when create-pr finds a branch with no sub-issue.
 argument-hint: "[umbrella ZKM-n] [plan or branch]"
 ---
 
 # Write the Linear issues
 
-Each PR implements one sub-issue, and each sub-issue has exactly one PR. Its parent is the umbrella: the outcome that all its PRs reach together. A change of one PR still has an umbrella.
+Each PR implements one sub-issue, and each sub-issue has exactly one PR. Its parent is the umbrella: the outcome that all its PRs reach together. A change of one PR still has an umbrella. `pr-policy` fails a PR whose sub-issue has no parent or no diagram, or that another PR already names.
 
 The input is an agreed plan, or a branch whose code already exists. For a branch, read `git log` and the diff against its base to learn what each PR changes.
 
