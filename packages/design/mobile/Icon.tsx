@@ -37,6 +37,7 @@ const glyphs = {
   "clock": icons.clock,
   "clock-outline": icons["clock-outline"],
   "arrow-down-circle": icons["arrow-down-circle"],
+  "at": icons.at,
   "share-box": icons["share-box"],
   "reply": icons.reply,
   "forward": icons.forward,
