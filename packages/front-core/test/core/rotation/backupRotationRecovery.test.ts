@@ -348,12 +348,13 @@ describe("recovery", () => {
   it("notes a recovery only on an attempt parked over its money", async () => {
     const { deps, store } = harness()
     await store.put(signedRecord("funded", { fundings: [funding()] }))
-    await expect(noteRecovery(deps, (await store.get(OWNER))!, RECOVERY)).rejects.toThrow(
-      "moved on",
+    const moved = { code: "backupPasskey.recordMoved" }
+    await expect(noteRecovery(deps, (await store.get(OWNER))!, RECOVERY)).rejects.toMatchObject(
+      moved,
     )
     await store.put(signedRecord("attention", { attention: "corrupt", suspended: "signed" }))
-    await expect(noteRecovery(deps, (await store.get(OWNER))!, RECOVERY)).rejects.toThrow(
-      "moved on",
+    await expect(noteRecovery(deps, (await store.get(OWNER))!, RECOVERY)).rejects.toMatchObject(
+      moved,
     )
   })
 

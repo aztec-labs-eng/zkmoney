@@ -1,0 +1,27 @@
+{
+  "rollupVersion": "2070860440",
+  "claimFpc": {
+    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
+    "salt": "0x08ca18cb71b040d6133b7f1a476e7088ff26ef4b1b3911e05250855fc419dd6b",
+    "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
+  },
+  "feeAsset": {
+    "address": "0xa27ec0006e59f245217ff08cd52a7e8b169e62d2",
+    "codeHash": "0xa228fcc86603d5da2978230b582b03903aedf29d7657a2795d8ba930528e919f"
+  },
+  "pool": {
+    "minFundableBalance": "1000000000000000000000",
+    "amountPerPeriod": "100000000000000000000000",
+    "period": "86400",
+    "idleTimeout": "31536000",
+    "activeUntil": "1799150400",
+    "reserve": "100000000000000000000000"
+  },
+  "converter": {
+    "factoryAddress": "0xfac70eeee259f2140cbbb8e3157b75a52ce39fee",
+    "factoryCodeHash": "0x5bcf2717892edec6f1c69535436c70017f9031d660c1933b1dfc54050dc0fa86",
+    "ethUsdFeedAddress": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "ethUsdFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
+    "targetUsd": "50000000000000000000"
+  }
+}

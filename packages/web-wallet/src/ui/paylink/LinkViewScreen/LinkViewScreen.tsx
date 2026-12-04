@@ -19,7 +19,9 @@ import { openLinkPageFlow } from "@obsidion/wallet-features/flows/paylink/linkPa
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
-import { useSession } from "../../../session/session"
+import { useOpenSession, useSession } from "../../../session/session"
+import { ReloadPrompt } from "../../shell/ReloadPrompt/ReloadPrompt"
+import { useReloadAsked } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import copy from "@obsidion/wallet-features/paylink/LinkViewScreen/LinkViewScreen.copy"
 
@@ -28,16 +30,23 @@ import copy from "@obsidion/wallet-features/paylink/LinkViewScreen/LinkViewScree
  * link, so everything past this point reads the full fragment.
  */
 export function LinkViewScreen() {
+  const session = useSession()
+  const reload = useReloadAsked(session.page, useOpenSession())
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
   const short = useMemo(() => {
     const decoded = decodeLinkFragment(fragment)
     return decoded?.kind === LinkKind.Paylink ? decoded.seed : undefined
   }, [fragment])
-  return short ? (
-    <ShortLinkView key={fragment} seed={short} />
-  ) : (
-    <FullLinkView key={fragment} fragment={fragment} />
+  return (
+    <>
+      {short ? (
+        <ShortLinkView key={fragment} seed={short} />
+      ) : (
+        <FullLinkView key={fragment} fragment={fragment} />
+      )}
+      {reload.asked && <ReloadPrompt onLater={reload.later} />}
+    </>
   )
 }
 

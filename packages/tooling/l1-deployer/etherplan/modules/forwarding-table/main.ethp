@@ -2,7 +2,8 @@
 # fixed for the ID: it lists no rows, and its beneficiary is the first one. So a new row, a new SIPA factory or a
 # beneficiary change never moves the table. Each SIPA factory of name-core pins the table, and checked row calls in
 # the deployment root list the fees of those factories on the row of each token. The table is append-only, so a new
-# Portal for a listed token or a new fee for a listed factory needs a new table ID, and so new SIPA factories.
+# Portal for a listed token or a new fee for a listed factory needs a new table ID, and so new SIPA factories. The
+# table pays the jar of the fee converter, which the fees module creates before setBeneficiary names it.
 
 mixer = var.mixer
 
@@ -41,15 +42,8 @@ output "forwardingTable" {
   value = contracts.forwardingTable.address
 }
 
+# Each row checks the beneficiary, so it waits until the table names it.
 output "beneficiary" {
   value = var.beneficiary
+  after = [calls.setBeneficiary]
 }
-
-execution_assumptions = [
-  {
-    consumer = calls.setBeneficiary
-    location = "args[0]"
-    reference = var.beneficiary
-    reason = "ForwardingTable.sol: setBeneficiary stores the address. A token that the table sends to this address before the funder has code stays at the address."
-  },
-]

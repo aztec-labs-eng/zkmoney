@@ -62,7 +62,6 @@ const OXIDE_CHAIN = {
   feeToken: "L1",
   depositSubsidy: "L1",
   withdrawalSubsidy: "L1",
-  proverSubsidy: "L1",
   plainWithdrawalExecutor: "L1",
   stablecoinWithdrawalExecutor: "L1",
   stablecoinWithdrawalSubsidy: "L1",
@@ -120,9 +119,7 @@ async function addressGroups(
 ): Promise<Group[]> {
   const contractService = await services.contractService.ready(signal)
   const node = withNode ? (await services.wallet.ready(signal)).node : undefined
-  const client = contractService.getOxideClient()
-  await client?.initialize()
-  const tuple = client?.getCurrentTuple() ?? null
+  const tuple = await contractService.oxideTuple()
   const l2 = await Promise.all(
     FLEET_CONTRACTS.map((name) => contractService.getContractAddress(name)),
   )

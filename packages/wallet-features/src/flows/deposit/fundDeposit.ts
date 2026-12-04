@@ -155,12 +155,13 @@ export interface FundDepositDeps {
  * Transfers `amountDisplay` of the token from the connected L1 wallet to `target` (optionally
  * minting first on the sandbox faucet token). `from` pins the sending account to the app's
  * selection. Funds the address the caller is already showing: deriving one here would send to an
- * address the user never saw.
+ * address the user never saw. A wallet that holds less than the amount sends nothing: the call
+ * resolves with the balance it read as the `shortfall`.
  */
 export async function fundDeposit(
   params: FundDepositParams,
   deps: FundDepositDeps,
-): Promise<{ txHash: Hex; address: Address; name: string }> {
+): Promise<{ txHash: Hex; address: Address; name: string } | { shortfall: L1TokenBalance }> {
   const { config, publicClient } = deps
   const receiptPoll = deps.pace.foreignMs(L1_RECEIPT_POLL_MS)
   const onStage = params.onStage ?? (() => {})
@@ -273,20 +274,7 @@ export async function fundDeposit(
 
   // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
   const balance = await deps.balance(account, token)
-  if (balance.raw < amount) {
-    throw new WalletError(
-      "deposit.insufficientBalance",
-      `Not enough ${balance.symbol} — this wallet holds ${balance.display}`,
-      {
-        data: {
-          raw: String(balance.raw),
-          display: balance.display,
-          symbol: balance.symbol,
-          decimals: String(balance.decimals),
-        },
-      },
-    )
-  }
+  if (balance.raw < amount) return { shortfall: balance }
   await params.preflight({ feeDisplay })
   await params.beforeSend?.()
 

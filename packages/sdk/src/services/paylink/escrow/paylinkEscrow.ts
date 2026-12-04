@@ -1,11 +1,11 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import {
-  computeContractAddressFromInstance,
   type ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
 import { type ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { instanceUnderClasses } from "../../helpers/contractClasses.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { assertLinkClass, LINK_CLASS_REFUSAL } from "../link/paylinkInlineCodec.js"
 import { derivePaylinkKeys, type PaylinkKeyMaterial } from "./paylinkKeys.js"
@@ -35,36 +35,13 @@ export async function paylinkEscrowInstance(
   })
 }
 
-/** The same keys' escrow under each of `classIds`, `instance` itself first. */
-export async function escrowInstancesForClasses(
-  instance: ContractInstanceWithAddress,
-  classIds: string[],
-): Promise<ContractInstanceWithAddress[]> {
-  const { address: _, ...fields } = instance
-  const own = instance.currentContractClassId.toString()
-  const others = await Promise.all(
-    classIds
-      .filter((id) => id !== own)
-      .map(async (id) => {
-        const classId = Fr.fromHexString(id)
-        const swapped = {
-          ...fields,
-          currentContractClassId: classId,
-          originalContractClassId: classId,
-        }
-        return { ...swapped, address: await computeContractAddressFromInstance(swapped) }
-      }),
-  )
-  return [instance, ...others]
-}
-
-/** {@link escrowInstancesForClasses} over every class the flavor has had in this deployment. */
+/** The escrow under every class the flavor has had in this deployment, `instance` itself first. */
 export async function escrowInstancesForKnownClasses(
   contractService: Pick<ContractService, "getKnownClassIds">,
   paylinkType: ContractName,
   instance: ContractInstanceWithAddress,
 ): Promise<ContractInstanceWithAddress[]> {
-  return escrowInstancesForClasses(instance, await contractService.getKnownClassIds(paylinkType))
+  return instanceUnderClasses(instance, await contractService.getKnownClassIds(paylinkType))
 }
 
 /**

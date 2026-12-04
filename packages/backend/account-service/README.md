@@ -1,9 +1,8 @@
 # @obsidion/account-service
 
-Obsidion's **name-claim server** for deposit-gated registration
-(`docs/proposals/registration-fee.md`): signs the EIP-712 `NameClaim` that authorizes an L1 account
-to claim an oxide `Registry` name, plus the operator-signed `SignedTerms` issued beside it that set
-the registration fee and minimum deposit for that name.
+Obsidion's **name-claim server** for deposit-gated registration: signs the EIP-712 `NameClaim`
+that authorizes an L1 account to claim an oxide `Registry` name, plus the operator-signed
+`SignedTerms` issued beside it that set the registration fee and minimum deposit for that name.
 
 ## Status
 
@@ -39,7 +38,7 @@ the registration fee and minimum deposit for that name.
   material, no replay counter (the preimage already binds the signature to one exact
   `(nameHash, userAddress)` pair).
 
-**Removed** (`docs/proposals/registration-fee.md`): the a1 gasless-onboarding stack (Pimlico +
+**Removed**: the a1 gasless-onboarding stack (Pimlico +
 self-mode paymaster/bundler, the op-shape allowlist, the per-subject sponsorship-quota ledger, the
 receipt cache) and the X-session + App-Attest credential gates. Migrations 011–013 drop their
 tables.
