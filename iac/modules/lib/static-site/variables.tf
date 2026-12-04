@@ -40,3 +40,15 @@ variable "http_version" {
   type        = string
   default     = "http2and3"
 }
+
+variable "viewer_request_function_code" {
+  description = "Optional cloudfront-js-2.0 viewer-request function source for the default behavior."
+  type        = string
+  default     = null
+}
+
+variable "not_found_page" {
+  description = "Optional bucket path served with HTTP 404 when a key is missing or denied."
+  type        = string
+  default     = null
+}

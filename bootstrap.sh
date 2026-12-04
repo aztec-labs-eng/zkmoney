@@ -263,6 +263,8 @@ function web_deps_outputs {
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
   # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
   echo packages/l1-contracts/src/abis
+  # The forge output itself: l1-deployer's unit tests derive addresses from its artifacts, such as FPCFunderDAI's.
+  echo packages/l1-contracts/solidity/out
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
@@ -315,7 +317,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-faucet)
+app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web)
 function app_builds_patterns {
   web_deps_patterns
   printf '^%s/\n' "${app_dirs[@]}"

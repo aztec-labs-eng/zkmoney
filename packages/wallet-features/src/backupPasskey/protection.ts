@@ -18,13 +18,15 @@ export type ProtectionRecord = {
 
 /**
  * The facts a browser's record of a passkey gives: the passkeys the account had when the browser
- * last wrote it, and whether the passkey lives on one device. A record written before the
- * backup-eligible flag was kept counts as one device only when its creation was judged a security
- * key.
+ * last wrote it, and whether the passkey lives on one device. A record without the backup-eligible
+ * flag counts as one device when its creation was judged a security key, and says nothing
+ * otherwise.
  */
 export function recordProtection(record: ProtectionRecord): ProtectionFacts {
   const deviceBound =
-    record.backupEligible === undefined ? record.securityKey === true : !record.backupEligible
+    record.backupEligible !== undefined
+      ? !record.backupEligible
+      : record.securityKey === true || undefined
   const passkeys = Math.max(record.passkeySet?.length ?? 1, record.backup === undefined ? 1 : 2)
   return { passkeys, deviceBound }
 }

@@ -23,11 +23,6 @@ output "deploy_role_arn" {
   value       = module.deploy.role_arn
 }
 
-output "marketing_role_arn" {
-  description = "Set as AWS_MARKETING_ROLE_ARN in the marketing-production GitHub environment."
-  value       = module.marketing.role_arn
-}
-
 output "slack_alerts_configuration_arn" {
   description = "Amazon Q Developer in chat applications configuration routing the account-owned regional production alert topics to Slack."
   value       = aws_chatbot_slack_channel_configuration.alerts.chat_configuration_arn

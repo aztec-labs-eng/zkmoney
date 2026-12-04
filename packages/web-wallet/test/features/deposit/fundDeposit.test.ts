@@ -138,10 +138,7 @@ describe("fundDeposit balance check", () => {
     }
     await expect(
       fundDeposit(params as unknown as FundDepositParams, { ...deps, balance: async () => short }),
-    ).rejects.toMatchObject({
-      code: "deposit.insufficientBalance",
-      data: { raw: "1000000000000000000", display: short.display, symbol: "DAI", decimals: "18" },
-    })
+    ).resolves.toEqual({ shortfall: short })
     expect(writes).toEqual([])
   })
 })

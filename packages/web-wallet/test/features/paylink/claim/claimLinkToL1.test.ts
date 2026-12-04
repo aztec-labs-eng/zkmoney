@@ -9,6 +9,7 @@ import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import {
@@ -630,6 +631,30 @@ describe("a sponsored claim's preparation", () => {
     expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
   })
 
+  it("fails with the unpublished registration's words while its broadcast waits for an unlock", async () => {
+    const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
+    await seedRegistration(registration)
+    await seedRegistrationRail(registration, { phase: "broadcast" })
+    noteRead.note = { amount: escrowAmount }
+    const d = deps()
+    const { session } = d as unknown as { session: { page: { sponsors: object } } }
+    Object.assign(session.page, { now: () => Date.now() })
+    Object.assign(session.page.sponsors, {
+      rail: async () => ({ sponsor: { fpcAddress: {}, railId: 1, policy: {} } }),
+    })
+    Object.assign(session, {
+      account: fixed("account", { getAddress: () => ({ toString: () => registration.l2Address }) }),
+      // A locked wallet: the broadcast cannot be built yet.
+      auth: { sessionKeys: async () => undefined },
+    })
+    const failure = await claimSponsoredLink(d, "frag", undefined, {
+      fundRegistration: true,
+    }).catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: "registration.fundingUnpublished" })
+    expect(errorMessage(failure)).toBe(catalogCopy["registration.fundingUnpublished"])
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
   it("fails with a step's own error inside the budget", async () => {
     const refused = registrationPendingError({ pending: "message" })
     const d = deps()
@@ -717,6 +742,38 @@ describe("a link's submit boundary", () => {
     expect(sent).not.toHaveBeenCalled()
     expect(err).toMatchObject({ message: "quota exceeded" })
     expect(err).not.toBeInstanceOf(TxInFlightError)
+  })
+})
+
+describe("a funding claim whose send a passkey refuses", () => {
+  afterEach(() => {
+    noteRead.note = undefined
+  })
+
+  it("fails the registration's burn as withdrawal.failed, the refusal's code kept as the detail", async () => {
+    const registration = pendingRecord({ terms: ticketBoundTerms() })
+    await seedRegistration(registration)
+    noteRead.note = { amount: escrowAmount }
+    const d = deps({ getTxReceipt: async () => ({ status: TxStatus.PENDING }) })
+    const { session } = d as unknown as { session: { page: { sponsors: object } } }
+    Object.assign(session.page.sponsors, {
+      rail: async () => ({ sponsor: { fpcAddress: {}, railId: 1, policy: {} } }),
+    })
+    Object.assign(session, {
+      account: fixed("account", { getAddress: () => ({ toString: () => registration.l2Address }) }),
+    })
+    sends.claimSponsoredPaylink.mockRejectedValueOnce(new WalletError("passkey.relatedOrigin"))
+
+    await claimSponsoredLink(d, "frag", undefined, { fundRegistration: true }).catch(() => {})
+
+    const burns = withdrawals()
+      .list.get()
+      .records.filter((r) => r.intent === "registration")
+    expect(burns).toHaveLength(1)
+    expect(burns[0]).toMatchObject({
+      phase: "failed",
+      failure: { code: "withdrawal.failed", detail: "passkey.relatedOrigin" },
+    })
   })
 })
 

@@ -35,6 +35,18 @@ describe("copyErrorReport", () => {
     expect(lines).toHaveLength(7)
   })
 
+  it("writes the error's name and message, and each error it wraps, after the message", async () => {
+    const worker = new Error("Unknown failure")
+    const error = new TypeError(`open failed for ${ADDRESS}`, { cause: worker })
+    const lines = await copied({ title: "T1", message: "M1", error, context: "pxe:boot" })
+    const named = [
+      "Message: M1",
+      "Thrown: TypeError: open failed for [hex]",
+      "Caused by: Error: Unknown failure",
+    ]
+    expect(lines.slice(2, 5)).toEqual(named)
+  })
+
   it("leaves out the lines it has no value for", async () => {
     const lines = await copied({ title: "T1", message: "M1" })
     expect(lines).toHaveLength(5)

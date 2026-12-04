@@ -11,7 +11,7 @@ import {
 } from "@obsidion/front-core"
 import {
   backupAddOptionsFor,
-  BackupPasskeyRefusedError,
+  backupRefused,
   markPasskeyWritten,
   type BackupAddOptions,
   type UserAgentInfo,
@@ -141,7 +141,7 @@ const PLACE: BackupAddOptions = backupAddOptionsFor({
   protonKept: false,
   ignoresHints: false,
   os: "macos",
-  signUpManager: "iCloud Keychain",
+  signUpManager: "Apple Passwords",
 })
 const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
   reach: "ok",
@@ -149,7 +149,7 @@ const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
   protonKept: false,
   ignoresHints: false,
   os: "macos",
-  signUpManager: "iCloud Keychain",
+  signUpManager: "Apple Passwords",
 })
 const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   allowance: ALLOWANCE,
@@ -172,7 +172,6 @@ const NO_ROUTE = entry({ facts: { ...FACTS, routeLive: false } })
 /** A one-key account that may start an add. */
 const start = (over: Partial<BackupScreenInput> = {}): Partial<BackupScreenInput> => ({
   saved: null,
-  addable: true,
   laptop: true,
   entry: entry(),
   ...over,
@@ -677,7 +676,7 @@ export const BACKUP_FIXTURES = {
       picked: "key",
       failure: {
         step: "add",
-        error: new BackupPasskeyRefusedError("key-no-prf", { userAgent: DEVICE }),
+        error: backupRefused("key-no-prf", { userAgent: DEVICE }),
       },
     }),
   },
@@ -690,7 +689,7 @@ export const BACKUP_FIXTURES = {
       failure: {
         step: "add",
         error: markPasskeyWritten(
-          new BackupPasskeyRefusedError("same-manager", { providerName: "iCloud Keychain" }),
+          backupRefused("same-manager", { providerName: "Apple Passwords" }),
         ),
       },
     }),
