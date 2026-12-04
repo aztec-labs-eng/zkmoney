@@ -31,9 +31,8 @@ import {
   isAccountMoveSipa,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
-  sipaSweepKey,
+  sipaSweepParts,
   type SipaDeposit,
-  type SIPAPendingSweep,
 } from "../deposits/sipaDeposits"
 import { upgradeRecipients, upgradeRunsOf, type UpgradeRun } from "../../core/migration/upgradeRuns"
 import { chainUpgradeBatches } from "../../core/migration/chainUpgradeBatches"
@@ -947,39 +946,44 @@ export function arrivingFunds(input: {
   const readAt = (holdingId: string | undefined) =>
     (holdingId === undefined ? balanceReadAt.main : balanceReadAt.holdings?.get(holdingId)) ?? 0
   const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
-  // A spent deposit is history the balance already holds or spent.
-  const spent = (record: SipaDeposit) =>
-    !!record.pendingSweeps?.some((s) => s.inboxIndex === record.inboxIndex && s.spent)
   // The part of its sweep the record reads as.
   const current = (record: SipaDeposit) =>
-    record.pendingSweeps?.find((s) => s.inboxIndex === record.inboxIndex)
-  // A sweep credited in several parts arrives as the sum of its unclaimed parts.
-  const otherParts = (record: SipaDeposit, part: SIPAPendingSweep | undefined) => {
-    if (!part) return 0n
-    const sweep = sipaSweepKey(part.sweepTxHash, part.portal)
-    return (record.pendingSweeps ?? [])
-      .filter((s) => s !== part && !s.spent && sipaSweepKey(s.sweepTxHash, s.portal) === sweep)
-      .reduce((sum, s) => sum + BigInt(s.amount), 0n)
-  }
+    record.pendingSweeps?.find((s) => s.inboxIndex === record.inboxIndex) ??
+    record.sweeps?.find((s) => s.inboxIndex === record.inboxIndex)
+  // A part claimed or spent is history the balance already holds or spent. A read resolved after
+  // its claim landed holds it too, though the record still awaits `claimed`.
+  const waiting = (record: SipaDeposit, index: string | undefined, holdingId: string | undefined) =>
+    !record.claimedInboxIndexes?.includes(index ?? "") &&
+    !record.pendingSweeps?.some((s) => s.inboxIndex === index && s.spent) &&
+    !(
+      !!record.claimLanded &&
+      record.claimLanded.inboxIndex === index &&
+      readAt(holdingId) >= record.claimLanded.at
+    )
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
-  // A read resolved after a claim landed holds it, though the record still awaits `claimed`.
-  const held = ({ claimLanded, inboxIndex }: SipaDeposit, holdingId: string | undefined) =>
-    !!claimLanded && claimLanded.inboxIndex === inboxIndex && readAt(holdingId) >= claimLanded.at
   const previous = input.previousAccount && lower(input.previousAccount)
   for (const record of deposits) {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
-    if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
+    if (!swept(record) || upgrade || toPrevious || input.savingsUnknown) continue
     // A swept record lands where its sweep's portal does: a holding's shares, else Main's. A sweep
     // saved before rows names no portal: it is claimed into Main.
-    const part = current(record)
-    const holdingId = input.savingsPortals?.get(lower(part?.portal ?? ""))
-    if (held(record, holdingId)) continue
-    const net = BigInt(record.netAmount!) + otherParts(record, part)
+    const holdingId = input.savingsPortals?.get(lower(current(record)?.portal ?? ""))
+    // A sweep credited in several parts arrives as the sum of the parts still to land.
+    const own = record.inboxIndex
+    const parts = sipaSweepParts(record, own)
+    let net = waiting(record, own, holdingId) ? BigInt(record.netAmount!) : 0n
+    for (const s of record.pendingSweeps ?? [])
+      if (
+        s.inboxIndex !== own &&
+        parts.has(s.inboxIndex) &&
+        waiting(record, s.inboxIndex, holdingId)
+      )
+        net += BigInt(s.amount)
     if (holdingId === undefined) main += net
     else into(holdingId, worth(holdingId, net))
   }

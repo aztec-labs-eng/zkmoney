@@ -1890,7 +1890,8 @@ async function scanOne(due: DueScan): Promise<void> {
     // lands.
     const sweptAt = await readBlockTimeMs(deps.publicClient, sweep.blockNumber)
     const row = sipaSweepRow(deps.tuple, deps.rows, sweep, intent)
-    const latest = latestPart.get(sipaSweepKey(sweep.txHash, sweep.portal)) === sweep.index
+    const key = sipaSweepKey(sweep.txHash, sweep.portal)
+    const latest = latestPart.get(key) === sweep.index
     // What the sweep took out of the SIPA: which token, since a re-used address can be funded again
     // in another one and attribution names only its first funding, and how much, every funding
     // transfer it settled. A row with one accepted token needs no read for its name, so a failed
@@ -1906,19 +1907,22 @@ async function scanOne(due: DueScan): Promise<void> {
     const whole = tokens.length === 1 ? { token: row.token, gross: found?.gross } : found
     const swept = whole && !latest ? { token: whole.token, gross: undefined } : whole
     // Only the device that started a registration stores its fee, so another device reads it off
-    // the first sweep: what it took less what it credited, tag price included. Amounts in two
-    // tokens can't be subtracted, so a registration paid in a swapped token stays unpriced.
+    // the first sweep: what it took less what its parts credited, tag price included. Amounts in
+    // two tokens can't be subtracted, so a registration paid in a swapped token stays unpriced.
     const before = deps.store.get(sipaAddress) ?? record
+    const credited = sweeps
+      .filter((s) => sipaSweepKey(s.txHash, s.portal) === key)
+      .reduce((sum, s) => sum + s.amount, 0n)
     if (
       intent === "registration" &&
       before?.registrationFee === undefined &&
-      !before?.sweeps?.length &&
-      sweep === sweeps[0] &&
+      !before?.sweeps?.some((s) => sipaSweepKey(s.sweepTxHash, s.portal) !== key) &&
+      sipaSweepKey(sweeps[0]!.txHash, sweeps[0]!.portal) === key &&
       swept?.gross !== undefined &&
-      swept.gross >= sweep.amount &&
+      swept.gross >= credited &&
       swept.token.address.toLowerCase() === row.token.address.toLowerCase()
     )
-      observe(deps, sipaAddress, { registrationFee: (swept.gross - sweep.amount).toString() })
+      observe(deps, sipaAddress, { registrationFee: (swept.gross - credited).toString() })
     // A sweep's fee is its own row's, read for this pass; the record's fee is its latest sweep's. A
     // sweep keeps the fee a pass already saved for it, since the owner may reprice the row before
     // the claim. A sweep's earlier parts pay none.

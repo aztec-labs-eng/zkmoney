@@ -19,9 +19,11 @@ const none = { deposits: [], burns: [], moves: [], rows: [] }
 const deposit = (patch: Partial<SipaDeposit>): SipaDeposit =>
   ({ sipaAddress: SIPA, phase: "broadcast", amount: "800", ...patch } as SipaDeposit)
 
-/** The pending sweep at inbox index 26, through `portal`. */
-const through = (portal: string) =>
-  [{ inboxIndex: "26", sweepTxHash: `0x${"7e".repeat(32)}`, portal }] as SIPAPendingSweep[]
+/** The pending sweep at inbox index 26, through `portal`, crediting `amount`. */
+const through = (portal: string, amount: bigint) =>
+  [
+    { inboxIndex: "26", sweepTxHash: `0x${"7e".repeat(32)}`, portal, amount: amount.toString() },
+  ] as SIPAPendingSweep[]
 
 /** 85 gross, 0.1 tip, 0.3 arrival fee: 84.6 reaches the new balance. */
 const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
@@ -123,7 +125,7 @@ describe("arrivingFunds", () => {
     const shares = 5n * E18
     const landed = deposit({
       phase: "pendingClaim",
-      pendingSweeps: through(SKY_PORTAL),
+      pendingSweeps: through(SKY_PORTAL, shares),
       inboxIndex: "26",
       netAmount: shares.toString(),
       claimLanded: { inboxIndex: "26", at: 500 },
@@ -155,7 +157,7 @@ describe("arrivingFunds", () => {
     const shares = 5n * E18
     const landed = deposit({
       phase: "pendingClaim",
-      pendingSweeps: through(OTHER.toUpperCase().replace("0X", "0x")),
+      pendingSweeps: through(OTHER.toUpperCase().replace("0X", "0x"), shares),
       inboxIndex: "26",
       netAmount: shares.toString(),
       claimLanded: { inboxIndex: "26", at: 500 },

@@ -220,6 +220,23 @@ describe("self-initiated records", () => {
     expect(tagPriceOf(record)).toBe((375n * ONE) / 100n)
   })
 
+  it("takes an unseeded registration's fee from what its first sweep took less what its parts credited", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1, {
+      intentHash: REGISTRATION_HASH,
+      implementation: REGISTRATION_IMPL,
+    })
+    w.pay(sipa.address, 5n * ONE)
+    w.sweep(sipa, 9n, { parts: [ONE / 4n, ONE / 4n, ONE / 4n] })
+
+    await w.pass()
+
+    const record = (await w.get(sipa.address))!
+    const fee = ((425n * ONE) / 100n).toString()
+    expect(record).toMatchObject({ phase: "claimed", registrationFee: fee, fee })
+    expect(tagPriceOf(record)).toBe((375n * ONE) / 100n)
+  })
+
   it("takes a pinned record's missing intent from its event: registration pricing, and backfills it", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(3, {

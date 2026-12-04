@@ -4,9 +4,28 @@ import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import { sipaSweepsReceived } from "../../../src/engine/deposits/sipaDeposits"
+import { depositAmounts } from "../../../src/core/services/deposits/depositAmounts"
+import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
 import { FEE, L2_TOKEN, pipelineWorld } from "./world"
 
 const ONE = 10n ** 18n
+
+/** One address paid 3, swept once and credited in three parts at inbox 7 to 9, not yet scanned. */
+async function threeParts() {
+  const w = await pipelineWorld()
+  const sipa = await w.announced(1)
+  w.pay(sipa.address, 3n * ONE)
+  w.sweep(sipa, 7n, { parts: [ONE - FEE, ONE, ONE] })
+  const arriving = async () =>
+    arrivingFunds({ deposits: await w.records(), burns: [], moves: [], rows: [] }).main
+  // The address's payments as Activity lists them: phase, net and gross.
+  const payments = async () =>
+    sipaCredits((await w.get(sipa.address))!).map(({ record }) => {
+      const { netAtomic, grossAtomic } = depositAmounts(record)
+      return [record.phase, netAtomic, grossAtomic]
+    })
+  return { w, sipa, arriving, payments }
+}
 
 /** One address swept twice, at inbox 7 and 9, observed and not yet claimed. */
 async function twoSweeps(settle = true) {
@@ -123,22 +142,19 @@ describe("claims", () => {
     expect(sipaSweepsReceived(await w.get(sipa.address))).toBe(true)
   })
 
-  it("records a sweep credited in three parts with one gross and one fee; its unclaimed parts arrive", async () => {
-    const w = await pipelineWorld()
-    const sipa = await w.announced(1)
-    w.pay(sipa.address, 3n * ONE)
-    w.sweep(sipa, 7n, { parts: [ONE - FEE, ONE, ONE] })
-    const arriving = async () =>
-      arrivingFunds({ deposits: await w.records(), burns: [], moves: [], rows: [] }).main
+  it("records a sweep credited in three parts with one gross and one fee, one payment of their total; its unclaimed parts arrive", async () => {
+    const { w, sipa, arriving, payments } = await threeParts()
     const total = (amounts: (string | undefined)[]) =>
       amounts.reduce((sum, amount) => sum + BigInt(amount ?? 0), 0n)
 
     await w.scan()
     expect(await arriving()).toBe(3n * ONE - FEE)
+    expect(await payments()).toEqual([["pendingClaim", 3n * ONE - FEE, 3n * ONE]])
 
     w.l2.settle((await w.get(sipa.address))!.pendingSweeps![0]!.messageKey)
     await w.claim()
     expect(await arriving()).toBe(2n * ONE)
+    expect(await payments()).toEqual([["pendingClaim", 3n * ONE - FEE, 3n * ONE]])
 
     await w.pass()
     const { sweeps } = (await w.get(sipa.address))!
@@ -146,6 +162,34 @@ describe("claims", () => {
     expect(total(sweeps!.map((s) => s.grossAmount))).toBe(3n * ONE)
     expect(total(sweeps!.map((s) => s.fee))).toBe(FEE)
     expect(await arriving()).toBe(0n)
+    expect(await payments()).toEqual([["claimed", 3n * ONE - FEE, 3n * ONE]])
+  })
+
+  it("keeps a sweep in parts pending until every part claims, whatever order they land in", async () => {
+    const { w, sipa, arriving, payments } = await threeParts()
+    await w.scan()
+    const [first, , last] = (await w.get(sipa.address))!.pendingSweeps!
+
+    w.l2.settle(last!.messageKey)
+    await w.claim()
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "pendingClaim",
+      claimedInboxIndexes: ["9"],
+    })
+    expect(await arriving()).toBe(2n * ONE - FEE)
+    expect(await payments()).toEqual([["pendingClaim", 3n * ONE - FEE, 3n * ONE]])
+
+    w.l2.settle(first!.messageKey)
+    await w.claim()
+    expect(await arriving()).toBe(ONE)
+
+    await w.pass()
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "claimed",
+      inboxIndex: "9",
+      fee: FEE.toString(),
+    })
+    expect(await payments()).toEqual([["claimed", 3n * ONE - FEE, 3n * ONE]])
   })
 
   it("reads every sweep's readiness at once, before the first claim", async () => {

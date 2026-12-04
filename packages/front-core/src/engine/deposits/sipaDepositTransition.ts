@@ -140,7 +140,48 @@ function createsSipaDeposit(event: SipaDepositEvent): boolean {
   return CREATIONS.has(event.type)
 }
 
-/** The ledger with `entry` in place of any earlier entry for its sweep, in inbox order. */
+/**
+ * The sweep a portal deposit is a part of: its transaction and portal. A portal may credit one sweep
+ * in several parts, each a deposit with an inbox index of its own.
+ */
+export const sipaSweepKey = (txHash: string, portal: string | undefined) =>
+  `${txHash.toLowerCase()}:${portal?.toLowerCase() ?? ""}`
+
+/** Ledger or pending entries grouped by the sweep each is a part of, in order. */
+export function sipaSweeps<T extends { sweepTxHash: string; portal?: string }>(
+  entries: readonly T[],
+): T[][] {
+  const sweeps = new Map<string, T[]>()
+  for (const entry of entries) {
+    const key = sipaSweepKey(entry.sweepTxHash, entry.portal)
+    sweeps.set(key, [...(sweeps.get(key) ?? []), entry])
+  }
+  return [...sweeps.values()]
+}
+
+/**
+ * What each part of the sweep `index` is a part of credited, claimed or pending, by inbox index.
+ * Empty when the record holds no sweep at `index`.
+ */
+export function sipaSweepParts(
+  record: Pick<SipaDeposit, "sweeps" | "pendingSweeps">,
+  index: string | undefined,
+): Map<string, bigint> {
+  // The ledger's entry wins over a pending one at the same index.
+  const entries = [
+    ...(record.pendingSweeps ?? []).map((s) => ({ ...s, credit: s.amount })),
+    ...(record.sweeps ?? []).map((s) => ({ ...s, credit: s.netAmount })),
+  ]
+  const parts = new Map<string, bigint>()
+  const own = entries.find((s) => s.inboxIndex === index)
+  if (!own) return parts
+  const sweep = sipaSweepKey(own.sweepTxHash, own.portal)
+  for (const s of entries)
+    if (sipaSweepKey(s.sweepTxHash, s.portal) === sweep) parts.set(s.inboxIndex, BigInt(s.credit))
+  return parts
+}
+
+/** The ledger with `entry` in place of any earlier entry at its inbox index, in inbox order. */
 export function withSweep(sweeps: readonly SIPASweep[] | undefined, entry: SIPASweep): SIPASweep[] {
   return [...(sweeps ?? []).filter((s) => s.inboxIndex !== entry.inboxIndex), entry].sort((a, b) =>
     BigInt(a.inboxIndex) < BigInt(b.inboxIndex) ? -1 : 1,
@@ -482,13 +523,19 @@ export function sipaDepositTransition(
         claimedInboxIndexes,
         sweeps: withSweep(record.sweeps, event.sweep),
       }
-      // The record reads as its latest sweep: a newer one still pending keeps it pending.
-      const newer = record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index))
+      // The record reads as its latest sweep, as that sweep's latest part: a newer sweep, or another
+      // part of this one, still pending keeps it pending.
+      const sweep = sipaSweepKey(event.sweep.sweepTxHash, event.sweep.portal)
+      const part = (s: { sweepTxHash: string; portal?: string }) =>
+        sipaSweepKey(s.sweepTxHash, s.portal) === sweep
+      const newer = record.pendingSweeps?.some(
+        (s) => s.inboxIndex !== index && (BigInt(s.inboxIndex) > BigInt(index) || part(s)),
+      )
       const next: SipaDeposit = newer
         ? ledgered
         : {
             ...ledgered,
-            ...sipaSweepFields(event.sweep),
+            ...sipaSweepFields(ledgered.sweeps.filter(part).at(-1)!),
             ...(event.endTime === undefined ? {} : { endTime: event.endTime }),
             phase: "claimed",
           }
