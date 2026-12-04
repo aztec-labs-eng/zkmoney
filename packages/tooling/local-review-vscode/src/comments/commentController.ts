@@ -666,7 +666,7 @@ export class ReviewCommentController {
     /** GitHub-style role badge shown next to the author name. */
     private authorLabel(author: string): string | undefined {
         if (author === 'team' || author === 'codex' || author === 'learnings' || author === 'claude'
-            || author === 'guidelines') {
+            || author === 'guidelines' || author === 'scope') {
             return 'AI';
         }
         // Your own name renders as "you" (see toVscodeComment), so no 'you' badge.

@@ -26,7 +26,6 @@ import {
   type Service,
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
-  valueOf,
   createSignupStash,
   type SignupStash,
   type TokenServices,
@@ -58,6 +57,7 @@ import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { createAnalytics, type Analytics } from "../lib/analytics"
+import { createDialogLayers, type DialogLayers } from "./dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
@@ -104,6 +104,7 @@ import {
 import {
   browserPlatform,
   browserProvers,
+  documentVisibility,
   type BrowserPasskey,
   type BrowserPlatform,
 } from "../platform/browserPlatform"
@@ -164,7 +165,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
-  liveProfilePortal: WebBootConfig["liveProfilePortal"]
   auth: WebAlphaAuthService
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
@@ -175,6 +175,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   signup: SignupStash
   /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
   depositSheet: Store<boolean>
+  /** Later was chosen on the Reload prompt: no screen shows it again until the page reloads. */
+  reloadLater: Store<boolean>
   /** What a sign-in takes of the session it starts in. */
   signInDeps: typeof signInDeps
   /** What this build hands a signup on a page that no platform member answers. */
@@ -197,6 +199,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   demo: DemoMode
   /** The wallet entry's: every view before the Page reads the same one. */
   analytics: Analytics
+  /** The wallet entry's: the page's passkey ceremonies report the tab's request to it. */
+  dialogs: DialogLayers
   /** The pre-sign-in screens' holds on the endpoints pill, which a reload would cut short. */
   endpointHolds: Store<number>
   /** The cache the L1 wallet's React hooks read through. */
@@ -282,11 +286,14 @@ export function openPage(
   {
     primed,
     pace = pagePace(),
+    visible = documentVisibility(),
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
     analytics = createAnalytics(captureLanding(wallNow()), demo),
+    dialogs = createDialogLayers(),
     errors,
     l1Wallet: devL1Wallet,
+    teeSignerSource: devTeeSigner,
     bridgeInProvider,
     loaders,
     now: demoNow,
@@ -295,12 +302,16 @@ export function openPage(
     primed?: PrimedReads
     /** The boot's, so the configuration read and the page's polls wait on one pace. */
     pace?: Pace
+    /** The boot's: whether the tab is shown, which the page's polls pause on. */
+    visible?: ReadonlyStore<boolean>
     /** The wallet entry's, which the boot started checking before this page existed. */
     freshOrigin?: FreshOrigin
     /** The wallet entry's, which the views before this page already read. */
     demo?: DemoMode
     /** The wallet entry's, which the views before this page already send through. */
     analytics?: Analytics
+    /** The wallet entry's, which the sheets before this page already follow. */
+    dialogs?: DialogLayers
     /** The wallet entry's, which the views before this page already report through. */
     errors: ErrorModal
     /** A demo page's bridge in place of the profile's. */
@@ -309,6 +320,8 @@ export function openPage(
     loaders?: Partial<PageLoaders>
     /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
+    /** A demo page's TEE signer source in place of the enclave's. */
+    teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
   },
@@ -318,7 +331,7 @@ export function openPage(
   const current = currentSession()
   const host = browserHost(current, analytics, errors.report)
   const platform = {
-    ...browserPlatform(config, pace, {
+    ...browserPlatform(config, pace, visible, {
       ...host,
       provers: browserProvers(noirWasm, host.telemetry, () => engine),
       l1Wallet: browserL1Wallet(wagmi),
@@ -326,7 +339,11 @@ export function openPage(
     }),
     ...(demoNow && { now: demoNow }),
   }
-  const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
+  const engine = openEnginePage(
+    platform,
+    { ...config, contractServiceOptions, liveProfilePortal },
+    primed,
+  )
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
   const core = {
@@ -339,7 +356,14 @@ export function openPage(
   analytics.passkeys.bindClock(ceremonyClock({ now, seconds: engine.seconds }))
   const auth = createAuthService(
     config,
-    { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },
+    {
+      ...core,
+      signing: prover.signing,
+      analytics,
+      now,
+      seconds: engine.seconds,
+      passkeyRequest: dialogs.passkeyRequest,
+    },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -348,13 +372,16 @@ export function openPage(
     loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
   // The Main token's co-signer; it shares every token's fleet signers.
-  const teeSignerSource = createOxideTeeSignerSource({
-    l1RpcUrl: config.l1RpcUrl,
-    l1Chain: config.l1Chain,
-    transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-    connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
-    oxideClient: () => valueOf(contractService)?.getOxideClient(),
-  })
+  const teeSignerSource =
+    devTeeSigner ??
+    createOxideTeeSignerSource({
+      l1RpcUrl: config.l1RpcUrl,
+      l1Chain: config.l1Chain,
+      transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
+      connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
+      tuple: chain.oxideTuple,
+      outOfDate: chain.outOfDate,
+    })
   const tabState = memoryStore<TabState>("pending")
   const { wallet } = engine
   // The page's own node client, for reads a view starts before or without the wallet.
@@ -364,11 +391,11 @@ export function openPage(
     ...engine,
     config,
     chain,
-    liveProfilePortal,
     ...core,
     auth,
     signup: createSignupStash(tabStash),
     depositSheet: memoryStore(false),
+    reloadLater: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
@@ -413,6 +440,7 @@ export function openPage(
     freshOrigin,
     demo,
     analytics,
+    dialogs,
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),

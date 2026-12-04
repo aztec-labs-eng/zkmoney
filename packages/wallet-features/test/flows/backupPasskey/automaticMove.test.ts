@@ -24,7 +24,6 @@ import {
 const PASSKEY: BackupScreenPasskey = {
   isCancelled: () => false,
   written: () => false,
-  backupRefusal: () => undefined,
   providerName: () => undefined,
 }
 /** The funding the pay sent: still landing, or `swept` as the driver last read it. */
