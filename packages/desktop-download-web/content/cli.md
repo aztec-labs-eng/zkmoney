@@ -79,7 +79,7 @@ Derives the account's addresses and looks up its tag.
 
 ### `zkmoney register <tag> [options]`
 
-Claims a tag. Prints a deposit address and amount (15 DAI on mainnet), payable in DAI, USDC or USDT within the 7-day hold.
+Claims a tag. Prints a deposit address and amount (5 DAI on mainnet, or the deployment's minimum if that is higher), payable in DAI, USDC or USDT within the 7-day hold.
 
 | Option | Description |
 | --- | --- |
@@ -319,6 +319,7 @@ Refunds an unclaimed link.
 | `hyperEvm` | USDC, USDT | USDC |
 | `ink` | USDC, USDT | USDC |
 | `linea` | USDC, USDT | USDC |
+| `megaEth` | USDT | none |
 | `monad` | USDC, USDT | USDC |
 | `opMainnet` | USDC, USDT | USDC |
 | `plasma` | USDT | none |
@@ -326,6 +327,7 @@ Refunds an unclaimed link.
 | `polygon` | USDC, USDT | USDC |
 | `sei` | none | USDC |
 | `sonic` | none | USDC |
+| `tempo` | USDC (bridged USDC.e) | none |
 | `unichain` | USDC, USDT | USDC |
 | `worldChain` | USDC | USDC |
 | `xdc` | none | USDC |

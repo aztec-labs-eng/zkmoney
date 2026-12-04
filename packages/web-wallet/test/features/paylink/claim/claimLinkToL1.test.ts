@@ -27,6 +27,7 @@ import {
   ticketBoundTerms,
 } from "../../../support/registrationFixtures"
 import { forceSipaDeposit } from "../../../support/sipaDeposits"
+import { broadcastOperation } from "@obsidion/wallet-features/flows/broadcasts/broadcastOperation"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -586,12 +587,22 @@ describe("a sponsored claim's preparation", () => {
     const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
     await seedRegistration(registration)
     await seedRegistrationRail(registration, { phase: "broadcast" })
+    // An earlier page sent it: its Operation holds the hash.
+    const source = { type: "registration", account: registration.account } as const
+    const operations = testOperations()
+    await operations.begin({
+      operationId: "publish",
+      ...broadcastOperation({ source }),
+      resumable: true,
+    })
+    await operations.apply("publish", { type: "sent", txHash: L2_TX })
+    operations.release("publish")
     await forceSipaDeposit(registration.sipaAddress, {
       broadcast: {
         kind: "registration",
-        source: { type: "registration", account: registration.account },
+        source,
         state: "sent",
-        txHash: L2_TX,
+        operationId: "publish",
         createdAt: 1,
         failures: 0,
       },
@@ -616,6 +627,30 @@ describe("a sponsored claim's preparation", () => {
     expect(settled).toBe(false)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(await claim).toMatchObject({ code: "registration.publishUnsettled" })
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("fails with the unpublished registration's words while its broadcast waits for an unlock", async () => {
+    const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
+    await seedRegistration(registration)
+    await seedRegistrationRail(registration, { phase: "broadcast" })
+    noteRead.note = { amount: escrowAmount }
+    const d = deps()
+    const { session } = d as unknown as { session: { page: { sponsors: object } } }
+    Object.assign(session.page, { now: () => Date.now() })
+    Object.assign(session.page.sponsors, {
+      rail: async () => ({ sponsor: { fpcAddress: {}, railId: 1, policy: {} } }),
+    })
+    Object.assign(session, {
+      account: fixed("account", { getAddress: () => ({ toString: () => registration.l2Address }) }),
+      // A locked wallet: the broadcast cannot be built yet.
+      auth: { sessionKeys: async () => undefined },
+    })
+    const failure = await claimSponsoredLink(d, "frag", undefined, {
+      fundRegistration: true,
+    }).catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: "registration.fundingUnpublished" })
+    expect(errorMessage(failure)).toBe(catalogCopy["registration.fundingUnpublished"])
     expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
   })
 

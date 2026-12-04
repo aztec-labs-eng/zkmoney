@@ -96,7 +96,7 @@ describe("the watch", () => {
   it("publishes a funded, unswept address again once the interval passed, under the bound", async () => {
     const { deps, store, world } = harness()
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
-    const landed = { txHash: word(0x55), l2Block: 7, at: 1 }
+    const landed = { l2Block: 7, at: 1 }
     const publish = (count: number, lastAt: number) => ({ count, lastAt, history: [landed] })
     const funded = (publish: BackupPublish) =>
       signedRecord("funded", { fundings: [funding()], publish })
@@ -191,9 +191,10 @@ describe("the watch", () => {
   })
 
   it("parks a change installed directly while its funding was still landing, keeping the salt", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, payOp } = harness()
     world.shape = { notes: [], depositTotal: 0n, balance: 0n }
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
+    await payOp(funding(), word(30))
     await store.put(signedRecord("funded", { fundings: [funding({ expiresAtMs: 5000 })] }))
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(rerooted.phase).toBe("rerooted")
@@ -236,18 +237,22 @@ describe("the watch", () => {
   })
 
   it("returns a parked attempt to done once nothing can land at its deposit address and nothing is held", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, operations, payOp, fundingsNow } = harness()
     world.balance = 1400n
     world.shape = { notes: [], depositTotal: 0n, balance: 0n }
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
+    await payOp(funding(), word(30))
     await store.put(strandedRecord([funding({ expiresAtMs: 5000 })]))
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done", unswept: true })
+    // The settle Task fails the send, and the chain passes its expiry without it.
+    await operations.resolveSent(deps.node)
     world.clock.t = 5001
     world.finalizedAt = 5001
     const dead = (await resumeRotation(deps, parked)).record
-    expect(dead).toMatchObject({ phase: "attention", fundings: [{ outcome: "dead" }] })
+    expect(dead.phase).toBe("attention")
+    expect((await fundingsNow(dead.fundings))[0]?.state).toBe("dead")
     world.balance = 0n
     const released = (await resumeRotation(deps, dead)).record
     expect(released).toMatchObject({ phase: "done", attention: undefined, unswept: undefined })
@@ -272,7 +277,7 @@ describe("the watch", () => {
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done" })
     release()
-    await expect(stale).rejects.toMatchObject({ code: "phase" })
+    await expect(stale).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(await reopen(storage).get(OWNER)).toEqual(parked)
   })
 
@@ -294,9 +299,10 @@ describe("the watch", () => {
   })
 
   it("takes a settled sweep on a funded attempt parked over its route, and judges its funding there", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, operations, payOp, fundingsNow, landing } = harness()
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValue("route")
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
+    await payOp(funding(), word(30))
     await store.put(
       signedRecord("attention", {
         attention: "route",
@@ -312,18 +318,23 @@ describe("the watch", () => {
     expect(moved).toMatchObject({ phase: "rerooted" })
     expect([moved.attention, moved.suspended]).toEqual([undefined, undefined])
     world.sweep = undefined
-    world.finalizedAt = 5000
+    const late = funding({
+      attemptId: "attempt-2",
+      localId: "wdraw_backup_attempt-2",
+      operationId: "withdraw-attempt-2",
+      expiresAtMs: 100,
+    })
+    await payOp(late, word(31))
+    // The settle Task fails the send, and the chain passes its expiry without it.
+    await operations.resolveSent(deps.node)
+    world.finalizedAt = 101
     await store.put(
-      signedRecord("attention", {
-        attention: "route",
-        suspended: "funded",
-        fundings: [funding({ txHash: word(31), expiresAtMs: 100 })],
-      }),
+      signedRecord("attention", { attention: "route", suspended: "funded", fundings: [late] }),
     )
     const dead = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(dead).toMatchObject({ phase: "attention", suspended: "published" })
-    expect(dead.fundings[0]?.outcome).toBe("dead")
-    expect(cancellable(dead)).toBe(true)
+    expect((await fundingsNow(dead.fundings))[0]?.state).toBe("dead")
+    expect(cancellable(dead, await landing(dead))).toBe(true)
   })
 
   it("watches nothing past the sweep", async () => {
@@ -332,7 +343,7 @@ describe("the watch", () => {
       signedRecord("rerooted", { sweep: { index: "3", blockHash: word(0x60), credited: "1400" } }),
     )
     await expect(watchRotation(deps, (await store.get(OWNER))!)).rejects.toMatchObject({
-      code: "phase",
+      code: "backupPasskey.recordMoved",
     })
     expect((await store.get(OWNER))?.phase).toBe("rerooted")
   })

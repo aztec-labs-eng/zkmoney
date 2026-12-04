@@ -26,7 +26,7 @@ The GitHub `release` environment holds the `DOCKERHUB_USERNAME` and `DOCKERHUB_P
 
 Set `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL`, `OXIDE_PORTAL`, `READ_L1_RPC_URL`, and `AZTEC_NODE_URL`. The CLI accepts equivalent `run` options; use `docker run --rm oxide-relayer:local run --help` to inspect them.
 
-`OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` (`--deployment-env-manifest`) names the releases list, `v<major>/<env>/releases.json`, a schema v5 deployment env manifest that lists every published deployment with a channel. It can be an `https://` URL, a `file://` URL, or a path. Each deployment lists its bridges. The relayer makes one entry for each bridge, from the fields of the deployment and the fields of the bridge, and the entry has the label of its deployment. The deployment supplies the rollup version, enclave URL, Broadcaster, and OperationExecutor. Each bridge supplies the Portal, L2 token, advertised payout token, plain withdrawal executor, subsidies, and FPC funder. The relayer rejects a list with two deployments for one label, two entries for one Portal, or two entries for one label and one token. If the list cannot be read at startup, the relayer logs `Deployment env manifest not available yet` and reads it again every 60 seconds, so you can start a relayer before its deployment is published. If the list is malformed, startup fails.
+`OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` (`--deployment-env-manifest`) names the releases list, `v<major>/<env>/releases.json`, a schema v5 deployment env manifest that lists every published deployment with a channel. It can be an `https://` URL, a `file://` URL, or a path. Each deployment lists its bridges. The relayer makes one entry for each bridge, from the fields of the deployment and the fields of the bridge, and the entry has the label of its deployment. The deployment supplies the rollup version, enclave URL, Broadcaster, and OperationExecutor. Each bridge supplies the Portal, L2 token, advertised payout token, plain withdrawal executor, subsidies, and FPC funder. A bridge may have no FPC funder. Then `fpc-funding` calls only its `FPCFunderFeePool`, if it has one. The relayer rejects a list with two deployments for one label, two entries for one Portal, or two entries for one label and one token. If the list cannot be read at startup, the relayer logs `Deployment env manifest not available yet` and reads it again every 60 seconds, so you can start a relayer before its deployment is published. If the list is malformed, startup fails.
 
 `OXIDE_PORTAL` (`--portal`) pins one entry of that list. While the list does not have that entry, the relayer waits as it does for a list that cannot be read, and the log names the available deployments. The pinned entry's rollup version selects the L2 the process serves: at startup the relayer compares it with the rollup version the Aztec node reports and refuses to start on a mismatch, so a wrong node URL cannot make a process serve another L2. `fpc-funding` and `epoch-proofs`, when enabled, run for the pinned entry only, and its label is the telemetry `service.version`.
 
@@ -84,7 +84,7 @@ The caller of `broadcast` chooses the `payoutToken` of each operation. Thus the 
 
 The read RPC must answer `eth_simulateV1` with validation on; the mode probes `eth_simulateV1` at startup. Without validation, the simulated block can run at a base fee of 0, and the subsidies, which price the base fee and the gas price, then quote less than they pay on chain. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
-See [Relayer](../../engineering-design-docs/relayer.md).
+See [Relayer](../../../docs/oxide-periphery/relayer.md).
 
 ### Priority fee
 
@@ -102,7 +102,7 @@ The relayer pays for gas in ETH and gets paid in tokens, for example DAI or sUSD
 
 ### L1 Operations
 
-The payout model and its formulas are in [the relayer design doc](../../engineering-design-docs/relayer.md#payout-and-profit).
+The payout model and its formulas are in [the relayer design doc](../../../docs/oxide-periphery/relayer.md#payout-and-profit).
 
 The gas limit is 3/2 of the gas that an `eth_simulateV1` run uses, and a second run at that limit confirms it. If that run fails, the relayer doubles the gas limit until a run passes, up to 15M gas, and then requires a payout that covers at least 2/3 of the gas limit. The relayer does not use `eth_estimateGas`, because it runs on a different block than `eth_simulateV1`, because it starts above the gas cap of a transaction (2^24, EIP-7825), where a subsidy can pay a different amount, and because the target controls the limit that it returns.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).

@@ -8,7 +8,6 @@ import {
   loadedRegistrations,
   memoryStore,
   peekClaimStash,
-  quoteExpired,
   registrationRecordForSipa,
   registrationRecoveryNeeded,
   reservedUntil,
@@ -64,7 +63,7 @@ import {
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
-import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { useSession } from "../../../session/session"
@@ -100,6 +99,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
   // Records that cannot be read offer no exit: which sweep the address takes is unknown.
   const unread = useStore(registrations.view, (view) => view.failed)
   const { state: processing } = useSipaProcessing(session, props.sipaAddress)
+  const now = useStore(page.wallClock)
   const [exit, setExit] = useState<NonNullable<ReturnType<typeof depositDetailOffer>>>()
   if (!deposit) return null
   if (exit) {
@@ -118,7 +118,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
     : depositDetailOffer(deposit, {
         processing,
         registration: registrationRecordForSipa(registrations, deposit.sipaAddress) ?? undefined,
-        now: Date.now(),
+        now,
       })
   return (
     <DepositDetailModal
@@ -150,11 +150,11 @@ function BannerLoader({ testId }: { testId?: string }) {
 }
 
 /**
- * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
- * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
- * long the reservation holds. The caller's `ask` renders the plain deposit ask with its hold and
- * waiver note; a quote to refresh, paused registrations and an unpublished address are banners that
- * lead to the pending step. A ticket-funded name reads as claiming while Home claims its link, which
+ * The standing reminder for a name entered before its deposit (free names enter at once, and a
+ * waived reload may enter early): that a deposit is owed and how long the reservation holds. The
+ * caller's `ask` renders the plain deposit ask with its hold and
+ * waiver note. Paused registrations are a banner that opens the deposit sheet, which shows them
+ * paused; an unpublished address is a banner that leads to the pending step. A ticket-funded name reads as claiming while Home claims its link, which
  * also publishes its address. Once funds are in it reads as claiming until the name registers.
  */
 export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode }) {
@@ -213,7 +213,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   if (ticket) {
     const holdEnds = reservedUntil(terms, nowMs)
     const heldFor =
-      holdEnds === undefined ? "" : fmt(copy.ticket.heldFor, { date: formatDateLabel(holdEnds) })
+      holdEnds === undefined
+        ? ""
+        : fmt(copy.ticket.heldFor, { date: formatDateLabel(holdEnds, nowMs) })
     // The burn's record is written before its batch signs, so `submitted` alone would read as sent
     // too early: the page's own claim covers proving and the send. Home claims a ready direct link
     // by itself, so the tap is asked for only once that try is over without a claim.
@@ -430,18 +432,17 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   if (!depositOwed(stage)) return null
   // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
-  const quoteStale = quoteExpired(terms, nowMs)
   const paused = unsignedFallback && chainAmounts === null
   // An unpublished address is not asked for: the pending step's retry publishes it first.
-  const stalled = !quoteStale && !paused && publishStalled
-  // The hold is the headline. The amount it holds is the sheet's to name.
-  const held = quoteStale ? undefined : reservedUntil(terms, nowMs)
+  const stalled = !paused && publishStalled
+  // The hold is the headline. The amount it holds is the sheet's to name. A lapsed quote holds
+  // nothing: the sheet signs it again before it asks.
+  const held = reservedUntil(terms, nowMs)
   const heldLine =
     held === undefined
       ? undefined
-      : fmt(copy.deposit.held, { date: formatDateLabel(held), time: formatTimeLabel(held) })
-  if (!quoteStale && !paused && !stalled)
+      : fmt(copy.deposit.held, { date: formatDateLabel(held, nowMs), time: formatTimeLabel(held) })
+  if (!paused && !stalled)
     return ask([heldLine, feeWaived && copy.deposit.free].filter(Boolean).join(" "))
 
   return (
@@ -450,21 +451,17 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       className="zkm-btn-reset ww-banner ww-banner--activate"
       data-testid="secure-name-notice"
       aria-label={fmt(copy.activateLabel, { tag: record.tag })}
-      onClick={() => navigate(`/claim/${record.tag}`)}
+      onClick={() =>
+        paused ? session.page.depositSheet.set(true) : navigate(`/claim/${record.tag}`)
+      }
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
-          {quoteStale
-            ? copy.deposit.title.stale
-            : paused
-            ? copy.deposit.title.paused
-            : copy.deposit.title.unpublished}
+          {paused ? pausedCopy.title : copy.deposit.title.unpublished}
         </span>
         <span className="ww-banner__body">
-          {quoteStale
-            ? copy.deposit.stale
-            : paused
-            ? REGISTRATIONS_PAUSED_NOTICE
+          {paused
+            ? pausedCopy.notice
             : fmt(copy.deposit.unpublished, { held: heldLine ? `${heldLine} ` : "" })}
         </span>
       </span>

@@ -15,8 +15,8 @@ const lint = migrated({
   moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
-  pageTime: ["src/platform/**", "src/dev/**"],
-  timerFree: ["src/platform/**", "src/dev/**"],
+  pageTime: ["src/**"],
+  timerFree: ["src/**"],
   // Components that still hold text of their own, by the issue whose slice moves it into a copy file.
   copyBaseline: [
     // ZKM-1625
@@ -40,37 +40,6 @@ const lint = migrated({
     "src/ui/onboarding/steps/WelcomeStep.tsx",
     "src/ui/savings/EarningsCalculator.tsx",
     "src/ui/backupPasskey/PasskeysModal.tsx",
-    // ZKM-1945
-    "src/BootGate.tsx",
-    "src/desktopSettings/DesktopSettingsScreen.tsx",
-    "src/dev/PreviewDraftRecovery.tsx",
-    "src/errors/ErrorModalHost.tsx",
-    "src/ui/limits/AboutLimitsSheet.tsx",
-    "src/main.tsx",
-    "src/ui/shell/BootErrorScreen.tsx",
-    "src/ui/parts/BrandLockup.tsx",
-    "src/ui/shell/ConfigNotice.tsx",
-    "src/ui/parts/DepositArt.tsx",
-    "src/ui/parts/EndpointsModal.tsx",
-    "src/ui/parts/FeedbackModals.tsx",
-    "src/ui/parts/L1AddressLabel.tsx",
-    "src/ui/parts/LogoutBlockedModal.tsx",
-    "src/ui/parts/LogoutModal.tsx",
-    "src/ui/parts/OnboardingLayout.tsx",
-    "src/ui/shell/ResetScreen.tsx",
-    "src/ui/shell/UnsupportedBrowser.tsx",
-    "src/ui/parts/Warning.tsx",
-    "src/ui/parts/detailRows.tsx",
-    "src/ui/parts/endpointsEditor.tsx",
-    "src/ui/parts/screening.tsx",
-    "src/ui/parts/ActionWaitScreen.tsx",
-    "src/ui/withdraw/FreshWithdrawalDetailModal.tsx",
-    "src/ui/shell/NameRequiredScreen.tsx",
-    "src/ui/shell/NotFoundScreen.tsx",
-    "src/ui/settings/SettingsScreen.tsx",
-    "src/ui/migration/UpgradeBatchDetailModal.tsx",
-    "src/ui/migration/UpgradeRunDetailModal.tsx",
-    "src/ui/withdraw/WithdrawalDetailModal.tsx",
     // ZKM-1988
     "src/ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.tsx",
     "src/ui/parts/DepositDetailModal/DepositDetailModal.tsx",
@@ -94,7 +63,6 @@ const lint = migrated({
     "test/platform/storage/sealedProofs.test.ts",
     "test/features/operations/keepOpenNotice.test.tsx",
     "test/features/paylink/claim/claimFlow.test.ts",
-    "test/features/onboarding/registration/registrationPayFlow.test.ts",
     "test/features/paylink/claim/ticketClaim.test.ts",
     "test/features/backupPasskey/openLink.test.ts",
     "test/features/backupPasskey/backupFailure.test.ts",
@@ -183,8 +151,8 @@ export default [
   // viewportSettled waits for the visual viewport to stop resizing, and no event marks that end, so
   // its quiet window and its cap stay timers. The file says why beside them.
   { files: ["src/ui/parts/viewportSettled.ts"], rules: { "local/timer-in-view": "off" } },
-  // The browser platform is where the Page's clock comes from, so it hands `Date.now` to the page.
-  { files: ["src/platform/browserPlatform.ts"], rules: { "local/wall-clock": "off" } },
+  // The Page's clock, and the boot's before the Page exists, come from here.
+  { files: ["src/platform/wallClock.ts"], rules: { "local/wall-clock": "off" } },
   // The past-user proof worker runs in its own realm, with no Page to read the time from.
   {
     files: ["src/platform/pastUser/pastUserProof.worker.ts"],

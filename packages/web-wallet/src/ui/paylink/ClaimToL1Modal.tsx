@@ -10,7 +10,7 @@ import {
   withdrawalFeeDisplay,
   paylinkWindowRevert,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -37,6 +37,7 @@ import {
   type WithdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
+import { tokenLabel } from "@obsidion/wallet-features/format"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
@@ -178,6 +179,8 @@ export function ClaimToL1Modal({
   )
   const bridgeRead = useOptionalStore(bridgeAsk ? routeFlow.quote(bridgeAsk) : undefined, undefined)
   const bridge = selectClaimBridge(routeState, routes, amountAtomic, bridgeRead)
+  const landing = bridge?.route.tokens.find((t) => t.symbol === bridge.token)
+  const bridgeLabel = landing ? tokenLabel(landing) : bridge?.token ?? ""
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,
@@ -288,8 +291,7 @@ export function ClaimToL1Modal({
       if (!left.current) onClose()
     } catch (e) {
       const userCancelled = e === cancellation || isPasskeyCancelled(e)
-      if (!userCancelled)
-        analytics.fireEvent("action_failed", { action: "paylink:claim-l1", code: failureCode(e) })
+      if (!userCancelled) actionFailed(analytics.fireEvent, "paylink:claim-l1", e)
       // Past the hand-off the caller's own surface reports the failure.
       if (left.current) return
       if (userCancelled) {
@@ -371,7 +373,7 @@ export function ClaimToL1Modal({
           <b data-testid="claim-bridge-receive">
             {bridge.quote
               ? fmt(claimCopy.bridgeReceive, {
-                  amount: tokenAtomicFloor(bridge.quote.minReceived, bridge.token, bridge.decimals),
+                  amount: tokenAtomicFloor(bridge.quote.minReceived, bridgeLabel, bridge.decimals),
                 })
               : bridge.failed
               ? claimCopy.quoteFailed
@@ -406,7 +408,10 @@ export function ClaimToL1Modal({
         <AssetPicker
           label={claimCopy.token}
           value={bridge.token}
-          options={bridge.route.tokens.map((t) => withdrawalReceiveAsset(t.symbol))}
+          options={bridge.route.tokens.map((t) => ({
+            ...withdrawalReceiveAsset(t.symbol),
+            label: tokenLabel(t),
+          }))}
           onChange={(token) =>
             routeFlow.choose({
               kind: "bridge",
@@ -432,7 +437,7 @@ export function ClaimToL1Modal({
               width={16}
               height={16}
             />
-            {bridge ? bridge.token : receiveOption.symbol}
+            {bridge ? bridgeLabel : receiveOption.symbol}
           </b>
         </div>
       )}

@@ -110,6 +110,7 @@ import copy from "../../parts/ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import {
   routedDetail,
@@ -368,7 +369,7 @@ export function ActivityDetailHost({
     // Straight to the confirm sheet: the row's own status put the button there. A claim that beat
     // it spends the same nullifier, and that revert has its own copy.
     linkRecovery(item) {
-      const row = rowView(item)
+      const row = rowView(item, session.page.now())
       const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
       const { creatorAction: action, paylinkRow } = row
       if (!action || !fragment || !paylinkRow) return
@@ -447,7 +448,7 @@ export function ActivityDetailHost({
               (i.id === detail.item.id ||
                 (!!linkId(detail.item) && linkId(i) === linkId(detail.item))),
           ) ?? detail.item
-        const row = rowView(live)
+        const row = rowView(live, now)
         return (
           <TxDetailModal
             row={row}
@@ -531,6 +532,7 @@ export function ActivityDetailHost({
         return run ? (
           <UpgradeRunDetailModal
             run={run}
+            now={now}
             title={upgradeRunTitle[upgradeRunAccount(session.page.config, run.run)]}
             pricing={upgradePricing}
             onViewDeposit={(deposit) =>
@@ -578,6 +580,12 @@ export function ActivityDetailHost({
                 chainName: acrossBridge(session.page.config)?.chains.find(
                   (c) => c.chainId === bridgeIn.originChainId,
                 )?.name,
+                label: bridgeTokenLabel(
+                  session.page.config,
+                  "in",
+                  bridgeIn.originChainId,
+                  bridgeIn.symbol,
+                ),
               }
             }
             registrationTag={registrationTagForDeposit(regs, record)}
@@ -602,6 +610,7 @@ export function ActivityDetailHost({
         return record && tag ? (
           <TagPurchaseModal
             record={record}
+            now={now}
             tag={tag}
             price={formatUnits(tagPriceOf(record), DEFAULT_DECIMALS)}
             onClose={close}
@@ -689,6 +698,7 @@ export function ActivityDetailHost({
         return shown && request ? (
           <IncomingRequestDetailModal
             request={request}
+            now={now}
             onClose={close}
             onDecline={() => {
               close()

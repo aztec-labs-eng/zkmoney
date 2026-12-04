@@ -23,6 +23,10 @@ const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
 const PROVER_SUBSIDY = '0x000000000000000000000000000000000000000a';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
+const FEE_POOL = '0x000000000000000000000000000000000000000d';
+const FPC_FUNDER_FEE_POOL = '0x000000000000000000000000000000000000000b';
+const FPC = '0x00000000000000000000000000000000000000000000000000000000000000f1';
+const OTHER_FPC = '0x00000000000000000000000000000000000000000000000000000000000000f2';
 
 function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -46,7 +50,16 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
 const SELECTION_FIELDS = ['portal', 'rollupVersion', 'withdrawalProtocol'];
 
 /** The fields that each bridge of a deployment has. The other fields are shared by the deployment. */
-const BRIDGE_FIELDS = ['portal', 'l2Token', 'token', 'proverSubsidy', 'plainWithdrawalExecutor', 'fpcFunder'];
+const BRIDGE_FIELDS = [
+  'bridgeId',
+  'portal',
+  'l2Token',
+  'token',
+  'proverSubsidy',
+  'plainWithdrawalExecutor',
+  'fpcFunder',
+  'fpcBeneficiary',
+];
 
 /** A schema v5 deployment with one bridge for each entry. The shared fields come from the first entry. */
 function deployment(...entries: Record<string, unknown>[]): Record<string, unknown> {
@@ -93,7 +106,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
     expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
-    expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
+    expect(publicConfig.fpcFunder?.toString()).toBe(FPC_FUNDER);
   });
 
   it.each([undefined, 'not an address'])(
@@ -185,6 +198,13 @@ describe('resolveDeploymentEnvManifest', () => {
     );
   });
 
+  it('accepts two entries for one portal that write no FPC funder in different forms', async () => {
+    const { fpcFunder: _dropped, ...noFunder } = entry({ label: 'v5', portal: OTHER_PORTAL });
+    const zero = entry({ label: 'v6', portal: OTHER_PORTAL, fpcFunder: '0x0000000000000000000000000000000000000000' });
+    const manifest = await resolve(document(entry(), noFunder, zero));
+    expect(manifest.historical.map(d => d.label)).toEqual(['v5']);
+  });
+
   it("serves the pinned label's portal for another token as a historical entry", async () => {
     const manifest = await resolve(releases(deployment(entry(), entry({ portal: OTHER_PORTAL, token: OTHER_TOKEN }))));
     expect(manifest.current.publicConfig.portal.toString()).toBe(PORTAL);
@@ -207,8 +227,99 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(document(entry({ operationExecutor: 'garbage' })))).rejects.toThrow(
       /deployment .* \(v4\): operationExecutor "garbage": /,
     );
+  });
+
+  it.each([null, '', '0x0000000000000000000000000000000000000000'])(
+    'reads a bridge whose FPC funder is %j as one without an FPC funder',
+    async fpcFunder => {
+      const { current } = await resolve(document(entry({ fpcFunder })));
+      expect(current.publicConfig.fpcFunder).toBeUndefined();
+    },
+  );
+
+  it('accepts a bridge without an FPC funder', async () => {
     const { fpcFunder: _dropped, ...noFunder } = entry();
-    await expect(resolve(document(noFunder))).rejects.toThrow(/deployment .* \(v4\): fpcFunder missing/);
+    const { current } = await resolve(document(noFunder));
+    expect(current.publicConfig.fpcFunder).toBeUndefined();
+  });
+});
+
+describe('FPCFunderFeePool', () => {
+  function fees(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: 'fee-v4',
+      fpcBeneficiary: FPC,
+      feeAsset: TOKEN,
+      feePool: FEE_POOL,
+      fpcFunderFeePool: FPC_FUNDER_FEE_POOL,
+      jar: '0x000000000000000000000000000000000000000e',
+      releaser: '0x000000000000000000000000000000000000000f',
+      thresholdSetter: '0x0000000000000000000000000000000000000012',
+      ...overrides,
+    };
+  }
+
+  const funder = async (body: string) => (await resolve(body)).fpcFunderFeePool?.toString();
+
+  it.each([
+    ["fund the bridge's FPC", fees(), FPC_FUNDER_FEE_POOL],
+    ['fund another FPC', fees({ fpcBeneficiary: OTHER_FPC }), undefined],
+  ])('reads the funder of fees that %s', async (_case, value, expected) => {
+    expect(await funder(document(entry({ fpcBeneficiary: FPC, fees: value })))).toBe(expected);
+  });
+
+  it('reads no funder from a deployment without fees', async () => {
+    expect(await funder(document(entry({ fpcBeneficiary: FPC })))).toBeUndefined();
+  });
+
+  it('reads the funder of fees that fund the FPC of one bridge of a deployment with several', async () => {
+    const body = releases(
+      deployment(
+        entry({ fpcBeneficiary: FPC, fees: fees() }),
+        entry({ fpcBeneficiary: OTHER_FPC, portal: OTHER_PORTAL, token: OTHER_TOKEN }),
+      ),
+    );
+    expect(await funder(body)).toBe(FPC_FUNDER_FEE_POOL);
+    expect((await resolve(body, OTHER_PORTAL)).fpcFunderFeePool).toBeUndefined();
+  });
+
+  it('reads the funder from any deployment that lists the portal', async () => {
+    const withFees = { fpcBeneficiary: FPC, fees: fees() };
+    const body = document(
+      entry({ fpcBeneficiary: FPC }),
+      entry({ label: 'v5', ...withFees }),
+      entry({ label: 'v6', ...withFees }),
+    );
+    expect(await funder(body)).toBe(FPC_FUNDER_FEE_POOL);
+  });
+
+  it.each([
+    ['name no funder', { fpcFunderFeePool: undefined }],
+    ['name an invalid funder', { fpcFunderFeePool: 'garbage' }],
+  ])('skips fees that %s and reads the funder of another deployment', async (_case, overrides) => {
+    const body = document(
+      entry({ fpcBeneficiary: FPC, fees: fees() }),
+      entry({ label: 'v5', fpcBeneficiary: FPC, fees: fees(overrides) }),
+    );
+    expect(await funder(body)).toBe(FPC_FUNDER_FEE_POOL);
+  });
+
+  it('rejects two different funders for the pinned bridge, naming both', async () => {
+    const other = '0x000000000000000000000000000000000000000c';
+    const body = document(
+      entry({ fpcBeneficiary: FPC, fees: fees() }),
+      entry({ label: 'v5', fpcBeneficiary: FPC, fees: fees({ id: 'fee-v5', fpcFunderFeePool: other }) }),
+    );
+    await expect(resolve(body)).rejects.toThrow(
+      `has more than one FPCFunderFeePool (${FPC_FUNDER_FEE_POOL}, ${other})`,
+    );
+  });
+
+  it('watches a historical portal whatever its fees hold', async () => {
+    const broken = { fpcBeneficiary: FPC, fees: fees({ fpcFunderFeePool: undefined }) };
+    const result = await resolve(document(entry(), entry({ label: 'other', portal: OTHER_PORTAL, ...broken })));
+    expect(result.historical.map(d => d.label)).toEqual(['other']);
+    expect(result.unreadable).toEqual([]);
   });
 });
 

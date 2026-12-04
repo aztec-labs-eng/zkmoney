@@ -1,6 +1,7 @@
 // A signup's passkey made before the claim: held until Activate, given up for a new tag, and its
 // saved account kept for the next claim.
 import { describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
 import { BackupCredentialIdLengthError } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { signupBackup } from "../../../src/app/signupBackup"
@@ -174,5 +175,31 @@ describe("a passkey made before the claim", () => {
     await vi.waitFor(() => expect(flow.state.get().backupPasskey).toBeDefined())
     await flow.rerollDrawnTag()
     expect(front.discardPasskey).not.toHaveBeenCalled()
+  })
+})
+
+describe("a claim only the sign-up passkey may make", () => {
+  it("is not run again on this session: the retry goes to the sign-in that picks the signup up", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
+    const { flow, io, session, navigate } = await open(undefined, "drawn", {}, true)
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const saved = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(saved)
+    io.claimTag.mockRejectedValue(new WalletError("account.firstPasskeyRequired"))
+    flow.createChosenAccount()
+    await flush()
+    flow.activateAccount()
+    await vi.waitFor(() =>
+      expect(flow.state.get()).toMatchObject({ step: "claim", modalBusy: false }),
+    )
+    expect(flow.state.get().modalError).toMatchObject({ kind: "claim" })
+    await flow.claimTagStep()
+    expect(io.claimTag).toHaveBeenCalledOnce()
+    expect(navigate).toHaveBeenCalledWith("/enter", expect.anything())
   })
 })

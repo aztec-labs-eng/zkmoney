@@ -4,131 +4,82 @@ title: zk.money Documentation Index
 
 # zk.money documentation index
 
-This index covers every tracked human-authored document in `docs/`: the Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, or plugin metadata.
+This index lists every document in `docs/`. Package READMEs sit beside their code, and the infrastructure runbooks sit with the Terraform under [`iac/`](../iac/README.md). To run the local stack, use the [`run` skill](../.claude/skills/run/SKILL.md).
 
-Lifecycle labels:
-
-- `current` — maintained description of shipped architecture or behavior.
-- `historical` — retired, superseded, or stale material retained for context only.
-- `proposal` — design that is not implemented.
-- `ops` — operator, deployment, migration, or verification procedure.
-- `contributor` — setup, implementation, upgrade, or authoring guidance.
-
-Product naming is mid-transition from Obsidion to zk.money to Ultra, so all three names still appear in docs and code.
+The copy of a document in this repository is authoritative. Some documents also live in the ZKPassport Notion hub "zk.money protocol docs". If you change one of them and have no Notion access, say in the PR that someone must sync the change to Notion.
 
 ## Architecture
 
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`architecture/README.md`](architecture/README.md) | System overview: components, third parties, environments, and how services find their configuration. Start here. |
-| `current` | [`architecture/edge-and-network.md`](architecture/edge-and-network.md) | Every public hostname, the request path through CloudFront, WAF and the ALB, the svc proxy, edge security layers, and the VPC. |
-| `current` | [`architecture/runtime-flows.md`](architecture/runtime-flows.md) | Sequence diagrams for wallet boot, name claims, campaign checks, metrics, screening, deposits, withdrawals, retired JWK task status and tag links. |
-| `current` | [`architecture/delivery.md`](architecture/delivery.md) | CI checks, staging CD, `Deploy zkMoney`, backend rolls, production releases, PR previews, and CI identities. |
-| `proposal` | [`proposals/kohaku-plugin.md`](proposals/kohaku-plugin.md) | Spike findings for zk.money as a Kohaku SDK plugin: storage on Kohaku's host, network routing, passkey keys, bundle size, the upstream changes, and a draft issue for the Kohaku maintainers. |
+- [`architecture/README.md`](architecture/README.md): the system overview. Start here.
+- [`architecture/edge-and-network.md`](architecture/edge-and-network.md): public hostnames, the CloudFront, WAF and ALB request path, the svc proxy and the VPC.
+- [`architecture/runtime-flows.md`](architecture/runtime-flows.md): sequence diagrams of the main runtime flows.
+- [`architecture/delivery.md`](architecture/delivery.md): CI checks, deploys, backend rolls, releases and PR previews.
 
-Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaign) live with the Terraform: start at [`iac/README.md`](../iac/README.md).
+## Accounts
 
-## Accounts and private state
+- [`account/README.md`](account/README.md): the `ObsidionAccountAlpha` account, its passkeys, entrypoints and authwits.
+- [`account/secret-key.md`](account/secret-key.md): how the master secret key comes from a passkey's WebAuthn PRF.
+- [`account/web-passkey-rps.md`](account/web-passkey-rps.md): the passkey RP of each browser and desktop build.
+- [`account/l1-settled-depth.md`](account/l1-settled-depth.md): why a backup passkey add waits one L1 block, not finality.
 
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`account/README.md`](account/README.md) | Unified `ObsidionAccountAlpha` reference: the passkey set committed into the address (`immutables_hash` preimage), MSK derivation, entrypoints, authwits, and security boundaries. |
-| `ops`     | [`account/web-passkey-rps.md`](account/web-passkey-rps.md)               | Browser and desktop RP selection, deployment order, disposable state and validation.                                                                  |
-| `current` | [`account/secret-key.md`](account/secret-key.md) | Passkey WebAuthn-PRF derivation of the MSK, provider compatibility, persistence, recovery, and failure modes. |
-| `current` | [`account/l1-settled-depth.md`](account/l1-settled-depth.md) | Why the backup passkey add counts an Ethereum block settled one block behind the tip and re-reads the sweep after the re-root instead of waiting for finality: the reorg data, the cost, what it does not cover. |
+## Deposits, withdrawals and savings
 
-## Deposits and withdrawals
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`bridge/sipa-deposits.md`](bridge/sipa-deposits.md) | Current L1→L2 SIPA deposits: fresh counterfactual addresses, resolution and proof checks, sweeping, lazy deposit consumption, phase tracking, recovery, and trust boundaries. |
-| `proposal` | [`bridge/sipa-pipeline.md`](bridge/sipa-pipeline.md) | One L1 observation per tick for every tracked SIPA and flavor: portal deposits by commitment, token flows by topic, holdings by Multicall3, one cursor per deployment, the RPC budget, the stranded-funds gaps and the phased plan. |
-| `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | Current L2→L1 withdrawals: private burn into the plain withdrawal executor, finalization-request broadcast and owner recovery events, proven-message lifecycle, relaying by the wallet's Oxide periphery and self-finalization from recovery data, the L1 `TeeRegistry`, client tracking, delays, and freeze/refund paths. |
-| `current` | [`bridge/savings-moves.md`](bridge/savings-moves.md) | Savings moves between the DAI and sUSDS bridges: how the deployment's Sky feature names them, the protocol fee, release tip and escrow tip a move pays, their DAI unit, the executor that takes each fee and where it goes. |
+- [`bridge/sipa-deposits.md`](bridge/sipa-deposits.md): L1 to L2 deposits through SIPA addresses.
+- [`bridge/withdrawals.md`](bridge/withdrawals.md): L2 to L1 withdrawals.
+- [`bridge/savings-moves.md`](bridge/savings-moves.md): Savings moves between the DAI and sUSDS bridges, and their fees.
 
 ## Oxide periphery
 
-Design documents and scorecards that came from oxide with the code they describe (ZKM-2244). Oxide keeps the documents of the bridges, the TEE and refunds.
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`oxide-periphery/relayer.md`](oxide-periphery/relayer.md) | Relayer: the L1 operations users broadcast on L2, and how the relayer finds, prices, and executes them. |
-| `current` | [`oxide-periphery/subsidy.md`](oxide-periphery/subsidy.md) | Subsidies: the relayer transaction they pay for, and why liveness and no farming hold. |
-| `current` | [`oxide-periphery/fpc-funding.md`](oxide-periphery/fpc-funding.md) | FPC fee-juice funding: the fee converter, the FeePool, and the FeePool funder. |
-| `current` | [`oxide-periphery/l1-user-account-management.md`](oxide-periphery/l1-user-account-management.md) | L1 user accounts: NameRegistry, OxideAccount, AccountMetadataRegistry, Resolver, RegistrationController, and NamePortal. |
-| `current` | [`oxide-periphery/resolver-gateway.md`](oxide-periphery/resolver-gateway.md) | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend. |
-| `contributor` | [`oxide-periphery/migration-tests.md`](oxide-periphery/migration-tests.md) | Inter-rollup migration tests: each pull request moves user funds from every old release to the code under test. |
-| `ops` | [`oxide-periphery/scorecards/oxide-periphery-scorecard.md`](oxide-periphery/scorecards/oxide-periphery-scorecard.md) | Oxide periphery scorecard (L1 and L2): SIPA, pools, account registry, CCIP resolvers, OxideAccount. |
-| `ops` | [`oxide-periphery/scorecards/relayer-scorecard.md`](oxide-periphery/scorecards/relayer-scorecard.md) | Relayer scorecard. |
-| `ops` | [`oxide-periphery/scorecards/resolver-scorecard.md`](oxide-periphery/scorecards/resolver-scorecard.md) | Resolver scorecard. |
-
-## Fees and sponsorship
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`fees/fpc.md`](fees/fpc.md) | ClaimFPC NameClaim subscriptions, quotas, and immutable Merkle policies. Also covers subscription-gated SIPA self-broadcast sponsorship and distinguishes the L1 onboarding paymaster from the development-only SponsorFPC. |
+- [`oxide-periphery/relayer.md`](oxide-periphery/relayer.md): how the relayer finds, prices and runs L1 operations.
+- [`oxide-periphery/subsidy.md`](oxide-periphery/subsidy.md): the subsidies that pay relayers, and why liveness and no farming hold.
+- [`oxide-periphery/fpc-funding.md`](oxide-periphery/fpc-funding.md): FPC fee-juice funding.
+- [`oxide-periphery/l1-user-account-management.md`](oxide-periphery/l1-user-account-management.md): the L1 name and account contracts.
+- [`oxide-periphery/resolver-gateway.md`](oxide-periphery/resolver-gateway.md): the resolver gateway deployment.
+- [`oxide-periphery/migration-tests.md`](oxide-periphery/migration-tests.md): the inter-rollup migration tests.
 
 ## Paylinks and messaging
 
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`paylink/paylinks.md`](paylink/paylinks.md) | Direct paylinks, and the refund of email links older builds made: lifecycle, inline link encoding, reconstruction, claiming, refunds, and known gaps. |
-| `current` | [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md) | Noir escrow contracts, shared note and lifecycle primitives, per-flavor claims, refunds, replay protection, and per-link bindings. |
-| `current` | [`paylink/golden-ticket.md`](paylink/golden-ticket.md) | Paylink golden ticket: the link pays for the recipient's registration, the Noir proof and account-service entitlement behind the ticket schedule, the burn, and the signup, activation and recovery flows. |
-| `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests and the inbox for requests from non-contacts, and ConnectBack delivery and verification. |
+- [`paylink/paylinks.md`](paylink/paylinks.md): paylink lifecycle, encoding, claims and refunds.
+- [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md): the Noir escrow contracts.
+- [`paylink/golden-ticket.md`](paylink/golden-ticket.md): the link that pays for its recipient's registration.
+- [`messaging/xmtp.md`](messaging/xmtp.md): XMTP identity, notifications and payment requests.
 
 ## Protocol migration
 
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Moving a registered account's record and funds to a new Oxide deployment. |
-| `ops` | [`state-migration/v5-snapshot-runbook.md`](state-migration/v5-snapshot-runbook.md) | Moving the wallet's v5 reads to Oxide's snapshot service before the v5 archive node stops: the URL switch, the recovery check and the teardown gate. |
+- [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md): moving an account's record and funds to a new Oxide deployment.
+- [`state-migration/v5-snapshot-runbook.md`](state-migration/v5-snapshot-runbook.md): moving the v5 reads to Oxide's snapshot service.
 
-## Operations and verification
+## Operations
 
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `ops` | [`deploy-runbook.md`](deploy-runbook.md) | Mainnet operator procedure for deploying the L2 Obsidion contracts, funding, validating, and handing off registry state (the L1 `OxideAccountFactory` is oxide's, read from their manifest — not a deploy step). |
-| `ops` | [`named-deployments.md`](named-deployments.md) | Independent playground environment with multiple v6 wallet deployments, active and archive node defaults, and same-origin migration from v5. |
-| `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
-| `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
-| `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, serving the wallet at a public URL behind a tunnel or proxy, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, the email paylink contracts), teardown, and the failure modes that surface as silence. |
-| `ops` | [`triage-runbook.md`](triage-runbook.md) | What `/sf:triage` needs to reproduce a bug report: the trust assumptions that rule reports out of scope, the full-stack profile, logs and databases, and what the local stack cannot reproduce. |
-| `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
-| `ops` | [`ci-metrics.md`](ci-metrics.md) | CI run and job records sent to the shared Loki: what is sent, how to query it, the ingestion key, and re-sending. |
-| `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, release verification, and the wallet geography rollout checks. |
-| `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the country and region on consented wallet events, the gated Postgres precision views, and error reports in Postgres or Sentry. |
-| `ops` | [`cloud-console-read-contract.md`](cloud-console-read-contract.md) | Deprecated. Error-report read contract v1 for consoles: the restricted view and its columns, environment and 90-day visibility, the per-database reader login and its privileges, provisioning effects, migration prerequisites and the change policy. |
-| `ops` | [`cloud-console-maintenance.md`](cloud-console-maintenance.md) | Manual error-report purge and legacy classification: read visibility versus physical deletion and backups, preview and execute commands, Fargate one-off runs, evidence gates, retries and owners. |
-| `ops` | [`limits-validation.md`](limits-validation.md) | Validation of the wallet limits: per-operation limit, shared deposit capacity, pending-deposit reasons and recovery, sponsorship allowance and limits help, with evidence kinds, commands, results, known failures and external gates. |
-| `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | Node, L1 RPC and enclave URLs: their three sources (editor, build, config profile) and why each exists, what a node can and cannot do to the wallet, the L1 boot check and its refusals, where every L1 RPC is checked for `eth_simulateV1`, per-node stores and scan cursors, and the desktop launcher's role. |
-| `current` | [`web-wallet/preview-config-editor.md`](web-wallet/preview-config-editor.md) | Preview-only Settings editor, complete profile field map, adjacent build and browser inputs, draft behavior, recovery, and local setup. |
+- [`named-deployments.md`](named-deployments.md): the playground environment with several v6 wallet deployments.
+- [`reorg-verification.md`](reorg-verification.md): forcing reorgs and checking how the wallet recovers.
+- [`ci-metrics.md`](ci-metrics.md): the CI records sent to the shared Loki.
+- [`analytics/dashboards.md`](analytics/dashboards.md): the usage-metrics dashboards, views and error reports.
+- [`cloud-console-read-contract.md`](cloud-console-read-contract.md): the error-report read view and its contract.
+- [`cloud-console-maintenance.md`](cloud-console-maintenance.md): the manual error-report purge and classification.
+- [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md): the node, L1 RPC and enclave URLs, and where each comes from.
+- [`web-wallet/preview-config-editor.md`](web-wallet/preview-config-editor.md): the preview-only Settings editor.
 
 ## Conventions
 
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `contributor` | [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md) | The wallet architecture and coding guidelines: the engine and the features, the data model, the **Page**, **Session**, **Services**, **Queries** and **Tasks**, operations, layout, copy, errors, tests, lint, performance and debt. The reference for every change to `web-wallet`, `wallet-features`, `front-core` and `passkey-web`. |
-| `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
-| `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, and graph checks. |
-| `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
-| `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet and the Oxide periphery it runs assume to be trusted rather than defend against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
-| `contributor` | [`conventions/oxide-deployer-copy.md`](conventions/oxide-deployer-copy.md) | The Oxide code the wallet copies rather than moves: the generic deployer code `l1-deployer` needs, and the OTel collector and L1 observer Terraform; each one's rationale, upstream, parity check, owner and removal condition. |
-| `contributor` | [`conventions/aztec-deploy-plan-patch.md`](conventions/aztec-deploy-plan-patch.md) | Why `@aztec-labs/aztec` is patched with `planDeployment`, what it relies on, its drift guard and removal condition. |
-| `contributor` | [`conventions/dependency-patches.md`](conventions/dependency-patches.md) | Every pnpm patch to a dependency: what it changes, the test-only switch that gates it, its upstream fix, the test that fails without it, and when it goes. |
-| `contributor` | [`conventions/test-all.md`](conventions/test-all.md) | The build and test approach's goals, which every change keeps to; `scripts/test-all.sh`: every test at once, one process per test file, each on its own light node, L1 sim or in-process E2E world; how CI3 runs them. |
-| `contributor` | [`conventions/bb-ios-settings.md`](conventions/bb-ios-settings.md) | Why the web wallet gives bb.js its iOS memory and SRS settings on an iPad, what it relies on, its drift test and removal condition. |
-| `contributor` | [`conventions/noir-nix-build.md`](conventions/noir-nix-build.md) | `ENABLE_NIX=1`: the Noir contracts compiled with Nix in Docker and cached in the Nix store and, with `NIMBUS_CACHE` set, Nimbus on development machines, never in CI or deployments; the per-package cache key, parity with the host build, timings and updating the locks. |
-| `contributor` | [`conventions/pinned-contracts.md`](conventions/pinned-contracts.md) | The committed artifacts of every Noir package the wallet builds: builds extract them instead of compiling; the source, byte and class-id checks; how and when to re-pin. |
+- [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md): the wallet architecture and coding guidelines.
+- [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md): what the wallet trusts rather than defends against.
+- [`conventions/package-graph.md`](conventions/package-graph.md): the pnpm package graph and its checks.
+- [`conventions/test-all.md`](conventions/test-all.md): the build and test approach, and how CI3 runs the tests.
+- [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md): rules for Mermaid sequence diagrams.
+- [`conventions/oxide-deployer-copy.md`](conventions/oxide-deployer-copy.md): the Oxide code the wallet copies, and why.
+- [`conventions/dependency-patches.md`](conventions/dependency-patches.md): every pnpm patch to a dependency.
+- [`conventions/aztec-deploy-plan-patch.md`](conventions/aztec-deploy-plan-patch.md): the `planDeployment` patch to `@aztec-labs/aztec`.
+- [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md): why the sdk reads a `PublicImmutable` through the node.
+- [`conventions/bb-ios-settings.md`](conventions/bb-ios-settings.md): the bb.js memory and SRS settings on an iPad.
+- [`conventions/noir-nix-build.md`](conventions/noir-nix-build.md): compiling the Noir contracts with Nix.
+- [`conventions/pinned-contracts.md`](conventions/pinned-contracts.md): the committed artifacts of each Noir package.
 
-## Historical retired bridge stack
+## Refactor
 
-This record covers the deleted custom CREATE2 stealth, ENS gateway, bridge-relayer, and TEE operations stack. It remains only for historical context and links to recover deleted code and the retired specifications. Do not use it to describe or operate the current SIPA deposit and Oxide withdrawal flows.
+- [`proposals/web-wallet-refactor-preamble.md`](proposals/web-wallet-refactor-preamble.md): the process every refactor task follows.
+- [`proposals/web-wallet-rewrite.md`](proposals/web-wallet-rewrite.md): the lessons, target architecture, review findings and debt that the preamble cites.
 
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `historical` | [`bridge/DECOMMISSIONED.md`](bridge/DECOMMISSIONED.md) | Decommission record, pre-deletion drain gate, remaining legacy deployments, and links for recovering deleted code. |
+## Proposals
 
-## Notion upstream and contribution rule
-
-Some documents come from the ZKPassport Notion workspace's “zk.money protocol docs” hub, and design work may continue there. The copy committed in this repository is authoritative for this codebase and must stay accurate to the implementation. If you do not have Notion access, edit the repository document and note in the PR that someone must sync the change to Notion. Do not leave the repository copy stale.
+- [`proposals/kohaku-plugin.md`](proposals/kohaku-plugin.md): the spike findings for zk.money as a Kohaku SDK plugin, the upstream changes, and a draft issue for the Kohaku maintainers.

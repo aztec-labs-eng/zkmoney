@@ -1,6 +1,6 @@
 import type { Pace } from "@obsidion/core/cadence"
 /**
- * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
+ * Deposit-gated name registration. The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
  * consent; a relayer sweeps the deposit, and the RegistrationSIPA deploys the owner's 4337 account,
  * registers the name through the RegistrationController, installs the owner's passkey (r1) key, pays
@@ -34,6 +34,8 @@ import {
   backupKeyEntry,
   type BackupPasskeyAdd,
   type DomainAuthArg,
+  type PasskeyFacts,
+  type RecoveryEntry,
   type SignedTermsArg,
   type SipaDeployArgs,
 } from "@obsidion/sdk"
@@ -41,6 +43,7 @@ import {
 import { composeWireNameHash } from "../core/services/wireDomain"
 import {
   isTerminalRegistrationPhase,
+  type PendingRegistrationBackup,
   type PendingRegistrationRecord,
   type RegistrationRoute,
   type RegistrationTerms,
@@ -68,6 +71,7 @@ import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
 import { WalletError, bestEffort, toFailure, type Failure } from "../engine/errors"
 import type { Turn } from "../engine/store/turns"
 import { logger } from "../utils/logger"
+import { registrationRecoveryEntries } from "../engine/recovery/accountRecovery"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
@@ -127,7 +131,7 @@ export type RegistrationL1Reads = Pick<
   | "readAuthKeys"
 >
 
-/** The claim-server routes the flow drives — just the NameClaim signer now (registration-fee.md §Removed). */
+/** The claim-server routes the flow drives — just the NameClaim signer. */
 export type OxideAccountServiceRoutes = Pick<AccountServiceClient, "signDomain">
 
 /** Resolved registration environment (from the OxideEnvTuple + the resolved factory/resolver). */
@@ -189,7 +193,7 @@ export interface RegistrationDerivation {
 }
 
 /**
- * Self-initiated intent tracking (sipa-intents.md §Wallet): a registration deposit cannot be
+ * Self-initiated intent tracking: a registration deposit cannot be
  * identified from its discovery event (the event carries no intent type), so the wallet records the
  * claim inputs itself — the SIPA rail's known-address scan then reads the sweep and claims. Seeded
  * wherever the derivation is in hand; idempotent by address.
@@ -230,6 +234,8 @@ export interface RegistrationBroadcastPayload {
   recipient: Hex
   /** The `SIPA` event's `shared_secret_salt` the recipient commitment binds to. */
   sharedSecretSalt: Hex
+  /** The recovery entries the broadcast writes, so a cleared browser can get back in before the sweep. */
+  recovery: RecoveryEntry[]
 }
 
 /**
@@ -288,6 +294,7 @@ function assemblePayload(
   consentSig: Hex,
   r1Install: R1InstallArg,
   bootstrap: Address,
+  recovery: RecoveryEntry[],
 ): RegistrationBroadcastPayload {
   return {
     sipaAddress: derivation.sipaAddress,
@@ -304,6 +311,7 @@ function assemblePayload(
     r1Install,
     recipient: derivation.recipient,
     sharedSecretSalt: derivation.sharedSecretSalt,
+    recovery,
   }
 }
 
@@ -429,6 +437,10 @@ export interface OxideSignDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
+  /** Whether the device's record of the passkey holding `key` says its authenticator stores nothing. */
+  nonDiscoverable(key: R1PublicKeyArg): boolean
+  /** Where the device's record of the passkey holding `key` says it lives. */
+  passkeyFacts(key: R1PublicKeyArg): PasskeyFacts | undefined
   /** L1 reads a broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
   l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
@@ -459,8 +471,12 @@ export interface OxideRegistrationDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
+  /** The device passkey's authenticator stores nothing, so the tag's credential list names it. */
+  nonDiscoverable?: true
+  /** Where the device's record of the passkey holding `key` says it lives. */
+  passkeyFacts(key: R1PublicKeyArg): PasskeyFacts | undefined
   /** A backup passkey the sweep installs after the device passkey. */
-  backup?: BackupPasskeyAdd
+  backup?: PendingRegistrationBackup
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   l1: RegistrationL1Reads
@@ -701,6 +717,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       l2Address: deps.l2Address,
       r1Key: { qx: deps.r1Key.qx, qy: deps.r1Key.qy },
       credentialId: deps.credentialId,
+      ...(deps.nonDiscoverable ? { nonDiscoverable: true } : {}),
       ...(deps.backup ? { backup: deps.backup } : {}),
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
@@ -735,7 +752,22 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     derivation.sipaArgs.implementation,
     started.backup,
   )
-  const payload = assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address)
+  const recovery = await registrationRecoveryEntries({
+    masterSecret: deps.masterSecret,
+    record: started,
+    env,
+    keys: r1Install.keys,
+    facts: deps.passkeyFacts,
+    salt: derivation.sharedSecretSalt,
+  })
+  const payload = assemblePayload(
+    derivation,
+    claim,
+    consentSig,
+    r1Install,
+    bootstrap.address,
+    recovery,
+  )
 
   // The broadcast is the ledger's: the caller owes it, and it retries until it lands. A predecessor
   // that spent the account's one-shot rail leaves nothing to broadcast.
@@ -1102,8 +1134,23 @@ async function rebuildBody(
   // The scalar re-derives from the master secret.
   if (signDeps.persistStealthScalar)
     await bestEffort("unknown", signDeps.persistStealthScalar(derivation.stealthScalar))
+  // A record an older build saved carries no flag; the device's records of its passkeys do.
+  const listed = (key: R1PublicKeyArg | undefined) => !!key && signDeps.nonDiscoverable(key)
+  const recovery = await registrationRecoveryEntries({
+    masterSecret: signDeps.masterSecret,
+    record: {
+      ...record,
+      ...(listed(record.r1Key) && { nonDiscoverable: true }),
+      ...(record.backup &&
+        listed(record.backup.pubkey) && { backup: { ...record.backup, nonDiscoverable: true } }),
+    },
+    env,
+    keys: r1Install.keys,
+    facts: signDeps.passkeyFacts,
+    salt: derivation.sharedSecretSalt,
+  })
   return {
     kind: "payload",
-    payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
+    payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address, recovery),
   }
 }

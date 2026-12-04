@@ -13,7 +13,7 @@
  * - `iac/docs/services.md` and `packages/backend/account-service/.env.example`
  * - `packages/desktop-download-web/content/{get-started.md,limits.md,faq.json}`
  * - `packages/web-wallet/scripts/ui-capture/plans/flows/limits-registration-origin.json` amounts
- * - `docs/paylink/golden-ticket.md` and `docs/limits-validation.md`
+ * - `docs/paylink/golden-ticket.md`
  */
 
 import type { RegistrationKind, RegistrationSchedule } from "../types/registration.js"

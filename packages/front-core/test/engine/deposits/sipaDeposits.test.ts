@@ -13,6 +13,7 @@ import {
   BROADCASTS_STORAGE_KEY,
   KEY_SIPA_DEPOSITS,
 } from "../../../src/storageMigrations/sipaDeposits"
+import { createOperations } from "../../../src/engine/operations/operations"
 
 const NETWORK = "0x00000000000000000000000000000000000000e1"
 const RECIPIENT = `0x${"2a".repeat(32)}`
@@ -180,7 +181,7 @@ describe("createSipaDeposits broadcast migration", () => {
     expect(await store.byRecipient(RECIPIENT)).toHaveLength(1)
   })
 
-  it("opens a store saved at version 1 at version 4, folding its broadcasts once", async () => {
+  it("opens a store saved at version 1 at version 5, folding its broadcasts once", async () => {
     const backend = memoryBackend()
     await openAccount(backend).ready
     backend.entries.set(`${ACCOUNT}acct/meta/sipaDeposits`, "1")
@@ -188,7 +189,7 @@ describe("createSipaDeposits broadcast migration", () => {
     const store = openAccount(backend)
 
     expect((await loadRecords(store.view)).map((r) => r.broadcast?.kind)).toEqual(["deposit"])
-    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("4")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
   })
 
   it("opens a store saved at version 3 with its bridge fills unread and its transfers plain", async () => {
@@ -211,7 +212,91 @@ describe("createSipaDeposits broadcast migration", () => {
     expect(a).toMatchObject({ fundingFromAddress: relayer })
     expect(a).not.toHaveProperty("broadcast")
     expect(b).toMatchObject({ funding: "plain" })
-    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("4")
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
+  })
+
+  it("opens a store saved at version 4 with each hash the chain decides on its broadcast's Operation", async () => {
+    const backend = memoryBackend()
+    await openAccount(backend).ready
+    backend.entries.set(`${ACCOUNT}acct/meta/sipaDeposits`, "4")
+    const at = (n: number) => `0x${String(n).padStart(40, "0")}`
+    const saved = (n: number, broadcast: Record<string, unknown>) =>
+      backend.entries.set(
+        `${ACCOUNT}acct/sipaDeposits/${at(n)}`,
+        encodeRecord({
+          ...fields({ sipaAddress: at(n) as Address }),
+          broadcast: {
+            kind: "deposit",
+            source: { type: "slot" },
+            createdAt: 7,
+            failures: 0,
+            ...broadcast,
+          },
+        }),
+      )
+    const operation = (operationId: string, over: Record<string, unknown> = {}) =>
+      backend.entries.set(
+        `${ACCOUNT}acct/operations/${operationId}`,
+        encodeRecord({
+          operationId,
+          flow: "deposit",
+          summary: "Deposit address",
+          resumable: true,
+          background: true,
+          state: "local",
+          startedAt: 7,
+          ...over,
+        }),
+      )
+    // Sent under its own Operation, which an older build told the hash only once the node took it.
+    saved(1, { state: "sent", txHash: "0x1", operationId: "op1" })
+    operation("op1")
+    // A pool fill proving past its hash: it had no Operation.
+    saved(2, { kind: "pool", state: "proving", txHash: "0x2" })
+    // Sent under an Operation that already ended: the chain decides it under a new one.
+    saved(3, { state: "sent", txHash: "0x3", operationId: "op3" })
+    operation("op3", { state: "failed", endedAt: 8 })
+    saved(4, { state: "sent" })
+    saved(5, { state: "landed", txHash: "0x5", operationId: "op5" })
+    operation("op5", { state: "settled", txHash: "0x5", endedAt: 8 })
+    saved(6, { state: "queued", txHash: "0x6", failures: 1 })
+    const store = openAccount(backend)
+    const records = await loadRecords(store.view)
+    const operations = createOperations({
+      db: openDatabase(backend).scoped(ACCOUNT),
+      now: () => Date.now(),
+    })
+
+    expect(records.map((r) => r.broadcast?.state)).toEqual([
+      "sent",
+      "sent",
+      "sent",
+      "queued",
+      "landed",
+      "queued",
+    ])
+    expect(records.every((r) => !(r.broadcast && "txHash" in r.broadcast))).toBe(true)
+    expect(records.map((r) => r.broadcast?.operationId)).toEqual([
+      "op1",
+      "legacy-0x2",
+      "legacy-0x3",
+      undefined,
+      "op5",
+      undefined,
+    ])
+    for (const [operationId, txHash] of [
+      ["op1", "0x1"],
+      ["legacy-0x2", "0x2"],
+      ["legacy-0x3", "0x3"],
+    ])
+      expect(await operations.get(operationId)).toMatchObject({
+        state: "sent",
+        txHash,
+        resumable: true,
+        background: true,
+      })
+    expect(await operations.get("op3")).toMatchObject({ state: "failed" })
+    expect(backend.entries.get(`${ACCOUNT}acct/meta/sipaDeposits`)).toBe("5")
   })
 
   it("opens with no broadcasts over a blob that does not parse", async () => {
@@ -276,8 +361,13 @@ describe("createSipaDeposits slot migration", () => {
     ])
     expect(records[0]).toMatchObject({
       slot: { day: 20_000, nonce: 99 },
-      broadcast: { kind: "deposit", state: "sent", txHash: "0x1" },
+      broadcast: { kind: "deposit", state: "sent", operationId: "legacy-0x1" },
     })
+    const operations = createOperations({
+      db: openDatabase(backend).scoped("acct."),
+      now: () => Date.now(),
+    })
+    expect(await operations.get("legacy-0x1")).toMatchObject({ state: "sent", txHash: "0x1" })
     expect(records[0].broadcast?.shownAt).toBeTypeOf("number")
     expect(records[1]).toMatchObject({
       slot: { day: 20_000, nonce: 98, deployment: "1:0xp" },

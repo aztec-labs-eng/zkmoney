@@ -1,6 +1,6 @@
 /**
  * PgNamePolicyStore — the global name-availability gate `/domain/sign` checks before issuing a
- * NameClaim (registration-fee.md Campaign), plus the signed-registration-terms ledger.
+ * NameClaim, plus the signed-registration-terms ledger.
  *
  * domain_claims (PgClaimStore) keys on (key_id, name_hash) — one row per device+name — so it can
  * only ever answer "did THIS device already claim this name", never "does ANY device hold it".
