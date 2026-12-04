@@ -1,13 +1,12 @@
 # Web-wallet usage metrics — dashboards and views
 
-Environment setup and release procedure: [Metrics environments](./environments.md). The existing project and all pre-release events belong to staging; production uses a separate project.
+The existing project and all pre-release events belong to staging; production uses a separate project.
 
 The reporting layer for the wallet-first usage metrics (ULT-733, closing the ULT-719 gaps). Every
 measurable outcome in ULT-719 maps to a named PostHog dashboard panel or a gated Postgres view. The
 data flows: the wallet emits allowlisted events to zkmoney-api, zkmoney-api dual-writes to PostHog
 server-side, and the paylink stream reaches PostHog only as the 24h-delayed degraded copy — the k=5
-Postgres views remain the precision path. The launch campaign's funnel and queue-mechanics panels live in
-[campaign-dashboards.md](./campaign-dashboards.md).
+Postgres views remain the precision path.
 
 ## Two read paths
 
@@ -416,7 +415,7 @@ Caveats:
 - **The 5-event floor is display-only.** Rate panels hide small groups, but the raw events stay
   queryable by PostHog project members.
 
-Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune` (see [Metrics environments](./environments.md#dashboards)). The seeder matches insights by name. A panel whose spec lists its former names is renamed in place; a renamed panel without them — the wallet creation chart among them — leaves its predecessor published beside the new one until `--prune`. Then send a fixture set to the staging `/events`
+Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune`. The seeder matches insights by name. A panel whose spec lists its former names is renamed in place; a renamed panel without them — the wallet creation chart among them — leaves its predecessor published beside the new one until `--prune`. Then send a fixture set to the staging `/events`
 endpoint that includes a `SecurityError` creation, a created credential followed by a cancelled
 chained assertion, a failed create followed by a successful sign-in in one page load, a group under
 5 events, more than seven provider groups, and deliberately unequal route volumes (for example 990
@@ -430,7 +429,7 @@ deploying the API. They add the cursor and the index the hourly send reads; with
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
 A new sign-up event ships in this order: the migration, then the API on every replica, then the
-wallet, then the dashboard seed ([Dashboards](./environments.md#dashboards)). An API that does not
+wallet, then the dashboard seed. An API that does not
 know an event's name stores it on the generic path, with the request's user agent and exact time,
 and the hourly send never picks it up once its hour has passed. The release workflow publishes the
 wallet only after the backend roll when both are in one run.
@@ -490,7 +489,7 @@ The funnel's fifteen events follow an account from the add to the account protec
 
 | Event | Props | Sent on |
 | --- | --- | --- |
-| `backup_sheet_opened` | `from` (`home_card`, `settings_row`, `activity`; older builds also `settings_card`), `screen` (`keys`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `approve`, `adding`, `finish`, `done`, `recovery`, `failed`, `unreadable`) | The Passkeys sheet opened, on its first screen |
+| `backup_sheet_opened` | `from` (`settings_row`, `activity`; older builds also `home_card` and `settings_card`), `screen` (`keys`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `approve`, `adding`, `finish`, `done`, `recovery`, `failed`, `unreadable`) | The Passkeys sheet opened, on its first screen |
 | `backup_add_tapped` | none | A1's Add tapped, every tap, the sheet closed while it loads included |
 | `backup_add_checked` | `entry` (`ready`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `unreadable`); on a blocked entry `block` (`first_passkey`, `registered`, `route`, `savings`, `withdrawal`, `link`, `upgrade`, `migration`, `balance`, `pieces`, `synced`, `uses`) and `blocks` (`1`, `2`, `3+`); on `ready` `links` (`0`, `1`, `2+`), the open paylinks | What an Add tap found, at most once per tap: `ready` as Before you start's Continue is tapped, any other entry as the sheet that holds the add opens (`unreadable` also covers a failed time read). A tap that leaves Before you start without Continue sends none |
 | `backup_intro_answered` | `action` (`continue`, `back`), `picker` (boolean), `eta` (`<5m`, `<15m`, `<30m`, `>=30m`: the most the add takes from paying; absent until read) | The intro answered |
@@ -545,7 +544,7 @@ Which events carry them. An event gets them only when it arrives on the wallet's
 
 The consent check itself happens in the wallet: it sends these events only after `analyticsConsent` is on, and never in demo mode. The API cannot see consent. A modified client or a hand-made request with the same envelope would get the country and region of its own connection.
 
-How the value gets there. CloudFront adds its viewer location headers on the wallet distribution's `/svc/*` behavior (managed `AllViewerExceptHostHeader` policy). Because that policy adds them, CloudFront replaces any header of the same name that the viewer sent ([Lambda@Edge restrictions, CloudFront headers](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-edge-function-restrictions.html#lambda-at-edge-restrictions-cloudfront-headers)). The `/svc` proxy Lambda builds its upstream request from scratch and copies only the country and region, and only for `POST /svc/usage/events`, into one `x-viewer-geo` header (`CC` or `CC-RRR`). Malformed or repeated values are dropped. The API's CloudFront forwards `x-viewer-geo`, and the API reads it only behind the ingest key, which only the proxy holds. That CloudFront's WAF redacts `x-viewer-geo` from its logs, because the proxy sends it on every usage event, including those the API keeps no geography for. CloudFront documents that it does not add `CloudFront-Viewer-Country-Region` for requests from the AWS network; it does not say what then happens to a region header the viewer sent. The staging acceptance check in [Metrics environments](./environments.md#wallet-geography-rollout) covers that case.
+How the value gets there. CloudFront adds its viewer location headers on the wallet distribution's `/svc/*` behavior (managed `AllViewerExceptHostHeader` policy). Because that policy adds them, CloudFront replaces any header of the same name that the viewer sent ([Lambda@Edge restrictions, CloudFront headers](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-edge-function-restrictions.html#lambda-at-edge-restrictions-cloudfront-headers)). The `/svc` proxy Lambda builds its upstream request from scratch and copies only the country and region, and only for `POST /svc/usage/events`, into one `x-viewer-geo` header (`CC` or `CC-RRR`). Malformed or repeated values are dropped. The API's CloudFront forwards `x-viewer-geo`, and the API reads it only behind the ingest key, which only the proxy holds. That CloudFront's WAF redacts `x-viewer-geo` from its logs, because the proxy sends it on every usage event, including those the API keeps no geography for. CloudFront documents that it does not add `CloudFront-Viewer-Country-Region` for requests from the AWS network; it does not say what then happens to a region header the viewer sent.
 
 Coverage. Events stored before the rollout have no geography, and nothing backfills them. A missing country shows as `unknown`. The location is the connection's, so a VPN or relay reports its exit, and one device seen in two countries counts in both.
 

@@ -1,7 +1,8 @@
 /**
  * A sponsored send whose fee note belongs to another account of the same wallet: the payer holds
  * the ClaimFPC subscription, the acting account holds the tokens and signs the intent. The batch
- * spends the payer's note, the payer signs nothing, and the acting account stays unsubscribed.
+ * spends the payer's note, the payer signs nothing, and the acting account stays unsubscribed. A
+ * request's short link publishes on the payer's note the same way.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -18,7 +19,9 @@ import {
 } from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
+  buildClaimSponsorPayload,
   type ClaimFpcRailPolicy,
+  claimFpcSponsoredFee,
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
@@ -34,6 +37,13 @@ import {
   type ClaimSponsorContext,
   hasClaimFpcSubscription,
 } from "../../src/services/claimFpc/claimSponsor.js"
+import { sponsoredAccounts } from "../../src/services/claimFpc/sponsoredAccounts.js"
+import {
+  findLinkPayloads,
+  linkAnnounceInteraction,
+  LinkKind,
+  randomLinkKey,
+} from "../../src/services/paylink/link/linkLocator.js"
 import { getChainTimestamp, TIMEOUT, waitForPaylinkDepositMined } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { sandboxTokenImmutables } from "../utils/oxide/sandboxTokenImmutables.js"
@@ -357,5 +367,62 @@ describe("sponsored send paid by another account's note", () => {
       expect(await subscribed(acting)).toBe(false)
     },
     TIMEOUT * 2,
+  )
+
+  it(
+    "publishes a request's short link on the payer's note",
+    async () => {
+      // The announce as the wallet's announceLink sends it: one sponsored call that no passkey signs.
+      const key = randomLinkKey()
+      const packet = "a request from a wallet with a backup passkey"
+      const innerCalls = (
+        await (
+          await linkAnnounceInteraction(
+            sandbox.wallet,
+            sandbox.contractService,
+            LinkKind.Request,
+            key,
+            new TextEncoder().encode(packet),
+          )
+        ).request()
+      ).calls
+      const announce = async (paying: ReturnType<typeof sponsoredAccounts>) =>
+        sandbox.wallet.sendTx(
+          await buildClaimSponsorPayload({
+            fpcAddress: fpc.fpcAddress,
+            fpcArtifact: fpc.fpcArtifact,
+            railId: rail.railId,
+            policy: rail.policy,
+            ...paying.args,
+            innerCalls,
+            classWitnesses: [],
+          }),
+          {
+            from: NO_FROM,
+            sendMessagesAs: acting.getAddress(),
+            additionalScopes: paying.scopes,
+            fee: claimFpcSponsoredFee(rail.policy, innerCalls),
+          },
+        )
+      const published = async () =>
+        (
+          await findLinkPayloads(sandbox.node, sandbox.contractService, LinkKind.Request, key.seed)
+        ).map((found) => new TextDecoder().decode(found.bytes))
+
+      // Named as its own payer, the acting account has no note to spend.
+      await expect(announce(sponsoredAccounts(sponsor, acting.getAddress()))).rejects.toThrow(
+        /No active subscription/,
+      )
+      expect(await published()).toEqual([])
+
+      const before = await payerUses()
+      await announce(
+        sponsoredAccounts({ ...sponsor, payer: payer.getAddress() }, acting.getAddress()),
+      )
+      expect(await published()).toEqual([packet])
+      expect(await payerUses()).toBe(before - 1)
+      expect(await subscribed(acting)).toBe(false)
+    },
+    TIMEOUT,
   )
 })

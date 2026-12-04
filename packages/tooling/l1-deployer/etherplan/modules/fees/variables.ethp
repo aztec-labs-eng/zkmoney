@@ -1,0 +1,108 @@
+variable "mixer" {
+  type = string
+}
+
+variable "owner" {
+  type = address
+  description = "The owner of the FeePool, which appends its spenders and signs the factory call of the jar."
+}
+
+variable "registry" {
+  type = address
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "rollup" {
+  type = address
+}
+
+# The FPC of the funded bridge, which the funder bridges to.
+variable "fundedFpcBeneficiary" {
+  type = bytes32
+}
+
+# The fee asset of the rollup: the token of the pool, and the token that the jar sells the fees for.
+variable "feeAssetAddress" {
+  type = address
+}
+
+variable "feeAssetCodeHash" {
+  type = bytes32
+}
+
+# The funder's minimum, in fee-asset wei.
+variable "minFundableBalance" {
+  type = string
+}
+
+# The funder's spender terms in the pool. `amountPerPeriod` must be at least `minFundableBalance`, and `idleTimeout`
+# longer than the time that the pool takes to collect the minimum.
+variable "amountPerPeriod" {
+  type = string
+}
+
+variable "period" {
+  type = string
+}
+
+variable "idleTimeout" {
+  type = string
+}
+
+variable "activeUntil" {
+  type = string
+}
+
+# The part of the pool's balance that spenders appended after the funder must leave to it, in fee-asset wei.
+variable "reserve" {
+  type = string
+}
+
+# The fee converter: the Uniswap TJAR factory, the Chainlink ETH/USD feed that the setter reads, and the value of each
+# release in USD with 18 decimals.
+variable "feeJarFactoryAddress" {
+  type = address
+}
+
+variable "feeJarFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "ethUsdFeedAddress" {
+  type = address
+}
+
+variable "ethUsdFeedCodeHash" {
+  type = bytes32
+}
+
+variable "feeJarTargetUsd" {
+  type = string
+}
+
+# The deployer sets these: the owner and the starting threshold of the jar, the salt of the factory call, the jar
+# address that the factory predicts for the owner and that salt, and the jar's releaser, which is null while the
+# deployer measures the root's addresses.
+variable "feeJarOwner" {
+  type = address
+}
+
+variable "feeJarClosedThreshold" {
+  type = string
+}
+
+variable "feeJarSalt" {
+  type = bytes32
+}
+
+variable "feeJar" {
+  type = address
+}
+
+variable "feeJarReleaser" {
+  type = address
+  default = null
+}

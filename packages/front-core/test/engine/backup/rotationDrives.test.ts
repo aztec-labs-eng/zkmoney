@@ -6,8 +6,6 @@
 import { describe, expect, it } from "vitest"
 import { WalletError } from "../../../src/engine/errors"
 import {
-  approvalWaiting,
-  awaitsApproval,
   firstPasskeyRequired,
   ownedRotations,
   ownsRotation,
@@ -227,26 +225,6 @@ const drive = (over: Partial<RotationDrive>, attention?: "move" | "route"): Rota
   ...over,
 })
 const drives = (...list: RotationDrive[]) => new Map(list.map((d, i) => [String(i), d]))
-
-describe("awaitsApproval", () => {
-  it("waits on a tap for a chunk's send, a declined prompt, or a paused move", () => {
-    expect(awaitsApproval(drive({ resume: { wait: "approval" } }))).toBe(true)
-    expect(awaitsApproval(drive({ resume: { wait: "declined" } }))).toBe(true)
-    expect(awaitsApproval(drive({}, "move"))).toBe(true)
-  })
-
-  it("waits on no tap while the chain answers next", () => {
-    expect(awaitsApproval(drive({ resume: { wait: "chunk" } }))).toBe(false)
-    expect(awaitsApproval(drive({}))).toBe(false)
-  })
-
-  it("shows no waiting approval while the user's step runs", () => {
-    expect(approvalWaiting(drives(drive({ resume: { wait: "approval" } })))).toBe(true)
-    expect(approvalWaiting(drives(drive({ resume: { wait: "approval" }, approving: true })))).toBe(
-      false,
-    )
-  })
-})
 
 describe("the Task's cadence", () => {
   it("resumes a record with no answer for its key, or whose recheck waits", () => {

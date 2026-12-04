@@ -33,8 +33,6 @@ interface VmCooling {
 abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   string internal constant GAS_ROWS = "subsidy-check/gas.json";
   string internal constant SEEDS = "../../tooling/l1-deployer/environments/deployments/seeds/v6-prod/";
-  // Oxide keeps the bridge seeds.
-  string internal constant BRIDGE_SEEDS = "../../../vendor/oxide/environments/deployments/seeds/v6-prod/";
   IERC20 internal constant SUSDS = IERC20(0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD);
   IERC20 internal constant STEAKUSDC = IERC20(0xbeef088055857739C12CD3765F20b7679Def0f51);
   bytes32 internal constant USDC_IMPLEMENTATION_SLOT =
@@ -369,10 +367,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
 
   function _seed(string memory _path) internal view returns (string memory) {
     return vm.readFile(string.concat(SEEDS, _path));
-  }
-
-  function _bridgeSeed(string memory _path) internal view returns (string memory) {
-    return vm.readFile(string.concat(BRIDGE_SEEDS, _path));
   }
 
   function _applySeedCeilings(DepositSubsidy _subsidy) internal {

@@ -13,6 +13,6 @@ export default {
     home: "Home over a pending registration for @demo.",
   },
   onboardingHint:
-    "Open with ?demo=onboarding for links that move in-app. The draft reloads the page, and its Add backup needs VITE_BACKUP_PASSKEY_SIGNUP=true.",
+    "Open with ?demo=onboarding for links that move in-app. The draft reloads the page.",
   notSeeded: "Open this page in demo mode (?demo=fresh) to see the mock.",
 } as const

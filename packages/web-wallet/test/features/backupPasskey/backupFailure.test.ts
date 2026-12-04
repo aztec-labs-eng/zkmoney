@@ -10,8 +10,6 @@ import {
   BACKUP_REFUSAL_KINDS,
   BackupPasskeyRefusedError,
   markPasskeyWritten,
-  parseUserAgent,
-  PROTON_PASS,
   WINDOWS_HELLO,
 } from "@obsidion/passkey-web"
 import {
@@ -37,11 +35,6 @@ const closed = () => new DOMException("closed", "NotAllowedError")
 /** A failure after the passkey was created, which leaves it on the device. */
 const leftover = (cause: unknown) =>
   new WalletError("backupPasskey.passkeyLeftover", undefined, { cause })
-const IPHONE = parseUserAgent({
-  userAgent:
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
-    "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
-})
 /** A record whose funding went out: still landing unless a chain fact holds it. */
 const paid = (outcome?: BackupFundingOutcome) =>
   signedRecord({ phase: "published", ...sent(outcome ? { outcome } : {}) })
@@ -199,7 +192,6 @@ describe("failureLine", () => {
   it("keeps a refusal's own removal advice instead of the leftover line", () => {
     for (const refusal of [
       new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO }),
-      new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS, userAgent: IPHONE }),
       new BackupPasskeyRefusedError("key-no-prf"),
     ])
       expect(line(markPasskeyWritten(refusal))).toBe(refusal.message)

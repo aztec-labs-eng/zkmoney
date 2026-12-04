@@ -263,6 +263,8 @@ function web_deps_outputs {
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
   # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
   echo packages/l1-contracts/src/abis
+  # The forge output itself: l1-deployer's unit tests derive addresses from its artifacts, such as FPCFunderDAI's.
+  echo packages/l1-contracts/solidity/out
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build

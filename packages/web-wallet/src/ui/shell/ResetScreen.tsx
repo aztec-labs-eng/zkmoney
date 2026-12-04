@@ -1,5 +1,7 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { fmt } from "../../lib/fmt"
 import { clearSiteData, type Leftover } from "../../platform/storage/clearSiteData"
+import copy from "./ResetScreen.copy"
 
 export const RESET_PATH = "/reset"
 
@@ -32,17 +34,6 @@ const body: CSSProperties = { margin: 0, color: "rgba(var(--reset-ink), 0.7)", l
 const list: CSSProperties = { ...body, padding: 0, listStyle: "none" }
 const actions: CSSProperties = { display: "flex", gap: 12, justifyContent: "center" }
 
-const KIND_LABEL: Record<Leftover["kind"], string> = {
-  files: "Wallet files",
-  databases: "Browser databases",
-  localStorage: "Sign-in and settings",
-  sessionStorage: "This tab's data",
-}
-const REASON_LABEL: Record<Leftover["reason"], string> = {
-  busy: "in use by another tab",
-  pending: "will be removed when other tabs close",
-  unavailable: "blocked by this browser",
-}
 const buttonBase: CSSProperties = {
   flex: 1,
   minHeight: 48,
@@ -116,37 +107,37 @@ export function ResetScreen({ clear = clearSiteData }: { clear?: () => Promise<L
       <style>{themeCss + spinnerCss}</style>
       {left ? (
         <div style={card}>
-          <h1 style={title}>Some data couldn't be cleared</h1>
+          <h1 style={title}>{copy.left.title}</h1>
           <ul style={list}>
-            {[...new Set(left.map((l) => `${KIND_LABEL[l.kind]}: ${REASON_LABEL[l.reason]}`))].map(
-              (line) => (
-                <li key={line}>{line}</li>
+            {[
+              ...new Set(
+                left.map((l) =>
+                  fmt(copy.leftover, { kind: copy.kinds[l.kind], reason: copy.reasons[l.reason] }),
+                ),
               ),
-            )}
+            ].map((line) => (
+              <li key={line}>{line}</li>
+            ))}
           </ul>
           {left.some((l) => l.reason !== "unavailable") && (
-            <p style={body}>Close other zk.money tabs and windows, then try again.</p>
+            <p style={body}>{copy.left.closeTabs}</p>
           )}
           <div style={actions}>
-            {!clearing && <Button onClick={leave}>Continue</Button>}
+            {!clearing && <Button onClick={leave}>{copy.left.continue}</Button>}
             <Button danger busy={clearing} onClick={start}>
-              Try again
+              {copy.left.tryAgain}
             </Button>
           </div>
         </div>
       ) : (
         <div style={card}>
-          <h1 style={title}>Clear this browser's wallet data?</h1>
-          <p style={body}>
-            This signs every account out of zk.money on this browser and deletes its local data:
-            contacts, activity, and anything still pending, like a tag registration or a deposit.
-            Some of it may not come back. Your passkey and everything on chain stay as they are.
-          </p>
-          <p style={body}>Close any other zk.money tabs or windows first.</p>
+          <h1 style={title}>{copy.confirm.title}</h1>
+          <p style={body}>{copy.confirm.body}</p>
+          <p style={body}>{copy.confirm.closeTabs}</p>
           <div style={actions}>
-            {!clearing && <Button onClick={leave}>Cancel</Button>}
+            {!clearing && <Button onClick={leave}>{copy.confirm.cancel}</Button>}
             <Button danger busy={clearing} onClick={start}>
-              Clear data
+              {copy.confirm.clear}
             </Button>
           </div>
         </div>

@@ -74,9 +74,10 @@ const TOKEN = 10n ** 18n;
  */
 const DEPOSIT_AMOUNT = 2n * TOKEN;
 
-/** The deposit policy of the v6-prod DAI bridge seed. */
+/** The deposit config of the DAI row in the v6-prod name-core seed. */
 const PRODUCTION_POLICY: Record<'targetRelayerProfit' | 'maxSubsidyPerOperation' | 'minCreditedAmount', string> =
-  readRootJson('vendor/oxide/environments/deployments/seeds/v6-prod/bridges/brg-dai-v6.json').policies.deposits;
+  readRootJson('packages/tooling/l1-deployer/environments/deployments/seeds/v6-prod/name-cores/nc-v6.json').deployment
+    .depositConfigs.dai;
 /**
  * The deposit subsidy config of v6-prod, read from its seed, so a rung shows whether production is live there. The pot
  * is about 100 times what the suite can draw, so it never binds.
