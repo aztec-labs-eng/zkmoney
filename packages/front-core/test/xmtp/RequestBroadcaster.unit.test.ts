@@ -129,3 +129,19 @@ describe("RequestBroadcaster.signalDeclined", () => {
     expect(fake.sendRequestCalls[0].content.kind).toBe("request-declined")
   })
 })
+
+describe("RequestBroadcaster.signalCancelled", () => {
+  it("sends the requester's cancel to the payer", async () => {
+    const fake = new FakeXmtpSender()
+    const result = await new RequestBroadcaster(fake).signalCancelled({
+      recipientXmtpAddress: PEER,
+      requestId: REQ,
+      networkId: "aztec-sandbox",
+    })
+    expect(result.status).toBe("sent")
+    expect(fake.sendRequestCalls[0]).toEqual({
+      peerAddress: PEER,
+      content: { kind: "request-cancelled", requestId: REQ, networkId: "aztec-sandbox" },
+    })
+  })
+})

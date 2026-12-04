@@ -1,6 +1,6 @@
 /**
  * Pure logic for the contact payment-request flow (U12): outgoing-row construction, best-effort
- * XMTP announce, and the decline transition. Deps are injected so vitest covers it without a
+ * XMTP announce, and the decline and cancel transitions. Deps are injected so vitest covers it without a
  * client. Delivery never blocks or invalidates the local row — the store is authoritative.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
@@ -85,12 +85,43 @@ export async function announceOutgoingRequest(
   )
 }
 
-export interface DeclineDeps {
+/** How a flip reaches the request's other party over XMTP. */
+interface SignalDeps {
+  resolveXmtpAddress(tag: string): Promise<string | null>
+  /** The wallet's network, for a row that does not carry its own. */
+  networkId: string | undefined
+}
+
+export interface DeclineDeps extends SignalDeps {
   store: Pick<Requests, "get" | "decline">
   /** Null in a session that runs no messaging: the local flip still applies. */
   broadcaster: Pick<RequestBroadcaster, "signalDeclined"> | null
-  resolveXmtpAddress(tag: string): Promise<string | null>
   networkId: string
+}
+
+export interface CancelDeps extends SignalDeps {
+  store: Pick<Requests, "get" | "cancel">
+  /** Null in a session that runs no messaging: the local flip still applies. */
+  broadcaster: Pick<RequestBroadcaster, "signalCancelled"> | null
+}
+
+/** Tells the request's other party over XMTP, best-effort. Never throws. */
+async function signal(
+  request: StoredRequest,
+  deps: SignalDeps,
+  send: (input: Parameters<RequestBroadcaster["signalDeclined"]>[0]) => Promise<unknown>,
+): Promise<void> {
+  const networkId = request.networkId ?? deps.networkId
+  if (!request.contactTag || !networkId) return
+  const xmtpAddress = await bestEffort(
+    "messaging.failed",
+    deps.resolveXmtpAddress(request.contactTag),
+  )
+  if (!xmtpAddress) return
+  await bestEffort(
+    "messaging.failed",
+    send({ recipientXmtpAddress: xmtpAddress, requestId: request.id, networkId }),
+  )
 }
 
 /**
@@ -101,19 +132,23 @@ export async function declineIncomingRequest(id: string, deps: DeclineDeps): Pro
   const target = await deps.store.get(id)
   const { applied } = await deps.store.decline(id)
   if (!applied) return false
-  if (!deps.broadcaster || !target?.contactTag) return true
-  const xmtpAddress = await bestEffort(
-    "messaging.failed",
-    deps.resolveXmtpAddress(target.contactTag),
-  )
-  if (!xmtpAddress) return true
-  await bestEffort(
-    "messaging.failed",
-    deps.broadcaster.signalDeclined({
-      recipientXmtpAddress: xmtpAddress,
-      requestId: id,
-      networkId: target.networkId ?? deps.networkId,
-    }),
-  )
+  const { broadcaster } = deps
+  if (broadcaster && target)
+    await signal(target, deps, (input) => broadcaster.signalDeclined(input))
+  return true
+}
+
+/**
+ * Cancel a pending request the account made, then, for one sent to a contact, tell the payer
+ * best-effort over XMTP so their copy closes too. A request link tells nobody. Returns whether the
+ * local flip applied.
+ */
+export async function cancelOutgoingRequest(id: string, deps: CancelDeps): Promise<boolean> {
+  const target = await deps.store.get(id)
+  const { applied } = await deps.store.cancel(id)
+  if (!applied) return false
+  const { broadcaster } = deps
+  if (broadcaster && target?.kind === "contact" && target.direction === "outgoing")
+    await signal(target, deps, (input) => broadcaster.signalCancelled(input))
   return true
 }

@@ -1,7 +1,7 @@
 /**
  * Request-row actions shared by the contact chat and the activity feed, over the session's
- * requests. Decline signals the requester over
- * XMTP, remind re-announces the stored row, cancel is a local status flip.
+ * requests. Decline signals the requester over XMTP, remind re-announces the stored row, and cancel
+ * signals the payer of a request sent to a contact.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
@@ -14,7 +14,11 @@ import {
 import { tokenDecimalsForNetwork } from "@obsidion/sdk"
 import { requestBroadcaster } from "./inbox"
 import { verifyTag } from "./registryResolution"
-import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
+import {
+  announceOutgoingRequest,
+  cancelOutgoingRequest,
+  declineIncomingRequest,
+} from "./requestFlow"
 
 export async function resolveXmtpAddress(
   session: { page: Page },
@@ -50,8 +54,12 @@ export async function declineRequestById(session: RequestSession, id: string): P
 }
 
 export async function cancelRequestById(session: RequestSession, id: string): Promise<boolean> {
-  const { applied } = await session.requests.cancel(id)
-  return applied
+  return cancelOutgoingRequest(id, {
+    store: session.requests,
+    broadcaster: requestBroadcaster(session),
+    resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
+    networkId: valueOf(session.wallet)?.networkId,
+  })
 }
 
 /**
