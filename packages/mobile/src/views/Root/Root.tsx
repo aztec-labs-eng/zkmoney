@@ -7,7 +7,13 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
-import { counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
+import {
+  contactOf,
+  counterpartyOf,
+  requestParty,
+  type Person,
+} from "../../logic/contacts/contacts"
+import { unseenRequest } from "../../logic/notifications/notifications"
 import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -454,9 +460,9 @@ export function Root({
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
   /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
-  const openAsk = (request: OpenedRequest) => {
+  const openAsked = (request: OpenedRequest) => {
     const { id } = request
-    if (account?.notifications?.requests.some((r) => r.id === id && !r.read))
+    if (unseenRequest(account?.notifications, id))
       void engine.request("notificationsAction", { action: "openRequest", id })
     openSheet({ kind: "request", request })
   }
@@ -533,7 +539,7 @@ export function Root({
   const theirPage = (name: string, next: Over) => ({
     name,
     open: () => {
-      closeSheet(detail)
+      closeSheet(pageSheet)
       setOver(next)
     },
   })
@@ -551,6 +557,16 @@ export function Root({
             address: l1Wallet,
           },
         )
+      : undefined
+  // A request's mark opens its contact's chat, unless that chat is already open. A stranger's page
+  // has no account to show, so their request's mark opens nothing.
+  const askedContact = asked && contactOf(account?.contacts, asked.tag)
+  const askedChat =
+    askedContact && askedContact.tag !== person?.tag
+      ? theirPage(`@${askedContact.tag}`, {
+          kind: "person",
+          person: { tag: askedContact.tag, address: askedContact.address },
+        })
       : undefined
   // A sign-in that asks for a tag needs the way in's sheet, which a link's sheet waits under.
   const linkSheet = claiming &&
@@ -608,6 +624,7 @@ export function Root({
         request={askedLine.request}
         who={asked.who}
         canPay={asked.canPay}
+        contact={askedChat}
         onPay={(request) => pay({ kind: "tag", tag: asked.tag, request })}
         onClose={() => closeSheet(askedSheet)}
       />
@@ -753,7 +770,7 @@ export function Root({
                   onRequest={(tag) => openSheet({ kind: "ask", tag })}
                   onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                   onOpen={openDetail}
-                  onOpenRequest={openAsk}
+                  onOpenRequest={openAsked}
                 />
               )
             )
@@ -874,7 +891,7 @@ export function Root({
                     }
                   }}
                   onRequest={({ id, tag }) =>
-                    openAsk({ id, ...requestParty(account.contacts, { tag }) })
+                    openAsked({ id, ...requestParty(account.contacts, { tag }) })
                   }
                   onDismiss={(item) =>
                     void engine.request("notificationsAction", { action: "dismiss", id: item.id })
@@ -919,7 +936,7 @@ export function Root({
                   engine={engine}
                   account={account}
                   onBack={() => open("contacts")}
-                  onOpenRequest={openAsk}
+                  onOpenRequest={openAsked}
                 />
               )}
             </>
