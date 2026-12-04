@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { afterAnimations } from "./afterAnimations"
-import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
+import { KEYBOARD_INSET_PROPERTY, revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 import { useDialogLayers, type DialogLayers } from "../../app/dialogLayers"
@@ -388,7 +388,16 @@ export function ModalFrame({
         // A top sheet must not trigger an underlying panel’s document outside-click listener.
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
-          if (closeOnBackdrop && e.target === e.currentTarget) onClose?.()
+          if (!closeOnBackdrop || e.target !== e.currentTarget) return
+          // With the keyboard up, a tap beside the sheet puts the keyboard away and keeps the sheet.
+          const active = document.activeElement
+          if (
+            e.currentTarget.style.getPropertyValue(KEYBOARD_INSET_PROPERTY) &&
+            active instanceof HTMLElement &&
+            e.currentTarget.contains(active)
+          )
+            return active.blur()
+          onClose?.()
         }}
         onCancel={(e: SyntheticEvent) => {
           e.preventDefault()

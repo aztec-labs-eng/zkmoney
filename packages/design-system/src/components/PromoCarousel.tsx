@@ -92,6 +92,8 @@ export function PromoCarousel({ children, ariaLabel }: PromoCarouselProps) {
       <ul
         className="zkm-promo-carousel__track"
         ref={trackRef}
+        data-previous={edges.canPrevious || undefined}
+        data-next={edges.canNext || undefined}
         onScroll={measure}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -103,12 +105,6 @@ export function PromoCarousel({ children, ariaLabel }: PromoCarouselProps) {
           <li className="zkm-promo-carousel__item">{child}</li>
         ))}
       </ul>
-      {edges.canPrevious && (
-        <span className="zkm-promo-carousel__fade zkm-promo-carousel__fade--previous" aria-hidden />
-      )}
-      {edges.canNext && (
-        <span className="zkm-promo-carousel__fade zkm-promo-carousel__fade--next" aria-hidden />
-      )}
     </section>
   )
 }

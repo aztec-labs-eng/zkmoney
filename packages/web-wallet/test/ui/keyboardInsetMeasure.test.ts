@@ -94,37 +94,52 @@ describe("revealAboveKeyboard", () => {
 })
 
 describe("revealFocusedField", () => {
-  function field(focused = true) {
-    const element = {
-      closest: () => box(800),
-      scrollIntoView: vi.fn(),
+  /** A field at `top`..`top + 50` in a sheet that scrolls, shown from 0 to 800 on the page. */
+  function sheet(top: number, { focused = true, scrollTop = 0 } = {}) {
+    const dialog = {}
+    const scroller = {
+      parentElement: dialog,
+      scrollTop,
+      scrollHeight: 1000,
+      clientHeight: 800,
+      getBoundingClientRect: () => ({ top: 0, bottom: 800 }),
     }
-    vi.stubGlobal("document", { activeElement: focused ? element : undefined })
-    return element
+    const field = {
+      parentElement: scroller,
+      closest: () => dialog,
+      getBoundingClientRect: () => ({ top, bottom: top + 50 }),
+    }
+    vi.stubGlobal("document", { activeElement: focused ? field : undefined })
+    vi.stubGlobal("getComputedStyle", (el: unknown) => ({
+      overflowY: el === scroller ? "auto" : "visible",
+    }))
+    return { field: field as unknown as HTMLElement, scroller }
   }
 
-  it("scrolls the focused field into view where the keyboard overlays its sheet", async () => {
-    const input = field()
-    const revealed = revealFocusedField(input as unknown as HTMLElement)
+  it("scrolls the sheet until the field ends above the keyboard, once it settles", async () => {
+    const { field, scroller } = sheet(560)
+    const revealed = revealFocusedField(field)
     resize(500)
     await vi.advanceTimersByTimeAsync(120)
     await revealed
-    expect(input.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" })
+    expect(scroller.scrollTop).toBe(126)
   })
 
-  it("leaves a field alone where the page resized, or once it lost focus", async () => {
-    const flat = field()
-    await Promise.all([
-      revealFocusedField(flat as unknown as HTMLElement),
-      vi.advanceTimersByTimeAsync(600),
-    ])
-    expect(flat.scrollIntoView).not.toHaveBeenCalled()
+  it("scrolls the sheet back to a field above what iOS's panned viewport shows", async () => {
     viewport.height = 500
-    const blurred = field(false)
-    await Promise.all([
-      revealFocusedField(blurred as unknown as HTMLElement),
-      vi.advanceTimersByTimeAsync(600),
-    ])
-    expect(blurred.scrollIntoView).not.toHaveBeenCalled()
+    viewport.offsetTop = 300
+    const { field, scroller } = sheet(100, { scrollTop: 200 })
+    await Promise.all([revealFocusedField(field), vi.advanceTimersByTimeAsync(600)])
+    expect(scroller.scrollTop).toBe(0)
+  })
+
+  it("leaves a field alone where it shows, or once it lost focus", async () => {
+    const shown = sheet(560)
+    await Promise.all([revealFocusedField(shown.field), vi.advanceTimersByTimeAsync(600)])
+    expect(shown.scroller.scrollTop).toBe(0)
+    viewport.height = 500
+    const blurred = sheet(560, { focused: false })
+    await Promise.all([revealFocusedField(blurred.field), vi.advanceTimersByTimeAsync(600)])
+    expect(blurred.scroller.scrollTop).toBe(0)
   })
 })

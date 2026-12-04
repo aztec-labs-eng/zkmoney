@@ -105,6 +105,7 @@ export function TagSearchBar({
   const go = (id: string) => {
     setQuery("")
     setFocused(false)
+    input.current?.blur()
     navigate(`/contacts/${encodeURIComponent(id)}`)
   }
 
@@ -161,7 +162,15 @@ export function TagSearchBar({
         </>
       )}
       {open && (
-        <div className="ww-search__results" id={resultId} role="region" aria-label={copy.results}>
+        <div
+          className="ww-search__results"
+          id={resultId}
+          role="region"
+          aria-label={copy.results}
+          // The field keeps focus through a press on a result. On a phone, losing it would drop the
+          // keyboard mid-tap, and the page that moves under the finger loses the click.
+          onMouseDown={(e) => e.preventDefault()}
+        >
           {filtered.map((c) => (
             <ContactRow
               key={c.id}
@@ -258,6 +267,7 @@ export function TagSearchBar({
               onClick={() => {
                 setQuery("")
                 setFocused(false)
+                input.current?.blur()
                 navigate("/contacts")
               }}
             >

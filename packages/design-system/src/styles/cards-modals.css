@@ -2984,6 +2984,30 @@
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
+  /* A side with more to scroll fades out. A mask on the track itself, not a layer over it: iOS draws
+     the scrolling track on its own layer, and an overlay showed a seam where the two met. */
+  --promo-fade-previous: 0px;
+  --promo-fade-next: 0px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--promo-fade-previous),
+    #000 calc(100% - var(--promo-fade-next)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--promo-fade-previous),
+    #000 calc(100% - var(--promo-fade-next)),
+    transparent
+  );
+}
+.zkm-promo-carousel__track[data-previous] {
+  --promo-fade-previous: calc(var(--space-80) + var(--space-4));
+}
+.zkm-promo-carousel__track[data-next] {
+  --promo-fade-next: calc(var(--space-80) + var(--space-4));
 }
 .zkm-promo-carousel__track[data-dragging] {
   cursor: grabbing;
@@ -2997,22 +3021,6 @@
   display: flex;
   flex: none;
   scroll-snap-align: start;
-}
-/* Reaches out over the track's side padding, so it ends at the edge where the track clips. */
-.zkm-promo-carousel__fade {
-  position: absolute;
-  top: calc(-1 * var(--space-4));
-  bottom: 0;
-  width: calc(var(--space-80) + var(--space-4));
-  pointer-events: none;
-}
-.zkm-promo-carousel__fade--next {
-  right: calc(-1 * var(--space-4));
-  background: linear-gradient(to right, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
-}
-.zkm-promo-carousel__fade--previous {
-  left: calc(-1 * var(--space-4));
-  background: linear-gradient(to left, rgba(var(--canvas-rgb), 0), rgb(var(--canvas-rgb)));
 }
 
 .zkm-promo-card {

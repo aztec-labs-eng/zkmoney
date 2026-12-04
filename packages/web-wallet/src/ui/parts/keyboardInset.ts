@@ -64,6 +64,10 @@ export function useKeyboardInset(
       if (!measured) return clear()
       element.style.setProperty(KEYBOARD_INSET_PROPERTY, `${measured.inset}px`)
       element.style.setProperty(VISIBLE_HEIGHT_PROPERTY, `${measured.visible}px`)
+      // A sheet that shrinks above the keyboard starts to scroll from its top, so the field it
+      // shrank for goes back into what still shows.
+      if (element instanceof HTMLDialogElement && focused instanceof HTMLElement)
+        keepInSight(focused, viewport)
     }
     apply()
     // The box can end above the keyboard only after the viewport's resize, so its own resize counts too.
@@ -101,7 +105,38 @@ export async function revealAboveKeyboard(element: HTMLElement): Promise<void> {
 /** Scrolls a field the keyboard would cover into view within its sheet, once the keyboard has settled. */
 export async function revealFocusedField(field: HTMLElement): Promise<void> {
   await viewportSettled()
-  const bottom = field.closest("dialog")?.getBoundingClientRect().bottom
-  if ((keyboardInset(window, bottom)?.inset ?? 0) === 0 || document.activeElement !== field) return
-  field.scrollIntoView?.({ block: "nearest" })
+  const viewport = window.visualViewport
+  if (!viewport || document.activeElement !== field) return
+  keepInSight(field, viewport)
+}
+
+/** Room left between a revealed field and the keyboard. */
+const REVEAL_MARGIN = 16
+
+/**
+ * Scrolls the box that scrolls `field` inside its sheet, so the field sits in what the visual
+ * viewport shows of that box. Only that box moves: scrolling the page as well would pan iOS's
+ * viewport and put the sheet's top out of reach.
+ */
+function keepInSight(field: HTMLElement, viewport: VisualViewport): void {
+  const scroller = scrollBoxOf(field)
+  if (!scroller) return
+  const box = scroller.getBoundingClientRect()
+  const top = Math.max(box.top, viewport.offsetTop)
+  const bottom = Math.min(box.bottom, viewport.offsetTop + viewport.height)
+  const shown = field.getBoundingClientRect()
+  const below = shown.bottom + REVEAL_MARGIN - bottom
+  if (below > 0) scroller.scrollTop += Math.min(below, shown.top - top)
+  else if (shown.top < top) scroller.scrollTop -= top - shown.top
+}
+
+/** The nearest box inside the field's dialog that scrolls vertically and has more to show. */
+function scrollBoxOf(field: HTMLElement): HTMLElement | undefined {
+  const dialog = field.closest("dialog")
+  for (let el = field.parentElement; el && el !== dialog; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el)
+    if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight)
+      return el
+  }
+  return undefined
 }
