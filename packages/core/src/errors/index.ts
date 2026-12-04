@@ -826,15 +826,19 @@ function isOutOfMemory(e: unknown): boolean {
 /**
  * An error's own text, for a report, a log, or classifying a library's error at the call that threw
  * it. Never for a screen: a screen shows its code's words. It reads `field` when that holds text
- * (viem keeps the wrapped error's text in `details`), else the value as a string. A thrown object
- * whose `field` getter throws reads as a string too.
+ * (viem keeps the wrapped error's text in `details`), else `fallback`, else the value as a string.
+ * A thrown object whose `field` getter throws has no text either.
  */
-export function diagnosticText(e: unknown, field: "message" | "details" = "message"): string {
+export function diagnosticText(
+  e: unknown,
+  field: "message" | "details" = "message",
+  fallback?: string,
+): string {
   const text =
     typeof e === "object" && e !== null
       ? bestEffortSync("unknown", () => (e as Record<string, unknown>)[field], undefined)
       : undefined
-  return typeof text === "string" ? text : String(e)
+  return typeof text === "string" ? text : fallback ?? String(e)
 }
 
 /** Work whose failure must not fail the caller: it is logged under `code`, never dropped silently. */

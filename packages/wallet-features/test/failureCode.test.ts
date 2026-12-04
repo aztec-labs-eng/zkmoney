@@ -77,6 +77,14 @@ describe("failureCode", () => {
     }
   })
 
+  it("counts a wrapped cause's own label as unknown, unless it is a contract miss", () => {
+    const wrapped = new WalletError("move.routeUnread", undefined, {
+      cause: new WalletError("account.locked"),
+    })
+    expect(errorCatalog["account.locked"].report).not.toBe("unknown")
+    expect(failureCode(wrapped)).toBe("unknown")
+  })
+
   it("counts the node's gas-limit refusal as unknown, not as a deposit below the minimum", () => {
     expect(failureCode(new Error("Gas limit is below the minimum fixed cost"))).toBe("unknown")
   })

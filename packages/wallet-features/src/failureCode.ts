@@ -51,22 +51,20 @@ export type FailureCode =
   | "backup_envelope_failed"
   | "unknown"
 
-/** How deep a label follows an error's `cause`. */
+/** How deep a label looks for a contract miss in an error's `cause`. */
 const CAUSE_DEPTH = 5
 
 /**
- * The label an error is counted under: a `WalletError`'s from its catalog entry. A code counted as
- * "unknown" takes the first failure label its causes give, so a contract miss a move wraps still
- * counts as one. null when nothing failed, so nothing is counted.
+ * The label an error is counted under: a `WalletError`'s from its catalog entry. An error counted
+ * as "unknown" that wraps `contract.missing` within five causes, as a move's route read does,
+ * counts as `contract_missing`. null when nothing failed, so nothing is counted.
  */
 export function failureCode(error: unknown): FailureCode | null {
   const report = error instanceof WalletError ? errorCatalog[error.code].report : "unknown"
   if (report !== "unknown") return report
   let cause = error instanceof Error ? error.cause : undefined
-  for (let depth = 0; cause instanceof Error && depth < CAUSE_DEPTH; depth++, cause = cause.cause) {
-    const label = cause instanceof WalletError ? errorCatalog[cause.code].report : "unknown"
-    if (label !== null && label !== "unknown") return label
-  }
+  for (let depth = 0; cause instanceof Error && depth < CAUSE_DEPTH; depth++, cause = cause.cause)
+    if (cause instanceof WalletError && cause.code === "contract.missing") return "contract_missing"
   return "unknown"
 }
 

@@ -172,12 +172,12 @@ export function promptCauses(posture: DevicePosture): PromptCause[] {
 
 /**
  * The refusal's own error for a report, as an `Error` so the report keeps its message and stack.
- * A card without one is named by its key.
+ * A card whose cause has no text is named by its key.
  */
 function reportableCause(error: RouteRefusal): Error {
   if (error.cause instanceof Error) return error.cause
   const { name, stack } = (error.cause ?? {}) as Record<string, unknown>
-  const reported = new Error(diagnosticText(error.cause ?? cardKey(error)))
+  const reported = new Error(diagnosticText(error.cause, "message", cardKey(error)))
   reported.name = typeof name === "string" ? name : cardKey(error)
   if (typeof stack === "string") reported.stack = stack
   return reported

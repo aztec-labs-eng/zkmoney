@@ -17,6 +17,15 @@ test("an error's text is its message, from any realm, else the value as a string
     assert.equal(diagnosticText(value), text)
 })
 
+test("a value without text reads as the fallback, when the caller gives one", () => {
+  assert.equal(diagnosticText({ reason: 7 }, "message", "the card"), "the card")
+  assert.equal(diagnosticText(undefined, "message", "the card"), "the card")
+  assert.equal(
+    diagnosticText(new TypeError("Failed to fetch"), "message", "the card"),
+    "Failed to fetch",
+  )
+})
+
 test("an object whose message getter throws reads as a string", (t) => {
   t.mock.method(console, "warn", () => {})
   const hostile = Object.defineProperty({}, "message", {
