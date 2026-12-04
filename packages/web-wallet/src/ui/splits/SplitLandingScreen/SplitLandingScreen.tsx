@@ -206,11 +206,9 @@ function SplitLanding({
   const state = useStore(flow.state)
   const tag = split.requester.tag
   const signIn = () => navigate("/enter", { state: { next: here } })
-  // Signup returns here, where the account hands the share to the send screen.
-  const startSignup = () => {
-    setSignup(true)
-    navigate({ pathname, hash }, { replace: true, state: { next: here } })
-  }
+  // A signup from here names no page to return to, so it ends on Home as any signup does: a new
+  // account adds funds before it can pay a share.
+  const startSignup = () => setSignup(true)
   const back = (
     <span className="ww-invite__back">
       <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={flow.back} />
