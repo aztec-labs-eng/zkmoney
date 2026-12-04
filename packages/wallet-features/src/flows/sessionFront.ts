@@ -133,7 +133,7 @@ import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
 import { readCredentialOnIssue } from "./verified/verifyFlow"
-import { coveredDeadline } from "../verified/credential"
+import { coveredDeadline, REAUTHORIZE_SECONDS } from "../verified/credential"
 import {
   registrationRebuildFront,
   type RegistrationBroadcastStores,
@@ -943,12 +943,13 @@ export function sessionFront(
           wallet,
           keys: sipaKeys,
           authorizedUntil,
+          renewWithin: REAUTHORIZE_SECONDS,
           routes: verifiedRoutes,
           sends: verifiedSends({ ...session, sipaDiscovery }),
           l1ChainId: page.config.l1ChainId,
         }
       : null
-  /** Walks each pooled verified address to ready; none without an account's credential Query. */
+  /** Keeps verified addresses authorized; none without an account's credential Query. */
   const verifiedTask =
     verifiedDeps &&
     verifiedAddresses({

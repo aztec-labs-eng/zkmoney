@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import {
+  DAI,
   DAI_ROW,
   FEE,
   L2_TOKEN,
@@ -106,6 +107,52 @@ describe("verified deposits", () => {
       [VERIFIED_L2_TOKEN, 7n, ONE],
       [VERIFIED_L2_TOKEN, 8n, ONE],
       [VERIFIED_L2_TOKEN, 9n, ONE - FEE],
+    ])
+  })
+
+  it("waits for the sweep of a verified funding above its authorization's amount and within its tier's limit", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    const sipa = await w.announced(1, VERIFIED_SIPA)
+    await w.scan()
+    await w.store.apply(sipa.address, {
+      type: "verifiedAuthorizing",
+      authorization: {
+        operationId: "authorize_1",
+        deadline: Math.floor(Date.now() / 1000) + 86_400,
+        maxAmount: ONE.toString(),
+      },
+    })
+    expect((await w.get(sipa.address))?.verified?.authorizations).toHaveLength(1)
+    w.pay(sipa.address, 3n * ONE)
+
+    const scanned = await w.scan()
+
+    expect(scanned.recoverable).toBe(0)
+    expect((await w.get(sipa.address))?.phase).toBe("sweeping")
+  })
+
+  it("records and claims a second funding of a verified address after its first is claimed", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    const sipa = await w.announced(1, VERIFIED_SIPA)
+    w.pay(sipa.address, ONE, DAI, w.l1.head - 1_010n)
+    w.sweep(sipa, 7n, { row: VERIFIED_ROW, block: w.l1.head - 1_000n })
+    await w.pass()
+    expect((await w.get(sipa.address))?.phase).toBe("claimed")
+
+    w.l1.head += 10n
+    w.pay(sipa.address, 2n * ONE, DAI, w.l1.head - 5n)
+    await w.pass()
+    expect((await w.get(sipa.address))?.phase).toBe("sweeping")
+    w.l1.head += 10n
+    w.sweep(sipa, 9n, { row: VERIFIED_ROW, block: w.l1.head - 5n })
+    await w.pass()
+
+    expect((await w.get(sipa.address))?.phase).toBe("claimed")
+    expect(
+      w.l2.claims.map(({ l2Token, inboxIndex, amount }) => [l2Token, inboxIndex, amount]),
+    ).toEqual([
+      [VERIFIED_L2_TOKEN, 7n, ONE - FEE],
+      [VERIFIED_L2_TOKEN, 9n, 2n * ONE - FEE],
     ])
   })
 

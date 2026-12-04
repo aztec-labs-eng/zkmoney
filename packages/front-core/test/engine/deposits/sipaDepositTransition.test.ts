@@ -339,7 +339,8 @@ describe("sipaDepositTransition: a verified address", () => {
       [settled("auth-1"), "publishing"],
       [broadcasting("auth-1", "log", "log-1"), "publishing"],
       [settled("log-1"), "ready"],
-      [broadcasting("auth-1", "outbox", "outbox-1"), "ready"],
+      // The Outbox witness is sent once the proof is in, which a log witness no longer passes.
+      [broadcasting("auth-1", "outbox", "outbox-1"), "publishing"],
       [settled("outbox-1"), "ready"],
     ]
     let current = verified()
@@ -397,8 +398,41 @@ describe("sipaDepositTransition: a verified address", () => {
     ["an authorization older than the newest", both, authorizing("auth-3")],
     ["an authorization past its deadline", verified(), authorizing("auth-3", NOW / 1000)],
     ["a verified step on a plain address", record(), authorizing("auth-1")],
+    [
+      "a new broadcast of a witness that landed after the newest sweep",
+      record({
+        verified: {
+          authorizations: [{ ...newest, outbox: { operationId: "o", landed: true, after: "7" } }],
+        },
+        claimedInboxIndexes: ["7"],
+      }),
+      broadcasting("auth-2", "outbox", "x"),
+    ],
   ])("ignores %s", (_, before, event) => {
     expect(sipaDepositTransition(before, event, NOW)).toBeUndefined()
+  })
+
+  it("sends a landed broadcast again once the address is swept after it, until that one lands", () => {
+    let current: SipaDeposit = {
+      ...verified({ ...newest, outbox: { operationId: "outbox-2", landed: true } }),
+      claimedInboxIndexes: ["7"],
+    }
+    const steps: [SipaDepositEvent, string, "taken" | "ignored"][] = [
+      [broadcasting("auth-2", "outbox", "outbox-3"), "publishing", "taken"],
+      [settled("outbox-3"), "ready", "taken"],
+      [broadcasting("auth-2", "outbox", "outbox-4"), "ready", "ignored"],
+    ]
+    for (const [event, status, outcome] of steps) {
+      const next = sipaDepositTransition(current, event, NOW)
+      expect(next === undefined ? "ignored" : "taken").toBe(outcome)
+      current = next ?? current
+      expect(verifiedReadiness(current, NOW).status).toBe(status)
+    }
+    expect(current.verified?.authorizations.at(-1)?.outbox).toEqual({
+      operationId: "outbox-3",
+      landed: true,
+      after: "7",
+    })
   })
 
   it("drops the authorizations past their deadline when a new one is sent", () => {

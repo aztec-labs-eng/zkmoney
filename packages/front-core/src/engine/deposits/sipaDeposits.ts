@@ -395,18 +395,25 @@ export interface VerifiedAuthorization {
   outbox?: VerifiedBroadcast
 }
 
+/**
+ * One send of a sweep broadcast. A sweep executes the relayer's operation once, so the next funding
+ * is swept only after the same broadcast is sent again.
+ */
 export interface VerifiedBroadcast {
   operationId: string
   landed?: true
+  /** The newest inbox index of the address's sweeps when it was sent. */
+  after?: string
 }
 
 /** Which witness a verified broadcast carries. */
 export type VerifiedWitness = "log" | "outbox"
 
 /**
- * Whether a verified address takes deposits at `now`, ms. `ready` once a broadcast of an
- * authorization still before its deadline has landed; until then the newest such authorization is
- * `authorizing`, then `publishing`.
+ * Whether a verified address takes deposits at `now`, ms. `ready` once the broadcast an
+ * authorization still before its deadline relies on has landed: its Outbox one once sent, as the
+ * epoch is then proven and the portal refuses a log witness, else its log one. Until then the
+ * newest such authorization is `authorizing`, then `publishing`.
  */
 export type VerifiedReadiness =
   | { status: "none" }
@@ -421,8 +428,7 @@ export function verifiedReadiness(
   const live = (record.verified?.authorizations ?? []).filter((a) => a.deadline * 1000 > now)
   for (let i = live.length - 1; i >= 0; i--) {
     const { log, outbox, deadline } = live[i]!
-    if (log?.landed || outbox?.landed)
-      return { status: "ready", address: record.sipaAddress, deadline }
+    if ((outbox ?? log)?.landed) return { status: "ready", address: record.sipaAddress, deadline }
   }
   const newest = live.at(-1)
   if (!newest) return { status: "none" }
@@ -439,8 +445,9 @@ function pooledAt(record: SipaDeposit, at: number): boolean {
 }
 
 /**
- * The most one sweep of a verified address may credit, raw units of its portal's token: what its
- * newest authorization admits, else `tierLimit`, what an authorization of its tier carries. The
+ * The most one sweep of a verified address may credit, raw units of its portal's token:
+ * `tierLimit`, what an authorization of its tier admits, since the wallet authorizes the address
+ * again for a balance its own authorizations do not cover; else its newest authorization's. The
  * portal takes it in parts, so no single portal cap applies.
  */
 export function verifiedDepositLimit(
@@ -448,7 +455,7 @@ export function verifiedDepositLimit(
   tierLimit: bigint | undefined,
 ): bigint | undefined {
   const newest = verified.authorizations.at(-1)
-  return newest ? BigInt(newest.maxAmount) : tierLimit
+  return tierLimit ?? (newest && BigInt(newest.maxAmount))
 }
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
