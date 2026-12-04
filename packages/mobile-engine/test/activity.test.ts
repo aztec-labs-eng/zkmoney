@@ -9,6 +9,7 @@ import {
   type FeedSources,
   type PaylinkRecord,
   type PaymentRequest,
+  type RegistrationRef,
   type SipaDeposit,
   type TokenTransaction,
 } from "@obsidion/front-core/headless"
@@ -280,6 +281,52 @@ describe("activityItems", () => {
     expect(ownToken).toMatchObject({ amount: "+$9" })
   })
 
+  it("names a deposit that registered the tag by it, and lists what the tag cost apart", () => {
+    const fundingTxHash = "0xf00d"
+    const paid = deposit({
+      phase: "claimed",
+      netAmount: (20n * DAI).toString(),
+      fee: "0",
+      fundingTxHash,
+      l1ChainId: 1,
+    }) as Extract<FeedItem, { kind: "deposit" }>
+    const [registered, purchase] = activityItems(
+      [
+        { ...paid, intent: "registration", tag: "ada", tagPrice: 2n * DAI },
+        {
+          kind: "tagPurchase",
+          id: "0xs:tag",
+          ts: paid.ts - 1,
+          direction: "out",
+          pending: false,
+          record: paid.record,
+          tag: "ada",
+          price: 2n * DAI,
+        },
+      ],
+      url,
+    )
+    const tx = { hash: fundingTxHash, url: "https://etherscan.io/tx/0xf00d" }
+    expect(registered).toMatchObject({
+      kind: "deposit",
+      title: "@ada",
+      tag: "ada",
+      amount: "+$22",
+      tx,
+    })
+    expect(purchase).toEqual({
+      id: "0xs:tag",
+      ts: paid.ts - 1,
+      direction: "out",
+      pending: false,
+      title: copy.counterparty.tagPurchase,
+      amount: "-$2",
+      tx,
+      kind: "tagPurchase",
+      tag: "ada",
+    })
+  })
+
   it("lists the requests the account made, links and to contacts, and none a contact sent", () => {
     const made = [
       request("outgoingLink"),
@@ -413,13 +460,17 @@ describe("openActivity", () => {
     untilClaimable: nowSec + 86_400,
     refundableUntil: nowSec + 3_600,
   } as PaylinkRecord
-  const sources = (links: PaylinkRecord[], operations: never[] = []): FeedSources =>
+  const sources = (
+    links: PaylinkRecord[],
+    operations: never[] = [],
+    deposits: SipaDeposit[] = [],
+  ): FeedSources =>
     ({
       rows: { records: [], loaded: true, failed: false },
       links: { records: links, loaded: true, failed: false },
       operations: { records: operations, loaded: true, failed: false },
       requests: [],
-      deposits: { records: [], loaded: true, failed: false },
+      deposits: { records: deposits, loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },
       bridgeIns: { records: [], hydrated: true },
       upgrades: { items: [], recipients: new Set(), loaded: true },
@@ -431,10 +482,16 @@ describe("openActivity", () => {
       catchingUp: false,
       now: nowSec * 1000,
     } as FeedSources)
-  const opened = (links: PaylinkRecord[], operations: never[] = []) => {
+  const opened = (
+    links: PaylinkRecord[],
+    operations: never[] = [],
+    account: { deposits?: SipaDeposit[]; tag?: string; registrations?: RegistrationRef[] } = {},
+  ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
     const activity = openActivity({
-      feed: memoryStore(sources(links, operations)).readonly,
+      feed: memoryStore(sources(links, operations, account.deposits)).readonly,
+      registrations: memoryStore({ records: account.registrations ?? [] }).readonly,
+      ...(account.tag && { tag: account.tag }),
       wallet: { networkId: "net" } as never,
       account: { getAddress: () => ({ toString: () => ME }) } as never,
       network: "testnet" as never,
@@ -499,6 +556,37 @@ describe("openActivity", () => {
     expect(linkItem(activity)).toMatchObject({
       url: `https://wallet.test/link#${encodeLinkFragment(LinkKind.Paylink, seed)}`,
     })
+  })
+
+  it("lists a deposit that bought the account's tag as the web does, with the tag's price apart", () => {
+    const record = {
+      sipaAddress: "0x5e",
+      phase: "claimed",
+      amount: "23",
+      netAmount: (20n * DAI).toString(),
+      fee: "0",
+      registrationFee: (3n * DAI).toString(),
+      startTime: (nowSec - 60) * 1000,
+    } as Partial<SipaDeposit> as SipaDeposit
+    const rows = (account: Parameters<typeof opened>[2]) => {
+      const { activity } = opened([], [], account)
+      const off = activity.list.subscribe(() => {})
+      const { items } = activity.list.get()
+      off()
+      return items.map(({ kind, title, amount }) => [kind, title, amount])
+    }
+    const split = [
+      ["deposit", "@ada", "+$22.50"],
+      ["tagPurchase", copy.counterparty.tagPurchase, "-$2.50"],
+    ]
+    // Signed in on a phone that never saw the registration: the deposit's intent names it.
+    expect(rows({ deposits: [{ ...record, intent: "registration" }], tag: "ada" })).toEqual(split)
+    // On the phone that registered, its record does.
+    const registration = { sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" }
+    expect(rows({ deposits: [record], registrations: [registration as RegistrationRef] })).toEqual(
+      split,
+    )
+    expect(rows({ deposits: [record] })).toEqual([["deposit", copy.counterparty.deposit, "+$20"]])
   })
 
   it("finds the link a cancel names by its activity id, and no other", () => {

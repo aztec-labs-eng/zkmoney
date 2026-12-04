@@ -3,12 +3,16 @@ package money.zk.walletengine
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentActivity
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Base64
@@ -24,6 +28,9 @@ class WalletEngineModule : Module() {
      * could not open the PXE's data while the first holds it.
      */
     private var host: EngineHost? = null
+
+    /** Where `setWorkPace` keeps the pace the app learned, as iOS's `workPaceKey`. */
+    private const val WORK_PACE = "workPace.proving"
 
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
     private val creating = setOf("createPasskey", "signUp")
@@ -57,7 +64,7 @@ class WalletEngineModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onStores", "onL1Request")
+    Events("onState", "onStores", "onL1Request", "onProvedPart")
 
     /** Starts the page if it is not running. Resolves with the page's last state, as JSON, or null. */
     AsyncFunction("start") Coroutine { ->
@@ -67,6 +74,7 @@ class WalletEngineModule : Module() {
         host.onState = { json -> sendEvent("onState", bundleOf("state" to json)) }
         host.onStores = { json -> sendEvent("onStores", bundleOf("values" to json)) }
         host.onL1 = { id, json -> sendEvent("onL1Request", bundleOf("id" to id, "body" to json)) }
+        host.onProvedPart = { sendEvent("onProvedPart") }
         host.state
       }
     }
@@ -226,9 +234,64 @@ class WalletEngineModule : Module() {
       AppearanceChoice.apply(context, json)
     }
 
+    /** The pace the app learned of each payment's steps, as the app wrote it in JSON, or null. */
+    Function("workPace") {
+      walletPreferences(context).getString(WORK_PACE, null)
+    }
+
+    /** Keeps the pace the app learned, for the next launch. */
+    Function("setWorkPace") { json: String ->
+      walletPreferences(context).edit().putString(WORK_PACE, json).apply()
+    }
+
     /** The app's version and build number, from its package. */
     Function("appVersion") {
       AppVersion.of(context).fields
+    }
+
+    /**
+     * What the payment's notification says while it runs, how it ended once it has an `outcome`,
+     * or null once the app has nothing to say (docs/mobile/android.md, "Leaving the app"). It asks
+     * for no permission: the person turns notifications on in Settings.
+     */
+    Function("describeWork") { words: WorkWords? ->
+      val app = context.applicationContext
+      ContextCompat.getMainExecutor(app).execute {
+        val outcome = words?.outcome
+        val away = appAway()
+        when {
+          words == null -> {
+            Log.i(WORK_TAG, WorkLogCopy.nothingToDescribe)
+            WorkService.describe(app, null)
+          }
+          outcome != null -> {
+            Log.i(WORK_TAG, WorkLogCopy.paymentEnded(outcome == "sent", away))
+            WorkService.ended(app, words, outcome == "sent", away)
+          }
+          else -> {
+            Log.i(WORK_TAG, WorkLogCopy.described(words.done, words.total, away))
+            WorkService.describe(app, words)
+          }
+        }
+      }
+    }
+
+    /**
+     * Whether Android shows the payment's notification, so a payment shows while the app is away:
+     * the app may post notifications, and the person left its channel on.
+     */
+    Function("canShowWork") {
+      WorkService.canNotify(context)
+    }
+
+    /**
+     * Asks the person to let the app post notifications while Android still lets the app ask, and
+     * otherwise opens the app's notification settings, where only the person turns them on or off.
+     */
+    Function("changeShowingWork") {
+      appContext.currentActivity?.let { activity ->
+        ContextCompat.getMainExecutor(activity).execute { WorkService.changeNotifying(activity) }
+      }
     }
 
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
@@ -282,4 +345,39 @@ class WalletEngineModule : Module() {
     }
     return EngineHost(activity).also { host = it }
   }
+}
+
+/**
+ * What `describeWork` takes from JavaScript: the notification's words, how many of the work's
+ * `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed". `stalled` is what
+ * to say once the app can no longer follow the payment while it is away.
+ */
+class WorkWords : Record {
+  @Field val title: String = ""
+  @Field val subtitle: String = ""
+  @Field val done: Int = 0
+  @Field val total: Int = 0
+  @Field val outcome: String? = null
+  @Field val stalled: String? = null
+  /** The bar the app drew from how long each step usually takes on this phone. */
+  @Field val bar: WorkBarRecord = WorkBarRecord()
+  /** The first step waits on the network or the passkey, before its work starts. */
+  @Field val waiting: Boolean = false
+}
+
+/** The bar in `WorkWords`, as `BarPlan` holds it. */
+class WorkBarRecord : Record {
+  @Field val marks: List<Int> = listOf(0)
+  @Field val steps: List<WorkBarStep> = emptyList()
+  @Field val waitingEnd: Int = 0
+  @Field val tail: Int = 0
+
+  fun plan() = BarPlan(marks, steps.map { BarStep(it.front, it.away, it.parts) }, waitingEnd, tail)
+}
+
+/** One step of `WorkBarRecord`, as `BarStep` holds it. */
+class WorkBarStep : Record {
+  @Field val front: Double = 0.0
+  @Field val away: Double = 0.0
+  @Field val parts: Int? = null
 }

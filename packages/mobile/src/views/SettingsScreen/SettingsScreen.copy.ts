@@ -10,6 +10,15 @@ export const copy = {
   themes: { system: "System", light: "Light", dark: "Dark" } satisfies Record<ThemeChoice, string>,
   background: "Background",
   backgrounds: { flat: "Flat", film: "Film", fine: "Fine" } satisfies Record<Background, string>,
+  notifications: "Notifications",
+  /** The switch, named as the phone's own setting that decides it. */
+  showingWork: { ios: "Live Activities", android: "Payment notifications" },
+  /** Under the switch: what it shows, and that the phone keeps the choice. */
+  showingWorkNote: {
+    ios: "Shows a payment's progress in the Dynamic Island and on the Lock Screen while you're away from zk.money. Your iPhone's Settings keep this choice.",
+    android:
+      "Shows a payment's progress in a notification while you're away from zk.money. Your phone's settings keep this choice.",
+  },
   privacy: "Privacy",
   hideBalance: "Hide balance",
   usageData: "Share usage data",

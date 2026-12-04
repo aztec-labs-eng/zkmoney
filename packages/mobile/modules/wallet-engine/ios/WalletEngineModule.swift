@@ -1,3 +1,4 @@
+import ActivityKit
 import ExpoModulesCore
 import UIKit
 
@@ -9,7 +10,9 @@ public final class WalletEngineModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onStores", "onL1Request")
+    Events(
+      "onState", "onStores", "onL1Request", "onWorkStalled", "onWorkEnded", "onProvedPart",
+      "onWorkHeld")
 
     /// Starts the page if it is not running. Resolves with the page's last state, as JSON, or nil.
     AsyncFunction("start") { @MainActor [weak self] () async throws -> String? in
@@ -21,6 +24,10 @@ public final class WalletEngineModule: Module {
       host.onL1 = { [weak self] id, json in
         self?.sendEvent("onL1Request", ["id": id, "body": json])
       }
+      host.lifecycle.onStalled = { [weak self] in self?.sendEvent("onWorkStalled") }
+      host.lifecycle.onEnded = { [weak self] sent in self?.sendEvent("onWorkEnded", ["sent": sent]) }
+      host.lifecycle.onProvedPart = { [weak self] in self?.sendEvent("onProvedPart") }
+      host.lifecycle.onHeld = { [weak self] held in self?.sendEvent("onWorkHeld", ["held": held]) }
       return host.state
     }
 
@@ -176,6 +183,49 @@ public final class WalletEngineModule: Module {
       AppVersion.bundled.fields
     }
 
+    /// What the system's Live Activity says of the page's work while it runs, how it ended once it
+    /// has an `outcome`, or nil once the app has nothing to say (`AppLifecycle.describeWork`).
+    Function("describeWork") { (words: WorkWords?) in
+      let described = words.map {
+        BackgroundTask.Words(
+          title: $0.title, subtitle: $0.subtitle, done: Int64($0.done), total: Int64($0.total),
+          stalled: $0.stalled,
+          bar: .init(
+            marks: $0.bar.marks.map(Int64.init),
+            steps: $0.bar.steps.map { .init(front: $0.front, away: $0.away, parts: $0.parts) },
+            waitingEnd: Int64($0.bar.waitingEnd), tail: Int64($0.bar.tail)),
+          waiting: $0.waiting)
+      }
+      let outcome = words?.outcome
+      Task { @MainActor in
+        guard let lifecycle = Self.host?.lifecycle else { return }
+        guard let described, outcome == nil else {
+          return lifecycle.describedWorkEnded(described, succeeded: outcome == "sent")
+        }
+        lifecycle.describeWork(described)
+      }
+    }
+
+    /// How long each payment step took on this phone, as the app keeps it (`workPace.ts`).
+    Function("workPace") { () -> String? in
+      UserDefaults.standard.string(forKey: Self.workPaceKey)
+    }
+
+    Function("setWorkPace") { (json: String) in
+      UserDefaults.standard.set(json, forKey: Self.workPaceKey)
+    }
+
+    /// Whether iOS lets the app show Live Activities, where a payment shows while the app is away.
+    Function("canShowWork") { () -> Bool in
+      ActivityAuthorizationInfo().areActivitiesEnabled
+    }
+
+    /// Opens the app's page in iOS Settings, where only the person turns Live Activities on or off.
+    Function("changeShowingWork") {
+      guard let settings = URL(string: UIApplication.openSettingsURLString) else { return }
+      Task { @MainActor in UIApplication.shared.open(settings) }
+    }
+
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
     /// dismissed the sheet. With `credentialId`, base64url, iOS offers that passkey alone. The
     /// page may still be loading: the answer waits for it.
@@ -211,6 +261,9 @@ public final class WalletEngineModule: Module {
     }
   }
 
+  /// Where `setWorkPace` keeps the pace the app learned. `.proving` drops the times learned before
+  /// proving was timed from Proving privately, which held the passkey's wait.
+  private static let workPaceKey = "zkm.workPace.proving"
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
   private static let creating: Set<String> = ["createPasskey", "signUp"]
   /// The passkey a sign-up created whose account the page has not opened yet.
@@ -277,4 +330,34 @@ public final class WalletEngineModule: Module {
       .flatMap(\.windows)
       .first(where: \.isKeyWindow)
   }
+}
+
+/// The bar in `WorkWords`, as `BackgroundTask.Bar` holds it.
+struct WorkBarRecord: Record {
+  @Field var marks: [Int] = [0]
+  @Field var steps: [WorkBarStep] = []
+  @Field var waitingEnd: Int = 0
+  @Field var tail: Int = 0
+}
+
+/// One step of `WorkBarRecord`, as `BackgroundTask.Step` holds it.
+struct WorkBarStep: Record {
+  @Field var front: Double = 0
+  @Field var away: Double = 0
+  @Field var parts: Int? = nil
+}
+
+/// What `describeWork` takes from JavaScript: the Live Activity's words, how many of the work's
+/// `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed".
+struct WorkWords: Record {
+  @Field var title: String = ""
+  @Field var subtitle: String = ""
+  @Field var done: Int = 0
+  @Field var total: Int = 0
+  @Field var outcome: String? = nil
+  @Field var stalled: String? = nil
+  /// The bar the app drew from how long each step usually takes on this phone.
+  @Field var bar = WorkBarRecord()
+  /// The first step waits on the network or the passkey, before its work starts.
+  @Field var waiting: Bool = false
 }
