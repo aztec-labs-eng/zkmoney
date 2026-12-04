@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { LinkClaim } from "@obsidion/mobile-engine/protocol"
 import type { EnginePayment } from "../payment/payment.ts"
-import { claimEffect, claimStep, type ClaimContext } from "./claimSheet.ts"
+import { claimStep, type ClaimContext } from "./claimSheet.ts"
 
 const NOW = 1_000_000
 /** A link whose window the page has yet to place by the chain's time. */
@@ -111,16 +111,4 @@ test("keeps Claim off while the last payment has yet to land", () => {
     kind: "ready",
     waitsForLast: false,
   })
-})
-
-test("signs the paylink's amount as money in while the link can still be claimed", () => {
-  const signedIn = (view: LinkClaim, more: Partial<ClaimContext> = {}) =>
-    claimEffect(claimStep(view, { ...context, ...more }))
-  assert.equal(signedIn(OPEN), "credit")
-  assert.equal(signedIn({ ...SHUT, opensAt: NOW + 60_000 }), "credit")
-  assert.equal(signedIn({ ...OPEN, signedIn: false }), "credit")
-  assert.equal(signedIn(OPEN, { refusal: FAILURE }), "credit")
-  assert.equal(signedIn({ ...OPEN, status: "claimed" }), "none")
-  assert.equal(signedIn({ ...OPEN, status: "expired" }), "none")
-  assert.equal(signedIn({ ...OPEN, refused: "emailLocked" }), "none")
 })

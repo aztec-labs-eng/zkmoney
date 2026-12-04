@@ -82,25 +82,22 @@ export function DepositScreen({ engine, token, onBack }: Props) {
   }
 
   const showsAddress = view === "copy" || view === "waiting"
-  const stuck = view === "stuck"
   const details: DetailItem[] = !offer
     ? []
     : showsAddress
     ? [
         [copy.arrivesIn, fill(copy.minutes, { minutes })],
-        [copy.fee, signed(offer.fee, "debit")],
+        [copy.fee, signed(offer.fee, "out")],
         [copy.limits, fill(copy.limitsValue, { min: offer.min, max: offer.max })],
       ]
     : [
         ...(deposit?.sent ? [[copy.sent, deposit.sent] as const] : []),
-        ...(deposit?.fee
-          ? [[copy.fee, signed(deposit.fee, stuck ? "none" : "debit")] as const]
-          : []),
+        ...(deposit?.fee ? [[copy.fee, signed(deposit.fee, "out")] as const] : []),
         ...(deposit?.credited
           ? [
               [
                 view === "added" ? copy.youGot : copy.youGet,
-                signed(deposit.credited, stuck ? "none" : "credit"),
+                signed(deposit.credited, "in"),
               ] as const,
             ]
           : []),

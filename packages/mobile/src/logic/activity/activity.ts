@@ -1,6 +1,6 @@
 import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
 import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
-import { signed, type Effect } from "../amount/amount.ts"
+import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { dayLabel } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
@@ -87,22 +87,10 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
 export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
 
 /**
- * What an item does to the balance: a payment out takes from it and one in adds to it, while it goes
- * and once it landed. One that failed, or whose money came back, moved nothing, and nor does a
- * request until it is paid. A deposit adds once the page signs its net, which is then on its way to
- * the balance; the gross it shows before then may never arrive, as the web's row says.
+ * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
+ * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04).
  */
-function effectOf(item: ActivityItem): Effect {
-  if (item.kind === "request") return item.paid ? "credit" : "none"
-  if (item.kind === "deposit") return item.amount.startsWith("+") ? "credit" : "none"
-  const failed = "state" in item && item.state === "failed"
-  const tone = badge(item.label)?.tone
-  if (failed || tone === "failed" || tone === "cancelled") return "none"
-  return item.direction === "in" ? "credit" : "debit"
-}
-
-/** The figure with the sign of what the item does to the balance, as its row and sheet show it. */
-export const signedFigure = (item: ActivityItem): string => signed(item.amount, effectOf(item))
+export const signedFigure = (item: ActivityItem): string => signed(item.amount, item.direction)
 
 export interface RowView {
   counterparty: string

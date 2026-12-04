@@ -1,5 +1,4 @@
 import type { EngineFailure, LinkClaim } from "@obsidion/mobile-engine/protocol"
-import type { Effect } from "../amount/amount.ts"
 import { holdsNext, sheetBeat, type EnginePayment, type SheetBeat } from "../payment/payment.ts"
 
 /** What the claim sheet shows of the paylink the page holds. */
@@ -30,10 +29,6 @@ export type ClaimStep =
   | { kind: "claiming"; beat: SheetBeat }
   /** The claim failed, and the money stayed in the link. */
   | { kind: "failed"; failure: EngineFailure }
-
-/** A claim adds the paylink's money to the balance, unless the link can no longer be claimed. */
-export const claimEffect = (step: ClaimStep): Effect =>
-  step.kind === "refused" || step.kind === "taken" || step.kind === "gone" ? "none" : "credit"
 
 export interface ClaimContext {
   /** The account's payment: the claim's beat while it runs. */

@@ -82,11 +82,7 @@ export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
   return (
     <>
       <SheetHead
-        title={
-          step.kind === "confirm"
-            ? copy.title
-            : signed(amount, step.kind === "failed" ? "none" : "credit")
-        }
+        title={step.kind === "confirm" ? copy.title : signed(amount, "in")}
         mark={<Disc icon="link" size={size.optionMark} />}
         onClose={run.closable ? onClose : undefined}
       />

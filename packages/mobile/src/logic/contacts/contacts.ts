@@ -170,17 +170,12 @@ export function chatLines(items: readonly ChatItem[], now: number): ChatLine[] {
 }
 
 /**
- * A contact chat's bubble figure, with the sign of what it does to the balance: the account's own
- * transfers take from it and the contact's add to it. An open request moves nothing yet, and a
- * declined one, or a failed or cancelled transfer, moved nothing. A request the account paid shows
- * beside the transfer that paid it, which carries the sign.
+ * A contact chat's bubble figure, with the sign of the way its money moves the balance (Théo,
+ * 2026-12-04). The account's transfers take from it and the contact's add to it, failed or not. A
+ * request asks for money in when the account sent it and out when the contact did: a paid request
+ * is one the contact sent and the account paid, and a declined one is the account's.
  */
-export const bubbleFigure = (line: EngineChatLine): string =>
-  signed(
-    line.amount,
-    line.request || line.struck || line.settled
-      ? "none"
-      : line.side === "right"
-      ? "debit"
-      : "credit",
-  )
+export function bubbleFigure({ amount, request, settled, side }: EngineChatLine): string {
+  if (request) return signed(amount, request.incoming ? "out" : "in")
+  return signed(amount, settled || side === "right" ? "out" : "in")
+}

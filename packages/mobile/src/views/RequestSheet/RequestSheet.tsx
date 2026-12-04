@@ -15,7 +15,7 @@ import {
   size,
   space,
 } from "@obsidion/mobile-ds"
-import { signed } from "../../logic/amount/amount"
+import { bubbleFigure } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PaidRequest } from "../PaySheet/PaySheet"
@@ -111,7 +111,7 @@ export function RequestSheet({
       ? "sent"
       : "idle"
   const rows: DetailItem[] = [
-    [requestCopy.rows.amount, signed(line.amount, "none")],
+    [requestCopy.rows.amount, bubbleFigure(line)],
     ...(request.note ? [[requestCopy.rows.note, request.note] as const] : []),
     [requestCopy.rows.date, `${line.day}, ${line.time}`],
     [requestCopy.rows.status, requestCopy.status.pending],

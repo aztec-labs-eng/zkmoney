@@ -16,7 +16,7 @@ import {
 import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import { claimEffect, claimStep, type ClaimStep } from "../../logic/links/claimSheet"
+import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
 import type { ClaimRequest } from "../../logic/links/links"
 import { elapsed } from "../../logic/time/time"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -87,7 +87,7 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
   return (
     <Sheet onClose={onClose}>
       <SheetHead
-        title={amount ? signed(amount, claimEffect(step)) : copy.title}
+        title={amount ? signed(amount, "in") : copy.title}
         subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
         mark={<Disc icon="link" size={size.optionMark} />}
         onClose={onClose}

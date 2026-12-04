@@ -74,7 +74,7 @@ test("a deposit's badge draws the tone of the web's label, and a sentence drops 
   assert.equal(figure(deposit), "$5")
 })
 
-test("a row's and a sheet's figure show what the item does to the balance", () => {
+test("a row's and a sheet's figure show the way the item's money moves the balance", () => {
   const out = transfer("out", { tag: "bob" })
   const link = (label: string, created = true): ActivityItem => ({
     ...at,
@@ -116,19 +116,19 @@ test("a row's and a sheet's figure show what the item does to the balance", () =
       transfer("in", { tag: "bob" }, "pending"),
       "+$5.00",
     ],
-    ["a failed send moved nothing", transfer("out", { tag: "bob" }, "failed"), "$5.00"],
-    ["a failed payment in moved nothing", transfer("in", { tag: "bob" }, "failed"), "$5.00"],
+    ["a failed send keeps its minus", transfer("out", { tag: "bob" }, "failed"), "-$5.00"],
+    ["a failed payment in keeps its plus", transfer("in", { tag: "bob" }, "failed"), "+$5.00"],
     ["a paylink waiting to be claimed took its money", link("Unclaimed"), "-$20.00"],
     ["a claimed paylink took its money", link("Claimed"), "-$20.00"],
-    ["a cancelled paylink gave its money back", link("Cancelled"), "$20.00"],
-    ["a reclaimed paylink gave its money back", link("Reclaimed"), "$20.00"],
-    ["an expired paylink gave its money back", link("Expired"), "$20.00"],
+    ["a cancelled paylink keeps its minus", link("Cancelled"), "-$20.00"],
+    ["a reclaimed paylink keeps its minus", link("Reclaimed"), "-$20.00"],
+    ["an expired paylink keeps its minus", link("Expired"), "-$20.00"],
     ["a paylink the account claimed adds to it", link("Claimed", false), "+$20.00"],
-    ["an unpaid request asks, and moves nothing", request(false), "$45.00"],
+    ["an unpaid request asks for money in", request(false), "+$45.00"],
     ["a paid request link adds to it", request(true), "+$45.00"],
     ["a withdrawal takes from it", withdrawal("success"), "-$30.00"],
     ["a withdrawal on its way takes from it", withdrawal("pending", "Releasing"), "-$30.00"],
-    ["a recovered withdrawal moved nothing", withdrawal("failed", "Recovered"), "$30.00"],
+    ["a recovered withdrawal keeps its minus", withdrawal("failed", "Recovered"), "-$30.00"],
   ]
   for (const [what, item, shown] of cases) {
     assert.equal(rowView(item).amount, shown, what)
@@ -136,7 +136,7 @@ test("a row's and a sheet's figure show what the item does to the balance", () =
   }
 })
 
-test("a deposit adds once the page signs its net; its gross before then moves nothing yet", () => {
+test("a deposit shows money in, before and after the page knows its net", () => {
   const deposit = (amount: string, label?: string): ActivityItem => ({
     ...at,
     direction: "in",
@@ -145,9 +145,9 @@ test("a deposit adds once the page signs its net; its gross before then moves no
     ...(label && { label }),
   })
   assert.equal(signedFigure(deposit("+$4.50", "Crediting")), "+$4.50")
-  assert.equal(signedFigure(deposit("$5.00", "Awaiting funds")), "$5.00")
-  assert.equal(signedFigure(deposit("$5.00", "Refunded")), "$5.00")
-  assert.equal(signedFigure(deposit("0.5 ETH", "Receiving")), "0.5 ETH")
+  assert.equal(signedFigure(deposit("$5.00", "Awaiting funds")), "+$5.00")
+  assert.equal(signedFigure(deposit("$5.00", "Refunded")), "+$5.00")
+  assert.equal(signedFigure(deposit("0.5 ETH", "Receiving")), "+0.5 ETH")
   assert.equal(signedFigure(deposit("Detecting…")), "Detecting…")
 })
 

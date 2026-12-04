@@ -23,8 +23,8 @@ export interface AccountNotifications {
 
 /**
  * An entry's words, as the web's bell says them. A deposit or a withdrawal on its way leads with its
- * figure, which here takes the sign of what it does to the balance, as every figure the app shows
- * that moves it does (Théo, 2026-12-04). A Savings move and an upgrade keep the web's words.
+ * figure, which here takes the sign of the way its money moves the balance, as every figure the app
+ * shows on its own does (Théo, 2026-12-04). A Savings move and an upgrade keep the web's words.
  */
 function wordsOf(entry: NotificationEntry) {
   // The page bridges no chain in, so no entry names an origin chain.

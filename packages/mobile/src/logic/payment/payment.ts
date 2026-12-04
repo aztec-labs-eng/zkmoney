@@ -468,7 +468,7 @@ export function paymentRow(
   if (!payment || payment.kind !== "send" || !onWallet(payment) || listed(payment, activity))
     return undefined
   const counterparty = `@${payment.tag ?? ""}`
-  const amount = signed(paymentFigure(payment.amount), payment.step === "failed" ? "none" : "debit")
+  const amount = signed(paymentFigure(payment.amount), "out")
   const ended = payment.step === "failed" || payment.step === "settled"
   const status =
     payment.step === "failed"

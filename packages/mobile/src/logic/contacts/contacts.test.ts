@@ -151,7 +151,7 @@ test("a transfer leads to whoever it moved funds with, when the chain verified t
   for (const [item, person] of cases) assert.deepEqual(counterpartyOf(item), person, item.id)
 })
 
-test("a wallet page's bubbles show what each payment does to the balance", () => {
+test("a wallet page's bubbles show the way each payment's money moves the balance", () => {
   const ts = Date.now()
   const withdrawal = (id: string, at: number, state: "success" | "failed") =>
     ({
@@ -175,11 +175,11 @@ test("a wallet page's bubbles show what each payment does to the balance", () =>
   )
   assert.deepEqual(
     lines.map(({ amount }) => amount),
-    ["-$30.00", "+$5", "$30.00"],
+    ["-$30.00", "+$5", "-$30.00"],
   )
 })
 
-test("a contact's bubble shows what it does to the balance, and a request moves nothing", () => {
+test("a contact's bubble shows the way its money moves the balance, requests included", () => {
   const line = (fields: Partial<ChatLine>): ChatLine => ({
     id: "line",
     day: "03 February",
@@ -198,14 +198,15 @@ test("a contact's bubble shows what it does to the balance, and a request moves 
   const cases: [what: string, line: ChatLine, shown: string][] = [
     ["the account's transfer takes from it", line({ amount: "-$25.00" }), "-$25.00"],
     ["the contact's transfer adds to it", line({ amount: "+$25.00", side: "left" }), "+$25.00"],
-    ["a failed transfer moved nothing", line({ amount: "-$25.00", struck: true }), "$25.00"],
-    ["an open request asks", line({ side: "left", request }), "$25.00"],
-    ["a declined request moved nothing", line({ side: "left", struck: true }), "$25.00"],
+    ["a failed transfer keeps its sign", line({ amount: "-$25.00", struck: true }), "-$25.00"],
+    ["the contact's open request asks for money out", line({ side: "left", request }), "-$25.00"],
     [
-      "a paid request leaves the sign to its transfer",
-      line({ side: "left", settled: true }),
-      "$25.00",
+      "the account's open request asks for money in",
+      line({ request: { ...request, incoming: false } }),
+      "+$25.00",
     ],
+    ["a declined request is the account's", line({ side: "left", struck: true }), "+$25.00"],
+    ["a paid request is one the account paid", line({ side: "left", settled: true }), "-$25.00"],
   ]
-  for (const [what, shown, figure] of cases) assert.equal(bubbleFigure(shown), figure, what)
+  for (const [what, item, shown] of cases) assert.equal(bubbleFigure(item), shown, what)
 })
