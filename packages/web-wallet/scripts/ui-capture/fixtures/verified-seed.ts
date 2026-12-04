@@ -5,13 +5,16 @@ import {
   VERIFIED_ROLE,
   type PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, OxideFeature, SIPADepositPhase } from "@obsidion/core/types"
+import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
 import {
   balanceScope,
   WalletError,
   type Session,
+  type SipaDepositEvent,
   type SipaDepositFields,
   type SipaOrigin,
+  type SIPASweep,
+  type VerifiedReadiness,
 } from "@obsidion/front-core"
 import {
   DEMO_COMPLETE_ADDRESS,
@@ -24,6 +27,8 @@ import { field, ROLLUP, TX_HASH } from "./data"
 
 const UNIT = 10n ** 18n
 const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
 const BRIDGE = "brg-verified-capture"
 const l1 = (byte: string) => `0x${byte.repeat(20)}` as Address
 
@@ -80,18 +85,37 @@ const ORIGIN: SipaOrigin = {
   forwardingTable: TABLE,
 }
 
-/** What the account holds, and the deposits to the verified table's addresses, newest last. */
+type Deposit = "claimed" | "sweeping" | "pendingClaim"
+
+/** How far a verified address got: its authorization, then the broadcast that publishes it. */
+type Readiness = Exclude<VerifiedReadiness["status"], "none">
+
+interface Fixture {
+  /** What the account holds of the bridge's token. */
+  held: bigint
+  /** Deposits to the verified table's addresses, newest last. */
+  deposits: readonly Deposit[]
+  /** One more address that no deposit reached, `readiness` along its way and `deadline` ms away. */
+  address?: { readiness: Readiness | undefined; deadline: number }
+}
+
 const FIXTURES = {
   empty: { held: 0n, deposits: [] },
   funded: { held: 250n * UNIT, deposits: ["claimed"] },
   arriving: { held: 250n * UNIT, deposits: ["claimed", "sweeping", "pendingClaim"] },
-} as const satisfies Record<string, { held: bigint; deposits: readonly SIPADepositPhase[] }>
+  unauthorized: { held: 0n, deposits: [], address: { readiness: undefined, deadline: 5 * DAY } },
+  authorizing: { held: 0n, deposits: [], address: { readiness: "authorizing", deadline: 5 * DAY } },
+  publishing: { held: 0n, deposits: [], address: { readiness: "publishing", deadline: 5 * DAY } },
+  ready: { held: 0n, deposits: [], address: { readiness: "ready", deadline: 5 * DAY } },
+  expiring: { held: 0n, deposits: [], address: { readiness: "ready", deadline: 3 * HOUR } },
+} as const satisfies Record<string, Fixture>
 
 type VerifiedFixture = keyof typeof FIXTURES
 
 /**
  * `?verifiedFixture=<name>`, under a flow fixture: the manifest lists a verified bridge and its
- * `verified` feature, and the account holds `held` of the bridge's token after `deposits`.
+ * `verified` feature, and the account holds `held` of the bridge's token after `deposits`. An
+ * `address` fixture adds an address at one step of its authorization.
  */
 export function verifiedFixture(): VerifiedFixture | null {
   const name = new URLSearchParams(location.search).get("verifiedFixture")
@@ -119,16 +143,12 @@ export function verifiedDeployment({
 
 const AMOUNT = { claimed: "250", sweeping: "75", pendingClaim: "50" } as const
 
-/** The `position`th deposit to a verified address, oldest first. */
-function deposit(
-  phase: keyof typeof AMOUNT,
-  position: number,
-  startTime: number,
-  l1ChainId: number,
-): SipaDepositFields {
-  const amount = AMOUNT[phase]
+const sipaAddress = (position: number) => l1(`a${position}`)
+
+/** A verified address no funds have reached, as the wallet derives one. */
+function derived(position: number, startTime: number, l1ChainId: number): SipaDepositFields {
   return {
-    sipaAddress: l1(`a${position}`),
+    sipaAddress: sipaAddress(position),
     recipientL2Address: DEMO_L2_ADDRESS,
     messageSecret: field("0d"),
     recipientHash: field("0e"),
@@ -136,38 +156,117 @@ function deposit(
     origin: ORIGIN,
     l1ChainId,
     networkId: ROLLUP,
-    amount,
+    amount: "0",
     tokenSymbol: "DAI",
     tokenAddress: DEMO_L1_TOKEN,
     tokenDecimals: 18,
-    phase,
+    phase: "resolved",
     startTime,
-    ...(phase === "claimed" ? { endTime: startTime + 5 * MINUTE } : {}),
-    ...(phase === "sweeping"
-      ? {}
-      : {
-          inboxIndex: String(position + 1),
-          netAmount: parseUnits(amount, 18).toString(),
-          fee: DEMO_DEPOSIT_FEE.toString(),
-          sweepTxHash: TX_HASH as Hex,
-        }),
+    verified: { authorizations: [] },
   }
 }
 
-/** The balance `fixture` holds under the demo account, and the deposits that made it. */
+/** The authorization of `position`'s address, up to the step `readiness` names. */
+function authorizing(position: number, readiness: Readiness, deadline: number): SipaDepositEvent[] {
+  const auth = `verified-auth-${position}`
+  const log = `verified-log-${position}`
+  const steps: SipaDepositEvent[] = [
+    {
+      type: "verifiedAuthorizing",
+      authorization: {
+        operationId: auth,
+        deadline: Math.floor(deadline / 1000),
+        maxAmount: TUPLE.verification!.depositLimit,
+      },
+    },
+    { type: "verifiedSettled", operationId: auth },
+    { type: "verifiedBroadcasting", authorization: auth, witness: "log", operationId: log },
+    { type: "verifiedSettled", operationId: log },
+  ]
+  return steps.slice(0, { authorizing: 1, publishing: 3, ready: 4 }[readiness])
+}
+
+/** What a pass reads of the funds `phase` has reached, then the claim that credits them. */
+function funds(phase: Deposit, position: number, startTime: number): SipaDepositEvent[] {
+  const amount = AMOUNT[phase]
+  if (phase === "sweeping") return [{ type: "observed", fields: { phase, amount } }]
+  const inboxIndex = String(position + 1)
+  const netAmount = parseUnits(amount, 18).toString()
+  const fee = DEMO_DEPOSIT_FEE.toString()
+  const sweepTxHash = TX_HASH as Hex
+  const sweep: SIPASweep = {
+    inboxIndex,
+    sweepTxHash,
+    portal: TUPLE.portal as Address,
+    l2Token: VERIFIED_L2_TOKEN,
+    tokenAddress: DEMO_L1_TOKEN,
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+    fee,
+    netAmount,
+  }
+  const observed: SipaDepositEvent = {
+    type: "observed",
+    fields: {
+      phase: "pendingClaim",
+      amount,
+      inboxIndex,
+      netAmount,
+      fee,
+      sweepTxHash,
+      pendingSweeps: [
+        {
+          inboxIndex,
+          amount: netAmount,
+          messageKey: field("3f") as Hex,
+          blockNumber: "100",
+          sweepTxHash,
+          portal: sweep.portal,
+          fee,
+        },
+      ],
+    },
+  }
+  return phase === "claimed"
+    ? [observed, { type: "claimed", sweep, endTime: startTime + 5 * MINUTE }]
+    : [observed]
+}
+
+/**
+ * The balance `fixture` holds under the demo account, and the deposits and addresses that made it,
+ * each written through the record's own events.
+ */
 export async function seedVerified(session: Session, name: VerifiedFixture): Promise<void> {
   const { balanceStore, page, sipaDeposits } = session
   if (!balanceStore)
     throw new WalletError("wallet.notReady", "the verified fixture seeds an account")
-  const { held, deposits } = FIXTURES[name]
+  const { held, deposits, address }: Fixture = FIXTURES[name]
   await balanceStore.write(
     balanceScope(page.config.network, DEMO_COMPLETE_ADDRESS),
     VERIFIED_L2_TOKEN,
     held,
   )
-  const now = Date.now()
+  const now = page.now()
+  const seed = async (position: number, startTime: number, events: SipaDepositEvent[]) => {
+    await sipaDeposits.apply(sipaAddress(position), {
+      type: "derived",
+      fields: derived(position, startTime, page.config.l1ChainId),
+    })
+    for (const event of events) await sipaDeposits.apply(sipaAddress(position), event)
+  }
   for (const [position, phase] of deposits.entries()) {
     const startTime = now - (deposits.length - position) * 20 * MINUTE
-    await sipaDeposits.adopt(deposit(phase, position, startTime, page.config.l1ChainId))
+    await seed(position, startTime, [
+      ...authorizing(position, "ready", now + 5 * DAY),
+      ...funds(phase, position, startTime),
+    ])
   }
+  if (address)
+    await seed(
+      deposits.length,
+      now - 20 * MINUTE,
+      address.readiness
+        ? authorizing(deposits.length, address.readiness, now + address.deadline)
+        : [],
+    )
 }
