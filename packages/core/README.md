@@ -49,7 +49,3 @@ pnpm --filter @obsidion/core build
 - **Cross-cutting and dependency-free?** Add it only when it is platform-neutral and cohesive with a named subpath. Decide whether it is a type (`./types`), a runtime value (`./constants`), Oxide manifest behavior (`./oxide`), or both (mirror enums across types/constants from one declaration like `Network`).
 - **Single-package consumer?** Keep it where it's used. Promotion to core is a one-way door — don't pre-emptively elevate.
 - **Carries `@aztec/*` runtime?** Don't add to core. Find a different home in SDK or contracts.
-
-## Origin
-
-This package was introduced by the refactor documented in [`docs/plans/2026-04-27-001-refactor-shared-core-package-plan.md`](../../docs/plans/2026-04-27-001-refactor-shared-core-package-plan.md) and the upstream brainstorm [`docs/brainstorms/2026-04-27-shared-types-package-requirements.md`](../../docs/brainstorms/2026-04-27-shared-types-package-requirements.md). The brainstorm's CI Baseline section captures pre- and post-refactor measurements; the targeted Sender Discovery CI win was 4m38s → 1m27s (−69%).
