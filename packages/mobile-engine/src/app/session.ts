@@ -713,7 +713,7 @@ export interface MobileAuthDeps
  * The signed-in passkey's part of a Session. Its record lists every key the account has, so
  * front-core's `sponsorAccounts` pays a rotated account's batches through the earlier one-key
  * account that holds the ClaimFPC note, and records that account here. Only the passkey that signed
- * in signs: the phone opens no account with a backup passkey.
+ * in signs, a backup passkey included.
  */
 export function mobileAuth({
   database,
@@ -740,7 +740,8 @@ export function mobileAuth({
         credentialId: passkey.credentialId,
         l2Address: address,
         pubkey: passkey.pubkeyHex,
-        // The phone signs in only with a passkey whose PRF derives the master key.
+        // TODO(MOB-122): wrong after a backup's sign-in. Nothing the phone runs reads it, but
+        // `previousRootKey` would take a backup's key as root.
         isMskRoot: true,
         passkeySet: passkey.passkeys,
         ...(feePayer && { feePayer }),

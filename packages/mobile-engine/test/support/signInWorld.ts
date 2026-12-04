@@ -1,9 +1,15 @@
 // A software passkey and an Ethereum that exists only in the tests, for the app's own sign-in.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { deriveBootstrapKey, type OxideL1Reader } from "@obsidion/front-core/headless"
-import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
-import { getContractAddress, namehash, type Address, type Hex } from "viem"
+import {
+  credentialIdToMetadata,
+  deriveBootstrapKey,
+  parseKeyMetadata,
+  sealMasterKey,
+  type OxideL1Reader,
+} from "@obsidion/front-core/headless"
+import { backupKeyEntry, deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
+import { bytesToHex, getContractAddress, namehash, type Address, type Hex } from "viem"
 import type { SignInChain } from "../../src/app/signIn"
 import type { PasskeyAssertion } from "../../src/protocol"
 
@@ -30,9 +36,11 @@ export function passkey(opts: { flags?: number; prf?: boolean; handle?: Uint8Arr
   const { x, y } = publicKey.export({ format: "jwk" })
   const prfFirst = randomBytes(32)
   const prfSecond = randomBytes(32)
+  const credentialId = randomBytes(16).toString("base64url")
   return {
     pubkey: hex(Buffer.from(x!, "base64url")) + hex(Buffer.from(y!, "base64url")),
     prfSecond,
+    credentialId,
     assert(): PasskeyAssertion {
       const authenticatorData = Buffer.concat([
         sha256(Buffer.from("staging.zk.money")),
@@ -43,7 +51,7 @@ export function passkey(opts: { flags?: number; prf?: boolean; handle?: Uint8Arr
       )
       const signed = Buffer.concat([authenticatorData, sha256(clientDataJSON)])
       return {
-        credentialId: randomBytes(16).toString("base64url"),
+        credentialId,
         userHandle: hex(
           opts.handle ?? Buffer.concat([Buffer.from("ada"), Buffer.from([0]), randomBytes(22)]),
         ),
@@ -69,6 +77,8 @@ export interface Account {
   l2Address: string
   /** The name it registered. The passkey in this file carries "ada". */
   name: string
+  /** Each key's L1 metadata, by key; a key without one gets filler. */
+  metadata?: Record<string, Hex>
 }
 
 /** The registered account of a passkey made on a phone, which binds the second PRF slot. */
@@ -79,6 +89,39 @@ export async function accountOf(key: Passkey, name = "ada"): Promise<Account> {
   return { msk, owner, keys: [key.pubkey], l2Address, name }
 }
 
+/**
+ * `root`'s account after `backup` was added on the web: the backup's key is installed with an
+ * envelope that holds the master key, sealed under `sealedWith` (the backup's second PRF output).
+ */
+export async function backedUpAccountOf(
+  root: Passkey,
+  backup: Passkey,
+  sealedWith: Uint8Array = backup.prfSecond,
+): Promise<Account> {
+  const one = await accountOf(root)
+  const envelope = await sealMasterKey({
+    masterKey: one.msk.toBuffer(),
+    prfOutput: sealedWith,
+    slot: "second",
+    account: one.owner,
+    credentialId: backup.credentialId,
+  })
+  const keys = [root.pubkey, backup.pubkey]
+  return {
+    ...one,
+    keys,
+    l2Address: await deriveAddress(one.msk, keys),
+    metadata: {
+      [root.pubkey]: credentialIdToMetadata(root.credentialId),
+      [backup.pubkey]: backupKeyEntry({
+        pubkey: { qx: `0x${backup.pubkey.slice(0, 64)}`, qy: `0x${backup.pubkey.slice(64)}` },
+        credentialId: credentialIdToMetadata(backup.credentialId),
+        envelope: bytesToHex(envelope),
+      }).metadata,
+    },
+  }
+}
+
 /** An Ethereum that names `account`, on a phone whose page holds the accounts in `held`. */
 export function chain(account?: Account, held: readonly string[] = []): SignInChain {
   const at = (a: Address) =>
@@ -86,7 +129,7 @@ export function chain(account?: Account, held: readonly string[] = []): SignInCh
   const entries = (a: Address) =>
     (at(a)?.keys ?? []).map((key) => ({
       key: { qx: `0x${key.slice(0, 64)}` as Hex, qy: `0x${key.slice(64)}` as Hex },
-      metadata: "0xab" as Hex,
+      metadata: at(a)?.metadata?.[key] ?? ("0xab" as Hex),
     }))
   const reader = {
     readNameOf: async (_registry: Address, a: Address) => {
@@ -124,5 +167,21 @@ export function chain(account?: Account, held: readonly string[] = []): SignInCh
     },
     ensDomain: ENS_DOMAIN,
     held,
+    byTag: async (tag) => {
+      if (!account || tag !== account.name) return { kind: "notFound" }
+      const keys = entries(account.owner).map(({ key, metadata }) => ({
+        pubkeyHex: `${key.qx.slice(2)}${key.qy.slice(2)}`,
+        metadata,
+        parsed: parseKeyMetadata(metadata),
+      }))
+      return {
+        kind: "resolved",
+        tag,
+        account: account.owner,
+        l2Address: account.l2Address,
+        keys,
+        moreKeys: keys.length > 1,
+      }
+    },
   }
 }

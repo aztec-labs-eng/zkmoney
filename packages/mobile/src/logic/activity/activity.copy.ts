@@ -12,6 +12,10 @@ export const copy = {
   title: { sent: "Sent", received: "Received" },
   linkTitle: { sent: "Send via paylink", unsettled: "Paylink" },
   subtitle: "{tag}.zk.money",
+  /** A deposit that registered the account's @tag, as the web's row badges it. */
+  registration: "Registration",
+  /** The tag a tag purchase bought, as the web's row badges it. */
+  tag: "@{tag}",
   expiry: {
     none: "--",
     expired: "Expired",

@@ -1,11 +1,16 @@
 // The wallet's sign-in over a passkey's answer, for a device that has never held the account and
 // for a new account this phone holds before its @tag registers. It reads Ethereum and sends nothing.
-import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
+import type { PrfSlot } from "@obsidion/core/types"
 import {
+  PasskeyEnvelopeError,
+  answeringKey,
   claimedTag,
   collectingDeriver,
+  envelopeSlot,
   generationFactories,
+  openMasterKey,
   readInstalledPasskeyKey,
   registryCandidateProbe,
   signIn as verifyAnswer,
@@ -19,9 +24,11 @@ import {
   candidatesFrom,
   decodeUserHandle,
   preferredSlot,
+  prfOutputsOf,
   type PasskeyAssertResult,
 } from "@obsidion/passkey-web"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
+import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { assertionResult } from "../platform/passkeyCeremony"
 import type { PasskeyAssertion } from "../protocol"
 
@@ -35,6 +42,8 @@ export interface SignInChain {
   ensDomain: string
   /** The accounts this phone's page holds, which name a new account before the Registry does. */
   held: readonly string[]
+  /** The keys L1 lists for a tag's account, which name a backup passkey's account. */
+  byTag(tag: string): Promise<PasskeyByTagLookup>
 }
 
 /** What a sign-in found. It stays in the page. */
@@ -81,12 +90,67 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
     registry: identity.registry,
     accountFactories: factories,
   })
-  if (installed.kind === "none") return heldAccount(chain, assertion, candidates, pubkeys)
+  if (installed.kind === "none")
+    return (
+      (await backupAccount(chain, assertion, pubkeys)) ??
+      heldAccount(chain, assertion, candidates, pubkeys)
+    )
   if (installed.kind === "ambiguous") throw new AmbiguousPasskeyError()
-  if (installed.kind === "incomplete")
-    throw new WalletError("account.unlockFailed", "the account lists more keys than were read")
-  const { passkeys, pubkeyHex } = installed
+  if (installed.kind === "incomplete") throw unreadKeys()
+  return registered(
+    chain,
+    assertion,
+    candidates,
+    preferredSlot(assertion.authenticatorAttachment),
+    installed,
+  )
+}
 
+const unreadKeys = () =>
+  new WalletError("account.unlockFailed", "the account lists more keys than were read")
+
+/**
+ * The account a backup passkey opens. Its PRF derives no account, so the tag its handle carries
+ * names the account. That account's L1 key for this passkey holds an envelope, which the PRF opens
+ * to the master key. `undefined` when the tag's listed keys hold no envelope for this passkey.
+ */
+async function backupAccount(
+  chain: SignInChain,
+  assertion: PasskeyAssertResult,
+  pubkeys: readonly string[],
+): Promise<SignedIn | undefined> {
+  const tag = decodeUserHandle(assertion.userHandle)
+  if (!tag) return undefined
+  const read = await chain.byTag(tag)
+  if (read.kind !== "resolved") return undefined
+  const answer = answeringKey(read.keys, assertion.credentialId)
+  if (answer?.by !== "hash" || answer.key.parsed.kind !== "envelope-prefixed") return undefined
+  const { pubkeyHex, parsed } = answer.key
+  if (!pubkeys.includes(pubkeyHex)) throw new NoWalletForPasskeyError()
+  const opened = await openMasterKey({
+    envelope: parsed.envelope,
+    prf: prfOutputsOf(assertion),
+    account: read.account,
+    credentialId: assertion.credentialId,
+  }).catch((e: unknown) => {
+    if (e instanceof PasskeyEnvelopeError) throw new WalletError("account.unlockFailed", e.message)
+    throw e
+  })
+  const slot = envelopeSlot(parsed.envelope)
+  const msk = Fr.fromBuffer(Buffer.from(opened))
+  const passkeys = [...new Set(read.keys.map((key) => key.pubkeyHex))]
+  return registered(chain, assertion, { [slot]: msk }, slot, { passkeys, pubkeyHex })
+}
+
+/** The account the Registry's record names under `passkeys`, for one of `candidates`. */
+async function registered(
+  chain: SignInChain,
+  assertion: PasskeyAssertResult,
+  candidates: { first?: Fr; second?: Fr },
+  slot: PrfSlot,
+  { passkeys, pubkeyHex }: { passkeys: readonly string[]; pubkeyHex: string },
+): Promise<SignedIn> {
+  const { identity } = chain
   const step = await verifyAnswer(
     {
       deriveAddress: collectingDeriver((msk) => chain.deriveAddress(msk, passkeys)).derive,
@@ -96,7 +160,7 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
     },
     {
       candidates,
-      preferredSlot: preferredSlot(assertion.authenticatorAttachment),
+      preferredSlot: slot,
       candidateSource: "webauthn",
       names: [decodeUserHandle(assertion.userHandle)],
     },

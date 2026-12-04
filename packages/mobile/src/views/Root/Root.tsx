@@ -2,6 +2,7 @@ import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mob
 import { Sheet } from "@obsidion/mobile-ds"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
+import { useTick } from "../../hooks/useTick"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
@@ -16,7 +17,8 @@ import {
   type WalletAccount,
 } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
-import { paymentRow } from "../../logic/payment/payment"
+import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
+import type { ShowingWork } from "../../logic/payment/showingWork"
 import { funded, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import { sheetAfter } from "../../logic/sheet/sheet"
@@ -101,21 +103,15 @@ interface Props {
   testPasskey?: PasskeyAssertion
   /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
   demo: { open(): void; leave(): void }
+  /** Whether the phone shows a payment while the person is away, for Settings' switch. */
+  showingWork?: ShowingWork
+  /** How far a proving payment has likely come, for Wallet's notice. None, a spinner. */
+  paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /**
    * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
    * then waits for a tap.
    */
   askEarly: boolean
-}
-
-/** Redraws each second while `on`, for a wait that shows how long it has run. */
-function useTick(on: boolean) {
-  const [, tick] = useReducer((n: number) => n + 1, 0)
-  useEffect(() => {
-    if (!on) return
-    const timer = setInterval(tick, 1000)
-    return () => clearInterval(timer)
-  }, [on])
 }
 
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
@@ -153,6 +149,8 @@ export function Root({
   testPasskey,
   demo,
   askEarly,
+  showingWork,
+  paymentProgress,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const wallet = useConnectedWallet()
@@ -804,6 +802,7 @@ export function Root({
                           reports={engine.reports}
                           open={walletOpen}
                           onRetry={pay}
+                          paymentProgress={paymentProgress}
                           onClaimAgain={
                             claiming?.carried
                               ? () => links.claim({ ...claiming, carried: undefined })
@@ -917,6 +916,7 @@ export function Root({
                   unlock={method}
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
+                  showingWork={showingWork}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
