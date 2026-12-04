@@ -81,6 +81,7 @@ test("a deposit that registered the tag reads Registration, and the tag's purcha
     amount: "+$22.50",
     kind: "deposit",
     tag: "ada",
+    deposit: { address: "0xs", stage: "added" },
   }
   assert.deepEqual(rowView(registered).status, { label: copy.registration, tone: "paid" })
   assert.deepEqual(sheetHead(registered), { title: "@ada", subtitle: copy.registration })
