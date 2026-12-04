@@ -73,7 +73,7 @@ All under `packages/`:
 - `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `local-review-vscode`, `package-graph`, `sandbox-env`.
 - `cli/xmtp-bot`: a development counterparty over XMTP.
 - `web-wallet-desktop`: the Electron launcher, outside the pnpm workspace.
-- `auth-web`, `desktop-download-web`, `marketing-web`, `web-faucet`: static sites and the team faucet.
+- `auth-web`, `desktop-download-web`, `marketing-web`: static sites.
 
 ## Commands
 
