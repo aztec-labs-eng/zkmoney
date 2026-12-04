@@ -36,7 +36,7 @@ const {
 } = require("../src/server")
 const { loadOrCreateCertificate, certificateMatchesHostname } = require("../src/tls")
 
-function request(port, servername, pathname, { method = "GET", body, headers = {} } = {}) {
+function request(port, servername, pathname, { method = "GET", body, headers = {}, ca } = {}) {
   return new Promise((resolve, reject) => {
     const clientRequest = https.request(
       {
@@ -45,7 +45,8 @@ function request(port, servername, pathname, { method = "GET", body, headers = {
         path: pathname,
         method,
         servername,
-        rejectUnauthorized: false,
+        ca,
+        rejectUnauthorized: ca !== undefined,
         headers: {
           Host: servername,
           ...(body ? { "Content-Type": "application/json" } : {}),
@@ -114,6 +115,7 @@ function makeFixtureWebRoot(baseDirectory) {
 async function main() {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "web-wallet-desktop-smoke-"))
   const hostname = "wallet.example.test"
+  const passkeyHostname = "auth.zk.money"
 
   try {
     // config
@@ -348,7 +350,12 @@ async function main() {
 
     // tls: generation, SPKI, hostname-mismatch regeneration
     const tlsDirectory = path.join(temporaryDirectory, "tls")
-    const tls = loadOrCreateCertificate({ hostname, certificateDays: 2, tlsDirectory })
+    const tls = loadOrCreateCertificate({
+      hostname,
+      passkeyHostname,
+      certificateDays: 2,
+      tlsDirectory,
+    })
     assert.ok(tls.spkiSha256.length > 30)
     assert.ok(certificateMatchesHostname(tls.certPem, hostname))
     assert.ok(!certificateMatchesHostname(tls.certPem, "other.example"))
@@ -408,6 +415,7 @@ async function main() {
     fs.writeFileSync(faviconPath, '<svg xmlns="http://www.w3.org/2000/svg"></svg>')
     const server = createLocalHttpsServer({
       hostname,
+      passkeyHostname,
       webRoot,
       certPem: tls.certPem,
       keyPem: tls.keyPem,
@@ -604,6 +612,22 @@ async function main() {
       headers: { Host: `${hostname}:${port}` },
     })
     assert.equal(withPort.statusCode, 200)
+
+    const documentPath = "/.well-known/webauthn"
+    const document = await request(port, passkeyHostname, documentPath, { ca: tls.certPem })
+    assert.equal(document.statusCode, 200)
+    assert.match(document.headers["content-type"], /^application\/json\b/)
+    assert.deepEqual(JSON.parse(document.body), { origins: [`https://${hostname}`] })
+    for (const [method, pathname] of [
+      ["GET", "/"],
+      ["GET", "/desktop-settings"],
+      ["POST", "/desktop/l1-submit"],
+      ["GET", "/svc/enclave"],
+      ["POST", documentPath],
+    ]) {
+      const refused = await request(port, passkeyHostname, pathname, { method })
+      assert.equal(refused.statusCode, 404, `${method} ${pathname}`)
+    }
 
     // relaunch: the session's answer, or a 500 when the close command was not written
     assert.equal((await postJson("/desktop-settings/relaunch", { token: "wrong" })).statusCode, 403)
@@ -1190,6 +1214,7 @@ async function main() {
     // chrome
     const args = buildChromeArguments({
       hostname,
+      passkeyHostname,
       localPort: port,
       spkiSha256: tls.spkiSha256,
       profilePath: "/tmp/profile path",
@@ -1197,7 +1222,9 @@ async function main() {
       windowMode: "app",
       includeTestTypeFlag: true,
     })
-    assert.ok(args.some((value) => value.includes(`MAP ${hostname}:443 127.0.0.1:${port}`)))
+    for (const host of [hostname, passkeyHostname]) {
+      assert.ok(args.some((value) => value.includes(`MAP ${host}:443 127.0.0.1:${port}`)))
+    }
     assert.ok(args.some((value) => value.startsWith("--ignore-certificate-errors-spki-list=")))
     assert.ok(args.includes("--test-type"))
     assert.ok(args.includes(`--app=https://${hostname}/`))
