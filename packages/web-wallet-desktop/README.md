@@ -12,25 +12,17 @@ download site, in `packages/desktop-download-web/content/`: `desktop.md` is the 
 
 Electron here is a packager and process manager only — there is no BrowserWindow. On launch the app:
 
-1. Generates a per-install self-signed TLS certificate for the configured hostname (in-process via
-   `selfsigned`, stored under the app's user-data dir) and computes its SPKI SHA-256 fingerprint.
+1. Generates a per-install self-signed TLS certificate for the local hostnames. The launcher stores it in the app's user data directory and computes its SPKI SHA-256 fingerprint.
 2. Serves the bundled wallet build (`web/`) from an HTTPS server bound to `127.0.0.1` on a random
    port, with the same headers/rewrites the Vercel deployment applies: COOP+COEP on every response
    (`crossOriginIsolated` → SharedArrayBuffer → threaded bb.js proving), the `/svc/enclave` reverse
    proxy (the oxide TEE origin is bare-IP `http://`, which an HTTPS page can't fetch directly), and
    the SPA fallback — with `/assets/*` and extensioned paths excluded, because index.html served
    where `sqlite3.wasm` was expected hangs the PXE boot.
-3. Launches the user's installed Chrome in a dedicated profile with
-   `--host-resolver-rules=MAP <hostname>:443 127.0.0.1:<port>` and
-   `--ignore-certificate-errors-spki-list=<fingerprint>`, so Chrome renders the local bundle at the
-   real production origin.
+3. Launches Chrome in a dedicated profile. The launcher uses `--host-resolver-rules` to resolve the wallet hostname and, in production, the passkey hostname to the loopback server. It passes `--ignore-certificate-errors-spki-list=<fingerprint>` to trust the local certificate.
 4. Shuts the server down when Chrome exits.
 
-The page hostname is independent of the passkey RP. Production serves `https://wallet.zk.money` locally and requests `auth.zk.money` credentials using the public related-origins document. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix; local development uses `localhost` for both. Real Chrome
-is required — Electron's own Chromium has no iCloud Keychain / Google Password Manager passkey
-integration. The X-OAuth onboarding callback also works unchanged: account-service's registered
-redirect URI is `<origin>/auth/x/callback`, and that origin resolves to the local server inside the
-launched profile.
+The page hostname is independent of the passkey RP. Production serves the wallet at `https://wallet.zk.money` and the related-origins document at `https://auth.zk.money/.well-known/webauthn`. The local document authorizes only the wallet origin. Staging serves `https://wallet.staging.zk.money` and uses the `staging.zk.money` suffix. Local development uses `localhost` for both. Real Chrome is required for iCloud Keychain and Google Password Manager passkey integration. The X-OAuth callback works because the account service's registered redirect URI is `<origin>/auth/x/callback` and that origin resolves to the local server inside the dedicated profile.
 
 ## Build & run
 

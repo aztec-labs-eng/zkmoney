@@ -6,13 +6,14 @@ const path = require("node:path")
 const selfsigned = require("selfsigned")
 
 // In-process generation (node-forge via `selfsigned`) so Windows needs no openssl binary.
-function generateCertificate({ hostname, certificateDays, tlsDirectory }) {
+function generateCertificate({ hostname, passkeyHostname, certificateDays, tlsDirectory }) {
   fs.mkdirSync(tlsDirectory, { recursive: true, mode: 0o700 })
 
   const keyPath = path.join(tlsDirectory, "local.key.pem")
   const certPath = path.join(tlsDirectory, "local.cert.pem")
   const metadataPath = path.join(tlsDirectory, "metadata.json")
 
+  const altNames = [hostname, passkeyHostname].filter(Boolean).map((value) => ({ type: 2, value }))
   const pems = selfsigned.generate([{ name: "commonName", value: hostname }], {
     days: certificateDays,
     keySize: 2048,
@@ -21,7 +22,7 @@ function generateCertificate({ hostname, certificateDays, tlsDirectory }) {
       { name: "basicConstraints", cA: false, critical: true },
       { name: "keyUsage", digitalSignature: true, keyEncipherment: true, critical: true },
       { name: "extKeyUsage", serverAuth: true },
-      { name: "subjectAltName", altNames: [{ type: 2 /* DNS */, value: hostname }] },
+      { name: "subjectAltName", altNames },
     ],
   })
 
@@ -53,9 +54,8 @@ function certificateMatchesHostname(certPem, hostname) {
   }
 }
 
-// Regenerates on hostname mismatch, so retargeting (e.g. wallet.zk.money) is a config-only change.
 function loadOrCreateCertificate(options) {
-  const { hostname, certificateDays, tlsDirectory } = options
+  const { hostname, passkeyHostname, certificateDays, tlsDirectory } = options
   const keyPath = path.join(tlsDirectory, "local.key.pem")
   const certPath = path.join(tlsDirectory, "local.cert.pem")
 
@@ -63,11 +63,13 @@ function loadOrCreateCertificate(options) {
 
   if (!regenerate) {
     const certPem = fs.readFileSync(certPath, "utf8")
-    regenerate = !certificateMatchesHostname(certPem, hostname)
+    regenerate = [hostname, passkeyHostname]
+      .filter(Boolean)
+      .some((host) => !certificateMatchesHostname(certPem, host))
   }
 
   if (regenerate) {
-    generateCertificate({ hostname, certificateDays, tlsDirectory })
+    generateCertificate({ hostname, passkeyHostname, certificateDays, tlsDirectory })
   }
 
   const keyPem = fs.readFileSync(keyPath, "utf8")
