@@ -80,7 +80,7 @@
   },
   "deposit": {
     "dir": "packages/contracts/contracts/deposit",
-    "source": "b96c44153e2c71cfff81bb49cb8f6d610e1d81b1b197e226f7e5ee8db0513059",
+    "source": "fec3cccf66889a0742d21ebd4ae1431e7d37c90a07235d9b5a4be6e2e1009a73",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -113,7 +113,7 @@
   },
   "golden_ticket": {
     "dir": "packages/contracts/circuits/golden_ticket",
-    "source": "4e7dca201a91ca1589ca80ed692a4b3d8a7bdc3e01ca037c93f6109373c8e6ed",
+    "source": "d1dc7632bc02dce84f5c1d73bd192447a26b7f90a784520613aabf92723128f4",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -194,8 +194,8 @@
     "upstream": "oxide_token_contract",
     "artifacts": {
       "oxide_token_contract-OxideToken.json": {
-        "sha256": "ce98df16a81804ad4352554aee3c5055f87c98c6d82ba21a6572e06e55c361b9",
-        "classId": "0x27df40f914de0e4368b39b4d02821d42573dfe703502c3e7a44f5254345f3949"
+        "sha256": "790f78ec445ae0fad0d0206d2176afc717cf847bec8c81e6a723bf858d17ef5b",
+        "classId": "0x0965d791252cb7ccd03c94f8641beac364fdc81cd2326371463b65e4fd9717fe"
       }
     }
   },
@@ -221,7 +221,7 @@
   },
   "paylink_direct": {
     "dir": "packages/contracts/contracts/paylink/paylink_direct",
-    "source": "b78c1f9a2ab247802236e8e584da8ed6169f393b6168b1b18a7579cbd44921d3",
+    "source": "f56ce8186c7b02614b996d308143dd8ccecb4f666f4d50fc0c9ab56462b6a504",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -241,7 +241,7 @@
   },
   "paylink_email": {
     "dir": "packages/contracts/contracts/paylink/paylink_email",
-    "source": "6acc9446cdca65e4410b72f997227a8ecf14303399e7c498c7a62d1da3134b44",
+    "source": "59911bcf9bfb25e6e0dcb68b7aa0d7ebd406a0b35df63ae9cf7a46eb8f975374",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
