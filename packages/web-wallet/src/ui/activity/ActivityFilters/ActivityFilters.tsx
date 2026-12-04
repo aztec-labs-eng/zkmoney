@@ -141,7 +141,7 @@ export function ActivityFilters({
     <FilterPanel
       title={copy.title}
       titleId={titleId}
-      action={{ label: copy.reset, onClick: () => set(NO_FILTERS) }}
+      action={{ label: copy.reset, onClick: () => onChange({ filters: NO_FILTERS }) }}
       footer={<PrimaryGradientButton title={copy.showResults} onClick={onApply} />}
     >
       {savings && (

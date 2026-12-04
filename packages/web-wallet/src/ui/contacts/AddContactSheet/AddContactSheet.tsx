@@ -13,7 +13,9 @@ import {
   Spinner,
   TextField,
 } from "@obsidion/web-ds"
+import { WalletError } from "@obsidion/core/errors"
 import { fmt } from "../../../lib/fmt"
+import { errorMessage } from "../../../errors/catalog"
 import { useContactDirectory } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
@@ -146,6 +148,8 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
       title={recipientNotUpgradedCopy.title(panel.tag)}
       subtitle={recipientNotUpgradedCopy.searchSubtitle}
     />
+  ) : panel.kind === "failed" ? (
+    <MenuListRow icon="user-unfollow" title={errorMessage(new WalletError(panel.code))} />
   ) : null
   return (
     <SheetShell title={copy.friend.title} lead={copy.friend.lead} titleInset>
