@@ -1,9 +1,16 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { verifiedReadiness, type RecordSet, type SipaDeposit } from "@obsidion/front-core/headless"
-import { inSipaPool, SIPA_POOL_MAX_AGE_MS } from "../deposit/sipaAddresses"
-import type { VerifiedReady } from "./verifiedParts"
+import { inSipaPool, SIPA_POOL_MAX_AGE_MS } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
+
+/** What the deposit screen shows for the verified rail. */
+export type VerifiedReady =
+  | { kind: "none" }
+  | { kind: "authorizing" }
+  | { kind: "publishing" }
+  /** `deadline` is when the authorization ends, in unix seconds. */
+  | { kind: "ready"; address: string; deadline: number }
 
 const RANK: Record<VerifiedReady["kind"], number> = {
   none: 0,

@@ -36,7 +36,6 @@ import type { HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/s
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runBackgroundOperation, type RunSession } from "../../operations/operations"
 import copy from "../../deposit/verifiedAddresses.copy"
-import { REAUTHORIZE_SECONDS } from "../../verified/credential"
 import { inSipaPool, POOL_AFTER, SIPA_POOL_MAX_AGE_MS } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -80,6 +79,8 @@ export interface VerifiedAddressesDeps {
   keys: Service<SipaKeys>
   /** The deadline an authorization made at `now` gets; undefined while no credential covers it. */
   authorizedUntil(now: number, signal: AbortSignal): Promise<number | undefined>
+  /** Under this many seconds from its deadline, a kept address is authorized again. */
+  renewWithin: number
   /** The verified rail's routes; undefined while the portal is off. */
   routes(signal: AbortSignal): Promise<VerifiedRoutes | undefined>
   witness(authorization: string): Pick<QueryEntry<HeldWitness>, "read">
@@ -123,6 +124,12 @@ export function selectVerifiedKept(
   return newestShown ? [...pooled, newestShown] : pooled
 }
 
+interface StepRule {
+  kept: boolean
+  limit: bigint
+  renewWithin: number
+}
+
 /** What sweeping `record`'s balance credits, raw units; undefined until the scan prices it. */
 function sweepCredit(record: SipaDeposit): bigint | undefined {
   if (record.tokenDecimals === undefined || record.fee === undefined) return undefined
@@ -130,17 +137,17 @@ function sweepCredit(record: SipaDeposit): bigint | undefined {
 }
 
 /**
- * Whether `record` needs a new authorization at `now`: a kept address under
- * {@link REAUTHORIZE_SECONDS} from the deadline of `authorized`, its newest, or any address holding
- * a balance that `authorized` does not admit and a new one, admitting `limit`, would.
+ * Whether `record` needs a new authorization at `now`: a kept address under `renewWithin` seconds
+ * from the deadline of `authorized`, its newest, or any address holding a balance that `authorized`
+ * does not admit and a new one, admitting `limit`, would.
  */
 function authorizationDue(
   record: SipaDeposit,
   authorized: VerifiedAuthorization | undefined,
   now: number,
-  { kept, limit }: { kept: boolean; limit: bigint },
+  { kept, limit, renewWithin }: StepRule,
 ): boolean {
-  if (kept && (!authorized || authorized.deadline - now / 1000 < REAUTHORIZE_SECONDS)) return true
+  if (kept && (!authorized || authorized.deadline - now / 1000 < renewWithin)) return true
   if (!isAwaitingSweep(record)) return false
   if (!authorized) return true
   const admits = BigInt(authorized.maxAmount)
@@ -153,7 +160,7 @@ function nextStep(
   record: SipaDeposit,
   state: (operationId: string) => OperationState,
   now: number,
-  rule: { kept: boolean; limit: bigint },
+  rule: StepRule,
 ):
   | { kind: "authorize"; /** The newest authorized deadline, Unix seconds. */ until?: number }
   | { kind: "witness"; authorization: VerifiedAuthorization }
@@ -296,7 +303,8 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         const records = await loadRecords(store.view)
         const kept = new Set(selectVerifiedKept(records, account, set, now))
         for (const record of records.filter((r) => onVerifiedSet(r, account, set))) {
-          const next = nextStep(record, state, now, { kept: kept.has(record), limit })
+          const rule = { kept: kept.has(record), limit, renewWithin: deps.renewWithin }
+          const next = nextStep(record, state, now, rule)
           if (next?.kind === "authorize") {
             const deadline = await deps.authorizedUntil(now, signal)
             // One under the same deadline would admit no more than the newest.
