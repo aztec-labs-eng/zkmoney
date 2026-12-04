@@ -81,7 +81,12 @@ import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
-import { accountsOfSession, currentSession, type CurrentSession } from "../session/currentSession"
+import {
+  accountsOfSession,
+  currentSession,
+  openSessionOf,
+  type CurrentSession,
+} from "../session/currentSession"
 import {
   followSavedSession,
   switchSession,
@@ -412,10 +417,16 @@ export function openPage(
       ? openCard(
           query,
           cardPorts?.({ now }) ??
-            httpCardPorts(config.card, () => {
-              const { passkeyMap, credentialId } = core.device.get()
-              return credentialId ? recordAddress(passkeyMap, config.rpId, credentialId) : undefined
-            }),
+            httpCardPorts(
+              config.card,
+              () => {
+                const { passkeyMap, credentialId } = core.device.get()
+                return credentialId
+                  ? recordAddress(passkeyMap, config.rpId, credentialId)
+                  : undefined
+              },
+              { session: () => openSessionOf(current) },
+            ),
         )
       : undefined,
     theme: platform.theme,

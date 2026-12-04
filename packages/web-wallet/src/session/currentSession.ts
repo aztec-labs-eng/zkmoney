@@ -43,3 +43,6 @@ export function closeSession(current: CurrentSession): void {
 /** The open session's account record; none for a visitor or before a session opens. */
 export const accountsOfSession = (current: CurrentSession) =>
   current.open.get()?.accountRecord ?? null
+
+/** The open session, for a page port whose calls run in the account's session: the card vaults. */
+export const openSessionOf = (current: CurrentSession) => current.open.get()
