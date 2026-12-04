@@ -71,7 +71,7 @@ export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
   /** Each person's chat, which the web's contact page builds from the same feed. */
   chats: ReadonlyStore<EngineChats>
-  /** The open requests the account's contacts sent it, newest first, which the bell lists. */
+  /** The open requests the account's contacts sent it and their reminders, newest first. */
   asks: ReadonlyStore<ContactAsk[]>
   /** The paylink this account made that `list` names `id`. */
   madeLink(id: string): PaylinkRecord | undefined
@@ -146,19 +146,31 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     ({ sources, feed }): ContactAsk[] =>
       sources.requestsLoaded === false
         ? []
-        : feed.items.flatMap((item) =>
-            item.kind === "request" && item.role === "incoming"
-              ? [
-                  {
-                    id: item.id,
-                    tag: item.request.contactTag,
-                    amount: usdCents(item.amount),
-                    ...(item.request.note && { note: item.request.note }),
-                    ts: item.ts,
-                  },
-                ]
-              : [],
-          ),
+        : feed.items
+            .flatMap((item): ContactAsk[] => {
+              if (item.kind !== "request" || item.role !== "incoming") return []
+              const { contactTag: tag, note, remindedAt } = item.request
+              const ask = {
+                requestId: item.id,
+                tag,
+                amount: usdCents(item.amount),
+                ...(note && { note }),
+              }
+              return [
+                { ...ask, id: item.id, ts: item.ts },
+                ...(remindedAt
+                  ? [
+                      {
+                        ...ask,
+                        id: `${item.id}:reminder:${remindedAt}`,
+                        reminder: true as const,
+                        ts: remindedAt,
+                      },
+                    ]
+                  : []),
+              ]
+            })
+            .sort((a, b) => b.ts - a.ts),
     sameJson,
   )
 

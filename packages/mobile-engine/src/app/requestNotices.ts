@@ -1,5 +1,5 @@
-// The open requests the account's contacts sent it, which the bell lists beside its own entries,
-// and what the person did with each. The web's bell lists no request, so the page keeps these marks
+// The open requests the account's contacts sent it and their reminders, which the bell lists beside
+// its own entries, and what the person did with each. The web's bell lists no request, so the page keeps these marks
 // itself, with the account's records.
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
@@ -15,7 +15,7 @@ const KEY = "mobile/requestNotices"
 /** How many ids each mark keeps, oldest dropped first. An answered request leaves the list anyway. */
 const KEPT = 200
 
-/** An open request one of the account's contacts sent it, as the feed lists it. */
+/** An open request one of the account's contacts sent it, or their reminder of it, as the feed lists it. */
 export type ContactAsk = Omit<RequestNotice, "read">
 
 /** The requests the person has seen, and the ones they cleared. */

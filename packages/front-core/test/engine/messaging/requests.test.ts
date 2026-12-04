@@ -208,6 +208,22 @@ describe("requestTransition", () => {
       if (next) expect(requestTransition(next, approved, resolved)).toBeUndefined()
     }
   })
+
+  it("records a reminder only on a pending incoming request, sent after it and any earlier one", () => {
+    const reminder = (at: number) => ({ type: "reminderReceived", at } as const)
+    const incoming = request({ direction: "incoming", createdAt: 10 })
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition({ ...incoming, status }, reminder(20), resolved)
+      expect(next?.remindedAt, `${status}/${resolved}`).toBe(
+        resolved === "pending" ? 20 : undefined,
+      )
+    }
+    expect(requestTransition(request({ createdAt: 10 }), reminder(20), "pending")).toBeUndefined()
+    expect(requestTransition(incoming, reminder(10), "pending")).toBeUndefined()
+    const reminded = { ...incoming, remindedAt: 20 }
+    expect(requestTransition(reminded, reminder(20), "pending")).toBeUndefined()
+    expect(requestTransition(reminded, reminder(30), "pending")?.remindedAt).toBe(30)
+  })
 })
 
 describe("a payment racing a cancel", () => {

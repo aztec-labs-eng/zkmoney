@@ -34,17 +34,23 @@ export function notificationMark(item: NotificationItem): NotificationRowProps["
 /** A request's disc: the clock its open bubble in the sender's chat shows. */
 export const REQUEST_MARK: NotificationRowProps["mark"] = { icon: "clock", tone: "brand" }
 
+/** A reminder's disc. */
+export const REMINDER_MARK: NotificationRowProps["mark"] = { icon: "bell", tone: "brand" }
+
 /** How many entries and requests the person has not seen. */
 export const unreadCount = (notifications: EngineNotifications | undefined) =>
   notifications
     ? [...notifications.items, ...notifications.requests].filter((entry) => !entry.read).length
     : 0
 
-/** Whether Notifications lists request `id` as not yet seen, so opening it should mark it seen. */
+/**
+ * Whether Notifications lists request `id`, or its reminder, as not yet seen, so opening the request
+ * should mark them seen.
+ */
 export const unseenRequest = (notifications: EngineNotifications | undefined, id: string) =>
-  !!notifications?.requests.some((r) => r.id === id && !r.read)
+  !!notifications?.requests.some((r) => r.requestId === id && !r.read)
 
-/** A row of the list: a bell entry, or a request a contact sent. */
+/** A row of the list: a bell entry, or a request a contact sent or their reminder of it. */
 export type Listed =
   | { kind: "entry"; item: NotificationItem }
   | { kind: "request"; notice: RequestNotice }
@@ -69,7 +75,7 @@ export function listed(notifications: EngineNotifications | undefined): Listed[]
   }
 }
 
-/** A request's words: who asks, for what, and their note. */
+/** A request's words: who asks, for what, and their note. A reminder names who and the amount. */
 export function requestWords(
   notice: RequestNotice,
   contacts: EngineContacts | undefined,
@@ -77,6 +83,12 @@ export function requestWords(
   const contact = contactOf(contacts, notice.tag)
   const who = rowWords(contact ?? { tag: notice.tag, name: notice.tag }).title
   const { amount, note } = notice
+  if (notice.reminder) {
+    return {
+      title: copy.reminder.title,
+      description: fill(copy.reminder.description, { who, amount }),
+    }
+  }
   return {
     title: copy.request.title,
     description: note

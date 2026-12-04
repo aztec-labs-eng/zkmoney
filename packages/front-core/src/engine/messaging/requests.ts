@@ -52,7 +52,10 @@ export interface StoredRequest {
   /** Self-broadcast L1 SIPA at mint time. */
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
-  /** When the payer was last reminded (epoch ms). */
+  /**
+   * When the payer was last reminded (epoch ms): by the user on an outgoing request, by its requester
+   * on an incoming one.
+   */
   remindedAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
@@ -92,6 +95,8 @@ export interface Requests {
   decline(id: string): Promise<{ applied: boolean }>
   cancel(id: string): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
+  /** Its requester sent the incoming request again at `at`, as a reminder. */
+  markReminderReceived(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
@@ -156,6 +161,7 @@ export type RequestEvent =
   | { type: "decline" }
   | { type: "cancel" }
   | { type: "remind"; at: number }
+  | { type: "reminderReceived"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
 
@@ -163,7 +169,8 @@ export type RequestEvent =
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded.
+ * is reminded, and only an incoming one receives a reminder, sent after the request and any earlier
+ * reminder.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -184,6 +191,10 @@ export function requestTransition(
       return { ...row, status: "cancelled" }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
+    case "reminderReceived":
+      return row.direction === "incoming" && event.at > (row.remindedAt ?? row.createdAt)
+        ? { ...row, remindedAt: event.at }
+        : undefined
   }
 }
 
@@ -245,6 +256,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id) => apply(id, { type: "cancel" }),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
+    markReminderReceived: (id, at) => apply(id, { type: "reminderReceived", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
     remove: store.remove,
