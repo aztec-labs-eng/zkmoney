@@ -129,6 +129,8 @@ export function followSends(
         amount: params.amount,
         ...("tag" in params && { tag: params.tag }),
         ...("requestId" in params && params.requestId && { requestId: params.requestId }),
+        ...("requesterPin" in params &&
+          params.requesterPin && { requesterPin: params.requesterPin }),
         ...("address" in params && { address: params.address }),
       })
     },

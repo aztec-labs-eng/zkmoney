@@ -17,7 +17,6 @@ import {
 import {
   decodeLinkFragment,
   encodePaylinkInline,
-  LINK_CLASS_REFUSAL,
   LinkKind,
   resolveShortPaylink,
 } from "@obsidion/sdk"
@@ -34,13 +33,12 @@ import {
   watchLink,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
 import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
 import { secondsToOpeningBlock } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { parseUnits } from "viem"
 import type { EngineFailure, LinkClaim, LinkClaimRun, Sent } from "../protocol"
-import type { HeldLink } from "./links"
+import { lookUpShortLink, type HeldLink } from "./links"
 import type { MobilePage } from "./session"
 
 /** What a claim reads of the signed-in account. */
@@ -152,35 +150,19 @@ export function linkClaimView(
   }
 }
 
-/** The words of a short link's lookup that ends it: a link the wallet's classes refuse. */
-const refusal = (e: unknown) =>
-  e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined
-
-/** The full fragment a short link stands for, once its create landed; undefined once refused. */
-function lookUp(page: MobilePage, seed: Uint8Array, signal: AbortSignal) {
-  return new Promise<string | undefined>((resolve) => {
-    const flow = openShortLinkFlow(
-      {
-        page,
-        seed,
-        find: async (linkSeed, s) => {
-          const wallet = await page.wallet.ready(s)
-          const contractService = await page.contractService.ready(s)
-          const params = await resolveShortPaylink({ node: wallet.node, contractService }, linkSeed)
-          return params && encodePaylinkInline(params)
-        },
-        refusal,
-      },
-      () => ({ open: resolve }),
-    )
-    const stop = flow.refused.subscribe(() => resolve(undefined))
-    signal.addEventListener("abort", () => {
-      stop()
-      resolve(undefined)
-    })
-    flow.start(signal)
-  })
-}
+/** The full fragment a short paylink stands for, once its create landed; undefined once refused. */
+const lookUp = (page: MobilePage, seed: Uint8Array, signal: AbortSignal) =>
+  lookUpShortLink(
+    page,
+    seed,
+    async (linkSeed, s) => {
+      const wallet = await page.wallet.ready(s)
+      const contractService = await page.contractService.ready(s)
+      const params = await resolveShortPaylink({ node: wallet.node, contractService }, linkSeed)
+      return params && encodePaylinkInline(params)
+    },
+    signal,
+  )
 
 /**
  * Reads the paylink the app opened last: on the page's own wallet while nobody is signed in, and

@@ -64,11 +64,14 @@ export type PayTo = (
   amount?: string
 }
 
-/** A contact's request, which the sheet opens with. */
+/** A contact's request, or a request link's, which the sheet opens with. */
 export interface PaidRequest {
   id: string
+  /** Decimal text in whole tokens. Blank or zero for a request link that asks for any amount. */
   amount: string
   note?: string
+  /** A request link's: the account it was made for, which the send checks the @tag still names. */
+  requesterPin?: string
 }
 
 interface Props {
@@ -85,6 +88,8 @@ interface Props {
   onClose(): void
   /** The sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
   sends: Sends
+  /** The person confirmed the payment, which the sheet holds until it closes. */
+  onConfirmed?(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
@@ -113,10 +118,16 @@ export function draftSend(
   balance: WalletAccount["balance"],
 ) {
   const tag = to.kind === "tag" ? to.tag : ""
-  const requestId = to.kind === "tag" ? to.request?.id : undefined
+  const asked = to.kind === "tag" ? to.request : undefined
   const request = payRequest(
     "send",
-    { ...form, target: to.kind, tag, ...(requestId && { requestId }) },
+    {
+      ...form,
+      target: to.kind,
+      tag,
+      ...(asked && { requestId: asked.id }),
+      ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
+    },
     to.kind === "tag" ? { status: "payable", tag, typed: tag } : IDLE,
     spendable(balance, engine.payment.get()),
   )
@@ -137,6 +148,7 @@ export function PaySheet({
   paused,
   onClose,
   sends,
+  onConfirmed,
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
@@ -182,6 +194,7 @@ export function PaySheet({
       target: to.kind,
       tag: toTag ? to.tag : "",
       ...(asked && { requestId: asked.id }),
+      ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
       ...(address && { address }),
       ...(fee && { fee }),
     },
@@ -217,7 +230,9 @@ export function PaySheet({
   }
   // The page takes no payment until the last one has landed, so the store asks for this one then.
   const onConfirm = () => {
-    if (request) sends.pay(request)
+    if (!request) return
+    onConfirmed?.()
+    sends.pay(request)
   }
   // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
@@ -365,7 +380,13 @@ export function PaySheet({
             : copy.link.note
         }
       >
-        {failure && <FailureMessage failure={failure} reports={engine.reports} />}
+        {failure && (
+          <FailureMessage
+            failure={failure}
+            reports={engine.reports}
+            {...(toTag && { tag: to.tag })}
+          />
+        )}
         {quoted.failure && (
           <FailureMessage
             failure={quoted.failure}

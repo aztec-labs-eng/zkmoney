@@ -3,15 +3,15 @@ export default {
   /** Why a link can't be paid, keyed by the page's problem. */
   problems: {
     unknownPayee: "There's no zk.money account with this name.",
-    requesterMismatch: "@{tag} no longer matches this payment request",
-    expired: "This payment request has expired.",
-    wrongNetwork: "This payment request is for a different network.",
-    wrongToken: "This payment request is for a token this wallet doesn't support.",
-    legacyUnverifiable:
-      "This link is from an older app version and can't be paid from the web without an account — sign up, or open it in the zk.money app.",
     // Proposed copy, pending review.
+    requesterMismatch: "@{tag} no longer matches this request link.",
+    expired: "This request link has expired.",
+    wrongNetwork: "This request link is for a different network.",
+    wrongToken: "This request link is for a token this wallet doesn't support.",
+    legacyUnverifiable:
+      "This link is from an older version of zk.money. To pay it, sign up or open it in the zk.money app.",
     requesterMoved: "@{tag} moved to a new account. Ask them for a new request link.",
-    requesterChanged: "@{tag} now belongs to a different account. Don't pay this link.",
+    requesterChanged: "@{tag} now belongs to a different account. Don't send money with this link.",
   },
   payWithWallet: "Pay with a wallet",
   publicPayment: "Public onchain payment.",
@@ -19,18 +19,25 @@ export default {
   feeApplies: "A fee applies.",
   chooseHowToPay: "Choose how to pay",
   /** Over the pay buttons when the link's @tag could not be checked against its address. */
-  tagWarning: "{warning} — check with them before sending.",
+  // Proposed copy, pending review.
+  tagWarning: "{warning}. Check with them before you pay.",
   tagWarnings: {
     unregistered: "@{tag} is no longer registered",
     // Proposed copy, pending review.
     unchecked: "We couldn't look up @{tag}",
   },
-  title: "Payment request",
-  unreadable: "This payment-request link could not be read.",
+  // Proposed copy, pending review.
+  title: "Request link",
+  // Proposed copy, pending review.
+  unreadable: "Can't read this request link",
+  // Proposed copy, pending review: under `unreadable`, the way on.
+  unreadableBody: "Check that you have the whole link, then open it again.",
   openFailed: "Couldn't open this request. Check your connection and reload.",
-  payTag: "Pay @{tag}",
+  // Proposed copy, pending review.
+  payTag: "Send to @{tag}",
   anyAmount: "Any amount",
-  shareTitle: "Pay @{tag}",
+  // Proposed copy, pending review.
+  shareTitle: "Send to @{tag}",
   payWithZkMoney: "Pay with zk.money",
   logIn: "Log in",
   createAccount: "Create account",
@@ -42,7 +49,8 @@ export default {
   free: "Free",
   noFee: "No fee. Your payment stays private.",
   tryAgain: "Try again",
-  ownPreview: "This is a preview of your pay page. Share it to get paid.",
+  // Proposed copy, pending review.
+  ownPreview: "This is a preview of your pay page. Share it to receive money.",
   copied: "Copied",
   shareLink: "Share link",
   payWithZkMoneyInstead: "Pay with zk.money instead",
