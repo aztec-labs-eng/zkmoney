@@ -415,6 +415,22 @@ describe("the field", () => {
     expect(flow.submitReady()).toBe(true)
   })
 
+  it("a tag no account holds whose credential list names passkeys: Login asks exactly those", async () => {
+    const { flow, io, lastEntry, failures } = await open()
+    io.lookup.mockResolvedValueOnce({ kind: "notFound", listed: ["cred-root", "cred-backup"] })
+    await typeTag(flow, "alice")
+    expect(flow.state.get().notice).toBeUndefined()
+    expect(flow.submitReady()).toBe(true)
+    expect(failures()).toEqual([])
+    io.enterWithPasskey.mockResolvedValueOnce(named())
+    flow.login()
+    await flush()
+    expect(lastEntry()).toMatchObject({
+      tag: "alice",
+      hints: { credentialIds: ["cred-root", "cred-backup"] },
+    })
+  })
+
   it("a typed tag, not the URL's, is the one the pinned entry names", async () => {
     const { flow, io, lastEntry } = await open("handle=alice")
     io.lookup.mockResolvedValueOnce(resolved("bob"))

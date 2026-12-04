@@ -1,16 +1,24 @@
 // @vitest-environment node
-/** The bell's sources: loaded only once every record they list is read, the backup adds included. */
+/**
+ * The bell's sources: loaded only once every record they list is read, the backup adds included.
+ * The rows it reads them from: read only while subscribed.
+ */
 import { describe, expect, it } from "vitest"
 import {
   deriveNotifications,
   memoryStore,
   type FeedBase,
   type Milestones,
+  type Notifications,
   type OperationRecord,
   type Operations,
+  type Paylinks,
   type PreviousMove,
+  type RecordSet,
+  type Transaction,
+  type Transfers,
 } from "@obsidion/front-core/headless"
-import { notificationSources, type BellRows } from "../../src/notifications/notifications"
+import { bellRows, notificationSources, type BellRows } from "../../src/notifications/notifications"
 import {
   funding,
   fundingOp,
@@ -104,5 +112,37 @@ describe("the bell's sources", () => {
       (entry) => entry.about.kind === "backupAdd",
     )
     expect(adds.map((entry) => entry.about)).toEqual([{ kind: "backupAdd", step: 3 }])
+  })
+})
+
+describe("the bell's rows", () => {
+  it("are read only while subscribed, and read afresh on the next subscribe", async () => {
+    const receive = (id: string) => ({ id } as unknown as Transaction)
+    const transferRows = memoryStore<RecordSet<Transaction>>(read([receive("0x1")]))
+    const transfers = { where: () => transferRows.readonly } as unknown as Pick<Transfers, "where">
+    const paylinks = { where: () => memoryStore(read([])).readonly } as unknown as Pick<
+      Paylinks,
+      "where"
+    >
+    const unread = memoryStore(read([])).readonly as unknown as Notifications["unread"]
+    const rows = bellRows(
+      transfers,
+      paylinks,
+      { unread },
+      memoryStore(read([])).readonly,
+      () => NOW,
+    )
+    const ids = () => rows.get().records.map((row) => row.id)
+
+    expect(rows.get().loaded).toBe(false)
+    const stop = rows.subscribe(() => {})
+    expect(ids()).toEqual(["0x1"])
+    stop()
+    expect(rows.get().loaded).toBe(false)
+
+    transferRows.set(read([receive("0x2"), receive("0x1")]))
+    const again = rows.subscribe(() => {})
+    expect(ids()).toEqual(["0x2", "0x1"])
+    again()
   })
 })

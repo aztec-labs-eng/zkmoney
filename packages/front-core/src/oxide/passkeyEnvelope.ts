@@ -53,12 +53,8 @@ const MAX_CREDENTIAL_ID_BYTES = 1023
 export type PasskeyEnvelopeFailure = "version" | "decrypt" | "unverified"
 
 /** The envelope did not open: unknown layout, wrong key or AAD, or an assertion without user verification. */
-export class PasskeyEnvelopeError extends Error {
-  constructor(readonly reason: PasskeyEnvelopeFailure, message = `passkey envelope: ${reason}`) {
-    super(message)
-    this.name = "PasskeyEnvelopeError"
-  }
-}
+export const envelopeUnopened = (reason: PasskeyEnvelopeFailure): WalletError =>
+  new WalletError("passkey.envelopeUnopened", `passkey envelope: ${reason}`, { data: { reason } })
 
 export interface SealMasterKeyInput {
   /** 32 bytes, the master key as `Fr` big-endian. */
@@ -107,7 +103,8 @@ export async function sealMasterKey(input: SealMasterKeyInput): Promise<Uint8Arr
 /**
  * Open the envelope with the PRF outputs the assertion returned. The header's slot is tried first and
  * the other present slot next; GCM rejects a wrong key, so the second try admits nothing. Throws
- * `PasskeyEnvelopeError("version")` for an unknown layout and `("decrypt")` when no output opens it.
+ * `passkey.envelopeUnopened` with reason `version` for an unknown layout and `decrypt` when no output
+ * opens it.
  */
 export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Array> {
   const headerSlot = envelopeSlot(input.envelope)
@@ -128,17 +125,17 @@ export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Arr
     )
     if (opened) return new Uint8Array(opened)
   }
-  throw new PasskeyEnvelopeError("decrypt")
+  throw envelopeUnopened("decrypt")
 }
 
-/** The slot the envelope was sealed under, from its header; any other layout is `PasskeyEnvelopeError("version")`. */
+/** The slot the envelope was sealed under, from its header; any other layout is `envelopeUnopened("version")`. */
 export function envelopeSlot(envelope: Uint8Array): PrfSlot {
   if (envelope.length !== PASSKEY_ENVELOPE_BYTES || envelope[0] !== PASSKEY_ENVELOPE_VERSION) {
-    throw new PasskeyEnvelopeError("version")
+    throw envelopeUnopened("version")
   }
   if (envelope[1] === SLOT_BYTE.first) return "first"
   if (envelope[1] === SLOT_BYTE.second) return "second"
-  throw new PasskeyEnvelopeError("version")
+  throw envelopeUnopened("version")
 }
 
 /** `keccak256("oxide.passkey.credential-id.v1" ‖ id bytes)`, the hash oxide's metadata prefix carries. */

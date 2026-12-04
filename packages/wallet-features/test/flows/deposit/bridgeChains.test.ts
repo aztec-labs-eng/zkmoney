@@ -13,6 +13,7 @@ import {
   bridgeRefusedFee,
   bridgeRoutes,
   bridgeSize,
+  bridgeTokenLabel,
   bridgeUsdValue,
   firstDepositNetwork,
   isUnreachable,
@@ -193,6 +194,33 @@ describe("bridgeRoutes", () => {
     const routes = bridgeRoutes(bridge, [coin("USDC")], { sameToken: true })
     expect(routes.map((r) => r.chain.name)).toEqual(["Base", "Arbitrum"])
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC"])
+  })
+})
+
+describe("bridgeTokenLabel", () => {
+  const config = {
+    features: {
+      across: {
+        chains: [
+          {
+            chainId: 4217,
+            in: [{ symbol: "USDC", label: "USDC.e" }],
+            out: [{ symbol: "USDC" }],
+          },
+        ],
+      },
+    },
+  }
+
+  it.each<["in" | "out", number | undefined, string, string]>([
+    ["in", 4217, "USDC", "USDC.e"],
+    ["out", 4217, "USDC", "USDC"],
+    ["in", 4217, "ETH", "ETH"],
+    ["in", 8453, "USDC", "USDC"],
+    ["in", undefined, "USDC", "USDC"],
+  ])("shows %s on chain %s %s as %s", (direction, chainId, symbol, shown) => {
+    expect(bridgeTokenLabel(config, direction, chainId, symbol)).toBe(shown)
+    expect(bridgeTokenLabel({ features: {} }, direction, chainId, symbol)).toBe(symbol)
   })
 })
 

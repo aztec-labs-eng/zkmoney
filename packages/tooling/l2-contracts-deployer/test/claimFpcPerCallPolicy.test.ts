@@ -14,6 +14,11 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import type { Hex, PublicClient } from "viem"
+import {
+  CLAIM_FPC_MAX_BATCH_DA_GAS,
+  CLAIM_FPC_MAX_BATCH_L2_GAS,
+  CLAIM_FPC_MAX_FEE_PER_GAS,
+} from "@obsidion/core/constants"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   CLAIM_FPC_GATE_NONE,
@@ -34,7 +39,10 @@ import {
   buildClaimFpcConfig,
   buildClaimFpcPerCallEntries,
   buildClaimFpcRailEntries,
+  claimFpcMaxFeePerGas,
 } from "../src/claimFpcConfig.js"
+
+const FEE = CLAIM_FPC_MAX_FEE_PER_GAS
 
 const TOKEN = AztecAddress.fromFieldUnsafe(new Fr(0x7012n))
 const BROADCASTER = AztecAddress.fromFieldUnsafe(new Fr(0x51a0n))
@@ -56,8 +64,9 @@ async function claimFpcArtifact() {
 }
 
 /** The shipped rails (or `rails`) built against synthetic L1 pins — only the factory read touches L1. */
-async function buildConfig(rails?: RailSpec[]) {
+async function buildConfig(rails?: RailSpec[], maxFeePerGas = FEE) {
   return buildClaimFpcConfig({
+    maxFeePerGas,
     ...(rails ? { rails } : {}),
     claimFpcArtifact: await claimFpcArtifact(),
     surface: await surface(),
@@ -92,7 +101,7 @@ const railSpec = (name: string) => {
 
 describe("ClaimFPC per-call policy entries", () => {
   it("prices every sponsorable call from the artifacts and the gas inventory", async () => {
-    const entries = await buildClaimFpcPerCallEntries(await surface())
+    const entries = await buildClaimFpcPerCallEntries(await surface(), FEE)
 
     // Committed calls only: nothing open, and every budget derived.
     expect(entries.every((e) => e.kind === KIND_BY_ADDRESS || e.kind === KIND_BY_CLASS)).toBe(true)
@@ -114,7 +123,7 @@ describe("ClaimFPC per-call policy entries", () => {
 
   it("commits the email exit selector separately from the direct exit", async () => {
     const inputs = await surface()
-    const entries = await buildClaimFpcPerCallEntries(inputs)
+    const entries = await buildClaimFpcPerCallEntries(inputs, FEE)
     const emailClass = (await getContractClassFromArtifact(inputs.artifacts.paylinkEmail)).id
     const fn = inputs.artifacts.paylinkEmail.functions.find((f) => f.name === "claim_to_l1")!
     const selector = (
@@ -137,7 +146,12 @@ describe("ClaimFPC shipped rails", () => {
     expect(spec.refillPeriod).toBe(0n)
 
     // Same single leaf as every other shipped rail; only the allowance separates them.
-    const entries = await buildClaimFpcRailEntries(spec, await surface(), await claimFpcArtifact())
+    const entries = await buildClaimFpcRailEntries(
+      spec,
+      await surface(),
+      await claimFpcArtifact(),
+      FEE,
+    )
     expect(entries.map((e) => e.kind)).toEqual([KIND_BY_ANY])
     expect(entries[0]!.max_fee).toBeGreaterThan(0n)
   })
@@ -149,7 +163,7 @@ describe("ClaimFPC shipped rails", () => {
 
     // One leaf, and it already reaches `gift_voucher`: BY_ANY does not exempt the FPC's own calls.
     const artifact = await claimFpcArtifact()
-    const entries = await buildClaimFpcRailEntries(spec, await surface(), artifact)
+    const entries = await buildClaimFpcRailEntries(spec, await surface(), artifact, FEE)
     expect(entries.map((e) => e.kind)).toEqual([KIND_BY_ANY])
 
     // A per-call deployment has no BY_ANY leaf, so it commits the gift explicitly, at the gift's
@@ -158,6 +172,7 @@ describe("ClaimFPC shipped rails", () => {
       { ...spec, policy: "per-call" },
       await surface(),
       artifact,
+      FEE,
     )
     const gift = artifact.functions.find((f) => f.name === "gift_voucher")!
     expect(perCall[perCall.length - 1]).toEqual({
@@ -178,11 +193,17 @@ describe("ClaimFPC shipped rails", () => {
     expect(spec.maxTx).toBe(1)
 
     // A voucher is one of the gifter's own transactions handed over: same leaves, same budgets.
-    const entries = await buildClaimFpcRailEntries(spec, await surface(), await claimFpcArtifact())
+    const entries = await buildClaimFpcRailEntries(
+      spec,
+      await surface(),
+      await claimFpcArtifact(),
+      FEE,
+    )
     const open = await buildClaimFpcRailEntries(
       railSpec(CLAIM_FPC_RAIL_REGISTERED),
       await surface(),
       await claimFpcArtifact(),
+      FEE,
     )
     expect(entries).toEqual(open)
   })
@@ -239,6 +260,41 @@ describe("ClaimFPC built config", () => {
         new Fr(CLAIM_FPC_GATE_NONE).toString(),
       )
     }
+  })
+
+  it("prices the config, every rail and the published manifest at the target's fee", async () => {
+    const fee = 10n ** 15n
+    const { config, policyManifest } = await buildConfig(undefined, fee)
+    expect(config.max_fee_per_da_gas).toBe(fee)
+    expect(config.max_fee_per_l2_gas).toBe(fee)
+    expect(policyManifest.maxFeePerGas).toBe(fee.toString())
+    const caps = BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS + CLAIM_FPC_MAX_BATCH_L2_GAS) * fee
+    expect(policyManifest.rails.map((rail) => rail.policy.entries[0]!.maxFee)).toEqual(
+      policyManifest.rails.map(() => caps.toString()),
+    )
+  })
+
+  it.each([
+    [undefined, CLAIM_FPC_MAX_FEE_PER_GAS],
+    ["", CLAIM_FPC_MAX_FEE_PER_GAS],
+    ["1000000000000000", 10n ** 15n],
+  ])("reads the target's fee %j as %s", (raw, fee) => {
+    expect(claimFpcMaxFeePerGas(raw)).toBe(fee)
+  })
+
+  it.each([
+    "0",
+    "-1",
+    "1e15",
+    "0x10",
+    (2n ** 128n).toString(),
+    // Fits the batch caps alone, but the circuit adds its own overhead to that budget in a u128.
+    (
+      (2n ** 128n - 1n) /
+      BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS + CLAIM_FPC_MAX_BATCH_L2_GAS)
+    ).toString(),
+  ])("refuses the fee %j", (raw) => {
+    expect(() => claimFpcMaxFeePerGas(raw)).toThrow(/CLAIM_FPC_MAX_FEE_PER_GAS/)
   })
 
   it("refuses a rail with no gate that refills", async () => {

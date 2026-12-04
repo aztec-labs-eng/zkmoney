@@ -1,6 +1,4 @@
 import { useState } from "react"
-import type { Address } from "viem"
-import type { RegistrationKind } from "@obsidion/core/types"
 import {
   depositOwed,
   registrationDepositRow,
@@ -65,18 +63,6 @@ export interface RegistrationDepositDetail {
   fee?: string
   /** An earned tag's: its fee row says the tag price was waived. */
   feeWaived?: boolean
-  /** Set while the address still needs funds: renders the pay QR + address inline. */
-  pay?: {
-    token: Address
-    chainId: number
-    total: bigint
-    tokenSymbol: string
-    kind?: RegistrationKind
-    /** The token already at the address; a top-up stays in it. */
-    heldToken?: Address
-    /** What `total` covers, for a first payment. */
-    terms?: NonNullable<ReturnType<typeof registrationDepositEntry>["pay"]>["terms"]
-  }
   onClose: () => void
 }
 
@@ -95,7 +81,7 @@ export interface RegistrationDepositEntry {
 /**
  * The registration deposit as a pending row in the activity feed, read from the registration
  * record: once a deposit has been seen at the address, a "Registration deposit" row opens its
- * detail (pay QR + address inline while the address still needs funds), and stays after the name
+ * detail, and stays after the name
  * confirms until the SIPA rail's own deposit row takes over.
  */
 export function useRegistrationDepositEntry(
@@ -152,12 +138,6 @@ export function useRegistrationDepositEntry(
       row,
       pricing,
       network: config.network,
-      unsignedFallback,
-      chainAmounts,
-      depositAdmitted,
-      sweepFee,
-      live,
-      heldToken: watch.token,
       funding,
     },
     wording.detecting,
@@ -180,7 +160,6 @@ export function useRegistrationDepositEntry(
           deposited: words(entry.deposited),
           fee: words(entry.fee),
           feeWaived: terms?.feeWaived,
-          pay: entry.pay,
           onClose: () => setOpen(false),
         }
       : null,
