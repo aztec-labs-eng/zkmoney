@@ -10,7 +10,7 @@ import { themedStyles, usePalette } from "./theme"
 export interface ChatBubbleProps {
   /** `right` is the user's own; `left` is the other person's. */
   side: "left" | "right"
-  /** In the pill: Sent, Received, Pending, Owes you, You owe, You paid, Declined. */
+  /** In the pill: Sent, Received, Pending, Owes you, Requested, You paid, Declined. */
   label: string
   icon: "reply" | "forward" | "clock" | "clock-outline" | "reply-slash" | "check"
   /** The pill's color: gold for an open request, green for one the user paid, red for an error. */
