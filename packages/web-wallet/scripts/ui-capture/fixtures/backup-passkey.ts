@@ -5,6 +5,8 @@ import {
   type BackupAddRelease,
   type BackupRotationRecord,
   type BackupRotationStored,
+  type MoveSend,
+  type OperationRecord,
   type ResumeAnswer,
 } from "@obsidion/front-core"
 import {
@@ -139,7 +141,7 @@ const PLACE: BackupAddOptions = backupAddOptionsFor({
   protonKept: false,
   ignoresHints: false,
   os: "macos",
-  signUpManager: "iCloud Keychain",
+  signUpManager: "Apple Passwords",
 })
 const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
   reach: "ok",
@@ -147,7 +149,7 @@ const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
   protonKept: false,
   ignoresHints: false,
   os: "macos",
-  signUpManager: "iCloud Keychain",
+  signUpManager: "Apple Passwords",
 })
 const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   allowance: ALLOWANCE,
@@ -170,7 +172,6 @@ const NO_ROUTE = entry({ facts: { ...FACTS, routeLive: false } })
 /** A one-key account that may start an add. */
 const start = (over: Partial<BackupScreenInput> = {}): Partial<BackupScreenInput> => ({
   saved: null,
-  addable: true,
   laptop: true,
   entry: entry(),
   ...over,
@@ -248,18 +249,18 @@ const created = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord
 })
 const signed = (over: Partial<BackupRotationRecord> = {}) =>
   created({ phase: "signed", plan: PLAN, rotation: ROTATION, fromBlock: 50, ...over })
+/** The add's funding: landing, or as the chain fact `outcome` holds it. */
 const funding = (
-  outcome: BackupRotationRecord["fundings"][number]["outcome"] = "pending",
+  outcome?: BackupRotationRecord["fundings"][number]["outcome"],
 ): Pick<BackupRotationRecord, "fundings"> => ({
   fundings: [
     {
       attemptId: ATTEMPT,
       localId: fundingLocalId(ATTEMPT),
-      sentAt: STARTED + 4 * 60_000,
+      operationId: `withdraw-${ATTEMPT}`,
       session: "capture",
-      txHash: word(0x101),
       expiresAtMs: STARTED + 60 * 60_000,
-      outcome,
+      ...(outcome && { outcome }),
     },
   ],
 })
@@ -281,15 +282,56 @@ const VAULT = word(0x7c)
 const TOKENS = { main: MAIN, savings: [SAVINGS, VAULT] }
 type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
 type Chunk = Run["chunks"][number]
-const chunk = (token: string, state: Chunk["state"]): Chunk => ({
+/** A send's fields once its try is `claimed`, `submitted` or `mined`. */
+const tried = (operationId: string, state: "planned" | "claimed" | "submitted" | "mined") => ({
+  ...(state !== "planned" && { operationId }),
+  ...((state === "submitted" || state === "mined") && { expiresAtMs: STARTED + 60 * 60_000 }),
+  ...(state === "mined" && { checkpointed: true as const }),
+})
+const chunk = (token: string, state: "planned" | "claimed" | "submitted" | "mined"): Chunk => ({
   token,
   amount: (60n * DAI).toString(),
-  state,
-  ...(state !== "planned" && state !== "claimed" && { txHash: word(0x201) }),
+  ...tried(`capture-send-${token}`, state),
 })
 /** One paylink taken back, as a run finds it. */
 const TAKEN: Pick<BackupRotationRecord, "refunds"> = {
-  refunds: { links: [{ link: "capture-link", state: "mined", txHash: word(0x200) }] },
+  refunds: { links: [{ link: "capture-link", ...tried("capture-refund", "mined") }] },
+}
+/**
+ * The Operation of each funding's withdraw, which went out four minutes in, and of each try the
+ * record's sends name, as their fields say they stand.
+ */
+const operationsOf = (record: BackupRotationRecord): BackupScreenInput["operations"] => {
+  const pays = record.fundings.map(
+    (f): OperationRecord => ({
+      operationId: f.operationId,
+      flow: "withdraw",
+      summary: "",
+      state: f.outcome ? "settled" : "sent",
+      startedAt: STARTED + 4 * 60_000,
+      txHash: word(0x101),
+      ...(f.outcome && { endedAt: STARTED + 5 * 60_000 }),
+    }),
+  )
+  const sends: MoveSend[] = [
+    ...(record.refunds?.links ?? []),
+    ...(record.move?.runs ?? []).flatMap((r) => r.chunks),
+  ]
+  const records = sends.flatMap((send, i): OperationRecord[] => {
+    if (!send.operationId) return []
+    const state = send.checkpointed ? "settled" : send.expiresAtMs ? "sent" : "local"
+    return [
+      {
+        operationId: send.operationId,
+        flow: "backup-move",
+        summary: "",
+        state,
+        startedAt: STARTED,
+        ...(state !== "local" && { txHash: word(0x200 + i) }),
+      },
+    ]
+  })
+  return { records: [...pays, ...records], loaded: true, failed: false }
 }
 /** A move at its latest run, with the driver's answer and the tokens read. */
 const run = (chunks: Chunk[], resume: ResumeAnswer, over: Partial<Run> = {}) =>
@@ -353,6 +395,7 @@ const saved = (
   over: Partial<BackupScreenInput> = {},
 ): Partial<BackupScreenInput> => ({
   saved: record,
+  operations: operationsOf(record),
   deps: "ready",
   drive: { record, ...(resume && { resume }), approving: false },
   ...over,
@@ -567,7 +610,7 @@ export const BACKUP_FIXTURES = {
     input: saved(
       moving({
         phase: "rerooted",
-        refunds: { links: [{ link: "capture-link", state: "planned" }] },
+        refunds: { links: [{ link: "capture-link" }] },
       }),
       { wait: "approval" },
       { tokens: TOKENS },
@@ -646,7 +689,7 @@ export const BACKUP_FIXTURES = {
       failure: {
         step: "add",
         error: markPasskeyWritten(
-          new BackupPasskeyRefusedError("same-manager", { providerName: "iCloud Keychain" }),
+          new BackupPasskeyRefusedError("same-manager", { providerName: "Apple Passwords" }),
         ),
       },
     }),

@@ -384,11 +384,15 @@ export type BackupKeyCreation = {
     transports: readonly string[] | undefined
     /** The `user.id` the passkey was created under; the one key that can relabel it later. */
     userHandle: Uint8Array
+    /** Undefined when the response carried no readable authenticator data. */
+    backupEligible?: boolean
   }
   /** The slot the envelope must record; a later read evaluates the same salt. */
   slot: PrfSlot
   prfOutput: Uint8Array
   securityKey: boolean
+  /** The authenticator stores nothing, so a browser must name the credential id to ask it. */
+  nonDiscoverable?: true
 }
 
 /**

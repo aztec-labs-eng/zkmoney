@@ -37,7 +37,7 @@ export const Good: Story = {
     levelLabel: "Good",
     defaultOpen: true,
     children:
-      "Your passkey syncs across your devices. If you lose access to iCloud Keychain, you lose access to your account.",
+      "Your passkey syncs across your devices. If you lose access to Apple Passwords, you lose access to your account.",
   },
 }
 

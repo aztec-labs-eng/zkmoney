@@ -96,6 +96,17 @@ describe("the arrival", () => {
     expect(flow.state.get().shown).toBe(true)
   })
 
+  it("a probe whose session moved after its commit is reported, and counts no failed entry", async () => {
+    const { WalletError } = await import("@obsidion/front-core")
+    const { io, failures } = await open("", { start: false })
+    const moved = Object.assign(new WalletError("account.sessionChanged"), { committed: true })
+    io.enterWithPasskey.mockRejectedValueOnce(moved)
+    await opened[0]!.start()
+    expect(io.report).toHaveBeenCalledWith(moved, "enter")
+    expect(failures()).toEqual([])
+    expect(io.fireOnboarding).not.toHaveBeenCalledWith("login_failed", expect.anything())
+  })
+
   it("?choose=1 skips the probe and prepares the screen; nothing opens once it is ready", async () => {
     let warm!: (value: object) => void
     const { flow, io, session } = await open("choose=1", { start: false })
@@ -402,6 +413,22 @@ describe("the field", () => {
     flow.tagBlurred()
     expect(io.lookup).toHaveBeenCalledTimes(3)
     expect(flow.submitReady()).toBe(true)
+  })
+
+  it("a tag no account holds whose credential list names passkeys: Login asks exactly those", async () => {
+    const { flow, io, lastEntry, failures } = await open()
+    io.lookup.mockResolvedValueOnce({ kind: "notFound", listed: ["cred-root", "cred-backup"] })
+    await typeTag(flow, "alice")
+    expect(flow.state.get().notice).toBeUndefined()
+    expect(flow.submitReady()).toBe(true)
+    expect(failures()).toEqual([])
+    io.enterWithPasskey.mockResolvedValueOnce(named())
+    flow.login()
+    await flush()
+    expect(lastEntry()).toMatchObject({
+      tag: "alice",
+      hints: { credentialIds: ["cred-root", "cred-backup"] },
+    })
   })
 
   it("a typed tag, not the URL's, is the one the pinned entry names", async () => {

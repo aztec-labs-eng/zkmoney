@@ -64,6 +64,7 @@ export function SavingsMoveRow({
   price,
   into,
   eta,
+  now,
   onOpen,
 }: {
   move: MoveRecord
@@ -75,6 +76,8 @@ export function SavingsMoveRow({
   into?: HoldingPrice
   /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
+  /** Which day reads as today. */
+  now: number
   onOpen: () => void
 }) {
   const vaultSwapped = move.intoHoldingId !== undefined
@@ -103,7 +106,7 @@ export function SavingsMoveRow({
       counterparty={
         vaultSwapped ? copy.switched : moveCounterparty(perspective, move.direction, vault)
       }
-      timestamp={`${note ?? route} · ${rowTimestamp(move.startTime)}`}
+      timestamp={`${note ?? route} · ${rowTimestamp(move.startTime, now)}`}
       amount={
         figure === undefined
           ? copy.noFigure

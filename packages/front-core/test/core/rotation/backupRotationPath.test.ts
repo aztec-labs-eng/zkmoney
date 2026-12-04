@@ -122,7 +122,7 @@ describe("txOutcome", () => {
 
 describe("the happy path", () => {
   it("walks created → signed → published → funded → swept → rerooted → moved → done", async () => {
-    const { deps, world, store } = harness()
+    const { deps, world, store, joined, statesOf, fundingsNow } = harness()
     await store.put(rotationRecord())
     const signed = await signRotation(deps, (await store.get(OWNER))!, {
       prepared,
@@ -141,11 +141,11 @@ describe("the happy path", () => {
     const funded = (await fundRotation(deps, published)).record
     expect(funded.phase).toBe("funded")
     expect(funded.fundings).toHaveLength(1)
-    expect(funded.fundings[0]).toMatchObject({
+    expect((await fundingsNow(funded.fundings))[0]).toMatchObject({
       attemptId: "attempt-1",
       txHash: word(0x101),
       expiresAtMs: 5000,
-      outcome: "pending",
+      state: "pending",
     })
     expect(deps.tracker.stamp).toHaveBeenCalledWith("wdraw_backup_attempt-1", word(0x101))
 
@@ -179,9 +179,12 @@ describe("the happy path", () => {
 
     const first = await moveRotation(deps, rerooted)
     expect(first.wait).toBe("chunk")
-    expect(deps.move.send).toHaveBeenCalledWith("tok", 2n * DAI, expect.any(Function), undefined)
+    expect(deps.move.send).toHaveBeenCalledWith(
+      { token: "tok", amount: `${2n * DAI}` },
+      expect.objectContaining({ prompt: true, signal: undefined }),
+    )
     expect(first.record.move?.runs[0]).toMatchObject({ m: 2, depositBound: false })
-    expect(first.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(first.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x102),
     })
@@ -189,15 +192,12 @@ describe("the happy path", () => {
     world.receipts.set(word(0x102), receipt(TxStatus.PROPOSED))
     world.shape = { notes: [DAI], depositTotal: 0n, balance: DAI }
     const second = await moveRotation(deps, first.record)
-    expect(second.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual([
-      "included",
-      "submitted",
-    ])
+    expect(await statesOf(second.record.move!.runs[0]!.chunks)).toEqual(["included", "submitted"])
     world.receipts.set(word(0x103), receipt(TxStatus.PROPOSED))
     world.shape = { notes: [], depositTotal: 0n, balance: 0n }
     const moved = await moveRotation(deps, second.record)
     expect(moved.record.phase).toBe("moved")
-    expect(moved.record.move?.runs[0]?.chunks.every((c) => c.state === "included")).toBe(true)
+    expect(await statesOf(moved.record.move!.runs[0]!.chunks)).toEqual(["included", "included"])
 
     world.receipts.set(word(0x102), receipt(TxStatus.CHECKPOINTED))
     world.receipts.set(word(0x103), receipt(TxStatus.PROVEN))
@@ -219,7 +219,7 @@ describe("the happy path", () => {
     const record = (await store.get(OWNER))!
     await expect(
       signRotation(deps, record, { prepared, plan: PLAN, fromBlock: 50 }),
-    ).rejects.toMatchObject({ code: "phase" })
+    ).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(deps.sign).not.toHaveBeenCalled()
     expect(await store.get(OWNER)).toEqual(record)
   })
@@ -246,7 +246,7 @@ describe("the happy path", () => {
   })
 
   it("stops before a chunk's send once the screen the tap came from has closed", async () => {
-    const { deps, store } = harness()
+    const { deps, store, failing, statesOf } = harness()
     const send = deps.move.send as ReturnType<typeof vi.fn>
     const closed = new AbortController()
     closed.abort()
@@ -258,43 +258,47 @@ describe("the happy path", () => {
     expect(approved.wait).toBe("approval")
     expect(send).not.toHaveBeenCalled()
 
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    send.mockImplementationOnce(failing(new DOMException("closed", "NotAllowedError")))
     const declined = await resumeRotation(deps, approved.record, { prompt: true })
     expect(declined.wait).toBe("declined")
     const retried = await retryMove(deps, declined.record, { signal: closed.signal })
     expect(retried.wait).toBe("approval")
     expect(moveDeclined(retried.record)).toBe(false)
-    expect(retried.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(["planned", "planned"])
+    expect(await statesOf(retried.record.move!.runs[0]!.chunks)).toEqual(["planned", "planned"])
     expect(send).toHaveBeenCalledTimes(1)
   })
 
   it("puts a chunk back to wait for a tap when its screen closes before the prompt opens", async () => {
-    const { deps, store } = harness()
+    const { deps, store, asSend, statesOf } = harness()
     const send = deps.move.send as ReturnType<typeof vi.fn>
     const planned = ["planned", "planned"]
     // The screen closes while the send prepares; the key then refuses to ask.
     const open = new AbortController()
-    send.mockImplementationOnce(async (_t, _a, _h, signal?: AbortSignal) => {
-      open.abort()
-      signal?.throwIfAborted()
-    })
+    send.mockImplementationOnce(
+      asSend(async (_t, _a, _h, signal) => {
+        open.abort()
+        signal?.throwIfAborted()
+      }),
+    )
     await store.put(signedRecord("rerooted"))
     const closed = await resumeRotation(deps, (await store.get(OWNER))!, {
       prompt: true,
       signal: open.signal,
     })
-    expect(send.mock.calls[0]![3]).toBe(open.signal)
+    expect(send.mock.calls[0]![1].signal).toBe(open.signal)
     expect(closed.wait).toBe("approval")
     expect(moveDeclined(closed.record)).toBe(false)
-    expect(closed.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(planned)
+    expect(await statesOf(closed.record.move!.runs[0]!.chunks)).toEqual(planned)
 
     // Any other failure still throws, closed screen or not.
     const later = new AbortController()
     const nodeDown = new Error("node down")
-    send.mockImplementationOnce(async () => {
-      later.abort()
-      throw nodeDown
-    })
+    send.mockImplementationOnce(
+      asSend(async () => {
+        later.abort()
+        throw nodeDown
+      }),
+    )
     await expect(
       resumeRotation(deps, closed.record, { prompt: true, signal: later.signal }),
     ).rejects.toBe(nodeDown)
@@ -305,7 +309,7 @@ describe("the happy path", () => {
   })
 
   it("a resume that lifts a route park stops before the move's send unless it may prompt", async () => {
-    const { deps, store } = harness()
+    const { deps, store, statesOf } = harness()
     await store.put(
       signedRecord("attention", {
         attention: "route",
@@ -316,7 +320,7 @@ describe("the happy path", () => {
     const asking = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(asking).toMatchObject({ wait: "approval", record: { phase: "rerooted" } })
     expect(deps.move.send).not.toHaveBeenCalled()
-    expect(asking.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(["planned", "planned"])
+    expect(await statesOf(asking.record.move!.runs[0]!.chunks)).toEqual(["planned", "planned"])
     const sent = await resumeRotation(deps, asking.record, { prompt: true })
     expect(sent.wait).toBe("chunk")
     expect(deps.move.send).toHaveBeenCalledTimes(1)

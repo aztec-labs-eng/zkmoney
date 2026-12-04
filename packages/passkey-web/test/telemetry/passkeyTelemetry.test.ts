@@ -10,6 +10,7 @@ import {
   type PasskeyAnswerEvidence,
 } from "../../src/ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "../../src/browser/devicePosture.js"
+import { timerClock } from "../support/clock.js"
 import * as policyErrors from "../../src/refusals/passkeyErrors.js"
 import {
   type PasskeyClassification,
@@ -193,7 +194,7 @@ async function ceremonyErrors() {
   const create = vi.fn()
   Object.defineProperty(navigator, "credentials", { value: { get, create }, configurable: true })
   vi.spyOn(document, "hasFocus").mockReturnValue(true)
-  const ceremony = new BrowserPasskeyCeremony(timing)
+  const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
   const request = { rpId: "localhost", challenge: new Uint8Array(32) }
   const caught = (p: Promise<unknown>) =>
     p.then(
@@ -268,12 +269,14 @@ describe("classifyPasskeyError", () => {
       LaptopPasskeyRefusedError: "provider_unnamed",
     }
     // Every refusal class the policy exports, so a new one without a reason fails here. A backup
-    // passkey's refusal is reported by the backup events, never through this classifier.
+    // passkey's refusal, new or picked, is reported by the backup events, never through this
+    // classifier.
     const refusals = (Object.values(policyErrors) as unknown[]).filter(
       (value) =>
         typeof value === "function" &&
         value.prototype instanceof policyErrors.PasskeyPolicyError &&
-        value !== policyErrors.BackupPasskeyRefusedError,
+        value !== policyErrors.BackupPasskeyRefusedError &&
+        value !== policyErrors.ExistingBackupRefusedError,
     ) as (new (arg: string) => policyErrors.PasskeyPolicyError)[]
     expect(refusals.map((Refusal) => new Refusal("manager").name).sort()).toEqual(
       Object.keys(expected).sort(),

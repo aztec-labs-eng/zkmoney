@@ -8,6 +8,8 @@ import { upgradeBatchStep, type UpgradeBatchItem } from "@obsidion/front-core"
 import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
 import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
+import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { useSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { Modal } from "../parts/Modal"
@@ -31,7 +33,8 @@ export function UpgradeBatchDetailModal({
   onBack?: () => void
   onClose: () => void
 }) {
-  const { config } = useSession().page
+  const { config, wallClock } = useSession().page
+  const today = useStore(wallClock, localDay)
   const figure = (amount: string) => usdFigure(formatUnits(BigInt(amount), DEFAULT_DECIMALS))
   return (
     <Modal
@@ -48,7 +51,7 @@ export function UpgradeBatchDetailModal({
         <GradientText size={32} weight={700}>
           {figure(batch.amount)}
         </GradientText>
-        <small>{whenLabel(batch.startTime)}</small>
+        <small>{whenLabel(batch.startTime, today)}</small>
       </div>
       <div className="ww-sheet__facts">
         <DepositFact label="Status">

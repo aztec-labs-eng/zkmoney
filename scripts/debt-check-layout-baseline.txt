@@ -64,7 +64,6 @@ folder ui/backupPasskey/BackupPasskeyPanel.tsx no-css  # ZKM-1668
 folder ui/backupPasskey/BackupPasskeyPanel.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/BalanceMovingScreen.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/LinkWaitsScreen.tsx no-folder  # ZKM-1668
-folder ui/backupPasskey/RotationApprovalLine.tsx no-folder  # ZKM-1668
 folder ui/contacts/ConnectPendingNotice.tsx no-folder  # ZKM-1668
 folder ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx no-css  # ZKM-1668
 folder ui/contacts/PayAmountForm.tsx no-folder  # ZKM-1668
@@ -126,7 +125,6 @@ folder ui/onboarding/steps/ClaimReviewStep.tsx no-css  # ZKM-1668
 folder ui/onboarding/steps/ClaimReviewStep.tsx no-folder  # ZKM-1668
 folder ui/onboarding/steps/ClaimTagModal.tsx no-css  # ZKM-1668
 folder ui/onboarding/steps/ClaimTagModal.tsx no-folder  # ZKM-1668
-folder ui/onboarding/steps/DepositAddress/DepositAddress.tsx no-css  # ZKM-1881
 folder ui/onboarding/steps/GoldenTicketHead.tsx no-css  # ZKM-1668
 folder ui/onboarding/steps/GoldenTicketHead.tsx no-folder  # ZKM-1668
 folder ui/onboarding/steps/LandingFeatureCards.tsx no-css  # ZKM-1668

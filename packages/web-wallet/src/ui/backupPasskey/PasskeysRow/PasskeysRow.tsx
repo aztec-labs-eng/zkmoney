@@ -3,13 +3,15 @@ import { selectAddBadge } from "@obsidion/wallet-features/flows/backupPasskey/ba
 import { fmt } from "../../../lib/fmt"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import { useSession } from "../../../session/session"
+import { useStore } from "@obsidion/front-core/react"
 import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import { useProtection } from "../useProtection"
 import copy from "@obsidion/wallet-features/backupPasskey/PasskeysRow/PasskeysRow.copy"
 
 /** Settings' Passkeys row: a saved add's badge, else the account's protection. */
 export function PasskeysRow({ onClick }: { onClick: () => void }) {
-  const addBadge = selectAddBadge(useBackupRotation(useSession()))
+  const session = useSession()
+  const addBadge = selectAddBadge(useBackupRotation(session), useStore(session.operations.view))
   const protection = useProtection()
   const synced =
     !addBadge && protection?.row === "manager"
