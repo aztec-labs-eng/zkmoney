@@ -30,7 +30,6 @@ const BALANCE_HOLDERS = {
   depositSubsidyBalance: 'depositSubsidy',
   withdrawalSubsidyBalance: 'withdrawalSubsidy',
   stablecoinWithdrawalSubsidyBalance: 'stablecoinWithdrawalSubsidy',
-  proverSubsidyBalance: 'proverSubsidy',
   fpcFunderBalance: 'fpcFunder',
   fpcFunderBounty: 'fpcFunder',
 } as const satisfies Record<string, keyof Deployment>;
@@ -148,14 +147,12 @@ async function readFrozenPortals(client: PublicClient, portals: Address[], block
 }
 
 async function readSubsidyReserves(args: { client: PublicClient; manifest: DeploymentManifest; blockNumber: bigint }) {
-  const [depositSubsidyBalance, withdrawalSubsidyBalance, stablecoinWithdrawalSubsidyBalance, proverSubsidyBalance] =
-    await Promise.all([
-      readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidy') }),
-      readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
-      readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'stablecoinWithdrawalSubsidy') }),
-      readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'proverSubsidy') }),
-    ]);
-  return { depositSubsidyBalance, withdrawalSubsidyBalance, stablecoinWithdrawalSubsidyBalance, proverSubsidyBalance };
+  const [depositSubsidyBalance, withdrawalSubsidyBalance, stablecoinWithdrawalSubsidyBalance] = await Promise.all([
+    readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidy') }),
+    readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
+    readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'stablecoinWithdrawalSubsidy') }),
+  ]);
+  return { depositSubsidyBalance, withdrawalSubsidyBalance, stablecoinWithdrawalSubsidyBalance };
 }
 
 async function readWithdrawalSubsidiesThatPayNothing(args: {
