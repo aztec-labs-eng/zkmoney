@@ -27,7 +27,7 @@ export function chatLines(
   now: number,
 ): ChatLine[] {
   return selectContactChat(feed, requests, person, now).map((item): ChatLine => {
-    const message = chatMessageOf(item)
+    const message = chatMessageOf(item, now)
     const view = bubbleViewOf(item.role)
     const { source } = item
     const open = view.request && source.kind === "chatRequest" ? source.request : undefined

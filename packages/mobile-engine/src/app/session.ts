@@ -270,6 +270,7 @@ export function mobilePage(
       query,
       { network: config.network, publicClient: page.chain.l1Client },
       wallet,
+      page.contractService,
     ),
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
@@ -280,10 +281,14 @@ export function mobilePage(
     chainClock: chainClock(query, wallet, now),
     /** The rollup's slot grid, which places the block that opens a paylink's claim window. */
     slotGrid: slotGrids(query, () => node),
-    fpcRefuel: pageFpcRefuel(wallet, {
-      publicClient: page.chain.l1Client,
-      threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
-    }),
+    fpcRefuel: pageFpcRefuel(
+      wallet,
+      {
+        publicClient: page.chain.l1Client,
+        threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
+      },
+      page.chain,
+    ),
   }
   /**
    * Each paylink's status, read again while the claim sheet follows it. The page reads it on its own
@@ -519,7 +524,7 @@ const mobileFront =
     const broadcasts = sipaBroadcasts<ObsidionWallet>({
       ...gate,
       executors: (wallet) => ({
-        slot: slotExecutor(wallet, { ...sponsored, sipaKeys, sipaDiscovery }),
+        slot: slotExecutor(wallet, { ...sponsored, device: NO_DEVICE, sipaKeys, sipaDiscovery }),
         rotation: OWES_NONE,
         registration: registration.executor(wallet),
       }),
@@ -723,7 +728,7 @@ export interface MobileAuthDeps
  * The signed-in passkey's part of a Session. Its record lists every key the account has, so
  * front-core's `sponsorAccounts` pays a rotated account's batches through the earlier one-key
  * account that holds the ClaimFPC note, and records that account here. Only the passkey that signed
- * in signs: the phone opens no account with a backup passkey.
+ * in signs, a backup passkey included.
  */
 export function mobileAuth({
   database,
@@ -750,7 +755,8 @@ export function mobileAuth({
         credentialId: passkey.credentialId,
         l2Address: address,
         pubkey: passkey.pubkeyHex,
-        // The phone signs in only with a passkey whose PRF derives the master key.
+        // TODO(MOB-122): wrong after a backup's sign-in. Nothing the phone runs reads it, but
+        // `previousRootKey` would take a backup's key as root.
         isMskRoot: true,
         passkeySet: passkey.passkeys,
         ...(feePayer && { feePayer }),

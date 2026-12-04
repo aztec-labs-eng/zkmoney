@@ -15,8 +15,8 @@ const lint = migrated({
   moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
-  pageTime: ["src/platform/**", "src/dev/**"],
-  timerFree: ["src/platform/**", "src/dev/**"],
+  pageTime: ["src/**"],
+  timerFree: ["src/**"],
   // Components that still hold text of their own, by the issue whose slice moves it into a copy file.
   copyBaseline: [
     // ZKM-1625
@@ -94,7 +94,6 @@ const lint = migrated({
     "test/platform/storage/sealedProofs.test.ts",
     "test/features/operations/keepOpenNotice.test.tsx",
     "test/features/paylink/claim/claimFlow.test.ts",
-    "test/features/onboarding/registration/registrationPayFlow.test.ts",
     "test/features/paylink/claim/ticketClaim.test.ts",
     "test/features/backupPasskey/openLink.test.ts",
     "test/features/backupPasskey/backupFailure.test.ts",
@@ -183,8 +182,8 @@ export default [
   // viewportSettled waits for the visual viewport to stop resizing, and no event marks that end, so
   // its quiet window and its cap stay timers. The file says why beside them.
   { files: ["src/ui/parts/viewportSettled.ts"], rules: { "local/timer-in-view": "off" } },
-  // The browser platform is where the Page's clock comes from, so it hands `Date.now` to the page.
-  { files: ["src/platform/browserPlatform.ts"], rules: { "local/wall-clock": "off" } },
+  // The Page's clock, and the boot's before the Page exists, come from here.
+  { files: ["src/platform/wallClock.ts"], rules: { "local/wall-clock": "off" } },
   // The past-user proof worker runs in its own realm, with no Page to read the time from.
   {
     files: ["src/platform/pastUser/pastUserProof.worker.ts"],

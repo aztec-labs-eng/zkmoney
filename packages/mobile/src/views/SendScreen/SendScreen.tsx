@@ -1,6 +1,6 @@
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { useState } from "react"
-import { Keyboard, StyleSheet, View } from "react-native"
+import { Keyboard, Pressable, StyleSheet, View } from "react-native"
 import {
   Announced,
   Avatar,
@@ -9,6 +9,7 @@ import {
   Disc,
   ListRow,
   MoreButton,
+  opacity,
   ScreenHeader,
   SearchField,
   size,
@@ -27,7 +28,8 @@ const RECENT = 4
 
 /**
  * The Send page: a paylink or an address for someone not on zk.money, or a zk.money user, picked
- * from the recent ones or found by their @tag and paid with Send.
+ * from the recent ones or found by their @tag. A tap on whoever the search shows pays them, as Send
+ * does.
  */
 export function SendScreen({
   engine,
@@ -122,34 +124,32 @@ export function SendScreen({
         {typed ? (
           <>
             {named && found && (
-              <Card
-                padding={space[20]}
-                style={styles.card}
-                accessible
+              <Pressable
+                accessibilityRole="button"
                 accessibilityLabel={[
                   found.title,
                   fill(copy.domain, { tag: named }),
                   copy.private,
                 ].join(", ")}
+                onPress={() => pick(named)}
+                style={({ pressed }) => pressed && styles.pressed}
               >
-                <Avatar name={found.initial} size={size.foundAvatar} />
-                <View style={styles.who}>
-                  <Announced variant="label" numberOfLines={1}>
-                    {found.title}
-                  </Announced>
-                  <Text variant="caption" tone="secondary" numberOfLines={1}>
-                    {fill(copy.domain, { tag: named })}
-                  </Text>
-                </View>
-                <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
-              </Card>
+                <Card padding={space[20]} style={styles.card}>
+                  <Avatar name={found.initial} size={size.foundAvatar} />
+                  <View style={styles.who}>
+                    <Announced variant="label" numberOfLines={1}>
+                      {found.title}
+                    </Announced>
+                    <Text variant="caption" tone="secondary" numberOfLines={1}>
+                      {fill(copy.domain, { tag: named })}
+                    </Text>
+                  </View>
+                  <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
+                </Card>
+              </Pressable>
             )}
             {others.map((contact) => (
-              <PersonRow
-                key={contact.tag}
-                contact={contact}
-                onPress={() => setQuery(contact.tag)}
-              />
+              <PersonRow key={contact.tag} contact={contact} onPress={() => pick(contact.tag)} />
             ))}
             {lookup.kind !== "add-offer" && (
               <LookupRow lookup={lookup} reports={engine.reports} onOpen={() => {}} />
@@ -199,6 +199,7 @@ const styles = StyleSheet.create({
   /** The badge drops under the row when the name would not fit beside it. */
   card: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space[16] },
   who: { flexGrow: 1, flexShrink: 1, gap: space[2] },
+  pressed: { opacity: opacity.pressed },
   empty: { minHeight: size.emptyList, justifyContent: "center" },
   rest: { flex: 1 },
 })

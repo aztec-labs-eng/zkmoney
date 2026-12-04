@@ -28,6 +28,7 @@ import {
   encodeRegistrationProofs,
   BroadcasterContract,
   OxideSipaIntent,
+  noticeboardPostInteractions,
   sipaFactoryOf,
   type ContractService,
   ensureContractRegisteredInPXE,
@@ -116,9 +117,9 @@ export async function registeredBroadcaster(
 }
 
 /**
- * The calls that publish a registration SIPA: the `SIPA` event to the account and the sweeps the
- * relayer runs. Its own broadcast sends them, and so does a ticket claim batch that carries them.
- * Refuses an address the subsidy would not sweep.
+ * The calls that publish a registration SIPA: the `SIPA` event to the account, the sweeps the
+ * relayer runs, and the recovery entries. Its own broadcast sends them, and so does a ticket claim
+ * batch that carries them. Refuses an address the subsidy would not sweep.
  */
 export async function registrationBroadcastCalls(
   deps: Omit<RegistrationBroadcasterDeps, "account" | "handle">,
@@ -137,7 +138,7 @@ export async function registrationBroadcastCalls(
     "registration",
     bridgeUnderlying(tuple),
   )
-  const [deployed, broadcaster, token, sweepRoutes] = await Promise.all([
+  const [deployed, broadcaster, token, sweepRoutes, recovery] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
       if (!deployed) {
         await assertSubsidySweepsSipa(l1, {
@@ -154,8 +155,9 @@ export async function registrationBroadcastCalls(
     registeredBroadcaster(chain, wallet, tuple),
     getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
     routes,
+    noticeboardPostInteractions(wallet, contractService, payload.recovery),
   ])
-  return buildSipaSweepBroadcasts(token, broadcaster, {
+  const sweeps = await buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
     sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
     resweepable: payload.sipaArgs.resweepable,
@@ -177,6 +179,7 @@ export async function registrationBroadcastCalls(
     chainId: BigInt(config.l1ChainId),
     routes: sweepRoutes,
   })
+  return [...sweeps, ...recovery]
 }
 
 /**

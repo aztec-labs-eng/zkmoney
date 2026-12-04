@@ -19,6 +19,7 @@ import {
   type PaymentNotice as Said,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { useTick } from "../../hooks/useTick"
 import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -40,6 +41,8 @@ interface Props {
   open: boolean
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
+  /** How far a proving payment has likely come, from 0 to 1. None, or none known, a spinner. */
+  paymentProgress?(payment: EnginePayment, now: number): number | undefined
   /** Opens the claim sheet again, for a claim that failed while the page still holds its paylink. */
   onClaimAgain?(): void
 }
@@ -58,8 +61,11 @@ export function PaymentNotice({
   reports,
   open,
   onRetry,
+  paymentProgress,
   onClaimAgain,
 }: Props) {
+  const filling = paymentProgress && payment?.step === "proving" && !paused
+  useTick(!!filling)
   // A send's note shows once the node has it, and a claim's once a block has it.
   const noted =
     payment?.step === "sent" || (payment?.kind === "claimPaylink" && payment.step === "settled")
@@ -74,6 +80,7 @@ export function PaymentNotice({
     <>
       <Tile
         notice={notice}
+        progress={filling ? paymentProgress(payment, now) : undefined}
         l1Wallets={l1Wallets}
         report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
         onRetry={payment?.kind === "claimPaylink" ? onClaimAgain : retry && (() => onRetry(retry))}
@@ -90,13 +97,15 @@ export function PaymentNotice({
 interface TileProps {
   notice: Said | undefined
   l1Wallets: readonly EngineL1Wallet[] | undefined
+  /** How far the running payment has likely come, from 0 to 1. */
+  progress?: number
   /** The failure Report sends, for a payment that failed in the page. */
   report?: { failure: EngineFailure; reports: Reports }
   /** Try again, for the payment the notice is on. None, no Try again. */
   onRetry: (() => void) | undefined
 }
 
-function Tile({ notice, l1Wallets, report, onRetry }: TileProps) {
+function Tile({ notice, l1Wallets, progress, report, onRetry }: TileProps) {
   const words = notice && wordsOf(notice, l1Wallets)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
@@ -109,7 +118,17 @@ function Tile({ notice, l1Wallets, report, onRetry }: TileProps) {
   if (!notice || !words) return null
   switch (notice.kind) {
     case "running":
-      return <Notice compact busy sweep icon="info" title={words.title} body={words.body} />
+      return (
+        <Notice
+          compact
+          busy
+          sweep
+          icon="info"
+          title={words.title}
+          progress={progress}
+          body={words.body}
+        />
+      )
     case "sent":
       return <Notice compact icon="check" tone="brand" title={words.title} body={words.body} />
     case "failed":

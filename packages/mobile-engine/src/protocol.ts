@@ -67,8 +67,10 @@ export type * from "./protocol/withdraw"
  * by `link`, and takes `requestFromContact`. Its `chats` Store holds each person's chat as the
  * web's contact page builds it, requests both ways included, which `declineRequest`,
  * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
- * a queued payment keep the `requestId` their send pays. Version 18 lands a withdrawal on another
- * chain: `withdrawNetworks`, and `chainId` on `quoteWithdrawal` and `withdraw`.
+ * a queued payment keep the `requestId` their send pays.
+ * Version 18 names a deposit that registered the account's @tag by that `tag`, and lists what the
+ * tag cost apart from it as a `tagPurchase`, as the web's activity does. It also lands a withdrawal
+ * on another chain: `withdrawNetworks`, and `chainId` on `quoteWithdrawal` and `withdraw`.
  */
 export type ProtocolVersion = 18
 

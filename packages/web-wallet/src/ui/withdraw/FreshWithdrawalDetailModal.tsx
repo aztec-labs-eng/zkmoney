@@ -74,7 +74,7 @@ export function FreshWithdrawalDetailModal({
         <GradientText size={32} weight={700}>
           -{usdFigure(withdrawalGroupAmount(group))}
         </GradientText>
-        <small>Withdrawal · {whenLabel(withdrawalGroupTime(group))}</small>
+        <small>Withdrawal · {whenLabel(withdrawalGroupTime(group), now)}</small>
       </div>
 
       {notice && <p className="ww-txd__notice">{notice}</p>}

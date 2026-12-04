@@ -1,4 +1,5 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AccountRecord } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import type { AnchorTier, CandidateProbe } from "../../core/services/resolveRecoveredMsk"
@@ -26,22 +27,35 @@ function registryTier(
   return [{ name: "registry", probes: [registryCandidateProbe(generations, addressesFor)] }]
 }
 
+/** The account record a candidate's master key seals, read from the Noticeboard. */
+export type RecordRead = (msk: Fr) => Promise<AccountRecord | undefined>
+
 /**
- * A sign-in's anchors, in trust order: the Registry, then account-service's claim ledger. A passkey
- * that signed up and never paid has no Registry record; its tag was reserved through account-service
- * under the same bootstrap key, so the ledger names it. The Registry decides first, so an anchor
- * that cannot answer only ever reaches the keys it has never seen registered.
+ * The account record a registration or rotation broadcast sealed under the master key: only the
+ * key's holder can have written it, and it outlives account-service's claim records.
+ */
+export function recordCandidateProbe(read: RecordRead): CandidateProbe {
+  return async (msk) => ((await read(msk)) ? "anchored" : "absent")
+}
+
+/**
+ * A sign-in's anchors, in trust order: the Registry, then the account record, then
+ * account-service's claim records. A passkey that signed up and never paid has no Registry record;
+ * its registration broadcast sealed an account record under its master key, and its tag was
+ * reserved through account-service under the same bootstrap key, so the claim records name it too.
+ * The Registry decides first, so an anchor that cannot answer only ever reaches the keys it has
+ * never seen registered.
  */
 export function anchorTiers(
   config: ProbeConfig,
   now: () => number,
   generations: OxideIdentityDeps,
   addressesFor?: (msk: Fr, l2Address: string) => L2AddressOn,
+  records?: RecordRead,
 ): AnchorTier[] {
   const tiers = registryTier(generations, addressesFor)
-  if (!config.accountServiceTestMode) {
-    tiers.push({ name: "reservation", probes: [reservationCandidateProbe(config, now)] })
-  }
+  if (records) tiers.push({ name: "record", probes: [recordCandidateProbe(records)] })
+  tiers.push({ name: "reservation", probes: [reservationCandidateProbe(config, now)] })
   return tiers
 }
 
@@ -63,8 +77,8 @@ export function reservedNameHashes(
 /**
  * Account-service's claim ledger, for a signup whose tag is claimed but not registered. Only a
  * candidate's own bootstrap key can file or read claims under it, so any claim anchors and none is
- * `absent`; a lookup that cannot answer aborts. Left out in account-service test mode, where every
- * web claim shares one keyId and both candidates would look like its holder.
+ * `absent`; a lookup that cannot answer aborts. Test mode asks it too: there the claim still binds
+ * to the bootstrap key's subject (`accountServiceFor`), so only the candidate that filed it holds it.
  */
 export function reservationCandidateProbe(
   config: ProbeConfig,
@@ -106,10 +120,11 @@ export function enterTiers(
   generations: OxideIdentityDeps,
   grant?: { nameHash: Hex; token: string },
   addressesFor?: (msk: Fr, l2Address: string) => L2AddressOn,
+  records?: RecordRead,
 ): AnchorTier[] {
-  const tiers = anchorTiers(config, now, generations, addressesFor)
+  const tiers = anchorTiers(config, now, generations, addressesFor, records)
   if (grant && !config.accountServiceTestMode)
-    tiers.splice(1, 0, {
+    tiers.splice(tiers.length - 1, 0, {
       name: "name-grant",
       probes: [boundGrantCandidateProbe(config, grant.nameHash, grant.token)],
     })

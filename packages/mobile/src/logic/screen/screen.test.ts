@@ -21,7 +21,7 @@ const WAY_IN: AppScreen = { name: "wayIn" }
 const UNVERSIONED = { ...READY, account, protocol: undefined } as unknown as WalletState
 const NEWER = { ...READY, account, protocol: 19 } as unknown as WalletState
 /** A page from before a sign-in asked for the @tag its passkey lacks, which the app answers. */
-const OLDER = { ...READY, account, protocol: 17 } as unknown as WalletState
+const OLDER = { ...READY, account, protocol: 16 } as unknown as WalletState
 
 const cases: [what: string, state: WalletState | undefined, AppScreen][] = [
   ["a page that has posted nothing", undefined, WAY_IN],
@@ -33,7 +33,7 @@ const cases: [what: string, state: WalletState | undefined, AppScreen][] = [
   ["an account whose wallet is restarting", { ...LOADING, account }, HOME],
   ["a page with no protocol version", UNVERSIONED, { name: "outdated", protocol: undefined }],
   ["a page of a newer protocol", NEWER, { name: "outdated", protocol: 19 }],
-  ["a page of an older protocol", OLDER, { name: "outdated", protocol: 17 }],
+  ["a page of an older protocol", OLDER, { name: "outdated", protocol: 16 }],
 ]
 
 for (const [what, state, screen] of cases) {

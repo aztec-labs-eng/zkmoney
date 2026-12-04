@@ -7,26 +7,8 @@ const lint = migrated({
   // The guidelines' barrel ban covers components, so front-core builds its entries from barrels.
   allowBarrels: true,
   effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
-  pageTime: [
-    "src/engine/**/*.ts",
-    "src/core/**/*.ts",
-    "src/oxide/**/*.ts",
-    "src/storageMigrations/**/*.ts",
-    "src/xmtp/**/*.ts",
-    "src/utils/**/*.ts",
-  ],
-  // One poll in core/ keeps its own wait until its owner replaces it: the migration run's, with
-  // ZKM-1625's Task.
-  timerFree: [
-    "src/engine/**/*.ts",
-    "src/core/*.ts",
-    "src/core/!(migration)/**/*.ts",
-    "src/core/migration/!(runMetadataMigration).ts",
-    "src/oxide/**/*.ts",
-    "src/storageMigrations/**/*.ts",
-    "src/xmtp/**/*.ts",
-    "src/utils/**/*.ts",
-  ],
+  pageTime: ["src/**/*.ts", "src/**/*.tsx"],
+  timerFree: ["src/**/*.ts", "src/**/*.tsx"],
   // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
   // engine's timers.
   timerOwners: [

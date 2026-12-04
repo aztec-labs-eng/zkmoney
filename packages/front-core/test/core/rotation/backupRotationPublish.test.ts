@@ -6,7 +6,6 @@ import {
   publishDue,
   publishLanded,
   publishRotation,
-  recordPublishHash,
   recordPublishLanded,
   recordPublishSend,
   resumeRotation,
@@ -62,7 +61,7 @@ describe("publishing", () => {
     const replacement = signedRecord("signed", { rotation: storedRotation({ sipa: addr(21) }) })
     await store.put(replacement)
     release()
-    await expect(slow).rejects.toMatchObject({ code: "phase" })
+    await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(await store.get(OWNER)).toMatchObject({ phase: "signed", rotation: { sipa: addr(21) } })
     expect(deps.publish).toHaveBeenCalledTimes(1)
   })
@@ -79,7 +78,7 @@ describe("publishing", () => {
     const slow = publishRotation(deps, record)
     await new Promise((r) => setTimeout(r, 0))
     const counted = await recordPublishSend(deps, (await store.get(OWNER))!)
-    await recordPublishLanded(deps, counted, { txHash: word(0x77), l2Block: 12 })
+    await recordPublishLanded(deps, counted, 12)
     release()
     const published = (await slow).record
     expect(published.phase).toBe("published")
@@ -91,7 +90,9 @@ describe("publishing", () => {
     const { deps, store } = harness()
     await store.put(signedRecord("funded", { fundings: [funding()] }))
     const record = (await store.get(OWNER))!
-    await expect(publishRotation(deps, record)).rejects.toMatchObject({ code: "phase" })
+    await expect(publishRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
     expect(deps.publish).not.toHaveBeenCalled()
     expect(await store.get(OWNER)).toEqual(record)
   })
@@ -158,8 +159,8 @@ describe("publishing", () => {
     })
     expect(publishDue(counted.publish, 2000 + PUBLISH_INTERVAL_MS)).toEqual({ due: true })
     expect(publishDue(undefined, 0)).toEqual({ due: true })
-    const landed = await recordPublishLanded(deps, counted, { txHash: word(0x77), l2Block: 12 })
-    expect(landed.publish?.history).toEqual([{ txHash: word(0x77), l2Block: 12, at: 2000 }])
+    const landed = await recordPublishLanded(deps, counted, 12)
+    expect(landed.publish?.history).toEqual([{ l2Block: 12, at: 2000 }])
     expect(publishLanded(landed, 12)).toBe(true)
     expect(publishLanded(landed, 13)).toBe(false)
   })
@@ -167,11 +168,8 @@ describe("publishing", () => {
   it("keeps every landing in the history, the latest last", async () => {
     const { deps, store } = harness()
     await store.put(signedRecord("published", { publish: { count: 2, history: [] } }))
-    const first = await recordPublishLanded(deps, (await store.get(OWNER))!, {
-      txHash: word(0x77),
-      l2Block: 12,
-    })
-    const second = await recordPublishLanded(deps, first, { txHash: word(0x78), l2Block: 15 })
+    const first = await recordPublishLanded(deps, (await store.get(OWNER))!, 12)
+    const second = await recordPublishLanded(deps, first, 15)
     expect(second.publish?.history.map((landed) => landed.l2Block)).toEqual([12, 15])
   })
 
@@ -182,10 +180,9 @@ describe("publishing", () => {
     const replacement = await store.get(OWNER)
     for (const write of [
       () => recordPublishSend(deps, first),
-      () => recordPublishHash(deps, first, word(0x77)),
-      () => recordPublishLanded(deps, first, { txHash: word(0x77), l2Block: 12 }),
+      () => recordPublishLanded(deps, first, 12),
     ])
-      await expect(write()).rejects.toMatchObject({ code: "phase" })
+      await expect(write()).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(await store.get(OWNER)).toEqual(replacement)
   })
 

@@ -11,6 +11,7 @@ import { warmBoot } from "./bootWarmup"
 import { openPage, type PageBoot } from "./app/sessionDeps"
 import { claimActiveTab } from "./ActiveTabGate/ActiveTabGate"
 import { pagePace } from "./platform/pagePace"
+import { wallNow } from "./platform/wallClock"
 import { documentVisible } from "./platform/browserPlatform"
 import { createFreshOrigin, type FreshOrigin } from "./platform/storage/freshOrigin"
 import { AnalyticsContext, createAnalytics, type Analytics } from "./lib/analytics"
@@ -59,7 +60,7 @@ function bootRead(
   after?: Promise<void>,
 ): QueryEntry<PageBoot> {
   const pace = pagePace()
-  return queries({ pace, visible: documentVisible, now: Date.now })<[], PageBoot>("boot", {
+  return queries({ pace, visible: documentVisible, now: wallNow })<[], PageBoot>("boot", {
     load: async () => {
       await after
       const boot = await load(pace)

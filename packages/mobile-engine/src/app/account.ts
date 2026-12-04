@@ -30,6 +30,8 @@ import {
   readClaimFpcIdentityCatalog,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
@@ -157,6 +159,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       ensDomain: required(tuple, "ensDomain"),
       held,
+      byTag: (tag) => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
     }
   }
 
@@ -247,6 +250,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
       feed: feedSources(session.feedBase, session.accountSync.transactions),
+      registrations: session.registrations.view,
       wallet,
       account,
       tag,
