@@ -144,7 +144,18 @@ const words = (text) => text.split(/\s+/).filter(Boolean).length
 
 /** The verdicts for a PR, given everything read about it. */
 export function evaluate(facts) {
-  const { pr, files, tree, markdown, claudeMd, parent, duplicates, siblings, reachesMain } = facts
+  const {
+    pr,
+    files,
+    tree,
+    markdown,
+    claudeMd,
+    parent,
+    diagram,
+    duplicates,
+    siblings,
+    reachesMain,
+  } = facts
   if (isLongLived(pr.base.ref))
     return [verdict("scope", null, `skipped: long-lived base \`${pr.base.ref}\``)]
   if (!reachesMain)
@@ -156,6 +167,7 @@ export function evaluate(facts) {
   if (!issue)
     rows.push(
       verdict("linear parent", null, "no issue in the title"),
+      verdict("linear diagram", null, "no issue in the title"),
       verdict("unique issue", null, "no issue in the title"),
     )
   else {
@@ -164,6 +176,16 @@ export function evaluate(facts) {
     else if (parent === null)
       rows.push(verdict("linear parent", false, `${issue} has no parent issue in Linear`))
     else rows.push(verdict("linear parent", true, `${issue} is under ${parent}`))
+    if (diagram === undefined)
+      rows.push(verdict("linear diagram", null, "Linear secrets absent or Linear unreachable"))
+    else
+      rows.push(
+        verdict(
+          "linear diagram",
+          diagram,
+          diagram ? `${issue} shows a diagram` : `${issue} has no diagram in its body`,
+        ),
+      )
     if (duplicates === undefined) rows.push(verdict("unique issue", null, "search failed"))
     else
       rows.push(
@@ -290,15 +312,19 @@ function fileAt(repo, sha, path) {
 }
 
 /**
- * An issue's Linear parent and that parent's children. The parent is null when the issue has none
- * or does not exist, and undefined when Linear cannot be read.
+ * An issue's Linear parent, that parent's children, and whether the issue's body shows a diagram.
+ * The parent is null when the issue has none or does not exist, and undefined when Linear cannot be
+ * read.
  */
 async function linearParent(env, issue) {
   if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET) return {}
   try {
     const data = await linear(env)(
       `query($id: String!) {
-        issue(id: $id) { parent { identifier children(first: 250) { nodes { identifier } } } }
+        issue(id: $id) {
+          description
+          parent { identifier children(first: 250) { nodes { identifier } } }
+        }
       }`,
       { id: issue },
     )
@@ -306,9 +332,10 @@ async function linearParent(env, issue) {
     return {
       parent: parent?.identifier ?? null,
       children: parent?.children.nodes.map((n) => n.identifier) ?? [],
+      diagram: hasImage(data.issue?.description),
     }
   } catch (error) {
-    if (/not found/i.test(error.message)) return { parent: null, children: [] }
+    if (/not found/i.test(error.message)) return { parent: null, children: [], diagram: false }
     console.error(`pr-policy: Linear read failed: ${error}`)
     return {}
   }
@@ -405,7 +432,7 @@ export async function gather(repo, number, env) {
       .map((f) => [f.filename, fileAt(repo, sha, f.filename) ?? ""]),
   )
   const issue = titleRule(pr.title).issue
-  const { parent, children } = issue ? await linearParent(env, issue) : {}
+  const { parent, children, diagram } = issue ? await linearParent(env, issue) : {}
   let siblings
   if (parent)
     try {
@@ -421,6 +448,7 @@ export async function gather(repo, number, env) {
     markdown,
     claudeMd: fileAt(repo, sha, "CLAUDE.md") ?? "",
     parent,
+    diagram,
     siblings,
     duplicates: issue ? duplicatePrs(repo, pr.number, issue) : undefined,
   }

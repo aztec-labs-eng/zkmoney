@@ -31,6 +31,7 @@ const facts = ({ pr, ...over } = {}) => ({
   markdown: { "docs/a.md": "See [b](b.md#part) and [site](https://zk.money) and [home](/docs/x)." },
   claudeMd: "word ".repeat(1200),
   parent: "ZKM-2411",
+  diagram: true,
   duplicates: [],
   siblings: [{ number: 8, stackId: 1 }],
   reachesMain: true,
@@ -42,7 +43,7 @@ const failing = (rows) => rows.filter((r) => r.ok === false).map((r) => r.rule)
 test("a PR that follows every rule passes each one", () => {
   const rows = evaluate(facts())
   assert.deepEqual(failing(rows), [])
-  assert.equal(rows.length, 10)
+  assert.equal(rows.length, 11)
 })
 
 test("each broken rule fails only its own line", () => {
@@ -51,6 +52,7 @@ test("each broken rule fails only its own line", () => {
     ["no issue suffix", { pr: { title: "ci: check PR shape" } }, ["title"]],
     ["not conventional", { pr: { title: "Check PR shape (ZKM-2413)" } }, ["title"]],
     ["issue without parent", { parent: null }, ["linear parent"]],
+    ["issue without a diagram", { diagram: false }, ["linear diagram"]],
     ["issue in another PR", { duplicates: [5] }, ["unique issue"]],
     ["missing heading", { pr: { body: BODY.replace("## Approach", "## How") } }, ["body"]],
     ["only a badge image", { pr: { body: BODY.replace(DIAGRAM, CAPY_BADGE) } }, ["body"]],
@@ -174,11 +176,17 @@ test("a base leads to main only through a chain of open PRs that ends at main", 
 
 test("outages skip the rules they block instead of failing them", () => {
   const rows = evaluate(
-    facts({ parent: undefined, duplicates: undefined, siblings: undefined, files: null }),
+    facts({
+      parent: undefined,
+      diagram: undefined,
+      duplicates: undefined,
+      siblings: undefined,
+      files: null,
+    }),
   )
   assert.deepEqual(
     rows.filter((r) => r.ok === null).map((r) => r.rule),
-    ["linear parent", "unique issue", "siblings", "docs"],
+    ["linear parent", "linear diagram", "unique issue", "siblings", "docs"],
   )
 })
 
