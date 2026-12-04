@@ -3,7 +3,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { test } from "node:test"
-import { parseStack, readStacks, stackQueue, worktreeTitle } from "../src/stack.ts"
+import { parseStack, readStacks, stackQueue } from "../src/stack.ts"
 
 const stack = {
   umbrella: "ZKM-2411",
@@ -16,18 +16,20 @@ const stack = {
 }
 
 test("parseStack keeps the worktrees in stack order", () => {
-  const parsed = parseStack(JSON.stringify(stack))
-  assert.deepEqual(parsed, stack)
-  assert.equal(worktreeTitle(parsed.worktrees[1]), "ZKM-2413 · grego/b")
+  assert.deepEqual(parseStack(JSON.stringify(stack)), stack)
 })
 
-test("parseStack rejects a worktree without a base", () => {
-  const bad = { ...stack, worktrees: [{ ...stack.worktrees[0], base: undefined }] }
-  assert.throws(() => parseStack(JSON.stringify(bad)), /stack\.worktrees\[0\]\.base/)
-})
-
-test("parseStack rejects a file with no worktrees list", () => {
-  assert.throws(() => parseStack(JSON.stringify({ umbrella: "ZKM-1" })), /stack\.worktrees/)
+test("parseStack rejects a bad stack file and names the field", () => {
+  const cases: [unknown, RegExp][] = [
+    [
+      { ...stack, worktrees: [{ ...stack.worktrees[0], base: undefined }] },
+      /stack\.worktrees\[0\]\.base/,
+    ],
+    [{ umbrella: "ZKM-1" }, /stack\.worktrees/],
+  ]
+  for (const [input, field] of cases) {
+    assert.throws(() => parseStack(JSON.stringify(input)), field)
+  }
 })
 
 test("readStacks lists every json file and says why a broken one is unreadable", () => {

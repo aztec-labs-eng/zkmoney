@@ -142,10 +142,29 @@ export async function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("localPrReview.setReviewWorktree", async () => {
-      const picked = await vscode.window.showQuickPick(
-        worktreePicks(folder.fsPath, reviewing.root),
-        { placeHolder: "Worktree to review", matchOnDetail: true },
-      );
+      const current = reviewing.root;
+      const items: (vscode.QuickPickItem & { root: string })[] = [
+        {
+          label: "$(window) This window",
+          description: folder.fsPath === current ? "current" : undefined,
+          detail: folder.fsPath,
+          root: folder.fsPath,
+        },
+        ...listWorktrees(folder.fsPath)
+          .filter((w) => w.path !== folder.fsPath)
+          .map((w) => ({
+            label: path.basename(w.path),
+            description: [w.branch, w.path === current ? "current" : undefined]
+              .filter(Boolean)
+              .join(" · "),
+            detail: w.path,
+            root: w.path,
+          })),
+      ];
+      const picked = await vscode.window.showQuickPick(items, {
+        placeHolder: "Worktree to review",
+        matchOnDetail: true,
+      });
       if (!picked || isCurrent(picked)) {
         return;
       }
@@ -154,15 +173,14 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("localPrReview.reviewStack", async () => {
       const commonDir = gitCommonDir(folder.fsPath);
       const stacks = commonDir ? readStacks(stacksDir(commonDir)) : [];
-      const items: (vscode.QuickPickItem & {
-        stack?: string;
-        root?: string;
-        error?: string;
-      })[] = [
-        ...(stacks.length > 0
-          ? [{ label: "Stacks", kind: vscode.QuickPickItemKind.Separator }]
-          : []),
-        ...stacks.map(({ file, stack, error }) => {
+      if (stacks.length === 0) {
+        vscode.window.showInformationMessage(
+          "Local Review: no review stacks yet. start-review writes one when it reviews several worktrees.",
+        );
+        return;
+      }
+      const items: (vscode.QuickPickItem & { stack?: string; error?: string })[] =
+        stacks.map(({ file, stack, error }) => {
           if (!stack) {
             return {
               label: `$(warning) ${path.basename(file)}`,
@@ -184,15 +202,9 @@ export async function activate(context: vscode.ExtensionContext) {
             detail: file,
             stack: file,
           };
-        }),
-        { label: "Single worktree", kind: vscode.QuickPickItemKind.Separator },
-        ...worktreePicks(folder.fsPath, reviewing.root),
-      ];
+        });
       const picked = await vscode.window.showQuickPick(items, {
-        placeHolder:
-          stacks.length > 0
-            ? "Stack or worktree to review"
-            : "No review stacks yet: start-review writes them. Pick a worktree to review.",
+        placeHolder: "Stack to review. Set Review Worktree goes back to one worktree.",
         matchOnDescription: true,
         matchOnDetail: true,
       });
@@ -268,31 +280,6 @@ function gitCommonDir(cwd: string): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Picks for the window's folder and every other worktree of its repository. `current` is the root under review in single-worktree mode. */
-function worktreePicks(
-  folder: string,
-  current: string | undefined,
-): (vscode.QuickPickItem & { root: string })[] {
-  return [
-    {
-      label: "$(window) This window",
-      description: folder === current ? "current" : undefined,
-      detail: folder,
-      root: folder,
-    },
-    ...listWorktrees(folder)
-      .filter((w) => w.path !== folder)
-      .map((w) => ({
-        label: path.basename(w.path),
-        description: [w.branch, w.path === current ? "current" : undefined]
-          .filter(Boolean)
-          .join(" · "),
-        detail: w.path,
-        root: w.path,
-      })),
-  ];
 }
 
 /** The worktrees of the repository at `cwd`, from `git worktree list --porcelain`. A bare or prunable entry has no working tree to review. */
@@ -942,7 +929,7 @@ async function startSession(
   updateActiveContext();
 
   // Initialize view providers
-  const changedFilesProvider = new ChangesTree(
+  const changesTree = new ChangesTree(
     entries.map((e) => ({
       key: e.key,
       title: e.title,
@@ -984,7 +971,7 @@ async function startSession(
   const changedFilesTreeView = vscode.window.createTreeView(
     "localPrReview.changedFiles",
     {
-      treeDataProvider: changedFilesProvider,
+      treeDataProvider: changesTree,
       manageCheckboxStateManually: true,
       showCollapseAll: true,
     },
@@ -1001,14 +988,14 @@ async function startSession(
     // Re-render so the toggled file moves into/out of the collapsed Reviewed
     // bucket. fireChange re-builds from cached files (no git re-run) — reviewed
     // state isn't a working-tree change.
-    changedFilesProvider.fireChange();
+    changesTree.fireChange();
   });
 
   // Show the "to review" count as a badge on the activity-bar icon. VS Code surfaces
   // a view's badge on its container icon, so this rides on every tree change (refresh,
   // checkbox toggle, hunk mark) since they all fire onDidChangeTreeData.
   const updateBadge = () => {
-    const n = changedFilesProvider.toReviewCount();
+    const n = changesTree.toReviewCount();
     changedFilesTreeView.badge =
       n > 0
         ? { value: n, tooltip: `${n} file${n === 1 ? "" : "s"} to review` }
@@ -1025,7 +1012,7 @@ async function startSession(
         .filter(Boolean)
         .join(" · ") || undefined;
   };
-  changedFilesProvider.onDidChangeTreeData(() => updateBadge());
+  changesTree.onDidChangeTreeData(() => updateBadge());
 
   const localCommentsTreeView = vscode.window.createTreeView(
     "localPrReview.localComments",
@@ -1110,7 +1097,7 @@ async function startSession(
   // Expand all in changed files tree
   subs.push(
     vscode.commands.registerCommand("localPrReview.expandAll", async () => {
-      const items = changedFilesProvider.getAllExpandableItems();
+      const items = changesTree.getAllExpandableItems();
       for (const item of items) {
         try {
           await changedFilesTreeView.reveal(item, {
@@ -1129,7 +1116,7 @@ async function startSession(
   // worktree when run from the command palette.
   const worktreesOf = (section: unknown): Worktree[] => {
     if (section instanceof SectionItem) {
-      const files = changedFilesProvider.ownerOf(section);
+      const files = changesTree.ownerOf(section);
       return worktrees.filter((w) => w.changedFilesProvider === files);
     }
     return worktrees;
@@ -1497,7 +1484,7 @@ async function startSession(
           }
           localCommentsProvider.refresh();
           owner.fileDecorationProvider.refresh();
-          changedFilesProvider.fireChange();
+          changesTree.fireChange();
         } catch (err: any) {
           vscode.window.showErrorMessage(
             `Failed to add comment: ${err.message}`,
@@ -1532,7 +1519,7 @@ async function startSession(
           }
           localCommentsProvider.refresh();
           owner.fileDecorationProvider.refresh();
-          changedFilesProvider.fireChange();
+          changesTree.fireChange();
         } catch (err: any) {
           vscode.window.showErrorMessage(
             `Failed to save comment: ${err.message}`,
@@ -1559,7 +1546,7 @@ async function startSession(
   const refreshNavViews = () => {
     localCommentsProvider.refresh();
     worktrees.forEach((w) => w.fileDecorationProvider.refresh());
-    changedFilesProvider.fireChange();
+    changesTree.fireChange();
   };
   // The worktree and stored thread id behind a thread header or a navigator row.
   const threadOf = (arg: vscode.CommentThread | CommentNavItem) => {
@@ -1651,7 +1638,7 @@ async function startSession(
         owner.commentController.saveEdit(comment);
         localCommentsProvider.refresh();
         owner.fileDecorationProvider.refresh();
-        changedFilesProvider.fireChange();
+        changesTree.fireChange();
       },
     ),
     vscode.commands.registerCommand(
@@ -1684,7 +1671,7 @@ async function startSession(
               owner.commentController.deleteComment(thread, comment);
               localCommentsProvider.refresh();
               owner.fileDecorationProvider.refresh();
-              changedFilesProvider.fireChange();
+              changesTree.fireChange();
             }
           });
       },
@@ -1701,7 +1688,7 @@ async function startSession(
   // Open all changed files in a multi-diff editor
   subs.push(
     vscode.commands.registerCommand("localPrReview.openAllDiffs", async () => {
-      const allFiles = changedFilesProvider.getAllFileItems();
+      const allFiles = changesTree.getAllFileItems();
       if (allFiles.length === 0) {
         vscode.window.showInformationMessage(
           "No changed files to show. Select branches first.",
@@ -1788,7 +1775,7 @@ async function startSession(
           }
           localCommentsProvider.refresh();
           owner.fileDecorationProvider.refresh();
-          changedFilesProvider.fireChange();
+          changesTree.fireChange();
         } catch (err: any) {
           vscode.window.showErrorMessage(
             `Failed to add suggestion: ${err.message}`,
@@ -1800,7 +1787,7 @@ async function startSession(
 
   // Disposables
   subs.push(
-    changedFilesProvider,
+    changesTree,
     localCommentsProvider,
     gitFileContentProvider,
     ...(localPrsProvider ? [localPrsProvider] : []),

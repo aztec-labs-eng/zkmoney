@@ -668,6 +668,10 @@ export class ChangedFilesProvider
   }
 
   getAllFileItems(): FileChangeItem[] {
+    // A collapsed worktree in a stack never rendered its sections.
+    if (this.sections.length === 0) {
+      this.buildRootSections();
+    }
     const items: FileChangeItem[] = [];
     for (const section of this.sections) {
       for (const child of section.getChildren()) {

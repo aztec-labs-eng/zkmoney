@@ -82,9 +82,8 @@ export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.Tre
             (byStage.get(stage) ?? byStage.set(stage, []).get(stage)!).push(item);
         }
 
-        // The pinned step-through launcher goes on top (always visible, not
-        // hover-gated), then the non-empty groups in display order. A stack keys each
-        // group's id by its worktree, so each keeps its own expand state.
+        // The non-empty groups in display order. A stack keys each group's id by its
+        // worktree, so each keeps its own expand state.
         const groups: CommentGroupItem[] = [];
         for (const g of GROUPS) {
             const children = byStage.get(g.stage);
