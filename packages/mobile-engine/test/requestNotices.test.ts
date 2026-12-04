@@ -20,14 +20,24 @@ const ask = (id: string, ts: number, over: Partial<ContactAsk> = {}): ContactAsk
 const ADA = ask("from-ada", 2, { note: "Dinner" })
 const BO = ask("from-bo", 1, { tag: "bo" })
 
-/** The notices over `asks`, once they have read the marks `db` keeps. */
+const idsOf = (asks: readonly ContactAsk[]) => asks.map(({ id }) => id)
+
+/** The notices over `asks`, all of them open, once they have read the marks `db` keeps. */
 async function opened(asks: ContactAsk[], db = openDatabase(memoryBackend())) {
   const source = memoryStore(asks)
-  const notices = openRequestNotices(source.readonly, db)
+  const asked = memoryStore<string[] | undefined>(idsOf(asks))
+  const notices = openRequestNotices(source.readonly, asked.readonly, db)
   const off = notices.list.subscribe(() => {})
   await vi.waitFor(() => expect(notices.list.get()).toHaveLength(asks.length))
-  return { notices, source, db, off }
+  return { notices, source, asked, db, off }
 }
+
+/** The marks `db` keeps once a save lands. */
+const keptIn = async (db: Database) =>
+  JSON.parse((await db.get("mobile/requestNotices")) ?? "{}") as {
+    read: string[]
+    cleared: string[]
+  }
 
 it("lists each request unread, once it has read the marks it keeps", async () => {
   const { notices, off } = await opened([ADA, BO])
@@ -70,7 +80,7 @@ it("leaves out a request the person cleared, on this page and the next", async (
   await vi.waitFor(async () => expect(await db.get("mobile/requestNotices")).toBeDefined())
 
   const source = memoryStore([ADA, BO])
-  const next = openRequestNotices(source.readonly, db)
+  const next = openRequestNotices(source.readonly, memoryStore(idsOf([ADA, BO])).readonly, db)
   const off = next.list.subscribe(() => {})
   await vi.waitFor(() => expect(next.list.get().map(({ id }) => id)).toEqual(["from-bo"]))
   next.clear()
@@ -80,7 +90,11 @@ it("leaves out a request the person cleared, on this page and the next", async (
 
 it("drops a request once it is answered, and lists none before the marks are read", async () => {
   const db = openDatabase(memoryBackend())
-  const notices = openRequestNotices(memoryStore([ADA]).readonly, db)
+  const notices = openRequestNotices(
+    memoryStore([ADA]).readonly,
+    memoryStore(idsOf([ADA])).readonly,
+    db,
+  )
   expect(notices.list.get()).toEqual([])
   const { source, notices: live, off } = await opened([ADA, BO], db)
   source.set([BO])
@@ -91,17 +105,43 @@ it("drops a request once it is answered, and lists none before the marks are rea
 it("keeps the marks of every open request, and drops those of answered ones when it saves", async () => {
   const db = openDatabase(memoryBackend())
   const many = Array.from({ length: 250 }, (_, i) => ask(`from-${i}`, i))
-  const { notices, source, off } = await opened(many, db)
+  const { notices, source, asked, off } = await opened(many, db)
   notices.clear()
   expect(notices.list.get()).toEqual([])
   source.set([...many.slice(1), BO])
+  asked.set(idsOf([...many.slice(1), BO]))
   notices.read(["from-bo"])
   await vi.waitFor(async () => {
-    const kept = JSON.parse((await db.get("mobile/requestNotices")) ?? "{}")
+    const kept = await keptIn(db)
     expect(kept.read).toEqual(["from-bo"])
     expect(kept.cleared).toHaveLength(249)
     expect(kept.cleared).not.toContain("from-0")
   })
+  off()
+})
+
+it("keeps a cleared request's mark while it stays open, though its sender left the contacts", async () => {
+  const db = openDatabase(memoryBackend())
+  const { notices, source, off } = await opened([ADA, BO], db)
+  notices.clear(["from-ada"])
+  // Ada leaves the contacts, and her request stays open.
+  source.set([BO])
+  notices.read(["from-bo"])
+  await vi.waitFor(async () => expect((await keptIn(db)).read).toEqual(["from-bo"]))
+  expect((await keptIn(db)).cleared).toEqual(["from-ada"])
+  source.set([ADA, BO])
+  expect(notices.list.get().map(({ id }) => id)).toEqual(["from-bo"])
+  off()
+})
+
+it("keeps every mark while the requests are not read yet", async () => {
+  const db = openDatabase(memoryBackend())
+  const { notices, asked, off } = await opened([ADA, BO], db)
+  notices.clear(["from-ada"])
+  asked.set(undefined)
+  notices.read(["from-bo"])
+  await vi.waitFor(async () => expect((await keptIn(db)).read).toEqual(["from-bo"]))
+  expect((await keptIn(db)).cleared).toEqual(["from-ada"])
   off()
 })
 

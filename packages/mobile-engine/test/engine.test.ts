@@ -97,6 +97,7 @@ const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
   list,
   chats: memoryStore({ byTag: {}, nonContact: [], complete: true }).readonly,
   asks: memoryStore([]).readonly,
+  asked: memoryStore<string[] | undefined>(undefined).readonly,
   madeLink: () => undefined,
 })
 

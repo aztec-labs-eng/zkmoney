@@ -73,6 +73,11 @@ export interface AccountActivity {
   chats: ReadonlyStore<EngineChats>
   /** The open requests the account's contacts sent it, newest first, which the bell lists. */
   asks: ReadonlyStore<ContactAsk[]>
+  /**
+   * The ids of every open request someone sent the account, from a contact or not, once the requests
+   * are read. The bell keeps its marks for these.
+   */
+  asked: ReadonlyStore<string[] | undefined>
   /** The paylink this account made that `list` names `id`. */
   madeLink(id: string): PaylinkRecord | undefined
 }
@@ -162,10 +167,22 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     sameJson,
   )
 
+  const asked = derived(
+    [read],
+    ({ sources }): string[] | undefined =>
+      sources.requestsLoaded === false
+        ? undefined
+        : sources.requests
+            .filter((r) => r.direction === "incoming" && r.status === "pending")
+            .map(({ id }) => id),
+    sameJson,
+  )
+
   return {
     list,
     chats,
     asks,
+    asked,
     madeLink(id) {
       const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
       return item?.kind === "link" ? item.link : undefined

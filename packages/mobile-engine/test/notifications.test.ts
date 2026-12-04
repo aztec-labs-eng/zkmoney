@@ -102,6 +102,7 @@ describe("openNotifications", () => {
       session,
       { now: () => NOW, seconds: seconds.readonly },
       asks.readonly,
+      memoryStore(["from-ada", "from-bo"]).readonly,
     )
     const off = list.list.subscribe(() => {})
     const added = {

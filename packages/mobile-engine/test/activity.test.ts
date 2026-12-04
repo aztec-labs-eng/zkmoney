@@ -673,9 +673,12 @@ describe("openActivity", () => {
       { id: "from-ada", tag: "ada", amount: "$10.00", note: "Dinner", ts: (nowSec - 60) * 1000 },
     ]
     expect(activity.asks.get()).toEqual(listed)
+    // The bell keeps its marks for every open request sent to the account, a stranger's too.
+    expect(activity.asked.get()).toEqual(["from-ada", "from-ada-again", "from-bob"])
 
     feed.set({ ...feed.get(), requestsLoaded: false })
     expect(activity.asks.get()).toEqual([])
+    expect(activity.asked.get()).toBeUndefined()
     feed.set({ ...feed.get(), requestsLoaded: true })
     expect(activity.asks.get()).toEqual(listed)
     off()
