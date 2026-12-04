@@ -116,25 +116,34 @@ describe("revealFocusedField", () => {
     return { field: field as unknown as HTMLElement, scroller }
   }
 
-  it("scrolls the sheet until the field ends above the keyboard, once it settles", async () => {
+  it("centers a field the keyboard covers in what still shows of the sheet, once it settles", async () => {
     const { field, scroller } = sheet(560)
     const revealed = revealFocusedField(field)
     resize(500)
     await vi.advanceTimersByTimeAsync(120)
     await revealed
-    expect(scroller.scrollTop).toBe(126)
+    expect(scroller.scrollTop).toBe(335)
+  })
+
+  it("moves a field that ends just above the keyboard clear of the bars iOS lays over it", async () => {
+    const { field, scroller } = sheet(420)
+    const revealed = revealFocusedField(field)
+    resize(500)
+    await vi.advanceTimersByTimeAsync(120)
+    await revealed
+    expect(scroller.scrollTop).toBe(195)
   })
 
   it("scrolls the sheet back to a field above what iOS's panned viewport shows", async () => {
     viewport.height = 500
     viewport.offsetTop = 300
-    const { field, scroller } = sheet(100, { scrollTop: 200 })
+    const { field, scroller } = sheet(100, { scrollTop: 600 })
     await Promise.all([revealFocusedField(field), vi.advanceTimersByTimeAsync(600)])
-    expect(scroller.scrollTop).toBe(0)
+    expect(scroller.scrollTop).toBe(175)
   })
 
   it("leaves a field alone where it shows, or once it lost focus", async () => {
-    const shown = sheet(560)
+    const shown = sheet(300)
     await Promise.all([revealFocusedField(shown.field), vi.advanceTimersByTimeAsync(600)])
     expect(shown.scroller.scrollTop).toBe(0)
     viewport.height = 500

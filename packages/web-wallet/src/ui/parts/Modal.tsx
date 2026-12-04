@@ -304,8 +304,8 @@ export function ModalFrame({
     [overlay, frameRef],
   )
   useKeyboardInset(overlay)
-  /** Whether the last press on the overlay started while a field had the keyboard up. */
-  const pressedTyping = useRef(false)
+  /** Where the last press on the overlay started, and whether a field had the keyboard up then. */
+  const press = useRef<{ target: EventTarget; typing: boolean } | null>(null)
   useDomLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
@@ -392,17 +392,25 @@ export function ModalFrame({
         // Read as the press starts: on a phone the press itself drops the keyboard, the sheet slides
         // down, and its click lands beside the sheet, even for a press made on it.
         onPointerDown={(e) => {
-          pressedTyping.current = typingIn(e.currentTarget)
+          press.current = { target: e.target, typing: typingIn(e.currentTarget) }
         }}
         onClick={(e) => {
-          if (!closeOnBackdrop || e.target !== e.currentTarget) return
-          // With the keyboard up, a tap puts the keyboard away and keeps the sheet.
-          if (pressedTyping.current) {
-            const active = document.activeElement
-            if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur()
+          if (e.target !== e.currentTarget) return
+          const started = press.current
+          press.current = null
+          const dialog = e.currentTarget
+          // A press beside the sheet closes it, keyboard or not.
+          if (!started?.typing || started.target === dialog) {
+            if (closeOnBackdrop) onClose?.()
             return
           }
-          onClose?.()
+          // A press on the sheet that the keyboard's drop moved off it: a control still gets it,
+          // anywhere else it only puts the keyboard away.
+          const control =
+            started.target instanceof Element ? started.target.closest("button, a[href]") : null
+          if (control instanceof HTMLElement && dialog.contains(control)) return control.click()
+          const active = document.activeElement
+          if (active instanceof HTMLElement && dialog.contains(active)) active.blur()
         }}
         onCancel={(e: SyntheticEvent) => {
           e.preventDefault()

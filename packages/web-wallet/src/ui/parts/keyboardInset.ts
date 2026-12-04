@@ -72,13 +72,17 @@ export function useKeyboardInset(
       element.style.setProperty(VISIBLE_HEIGHT_PROPERTY, `${measured.visible}px`)
       // A sheet that shrinks above the keyboard starts to scroll from its top, so the field it
       // shrank for goes back into what still shows.
-      if (element instanceof HTMLDialogElement && focused instanceof HTMLElement)
+      if (element instanceof HTMLDialogElement && focused instanceof HTMLElement) {
+        // The box that scrolls the field shrinks after the viewport does, so its resize counts too.
+        const scroller = scrollBoxOf(focused)
+        if (scroller) box?.observe(scroller)
         keepInSight(focused, viewport)
+      }
     }
-    apply()
     // The box can end above the keyboard only after the viewport's resize, so its own resize counts too.
     const box = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(apply)
     box?.observe(element, { box: "border-box" })
+    apply()
     window.addEventListener("resize", apply)
     viewport.addEventListener("resize", apply)
     viewport.addEventListener("scroll", apply)
@@ -116,13 +120,17 @@ export async function revealFocusedField(field: HTMLElement): Promise<void> {
   keepInSight(field, viewport)
 }
 
-/** Room left between a revealed field and the keyboard. */
-const REVEAL_MARGIN = 16
+/**
+ * Room kept clear under a revealed field. The visual viewport ends at the keyboard, but iOS lays
+ * more over the page above it: the keyboard's bar of suggestions and arrows, and Safari's address
+ * bar, neither of which any API measures.
+ */
+const REVEAL_MARGIN = 72
 
 /**
  * Scrolls the box that scrolls `field` inside its sheet, so the field sits in what the visual
- * viewport shows of that box. Only that box moves: scrolling the page as well would pan iOS's
- * viewport and put the sheet's top out of reach.
+ * viewport shows of that box, centered once it has to move. Only that box moves: scrolling the page
+ * as well would pan iOS's viewport and put the sheet's top out of reach.
  */
 function keepInSight(field: HTMLElement, viewport: VisualViewport): void {
   const scroller = scrollBoxOf(field)
@@ -131,9 +139,8 @@ function keepInSight(field: HTMLElement, viewport: VisualViewport): void {
   const top = Math.max(box.top, viewport.offsetTop)
   const bottom = Math.min(box.bottom, viewport.offsetTop + viewport.height)
   const shown = field.getBoundingClientRect()
-  const below = shown.bottom + REVEAL_MARGIN - bottom
-  if (below > 0) scroller.scrollTop += Math.min(below, shown.top - top)
-  else if (shown.top < top) scroller.scrollTop -= top - shown.top
+  if (shown.top >= top && shown.bottom + REVEAL_MARGIN <= bottom) return
+  scroller.scrollTop += (shown.top + shown.bottom) / 2 - (top + bottom) / 2
 }
 
 /** The nearest box inside the field's dialog that scrolls vertically and has more to show. */
