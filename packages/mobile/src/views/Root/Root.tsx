@@ -55,6 +55,7 @@ import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
+import { NonContactRequestsScreen } from "../NonContactRequests/NonContactRequests"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
@@ -66,6 +67,7 @@ import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
+import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
@@ -84,7 +86,7 @@ import { WayInSheet } from "../WayInSheet/WayInSheet"
 
 interface Props {
   engine: EngineClient
-  /** The paylink whose claim sheet shows, over whatever shows. */
+  /** The paylink or the request link whose sheet shows, over whatever shows. */
   links: Links
   /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
   openedLinks: OpenedLinks
@@ -416,6 +418,11 @@ export function Root({
     // A pay sheet that closed, or that a sheet opened in its place, leaves no send to prepare.
     return () => void engine.request("prepareSend", {})
   }, [engine, payOpen])
+  useEffect(() => {
+    if (!paying) return
+    // A link that came while this pay sheet held a payment waits for it to close, however it closes.
+    return () => links.hold(false)
+  }, [paying, links])
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
@@ -440,7 +447,7 @@ export function Root({
     open("request")
   }
   const openContacts = () => {
-    if (tab !== "contacts") setContactsFrom(tab)
+    if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
   }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
@@ -538,16 +545,29 @@ export function Root({
           },
         )
       : undefined
-  // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
+  // A sign-in that asks for a tag needs the way in's sheet, which a link's sheet waits under.
+  const linkSheet = claiming &&
+    !claiming.carried &&
+    state?.signIn?.step !== "needsTag" && {
+      engine,
+      link: claiming,
+      remembered: last?.tag,
+      signingIn: !!state?.signIn,
+      onLogIn: () => void onSignIn(last?.credentialId),
+      onClose: () => links.close(claiming.id),
+    }
   const sheet =
-    claiming && !claiming.carried && state?.signIn?.step !== "needsTag" ? (
-      <ClaimSheet
-        engine={engine}
-        request={claiming}
-        remembered={last?.tag}
-        signingIn={!!state?.signIn}
-        onLogIn={() => void onSignIn(last?.credentialId)}
-        onClose={() => links.close(claiming.id)}
+    linkSheet && linkSheet.link.kind === "paylink" ? (
+      <ClaimSheet {...linkSheet} />
+    ) : linkSheet ? (
+      <RequestLinkSheet
+        {...linkSheet}
+        onSend={(payee, request) => {
+          if (!account) return
+          // The pay sheet carries the request from here, so the page no longer holds the link.
+          links.close(linkSheet.link.id)
+          pay({ kind: "tag", tag: payee, request })
+        }}
       />
     ) : paying ? (
       <PaySheet
@@ -559,6 +579,7 @@ export function Root({
         paused={paused}
         onClose={closePay}
         sends={sends}
+        onConfirmed={() => links.hold(true)}
       />
     ) : link?.kind === "missing" ? (
       <LinkSheet
@@ -672,7 +693,7 @@ export function Root({
         }
         onOpen={openPerson}
         onSend={openSend}
-        onPaylink={(id) => links.claim({ id })}
+        onPaylink={(id) => links.show({ kind: "paylink", id })}
         onPay={pay}
         onRequest={openRequest}
         onDetail={openDetail}
@@ -765,7 +786,7 @@ export function Root({
                           paymentProgress={paymentProgress}
                           onClaimAgain={
                             claiming?.carried
-                              ? () => links.claim({ ...claiming, carried: undefined })
+                              ? () => links.show({ ...claiming, carried: undefined })
                               : undefined
                           }
                         />
@@ -876,6 +897,15 @@ export function Root({
                   account={account}
                   onBack={() => open(contactsFrom)}
                   onOpen={openPerson}
+                  onRequests={() => open("requests")}
+                />
+              )}
+              {holds === "requests" && account && (
+                <NonContactRequestsScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open("contacts")}
+                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
                 />
               )}
             </>
@@ -895,9 +925,9 @@ export function Root({
             setScanning(false)
             openPerson({ tag, address })
           }}
-          onPaylink={(id) => {
+          onLink={(link) => {
             setScanning(false)
-            links.claim({ id })
+            links.show(link)
           }}
         />
       )}

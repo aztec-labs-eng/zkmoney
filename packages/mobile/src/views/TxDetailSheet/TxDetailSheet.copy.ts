@@ -17,7 +17,7 @@ export const copy = {
   copyPaylink: "Copy paylink",
   cancelLink: "Cancel link",
   /**
-   * Proposed: a deposit's recovery on the web. A deposit no sweep can move stays at its address,
+   * A deposit's recovery on the web. A deposit no sweep can move stays at its address,
    * and the web wallet's Recover sends it to an Ethereum wallet. `{amount}` is the deposit's figure.
    */
   recovery: {
