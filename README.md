@@ -13,9 +13,9 @@ pnpm dev        # start the local dev server
 
 ## Deploy it
 
-Pushes to `mt/mobile-concept` build the demo. Create the bucket `zkmoney-dev-mobile` in `eu-west-2` in the zk.money dev account (`537528034684`). Once the AWS resources exist, set the GitHub repository variable `MOBILE_CONCEPT_AWS_ROLE_ARN` to the deploy role's ARN. Later pushes build and upload to that bucket. To do the same locally, use `./bootstrap.sh --release` with credentials for that bucket.
+Pushes to `mt/mobile-concept` build the demo. Create the bucket `zkmoney-dev-demo` in `eu-west-2` in the zk.money dev account (`537528034684`). Once the AWS resources exist, set the GitHub repository variable `MOBILE_CONCEPT_AWS_ROLE_ARN` to the deploy role's ARN. Later pushes build and upload to that bucket. To do the same locally, use `./bootstrap.sh --release` with credentials for that bucket.
 
-- Create the deploy role in the dev account and use its GitHub OIDC provider. Trust audience `sts.amazonaws.com` and the exact subject `repo:aztec-labs-eng@278675722/zkmoney@880588873:ref:refs/heads/mt/mobile-concept`. Grant it `s3:ListBucket` on `arn:aws:s3:::zkmoney-dev-mobile` and `s3:PutObject` on `arn:aws:s3:::zkmoney-dev-mobile/*`. Set a `StringEquals` condition of `s3:ResourceAccount` to `537528034684` on both grants.
+- Create the deploy role in the dev account and use its GitHub OIDC provider. Trust audience `sts.amazonaws.com` and the exact subject `repo:aztec-labs-eng@278675722/zkmoney@880588873:ref:refs/heads/mt/mobile-concept`. Grant it `s3:ListBucket` on `arn:aws:s3:::zkmoney-dev-demo` and `s3:PutObject` on `arn:aws:s3:::zkmoney-dev-demo/*`. Set a `StringEquals` condition of `s3:ResourceAccount` to `537528034684` on both grants.
 - Keep the S3 bucket private and give CloudFront read access through Origin Access Control. Set the default root object to `index.html` and the cache policy's minimum TTL to zero so CloudFront respects the upload's `Cache-Control: no-cache`. Use the distribution's default HTTPS hostname; no custom DNS is needed.
 
 ## How it works
