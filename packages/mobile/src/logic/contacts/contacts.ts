@@ -7,7 +7,8 @@ import type {
   EngineFailure,
   ChatLine as Bubble,
 } from "@obsidion/mobile-engine/protocol"
-import { rowView } from "../activity/activity.ts"
+import { rowView, signedFigure } from "../activity/activity.ts"
+import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
 import { clock, dayLabel } from "../time/time.ts"
@@ -209,9 +210,20 @@ export function chatLines(items: readonly ChatItem[], now: number): ChatLine[] {
         side,
         state,
         label: state === "done" ? done : copy.chat[state],
-        amount: item.amount,
+        amount: signedFigure(item),
         time: state === "done" ? clock(item.ts) : copy.chat[state],
         ...(item.note && { memo: item.note }),
       }
     })
+}
+
+/**
+ * A contact chat's bubble figure, with the sign of the way its money moves the balance (Théo,
+ * 2026-12-04). The account's transfers take from it and the contact's add to it, failed or not. A
+ * request asks for money in when the account sent it and out when the contact did: a paid request
+ * is one the contact sent and the account paid, and a declined one is the account's.
+ */
+export function bubbleFigure({ amount, request, settled, side }: Bubble): string {
+  if (request) return signed(amount, request.incoming ? "out" : "in")
+  return signed(amount, settled || side === "right" ? "out" : "in")
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { dollars, exactDollars, feeDollars, maxAmount, splitCents } from "./amount.ts"
+import { dollars, exactDollars, feeDollars, maxAmount, signed, splitCents } from "./amount.ts"
 
 const cases: [what: string, atomic: string, decimals: number, shown: string][] = [
   ["a balance in an 18-decimal token", "25750000000000000000", 18, "$25.75"],
@@ -61,4 +61,24 @@ test("rounds a fee up to the cent, so it never reads as less than it is", () => 
   assert.equal(feeDollars("104900", 6), "$0.11")
   assert.equal(feeDollars("100000", 6), "$0.10")
   assert.equal(feeDollars("7", 0), "$7.00")
+})
+
+test("a figure shows the way its money moves the balance: - out of it, + into it", () => {
+  assert.equal(signed("$25.00", "out"), "-$25.00")
+  assert.equal(signed("$25.00", "in"), "+$25.00")
+  assert.equal(signed("$1,234.56", "out"), "-$1,234.56")
+  assert.equal(signed("0.5 ETH", "in"), "+0.5 ETH")
+})
+
+test("a figure takes its direction's sign in place of the one it had", () => {
+  assert.equal(signed("+$25.00", "out"), "-$25.00")
+  assert.equal(signed("-$25.00", "in"), "+$25.00")
+  assert.equal(signed("-$25.00", "out"), "-$25.00")
+})
+
+test("words that are no figure keep no sign", () => {
+  for (const words of ["Any amount", "Detecting…", "", "$••••••"]) {
+    assert.equal(signed(words, "in"), words)
+    assert.equal(signed(words, "out"), words)
+  }
 })

@@ -18,7 +18,7 @@ export const CHECK_INTERVAL_MS = 15 * 60_000
 /** `<major>.<minor>.<patch>`, then `+<build>` when it names a build, as the app reports its version. */
 const VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:\+(\d{1,16}))?$/
 
-/** The version the app reports in its analytics and error reports: `0.0.1+202612031200`. */
+/** The version the app reports in its analytics and error reports: `0.1.0+202612031200`. */
 export function installedVersion(app: { version: string; build: string }): string {
   return app.build ? `${app.version}+${app.build}` : app.version
 }

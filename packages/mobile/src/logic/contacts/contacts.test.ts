@@ -10,7 +10,9 @@ import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
 import { copy } from "./contacts.copy.ts"
 import {
+  bubbleFigure,
   bubbleLabel,
+  chatLines,
   counterpartyOf,
   filterContacts,
   headWords,
@@ -188,6 +190,66 @@ test("a request leads to the contact it was sent to, and a request link to nobod
     address: ADA,
   })
   assert.equal(counterpartyOf(request("link", true)), undefined)
+})
+
+test("a wallet page's bubbles show the way each payment's money moves the balance", () => {
+  const ts = Date.now()
+  const withdrawal = (id: string, at: number, state: "success" | "failed") =>
+    ({
+      id,
+      ts: at,
+      direction: "out",
+      pending: false,
+      title: "My wallet",
+      amount: "-$30.00",
+      kind: "withdrawal",
+      state,
+      address: `0x${"ab".repeat(20)}`,
+    } as const)
+  const lines = chatLines(
+    [
+      withdrawal("sent", ts, "success"),
+      { ...DEPOSIT, ts: ts + 1 },
+      withdrawal("failed", ts + 2, "failed"),
+    ],
+    ts,
+  )
+  assert.deepEqual(
+    lines.map(({ amount }) => amount),
+    ["-$30.00", "+$5", "-$30.00"],
+  )
+})
+
+test("a contact's bubble shows the way its money moves the balance, requests included", () => {
+  const line = (fields: Partial<ChatLine>): ChatLine => ({
+    id: "line",
+    day: "03 February",
+    time: "11:15",
+    amount: "$25.00",
+    side: "right",
+    label: "Sent",
+    icon: "forward",
+    error: false,
+    struck: false,
+    tick: "mined",
+    settled: false,
+    ...fields,
+  })
+  const request = { id: "r", incoming: true, amount: "25", reminded: false }
+  const cases: [what: string, line: ChatLine, shown: string][] = [
+    ["the account's transfer takes from it", line({ amount: "-$25.00" }), "-$25.00"],
+    ["the contact's transfer adds to it", line({ amount: "+$25.00", side: "left" }), "+$25.00"],
+    ["a failed transfer keeps its sign", line({ amount: "-$25.00", struck: true }), "-$25.00"],
+    ["the contact's open request asks for money out", line({ side: "left", request }), "-$25.00"],
+    [
+      "the account's open request asks for money in",
+      line({ request: { ...request, incoming: false } }),
+      "+$25.00",
+    ],
+    ["a declined request is the account's", line({ side: "left", struck: true }), "+$25.00"],
+    ["a paid request is one the account paid", line({ side: "left", settled: true }), "-$25.00"],
+  ]
+  for (const [what, item, shown] of cases) assert.equal(bubbleFigure(item), shown, what)
 })
 
 const bubble = (id: string, request?: ChatLine["request"]): ChatLine => ({
