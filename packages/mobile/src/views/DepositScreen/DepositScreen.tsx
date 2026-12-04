@@ -32,7 +32,7 @@ interface Props {
   onBack(): void
 }
 
-const COPIED_MS = 2000
+export const COPIED_MS = 2000
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
 export function DepositScreen({ engine, token, onBack }: Props) {

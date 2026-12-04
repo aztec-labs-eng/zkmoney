@@ -71,7 +71,7 @@ export type * from "./protocol/withdraw"
  * Version 18 names a deposit that registered the account's @tag by that `tag`, and lists what the
  * tag cost apart from it as a `tagPurchase`, as the web's activity does.
  */
-export type ProtocolVersion = 18
+export type ProtocolVersion = 19
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

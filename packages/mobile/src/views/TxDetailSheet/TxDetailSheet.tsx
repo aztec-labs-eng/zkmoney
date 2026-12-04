@@ -1,6 +1,6 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
   Avatar,
@@ -26,12 +26,13 @@ import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
+import { COPIED_MS } from "../DepositScreen/DepositScreen"
 import { copy } from "./TxDetailSheet.copy"
 
 /**
  * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
  * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
- * place.
+ * place. A deposit no sweep can move says so, and sends the person to the web wallet's Recover.
  */
 export function TxDetailSheet({
   engine,
@@ -46,7 +47,13 @@ export function TxDetailSheet({
   contact?: { name: string; open(): void }
 }) {
   const [cancelling, setCancelling] = useState(false)
+  const [copied, setCopied] = useState(false)
   const run = useCancelLink(engine, item)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), COPIED_MS)
+    return () => clearTimeout(timer)
+  }, [copied])
   // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
   if (cancelling) {
     return (
@@ -108,10 +115,16 @@ export function TxDetailSheet({
       : [[copy.row.amount, amount], ...note, [copy.row.date, date], hash, "divider", badge]
   const url = item.kind === "paylink" ? item.url : undefined
   const cancellable = item.kind === "paylink" && item.cancellable
+  const recovery = item.kind === "deposit" ? item.recovery : undefined
   const copyLink = async (link: string) => {
     await Clipboard.setStringAsync(link)
     haptic("success")
     onClose()
+  }
+  const copyAddress = async (address: string) => {
+    await Clipboard.setStringAsync(address)
+    haptic("success")
+    setCopied(true)
   }
   return (
     <Sheet onClose={onClose}>
@@ -146,6 +159,20 @@ export function TxDetailSheet({
       {cancellable && (
         <Button buttonStyle="danger" title={copy.cancelLink} onPress={() => setCancelling(true)} />
       )}
+      {recovery && (
+        <>
+          <Text tone="secondary">{fill(copy.recovery.body, { amount })}</Text>
+          <View style={styles.stack}>
+            <Button title={copy.recovery.open} onPress={() => void Linking.openURL(recovery.url)} />
+            <Button
+              buttonStyle="secondary"
+              icon={copied ? "check" : "copy"}
+              title={copied ? copy.recovery.copied : copy.recovery.copyAddress}
+              onPress={() => void copyAddress(recovery.address)}
+            />
+          </View>
+        </>
+      )}
     </Sheet>
   )
 }
@@ -164,5 +191,6 @@ function Mark({ item }: { item: ActivityItem }) {
 const styles = StyleSheet.create({
   buttons: { flexDirection: "row", gap: space[12] },
   half: { flex: 1 },
+  stack: { gap: space[12] },
   reason: { alignItems: "flex-end", gap: space[4], flexShrink: 1 },
 })

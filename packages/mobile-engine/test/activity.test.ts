@@ -243,6 +243,29 @@ describe("activityItems", () => {
     expect(unfunded).not.toHaveProperty("from")
   })
 
+  it("sends a deposit no sweep can move to the web wallet, with the address it sits at", () => {
+    const sipaAddress = `0x${"87".repeat(20)}`
+    const web = "https://wallet.test"
+    const [stuck, swept, direct] = activityItems(
+      [
+        deposit({ phase: "recoverable", sipaAddress }),
+        deposit({ phase: "claimed", sipaAddress }),
+        deposit({ phase: "recoverable", sipaAddress, direct: { recipientCommitment: "0x01" } }),
+      ],
+      url,
+      undefined,
+      undefined,
+      web,
+    )
+    expect(stuck).toMatchObject({
+      kind: "deposit",
+      label: DEPOSIT_PHASE_COPY.recoverable.pill,
+      recovery: { address: sipaAddress, url: web },
+    })
+    expect(swept).not.toHaveProperty("recovery")
+    expect(direct).not.toHaveProperty("recovery")
+  })
+
   it("links a deposit to the L1 transfer that funded it, where the chain has an explorer", () => {
     const fundingTxHash = "0xf00d"
     const [mainnet, local] = activityItems(
@@ -583,6 +606,23 @@ describe("openActivity", () => {
       split,
     )
     expect(rows({ deposits: [record] })).toEqual([["deposit", copy.counterparty.deposit, "+$20"]])
+  })
+
+  it("opens a deposit's recovery on the web wallet the account's links open on", () => {
+    const stuck = {
+      sipaAddress: `0x${"87".repeat(20)}`,
+      phase: "recoverable",
+      amount: "100",
+      startTime: (nowSec - 60) * 1000,
+    } as Partial<SipaDeposit> as SipaDeposit
+    const { activity } = opened([], [], { deposits: [stuck] })
+    const off = activity.list.subscribe(() => {})
+    const [item] = activity.list.get().items
+    off()
+    expect(item).toMatchObject({
+      kind: "deposit",
+      recovery: { address: stuck.sipaAddress, url: "https://wallet.test" },
+    })
   })
 
   it("finds the link a cancel names by its activity id, and no other", () => {

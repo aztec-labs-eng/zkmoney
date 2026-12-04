@@ -61,6 +61,11 @@ export type ActivityItem = {
       from?: string
       /** The @tag it registered, which the web names its row by. */
       tag?: string
+      /**
+       * A deposit no sweep can move, marked Needs recovery: the address it sits at, and the web
+       * wallet, whose Recover sends it to an Ethereum wallet. The app has no recovery of its own.
+       */
+      recovery?: { address: string; url: string }
     }
   | {
       /**
