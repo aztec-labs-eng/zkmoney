@@ -10,12 +10,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -38,6 +40,13 @@ class WorkService : Service() {
     private const val ASKED_TO_NOTIFY = "askedToNotify"
     /** What Android 14 gives a short service. Before Android 14 the service ends itself then. */
     private const val LIMIT_MS = 3 * 60 * 1000L
+    /** iOS's Live Activity's colors, from design-core: blue while it runs, then green, pink or amber once sent, failed or stalled. */
+    private const val BLUE = 0xFF2E6DFE.toInt()
+    private const val GREEN = 0xFF56E79D.toInt()
+    private const val PINK = 0xFFFE708B.toInt()
+    private const val AMBER = 0xFFF5A524.toInt()
+    /** The bar's length for each step. The zk mark stands halfway through the step that runs. */
+    private const val STEP = 100
 
     /** Whether the app still wants the service, which it may no longer when the service starts. */
     private var wanted = false
@@ -47,6 +56,8 @@ class WorkService : Service() {
     var timedOut: () -> Unit = {}
     /** What the app last described of the payment that runs, until it ended. */
     private var words: WorkWords? = null
+    /** When the app first described it: the Live Update's chip counts up from then. */
+    private var since = 0L
     /** Whether the notification apart from the service's says the payment stalled. */
     private var saidStalled = false
 
@@ -75,6 +86,7 @@ class WorkService : Service() {
      * longer describes, with no outcome, takes the notification that said it stalled with it.
      */
     fun describe(context: Context, next: WorkWords?) {
+      if (words == null && next != null) since = System.currentTimeMillis()
       words = next
       if (next == null && saidStalled) {
         saidStalled = false
@@ -85,16 +97,17 @@ class WorkService : Service() {
     }
 
     /**
-     * The payment the app described ended. While the app is away, a notification says how, `last`,
-     * for a minute: the service's own goes with the service.
+     * The payment the app described ended, `sent` or not. While the app is away, a notification says
+     * how, `last`, for a minute: the service's own goes with the service.
      */
-    fun ended(context: Context, last: WorkWords, away: Boolean) {
+    fun ended(context: Context, last: WorkWords, sent: Boolean, away: Boolean) {
       words = null
       saidStalled = false
       val notifications = NotificationManagerCompat.from(context)
       // In front, the app says how it ended, and a notification that said it stalled goes.
       if (!away) return notifications.cancel(OUTCOME)
-      aside(context, last.title, last.subtitle, OUTCOME_SHOWN_MS)
+      val (color, progress) = if (sent) GREEN to last.total * STEP else PINK to halfway(last)
+      aside(context, last, last.subtitle, color, progress, OUTCOME_SHOWN_MS)
     }
 
     /**
@@ -137,21 +150,39 @@ class WorkService : Service() {
 
     /**
      * A notification apart from the service's own, which outlives it: how the payment ended, or that
-     * it stalled. It goes once opened, or after `shownMs`.
+     * it stalled, with `text` in place of the step and the bar up to `progress`, in `color` from
+     * Android 16 and on the icon's circle before it. It goes once opened, or after `shownMs`.
      */
-    private fun aside(context: Context, title: String, text: String, shownMs: Long?) {
+    private fun aside(context: Context, words: WorkWords, text: String, color: Int, progress: Int, shownMs: Long?) {
       val notifications = NotificationManagerCompat.from(context)
       if (!notifications.areNotificationsEnabled()) return
-      val builder = NotificationCompat.Builder(context, channel(context))
-        .setSmallIcon(context.applicationInfo.icon)
-        .setContentTitle(title)
-        .setContentText(text)
-        .setSilent(true)
-        .setAutoCancel(true)
-        .setContentIntent(opening(context))
-      shownMs?.let { builder.setTimeoutAfter(it) }
+      val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+        Notification.Builder(context, channel(context))
+          .setSmallIcon(R.drawable.wallet_engine_notification)
+          .setLargeIcon(Icon.createWithResource(context, R.drawable.wallet_engine_mark))
+          .setColor(color)
+          .setContentTitle(words.title)
+          .setContentText(text)
+          .setStyle(bar(context, words, color, progress))
+          .setAutoCancel(true)
+          .setContentIntent(opening(context))
+          .apply { shownMs?.let { setTimeoutAfter(it) } }
+          .build()
+      } else {
+        NotificationCompat.Builder(context, channel(context))
+          .setSmallIcon(R.drawable.wallet_engine_notification)
+          .setColor(color)
+          .setContentTitle(words.title)
+          .setContentText(text)
+          .setProgress(words.total * STEP, progress, false)
+          .setSilent(true)
+          .setAutoCancel(true)
+          .setContentIntent(opening(context))
+          .apply { shownMs?.let { setTimeoutAfter(it) } }
+          .build()
+      }
       try {
-        notifications.notify(OUTCOME, builder.build())
+        notifications.notify(OUTCOME, notification)
       } catch (e: SecurityException) {
         if (WalletEngineModule.debuggable(context)) Log.w(TAG, WorkLogCopy.notificationRefused(e.message))
       }
@@ -163,6 +194,23 @@ class WorkService : Service() {
       )
       return CHANNEL
     }
+
+    /**
+     * iOS's bar on Android 16's progress template: a segment for each of the payment's steps and a
+     * point between them, in `color`, with the zk mark at `progress`. Android dims what lies past it.
+     */
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun bar(context: Context, words: WorkWords, color: Int, progress: Int): Notification.ProgressStyle {
+      val steps = words.total.coerceAtLeast(1)
+      return Notification.ProgressStyle()
+        .setProgressSegments(List(steps) { Notification.ProgressStyle.Segment(STEP).setColor(color) })
+        .setProgressPoints(List(steps - 1) { Notification.ProgressStyle.Point((it + 1) * STEP).setColor(color) })
+        .setProgress(progress)
+        .setProgressTrackerIcon(Icon.createWithResource(context, R.drawable.wallet_engine_mark))
+    }
+
+    /** Where the bar stands while the step in `words` runs, or when it stalled or failed there. */
+    private fun halfway(words: WorkWords) = words.done * STEP + STEP / 2
 
     private fun opening(context: Context): PendingIntent? =
       context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
@@ -219,7 +267,7 @@ class WorkService : Service() {
     // Nothing updates the payment's words once the service goes, so they say to open the app.
     words?.let { left ->
       left.stalled?.let {
-        aside(this, left.title, it, null)
+        aside(this, left, it, AMBER, halfway(left), null)
         saidStalled = true
       }
     }
@@ -235,20 +283,44 @@ class WorkService : Service() {
    * list of running apps.
    */
   private fun notification(): Notification {
+    val words = words
+    if (words != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) return liveUpdate(words)
     val builder = NotificationCompat.Builder(this, channel(this))
-      .setSmallIcon(applicationInfo.icon)
+      .setSmallIcon(R.drawable.wallet_engine_notification)
+      .setColor(BLUE)
       .setOngoing(true)
       .setSilent(true)
       .setContentIntent(opening(this))
-    val words = words ?: return builder.build()
-    builder
+    words ?: return builder.build()
+    return builder
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
-      .setProgress(words.total, words.done, false)
+      .setProgress(words.total * STEP, halfway(words), false)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-      builder.addExtras(bundleOf(Notification.EXTRA_REQUEST_PROMOTED_ONGOING to true))
-    }
-    return builder.build()
+      .build()
   }
+
+  /**
+   * From Android 16, the payment as a Live Update: in the status bar as a chip that counts up from
+   * when the payment began, and on the lock screen, with the zk mark and iOS's bar on Android's
+   * progress template. Android promotes only its own templates, so the card stays Android's.
+   */
+  @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+  private fun liveUpdate(words: WorkWords): Notification =
+    Notification.Builder(this, channel(this))
+      .setSmallIcon(R.drawable.wallet_engine_notification)
+      .setLargeIcon(Icon.createWithResource(this, R.drawable.wallet_engine_mark))
+      .setColor(BLUE)
+      .setContentTitle(words.title)
+      .setContentText(words.subtitle)
+      .setStyle(bar(this, words, BLUE, halfway(words)))
+      .setWhen(since)
+      .setShowWhen(true)
+      .setUsesChronometer(true)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setContentIntent(opening(this))
+      .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+      .addExtras(bundleOf(Notification.EXTRA_REQUEST_PROMOTED_ONGOING to true))
+      .build()
 }

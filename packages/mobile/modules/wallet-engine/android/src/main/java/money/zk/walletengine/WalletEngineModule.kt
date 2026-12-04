@@ -246,7 +246,7 @@ class WalletEngineModule : Module() {
           }
           outcome != null -> {
             Log.i(WORK_TAG, WorkLogCopy.paymentEnded(outcome == "sent", away))
-            WorkService.ended(app, words, away)
+            WorkService.ended(app, words, outcome == "sent", away)
           }
           else -> {
             Log.i(WORK_TAG, WorkLogCopy.described(words.done, words.total, away))
