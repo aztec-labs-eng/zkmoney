@@ -144,6 +144,7 @@ test("a deposit shows money in, before and after the page knows its net", () => 
     kind: "deposit",
     amount,
     ...(label && { label }),
+    deposit: { address: "0xs", stage: "arriving" },
   })
   assert.equal(signedFigure(deposit("+$4.50", "Crediting")), "+$4.50")
   assert.equal(signedFigure(deposit("$5.00", "Awaiting funds")), "+$5.00")
