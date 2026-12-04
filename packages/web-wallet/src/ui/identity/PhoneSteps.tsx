@@ -14,7 +14,6 @@ import {
 import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, type IconName } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../parts/TipRow"
@@ -260,7 +259,6 @@ export function PhoneSteps({
       preferred: openOn,
       reopened,
       refusals,
-      backupAddable: backupPasskeySettingsEnabled,
       phoneLink: phoneLink !== undefined,
     })
   }

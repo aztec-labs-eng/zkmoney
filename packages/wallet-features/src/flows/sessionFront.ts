@@ -6,7 +6,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  broadcastDeferredError,
+  broadcastDeferral,
   TransferEventScanner,
   bestEffort,
   bridgeInRebuild,
@@ -316,14 +316,14 @@ function views(
  * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
  * local proving is single-flight, so an attempt never starts under another proof.
  */
-const broadcastGate = (
+export const broadcastGate = (
   proving: Prover,
   now: () => number,
 ): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
   runExclusive: async (attempt) => {
-    if (provingBusy(proving.state.get())) throw broadcastDeferredError(now())
+    if (provingBusy(proving.state.get())) return broadcastDeferral(now())
     let result!: Awaited<ReturnType<typeof attempt>>
     await proving.runBackground(async () => {
       result = await attempt()

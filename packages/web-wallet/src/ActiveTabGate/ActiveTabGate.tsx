@@ -41,7 +41,7 @@ import {
   identityReads,
   verifiedIdentity,
 } from "../session/chainIdentity"
-import { BootErrorScreen } from "../ui/shell/BootErrorScreen"
+import { BootErrorScreen, clearWalletData } from "../ui/shell/BootErrorScreen"
 import { BootSplash } from "../ui/shell/PxeBoot/PxeBoot"
 import { Opened } from "../ui/parts/useScreenFlow"
 import copy from "./ActiveTabGate.copy"
@@ -317,7 +317,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
         config={config}
         session={null}
       />
-      <ErrorModalHost network={config.network} now={now} />
+      <ErrorModalHost network={config.network} now={now} exit={clearWalletData} />
       <Opened
         fire={() =>
           reportBootFailure(analytics, error, config, activeTab, now, platform.errors.report)

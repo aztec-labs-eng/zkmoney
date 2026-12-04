@@ -58,7 +58,6 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { ModalSteps } = await import("../../../src/ui/parts/Modal")
-const noClaim = () => async () => {}
 const { setIdentity } = await import("../../support/identity")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
@@ -121,7 +120,7 @@ describe("DepositScreen limits in the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -131,7 +130,7 @@ describe("DepositScreen limits in the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} onClose={() => {}} />
+            <DepositScreen onClose={() => {}} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -231,7 +230,7 @@ describe("DepositScreen limits in the address sheet", () => {
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <ModalSteps label="Deposit">
-              <DepositScreen claimName={noClaim} onClose={() => {}} />
+              <DepositScreen onClose={() => {}} />
             </ModalSteps>
           </ScreeningProvider>
         </MemoryRouter>,
