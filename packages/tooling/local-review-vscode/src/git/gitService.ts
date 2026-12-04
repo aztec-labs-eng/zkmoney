@@ -41,6 +41,8 @@ export class GitService {
   // calls within the same millisecond don't collide on a filename.
   private tmpCounter = 0;
   private stateListener: vscode.Disposable | undefined;
+  // Ends initialize()'s wait for the repository, when the service is disposed first.
+  private stopWaiting: (() => void) | undefined;
 
   constructor(private context: vscode.ExtensionContext) {
     this.workspaceRoot =
@@ -59,16 +61,14 @@ export class GitService {
     }
 
     const api: GitApi = gitExtension.exports.getAPI(1);
-    // The repository that holds the review root. The window can show several (a
-    // submodule, a worktree under the folder), so take the deepest one that
-    // contains the root rather than the first one discovered.
-    const holdsRoot = (repo: GitRepository) => {
-      const rel = path.relative(repo.rootUri.fsPath, this.workspaceRoot);
-      return !rel.startsWith("..") && !path.isAbsolute(rel);
-    };
-    const known = api.repositories
-      .filter(holdsRoot)
-      .sort((a, b) => b.rootUri.fsPath.length - a.rootUri.fsPath.length)[0];
+    // The repository whose root is the review root's top level. A repository that
+    // only contains the root, such as the main checkout around a worktree under
+    // it, is a different checkout with its own branch.
+    const top =
+      (await this.execGitAllow("rev-parse --show-toplevel")).trim() || this.workspaceRoot;
+    const holdsRoot = (repo: GitRepository) =>
+      path.resolve(repo.rootUri.fsPath) === path.resolve(top);
+    const known = api.repositories.find(holdsRoot);
     const repo =
       known ?? (await api.openRepository?.(vscode.Uri.file(this.workspaceRoot))) ?? undefined;
     if (repo) {
@@ -83,6 +83,11 @@ export class GitService {
         disposable.dispose();
         resolve(false);
       }, 10000);
+      this.stopWaiting = () => {
+        clearTimeout(timeout);
+        disposable.dispose();
+        resolve(false);
+      };
 
       const disposable = api.onDidOpenRepository((repo: GitRepository) => {
         if (!holdsRoot(repo)) {
@@ -90,6 +95,7 @@ export class GitService {
         }
         clearTimeout(timeout);
         disposable.dispose();
+        this.stopWaiting = undefined;
         this.repo = repo;
         this._trackBranchChanges();
         resolve(true);
@@ -98,6 +104,7 @@ export class GitService {
   }
 
   dispose(): void {
+    this.stopWaiting?.();
     this.stateListener?.dispose();
     this._onDidChangeBranch.dispose();
     this._onDidChangeHead.dispose();

@@ -38,19 +38,24 @@ export async function activate(context: vscode.ExtensionContext) {
   }
 
   // Everything that reads the review root lives in one session. Switching the
-  // worktree disposes the session and starts a new one on the new root.
+  // worktree disposes the session and starts a new one on the new root. Starts run
+  // one at a time, so a session registers its commands only after the last one ended.
   let session: vscode.Disposable[] = [];
   const endSession = () => {
     vscode.Disposable.from(...session).dispose();
     session = [];
   };
-  const start = async () => {
-    endSession();
-    const saved = context.workspaceState.get<string>(REVIEW_ROOT_KEY);
-    const root = saved && fs.existsSync(saved) ? vscode.Uri.file(saved) : folder;
-    setReviewRoot(root);
-    const label = root.fsPath === folder.fsPath ? undefined : path.basename(root.fsPath);
-    await startSession(context, session, root.fsPath, label);
+  let starting: Promise<void> = Promise.resolve();
+  const start = () => {
+    starting = starting.then(async () => {
+      endSession();
+      const saved = context.workspaceState.get<string>(REVIEW_ROOT_KEY);
+      const root = saved && fs.existsSync(saved) ? vscode.Uri.file(saved) : folder;
+      setReviewRoot(root);
+      const label = root.fsPath === folder.fsPath ? undefined : path.basename(root.fsPath);
+      await startSession(context, session, root.fsPath, label);
+    });
+    return starting;
   };
 
   context.subscriptions.push(
@@ -86,6 +91,7 @@ export async function activate(context: vscode.ExtensionContext) {
         REVIEW_ROOT_KEY,
         picked.root === folder.fsPath ? undefined : picked.root,
       );
+      await closeReviewEditors();
       await start();
     }),
     { dispose: endSession },
@@ -94,7 +100,23 @@ export async function activate(context: vscode.ExtensionContext) {
   await start();
 }
 
-/** The worktrees of the repository at `cwd`, from `git worktree list --porcelain`. */
+/** Closes the editors on `git-local-review` documents. Their URIs name no worktree, so after a switch they would show the old worktree's file against the new one's snapshot. */
+async function closeReviewEditors(): Promise<void> {
+  const isReview = (uri: unknown) =>
+    uri instanceof vscode.Uri && uri.scheme === "git-local-review";
+  const tabs = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter((tab) => {
+      const input = tab.input;
+      if (input instanceof vscode.TabInputTextDiff) {
+        return isReview(input.original) || isReview(input.modified);
+      }
+      return input instanceof vscode.TabInputText && isReview(input.uri);
+    });
+  await vscode.window.tabGroups.close(tabs);
+}
+
+/** The worktrees of the repository at `cwd`, from `git worktree list --porcelain`. A bare or prunable entry has no working tree to review. */
 function listWorktrees(cwd: string): { path: string; branch: string | undefined }[] {
   let out: string;
   try {
@@ -109,6 +131,9 @@ function listWorktrees(cwd: string): { path: string; branch: string | undefined 
     .split("\n\n")
     .map((block) => {
       const lines = block.split("\n");
+      if (lines.includes("bare") || lines.some((l) => l.startsWith("prunable"))) {
+        return undefined;
+      }
       const wt = lines.find((l) => l.startsWith("worktree "))?.slice(9);
       const branch = lines
         .find((l) => l.startsWith("branch "))
@@ -611,6 +636,12 @@ async function startSession(
     gitFileContentProvider.refresh();
   };
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  subs.push({
+    dispose: () => {
+      clearTimeout(refreshTimer);
+      clearTimeout(reloadTimer);
+    },
+  });
   const reloadFromStorage = () => {
     if (reloadTimer) {
       clearTimeout(reloadTimer);
