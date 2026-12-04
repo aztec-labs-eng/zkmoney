@@ -133,6 +133,7 @@ import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
 import { readCredentialOnIssue } from "./verified/verifyFlow"
+import { coveredDeadline } from "../verified/credential"
 import {
   registrationRebuildFront,
   type RegistrationBroadcastStores,
@@ -150,7 +151,6 @@ import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
 import {
-  coveredDeadline,
   findSentAuthorization,
   verifiedAddresses,
   type VerifiedAddressesDeps,
@@ -930,15 +930,19 @@ export function sessionFront(
     return selectVerifiedRoutes(deployment, page.config.features.verifiedPortal)
   }
   const credential = work?.credential
+  const authorizedUntil =
+    credential &&
+    (async (now: number, signal?: AbortSignal) =>
+      coveredDeadline(await credential.read(signal), now))
   const verifiedDeps: Omit<VerifiedAddressesDeps, "witness"> | null =
-    credential && sipaKeys
+    authorizedUntil && sipaKeys
       ? {
           session,
           db,
           store: sipaDeposits,
           wallet,
           keys: sipaKeys,
-          credential,
+          authorizedUntil,
           routes: verifiedRoutes,
           sends: verifiedSends({ ...session, sipaDiscovery }),
           l1ChainId: page.config.l1ChainId,
@@ -967,15 +971,14 @@ export function sessionFront(
       railPending,
       wakeBroadcasts,
       wake,
-      ...(credential &&
+      ...(authorizedUntil &&
         verifiedTask && {
           verified: {
             set: async () => {
               const routes = await verifiedRoutes()
               return routes && verifiedSipaSet(routes)
             },
-            authorizable: async () =>
-              coveredDeadline(await credential.read(), page.now()) !== undefined,
+            authorizable: async () => (await authorizedUntil(page.now())) !== undefined,
             wake: () => void wake(verifiedTask),
           },
         }),

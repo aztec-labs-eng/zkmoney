@@ -25,12 +25,9 @@ import {
 } from "@obsidion/front-core/headless"
 import type { AuthorizationWitness, HeldCredential, HeldWitness } from "@obsidion/sdk"
 import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
-import {
-  verifiedAddresses,
-  verifiedDeadline,
-  type VerifiedSends,
-} from "../../../src/flows/deposit/verifiedAddresses"
+import { verifiedAddresses, type VerifiedSends } from "../../../src/flows/deposit/verifiedAddresses"
 import { selectVerifiedReady } from "../../../src/flows/verified/verifiedReady"
+import { coveredDeadline, verifiedDeadline } from "../../../src/verified/credential"
 
 const DAY_MS = 86_400_000
 const NOW = Date.UTC(2026, 11, 3, 12)
@@ -132,7 +129,7 @@ function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>) {
     store,
     wallet: fixed("wallet", {} as never),
     keys: fixed("keys", { recipient: AztecAddress.fromStringUnsafe(ACCOUNT) } as never),
-    credential: { read: async () => world.state.credential },
+    authorizedUntil: async (now) => coveredDeadline(world.state.credential, now),
     routes: async () => ROUTES,
     witness: () => ({
       read: async () => {

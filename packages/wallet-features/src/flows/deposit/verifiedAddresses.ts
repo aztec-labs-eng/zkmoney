@@ -25,42 +25,19 @@ import {
   type Task,
   type VerifiedAuthorization,
 } from "@obsidion/front-core/headless"
-import type { HeldCredential, HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/sdk"
+import type { HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runBackgroundOperation, type RunSession } from "../../operations/operations"
-import { selectCredential } from "../../verified/credential"
-import copy from "../../verified/verified.copy"
+import copy from "../../deposit/verifiedAddresses.copy"
 import { inSipaPool, POOL_AFTER, SIPA_POOL_MAX_AGE_MS } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
-const DAY_SECONDS = 24 * 60 * 60
-
-/** Days an authorization lasts past the end of the UTC day it is made on. */
-const AUTHORIZED_DAYS = 7
 
 /** The witnesses one run reads at most: each read is a fixed handful of node and L1 calls. */
 export const VERIFIED_WITNESS_READS = 2
 
 /** A witness L1 holds. */
 export type HeldProof = Exclude<HeldWitness, { kind: "none" }>
-
-/**
- * The deadline an authorization made at `now` gets, in Unix seconds: the end of the UTC day plus
- * {@link AUTHORIZED_DAYS}, so every account that authorizes on a day shares it.
- */
-export function verifiedDeadline(now: number): number {
-  return (Math.floor(now / DAY_MS) + 1 + AUTHORIZED_DAYS) * DAY_SECONDS
-}
-
-/** The deadline an authorization made at `now` gets, when the credential is valid through it. */
-export function coveredDeadline(
-  credential: HeldCredential | null,
-  now: number,
-): number | undefined {
-  const standing = selectCredential(credential, Math.floor(now / 1000))
-  const deadline = verifiedDeadline(now)
-  return standing.kind === "valid" && standing.validUntil >= deadline ? deadline : undefined
-}
 
 /** One send: `onTxHash` saves the step and must resolve before the node takes the tx. */
 export interface VerifiedAttempt<A extends unknown[] = []> {
@@ -93,7 +70,8 @@ export interface VerifiedAddressesDeps {
   store: Pick<SipaDeposits, "view" | "apply">
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
-  credential: Pick<QueryEntry<HeldCredential | null>, "read">
+  /** The deadline an authorization made at `now` gets; undefined while no credential covers it. */
+  authorizedUntil(now: number, signal: AbortSignal): Promise<number | undefined>
   /** The verified rail's routes; undefined while the portal is off. */
   routes(signal: AbortSignal): Promise<VerifiedRoutes | undefined>
   witness(authorization: string): Pick<QueryEntry<HeldWitness>, "read">
@@ -207,7 +185,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
     return runBackgroundOperation(
       session,
       cancelled,
-      { operationId, flow: input.flow, summary: copy.address },
+      { operationId, flow: input.flow, summary: copy.summary },
       () =>
         run({
           operationId,
@@ -246,7 +224,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         for (const record of pooled) {
           const next = nextStep(record, state, now)
           if (next?.kind === "authorize") {
-            const deadline = coveredDeadline(await deps.credential.read(signal), now)
+            const deadline = await deps.authorizedUntil(now, signal)
             if (deadline === undefined) continue
             await send(
               record,
