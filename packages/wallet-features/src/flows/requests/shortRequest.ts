@@ -2,6 +2,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { WalletError } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  loadRecords,
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
@@ -24,9 +25,14 @@ import {
   sponsoredAccounts,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../format"
-import { runOperation, type OperationHandle, type RunSession } from "../../operations/operations"
+import {
+  runOperation,
+  type OperationHandle,
+  type OperationInput,
+  type RunSession,
+} from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import type { Operations, Page, ReceiveCode } from "@obsidion/front-core/headless"
+import type { Operations, Page, ReceiveCode, Session, Write } from "@obsidion/front-core/headless"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
@@ -40,6 +46,36 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
 
 /** The sponsor's deps, with the prover the announce tx reports its progress to. */
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
+
+/**
+ * Commits `save`, a link record's next version, and begins `input`, its publish, in one write. The
+ * publish is handed off at once: no screen waits on it, so the bell reports how it ends, and a tab
+ * that closes before it proves fails it rather than dropping it, so its owner publishes it again.
+ * `runBegunOperation` then sends it. When `save` resolves false, another save took the version
+ * first, and nothing commits.
+ */
+export async function beginPublish(
+  session: Pick<Session, "db" | "operations"> & { page: Pick<Page, "now"> },
+  input: OperationInput,
+  save: (w: Write) => Promise<boolean>,
+): Promise<void> {
+  const { db, operations, page } = session
+  const at = page.now()
+  // Opened outside the write: each store opens through a write of its own.
+  await loadRecords(operations.view)
+  try {
+    await db.write(async (w) => {
+      if (!(await save(w)))
+        throw new WalletError("unknown", `${input.operationId}: its version was saved first`)
+      await operations.begin(input, at, w)
+      await operations.apply(input.operationId, { type: "handedOff", at }, w)
+    })
+  } catch (e) {
+    // Never saved: this page runs nothing under it.
+    operations.release(input.operationId)
+    throw e
+  }
+}
 
 /**
  * Publish payloads signed by a link's key: one sponsored call each, in one tx, no passkey. The

@@ -31,7 +31,7 @@ import {
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { bundledLinkLocator, linkRecordPayloads, LinkKind, type LinkKey } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { runOperation } from "../../operations/operations"
+import { runBegunOperation } from "../../operations/operations"
 import { CODE_ADDRESS_MAX_AGE_MS } from "../../receive/receiveCode"
 import copy from "../../splits/splits.copy"
 import { requestBroadcaster } from "../contacts/inbox"
@@ -40,7 +40,7 @@ import { resolveXmtpAddress } from "../contacts/requestActions"
 import { announceOutgoingRequest } from "../contacts/requestFlow"
 import type { SipaAddresses } from "../deposit/sipaAddresses"
 import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
-import { announceLink } from "../requests/shortRequest"
+import { announceLink, beginPublish } from "../requests/shortRequest"
 import { shortSplitUrl } from "../shortLinks"
 
 /** What the split flows read of the session. */
@@ -91,29 +91,30 @@ export async function splitUrl(session: SplitSession, index: number): Promise<st
   return shortSplitUrl(session.page.platform.links, seed, session.network)
 }
 
-/** Publishes version `version` of split `index` as the Operation the bell reports. */
+/** A split version's publish, as the bell lists it. */
+const publishing = (operationId: string) =>
+  ({ operationId, flow: "split", summary: copy.summary } as const)
+
+/** A saved version of a split, and the Operation that publishes it. */
+interface Saved {
+  key: LinkKey
+  version: number
+  split: Split
+  operationId: string
+}
+
+/**
+ * Publishes a saved version of a split as the Operation its save began. Resolves once it is sent,
+ * and throws when it fails: `splitsPublish` publishes a failed one again.
+ */
 function publish(
   session: SplitSession,
   kit: SignerKit,
-  key: LinkKey,
-  version: number,
-  split: Split,
-  operationId: string,
-): void {
+  { key, version, split, operationId }: Saved,
+): Promise<void> {
   const payloads = linkRecordPayloads({ version, bytes: encodeSplit(split) })
-  const { operations, page } = session
-  void bestEffort(
-    "unknown",
-    runOperation(
-      session,
-      flowCancelled(page.platform),
-      { operationId, flow: "split", summary: copy.summary },
-      async (op) => {
-        // No screen waits on it, so the bell reports how it ends.
-        await operations.apply(operationId, { type: "handedOff", at: page.now() })
-        await announceLink({ session, ...kit }, LinkKind.Split, key, payloads, op)
-      },
-    ),
+  return runBegunOperation(session, flowCancelled(session.page.platform), operationId, (op) =>
+    announceLink({ session, ...kit }, LinkKind.Split, key, payloads, op),
   )
 }
 
@@ -208,11 +209,12 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
   const operationId = operationIdOf(index, version)
   const networkId = kit.wallet.networkId
   const rows = splitShareRows(split, index, key.seed, networkId)
-  await session.db.write(async (w) => {
-    await store.apply({ type: "saved", index, version, operationId, ...split }, w)
+  await beginPublish(session, publishing(operationId), async (w) => {
+    const saved = await store.apply({ type: "saved", index, version, operationId, ...split }, w)
     for (const row of rows) await session.requests.add(row, w)
+    return saved
   })
-  publish(session, kit, key, version, split, operationId)
+  void bestEffort("unknown", publish(session, kit, { key, version, split, operationId }))
   const unsent = await announceShares(session, networkId, rows, split.token)
   return {
     index,
@@ -275,8 +277,8 @@ async function nextVersion(
 
 type NextVersion = Awaited<ReturnType<typeof nextVersion>>
 
-/** Saves `next` as its split's newest version, in `w` when given; it publishes once committed. */
-const save = (session: SplitSession, next: NextVersion, w?: Write) =>
+/** Saves `next` as its split's newest version in `w`; it publishes once committed. */
+const save = (session: SplitSession, next: NextVersion, w: Write) =>
   storeOf(session).apply(
     {
       type: "saved",
@@ -289,9 +291,10 @@ const save = (session: SplitSession, next: NextVersion, w?: Write) =>
   )
 
 /**
- * Publishes split `index` again as its next version, with `change` applied. When the chain holds a
- * newer version, another device published it: this device takes it instead and publishes nothing,
- * and `splitsPublish` publishes again from the requests that leaves, so nothing done there is undone.
+ * Publishes split `index` again as its next version, with `change` applied, and resolves once it is
+ * sent. When the chain holds a newer version, another device published it: this device takes it
+ * instead and publishes nothing, and `splitsPublish` publishes again from the requests that leaves,
+ * so nothing done there is undone.
  */
 async function republish(
   session: SplitSession,
@@ -307,8 +310,8 @@ async function republish(
     )
     return
   }
-  await save(session, next)
-  publish(session, kit, next.key, next.version, next.split, next.operationId)
+  await beginPublish(session, publishing(next.operationId), (w) => save(session, next, w))
+  await publish(session, kit, next)
 }
 
 /**
@@ -325,14 +328,12 @@ export async function confirmSharePaid(
 }
 
 /**
- * The requester stops asking: nobody pays split `index` any more. Each share keeps the paid state
- * its request holds, a confirm not published yet included, read after the chain so a payment that
- * lands meanwhile is kept. The cancelled split and its owed shares'
- * cancelled requests commit in one write, with a newer version another device published, and it
- * publishes once they have.
+ * Saves split `index` cancelled, with the paid state each share's request holds, a confirm not
+ * published yet included, read after the chain so a payment that lands meanwhile is kept. The
+ * cancelled split, a newer version another device published, and the cancels of its owed shares'
+ * requests commit in one write, with the publish its caller sends.
  */
-export async function cancelSplit(session: SplitSession, index: number): Promise<void> {
-  const kit = await signerKitOf(session)
+async function saveCancel(session: SplitSession, kit: SignerKit, index: number) {
   const read = await nextVersion(session, kit, index, (split) => split)
   const requests = await session.requests.all()
   const next = {
@@ -342,19 +343,24 @@ export async function cancelSplit(session: SplitSession, index: number): Promise
       cancelled: true,
     },
   }
-  await session.db.write(async (w) => {
+  await beginPublish(session, publishing(next.operationId), async (w) => {
     if (next.ahead) await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)
-    await save(session, next, w)
+    if (!(await save(session, next, w))) return false
     for (const [share, s] of next.split.shares.entries())
       if (s.state === "owed")
         await session.requests.cancel(splitShareRequestId(next.key.seed, share), w)
+    return true
   })
-  publish(session, kit, next.key, next.version, next.split, next.operationId)
+  return next
 }
 
-/** Publishes split `index` again as it stands, for a publish that failed. */
-export async function publishSplitAgain(session: SplitSession, index: number): Promise<void> {
-  await republish(session, await signerKitOf(session), index, (split) => split)
+/**
+ * The requester stops asking: nobody pays split `index` any more. It resolves once the cancel is
+ * saved, and publishes it after.
+ */
+export async function cancelSplit(session: SplitSession, index: number): Promise<void> {
+  const kit = await signerKitOf(session)
+  void bestEffort("unknown", publish(session, kit, await saveCancel(session, kit, index)))
 }
 
 /** Sends tagged share `share` of split `index` to its payer's wallet again. */
@@ -375,7 +381,7 @@ export async function sendShareAgain(
   return unsent.length === 0
 }
 
-/** A failed read of the chain tries again after a minute, backing off to an hour. */
+/** A failed read of the chain or publish tries again after a minute, backing off to an hour. */
 const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
 
 /**
@@ -384,7 +390,9 @@ const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
  * in all a pass. Each version it reads is adopted with its share requests: what a new device has never
  * seen, a split another device made since, and what another device did to a held one.
  * `splitsPublish` publishes a split's next version whenever a share's request reads paid, or unpaid
- * after a reorg, so payers see it.
+ * after a reorg, so payers see it. It also publishes again a version whose publish failed, a tab
+ * that closed before it was sent included, and a cancelled split stays cancelled. It tries every
+ * split in a pass, then backs off when any of them failed.
  */
 export function splitTasks(session: SplitSession): Task[] {
   const store = session.splits
@@ -419,21 +427,41 @@ export function splitTasks(session: SplitSession): Task[] {
   })
   const sync = task("splitsPublish", {
     needs,
-    on: { requests: session.requests.view, loaded: session.requests.loaded, held: store.view },
+    on: {
+      requests: session.requests.view,
+      loaded: session.requests.loaded,
+      held: store.view,
+      operations: session.operations.view,
+    },
     every: "once",
     backoff: BACKOFF,
-    run: async ({ wallet, contractService, account, requests, loaded, held }) => {
+    run: async ({ wallet, contractService, account, requests, loaded, held, operations }) => {
       if (!loaded || !held.loaded) return
       const kit = { wallet, contractService, account }
+      const failed = new Set(
+        operations.records.filter((r) => r.state === "failed").map((r) => r.operationId),
+      )
+      let unsent = 0
       for (const record of held.records) {
-        if (record.cancelled || !splitWithRequestStates(record, record.index, requests)) continue
-        await republish(
-          session,
-          kit,
-          record.index,
-          (split) => splitWithRequestStates(split, record.index, requests) ?? split,
+        const { index, cancelled, operationId } = record
+        const unpublished = operationId !== undefined && failed.has(operationId)
+        const changed = !cancelled && !!splitWithRequestStates(record, index, requests)
+        if (!unpublished && !changed) continue
+        const sent = cancelled
+          ? saveCancel(session, kit, index).then((next) => publish(session, kit, next))
+          : republish(
+              session,
+              kit,
+              index,
+              (split) => splitWithRequestStates(split, index, requests) ?? split,
+            )
+        const done = await bestEffort(
+          "unknown",
+          sent.then(() => true),
         )
+        if (!done) unsent++
       }
+      if (unsent) throw new WalletError("unknown", `${unsent} split publishes failed`)
     },
   })
   return [rebuild, sync]

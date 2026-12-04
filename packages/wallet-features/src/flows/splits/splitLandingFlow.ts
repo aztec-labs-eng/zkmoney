@@ -27,6 +27,7 @@ import {
 import { reportPaidAnotherWay } from "../requests/requestReports"
 import { reportDepositAddress, shareRequest, type ShareReport } from "./splitReports"
 import {
+  splitLandingStep,
   splitLandingTransition,
   type CryptoPay,
   type SplitLanding,
@@ -123,8 +124,9 @@ export function openSplitLandingFlow(
     paidAnotherWay: (share, method) => reportPaidAnotherWay(page, shareRequest(share), method),
   }
   const state = memoryStore<SplitLanding>({ step: "pick" })
-  const dispatch = (event: SplitLandingEvent) =>
-    state.set(splitLandingTransition(state.get(), event))
+  // Each command and event starts from the step as the split now reads.
+  const current = () => splitLandingStep(state.get(), latest().split)
+  const dispatch = (event: SplitLandingEvent) => state.set(splitLandingTransition(current(), event))
   let shown: AbortSignal | undefined
   let attempts = 0
 
@@ -172,7 +174,7 @@ export function openSplitLandingFlow(
   }
 
   const quote = () => {
-    const now = state.get()
+    const now = current()
     if (now.step !== "route") return
     const attempt = ++attempts
     const signal = shown
@@ -190,7 +192,7 @@ export function openSplitLandingFlow(
     },
     pick: (share) => dispatch({ type: "pick", share }),
     next() {
-      const now = state.get()
+      const now = current()
       if (now.step !== "pick") return
       const { split, signedIn, payer, navigate, link } = latest()
       const share = splitPicker(split, payer, now.picked).chosen
@@ -220,7 +222,7 @@ export function openSplitLandingFlow(
     payZkMoney: () => dispatch({ type: "zkMoney" }),
     payMethod: (method) => dispatch({ type: "method", method }),
     sent() {
-      const now = state.get()
+      const now = current()
       if (now.step !== "method" || now.report.kind === "sending") return
       const signal = shown
       dispatch({ type: "reporting" })

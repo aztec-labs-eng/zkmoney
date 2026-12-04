@@ -7,6 +7,7 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
+import { buildPaymentRequestPaidAnotherWay } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type {
   AccountlessResolveResult,
@@ -244,6 +245,18 @@ describe("an accountless payer who paid another way", () => {
     flow.back()
     expect(flow.way.get()).toMatchObject({ step: "method", report: { kind: "sending" } })
     reported[0]!.answer()
+    await settle()
+    expect(flow.way.get()).toEqual({ step: "sent" })
+  })
+
+  it("reports a Receive code's payment on the page's own network, since the code names none", async () => {
+    const { flow } = accountless(packetFor({ networkId: "", compact: true }), false, {
+      paidAnotherWay: async ({ requestId, networkId }, method) =>
+        void buildPaymentRequestPaidAnotherWay({ requestId, networkId, method }),
+    })
+    flow.start(new AbortController().signal)
+    flow.payMethod(2)
+    flow.sent()
     await settle()
     expect(flow.way.get()).toEqual({ step: "sent" })
   })

@@ -309,6 +309,41 @@ describe("paying by crypto wallet", () => {
   })
 })
 
+describe("a share nobody owes any more", () => {
+  const paid = (share: number): Split => ({
+    ...SPLIT,
+    shares: SPLIT.shares.map((s, i) => (i === share ? { ...s, state: "paid" } : s)),
+  })
+
+  it("goes back to the shares once the split reads it paid or cancelled, and offers no payment", async () => {
+    for (const gone of [paid(0), { ...SPLIT, cancelled: true }]) {
+      let split = SPLIT
+      const { flow, resolves, sent } = onRoute(0, { split: () => split })
+      split = gone
+      flow.payCrypto()
+      flow.payMethod(2)
+      flow.sent()
+      await settle()
+      expect(flow.state.get()).toEqual({ step: "pick" })
+      expect(resolves).toEqual([])
+      expect(sent).toEqual([])
+    }
+  })
+
+  it("keeps the sheet of a payer whose own payment confirmed, then shows it paid", async () => {
+    let split = SPLIT
+    const { flow, resolves } = onRoute(1, { split: () => split })
+    flow.payCrypto()
+    await settle()
+    resolves[0]!.answer(quote(SPLIT_ADDRESS))
+    await settle()
+    flow.cryptoPaid()
+    split = paid(1)
+    flow.closeCrypto()
+    expect(flow.state.get()).toEqual({ step: "paid", share: 1 })
+  })
+})
+
 describe("paying another way", () => {
   it("tells the requester which way the payer used, then shows the share paid", async () => {
     const { flow, sent } = onRoute(0)

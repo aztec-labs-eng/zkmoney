@@ -1,5 +1,5 @@
 /** A payer's way through a split's link: pick a share, pick a way to pay, pay it. */
-import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import type { RequestInlinePacket, Split } from "@obsidion/front-core/headless"
 import type { PayProblem } from "../../requests/payProblem"
 import type { AccountlessResolveResult } from "../requests/accountlessRequest"
 import type { Report } from "../requests/requestLandingTransition"
@@ -93,4 +93,15 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
         ? { step: "paid", share: s.share }
         : s
   }
+}
+
+/**
+ * The step a payer is on as the split now reads. A share nobody owes any more, because someone paid
+ * it or the requester cancelled the split, goes back to the shares, which say so. A payer whose own
+ * crypto payment confirmed keeps its sheet, and the paid page stays.
+ */
+export function splitLandingStep(s: SplitLanding, split: Split): SplitLanding {
+  if (s.step === "pick" || s.step === "paid") return s
+  if (s.step === "route" && s.crypto?.kind === "ready" && s.crypto.paid) return s
+  return split.cancelled || split.shares[s.share]?.state !== "owed" ? { step: "pick" } : s
 }

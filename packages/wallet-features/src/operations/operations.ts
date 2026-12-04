@@ -108,6 +108,19 @@ export function runOperation<T>(
 }
 
 /**
+ * Run `run` as a user operation its caller already began, behind the single-flight gate, such as a
+ * link's publish begun in the write that saved it. It ends as {@link runOperation}'s does.
+ */
+export function runBegunOperation<T>(
+  session: RunSession,
+  cancelled: FlowCancelled,
+  operationId: string,
+  run: (op: OperationHandle) => Promise<T>,
+): Promise<T> {
+  return session.page.prover.runUserFlow(() => operate(session, cancelled, operationId, run))
+}
+
+/**
  * Run `run` as one user operation that is NOT behind the gate: the bell lists it and it keeps the
  * tab, as {@link runOperation} does, but it raises no user flow. Use it for a long flow that sends
  * each transaction as its own gated step, such as an upgrade's send pass that waits for chain

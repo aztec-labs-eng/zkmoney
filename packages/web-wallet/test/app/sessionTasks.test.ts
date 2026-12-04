@@ -110,6 +110,7 @@ describe("an account session's tasks", () => {
       "sipaPool",
       "receiveCode",
       "payDetailsRebuild",
+      "payDetailsPublish",
       "splitsRebuild",
       "splitsPublish",
       "backupRotation",

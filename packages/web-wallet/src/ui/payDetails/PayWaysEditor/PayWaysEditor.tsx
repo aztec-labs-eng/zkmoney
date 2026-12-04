@@ -13,6 +13,7 @@ import {
   withPayWay,
   withoutPayWay,
   type PayWayDraft,
+  type PayWaySave,
 } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
@@ -47,12 +48,14 @@ export function PayWaysEditor() {
     setFailure(undefined)
   }
 
-  const save = async (next: PayDetails) => {
+  const save = async (change: (newest: PayDetails | undefined) => PayWaySave) => {
     setBusy(true)
     setFailure(undefined)
     try {
-      await savePayDetails(session, next)
-      setEditing(null)
+      const result = await savePayDetails(session, change)
+      if ("full" in result) setFailure(copy.full)
+      else if ("problems" in result) setProblems(result.problems)
+      else setEditing(null)
     } catch (cause) {
       setFailure(errorCopy(cause) ?? copy.notSaved)
     } finally {
@@ -65,7 +68,7 @@ export function PayWaysEditor() {
       const result = withPayWay(details, editing.draft, editing.id)
       if ("full" in result) setFailure(copy.full)
       else if ("problems" in result) setProblems(result.problems)
-      else void save(result.details)
+      else void save((newest) => withPayWay(newest, editing.draft, editing.id))
     }
     return (
       <div className={styles.editor}>
@@ -88,7 +91,9 @@ export function PayWaysEditor() {
               title={copy.remove}
               buttonStyle="danger"
               isDisabled={busy}
-              onClick={() => void save(withoutPayWay(details, editing.id!))}
+              onClick={() =>
+                void save((newest) => ({ details: withoutPayWay(newest ?? details, editing.id!) }))
+              }
             />
           )}
         </div>

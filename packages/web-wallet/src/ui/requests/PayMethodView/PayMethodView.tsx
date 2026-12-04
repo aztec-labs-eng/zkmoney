@@ -31,8 +31,11 @@ export function PayMethodView({
   shown: MethodPage
   tag: string
   onBack: () => void
-  /** Telling the requester it was sent: whether it is sending, why the last try failed, the send. */
-  report?: { sending: boolean; failed?: { error: unknown }; send: () => void }
+  /**
+   * Telling the requester it was sent: whether it is sending, why the last try failed, the send, and
+   * whether the requester confirms it, as on a split share, rather than it reading paid at once.
+   */
+  report?: { sending: boolean; failed?: { error: unknown }; send: () => void; confirms?: boolean }
 }) {
   const open = shown.open
   return (
@@ -71,7 +74,9 @@ export function PayMethodView({
           )}
         </div>
       )}
-      {report && <p className="ww-invite-modal-foot">{fmt(copy.method.confirms, { tag })}</p>}
+      {report?.confirms && (
+        <p className="ww-invite-modal-foot">{fmt(copy.method.confirms, { tag })}</p>
+      )}
     </>
   )
 }

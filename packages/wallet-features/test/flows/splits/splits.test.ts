@@ -7,6 +7,7 @@
 import { afterEach, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  createOperations,
   createRequests,
   createSplits,
   encodeSplit,
@@ -81,6 +82,7 @@ async function seeded(node: Node = noSplits) {
   const wallet = later<unknown>("wallet")
   const contractService = later<unknown>("contractService")
   const account = later<unknown>("account")
+  const operations = createOperations({ db, now: () => 0 })
   wallet.ready({ node, networkId: NET })
   contractService.ready(bundledLinkLocator)
   account.ready({})
@@ -92,14 +94,14 @@ async function seeded(node: Node = noSplits) {
     wallet: wallet.service,
     contractService: contractService.service,
     account: account.service,
-    operations: { begin: async () => undefined },
+    operations,
     page: {
       now: () => 0,
       platform: { passkey: { isCancelled: () => false } },
       prover: { runUserFlow: () => new Promise(() => {}) },
     },
   } as unknown as SplitSession
-  await Promise.all([requests.ready, splits.ready])
+  await Promise.all([requests.ready, splits.ready, operations.ready])
   await db.write(async (w) => {
     await splits.apply(
       { type: "saved", index: 0, version: 1, operationId: "split_0_1", ...SPLIT },
@@ -111,7 +113,7 @@ async function seeded(node: Node = noSplits) {
     requests.view.subscribe(() => {}),
     splits.view.subscribe(() => {}),
   )
-  return { session, requests, splits }
+  return { session, requests, splits, operations }
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
@@ -222,6 +224,62 @@ it("cancels with every confirm kept, this device's unpublished one and another d
   expect([0, 1].map((share) => rows.find((r) => r.id === requestOf(share)))).toMatchObject([
     { status: "fulfilled", paidOutside: true },
     { status: "fulfilled", paidOutside: true },
+  ])
+})
+
+/** The boot after a tab that closed before its publishes were sent: each of them fails. */
+const reload = (operations: Awaited<ReturnType<typeof seeded>>["operations"]) =>
+  operations.sweep(0, 0)
+
+it("publishes a cancel again when the tab closed before its publish was sent", async () => {
+  const { session, splits, operations } = await seeded()
+  await cancelSplit(session, 0)
+  run(session, "splitsPublish")
+  await settled()
+  expect(splits.view.get().records).toMatchObject([{ version: 2, cancelled: true }])
+
+  await reload(operations)
+  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(3))
+  expect(splits.view.get().records).toMatchObject([
+    { version: 3, cancelled: true, operationId: expect.stringMatching(/^split_0_3_/) },
+  ])
+})
+
+it("publishes every other split when one split's publish fails again, then backs off", async () => {
+  let reads = 0
+  const { session, splits, operations } = await seeded({
+    getPrivateLogsByTags: async (args) => {
+      if (reads++ === 0) throw new Error("node down")
+      return noSplits.getPrivateLogsByTags(args)
+    },
+  })
+  await splits.apply({ type: "saved", index: 1, version: 1, operationId: "split_1_1", ...SPLIT })
+  for (const operationId of ["split_0_1", "split_1_1"]) {
+    await operations.begin({ operationId, flow: "split", summary: "Split" }, 0)
+    await operations.apply(operationId, { type: "handedOff", at: 0 })
+  }
+  await reload(operations)
+  run(session, "splitsPublish")
+
+  const versions = () => splits.view.get().records.map((r) => r.version)
+  await vi.waitFor(() => expect(versions().sort()).toEqual([1, 2]))
+  await settled()
+  expect(versions().sort()).toEqual([1, 2])
+})
+
+it("cancels again over a version another device published since the cancel's publish failed", async () => {
+  let chain = noSplits
+  const { session, splits, operations } = await seeded({
+    getPrivateLogsByTags: (args) => chain.getPrivateLogsByTags(args),
+  })
+  await cancelSplit(session, 0)
+  chain = chainWith(CONFIRMED_THERE, 3)
+  run(session, "splitsPublish")
+
+  await reload(operations)
+  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(4))
+  expect(splits.view.get().records).toMatchObject([
+    { version: 4, cancelled: true, shares: [{ state: "owed" }, { state: "paidOutside" }] },
   ])
 })
 

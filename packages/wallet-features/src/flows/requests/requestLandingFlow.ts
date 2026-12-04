@@ -316,7 +316,10 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
       const signal = shown
       dispatchWay({ type: "reporting" })
       const { requestId, requesterTag, networkId } = packet
-      void reports.paidAnotherWay({ requestId, requesterTag, networkId }, now.method).then(
+      const send = (network: string) =>
+        reports.paidAnotherWay({ requestId, requesterTag, networkId: network }, now.method)
+      // A Receive code names no network: it is the payer page's own, the rollup the tab verified.
+      void (networkId ? send(networkId) : deps.rollupAddress().then(send)).then(
         () => !signal?.aborted && dispatchWay({ type: "reported" }),
         (error: unknown) => !signal?.aborted && dispatchWay({ type: "reportFailed", error }),
       )

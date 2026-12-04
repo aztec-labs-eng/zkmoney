@@ -56,7 +56,10 @@ import {
   type ShareReports,
   type SplitLandingFlow,
 } from "@obsidion/wallet-features/flows/splits/splitLandingFlow"
-import type { CryptoPay } from "@obsidion/wallet-features/flows/splits/splitLandingTransition"
+import {
+  splitLandingStep,
+  type CryptoPay,
+} from "@obsidion/wallet-features/flows/splits/splitLandingTransition"
 import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLink"
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
 import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
@@ -203,7 +206,7 @@ function SplitLanding({
         latest,
       ),
   )
-  const state = useStore(flow.state)
+  const state = splitLandingStep(useStore(flow.state), split)
   const tag = split.requester.tag
   const signIn = () => navigate("/enter", { state: { next: here } })
   // A signup from here names no page to return to, so it ends on Home as any signup does: a new
@@ -284,6 +287,7 @@ function SplitLanding({
               sending: report.kind === "sending",
               ...(report.kind === "failed" && { failed: { error: report.error } }),
               send: flow.sent,
+              confirms: true,
             }}
           />
         )

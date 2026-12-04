@@ -142,7 +142,7 @@ import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
-import { payDetailsRebuild } from "./payDetails/payDetails"
+import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
 import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
@@ -1071,7 +1071,7 @@ export function sessionFront(
             }),
           ]
         : []),
-      ...(requesting ? splitTasks(requesting) : []),
+      ...(requesting ? [...payDetailsPublish(requesting), ...splitTasks(requesting)] : []),
     ]),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
     ...tagged("reorg", [
