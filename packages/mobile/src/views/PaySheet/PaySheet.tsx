@@ -198,6 +198,11 @@ export function PaySheet({
     engine,
     address ? { address, chainId: network?.chainId, ...(typed && { amount: typed }) } : undefined,
   )
+  // The bridge's new price, for the next confirm to carry.
+  const repriced = failure?.code === "withdraw.bridgeRepriced" ? askedAt : undefined
+  useEffect(() => {
+    if (repriced !== undefined) quoted.retry()
+  }, [repriced])
   const quote = quoted.quote?.valid ? quoted.quote : undefined
   const fee = quote?.fee
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
