@@ -70,9 +70,15 @@ export type * from "./protocol/withdraw"
  * a queued payment keep the `requestId` their send pays.
  * Version 18 names a deposit that registered the account's @tag by that `tag`, and lists what the
  * tag cost apart from it as a `tagPurchase`, as the web's activity does.
- * Version 19 adds `chats.nonContact`, the open requests from people outside the contact book.
+ * Version 19 gives a request link its short form, as the web's Receive does: Copy and Share call
+ * `shareRequestLink`, whose first hand-out publishes it, and the `requestLink` Store says what the
+ * code holds and how the publish stands.
+ * Version 20 opens a request link in the page: `openLink` and `readScan` hold it and answer its id,
+ * which a `pay` reading no longer carries as a fragment, and the `linkRequest` Store holds what the
+ * web's checks of it found. `send` and the `paymentRun` carry the link's `requesterPin`.
+ * Version 21 adds `chats.nonContact`, the open requests from people outside the contact book.
  */
-export type ProtocolVersion = 19
+export type ProtocolVersion = 21
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

@@ -140,6 +140,8 @@ export function createDemoEngineClient(
   let paying = false
   /** Payments begun and links made so far, which number the next. */
   let made = 0
+  /** Each request link the demo made, by its id. */
+  const requestLinks = new Map<string, string>()
   const listeners = new Set<() => void>()
   const set = (next: WalletState) => {
     state = next
@@ -347,7 +349,15 @@ export function createDemoEngineClient(
     },
     createRequestLink: async () => {
       const id = ++made
-      return { url: demoLink("request", id), id: `demo-request-${id}` }
+      const link = { url: demoLink("request", id), id: `demo-request-${id}` }
+      requestLinks.set(link.id, link.url)
+      return link
+    },
+    // The demo publishes nothing: a hand-out gives the link as it was made.
+    shareRequestLink: async ({ id }) => {
+      const url = requestLinks.get(id)
+      if (!url) refuse("invariant", `the demo made no request link ${id}`)
+      return { url }
     },
     abandonContactRequest: async () => null,
     async requestFromContact({ tag: typed, amount, note }) {
@@ -449,6 +459,7 @@ export function createDemoEngineClient(
     readScan: async ({ text }) => readDemoScan(text, account(), account().contacts.all),
     // App Review walks the demo alone: a link the phone opens the app with opens nothing in it.
     openLink: async () => ({ kind: "unknown" }),
+    showLink: async () => null,
     closeLink: async () => null,
     readLinkAgain: async () => refuse("invariant", "the demo holds no paylink to read"),
     claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),

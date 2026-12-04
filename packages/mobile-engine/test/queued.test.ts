@@ -15,6 +15,13 @@ it("says a payment an earlier page kept queued on the next page alone, until the
   expect(next.dropped.get()).toBeUndefined()
 })
 
+it("says a dropped send to a request link with the account the link was made for", async () => {
+  const db = openDatabase(memoryBackend())
+  const paid = { ...BOB, requestId: "0x01", requesterPin: "0x0b" }
+  await (await openQueued(db)).hold(paid)
+  expect((await openQueued(db)).dropped.get()).toEqual(paid)
+})
+
 it("keeps no payment the person cancelled, or one the app asked for", async () => {
   const db = openDatabase(memoryBackend())
   const first = await openQueued(db)

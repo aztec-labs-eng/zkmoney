@@ -434,6 +434,12 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
     amount: "25",
     request: { id: "r1", amount: "25" },
   })
+  assert.deepEqual(retryOf({ amount: "25", tag: "leo", requestId: "r1", requesterPin: "0xa1" }), {
+    kind: "tag",
+    tag: "leo",
+    amount: "25",
+    request: { id: "r1", amount: "25", requesterPin: "0xa1" },
+  })
   const address = `0x${"ab".repeat(20)}`
   assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
 })

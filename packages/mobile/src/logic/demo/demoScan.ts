@@ -28,13 +28,14 @@ export function readDemoScan(
     const [page, rest = ""] = typed.slice(sample.length).split("/")
     const [name = "", fragment] = rest.split("#")
     const tag = demoTag(name)
-    // The demo holds no paylink to claim.
-    if (page === "paylink") return { kind: "error", reason: "unsupported" }
-    if (page === "request") return { kind: "request", fragment: "sample" }
+    // The demo holds no paylink to claim and no request link to pay: a pay link that carries a
+    // request is one.
+    if (page === "paylink" || page === "request" || (page === "pay" && fragment))
+      return { kind: "error", reason: "unsupported" }
     if (page === "connect") return { kind: "connect", packet: "sample" }
     if (page !== "pay" || !tag) return { kind: "error", reason: "badPay" }
     if (tag === account.tag) return { kind: "error", reason: "ownTag" }
-    return { kind: "pay", tag, ...(fragment && { fragment }) }
+    return { kind: "pay", tag }
   }
   if (typed.startsWith(`${copy.linkOrigin}/`)) return { kind: "error", reason: "ownCode" }
   if (/^0x[0-9a-f]+$/i.test(typed)) {

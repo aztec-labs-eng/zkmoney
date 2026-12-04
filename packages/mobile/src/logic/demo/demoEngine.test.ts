@@ -237,6 +237,18 @@ test("a request link is a fresh demo link each time, for an amount or for any", 
   urls.forEach(assertDemoLink)
 })
 
+test("a hand-out gives the demo request link as it was made, and only one it made", async () => {
+  const { client } = demo()
+  const made = await client.request("createRequestLink", { amount: "12.50" })
+  assert.ok(made.ok)
+  assert.deepEqual(await client.request("shareRequestLink", { id: made.value.id }), {
+    ok: true,
+    value: { url: made.value.url },
+  })
+  const unknown = await client.request("shareRequestLink", { id: "demo-request-0" })
+  assert.equal(!unknown.ok && unknown.failure.code, "invariant")
+})
+
 test("every link the demo shows or makes is a demo link, and no item carries a transaction", async () => {
   const { client, tick, account } = demo()
   const paylink = client.requestSigned("createPaylink", { amount: "4.00" })
@@ -452,13 +464,9 @@ test("Scan reads the demo's own links and names, and no other link", async () =>
   assert.deepEqual(await read(""), { kind: "error", reason: "empty" })
   const { samples } = copy
   assert.deepEqual(await read(samples.pay), { kind: "pay", tag: "kai-rivers" })
-  assert.deepEqual(await read(samples.payAmount), {
-    kind: "pay",
-    tag: "ada-lumen",
-    fragment: "amount=12",
-  })
-  assert.deepEqual(await read(samples.paylink), { kind: "error", reason: "unsupported" })
-  assert.equal((await read(samples.request)).kind, "request")
+  // The demo holds no Store, so no paylink's or request link's sheet opens in it.
+  for (const held of [samples.payAmount, samples.paylink, samples.request])
+    assert.deepEqual(await read(held), { kind: "error", reason: "unsupported" }, held)
   assert.equal((await read(samples.connect)).kind, "connect")
   for (const real of [
     "https://zk.money/pay/ada-lumen",

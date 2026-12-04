@@ -38,13 +38,16 @@ const claim = (step: "passkey" | "proving", since = Date.now()): EnginePayment =
 
 function phone() {
   const dropped: string[] = []
-  const links = createLinks((id) => dropped.push(id))
+  const links = createLinks(
+    (id) => dropped.push(id),
+    () => {},
+  )
   const claims = store<LinkClaim>()
   const payment = store<EnginePayment>()
   followClaims(claims, payment, links)
   /** A claim of l1 that Wallet carries. */
   const carry = () => {
-    links.claim({ id: "l1" })
+    links.show({ kind: "paylink", id: "l1" })
     claims.set(RUNNING)
     payment.set(claim("proving"))
   }
@@ -53,7 +56,7 @@ function phone() {
 
 test("Wallet carries a claim once its passkey answered, and the page keeps its link", () => {
   const { links, claims, payment, dropped } = phone()
-  links.claim({ id: "l1" })
+  links.show({ kind: "paylink", id: "l1" })
   claims.set(RUNNING)
   payment.set(claim("passkey"))
   assert.equal(links.get()?.carried, undefined)
@@ -65,7 +68,7 @@ test("Wallet carries a claim once its passkey answered, and the page keeps its l
 test("an earlier claim's payment carries nothing", () => {
   const { links, claims, payment } = phone()
   payment.set(claim("proving", Date.now() - 60_000))
-  links.claim({ id: "l1" })
+  links.show({ kind: "paylink", id: "l1" })
   claims.set(RUNNING)
   payment.set(claim("proving", Date.now() - 60_000))
   assert.equal(links.get()?.carried, undefined)
@@ -116,6 +119,6 @@ test("Try again shows the sheet on a claim the page still calls sent after it fa
     failure: { code: "tx.failed" },
     txHash: "0x1",
   })
-  links.claim({ id: "l1" })
+  links.show({ kind: "paylink", id: "l1" })
   assert.equal(links.get()?.carried, undefined)
 })
