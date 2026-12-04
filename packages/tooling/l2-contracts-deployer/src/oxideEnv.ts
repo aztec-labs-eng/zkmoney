@@ -2,7 +2,7 @@
  * The oxide env tuple for a deploy target, sdk-free so deploy tooling can load it without the
  * @obsidion/sdk build. `deployContracts` runs ContractService with the
  * oxide overlay deliberately disabled (the run's own deployments are its source of truth), so the
- * manifest is loaded here rather than through `getOxideClient()`. Every network takes the
+ * manifest is loaded here rather than through `ContractService.oxideTuple()`. Every network takes the
  * `OXIDE_MANIFEST_URL`/`OXIDE_PORTAL` pair from its caller — a URL, or a local path for a manifest
  * the sandbox wrote — and there is no baked per-network pointer to fall back to.
  *

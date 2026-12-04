@@ -4,6 +4,6 @@
 declare const __ENCLAVE_NETWORK__: "mainnet" | "testnet"
 
 interface ImportMetaEnv {
-  /** "true" to render draft FAQ entries with a label. Set by the PR-preview build only. */
+  /** "true" to render draft FAQ entries with a label. No deployed build sets it. */
   readonly VITE_DOCS_SHOW_DRAFTS?: string
 }

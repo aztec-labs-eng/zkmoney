@@ -7,9 +7,9 @@ import { rollupVersionPattern } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
 // Oxide's bridges file (ZKM-2240): the public list of an environment's bridges, under the deployment ID and label of
-// each app deployment. Oxide deploys each bridge's Portal, L2 token, prover subsidy and proof submitter and lists them
-// there; zk.money's root reads them from it and deploys the gadgets that point at the Portal. The records that a run
-// publishes pin the bytes it read by SHA-256.
+// each app deployment. Oxide deploys each bridge's Portal, L2 token and proof submitter and lists them there;
+// zk.money's root reads them from it and deploys the gadgets that point at the Portal. The records that a run publishes
+// pin the bytes it read by SHA-256.
 
 const hex64 = /^[a-f0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
@@ -26,7 +26,6 @@ export type OxideBridge = {
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: Record<string, unknown>;
-  proverSubsidy: string;
   firstProverProofSubmitter: string;
   frozenNotesRefundVerifier: string;
   frozenDepositsRefundVerifier: string;
@@ -115,7 +114,6 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
       portalCodeHash: field('portalCodeHash', bytes32),
       l2Token: field('l2Token', bytes32),
       l2TokenImmutables: record(bridge.l2TokenImmutables, what(`${key} l2TokenImmutables`)),
-      proverSubsidy: field('proverSubsidy', address),
       firstProverProofSubmitter: field('firstProverProofSubmitter', address),
       frozenNotesRefundVerifier: field('frozenNotesRefundVerifier', address),
       frozenDepositsRefundVerifier: field('frozenDepositsRefundVerifier', address),

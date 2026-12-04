@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { errorMessage } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
@@ -17,11 +17,10 @@ import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, promptCauses } from "../../identity/PasskeyRefusal"
 import {
+  cardKey,
   GRANTED_REGISTRATION,
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
-  SET_UNREAD,
-  STORED_ADDRESS_MISMATCH,
 } from "@obsidion/front-core"
 import { GateStep } from "../../identity/PhoneSteps"
 import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
@@ -37,21 +36,16 @@ import { openSignInFlow } from "@obsidion/wallet-features/flows/onboarding/signI
 import { askRules } from "../../../app/askRules"
 import type { ConfirmError } from "@obsidion/wallet-features/flows/onboarding/signInTransition"
 
-/** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
-const NO_WALLET = "NoWalletForPasskeyError"
+/** The refusal for a passkey that opens no wallet. */
+const NO_WALLET = "passkey.noWallet"
 
-/** The confirm step's line for why it refused the typed tag. */
-const confirmErrorText = (error: ConfirmError): string =>
-  error.kind === "notReserved"
-    ? fmt(copy.tagNotReserved, { tag: error.tag })
-    : error.kind === "finishFailed"
-    ? copy.finishFailed
-    : fmt(copy.tagUnmatched, {
-        detail:
-          error.error instanceof Error
-            ? fmt(copy.tagUnmatchedDetail, { message: errorMessage(error.error) })
-            : "",
-      })
+/** The confirm step's line for why it refused the typed tag: the error's own words, where it has them. */
+function confirmErrorText(error: ConfirmError): string {
+  if (error.kind === "notReserved") return fmt(copy.tagNotReserved, { tag: error.tag })
+  if (error.kind === "finishFailed") return copy.finishFailed
+  const message = errorCopy(error.error)
+  return message ? fmt(copy.tagUnmatchedDetail, { message }) : copy.tagUnmatched
+}
 
 /**
  * Returning user (/enter). As soon as the wallet is ready an arrival probe tries the ceremony-free
@@ -115,23 +109,27 @@ export function EnterAppScreen() {
 
   // These two cards leave for a signup already begun rather than a new one: the tag is reserved
   // under this account's own key, and the claim server settles that when it is submitted.
-  const resuming = refusal?.name === GRANTED_REGISTRATION
+  const resuming = !!refusal && cardKey(refusal) === GRANTED_REGISTRATION
 
   if (refusal && !confirming) {
-    const notOffered = refusal.name === PASSKEY_NOT_OFFERED
+    const key = cardKey(refusal)
+    const notOffered = key === PASSKEY_NOT_OFFERED
     const laptop = currentDevicePosture() === "laptop"
-    const wrongKey = refusal.name === STORED_ADDRESS_MISMATCH && refusal.verdict === "wrong-key"
+    const wrongKey =
+      "code" in refusal &&
+      refusal.code === "passkey.storedAddressMismatch" &&
+      refusal.data?.verdict === "wrong-key"
     const resumeTag = refusal.resumeTag
     // The "what went wrong" list stays where it is the only guidance: a phone's closed prompt (a
     // laptop's own account chooser is the guidance there), or a pinned prompt that matched nothing.
     const causes =
-      (notOffered && !laptop) || refusal.name === PASSKEY_NOT_ON_DEVICE
+      (notOffered && !laptop) || key === PASSKEY_NOT_ON_DEVICE
         ? promptCauses(currentDevicePosture())
         : undefined
     // The plain exits: another passkey (where the phone leads), another tag, and the close.
     const plainExits = !resumeTag && !resuming && !refusal.committed && !refusal.probeCommitted
     // A passkey with no wallet has no retry here (NO_RETRY), so the way on is another passkey.
-    const noWallet = plainExits && refusal.name === NO_WALLET
+    const noWallet = plainExits && key === NO_WALLET
     const retryable = flow.retryable(refusal)
     return (
       <InvitationChrome landing page={page}>
@@ -152,7 +150,6 @@ export function EnterAppScreen() {
             onRetry={retryable ? flow.rerun : undefined}
             busy={busy}
             causes={causes}
-            verdict={refusal.verdict}
             reportContext="enter"
             primary={
               refusal.macPhone
@@ -163,7 +160,7 @@ export function EnterAppScreen() {
                   }
                 : wrongKey
                 ? { title: copy.showPasskeys, onClick: showPasskeys, testId: "enter-show-passkeys" }
-                : refusal.name === SET_UNREAD
+                : key === "passkey.setUnread"
                 ? // Back to the screen, where the tag field takes focus; no prompt opens.
                   { title: copy.typeTag, onClick: back, testId: "enter-type-tag" }
                 : resumeTag

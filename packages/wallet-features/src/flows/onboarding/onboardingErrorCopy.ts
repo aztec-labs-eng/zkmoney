@@ -5,10 +5,6 @@ import {
 } from "@obsidion/front-core/headless"
 import { isNameTaken } from "./tagClaim"
 
-/** Shown in place of the deposit address where this network prices no registration a sweep can take. */
-export const REGISTRATIONS_PAUSED_NOTICE =
-  "Registrations on this network are paused. Your name is held for you. Check again in a few minutes."
-
 const OTHER_VERSION_LINK =
   "Couldn't finish signup with this payment. Its link was made with another version of the app."
 const TICKET_RETRY_SOON =

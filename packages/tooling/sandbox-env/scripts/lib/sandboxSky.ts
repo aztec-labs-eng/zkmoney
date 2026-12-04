@@ -8,7 +8,6 @@ import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
-import { deployProverSubsidy } from "@oxide/l1-contracts/deploy/index.js"
 import { MockDaiUsdsAbi, MockDaiUsdsBytecode } from "@obsidion/l1-contracts/abis/MockDaiUsds.js"
 import { MockSUsdsAbi, MockSUsdsBytecode } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import {
@@ -31,7 +30,6 @@ export interface SkyBridge {
   deployedAtBlock: string
   /** Redeems a withdrawal's shares to DAI. */
   skyWithdrawalExecutor: Address
-  proverSubsidy: Address
   skyEscrowFactory: Address
 }
 
@@ -64,7 +62,6 @@ export async function deploySkyBridge(params: {
     SkyWithdrawalExecutorBytecode,
     [portalAddress, route, owner, params.priceFeed.toString()],
   )
-  const proverSubsidy = await deployProverSubsidy(client, params.owner, portal)
   const skyEscrowFactory = await deploy(SkyEscrowFactoryAbi, SkyEscrowFactoryBytecode, [
     route,
     params.daiPortal,
@@ -77,7 +74,6 @@ export async function deploySkyBridge(params: {
     l2Token,
     deployedAtBlock,
     skyWithdrawalExecutor,
-    proverSubsidy: proverSubsidy.toString() as Address,
     skyEscrowFactory,
   }
 }

@@ -263,6 +263,8 @@ function web_deps_outputs {
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
   # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
   echo packages/l1-contracts/src/abis
+  # The forge output itself: l1-deployer's unit tests derive addresses from its artifacts, such as FPCFunderDAI's.
+  echo packages/l1-contracts/solidity/out
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
@@ -271,7 +273,7 @@ function web_deps {
   cached web-deps "${WEB_DEPS_HASH:-$(hash_of web_deps_patterns)}" build_web_deps web_deps_outputs
 }
 
-# What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the oxide test contract it extracts
+# What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the Oxide contracts it extracts
 # from Oxide's pins (scripts/e2e-world/prepare.sh).
 function e2e_runtime_outputs {
   local njs=vendor/oxide/yarn-project/noir-contracts.js
@@ -279,7 +281,8 @@ function e2e_runtime_outputs {
   echo $njs/dest $njs/artifacts $njs/src $njs/codegenCache.json
   echo vendor/oxide/yarn-project/node_modules/@aztec-labs/builder
   local p
-  for p in passkey_test_account_contract oxide_token_contract broadcaster_contract; do
+  for p in passkey_test_account_contract oxide_token_contract broadcaster_contract deposit_auth_contract \
+    zkpassport_credentials_contract stub_credentials_contract; do
     echo "vendor/oxide/noir-projects/$p/target"
   done
 }
@@ -314,7 +317,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/web-faucet)
+app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web)
 function app_builds_patterns {
   web_deps_patterns
   printf '^%s/\n' "${app_dirs[@]}"

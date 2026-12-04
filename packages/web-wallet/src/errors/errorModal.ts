@@ -1,11 +1,17 @@
 import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import { errorQueue, type PlatformErrors, type ReadonlyStore } from "@obsidion/front-core"
 import {
+  type PasskeyDiagnostics,
   type PasskeyReportEnv,
   type PasskeyTelemetry,
   passkeyReportEnvFor,
 } from "@obsidion/passkey-web"
-import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
+import {
+  codeCopy,
+  errorCatalog,
+  errorCopy,
+  type ErrorEntry,
+} from "@obsidion/wallet-features/errorCatalog"
 import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
 import { createContext, useContext } from "react"
 import { LIMITS_DOCS_URL } from "../lib/links"
@@ -25,6 +31,8 @@ export type ErrorModalPayload = {
   context?: string
   /** Device and passkey provider when the modal was raised; a report sends it. */
   env?: PasskeyReportEnv
+  /** A passkey sheet's snapshot of the attempt behind the error; a report sends it. */
+  diagnostics?: PasskeyDiagnostics
   /** A docs page that explains the error. */
   link?: { label: string; href: string }
   /** A way to try the failed step again, offered as a button that closes the modal first. */
@@ -37,7 +45,12 @@ export interface ErrorModal {
   readonly shown: ReadonlyStore<readonly ErrorModalPayload[]>
   /** Closes the failure on screen; the next one waiting takes its place. */
   dismiss(): void
-  report: PlatformErrors["report"]
+  report(error: unknown, context: string, options?: ReportOptions): void
+}
+
+/** What a report adds to its failure: the platform's options, and a passkey sheet's snapshot. */
+type ReportOptions = NonNullable<Parameters<PlatformErrors["report"]>[2]> & {
+  diagnostics?: PasskeyDiagnostics
 }
 
 /**
@@ -64,7 +77,7 @@ export function useErrorModal(): ErrorModal {
 }
 
 /** How a view outside a Session reports a failure. A view inside one reports through its platform. */
-export function useReport(): PlatformErrors["report"] {
+export function useReport(): ErrorModal["report"] {
   return useErrorModal().report
 }
 
@@ -78,17 +91,18 @@ const reloadRetry = { label: reload, run: () => void reloadPage() }
 /**
  * What the modal shows for a caught value, by its code's entry. A code with its own title shows its
  * title and words; any other takes the call site's title and words where it gives them. Report is
- * offered for a failure, and the button is the one the entry's `retry` names.
+ * offered for a failure, and for a passkey sheet's report, whose snapshot is what it sends; the
+ * button is the one the entry's `retry` names.
  */
 export function errorPayload(
   raw: unknown,
   context: string,
-  options: Parameters<PlatformErrors["report"]>[2] = {},
+  options: ReportOptions = {},
 ): Omit<ErrorModalPayload, "env"> {
   const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
   const code = toFailure(raw).code
   const entry: ErrorEntry = errorCatalog[code]
-  const words = errorCopy(raw) ?? (code === "unknown" ? undefined : entry.words)
+  const words = errorCopy(raw) ?? (code === "unknown" ? undefined : codeCopy({ code }))
   const retry =
     entry.retry === "reload" ? reloadRetry : entry.retry === "step" ? options.retry : undefined
   return {
@@ -100,12 +114,13 @@ export function errorPayload(
         }),
     context,
     ...(entry.link && { link: { label: entry.link, href: LIMITS_DOCS_URL } }),
-    ...(entry.severity === "failure" && {
+    ...((entry.severity === "failure" || options.diagnostics) && {
       detail: stackWithCauses(error),
       error,
       showReport: true,
     }),
     ...(retry && { retry }),
+    ...(options.diagnostics && { diagnostics: options.diagnostics }),
   }
 }
 

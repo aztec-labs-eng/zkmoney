@@ -42,6 +42,7 @@ import { groupedCents } from "../../groupedCents"
 /** A token a bridge chain carries in: its contract, else the chain's gas token. */
 export interface OriginToken {
   symbol: string
+  label?: string
   address?: string
   comingSoon?: boolean
 }
@@ -70,6 +71,29 @@ export interface BridgeConfig {
 export interface BridgeRoute<C extends BridgeChain = BridgeChain> {
   chain: C
   tokens: OriginToken[]
+}
+
+type LabeledToken = { symbol: string; label?: string }
+
+/** What the profile shows `symbol` as on bridge chain `chainId`, bridged `in` or `out`. */
+export function bridgeTokenLabel(
+  config: {
+    features: {
+      across?: {
+        chains: readonly {
+          chainId: number
+          in?: readonly LabeledToken[]
+          out?: readonly LabeledToken[]
+        }[]
+      }
+    }
+  },
+  direction: "in" | "out",
+  chainId: number | undefined,
+  symbol: string,
+): string {
+  const chain = config.features.across?.chains.find((c) => c.chainId === chainId)
+  return chain?.[direction]?.find((t) => t.symbol === symbol)?.label ?? symbol
 }
 
 /** The token's contract; a chain's gas token is the zero address, as Across takes it. */
@@ -342,6 +366,7 @@ export function bridgeRefusedFee({
   outDecimals,
   rate,
   symbol,
+  label,
   depositFee,
 }: {
   refused: { amount: bigint; fee: bigint } | undefined
@@ -355,6 +380,7 @@ export function bridgeRefusedFee({
   /** The last quote, for its rate into the landing coin. */
   rate?: BridgeInQuote
   symbol: string
+  label?: string
   /** The deposit fee, decimal in the landing coin, a dollar coin. */
   depositFee: string
 }): string | undefined {
@@ -364,7 +390,7 @@ export function bridgeRefusedFee({
   if (exactOutput) return whole(formatUnits(share(output ?? typed), outDecimals))
   if (dollars) return whole(formatUnits(share(typed), inDecimals))
   const usd = rate && bridgeUsdValue(rate, share(typed), outDecimals)
-  return usd !== undefined ? whole(usd) : coinFigure(share(typed), inDecimals, symbol)
+  return usd !== undefined ? whole(usd) : coinFigure(share(typed), inDecimals, symbol, label)
 }
 
 /** Where bridging opens: the profile's first chain that is not the L1. */

@@ -2,17 +2,14 @@
 /** The error table: each failure's kind, where it shows, and what it had charged. */
 import {
   operationIndex,
-  RotationFlowError,
   WalletError,
   type BackupFundingOutcome,
   type OperationRecord,
 } from "@obsidion/front-core"
 import {
   BACKUP_REFUSAL_KINDS,
-  BackupPasskeyRefusedError,
+  backupRefused,
   markPasskeyWritten,
-  parseUserAgent,
-  PROTON_PASS,
   WINDOWS_HELLO,
 } from "@obsidion/passkey-web"
 import {
@@ -23,7 +20,6 @@ import {
 } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
-  LeftoverPasskeyError,
   backupFailure,
   charged,
   failureLine,
@@ -33,14 +29,13 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { sent, signedRecord, word, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
-const IPHONE = parseUserAgent({
-  userAgent:
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
-    "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
-})
+/** A failure after the passkey was created, which leaves it on the device. */
+const leftover = (cause: unknown) =>
+  new WalletError("backupPasskey.passkeyLeftover", undefined, { cause })
 /** A record whose funding went out: still landing unless a chain fact holds it. */
 const paid = (outcome?: BackupFundingOutcome) =>
   signedRecord({ phase: "published", ...sent(outcome ? { outcome } : {}) })
@@ -66,7 +61,7 @@ describe("backupFailure", () => {
   it("names each error the flow can throw", () => {
     const kinds: [unknown, string][] = [
       [closed(), "declined"],
-      [new BackupPasskeyRefusedError("no-prf"), "refused"],
+      [backupRefused("no-prf"), "refused"],
       [new BackupCredentialIdLengthError(129), "credential-too-long"],
       [
         new AccountRecordMismatchError({ l2Address: "0x1", rollupVersion: 6n }, undefined),
@@ -75,8 +70,8 @@ describe("backupFailure", () => {
       [new BackupSetConflictError("nonce", [], []), "changed"],
       [new WalletError("account.firstPasskeyRequired"), "first-passkey"],
       [new RotationRouteNotLiveError("no subsidy"), "route-not-live"],
-      [new RotationFlowError("funding-open", "open"), "funding-open"],
-      [new RotationFlowError("not-cancellable", "landed"), "not-cancellable"],
+      [new WalletError("backupPasskey.fundingOpen", "open"), "funding-open"],
+      [new WalletError("backupPasskey.notCancellable", "landed"), "not-cancellable"],
       [new WalletError("recovery.depositUnread"), "deposit-read"],
       [new Error("rpc"), "unknown"],
     ]
@@ -86,7 +81,7 @@ describe("backupFailure", () => {
 
   it("reads the cause of a failure after creation, and marks the passkey it left", () => {
     const failure = backupFailure(
-      new LeftoverPasskeyError(new BackupCredentialIdLengthError(9)),
+      leftover(new BackupCredentialIdLengthError(9)),
       "add",
       BACKUP_PASSKEY,
     )
@@ -146,10 +141,10 @@ describe("failureScreen", () => {
   })
 
   it("keeps the refusals and the recovery's own reads on the screen they came from", () => {
-    expect(screen(new BackupPasskeyRefusedError("provider"), "add")).toBe("failed")
+    expect(screen(backupRefused("provider"), "add")).toBe("failed")
     expect(screen(new BackupCredentialIdLengthError(129), "approve")).toBe("failed")
-    expect(screen(new RotationFlowError("not-cancellable", "x"), "cancel")).toBe("inline")
-    expect(screen(new RotationFlowError("funding-open", "x"), "fund")).toBe("inline")
+    expect(screen(new WalletError("backupPasskey.notCancellable", "x"), "cancel")).toBe("inline")
+    expect(screen(new WalletError("backupPasskey.fundingOpen", "x"), "fund")).toBe("inline")
     expect(screen(new WalletError("recovery.depositUnread"), "recover")).toBe("inline")
   })
 
@@ -181,26 +176,25 @@ describe("failureLine", () => {
     // A line with no full stop of its own gets one before the leftover line.
     const failedLeft = `${panelCopy.unverifiable}. ${panelCopy.leftoverPasskey}`
     expect(line(written)).toBe(declinedLeft)
-    expect(line(new LeftoverPasskeyError(written))).toBe(declinedLeft)
-    expect(line(new LeftoverPasskeyError(new Error("seal broke")))).toBe(failedLeft)
+    expect(line(leftover(written))).toBe(declinedLeft)
+    expect(line(leftover(new Error("seal broke")))).toBe(failedLeft)
     expect(line(closed())).toBe(panelCopy.declined)
   })
 
   it("says why a passkey can't be a backup, in the refusal's own words", () => {
     for (const kind of BACKUP_REFUSAL_KINDS) {
-      const refusal = markPasskeyWritten(new BackupPasskeyRefusedError(kind))
-      if (refusal.removalAdvice) continue
-      expect(line(refusal)).toBe([refusal.message, panelCopy.leftoverPasskey].join(" "))
-      expect(line(new LeftoverPasskeyError(refusal))).toBe(line(refusal))
+      const refusal = markPasskeyWritten(backupRefused(kind))
+      if (errorCopy(refusal, "cleanup")) continue
+      expect(line(refusal)).toBe([errorCopy(refusal), panelCopy.leftoverPasskey].join(" "))
+      expect(line(leftover(refusal))).toBe(line(refusal))
     }
   })
 
   it("keeps a refusal's own removal advice instead of the leftover line", () => {
     for (const refusal of [
-      new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO }),
-      new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS, userAgent: IPHONE }),
-      new BackupPasskeyRefusedError("key-no-prf"),
+      backupRefused("no-prf", { providerName: WINDOWS_HELLO }),
+      backupRefused("key-no-prf"),
     ])
-      expect(line(markPasskeyWritten(refusal))).toBe(refusal.message)
+      expect(line(markPasskeyWritten(refusal))).toBe(errorCopy(refusal))
   })
 })
