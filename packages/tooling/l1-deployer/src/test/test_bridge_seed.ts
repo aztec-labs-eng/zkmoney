@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -17,6 +17,7 @@ import {
 } from '../bridge/parse_bridge_seed.js';
 import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { forwardingTableBeneficiary } from '../forwarding_table/forwarding_table.js';
+import { l1Artifacts } from '../lib/commands.js';
 import { addBridge, bridgeCandidate, hex, memoryStore } from './fixtures.js';
 
 type Json = Record<string, unknown>;
@@ -35,6 +36,11 @@ const unpriced = {
   maxSubsidyPerRefund: '0',
   subsidyPerProverClaim: '0',
 };
+// The forge output of @obsidion/l1-contracts that a bridge's inputs read. A checkout may hold no build of it.
+const built = () =>
+  ['FPCFunderDAI', 'PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy'].every(name =>
+    existsSync(path.join(l1Artifacts, `${name}.sol/${name}.json`)),
+  );
 
 test('every v6 bridge seed of Oxide parses to its own values and publishes the deployment bytes that it names', () => {
   for (const environment of ['v6-dev', 'v6-staging', 'v6-prod'])
@@ -87,6 +93,10 @@ test('a bridge seed carries only the sections, policies, pricing and gadget fiel
 });
 
 test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executors pay the fees' jar", async t => {
+  if (!built()) {
+    t.skip('needs the forge output of @obsidion/l1-contracts');
+    return;
+  }
   const seed = readSeed('v6-prod', 'brg-dai-v6.json');
   const document = parseSeedDocument({ ...seed, deployment: { ...seed.deployment, bridgeFactory: 'bfc-v6' } });
   const deployment = document.deployment;
