@@ -1,6 +1,6 @@
 ---
 name: plan-task
-description: Agree a plan with the engineer without changing anything, then, on an explicit go, write it to Linear as an umbrella issue with one sub-issue per PR. Use when the user describes a new task, feature, fix or refactor to build, or asks for a plan, before any code changes.
+description: Agree a plan with the engineer without changing anything, then, on an explicit go, write it to Linear as an umbrella issue with one sub-issue per PR. Use when the user asks for a plan, or to think a task through before building it.
 disallowed-tools: [Edit, Write, NotebookEdit]
 argument-hint: <task>
 ---
@@ -27,23 +27,9 @@ Iterate with the engineer. Every reply stays read-only, including agreement, a r
 
 ## After the go: write the issues
 
-1. **Check for duplicates.** Search the zk-money team with `list_issues` and the plan's key terms. If an open issue covers the umbrella or a sub-issue, show it and ask whether to reuse it.
-2. **Draw a diagram per issue** with the `excalidraw-skill` skill, and render each to PNG. Upload each through `prepare_file_upload`, then PUT the bytes with its headers verbatim within 60 seconds. Finish one upload before you prepare the next. Put the returned Markdown in the body.
-3. **Write each title and body.** The body opens with the problem and the outcome a person sees, then the diagram, then the done-when. File lists, decisions, and the implementation plan go last, in a collapsible section:
+Run the `linear-issues` skill with the agreed plan.
 
-   ```markdown
-   +++ Agent notes
-   
-   Details for the agent that implements it.
-   
-   +++
-   ```
-
-   Run a `writing-well` pass over every title and every sentence outside the agent notes.
-
-4. **Create the issues** with `save_issue`: the umbrella first, then each sub-issue with `parentId` set to the umbrella and `blockedBy` set to the sub-issue its PR stacks on. Set the project, assignee, and status only as the engineer said.
-
-Done when every issue exists, each body shows its diagram, and you have listed each issue's ID with what it does.
+Done when it has listed each issue's ID with what it does.
 
 ---
 

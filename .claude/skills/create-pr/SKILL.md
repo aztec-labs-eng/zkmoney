@@ -15,7 +15,7 @@ Run these in parallel:
 - `git status` (never `-uall`)
 - `git log origin/main..HEAD` and `git diff origin/main...HEAD`. For a branch that builds on another open PR's branch, diff against that branch instead.
 
-Find the sub-issue in the conversation, the plan or the branch name, and read it with the Linear tools. If there is none, stop and ask. Then look for a PR that already names it:
+Find the sub-issue in the conversation, the plan or the branch name, and read it with the Linear tools. If there is none, run the `linear-issues` skill for this branch, and use the sub-issue it creates. Then look for a PR that already names it:
 
 ```bash
 gh pr list --state all --search "ZKM-<n> in:title" --json number,title,state,url
