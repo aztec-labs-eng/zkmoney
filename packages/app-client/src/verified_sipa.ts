@@ -62,7 +62,7 @@ export interface SentAuthorization {
  * The witness that the authorization has on L1 now: none until its checkpoint is on L1, a checkpoint log witness until
  * its epoch is proven, then an Outbox witness until the deadline.
  */
-export type VerifiedWitness = { kind: 'none' } | { kind: 'log' | 'outbox'; witness: AuthorizationWitness };
+export type HeldWitness = { kind: 'none' } | { kind: 'log' | 'outbox'; witness: AuthorizationWitness };
 
 const WITNESS_PARAM = getAbiItem({ abi: VerifiedOxidePortalAbi, name: 'authorizeDeposit' }).inputs[3];
 
@@ -92,7 +92,7 @@ export async function readVerifiedWitness(args: {
   chain: Parameters<typeof computeAuthorizationWitness>[0]['chain'];
   l1: { client: PublicClient; rollup: Address };
   sent: SentAuthorization;
-}): Promise<VerifiedWitness> {
+}): Promise<HeldWitness> {
   const witness = await computeAuthorizationWitness({
     chain: args.chain,
     rollup: new RollupCheckpointLog(args.l1.client, args.l1.rollup),

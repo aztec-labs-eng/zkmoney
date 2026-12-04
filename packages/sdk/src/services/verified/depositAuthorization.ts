@@ -20,12 +20,12 @@ export type {
 export type { AuthorizationWitness } from "@oxide/oxide-client/authorization_witness.js"
 export {
   readVerifiedWitness,
+  type HeldWitness,
   type SentAuthorization,
-  type VerifiedWitness,
 } from "@obsidion/app-client/verified_sipa.js"
 
 /** An `authorize` call that is not sent, and the authorization it emits. */
-export interface VerifiedAuthorization {
+export interface VerifiedAuthorizeCall {
   /** The `innerCalls` of a sponsored batch. */
   innerCalls: FunctionCall[]
   authorization: DepositAuthorization
@@ -40,7 +40,7 @@ export async function buildVerifiedAuthorization(
   depositAuth: DepositAuthHandle,
   args: AuthorizeArgs,
   from: Pick<SendInteractionOptions, "from">,
-): Promise<VerifiedAuthorization> {
+): Promise<VerifiedAuthorizeCall> {
   const { call, authorization } = await buildAuthorizeCall(depositAuth, args, from)
   return { innerCalls: (await call.request()).calls, authorization }
 }

@@ -26,9 +26,9 @@ import { DEPOSIT_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwardi
 import { type BroadcastL1Operation, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
 import {
+  type HeldWitness,
   type SentAuthorization,
   type VerifiedSipa,
-  type VerifiedWitness,
   buildVerifiedAuthorization,
   buildVerifiedSweepBroadcast,
   buildVerifiedSweepOperation,
@@ -67,7 +67,7 @@ const FACTORY_ABI = [...VerifiedDepositSIPAFactoryAbi, ...VerifiedOxidePortalAbi
 export type SuiteSipa = VerifiedSipa & { account: AztecAddress; salt: Fr };
 
 /** A sweep operation and the witness that it carries. */
-export type VerifiedSweep = { operation: BroadcastL1Operation } & Exclude<VerifiedWitness, { kind: 'none' }>;
+export type VerifiedSweep = { operation: BroadcastL1Operation } & Exclude<HeldWitness, { kind: 'none' }>;
 
 export interface VerifiedDepositSetup {
   rollupSetup: RollupSetup;
