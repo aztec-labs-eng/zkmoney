@@ -62,6 +62,7 @@ import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { AskSheet } from "../AskSheet/AskSheet"
+import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
@@ -113,8 +114,9 @@ type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: st
 
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, Add money, an activity item's
- * detail, a request to a contact from their page, an open request's from its bubble, or the pay
- * sheet with the account it opened on, since it outlives a page that loses the account.
+ * detail, a request to a contact from their page, a contact's or saved wallet's rename, an open
+ * request's from its bubble, or the pay sheet with the account it opened on, since it outlives a
+ * page that loses the account.
  */
 type PageSheet =
   | { kind: "send" }
@@ -122,6 +124,7 @@ type PageSheet =
   | { kind: "addFunds" }
   | { kind: "detail"; item: ActivityItem }
   | { kind: "ask"; tag: string }
+  | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
 
@@ -582,6 +585,12 @@ export function Root({
       />
     ) : account && pageSheet?.kind === "ask" ? (
       <AskSheet engine={engine} tag={pageSheet.tag} onClose={() => closeSheet(pageSheet)} />
+    ) : account && pageSheet?.kind === "rename" ? (
+      <RenameSheet
+        engine={engine}
+        renamed={pageSheet.renamed}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : account && pageSheet?.kind === "receive" ? (
       <ReceiveSheet
         onYourself={() => openSheet({ kind: "addFunds" })}
@@ -650,6 +659,7 @@ export function Root({
       !consentAnswered &&
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
+  const walletOpen = tab === "wallet" && !over && !sheet && !scanning
   return (
     <>
       <Shell
@@ -694,11 +704,11 @@ export function Root({
             over?.kind === "l1Wallet" && account ? (
               <L1WalletScreen
                 key={over.address}
-                engine={engine}
                 account={account}
                 address={over.address}
                 onBack={() => setOver(undefined)}
                 onSend={(address) => pay({ kind: "address", address })}
+                onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                 onOpen={openDetail}
               />
             ) : (
@@ -713,6 +723,7 @@ export function Root({
                   onRemoved={openContacts}
                   onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
                   onRequest={(tag) => openSheet({ kind: "ask", tag })}
+                  onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                   onOpen={openDetail}
                   onOpenRequest={(request) => openSheet({ kind: "request", request })}
                 />
@@ -749,7 +760,7 @@ export function Root({
                           l1Wallets={account?.contacts?.l1Wallets}
                           paused={paused}
                           reports={engine.reports}
-                          open={tab === "wallet" && !over && !sheet && !scanning}
+                          open={walletOpen}
                           onRetry={pay}
                           paymentProgress={paymentProgress}
                           onClaimAgain={
@@ -764,6 +775,7 @@ export function Root({
                   receive={page.receive}
                   send={page.send}
                   payment={paymentRow(payment, account?.activity, Date.now())}
+                  open={walletOpen}
                   guest={page.guest}
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}

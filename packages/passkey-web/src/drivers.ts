@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { BackupKeyCreation, PrfSlot } from "@obsidion/core/types"
 import {
   type PasskeyAssertResult,
@@ -9,6 +9,7 @@ import {
   extensionAnswersPasskeys,
 } from "./ceremony/passkeyCeremony.js"
 import { bytesToBase64Url } from "./ceremony/bytes.js"
+import { decodeUserHandle } from "./ceremony/userHandle.js"
 import type { BackupAddChoice } from "./options/backupAddOptions.js"
 import {
   BACKUP_CANDIDATES,
@@ -18,8 +19,10 @@ import {
   backupCreationFacts,
   backupPrfFrom,
   backupProviderAllowed,
+  backupSignInFacts,
   sameBackupManager,
 } from "./rules/backupAdmission.js"
+import { recoverPubkeyFromAssertions } from "./ceremony/pubkeyRecovery.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./browser/devicePosture.js"
 import type { UserAgentInfo } from "./browser/userAgentInfo.js"
@@ -28,6 +31,7 @@ import type { LocalManager } from "./rules/laptopCreation.js"
 import { mislabelledAssertion, mislabelledCreation } from "./browser/passkeyCapabilities.js"
 import {
   BackupPasskeyRefusedError,
+  ExistingBackupRefusedError,
   IncompleteCreationError,
   LaptopPasskeyRefusedError,
   NoPrfError,
@@ -44,6 +48,7 @@ import {
   providerAllowed,
   providerNameFor,
   providerSlugFor,
+  isNonDiscoverable,
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
@@ -55,6 +60,7 @@ import {
   checkCreationRoute,
   creationHintsFor,
   creationTimeoutMs,
+  impliedKeyTransports,
   isSecurityKey,
   offerableTransports,
   requestedAttachment,
@@ -112,11 +118,6 @@ export type PasskeyCreationOptions = {
    * sets it, and only that pick admits a Proton Pass answer on a laptop.
    */
   extensionAllowed?: true
-  /**
-   * Managers this build does not offer. A laptop's row arrives already filtered; a phone has no
-   * row, so the driver refuses them here.
-   */
-  withdrawnManagers?: readonly LocalManager[]
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -144,6 +145,8 @@ export type PasskeyCreation = {
   securityKey: boolean
   /** The flag the backup gate passed; false means no other device can ever read the passkey. */
   backupEligible: boolean
+  /** The authenticator keeps nothing a browser finds without the credential id. */
+  nonDiscoverable?: true
 }
 
 /**
@@ -265,7 +268,6 @@ export async function runPasskeyCreation(
         osFamily: options.userAgent?.osFamily,
         localManagers,
         extensionAllowed: options.extensionAllowed,
-        withdrawn: options.withdrawnManagers,
       })
     const route = {
       posture,
@@ -387,6 +389,9 @@ export async function runPasskeyCreation(
       }),
       // Read after the gate above, so false is a device-bound passkey the gate exempted.
       backupEligible: evidence.backupEligible === true,
+      ...(isNonDiscoverable({ ...created, osFamily: options.userAgent?.osFamily }) && {
+        nonDiscoverable: true as const,
+      }),
     }
   } catch (err) {
     forgetCredential(rpId, reported.credentialId)
@@ -599,10 +604,92 @@ export async function runBackupPasskeyCreation(
       prfOutput: read.prfOutput,
       securityKey,
       facts: backupCreationFacts(created),
+      ...(isNonDiscoverable({ ...created, osFamily: options.userAgent?.osFamily }) && {
+        nonDiscoverable: true as const,
+      }),
     }
   } catch (err) {
     forgetCredential(rpId, created.credentialId)
     throw markPasskeyWritten(err)
+  }
+}
+
+export type ExistingBackupAssertionOptions = {
+  rpId: string
+  /** The sign-up passkey's credential id: the backup picked must be another passkey. */
+  signUpCredentialId: string
+  /** The account's tag, which a backup made for it carries in its user handle. */
+  tag: string
+  /** A fresh challenge for each of the two assertions. */
+  challenge: () => Promise<Uint8Array> | Uint8Array
+  observe?: CeremonyObserver
+  /** Ends the pick wherever it is, its second prompt included. */
+  signal?: AbortSignal
+}
+
+export type ExistingBackupPasskey = BackupKeyCreation & {
+  /** The assertion that picked the backup and read its PRF. */
+  asserted: PasskeyAssertResult
+  /** The second assertion, which settles the backup's public key. */
+  settled: PasskeyAssertResult
+  facts: BackupPasskeyFacts
+}
+
+/**
+ * Pick a backup passkey the account already has from the browser's list of passkeys, and read what
+ * sealing the master key to it needs: its PRF output, and its public key, which the two assertions'
+ * signatures share. An assertion carries no provider id, so the provider and same-manager gates a
+ * new backup passes have nothing to read here; the PRF and user-verified gates apply as they do to a
+ * new backup. The sign-up passkey is refused, since it can't back itself up, and so is a passkey
+ * whose user handle names another account: the master key is never sealed to it.
+ */
+export async function runExistingBackupAssertion(
+  ceremony: PasskeyCeremony,
+  options: ExistingBackupAssertionOptions,
+): Promise<ExistingBackupPasskey> {
+  const { rpId } = options
+  const ending = options.signal ? { signal: options.signal } : {}
+  const asserted = await ceremony.assert({
+    rpId,
+    challenge: await options.challenge(),
+    ...ending,
+    ...(await prfSalts()),
+  })
+  await options.observe?.({ phase: "asserted", result: asserted })
+  if (asserted.credentialId === options.signUpCredentialId)
+    throw new ExistingBackupRefusedError("sign-up")
+  if (decodeUserHandle(asserted.userHandle) !== options.tag)
+    throw new ExistingBackupRefusedError("other-account")
+  const read = backupPrfFrom(asserted)
+  if (!read) throw new ExistingBackupRefusedError("no-prf")
+  if (asserted.userVerified !== true) throw new ExistingBackupRefusedError("unverified")
+  const settled = await ceremony.assert({
+    rpId,
+    challenge: await options.challenge(),
+    credentialIds: [asserted.credentialId],
+    ...ending,
+  })
+  await options.observe?.({ phase: "chained", result: settled })
+  if (settled.credentialId !== asserted.credentialId) throw new WalletError("passkey.unasked")
+  const pubkey = await recoverPubkeyFromAssertions(asserted, settled)
+  options.signal?.throwIfAborted()
+  // An assertion carries no transports: a device-bound answer from another device reads as a key,
+  // as a key with nothing recorded for it is read everywhere else.
+  const transports = impliedKeyTransports(asserted)
+  return {
+    created: {
+      credentialId: asserted.credentialId,
+      pubkey,
+      transports,
+      userHandle: asserted.userHandle ?? new Uint8Array(),
+      ...(asserted.backupEligible !== undefined && { backupEligible: asserted.backupEligible }),
+    },
+    slot: read.slot,
+    prfOutput: read.prfOutput,
+    securityKey: transports !== undefined,
+    asserted,
+    settled,
+    facts: backupSignInFacts(asserted),
   }
 }
 

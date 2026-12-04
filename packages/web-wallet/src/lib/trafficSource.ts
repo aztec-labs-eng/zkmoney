@@ -129,7 +129,7 @@ export interface Landing {
   /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
   stamp(): void
   /** A payment link turned out to pay for the account. */
-  markTicket(now?: number): void
+  markTicket(now: number): void
 }
 
 /**
@@ -137,7 +137,7 @@ export interface Landing {
  * visit leaves untagged keeps the value from a visit in the last hour, so a reload or a second tab
  * stays attributed.
  */
-export function captureLanding(now = Date.now()): Landing {
+export function captureLanding(now: number): Landing {
   const current = attribution(window.location.href, document.referrer, currentIsXInAppBrowser())
   const stored = readStored(now)
   let landing: Attribution = {
@@ -172,7 +172,7 @@ export function captureLanding(now = Date.now()): Landing {
     attribution: () => landing,
     withSource,
     stamp,
-    markTicket(at = Date.now()) {
+    markTicket(at) {
       landing = { ...landing, channel: "ticket" }
       store(landing, at)
     },

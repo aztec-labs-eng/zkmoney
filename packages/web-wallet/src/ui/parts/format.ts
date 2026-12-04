@@ -96,12 +96,12 @@ export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): 
 export const HIDDEN_BALANCE = "$••••••"
 
 /** One timestamp shape for every activity row, over front-core's date/time labels. */
-export function rowTimestamp(ms: number): string {
-  return `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`
+export function rowTimestamp(ms: number, now: number): string {
+  return `${formatDateLabel(ms, now)}, ${formatTimeLabel(ms)}`
 }
 
 /** `Just now` / `5m ago` / `2h ago` / `Yesterday` / `3d ago`; older rows read as a date. */
-export function relativeTimeLabel(ms: number, now = Date.now()): string {
+export function relativeTimeLabel(ms: number, now: number): string {
   const minutes = Math.floor((now - ms) / 60_000)
   if (minutes < 1) return "Just now"
   if (minutes < 60) return `${minutes}m ago`
@@ -109,5 +109,5 @@ export function relativeTimeLabel(ms: number, now = Date.now()): string {
   if (hours < 24) return `${hours}h ago`
   const days = Math.floor(hours / 24)
   if (days === 1) return "Yesterday"
-  return days < 7 ? `${days}d ago` : formatDateLabel(ms)
+  return days < 7 ? `${days}d ago` : formatDateLabel(ms, now)
 }

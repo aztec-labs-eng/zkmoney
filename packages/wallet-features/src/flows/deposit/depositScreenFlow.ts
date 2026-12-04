@@ -23,7 +23,7 @@ import {
   amountBucket,
   clockPasses,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
 import type { SipaAddresses } from "./sipaAddresses"
 import {
@@ -57,7 +57,7 @@ export interface DepositScreenInputs {
   watching: boolean
   /** The picked coin's decimals, and those of the row token the rail reads balances in. */
   decimals: { coin: number; settlement: number }
-  /** Leaves the screen: the registration's funds landed, and Home carries its progress. */
+  /** Leaves Home's sheet: the registration's funds landed, and Home carries its progress. */
   leave: () => void
 }
 
@@ -199,11 +199,7 @@ export function openDepositScreenFlow(
       const { error } = entry.get()
       if (error === undefined || error === failure) return
       failure = error
-      const { telemetry } = platform
-      telemetry.event("action_failed", {
-        action: "deposit:facts",
-        code: failureCode(error),
-      })
+      actionFailed(platform.telemetry.event, "deposit:facts", error)
     }
     quoted = { entry, off: entry.subscribe(report) }
   }
@@ -365,7 +361,11 @@ export function openDepositScreenFlow(
     entry: (entry) => dispatch({ type: "entry", entry, startKey: latest().startKey }),
     sender: (saved) => dispatch({ type: "sender", saved }),
     pick: (step) => dispatch({ type: "picking", step }),
-    open: (sheet) => dispatch({ type: "open", sheet }),
+    open(sheet) {
+      // A withheld address is never funded: its broadcast lands first. Nor is a paused one.
+      if (sheet.kind === "fund" && (shown()?.withheld || shown()?.paused)) return
+      dispatch({ type: "open", sheet })
+    },
     shut,
     close() {
       dropHandOff()

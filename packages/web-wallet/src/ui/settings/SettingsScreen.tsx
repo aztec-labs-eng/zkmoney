@@ -15,7 +15,6 @@ import {
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../parts/FeedbackModals"
@@ -204,24 +203,21 @@ export function SettingsScreen() {
             }
           />
           <PasskeysRow onClick={() => setModal("passkeys")} />
-          {/* Only adding a backup passkey makes an entry. */}
-          {(backupPasskeySettingsEnabled || historyRow !== "none") && (
-            <SettingsRow
-              icon="history-clock"
-              label={historyCopy.title}
-              onClick={() => setModal("history")}
-              trailing={
-                <>
-                  {historyRow === "found" ? (
-                    <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
-                  ) : (
-                    <Trailing>{historyCopy.row[historyRow]}</Trailing>
-                  )}
-                  <RowChevron />
-                </>
-              }
-            />
-          )}
+          <SettingsRow
+            icon="history-clock"
+            label={historyCopy.title}
+            onClick={() => setModal("history")}
+            trailing={
+              <>
+                {historyRow === "found" ? (
+                  <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
+                ) : (
+                  <Trailing>{historyCopy.row[historyRow]}</Trailing>
+                )}
+                <RowChevron />
+              </>
+            }
+          />
           <SettingsRow
             icon="link"
             label="Network"

@@ -21,6 +21,8 @@ export interface LiveActivityWidget {
    * Whether iOS holds the payment as a continued processing task (the native module's
    * `onWorkHeld`), which shows its own card in the Dynamic Island and on the Lock Screen. While it
    * does, this activity ends and shows nothing more of the payment, so the phone shows one card.
+   * When iOS ends that task first, or the person stops it, the activity starts again at the next
+   * step the app describes, which iOS allows only with the app in front.
    */
   held(byIos: boolean): void
   /** The app can no longer follow the payment while the person is away. */
@@ -85,7 +87,7 @@ export function showLiveActivityWidget(
 ): LiveActivityWidget {
   for (const leftover of factory.getInstances()) void leftover.end("immediate").catch(ignore)
   let activity: LiveActivity<LiveActivityWidgetProps> | undefined
-  /** iOS shows its own card for the payment, until the payment ends. */
+  /** iOS shows its own card for the payment, until the payment ends or iOS ends that card. */
   let iosCard = false
   let props: LiveActivityWidgetProps | undefined
   /** Stops the beat that tells the activity its words are still current, while it beats. */
@@ -111,8 +113,8 @@ export function showLiveActivityWidget(
       }, BEAT_MS)
     },
     held(byIos) {
+      iosCard = byIos
       if (!byIos) return
-      iosCard = true
       stopBeating()
       void activity?.end("immediate").catch(ignore)
       activity = undefined

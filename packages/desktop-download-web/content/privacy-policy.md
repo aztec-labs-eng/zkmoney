@@ -30,8 +30,11 @@ without exposing public transaction links between your source and destination ad
 The core function of our Services rely on zero-knowledge cryptography. This architectural choice
 ensures that:
 
-- Your sensitive transaction details are never revealed on-chain.
-- Your private inputs never leave your local environment.
+- Money you send between zk.money accounts reveals no amount and no name on a public chain.
+  Deposits and withdrawals are Ethereum transactions, so their amounts and addresses are public.
+- Your signing keys never leave your device. To check each transaction, the wallet sends its private
+  details, encrypted, to an Oxide enclave, which keeps nothing once it answers. The wallet also
+  reads your balance from an Aztec node, which can link those reads to one account.
 
 ## I. Scope of Privacy Policy
 
@@ -62,7 +65,8 @@ Services:
   wallet address to access the Services, we process that public address to enable wallet connection,
   surface on-chain positions and activity, and facilitate on-chain interactions you initiate. We do
   not have access to your private keys or seed phrase and cannot initiate transactions on your
-  behalf.
+  behalf. We send that address, and any Ethereum address you withdraw to, to our screening provider,
+  Predicate, to check it against a sanctions policy.
 - **Technical and Device Information.** We and our Third-Party Services may automatically collect
   technical information when you access the Site, such as IP address (which may be truncated or
   anonymized where configured), browser type, operating system, device type, language preferences,
@@ -71,25 +75,25 @@ Services:
 - **Fees.** With respect to any paid feature (if and once available), we (or our third-party payment
   processor) collect information necessary to process your transaction, such as your name, billing
   address, email address, and/or payment card details. Payment card information is collected and
-  processed directly by our third-party payment processor and is not stored on our servers. We
-  retain records of transactions, subscription tier, billing cycle, and payment history to manage
-  your handle, process renewals or cancellations, provide receipts, prevent fraud, and comply with
-  tax and accounting obligations.
+  processed directly by our third-party payment processor and is not stored on our servers. Today
+  the only fee of this kind is a one-time handle registration fee, paid on-chain out of the deposit
+  that claims the handle, with no subscription and no renewal.
 - **Referral Program Information.** If you participate in our referral programs, we may collect
   information necessary to attribute and credit referrals, including the identities of the referring
   and referred handles.
 - **Usage Data.** We may collect information about your interactions with the Site and the Services,
   such as pages viewed, features used, links clicked, time and duration of visits, and referral
   sources. We use this information to operate, maintain, and improve the Services, including user
-  experience and performance.
+  experience and performance. The wallet sends usage data only if you choose “Share anonymous data”. Sign-up and login steps, and one wallet visit a day, are
+  counted either way, with no identifier. Our analytics service passes usage data on to PostHog. An
+  error report is sent only when you choose to send one, and it may be passed on to Sentry, in the
+  United States.
 - **Location Data.** We may derive coarse location information from IP addresses or similar signals
   to enforce geographic restrictions, such as blocking access from jurisdictions where use of the
-  Services is not permitted under our Terms of Use.
+  Services is not permitted under our Terms of Use. If you share usage data, we also record the country and region each usage event comes from.
 - **On-Chain Data.** We may surface publicly available on-chain information associated with your
   connected Wallet or other electronic wallet, including transaction hashes, amounts, timestamps,
-  positions, block proposals submitted by builders (block headers, bid amounts, builder identities),
-  block contents for verification purposes, MEV-Boost configuration details from validator
-  connections, and funding or fee activity.
+  positions, and funding or fee activity.
 - **Cookies and Similar Technologies.** We and our third-party infrastructure and analytics
   providers may use cookies, pixels, web beacons, and similar technologies to collect and store the
   types of information described above. Further information can be found in the “Cookie Policy”
@@ -169,17 +173,16 @@ Policy:
 We may use cookies and similar tracking technologies (“Cookies”) to automatically track user
 activity. Cookies help us authenticate requests, remember preferences, enhance performance and
 security, and understand how the Site is used. Cookies are small pieces of data placed on your
-computer, phone, or other device that you use to access the Services. A banner or other tool will be
-presented to you to make decisions about Cookies that are not strictly necessary. You also have the
+computer, phone, or other device that you use to access the Services. The zk.money wallet sets no
+cookies. It asks before it shares usage data: choose “No thanks” to decline, or turn off “Share
+anonymous usage data” in Settings at any time. You also have the
 ability to manage Cookies through your personal browser settings. Please be aware that disabling
 certain Cookies may impair Site or Services functionalities.
 
 ## VII. Artificial Intelligence
 
-Artificial intelligence (“AI”) technologies, such as those provided by our AI platform providers,
-OpenAI, Anthropic, Google, and AWS are used to operate the chat and/or user input/prompt features
-that you can use to communicate with us and/or input your prompts and other data through the Site or
-Services. WE ADVISE AGAINST SHARING PERSONAL INFORMATION IN CHATBOT INTERACTIONS.
+The Services do not include any chat or prompt feature that uses artificial intelligence (“AI”).
+The feedback and bug report forms in Settings send your message to us by email.
 
 ## VIII. Legal Bases for Processing (For EEA and other Users)
 
@@ -353,8 +356,7 @@ OF YOUR PERSONAL INFORMATION, EXCEPT TO THE EXTENT SUCH LIABILITY CANNOT BE EXCL
 UNDER APPLICABLE LAW. ANY LIMITATIONS OF LIABILITY SET FORTH IN THE TERMS OF USE ARE INCORPORATED
 HEREIN BY REFERENCE.
 
-**Your Obligations.** You may log in to your account using third-party credentials or by connecting
-a digital asset wallet. We may use authentication technologies to register or authenticate you and
+**Your Obligations.** You sign in to your account with a passkey, which your device or password manager stores. We may use authentication technologies to register or authenticate you and
 enable you to use the Site. You are responsible for preventing unauthorized access to your Wallet,
 other electronic wallet, account, and personal information by appropriately safeguarding all
 credentials and access methods associated with your use of the Services and the Site, including

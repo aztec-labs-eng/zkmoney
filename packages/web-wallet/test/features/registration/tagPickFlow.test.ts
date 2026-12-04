@@ -53,7 +53,7 @@ function sheet(over: Partial<TagPickDeps> = {}) {
   const fired: [string, unknown][] = []
   const flow = openTagPickFlow({
     page,
-    screen: "deposit",
+    screen: "settings",
     fire: (event, props) => void fired.push([event, props]),
     ...over,
   })

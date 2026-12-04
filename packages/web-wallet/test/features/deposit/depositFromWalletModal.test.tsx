@@ -12,9 +12,9 @@ import {
   type UsdValuation,
   type DepositTokenOption,
   type L1TokenBalance,
-  WalletError,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+import type { fundDeposit } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import {
   MAINNET_DAI,
   MAINNET_USDC,
@@ -49,11 +49,13 @@ type DepositParams = {
   beforeApprove?: (submission: string) => Promise<void>
   record?: boolean
 }
-const deposit = vi.fn(async (_params: DepositParams) => ({
-  txHash: "0x01",
-  address: "0xdeadbeef",
-  name: "alice",
-}))
+const deposit = vi.fn(
+  async (_params: DepositParams): ReturnType<typeof fundDeposit> => ({
+    txHash: "0x01",
+    address: "0xdeadbeef",
+    name: "alice",
+  }),
+)
 
 const useL1TokenBalance = vi.hoisted(() => vi.fn())
 const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
@@ -334,12 +336,7 @@ describe("DepositFromWalletModal", () => {
   })
 
   it("clears a rejected transfer's balance on the next read, even one that reads the same", async () => {
-    const { raw, display, symbol, decimals } = holds("2")
-    deposit.mockRejectedValueOnce(
-      new WalletError("deposit.insufficientBalance", undefined, {
-        data: { raw: String(raw), display, symbol, decimals: String(decimals) },
-      }),
-    )
+    deposit.mockResolvedValueOnce({ shortfall: holds("2") })
     await render("0.5")
     await type("5")
     await act(async () => button("Review").click())
