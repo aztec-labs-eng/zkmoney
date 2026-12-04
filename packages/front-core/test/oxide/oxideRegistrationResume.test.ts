@@ -4,7 +4,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Address, Hex } from "viem"
 
+import {
+  assembleAccountRecords,
+  decodeRecordChunk,
+  openRecoveryPayload,
+  RecoveryEntryKind,
+  recoveryKey,
+} from "@obsidion/sdk"
 import { WalletError } from "../../src/engine/errors"
+import { recoverySecret } from "../../src/engine/recovery/accountRecovery"
 import {
   rebuildRegistrationBroadcast,
   resumeOxideRegistration,
@@ -15,12 +23,16 @@ import {
   BACKUP_CREDENTIAL,
   DERIVATION,
   FACTORY,
+  MSK,
   NO_NAME,
   OTHER_SIPA,
   OWNER,
+  R1KEY,
   RECORD,
   REGISTRY,
   SIPA,
+  TICKET_TERMS,
+  passkeyFactsOf,
   recordAt,
   registrationStore,
   resumeDeps,
@@ -276,6 +288,69 @@ describe("rebuildRegistrationBroadcast", () => {
       expect((await at(SIPA))?.retries).toBe(1)
     },
   )
+
+  it("writes the record's terms to the account record, as the session did", async () => {
+    const session = sessionDeps({ termsOf: () => TICKET_TERMS })
+    const out = await startOxideRegistrationSession(session.deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { deps, record } = resumeDeps((await session.at(SIPA))!)
+    const result = await rebuildRegistrationBroadcast(deps, record, signDeps())
+    if (result.kind !== "payload") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = result.payload.recovery
+      .filter((entry) => entry.tag.equals(key.tag))
+      .map((entry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.terms).toEqual({
+      deadline: TICKET_TERMS.deadline,
+      signed: { minDeposit: 0n, reduced: true },
+      paylink: { id: TICKET_TERMS.paylinkId, deposit: false },
+    })
+    expect(result.payload.recovery).toEqual(out.payload.recovery)
+  })
+
+  it("writes where each passkey lives to the account record, as the session did", async () => {
+    const session = sessionDeps({ backup: BACKUP, passkeyFacts: passkeyFactsOf })
+    const out = await startOxideRegistrationSession(session.deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { deps, record } = resumeDeps((await session.at(SIPA))!)
+    const result = await rebuildRegistrationBroadcast(
+      deps,
+      record,
+      signDeps(undefined, [], passkeyFactsOf),
+    )
+    if (result.kind !== "payload") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = result.payload.recovery
+      .filter((entry) => entry.tag.equals(key.tag))
+      .map((entry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys.map((k) => k.facts)).toEqual([
+      passkeyFactsOf(R1KEY),
+      passkeyFactsOf(BACKUP.pubkey),
+    ])
+    expect(result.payload.recovery).toEqual(out.payload.recovery)
+  })
+
+  it("lists the passkeys of a record an older build saved without the flag, as the device flags them", async () => {
+    const session = sessionDeps({
+      nonDiscoverable: true,
+      backup: { ...BACKUP, nonDiscoverable: true },
+    })
+    const out = await startOxideRegistrationSession(session.deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { nonDiscoverable: _flag, backup, ...older } = (await session.at(SIPA))!
+    const { deps, record } = resumeDeps({
+      ...older,
+      backup: { ...BACKUP, ...backup, nonDiscoverable: undefined },
+    })
+    const unflagged = await rebuildRegistrationBroadcast(deps, record, signDeps())
+    expect(unflagged).not.toEqual({ kind: "payload", payload: out.payload })
+    const flagged = await rebuildRegistrationBroadcast(
+      deps,
+      record,
+      signDeps(undefined, [R1KEY, BACKUP.pubkey]),
+    )
+    expect(flagged).toEqual({ kind: "payload", payload: out.payload })
+  })
 
   it.each([
     [

@@ -18,6 +18,7 @@ import {
 import {
   SWITCH_WAIT_MS,
   openFundFlow,
+  type FundDeps,
   type FundInputs,
 } from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
 import {
@@ -52,12 +53,11 @@ const admission = admitDeposit(
   },
 )
 const balance = { raw: 10n ** 18n, value: 1, decimals: 18, symbol: "DAI", display: "1" }
+const SENT = `0x${"12".repeat(32)}` as Hex
+/** What a transfer the wallet sent resolves with. */
+const FUNDED = { txHash: SENT, address: `0x${"5e".repeat(20)}` as Hex, name: "alice.oxide.eth" }
 
-function world(
-  fundDeposit: (params: FundDepositParams) => Promise<unknown>,
-  chainId = 1,
-  payee?: string,
-) {
+function world(fundDeposit: FundDeps["fundDeposit"], chainId = 1, payee?: string) {
   const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => 1 })
   const view = memoryStore<L1WalletView>({
     account: ACCOUNT,
@@ -131,7 +131,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("Send on the wrong chain", () => {
   it("switches the wallet's chain, waits for the wallet to report it, then transfers", async () => {
-    const fundDeposit = vi.fn(async () => ({}))
+    const fundDeposit = vi.fn(async () => FUNDED)
     const { flow, view, switchNetwork } = world(fundDeposit, 8453)
     const sending = flow.send()
     await settle()
@@ -145,7 +145,7 @@ describe("Send on the wrong chain", () => {
   })
 
   it("stops waiting the moment the wallet reports the chain, long before the deadline", async () => {
-    const fundDeposit = vi.fn(async () => ({}))
+    const fundDeposit = vi.fn(async () => FUNDED)
     const { flow, view, tick } = world(fundDeposit, 8453)
     const sending = flow.send()
     await settle()
@@ -159,7 +159,7 @@ describe("Send on the wrong chain", () => {
   })
 
   it("says to switch by hand when the wallet never reports the chain", async () => {
-    const fundDeposit = vi.fn(async () => ({}))
+    const fundDeposit = vi.fn(async () => FUNDED)
     const { flow, tick } = world(fundDeposit, 8453)
     const sending = flow.send()
     await settle()
@@ -173,7 +173,7 @@ describe("Send on the wrong chain", () => {
   })
 
   it("goes back to the review when the wallet refuses the switch", async () => {
-    const fundDeposit = vi.fn(async () => ({}))
+    const fundDeposit = vi.fn(async () => FUNDED)
     const { flow, switchNetwork } = world(fundDeposit, 8453)
     switchNetwork.mockResolvedValueOnce(false)
     await flow.send()
@@ -181,7 +181,7 @@ describe("Send on the wrong chain", () => {
   })
 
   it("stops waiting once the sheet closes", async () => {
-    const fundDeposit = vi.fn(async () => ({}))
+    const fundDeposit = vi.fn(async () => FUNDED)
     const { flow, sheet } = world(fundDeposit, 8453)
     const sending = flow.send()
     await settle()
@@ -204,11 +204,7 @@ describe("a send that stops before any transfer", () => {
 
   it("keeps the wallet's reported balance on the form until a later read", async () => {
     const short = { raw: 10n ** 17n, value: 0.1, decimals: 18, symbol: "DAI", display: "0.1 DAI" }
-    const { flow } = world(async () => {
-      throw new WalletError("deposit.insufficientBalance", undefined, {
-        data: { raw: String(short.raw), display: short.display, symbol: "DAI", decimals: "18" },
-      })
-    })
+    const { flow } = world(async () => ({ shortfall: short }))
     await flow.send()
     expect(flow.state.get().phase).toBe("form")
     expect(selectShortfall(flow.state.get(), balance)).toEqual(short)
@@ -266,12 +262,12 @@ describe("a send that stops before any transfer", () => {
   it("hands a broadcast transfer to the caller, and its failure after that", async () => {
     const broken = new Error("reverted")
     const { flow, callbacks, report } = world(async (params) => {
-      params.onSubmitted?.(`0x${"12".repeat(32)}`)
+      params.onSubmitted?.(SENT)
       throw broken
     })
     await flow.send()
     expect(callbacks.onSent).toHaveBeenCalledWith(
-      expect.objectContaining({ txHash: `0x${"12".repeat(32)}`, amount: "2.25" }),
+      expect.objectContaining({ txHash: SENT, amount: "2.25" }),
     )
     expect(callbacks.onSendFailed).toHaveBeenCalledOnce()
     expect(report).toHaveBeenCalledWith(broken, "deposit:confirm")
@@ -279,8 +275,10 @@ describe("a send that stops before any transfer", () => {
 })
 
 describe("the sending wallet", () => {
-  const broadcast = async (params: FundDepositParams) =>
-    params.onSubmitted?.(`0x${"12".repeat(32)}`)
+  const broadcast = async (params: FundDepositParams) => {
+    params.onSubmitted?.(SENT)
+    return FUNDED
+  }
 
   it("joins the saved wallets once the transfer is broadcast", async () => {
     const { flow, contacts } = world(broadcast)

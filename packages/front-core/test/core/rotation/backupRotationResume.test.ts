@@ -50,7 +50,9 @@ describe("resume: reconciliation before any precondition", () => {
     expect(corrupt).toMatchObject({ phase: "attention", attention: "corrupt" })
     world.balance = 1n
     expect(cancellable(corrupt, await landing(corrupt))).toBe(true)
-    await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect(await store.get(OWNER)).not.toBeNull()
     world.balance = 0n
     await cancelRotation(deps, corrupt)
@@ -273,7 +275,9 @@ describe("resume: reconciliation before any precondition", () => {
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "signed" })
     expect(cancellable(parked, await landing(parked))).toBe(false)
-    await expect(cancelRotation(deps, parked)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, parked)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect((await store.get(OWNER))?.rotation?.sharedSecretSalt).toBe(
       storedRotation().sharedSecretSalt,
     )
