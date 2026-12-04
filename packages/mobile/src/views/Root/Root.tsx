@@ -440,7 +440,9 @@ export function Root({
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
   // src/logic/payment/sends.ts), and a send's sheet closes on it.
   useWhenTrue(!!claiming?.carried, () => open("wallet"))
-  useWhenTrue(!!sent?.carried, () => {
+  // A payment that stopped while its sheet was away, on a sign-out, leaves nothing to show.
+  useWhenTrue(sent?.step !== "asked" && !!sent?.stopped, closePay)
+  useWhenTrue(sent?.step === "asked" && !!sent.carried, () => {
     closePay()
     open("wallet")
   })
