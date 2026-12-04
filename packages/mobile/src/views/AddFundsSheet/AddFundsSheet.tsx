@@ -82,6 +82,7 @@ export function AddFundsSheet({
         options={(OTHER_NETWORKS ? NETWORKS : [network]).map((n) => ({
           key: n,
           name: n === network ? name : copy.networks[n],
+          chain: n,
         }))}
         current={network}
         onPick={(n) => setNetwork(n as Network)}

@@ -13,6 +13,8 @@ export interface NetworkOption {
   key: string
   name: string
   line?: string
+  /** The chain whose logo shows, when the name is not one, such as a test network's. */
+  chain?: string
 }
 
 export interface NetworkPickerProps {
@@ -39,7 +41,7 @@ export function NetworkPicker({ label, change, options, current, onPick }: Netwo
       <GroupLabel>{label}</GroupLabel>
       {shown && (
         // No label: one would make the row a single element, and VoiceOver could not reach Change.
-        <ListRow leading={<ChainIcon chain={shown.name} size={40} />}>
+        <ListRow leading={<ChainIcon chain={shown.chain ?? shown.name} size={40} />}>
           <Text variant="label" style={styles.grow}>
             {shown.name}
           </Text>
@@ -58,7 +60,7 @@ export function NetworkPicker({ label, change, options, current, onPick }: Netwo
             <ListRow
               key={o.key}
               size="large"
-              leading={<ChainIcon chain={o.name} size={32} />}
+              leading={<ChainIcon chain={o.chain ?? o.name} size={32} />}
               title={o.name}
               subtitle={o.line}
               onPress={() => {
