@@ -108,7 +108,12 @@ export interface BridgedActions {
   cancelPaylink: { params: { id: string }; result: Sent }
   /**
    * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
-   * oxide's relayer pays on L1, less its fee. It asks for one signature.
+   * oxide's relayer pays on L1, less its fee, and saves the address as the account's wallet unless
+   * it is `someoneElse`'s. To another chain, `submitBridgeOut`, priced again first: one that lands
+   * too much less than `lands`, the reviewed quote's, refuses. It asks for one signature.
    */
-  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo; result: Sent }
+  withdraw: {
+    params: Pick<Payment, "amount"> & WithdrawTo & { lands?: string; someoneElse?: boolean }
+    result: Sent
+  }
 }

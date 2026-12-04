@@ -74,6 +74,8 @@ export function PaymentNotice({
   // Played only while Wallet shows: under a sheet, a page or the scanner it takes the payment silently.
   const felt = noticeHaptic(payment, notice)
   useHaptic(felt?.key, open ? felt?.haptic : undefined)
+  const retry = payment && retryOf(payment)
+  const retryDropped = dropped && retryOf(dropped)
   return (
     <>
       <Tile
@@ -81,16 +83,12 @@ export function PaymentNotice({
         progress={filling ? paymentProgress(payment, now) : undefined}
         l1Wallets={l1Wallets}
         report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
-        onRetry={
-          payment?.kind === "claimPaylink"
-            ? onClaimAgain
-            : payment && (() => onRetry(retryOf(payment)))
-        }
+        onRetry={payment?.kind === "claimPaylink" ? onClaimAgain : retry && (() => onRetry(retry))}
       />
       <Tile
         notice={droppedNotice(dropped)}
         l1Wallets={l1Wallets}
-        onRetry={dropped && (() => onRetry(retryOf(dropped)))}
+        onRetry={retryDropped && (() => onRetry(retryDropped))}
       />
     </>
   )

@@ -45,6 +45,10 @@ export type EnginePayment = {
   requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** The chain a withdrawal lands on beside Ethereum. */
+  chainId?: number
+  /** The withdrawal's address is someone else's, so the account does not save it. */
+  someoneElse?: boolean
   /** A paylink's address, once its flow names it. */
   url?: string
   /** When the step began, in ms since the epoch, by the phone's clock. */
@@ -103,6 +107,8 @@ export function paymentOf(
     ...(run.requestId && { requestId: run.requestId }),
     ...(run.requesterPin && { requesterPin: run.requesterPin }),
     ...(run.address && { address: run.address }),
+    ...(run.chainId !== undefined && { chainId: run.chainId }),
+    ...(run.someoneElse && { someoneElse: true }),
     ...(run.url && { url: run.url }),
     ...(operation && { operationId: operation.operationId }),
   }
@@ -337,7 +343,7 @@ export interface PaymentAbout {
   claim?: true
 }
 
-type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "chainId" | "someoneElse">
 
 /**
  * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
@@ -426,15 +432,18 @@ export function noticeHaptic(
 /**
  * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
  * A send that paid a contact's request, or a request link, pays that request again, for the amount
- * it sent, and a request link's is checked against the account it was made for again.
+ * it sent, and a request link's is checked against the account it was made for again. None for a
+ * withdrawal to another chain, whose network the sheet could not show again.
  */
 export const retryOf = ({
   amount,
   tag,
   address,
+  chainId,
+  someoneElse,
   requestId,
   requesterPin,
-}: Pick<EnginePayment, "amount" | "tag" | "address" | "requestId" | "requesterPin">) =>
+}: Payee & Pick<EnginePayment, "requestId" | "requesterPin">) =>
   tag
     ? ({
         kind: "tag",
@@ -444,8 +453,10 @@ export const retryOf = ({
           request: { id: requestId, amount, ...(requesterPin && { requesterPin }) },
         }),
       } as const)
+    : chainId !== undefined
+    ? undefined
     : address
-    ? ({ kind: "address", address, amount } as const)
+    ? ({ kind: "address", address, amount, ...(someoneElse && { someoneElse }) } as const)
     : ({ kind: "link", amount } as const)
 
 /**

@@ -6,6 +6,8 @@ export type Tab =
   | "deposit"
   | "send"
   | "withdraw"
+  /** Send to an address, which Send opens. */
+  | "address"
   | "contacts"
   | "requests"
   | "settings"
@@ -55,6 +57,7 @@ export function stackOf({ tab, contactsFrom, person }: Where): [BarTab, ...Page[
 function pagesOf(tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
   if (tab === "wallet") return [tab]
   if (tab === "contacts") return [...pagesOf(contactsFrom, contactsFrom), "contacts"]
+  if (tab === "address") return ["wallet", "send", "address"]
   if (tab === "requests") return [...pagesOf("contacts", contactsFrom), "requests"]
   return ["wallet", tab]
 }

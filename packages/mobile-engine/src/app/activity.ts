@@ -352,13 +352,18 @@ export function activityItems(
             ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
             ...onChain(record.l2TxHash),
             kind: "withdrawal",
+            // An escrow that needs recovery waits on the web wallet, not on the chain.
+            ...(record.phase === "recoverable" && { pending: false }),
             state:
               record.phase === "done"
                 ? "success"
-                : record.phase === "failed" || record.phase === "recovered"
+                : record.phase === "failed" ||
+                  record.phase === "recovered" ||
+                  record.phase === "recoverable"
                 ? "failed"
                 : "pending",
             address: record.recipient,
+            ...(record.bridgeOut && { network: record.bridgeOut.chainName }),
           },
         ]
       }

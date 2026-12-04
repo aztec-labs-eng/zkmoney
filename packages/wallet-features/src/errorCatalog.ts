@@ -191,6 +191,7 @@ export const errorCatalog = {
   "price.unavailable": failure,
   "screening.unavailable": failure,
   "withdraw.bridgeBelowFloor": { ...failure, words: copy["withdraw.bridgeBelowFloor"] },
+  "withdraw.bridgeRepriced": failure,
   "withdraw.escrowRan": { ...failure, words: copy["withdraw.escrowRan"] },
   "withdraw.recoveryAccountMismatch": {
     ...failure,

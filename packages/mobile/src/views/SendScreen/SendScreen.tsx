@@ -27,14 +27,16 @@ import { copy } from "./SendScreen.copy"
 const RECENT = 4
 
 /**
- * The Send page: a paylink for someone not on zk.money, or a zk.money user, picked from the recent
- * ones or found by their @tag. A tap on whoever the search shows pays them, as Send does.
+ * The Send page: a paylink or an address for someone not on zk.money, or a zk.money user, picked
+ * from the recent ones or found by their @tag. A tap on whoever the search shows pays them, as Send
+ * does.
  */
 export function SendScreen({
   engine,
   account,
   onBack,
   onPaylink,
+  onAddress,
   onPick,
   onAll,
   initialQuery = "",
@@ -43,6 +45,8 @@ export function SendScreen({
   account: WalletAccount
   onBack(): void
   onPaylink(): void
+  /** Opens Send to an address. */
+  onAddress(): void
   /** Pays someone by their tag. */
   onPick(tag: string): void
   onAll(): void
@@ -86,6 +90,14 @@ export function SendScreen({
             accessibilityLabel={copy.paylink}
             accessibilityHint={copy.paylinkLine}
             onPress={onPaylink}
+          />
+          <ListRow
+            leading={<Disc icon="wallet" size={size.optionMark} shape="tile" />}
+            title={copy.address}
+            subtitle={copy.addressLine}
+            accessibilityLabel={copy.address}
+            accessibilityHint={copy.addressLine}
+            onPress={onAddress}
           />
         </View>
       )}

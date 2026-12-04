@@ -32,6 +32,11 @@ export interface PayForm {
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
   fee?: string
+  /** Another chain a withdrawal lands on, and the least that lands there, as its quote names. */
+  chainId?: number
+  lands?: string
+  /** The address is someone else's, so it is not saved as the account's wallet. */
+  someoneElse?: boolean
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -57,6 +62,12 @@ export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "").repla
 
 /** The amount as the screens show it. */
 export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 2)
+
+/** The typed amount as the page prices it, `12.50`; none while it is not dollars above zero. */
+export const pricedAmount = (text: string) => {
+  const value = cents(text)
+  return value ? decimalText(value) : undefined
+}
 
 /** Why an amount the page cannot take shows words: none for a zero, which only disables. */
 export function amountProblem(text: string): "number" | "places" | undefined {
@@ -130,13 +141,25 @@ export function payRequest(
   // A payment waits for the balance it leaves to be read.
   if (!balance || checkAmount(form.amount, balance) !== "ok") return undefined
   if (form.target === "link") return { method: "createPaylink", params: payment }
-  // A withdrawal carries no note, and pays only above its fee.
-  if (form.target === "address")
-    return form.address &&
-      form.fee &&
-      checkAmount(form.amount, { ...balance, atomic: form.fee }) === "over"
-      ? { method: "withdraw", params: { amount: payment.amount, address: form.address } }
+  // A withdrawal carries no note, and pays only above its fee. To another chain, only once priced.
+  if (form.target === "address") {
+    const { address, fee, chainId, lands, someoneElse } = form
+    const bridged = chainId !== undefined
+    return address &&
+      fee &&
+      (!bridged || lands) &&
+      checkAmount(form.amount, { ...balance, atomic: fee }) === "over"
+      ? {
+          method: "withdraw",
+          params: {
+            amount: payment.amount,
+            address,
+            ...(bridged && { chainId, lands }),
+            ...(someoneElse && { someoneElse }),
+          },
+        }
       : undefined
+  }
   // Only the tag the lookup found, and only while its text is the one on screen.
   return tag.status === "payable" && tag.typed === form.tag.trim()
     ? {

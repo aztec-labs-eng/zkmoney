@@ -1,29 +1,42 @@
-import type { EngineFailure, WithdrawQuote } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, WithdrawQuote, WithdrawTo } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
 import type { EngineClient } from "../logic/engineClient/engineClient"
 
-/** The page's quote for a withdrawal to `address`, or its failure, once it replies for that address. */
+/** How long typing rests before an amount is priced. */
+const PRICE_PAUSE_MS = 400
+
+/**
+ * The page's quote for a withdrawal `to`, or its failure, once it replies for that ask. Another
+ * chain's is priced for its amount, once typing rests.
+ */
 export function useWithdrawQuote(
   engine: EngineClient,
-  address: string | undefined,
+  to: (WithdrawTo & { amount?: string }) | undefined,
 ): { quote?: WithdrawQuote; failure?: EngineFailure; retry(): void } {
+  const key = to && JSON.stringify(to)
   const [reply, setReply] = useState<{
-    address: string
+    key: string
     quote?: WithdrawQuote
     failure?: EngineFailure
   }>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    if (!address) return
+    if (!key) return
     let current = true
-    void engine.request("quoteWithdrawal", { address }).then((r) => {
-      if (current) setReply(r.ok ? { address, quote: r.value } : { address, failure: r.failure })
-    })
+    const asked = JSON.parse(key) as WithdrawTo & { amount?: string }
+    const timer = setTimeout(
+      () =>
+        void engine.request("quoteWithdrawal", asked).then((r) => {
+          if (current) setReply(r.ok ? { key, quote: r.value } : { key, failure: r.failure })
+        }),
+      asked.amount ? PRICE_PAUSE_MS : 0,
+    )
     return () => {
       current = false
+      clearTimeout(timer)
     }
-  }, [engine, address, attempt])
-  const mine = reply?.address === address ? reply : undefined
+  }, [engine, key, attempt])
+  const mine = reply?.key === key ? reply : undefined
   return {
     quote: mine?.quote,
     failure: mine?.failure,

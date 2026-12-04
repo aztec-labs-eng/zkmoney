@@ -88,6 +88,10 @@ export const components = {
   },
   ModalBackground: { web: "ModalBackground" },
   MoreButton: { native: "MoreButton", note: "the web wallet's .homeTxnsViewall" },
+  NetworkPicker: {
+    native: "NetworkPicker",
+    note: "the network of Add money, Send to yourself and Send to an address",
+  },
   NextSteps: { web: "NextSteps" },
   Notice: { native: "Notice" },
   NoticeRow: { native: "NoticeRow" },

@@ -1,4 +1,4 @@
-import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, WithdrawNetwork } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -22,10 +22,16 @@ import {
   usePalette,
 } from "@obsidion/mobile-ds"
 import { copy as activityCopy } from "../../logic/activity/activity.copy"
-import { dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
+import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
-import { checkAmount, payRequest, shownAmount, type TagCheck } from "../../logic/pay/pay"
+import {
+  checkAmount,
+  payRequest,
+  pricedAmount,
+  shownAmount,
+  type TagCheck,
+} from "../../logic/pay/pay"
 import {
   linkConfirmation,
   payeeOf,
@@ -40,6 +46,7 @@ import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
 import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
+import { networkName } from "../WithdrawScreen/WithdrawScreen"
 import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
@@ -54,7 +61,8 @@ import { copy } from "./PaySheet.copy"
  */
 export type PayTo = (
   | { kind: "tag"; tag: string; request?: PaidRequest }
-  | { kind: "address"; address: string }
+  /** `network` is another chain the funds land on; undefined is Ethereum. */
+  | { kind: "address"; address: string; network?: WithdrawNetwork; someoneElse?: boolean }
   | { kind: "link" }
 ) & {
   /**
@@ -183,9 +191,23 @@ export function PaySheet({
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
-  const quoted = useWithdrawQuote(engine, address)
-  const fee = quoted.quote?.valid ? quoted.quote.fee : undefined
+  const network = to.kind === "address" ? to.network : undefined
+  // Another chain's quote is for an amount.
+  const typed = network ? pricedAmount(amount) : undefined
+  const quoted = useWithdrawQuote(
+    engine,
+    address ? { address, chainId: network?.chainId, ...(typed && { amount: typed }) } : undefined,
+  )
+  // The bridge's new price, for the next confirm to carry.
+  const repriced = failure?.code === "withdraw.bridgeRepriced" ? askedAt : undefined
+  useEffect(() => {
+    if (repriced !== undefined) quoted.retry()
+  }, [repriced])
+  const quote = quoted.quote?.valid ? quoted.quote : undefined
+  const fee = quote?.fee
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
+  const lands = quote?.lands
+  const minimum = quote?.minimum
   const request = payRequest(
     "send",
     {
@@ -197,6 +219,8 @@ export function PaySheet({
       ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
       ...(address && { address }),
       ...(fee && { fee }),
+      ...(network && { chainId: network.chainId, ...(lands && { lands: lands.atomic }) }),
+      ...(to.kind === "address" && to.someoneElse && { someoneElse: true }),
     },
     tag,
     balance,
@@ -281,7 +305,7 @@ export function PaySheet({
           // A named wallet still shows where the funds go.
           subtitle: l1WalletAt(account.contacts?.l1Wallets, to.address)?.name
             ? shortAddress(to.address)
-            : copy.address.subtitle,
+            : fill(copy.address.subtitle, { network: networkName(network) }),
         }
       : copy.link
   const what = payee
@@ -354,6 +378,8 @@ export function PaySheet({
             ? copy.overspent
             : belowFee && feeText
             ? fill(copy.address.belowFee, { fee: feeText })
+            : minimum && balance
+            ? fill(copy.address.minimum, { amount: feeDollars(minimum, balance.decimals) })
             : undefined
         }
         message={
@@ -373,6 +399,25 @@ export function PaySheet({
         footnote={
           demo
             ? copy.demo.note
+            : network
+            ? lands && feeText
+              ? fill(copy.address.lands, {
+                  received: coinAmount(lands.atomic, lands.decimals),
+                  coin: lands.symbol,
+                  network: network.name,
+                  fee: feeText,
+                })
+              : !typed
+              ? fill(copy.address.landsLater, { network: network.name })
+              : minimum || quoted.failure
+              ? undefined
+              : // Held while the amount is priced, so the sheet keeps its size.
+                fill(copy.address.lands, {
+                  received: "…",
+                  coin: network.symbol,
+                  network: network.name,
+                  fee: "…",
+                })
             : address
             ? fill(copy.address.note, { fee: feeText ?? "…" })
             : toTag

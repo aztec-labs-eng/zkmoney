@@ -83,8 +83,10 @@ export type * from "./protocol/withdraw"
  * which `notificationsAction` marks read with `openRequest` and clears with `dismissRequest`.
  * Version 24 adds a request notice's `requestId`, and a contact's reminder as its own notice.
  * Version 25 adds a request's `counterparty` to Activity, the contact it was sent to.
+ * Version 26 adds a withdrawal on another chain: `withdrawNetworks`, and `chainId` on
+ * `quoteWithdrawal` and `withdraw`.
  */
-export type ProtocolVersion = 25
+export type ProtocolVersion = 26
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

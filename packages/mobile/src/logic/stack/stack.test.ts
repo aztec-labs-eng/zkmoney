@@ -16,6 +16,7 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
     ["Activity", at({ tab: "activity" }), ["wallet", "activity"]],
     ["Receive", at({ tab: "request" }), ["wallet", "request"]],
     ["Send", at({ tab: "send" }), ["wallet", "send"]],
+    ["Send to an address", at({ tab: "address" }), ["wallet", "send", "address"]],
     ["Settings", at({ tab: "settings" }), ["wallet", "settings"]],
     ["Contacts from Wallet", at({ tab: "contacts" }), ["wallet", "contacts"]],
     [

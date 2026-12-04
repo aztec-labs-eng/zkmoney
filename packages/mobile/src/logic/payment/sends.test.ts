@@ -58,9 +58,11 @@ function phone() {
   const focus = store<boolean>()
   focus.set(true)
   const asked: string[] = []
+  const holds: object[] = []
   const replies: ((reply: Reply) => void)[] = []
   const ask = (method: string, params: { action?: string }) => {
     asked.push(method === "queueAction" ? `${method}:${params.action}` : method)
+    if (params.action === "hold") holds.push(params)
     return new Promise<Reply>((resolve) => replies.push(resolve))
   }
   const sends = followSends(
@@ -78,6 +80,7 @@ function phone() {
     state,
     sends,
     asked,
+    holds,
     /** The page's reply to the latest request. */
     async reply(reply: Reply) {
       replies.at(-1)?.(reply)
@@ -96,6 +99,25 @@ test("a confirmed send goes at once, and Wallet carries it once its passkey answ
   assert.equal(carried(sends.get()), undefined)
   payment.set(running("proving"))
   assert.equal(carried(sends.get()), true)
+})
+
+test("a withdrawal to another chain that waits keeps its chain in the page's hold", () => {
+  const { payment, sends, holds } = phone()
+  payment.set(LAST)
+  sends.pay({
+    method: "withdraw",
+    params: { amount: "5", address: "0x1f", chainId: 42161, lands: "4", someoneElse: true },
+  })
+  assert.deepEqual(holds, [
+    {
+      action: "hold",
+      kind: "withdraw",
+      amount: "5",
+      address: "0x1f",
+      chainId: 42161,
+      someoneElse: true,
+    },
+  ])
 })
 
 test("a send waits for the last payment to land and the app in front, then goes once", () => {

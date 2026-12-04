@@ -185,6 +185,13 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "withdraw",
     params: { amount: "3.00", address },
   })
+  // To another chain it waits for the quote of what lands, and carries it for the page to check.
+  const bridged = { ...withdraw, chainId: 8453 }
+  assert.equal(payRequest("send", bridged, IDLE, BALANCE), undefined)
+  assert.deepEqual(payRequest("send", { ...bridged, lands: "2900000" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address, chainId: 8453, lands: "2900000" },
+  })
   // A request leaves the balance alone, and may ask for any amount.
   assert.deepEqual(payRequest("request", form({ amount: "", tag: "bob" }), BOB), {
     method: "createRequestLink",

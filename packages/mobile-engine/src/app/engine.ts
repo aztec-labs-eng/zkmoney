@@ -53,6 +53,7 @@ import type {
   SignedInAccount,
   SignInStep,
   SignUpStep,
+  WithdrawNetwork,
   WithdrawQuote,
   WithdrawTo,
 } from "../protocol"
@@ -117,7 +118,9 @@ export interface OpenedAccount extends Payments {
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
   /** What a withdrawal to an address costs, and whether the account sent there before. */
-  quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
+  quoteWithdrawal(to: WithdrawTo & { amount?: string }): Promise<WithdrawQuote>
+  /** The chains beside Ethereum the account's withdrawals land on. */
+  withdrawNetworks(): Promise<WithdrawNetwork[]>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /**
@@ -210,7 +213,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 25
+const PROTOCOL: ProtocolVersion = 26
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -543,8 +546,20 @@ export function createEngine(deps: EngineDeps): Engine {
       void bestEffort("unknown", held.queued.asked())
       const ready = takePrepared(kind, params)
       if (paying || (!ready && othersRunning(held))) throw new WalletError("operation.running")
-      type Paid = { amount: string; tag?: unknown; address?: unknown }
-      const { amount, tag: typed, address }: Paid = about?.(params) ?? (params as Paid)
+      type Paid = {
+        amount: string
+        tag?: unknown
+        address?: unknown
+        chainId?: unknown
+        someoneElse?: unknown
+      }
+      const {
+        amount,
+        tag: typed,
+        address,
+        chainId,
+        someoneElse,
+      }: Paid = about?.(params) ?? (params as Paid)
       const { requestId, requesterPin } = params as { requestId?: unknown; requesterPin?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
@@ -556,6 +571,8 @@ export function createEngine(deps: EngineDeps): Engine {
         ...(typeof requestId === "string" && requestId && { requestId }),
         ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
+        ...(typeof chainId === "number" && { chainId }),
+        ...(someoneElse === true && { someoneElse }),
         ...(ready && { startedAt: ready.at }),
       })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
@@ -932,6 +949,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    withdrawNetworks: async () => signedIn().withdrawNetworks(),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))

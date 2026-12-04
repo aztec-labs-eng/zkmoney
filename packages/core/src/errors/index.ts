@@ -244,6 +244,8 @@ export type ErrorCode =
   | "screening.unavailable"
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
+  /** A bridge-out's fresh quote lands less than the one the person reviewed. */
+  | "withdraw.bridgeRepriced"
   | "withdraw.escrowRan"
   /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
   | "withdraw.recoveryAccountMismatch"

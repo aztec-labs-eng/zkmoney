@@ -1,7 +1,15 @@
 /**
  * The chains a connected L1 wallet may sign on: the active L1, then the Across bridge's chains.
  */
-import { defineChain, http, type Chain } from "viem"
+import { WalletError } from "@obsidion/core/errors"
+import {
+  createPublicClient,
+  defineChain,
+  http,
+  type Chain,
+  type PublicClient,
+  type Transport,
+} from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
 
 /** A chain the profile's Across bridge names: its id, its name and its RPC. */
@@ -83,4 +91,21 @@ export function walletChains(config: {
 /** `chainId` among the wallet's `chains`, else an L1. */
 export function walletChainFor(chainId: number, chains: readonly Chain[]): Chain {
   return chains.find((chain) => chain.id === chainId) ?? l1ChainFor(chainId)
+}
+
+/** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
+export function bridgeChainClients(config: {
+  features: { across?: { chains: readonly AcrossChainProfile[] } }
+}): (chainId: number) => PublicClient<Transport, Chain> {
+  const clients = new Map<number, PublicClient<Transport, Chain>>()
+  return (chainId) => {
+    let client = clients.get(chainId)
+    if (!client) {
+      const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
+      if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
+      client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
+      clients.set(chainId, client)
+    }
+    return client
+  }
 }

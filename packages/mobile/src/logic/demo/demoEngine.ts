@@ -38,6 +38,13 @@ import {
   titleOf,
 } from "./demoState.ts"
 
+/** The chains the demo's withdrawals land on beside Ethereum. */
+const DEMO_NETWORKS = [
+  { chainId: 8453, name: "Base", symbol: "USDC" },
+  { chainId: 42161, name: "Arbitrum", symbol: "USDC" },
+  { chainId: 9745, name: "Plasma", symbol: "USDT" },
+]
+
 /**
  * The steps a demo payment runs, each on a timer. Its passkey step is a simulated approval: no
  * passkey is asked, and nothing signs.
@@ -333,9 +340,24 @@ export function createDemoEngineClient(
       )
       return { txHash, url: demoLink("paylink", id) }
     },
-    // The demo has sent nowhere before, so every address is a first.
-    quoteWithdrawal: async () => ({ valid: true, fee: "50000000000000000", firstTime: true }),
-    async withdraw({ amount, address }) {
+    // The demo has sent nowhere before, so every address is a first. Another chain's bridge takes
+    // a flat dollar, and lands the rest in the chain's coin, of six decimals.
+    async quoteWithdrawal({ chainId, amount }) {
+      if (chainId === undefined) return { valid: true, fee: "50000000000000000", firstTime: true }
+      if (!amount) return { valid: true, firstTime: true }
+      const symbol = DEMO_NETWORKS.find((n) => n.chainId === chainId)?.symbol ?? "USDC"
+      const cents = Math.round(Number(amount) * 100)
+      if (cents <= 100) return { valid: true, firstTime: true, minimum: "1010000000000000000" }
+      return {
+        valid: true,
+        firstTime: true,
+        fee: "1000000000000000000",
+        lands: { atomic: String((cents - 100) * 10_000), decimals: 6, symbol },
+      }
+    },
+    withdrawNetworks: async () => DEMO_NETWORKS,
+    async withdraw({ amount, address, chainId, someoneElse }) {
+      const network = DEMO_NETWORKS.find((n) => n.chainId === chainId)?.name
       const { txHash } = await pay("withdraw", { amount }, { address }, (ts, id) => ({
         id: `demo-withdrawal-${id}`,
         ts,
@@ -348,12 +370,14 @@ export function createDemoEngineClient(
         kind: "withdrawal",
         state: "success",
         address,
+        ...(network && { network }),
       }))
-      // The last used first, as the page lists them.
-      setL1Wallets((l1Wallets) => [
-        l1Wallets.find((w) => same(w.address, address)) ?? { address },
-        ...l1Wallets.filter((w) => !same(w.address, address)),
-      ])
+      // The last used first, as the page lists them, and only the account's own on Ethereum.
+      if (!network && !someoneElse)
+        setL1Wallets((l1Wallets) => [
+          l1Wallets.find((w) => same(w.address, address)) ?? { address },
+          ...l1Wallets.filter((w) => !same(w.address, address)),
+        ])
       return { txHash }
     },
     createRequestLink: async () => {

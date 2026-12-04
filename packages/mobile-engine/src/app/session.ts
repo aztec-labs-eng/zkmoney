@@ -1,6 +1,7 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createChainReads,
   createClock,
@@ -72,6 +73,12 @@ import {
 import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+import { acrossEscrowFactory, acrossExit, type Features } from "@obsidion/config-client"
+import {
+  acrossBridgeOut,
+  bridgeOutQueries,
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { acrossBridge, bridgeChainClients } from "@obsidion/wallet-features/flows/walletChains"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
@@ -186,6 +193,7 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
+ * `features` names the chains a withdrawal can land on beside Ethereum.
  */
 export function mobilePage(
   page: Page,
@@ -193,26 +201,54 @@ export function mobilePage(
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
   screener: AddressScreener,
+  features: Features,
 ) {
   const { query, now, visible, wallet, config } = page
+  const bridgeChainClient = bridgeChainClients({ features })
   const reads = createChainReads(
     {},
     {
       query,
       client: page.chain.l1Client,
       now,
-      bridgeChainClient: refuse("bridge chain"),
+      bridgeChainClient,
       ensClient: () => null,
       recordedRowToken: refuse("recorded SIPA row"),
     },
     page.chain,
   )
-  // The page makes no bridge-out, so the tracker follows no bridge.
+  const across = acrossBridge({ features })
+  const chain = {
+    ...page.chain,
+    holdings: reads.holdings,
+    savingsPrices: reads.savingsPrices,
+    withdrawalRails: () => rails(),
+    ...withdrawalReads(page.chain.l1Client, query),
+    // Read only to price a paylink ticket, which the app redeems none of.
+    activeWithdrawalExecutor: absent<QueryEntry<WithdrawalExecutor>>("withdrawal executor"),
+    // Only a withdrawal's finalize by hand or a swap's recovery reads it, and the page runs neither.
+    teeSignerOfToken: refuse("token co-signer"),
+    /** The Across escrow factory a burn from `tuple` pays; undefined where nothing bridges out. */
+    acrossEscrowFactory: async (tuple: OxideEnvTuple) => {
+      if (!across?.oxide.exit) return undefined
+      const { deployment } = await page.chain.oxideDeployment.read()
+      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
+    },
+  }
+  const facts = { config: { ...config, features }, chain }
+  // The page bridges out of Main alone, so every token's deployment is the active one.
+  const bridgeOut =
+    across &&
+    acrossBridgeOut(facts, {
+      tupleOf: () => page.chain.oxideTuple.read(),
+      client: bridgeChainClient,
+    })
+  const bridgeOutOf = (provider: string) => (provider === "across" ? bridgeOut ?? null : null)
   const rails = keyedService<[], TrackerRails | null>(
     "withdrawalRails",
     { retry: "manual" },
     async (_args, _inputs, signal) =>
-      trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), () => null),
+      trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), bridgeOutOf),
   )
   const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   const mobile = {
@@ -221,23 +257,14 @@ export function mobilePage(
     config: {
       ...config,
       ...deposits,
+      features,
       holdings: undefined,
       sourceRollups: undefined,
       profileRollupVersion,
     },
-    chain: {
-      ...page.chain,
-      // The page bridges nothing to another chain.
-      acrossEscrowFactory: refuse("bridge-out escrow"),
-      holdings: reads.holdings,
-      savingsPrices: reads.savingsPrices,
-      withdrawalRails: () => rails(),
-      ...withdrawalReads(page.chain.l1Client, query),
-      // Read only to price a paylink ticket, which the app redeems none of.
-      activeWithdrawalExecutor: absent<QueryEntry<WithdrawalExecutor>>("withdrawal executor"),
-      // Only a withdrawal's finalize by hand or a swap's recovery reads it, and the page runs neither.
-      teeSignerOfToken: refuse("token co-signer"),
-    },
+    chain,
+    /** The chains a withdrawal lands on beside Ethereum, and their quotes: none without Across. */
+    bridge: bridgeOutQueries(query, facts, { bridgeOut: bridgeOutOf }),
     screener,
     // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
     highFees: highFees(
@@ -517,8 +544,8 @@ const mobileFront =
       wake: () => void core.wake(core.withdrawalTracker),
       readExecutor: page.chain.withdrawalExecutorAt,
       chain: page.chain,
-      // The page bridges no withdrawal to another chain.
-      chainName: () => undefined,
+      chainName: (chainId) =>
+        acrossBridge(page.config)?.chains.find((c) => c.chainId === chainId)?.name,
       now: page.now,
     })
     const stops: (() => void)[] = []
