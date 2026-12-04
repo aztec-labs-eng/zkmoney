@@ -3,8 +3,10 @@ import {
   BACKUP_ADD_SHEET_COPY,
   type BackupAddChoice,
   type BackupAddOption,
+  type BackupAddOptions,
 } from "@obsidion/passkey-web"
 import { SheetLink } from "@obsidion/web-ds"
+import { fmt } from "../../../lib/fmt"
 import { PASSKEYS_DOCS_URL } from "../../../lib/links"
 import { SIGN_UP_ICONS } from "../PhoneSteps"
 import { SignUpChoiceSelect } from "../SignUpChoiceSelect"
@@ -17,14 +19,14 @@ const picker = BACKUP_ADD_SHEET_COPY
  * managers.
  */
 export function BackupPlaceChoices({
-  options,
+  place,
   selected,
   onPick,
   disabled,
   labelOf,
   help,
 }: {
-  options: readonly BackupAddOption[]
+  place: Pick<BackupAddOptions, "options" | "signUpManager" | "signUpProvider">
   selected: BackupAddChoice
   onPick: (choice: BackupAddChoice) => void
   disabled?: boolean
@@ -34,6 +36,12 @@ export function BackupPlaceChoices({
   help?: (option: BackupAddOption) => ReactNode
 }) {
   const label = useId()
+  const { options, signUpManager: manager, signUpProvider } = place
+  const managerLine = !manager
+    ? picker.manager.unnamed
+    : signUpProvider === "1password"
+    ? fmt(picker.manager.notNamed, { manager })
+    : fmt(picker.manager.named, { manager })
   const chosen = options.find((o) => o.id === selected)
   const managers = options.find((o) => o.managersLink)?.managersLink
   return (
@@ -46,7 +54,7 @@ export function BackupPlaceChoices({
           id: o.id,
           icon: SIGN_UP_ICONS[o.id],
           label: labelOf?.(o) ?? o.label,
-          description: o.description ?? "",
+          description: o.description ?? managerLine,
         }))}
         selected={selected}
         onChange={onPick}

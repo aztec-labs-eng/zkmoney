@@ -169,6 +169,7 @@ export function notificationSources(
         running: running.filter(
           (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
         ),
+        records: feed.operations.records,
       },
       loaded:
         rows.loaded &&

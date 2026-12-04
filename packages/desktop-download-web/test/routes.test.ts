@@ -40,7 +40,6 @@ const EXPECTED_ROUTES = [
   "/docs/desktop",
   "/docs/how-it-works",
   "/docs/run-an-enclave",
-  "/docs/run-a-relayer",
   "/docs/cli",
   "/privacy-policy",
   "/terms",
@@ -63,7 +62,6 @@ const EXPECTED_NAV = [
       "How to run the desktop app",
       "How the desktop app works",
       "How to run an enclave",
-      "How to run a relayer",
       "zkmoney CLI",
     ],
   },
@@ -144,7 +142,7 @@ describe("resolveRoute", () => {
       expect(resolveRoute("/", environment.download)).toEqual({ kind: "download" })
     }
     expect(resolveRoute("/", "localhost")).toEqual({ kind: "download" })
-    expect(resolveRoute("/", "desktop-download-web-pr-1-zkpassport.vercel.app")).toEqual({
+    expect(resolveRoute("/", "d111111abcdef8.cloudfront.net")).toEqual({
       kind: "download",
     })
   })
@@ -203,7 +201,7 @@ describe("downloadPageHref", () => {
       expect(downloadPageHref(environment.download)).toBe("/")
     }
     expect(downloadPageHref("localhost")).toBe("/")
-    expect(downloadPageHref("desktop-download-web-pr-1-zkpassport.vercel.app")).toBe("/")
+    expect(downloadPageHref("d111111abcdef8.cloudfront.net")).toBe("/")
   })
 })
 

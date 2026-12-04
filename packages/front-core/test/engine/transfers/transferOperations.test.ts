@@ -352,4 +352,20 @@ describe("the reorg monitor: operations", () => {
     expect(await state("final")).toEqual(["settled", true])
     expect(await state("kept")).toEqual(["settled", false])
   })
+
+  it("reopens a background send, and leaves a resumable one to the Task that ends it", async () => {
+    const { operations } = open()
+    const now = Date.now()
+    const settle = async (operationId: string, txHash: string, resumable: boolean) => {
+      await operations.begin({ ...sendOp({ operationId }), background: true, resumable })
+      await operations.apply(operationId, { type: "sent", txHash })
+      await operations.apply(operationId, { type: "settled", at: now })
+    }
+    await settle("background", "0x1", false)
+    await settle("owned", "0x2", true)
+    const monitor = new ReorgMonitor({ operationStorage: operations, now: () => Date.now() })
+    await monitor.runPass({ node: receipts({}), networkId: "net" })
+    expect((await operations.get("background"))?.state).toBe("sent")
+    expect((await operations.get("owned"))?.state).toBe("settled")
+  })
 })

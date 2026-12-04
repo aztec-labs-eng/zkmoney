@@ -70,7 +70,7 @@ class RememberedAccountTest {
     val items = JSONArray(json)
     assertEquals(2, items.length())
     assertEquals(true, items.getJSONObject(0).get("registering"))
-    assertEquals(setOf("tag", "credentialId"), items.getJSONObject(1).keySet())
+    assertEquals(setOf("tag", "credentialId"), items.getJSONObject(1).keys().asSequence().toSet())
     assertEquals(listOf(registering, ada), RememberedAccount.parse(json, null))
     assertEquals(listOf(ada), RememberedAccount.parse("""[{"tag":"ada","credentialId":"a1"},{},1]""", null))
     for (list in listOf("", "{}", "not json")) {

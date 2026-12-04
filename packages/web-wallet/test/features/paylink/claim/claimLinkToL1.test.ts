@@ -4,6 +4,7 @@
  * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
@@ -27,6 +28,7 @@ import {
   ticketBoundTerms,
 } from "../../../support/registrationFixtures"
 import { forceSipaDeposit } from "../../../support/sipaDeposits"
+import { broadcastOperation } from "@obsidion/wallet-features/flows/broadcasts/broadcastOperation"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -115,14 +117,6 @@ const noteRead: { hangs: boolean; failsAfterMs: number; note?: { amount: bigint 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
-    sync_note = () =>
-      noteRead.note
-        ? Promise.resolve(noteRead.note)
-        : noteRead.hangs
-        ? new Promise<never>(() => {})
-        : new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("no note")), noteRead.failsAfterMs),
-          )
     claimSponsoredPaylinkToL1 = claimToL1
     createSponsoredPaylink = sends.createSponsoredPaylink
     claimSponsoredPaylink = sends.claimSponsoredPaylink
@@ -144,9 +138,9 @@ const {
   recoverSponsoredLink,
   PUBLISH_SETTLE_MS,
 } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const { TxInFlightError, fixed, paylinkWindowRevert, registrationPendingError } = await import(
-  "@obsidion/front-core"
-)
+const { TxInFlightError, escrowReads, fixed, paylinkWindowRevert, registrationPendingError } =
+  await import("@obsidion/front-core")
+const { packPaylinkData } = await import("@obsidion/sdk")
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
@@ -181,7 +175,23 @@ const deps = (node: object = { getContract: async () => ({}) }) => {
   const stores = openTestSession()
   // A page clock a second on at each read, so a burn this flow sees mine has a time.
   let ms = Date.now()
-  const page = Object.assign(Object.create(stores.page), { now: () => (ms += 1_000) })
+  const page = Object.assign(Object.create(stores.page), {
+    now: () => (ms += 1_000),
+    escrowRead: escrowReads(stores.page.query, () =>
+      noteRead.note
+        ? Promise.resolve({
+            note: {
+              ...ESCROW_NOTE,
+              data: packPaylinkData(noteRead.note.amount, 0n, 2_000_000_000n),
+            },
+          })
+        : noteRead.hangs
+        ? new Promise<never>(() => {})
+        : new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("no note")), noteRead.failsAfterMs),
+          ),
+    ),
+  })
   return {
     rollupAddress: {},
     // The session's stores, with the flow's own burn timing and its fakes.
@@ -586,12 +596,22 @@ describe("a sponsored claim's preparation", () => {
     const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
     await seedRegistration(registration)
     await seedRegistrationRail(registration, { phase: "broadcast" })
+    // An earlier page sent it: its Operation holds the hash.
+    const source = { type: "registration", account: registration.account } as const
+    const operations = testOperations()
+    await operations.begin({
+      operationId: "publish",
+      ...broadcastOperation({ source }),
+      resumable: true,
+    })
+    await operations.apply("publish", { type: "sent", txHash: L2_TX })
+    operations.release("publish")
     await forceSipaDeposit(registration.sipaAddress, {
       broadcast: {
         kind: "registration",
-        source: { type: "registration", account: registration.account },
+        source,
         state: "sent",
-        txHash: L2_TX,
+        operationId: "publish",
         createdAt: 1,
         failures: 0,
       },
@@ -619,6 +639,30 @@ describe("a sponsored claim's preparation", () => {
     expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
   })
 
+  it("fails with the unpublished registration's words while its broadcast waits for an unlock", async () => {
+    const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
+    await seedRegistration(registration)
+    await seedRegistrationRail(registration, { phase: "broadcast" })
+    noteRead.note = { amount: escrowAmount }
+    const d = deps()
+    const { session } = d as unknown as { session: { page: { sponsors: object } } }
+    Object.assign(session.page, { now: () => Date.now() })
+    Object.assign(session.page.sponsors, {
+      rail: async () => ({ sponsor: { fpcAddress: {}, railId: 1, policy: {} } }),
+    })
+    Object.assign(session, {
+      account: fixed("account", { getAddress: () => ({ toString: () => registration.l2Address }) }),
+      // A locked wallet: the broadcast cannot be built yet.
+      auth: { sessionKeys: async () => undefined },
+    })
+    const failure = await claimSponsoredLink(d, "frag", undefined, {
+      fundRegistration: true,
+    }).catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: "registration.fundingUnpublished" })
+    expect(errorMessage(failure)).toBe(catalogCopy["registration.fundingUnpublished"])
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
   it("fails with a step's own error inside the budget", async () => {
     const refused = registrationPendingError({ pending: "message" })
     const d = deps()
@@ -628,6 +672,43 @@ describe("a sponsored claim's preparation", () => {
     expect(await claimSponsoredLink(d, "frag").catch((e: unknown) => e)).toMatchObject({
       code: "paylink.voucherUnread",
     })
+  })
+})
+
+const ESCROW_NOTE = {
+  hash: Fr.ZERO,
+  sender_hash: Fr.ZERO,
+  data: Fr.ZERO,
+  refundable_until: Fr.ZERO,
+  oidc_key_registry: AztecAddress.ZERO,
+  vkey_hash: Fr.ZERO,
+  token_address: AztecAddress.ZERO,
+}
+
+describe("a claim after its link's view", () => {
+  it("takes the note the view read, though the escrow no longer answers", async () => {
+    const amount = parseUnits("7", 18)
+    const d = deps()
+    const { page } = (
+      d as unknown as {
+        session: { page: { sponsors: object; escrowRead: ReturnType<typeof escrowReads> } }
+      }
+    ).session
+    let answers = true
+    // As the SDK does while the funding tx stays mined: a read again keeps what the view read.
+    page.escrowRead = escrowReads(openTestSession().page.query, async (_fragment, held) => {
+      if (!answers) return held ?? Promise.reject(new Error("PXE busy"))
+      return {
+        note: { ...ESCROW_NOTE, data: packPaylinkData(amount, 0n, 2_000_000_000n) },
+        deposit: { from: "0xcreator", meta: [], memo: "lunch" },
+      }
+    })
+    await page.escrowRead("frag").read()
+    answers = false
+    Object.assign(page.sponsors, { context: () => Promise.reject(new Error("rail refused")) })
+    await claimSponsoredLink(d, "frag").catch(() => {})
+    const [record] = openTestSession().operations.view.get().records
+    expect(record).toMatchObject({ payload: { amountAtomic: String(amount) } })
   })
 })
 

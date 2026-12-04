@@ -32,6 +32,7 @@ import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import {
+  claimFpcGateGas,
   claimFpcOverheadGas,
   deriveClaimFpcGasBudgets,
   type ClaimFpcMeasuredTx,
@@ -60,32 +61,59 @@ import {
 } from "@obsidion/core/constants"
 
 /**
- * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. The circuit
+ * The deployer knob: the fee-per-gas the FPC is willing to sponsor, in both dimensions. The circuit
  * prices its own overhead gas with it, and every policy entry's budget is gas priced at the same
  * rate — the shared batch caps for the `ByAny` entry, the sdk's inventory gas for a per-call one —
  * so the worst case per batch is that gas x this knob.
  *
  * A sponsored batch declares the same gas as its limits and this knob as its fee-per-gas
- * (`claimFpcSponsoredFee`), so the policy assert holds. Sponsorship keeps working while the network
- * min fee is at most the knob and pauses above it until the fee falls or a redeploy raises the knob.
- * That pause IS the drain brake under a sustained spike, and the config is immutable by design.
+ * (`claimFpcSponsoredFee`, which reads it from the published policy manifest), so the policy
+ * assert holds. Sponsorship keeps working while the network min fee is at most the knob and pauses
+ * above it until the fee falls or a new FPC raises the knob. That pause IS the drain brake under a
+ * sustained spike, and the config is immutable by design. The node also refuses a sponsored tx
+ * while the FPC holds less than its declared gas x the knob, so a higher knob needs more fee juice.
  *
- * Reference (api.clustec.xyz/networks/{testnet,mainnet}/fees/stats + node getPredictedMinFees,
- * 2026-08-06): testnet L2 base fee ~1.95e12 fj per mana, worst predicted slot ~2.23e12, so 1e13
- * leaves ~4.5x. DA base fee is 0 on both networks; DA gets the
- * same figure so a future nonzero DA price is pre-covered.
+ * Each deploy target sets it as `claimFpcMaxFeePerGas` (targets/<target>.json), which
+ * `run_contract_deployer.sh` passes in as `CLAIM_FPC_MAX_FEE_PER_GAS`. A target without one keeps
+ * the core default. A new value on a configured FPC fails the drift check below: it needs a new
+ * ClaimFPC salt.
  */
-const MAX_FEE_PER_DA_GAS = CLAIM_FPC_MAX_FEE_PER_GAS
-const MAX_FEE_PER_L2_GAS = CLAIM_FPC_MAX_FEE_PER_GAS
+export function claimFpcMaxFeePerGas(raw = process.env.CLAIM_FPC_MAX_FEE_PER_GAS): bigint {
+  if (raw === undefined || raw === "") return CLAIM_FPC_MAX_FEE_PER_GAS
+  if (!/^[1-9][0-9]*$/.test(raw)) {
+    throw new Error(`CLAIM_FPC_MAX_FEE_PER_GAS must be a positive integer, got "${raw}"`)
+  }
+  const fee = BigInt(raw)
+  if (batchFeeCapGas() * fee >= 2n ** 128n) {
+    throw new Error(`CLAIM_FPC_MAX_FEE_PER_GAS ${raw} prices a batch's fee cap past a u128`)
+  }
+  return fee
+}
+
+/**
+ * The most gas the circuit prices into one batch's u128 fee cap: the batch caps (which every per-call
+ * inventory sum stays under), its own entrypoint overhead, and a gate's self-call. Counting both gates
+ * over-counts by one gate, which keeps the bound simple and on the safe side.
+ */
+function batchFeeCapGas(): bigint {
+  const gas = [
+    { daGas: CLAIM_FPC_MAX_BATCH_DA_GAS, l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS },
+    claimFpcOverheadGas(),
+    claimFpcGateGas("nameClaim"),
+    claimFpcGateGas("registration"),
+  ]
+  return gas.reduce((sum, { daGas, l2Gas }) => sum + BigInt(daGas) + BigInt(l2Gas), 0n)
+}
+
 /** Per-user sponsored-tx allowance per refill window on the open rail (its SubscriptionNote refills
  * to this cap). */
 const MAX_DAILY_TX = 100
 const REFILL_PERIOD_SECONDS = 86400n
 
 /** The `ByAny` entry's per-batch budget: the shared caps at the knob's price. */
-const BATCH_CAPS_MAX_FEE =
-  BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) * MAX_FEE_PER_DA_GAS +
-  BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS) * MAX_FEE_PER_L2_GAS
+function batchCapsMaxFee(maxFeePerGas: bigint): bigint {
+  return (BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) + BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS)) * maxFeePerGas
+}
 
 /**
  * The policy shape the open rail commits (header). Flipping it to "per-call" is the whole switch:
@@ -241,13 +269,15 @@ export interface ClaimFpcConfigInputs {
   claimFpcArtifact: ContractArtifact
   /** The addresses and artifacts the rails' policies name on this deployment. */
   surface: ClaimFpcPerCallPolicyInputs
+  /** The fee-per-gas the FPC sponsors at (`claimFpcMaxFeePerGas`). */
+  maxFeePerGas: bigint
   /** The rails to configure; the shipped set by default. */
   rails?: RailSpec[]
 }
 
 /** An entry's ceiling: its gas at the knob's price. Pricing is the only fee decision here. */
-function pricedFee(gas: ClaimFpcMeasuredTx): bigint {
-  return BigInt(gas.daGas) * MAX_FEE_PER_DA_GAS + BigInt(gas.l2Gas) * MAX_FEE_PER_L2_GAS
+function pricedFee(gas: ClaimFpcMeasuredTx, maxFeePerGas: bigint): bigint {
+  return (BigInt(gas.daGas) + BigInt(gas.l2Gas)) * maxFeePerGas
 }
 
 async function selectorField(artifact: ContractArtifact, name: string): Promise<Fr> {
@@ -270,6 +300,7 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
  */
 export async function buildClaimFpcPerCallEntries(
   inputs: ClaimFpcPerCallPolicyInputs,
+  maxFeePerGas: bigint,
 ): Promise<ClaimFpcWhitelistEntry[]> {
   const { token, artifacts, sipa } = inputs
   const accountClassId = (await getContractClassFromArtifact(artifacts.account)).id
@@ -299,57 +330,57 @@ export async function buildClaimFpcPerCallEntries(
       kind: KIND_BY_ADDRESS,
       target: tokenField,
       selector: await selectorField(artifacts.token, "transfer"),
-      max_fee: pricedFee(mTransfer),
+      max_fee: pricedFee(mTransfer, maxFeePerGas),
     },
     {
       kind: KIND_BY_ADDRESS,
       target: tokenField,
       selector: await selectorField(artifacts.token, "withdraw"),
-      max_fee: pricedFee(mWithdraw),
+      max_fee: pricedFee(mWithdraw, maxFeePerGas),
     },
     {
       kind: KIND_BY_ADDRESS,
       target: tokenField,
       selector: await selectorField(artifacts.token, "publish_da"),
-      max_fee: pricedFee(mPublishDa),
+      max_fee: pricedFee(mPublishDa, maxFeePerGas),
     },
     {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "deposit"),
-      max_fee: pricedFee(mPaylinkDeposit),
+      max_fee: pricedFee(mPaylinkDeposit, maxFeePerGas),
     },
     {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "claim"),
-      max_fee: pricedFee(mPaylinkClaim),
+      max_fee: pricedFee(mPaylinkClaim, maxFeePerGas),
     },
     {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "refund"),
-      max_fee: pricedFee(mPaylinkClaim),
+      max_fee: pricedFee(mPaylinkClaim, maxFeePerGas),
     },
     // Both exits can ride the registered rail or the escrow's own voucher.
     {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "claim_to_l1"),
-      max_fee: pricedFee(mPaylinkClaimToL1),
+      max_fee: pricedFee(mPaylinkClaimToL1, maxFeePerGas),
     },
     // A golden ticket's claim: the escrow burns the registration slice and pays the rest.
     {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "claim_with_withdrawal"),
-      max_fee: pricedFee(mPaylinkClaimWithWithdrawal),
+      max_fee: pricedFee(mPaylinkClaimWithWithdrawal, maxFeePerGas),
     },
     {
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
       selector: await selectorField(artifacts.paylinkEmail, "claim_to_l1"),
-      max_fee: pricedFee(mPaylinkEmailClaimToL1),
+      max_fee: pricedFee(mPaylinkEmailClaimToL1, maxFeePerGas),
     },
     // Email flavor: deposit (direct-deposit budget — both flavors emit one PaylinkNote + the
     // funding transfer), the recipient-authorized claim, and the sender-authorized refund.
@@ -359,7 +390,7 @@ export async function buildClaimFpcPerCallEntries(
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
       selector: await selectorField(artifacts.paylinkEmail, "deposit"),
-      max_fee: pricedFee(mPaylinkDeposit),
+      max_fee: pricedFee(mPaylinkDeposit, maxFeePerGas),
     },
     {
       kind: KIND_BY_CLASS,
@@ -367,43 +398,43 @@ export async function buildClaimFpcPerCallEntries(
       // Own budget: same structural spend as the direct claim plus the OidcKeyRegistry
       // `assert_valid` view (a third enqueued public call with its own execution gas).
       selector: await selectorField(artifacts.paylinkEmail, "claim"),
-      max_fee: pricedFee(mPaylinkEmailClaim),
+      max_fee: pricedFee(mPaylinkEmailClaim, maxFeePerGas),
     },
     {
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
       selector: await selectorField(artifacts.paylinkEmail, "refund"),
-      max_fee: pricedFee(mPaylinkClaim),
+      max_fee: pricedFee(mPaylinkClaim, maxFeePerGas),
     },
     {
       kind: KIND_BY_CLASS,
       target: accountClassId,
       selector: await selectorField(artifacts.account, "authorize_intents"),
-      max_fee: pricedFee(mAuth),
+      max_fee: pricedFee(mAuth, maxFeePerGas),
     },
     {
       kind: KIND_BY_ADDRESS,
       target: tokenField,
       selector: await selectorField(artifacts.token, "notify_sipa_recipient"),
-      max_fee: pricedFee(mSipaNotify),
+      max_fee: pricedFee(mSipaNotify, maxFeePerGas),
     },
     {
       kind: KIND_BY_ADDRESS,
       target: sipa.broadcaster.toField(),
       selector: await selectorField(artifacts.broadcaster, "broadcast_l1_operation_2k"),
-      max_fee: pricedFee(mL1Operation),
+      max_fee: pricedFee(mL1Operation, maxFeePerGas),
     },
     {
       kind: KIND_BY_ADDRESS,
       target: sipa.broadcaster.toField(),
       selector: await selectorField(artifacts.broadcaster, "broadcast_l1_operation_4k"),
-      max_fee: pricedFee(mL1Operation4k),
+      max_fee: pricedFee(mL1Operation4k, maxFeePerGas),
     },
     {
       kind: KIND_BY_ADDRESS,
       target: sipa.broadcaster.toField(),
       selector: await selectorField(artifacts.broadcaster, "broadcast_l1_operation_pair_2k"),
-      max_fee: pricedFee(mL1OperationPair),
+      max_fee: pricedFee(mL1OperationPair, maxFeePerGas),
     },
   ]
 }
@@ -417,17 +448,25 @@ export async function buildClaimFpcRailEntries(
   spec: RailSpec,
   surface: ClaimFpcPerCallPolicyInputs,
   claimFpcArtifact: ContractArtifact,
+  maxFeePerGas: bigint,
 ): Promise<ClaimFpcWhitelistEntry[]> {
   if (spec.policy === "open") {
-    return [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: BATCH_CAPS_MAX_FEE }]
+    return [
+      {
+        kind: KIND_BY_ANY,
+        target: Fr.ZERO,
+        selector: Fr.ZERO,
+        max_fee: batchCapsMaxFee(maxFeePerGas),
+      },
+    ]
   }
-  const entries = await buildClaimFpcPerCallEntries(surface)
+  const entries = await buildClaimFpcPerCallEntries(surface, maxFeePerGas)
   const { mGift } = deriveClaimFpcGasBudgets(claimFpcOverheadGas())
   entries.push({
     kind: KIND_BY_SELF,
     target: Fr.ZERO,
     selector: await selectorField(claimFpcArtifact, "gift_voucher"),
-    max_fee: pricedFee(mGift),
+    max_fee: pricedFee(mGift, maxFeePerGas),
   })
   return entries
 }
@@ -491,7 +530,13 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   for (const spec of specs) {
     assertGiftRailSpec(spec)
     const policy = await buildClaimFpcPolicy(
-      await buildClaimFpcRailEntries(spec, inputs.surface, inputs.claimFpcArtifact),
+      await buildClaimFpcRailEntries(
+        spec,
+        inputs.surface,
+        inputs.claimFpcArtifact,
+        inputs.maxFeePerGas,
+      ),
+      inputs.maxFeePerGas,
     )
     configured.push({
       gate_selector: (await gateSelector(inputs.claimFpcArtifact, spec.gate)).toField(),
@@ -512,14 +557,17 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     factory_address: new Fr(BigInt(factory)),
     implementation_address: new Fr(BigInt(implementation)),
     name_portal_address: new Fr(BigInt(namePortal)),
-    max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
-    max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
+    max_fee_per_da_gas: inputs.maxFeePerGas,
+    max_fee_per_l2_gas: inputs.maxFeePerGas,
     rails: padClaimFpcRails(configured),
     // Oxide's FPC funders deposit through the FeeJuicePortal with this constant's hash (their
     // `fpcFunder` / OxidePortal skim), so `refuel` must prove exactly this preimage.
     claim_secret: new Fr(PORTAL_CONSTANT_SECRET),
   }
-  return { config, policyManifest: serializeClaimFpcPolicyManifest(manifestRails) }
+  return {
+    config,
+    policyManifest: serializeClaimFpcPolicyManifest(manifestRails, inputs.maxFeePerGas),
+  }
 }
 
 /**
@@ -610,7 +658,7 @@ export function readEnvValue(file: string, key: string): string | undefined {
 
 /**
  * `configure` is one-shot, so a live configured instance whose config differs from the intended
- * one cannot be fixed in place — the network's pinned salt (or password) must move. Silently keeping the stale
+ * one cannot be fixed in place — the bridge's ClaimFPC seed salt (or the password) must move. Silently keeping the stale
  * config would record a fresh configHash beside an instance that does not carry it.
  */
 export function assertClaimFpcConfigMatches(
@@ -653,13 +701,13 @@ export function assertClaimFpcConfigMatches(
     const factoryDetail = drifted.includes("factory_address")
       ? ` The manifest's factory is ${asAddress(intended.factory_address)} but this instance is ` +
         `bound to ${asAddress(onchain.factory_address)}; a factory move needs a coordinated ` +
-        `roll — a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new instance.`
+        `roll — a fresh salt in the bridge's ClaimFPC seed, an FPC funder redeploy, and a new instance.`
       : ""
     throw new Error(
       `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
         `(${drifted.join(
           ", ",
-        )}) — configure is one-shot, so a new config needs a fresh instance: ask oxide to seed a new ClaimFPC salt.` +
+        )}) — configure is one-shot, so a new config needs a fresh instance: bump the salt in the bridge's ClaimFPC seed (packages/tooling/l1-deployer/environments/deployments/seeds/<env>/claim-fpcs/).` +
         factoryDetail,
     )
   }

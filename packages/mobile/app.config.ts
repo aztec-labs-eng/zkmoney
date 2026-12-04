@@ -6,6 +6,9 @@ import { versionCode } from "./plugins/androidRelease.js"
  * look different on one phone. `uploadCertificate` is the SHA-256 of the key that signs the
  * variant's bundles for Google Play, the only key its release build signs with. `linkHosts` are
  * the apex and the wallet host whose links open the app (docs/mobile/README.md, "Links").
+ * `zkmoneyApi` is zkmoney-api on the variant's tier, which names the oldest build that may still
+ * run, and `stores` are the variant's own pages that the Update screen opens (docs/mobile/README.md,
+ * "Mandatory updates").
  */
 export const VARIANTS = {
   staging: {
@@ -22,6 +25,12 @@ export const VARIANTS = {
     uploadCertificate:
       "FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6",
     linkHosts: { apex: "staging.zk.money", wallet: "wallet.staging.zk.money" },
+    zkmoneyApi: "https://api.staging.zk.money",
+    // Staging ships to TestFlight alone, and to Play's internal track.
+    stores: {
+      ios: "https://beta.itunes.apple.com/v1/app/6836748899",
+      android: "https://play.google.com/store/apps/details?id=money.zk.mobile.staging",
+    },
   },
   production: {
     icons: {
@@ -37,6 +46,11 @@ export const VARIANTS = {
     uploadCertificate:
       "85:22:D2:81:4E:89:E2:DD:02:35:11:58:F0:66:8D:A6:9C:B4:76:32:2F:DC:41:E6:AF:84:D7:E0:26:23:ED:43",
     linkHosts: { apex: "zk.money", wallet: "wallet.zk.money" },
+    zkmoneyApi: "https://api.zk.money",
+    stores: {
+      ios: "https://apps.apple.com/app/id6838345195",
+      android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
+    },
   },
 }
 
@@ -44,7 +58,7 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { icons, bundleIdentifier, passkeyDomain, uploadCertificate, linkHosts } =
+const { icons, bundleIdentifier, passkeyDomain, uploadCertificate, linkHosts, zkmoneyApi, stores } =
   VARIANTS[variant as keyof typeof VARIANTS]
 const now = new Date()
 
@@ -60,7 +74,11 @@ const config: ExpoConfig = {
   name: "zk.money",
   slug: "zkmoney",
   owner: "zkmoney",
-  extra: { eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" } },
+  extra: {
+    eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" },
+    // Read through expo-constants (App.tsx, src/logic/appUpdate/appUpdate.ts).
+    appUpdate: { minimumVersionUrl: `${zkmoneyApi}/v1/app/minimum-version`, stores },
+  },
   version: "0.0.1",
   orientation: "portrait",
   icon: icons.light,
@@ -80,11 +98,53 @@ const config: ExpoConfig = {
       CFBundleURLTypes: [],
       // The words under iOS's question the first time the app asks for Face ID.
       NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
+      // On iOS 26 and later a payment runs on past the background time as a continued processing
+      // task, one identifier each. The mode may be unneeded, which a phone has yet to show
+      // (docs/mobile/README.md, "Leaving the app").
+      UIBackgroundModes: ["processing"],
+      BGTaskSchedulerPermittedIdentifiers: [`${bundleIdentifier}.work.*`],
     },
     privacyManifests: {
       NSPrivacyTracking: false,
       NSPrivacyTrackingDomains: [],
-      NSPrivacyCollectedDataTypes: [],
+      NSPrivacyCollectedDataTypes: [
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeOtherFinancialInfo",
+          NSPrivacyCollectedDataTypeLinked: false,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAnalytics"],
+        },
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeCoarseLocation",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAnalytics"],
+        },
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeDeviceID",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: [
+            "NSPrivacyCollectedDataTypePurposeAnalytics",
+            "NSPrivacyCollectedDataTypePurposeAppFunctionality",
+          ],
+        },
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeProductInteraction",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAnalytics"],
+        },
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: [
+            "NSPrivacyCollectedDataTypePurposeAnalytics",
+            "NSPrivacyCollectedDataTypePurposeAppFunctionality",
+          ],
+        },
+      ],
       NSPrivacyAccessedAPITypes: [
         {
           NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryDiskSpace",
@@ -148,6 +208,9 @@ const config: ExpoConfig = {
     "./plugins/withLaunchScreen",
     ["./plugins/withAndroidRelease", { uploadCertificate }],
     "./plugins/withAndroidLargeScreens",
+    // Before expo-widgets, so its Xcode edit runs after expo-widgets made the widget's target.
+    ["./plugins/withLiveActivityIcon", { icon: icons.light }],
+    "expo-widgets",
   ],
 }
 

@@ -13,6 +13,7 @@ const LOGGED_RUN_MS = 200
  * Background work as declared tasks. A task waits for its milestones, the bounds counted from its
  * needs first being ready, and runs only while every need is ready and `when` holds, one run at a
  * time: once, or every `every` ms or the `nextMs` a clean run returns, and at once when woken. A
+ * clean run's `dueMs` caps that wait on a timer of its own, for a clock no wake signals. A
  * need leaving ready or replaced, or `when` turning false, aborts the run in flight; ready again,
  * the task runs, after any backoff. A change to a store a once task runs `on` lets the run in
  * flight finish; a clean run then runs again on the new value. A failed run backs off, and the
@@ -99,8 +100,12 @@ export interface PeriodicSpec<N extends Needs, O extends Ons> extends SpecBase<N
    * while hidden, or a returned `nextMs` if longer.
    */
   whenHidden?: "pause" | number
-  /** `nextMs`: the delay to the next run in place of `every`. A failed run backs off instead. */
-  run(ctx: RunCtx<N, O>): Promise<void | { nextMs: number }>
+  /**
+   * `nextMs`: the delay to the next run in place of `every`. `dueMs`: the longest the next run
+   * waits, on a timer, when what it waits for is a clock no wake signals. A failed run backs off
+   * instead.
+   */
+  run(ctx: RunCtx<N, O>): Promise<void | { nextMs?: number; dueMs?: number }>
 }
 
 export type TaskSpec<N extends Needs, O extends Ons = Record<never, never>> =
@@ -175,10 +180,10 @@ interface Slot {
   onChanged: boolean
   /** The next run is not the cadence's. */
   woken: boolean
-  /** Cancels the next run's wait: a cadence's poll wait, or a backoff's timer. */
+  /** Cancels the next run's wait: a cadence's poll wait and its due timer, or a backoff's timer. */
   cancel?: () => void
-  /** The wait in place is `every`'s store value: when the last run ended, and its pace mark. */
-  follows?: { endedAt: number; since: number }
+  /** The wait in place is `every`'s store value: the last run's end, its pace mark and due time. */
+  follows?: { endedAt: number; since: number; dueAt?: number }
   waiters: (() => void)[]
   /** A run came due, or was aborted, while the runtime was held: whether it runs woken. */
   due?: boolean
@@ -284,14 +289,26 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
    * The next run after `ms`. A cadence is a poll on outside state: it waits on `deps.pace`, so the
    * environment may shorten it or run it on a change. A backoff is not a poll and keeps its own
    * timer. A cadence given the {@link Pace.mark} its run began at also runs at once on a wake that
-   * came during the run, which no wait was there to hear.
+   * came during the run, which no wait was there to hear. A cadence's `dueMs` is a clock, not a
+   * poll, so it keeps a timer beside the pace's wait.
    */
-  const schedule = (slot: Slot, ms: number | undefined, cadence = false, since?: number) => {
+  const schedule = (
+    slot: Slot,
+    ms: number | undefined,
+    cadence = false,
+    since?: number,
+    dueMs?: number,
+  ) => {
     slot.cancel?.()
     slot.cancel = slot.follows = undefined
     if (ms === undefined) return
     if (cadence) {
-      slot.cancel = deps.pace.after(ms, () => go(slot, false), since)
+      const cancelPoll = deps.pace.after(ms, () => go(slot, false), since)
+      const due = dueMs === undefined ? undefined : setTimeout(() => go(slot, false), dueMs)
+      slot.cancel = () => {
+        cancelPoll()
+        clearTimeout(due)
+      }
       return
     }
     const timer = setTimeout(() => go(slot, false), ms)
@@ -357,6 +374,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     let failed = false
     let error: unknown
     let next: number | undefined
+    let due: number | undefined
     const startedAt = deps.sinceLoad()
     try {
       const result = await spec.run({
@@ -367,6 +385,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
         reached: (m) => deps.milestones.reached(m),
       })
       next = result?.nextMs
+      due = result?.dueMs
     } catch (e) {
       failed = !run.signal.aborted
       error = e
@@ -391,9 +410,11 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     slot.rerun = slot.onChanged = false
     if (!holds(slot)) return
     if (again) return go(slot)
-    schedule(slot, delay, cadence, began)
-    if (cadence && next === undefined && shown && typeof spec.every === "object")
-      slot.follows = { endedAt: deps.now(), since: began }
+    schedule(slot, delay, cadence, began, due)
+    if (cadence && next === undefined && shown && typeof spec.every === "object") {
+      const endedAt = deps.now()
+      slot.follows = { endedAt, since: began, dueAt: due === undefined ? undefined : endedAt + due }
+    }
   }
 
   const go = (slot: Slot, woken = true) => {
@@ -496,7 +517,9 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     const { follows, spec } = slot
     if (stopped || !follows || !shown || spec.every === "once") return
     const left = interval(spec.every) - (deps.now() - follows.endedAt)
-    schedule(slot, Math.max(0, left), true, follows.since)
+    const dueLeft =
+      follows.dueAt === undefined ? undefined : Math.max(0, follows.dueAt - deps.now())
+    schedule(slot, Math.max(0, left), true, follows.since, dueLeft)
     slot.follows = follows
   }
 

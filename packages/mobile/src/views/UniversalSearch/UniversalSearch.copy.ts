@@ -2,6 +2,8 @@
 export const copy = {
   sendToL1Wallet: "Send {amount} to {name}",
   withdrawToL1Wallet: "Withdraw {amount} to {name}",
+  /** Proposed: a pasted paylink, which opens its claim sheet. */
+  paylink: "View paylink",
   /** The cross that empties the field. */
   clear: "Clear",
   /** The field's placeholder, which says it finds and sends. It is all a screen reader reads of it. */
