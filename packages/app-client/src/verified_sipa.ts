@@ -19,14 +19,8 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 import { VerifiedDepositSIPAFactoryAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { encodeDeploySIPA, predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { encodeSipaRecoverERC20, sipaERC20RecoveryDigest } from '@obsidion/l1-contracts/sipa_recovery.js';
+import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
-import {
-  MULTICALL3_ADDRESS,
-  encodeAggregate3,
-  isContractDeployed,
-} from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 
 import {
   type Address,
@@ -123,48 +117,5 @@ export async function buildVerifiedSweepOperation(args: {
       condition: L1OperationCondition.balance(tokenAddress, EthAddress.fromString(sipa.sipa)),
     },
     witness,
-  };
-}
-
-/**
- * The L1 call that moves `token` from the SIPA to `target`, authorized by the recovery account's signature over the
- * SIPA's recovery digest. A clone that has no code is deployed in the same call, through Multicall3. Any account can
- * send the call.
- */
-export async function recoverVerifiedSipa(args: {
-  client: PublicClient;
-  sipa: VerifiedSipa;
-  salt: Fr;
-  recoveryAccount: EthAddress;
-  token: Address;
-  target: Address;
-  nonce: Hex;
-  /** The recovery account's ERC-1271 signature over `digest`. */
-  sign: (digest: Hex) => Promise<Hex>;
-}): Promise<{ to: Address; data: Hex }> {
-  const { client, sipa, token, target, nonce } = args;
-  const digest = sipaERC20RecoveryDigest(sipa.sipa, BigInt(await client.getChainId()), target, token, nonce);
-  const recover = encodeSipaRecoverERC20({
-    sharedSecretSalt: args.salt.toString() as Hex,
-    account: args.recoveryAccount.toString() as Address,
-    signature: await args.sign(digest),
-    target,
-    token,
-    nonce,
-  });
-  if (await isContractDeployed(client, sipa.sipa)) {
-    return { to: sipa.sipa, data: recover };
-  }
-  const deploy = encodeDeploySIPA({
-    intentHash: keccak256(sipa.intentData),
-    recoveryCommitment: sipa.recoveryCommitment,
-    resweepable: true,
-  });
-  return {
-    to: MULTICALL3_ADDRESS,
-    data: encodeAggregate3([
-      { target: sipa.factory, allowFailure: false, callData: deploy },
-      { target: sipa.sipa, allowFailure: false, callData: recover },
-    ]),
   };
 }
