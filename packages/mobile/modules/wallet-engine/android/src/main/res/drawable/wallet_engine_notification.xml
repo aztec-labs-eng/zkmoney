@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification's small icon: "zk." in Sen, from the wordmark in packages/mobile/assets/brand-tile.svg. Android draws it in one color. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <group
+      android:scaleX="0.72"
+      android:scaleY="0.72"
+      android:translateX="0.881"
+      android:translateY="17.924">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M1.289 0V-0.633L8.109 -9.914H1.758V-11.719H11.344V-11.086L4.289 -1.805H11.578V0Z M15.619 -3.258V-5.461L22.017 -11.719H24.619ZM14.259 0V-16.875H16.181V0ZM22.486 0 17.142 -6.164 18.408 -7.523 24.923 0Z M27.956 0.422Q27.277 0.422 26.796 -0.07Q26.316 -0.562 26.316 -1.219Q26.316 -1.898 26.796 -2.379Q27.277 -2.859 27.956 -2.859Q28.636 -2.859 29.116 -2.379Q29.597 -1.898 29.597 -1.219Q29.597 -0.562 29.116 -0.07Q28.636 0.422 27.956 0.422Z" />
+  </group>
+</vector>

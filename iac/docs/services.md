@@ -107,7 +107,7 @@ Only for a raw-key tier moving to KMS, or a key compromise. It changes the signi
    ```
 
 3. Authorize the new address on the `Registry` ([Verify the domain-owner address](#verify-the-domain-owner-address)). Until then every new claim is rejected on-chain.
-4. ClaimFPC pins the old public key. Rotate `deploy/CLAIM_FPC_PASSWORD` with `seed-secrets.sh --rotate` and run the contracts deploy, which deploys a fresh ClaimFPC bound to the new key.
+4. ClaimFPC pins the old public key. Put a fresh salt in the bridge's ClaimFPC seed (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`), run the periphery root deploy, which deploys an FPC funder for the new address, and then the contracts deploy, which deploys a fresh ClaimFPC bound to the new key.
 
 ### Test mode
 

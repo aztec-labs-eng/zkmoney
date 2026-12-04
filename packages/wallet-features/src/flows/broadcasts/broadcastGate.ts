@@ -1,10 +1,11 @@
 import {
-  broadcastDeferredError,
+  broadcastDeferral,
   provingBusy,
   type Prover,
   type SipaBroadcastsDeps,
 } from "@obsidion/front-core/headless"
 import type { ObsidionWallet } from "@obsidion/sdk"
+import { broadcastOperation } from "./broadcastOperation"
 
 /**
  * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
@@ -17,7 +18,7 @@ export const broadcastGate = (
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
   runExclusive: async (attempt) => {
-    if (provingBusy(proving.state.get())) throw broadcastDeferredError(now())
+    if (provingBusy(proving.state.get())) return broadcastDeferral(now())
     let result!: Awaited<ReturnType<typeof attempt>>
     await proving.runBackground(async () => {
       result = await attempt()
@@ -25,12 +26,5 @@ export const broadcastGate = (
     return result
   },
   busy: () => provingBusy(proving.state.get()),
-  describe: (job) =>
-    job.kind === "pool"
-      ? undefined
-      : {
-          flow: "deposit",
-          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
-          background: true,
-        },
+  describe: broadcastOperation,
 })

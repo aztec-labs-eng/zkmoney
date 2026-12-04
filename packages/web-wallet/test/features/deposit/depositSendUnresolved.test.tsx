@@ -1,7 +1,7 @@
 /** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
+import { MemoryRouter, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
@@ -116,8 +116,9 @@ function Navigator() {
 }
 const { setIdentity } = await import("../../support/identity")
 const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
-const noClaim = () => async () => {}
 import { shortL1Addr } from "../../../src/ui/parts/format"
+import { whenLabel } from "../../../src/ui/parts/detailRows"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
@@ -164,7 +165,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
         <MemoryRouter>
           <Navigator />
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -473,30 +474,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).toBeNull()
   })
 
-  /** The screen on /deposit, with Home a route away. */
-  const renderRouted = async () => {
-    await act(async () => {
-      root.render(
-        <MemoryRouter initialEntries={["/deposit"]}>
-          <Navigator />
-          <Routes>
-            <Route
-              path="/deposit"
-              element={
-                <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-                  <DepositScreen claimName={noClaim} />
-                </ScreeningProvider>
-              }
-            />
-            <Route path="/" element={<i data-testid="home" />} />
-          </Routes>
-        </MemoryRouter>,
-      )
-    })
-    for (let i = 0; i < 3; i++) await act(async () => {})
-  }
-
-  it("ends the screen when a registration's sent detail closes, so its deposit is not asked again", async () => {
+  it("keeps a registration's sent detail at the time it opened while the Page clock moves on", async () => {
+    fakeTimers()
     await seedRegistration(
       pendingRecord({
         tag: "alice",
@@ -506,13 +485,35 @@ describe("DepositScreen after an unresolved desktop send", () => {
       }),
     )
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    await renderRouted()
+    // Home's deposit sheet, where an owed registration's deposit is asked for.
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <Navigator />
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+            <DepositScreen onClose={() => {}} />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
+    for (let i = 0; i < 3; i++) await act(async () => {})
+    await vi.waitFor(() =>
+      expect(byTestId("deposit-coin-continue")?.hasAttribute("disabled")).toBe(false),
+    )
+    await act(async () => byTestId("deposit-coin-continue")!.click())
     // The registration's landing sends from a wallet straight to its own address.
-    await act(async () => byTestId("deposit-connect-link")!.click())
+    await act(async () => byTestId("deposit-pay-with-wallet")!.click())
     expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
+    const opening = Date.now()
     await click("sent")
-    await closeTop()
-    expect(byTestId("home")).not.toBeNull()
+    const opened = Date.now()
+    const started = () => openSheets().at(-1)!.querySelector(".ww-sheet__title small")!.textContent
+    const shown = started()
+    expect([opening, opened].map((at) => whenLabel(at, localDay(at)))).toContain(shown)
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)))
+
+    expect(started()).toBe(shown)
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {
