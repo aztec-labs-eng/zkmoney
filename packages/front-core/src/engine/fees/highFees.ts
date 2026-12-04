@@ -1,7 +1,7 @@
 import { Network } from "@obsidion/core/constants"
 import { UNREAD, type QueryFactory } from "../runtime/query"
 import type { Service } from "../runtime/service"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import { loadClaimFpcMaxFeePerGas, type ContractService, type ObsidionWallet } from "@obsidion/sdk"
 import type { PublicClient } from "viem"
 
 const POLL_MS = 60_000
@@ -13,6 +13,7 @@ export function highFees(
   query: QueryFactory,
   l1: { network: Network; publicClient: () => Pick<PublicClient, "getGasPrice"> },
   wallet: Pick<Service<Pick<ObsidionWallet, "sponsoredFeesAboveCap">>, "ready">,
+  contractService: Pick<Service<ContractService>, "ready">,
 ) {
   let client: Pick<PublicClient, "getGasPrice"> | undefined
   return {
@@ -24,9 +25,18 @@ export function highFees(
             load: () => (client ??= l1.publicClient()).getGasPrice(),
             poll: POLL_MS,
           })(),
-    /** Whether Aztec fees are above what the ClaimFPC sponsors; read once the wallet is built. */
+    /**
+     * Whether Aztec fees are above what the current ClaimFPC sponsors, at the fee its published
+     * policy declares; read once the wallet and the contract service are built.
+     */
     aboveCap: query<[], boolean>("sponsoredFeeCap", {
-      load: async (signal) => (await wallet.ready(signal)).sponsoredFeesAboveCap(),
+      load: async (signal) => {
+        const [w, contracts] = await Promise.all([
+          wallet.ready(signal),
+          contractService.ready(signal),
+        ])
+        return w.sponsoredFeesAboveCap(await loadClaimFpcMaxFeePerGas(contracts))
+      },
       poll: POLL_MS,
     })(),
   }

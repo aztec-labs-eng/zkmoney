@@ -22,7 +22,6 @@ internal data class RememberedAccount(
   }
 
   companion object {
-    private const val FILE = "money.zk.walletengine"
     private const val KEY = "remembered-accounts"
     /** Where a build before the list kept its one account, which the list starts from. */
     private const val LEGACY_KEY = "remembered-account"
@@ -85,15 +84,13 @@ internal data class RememberedAccount(
 
     /** Newest first. */
     fun read(context: Context): List<RememberedAccount> =
-      prefs(context).let { parse(it.getString(KEY, null), it.getString(LEGACY_KEY, null)) }
+      walletPreferences(context).let { parse(it.getString(KEY, null), it.getString(LEGACY_KEY, null)) }
 
     /** Remembers `accounts` in place of the list, and of the one account a build before it kept. */
     fun write(context: Context, accounts: List<RememberedAccount>) {
-      val edit = prefs(context).edit().remove(LEGACY_KEY)
+      val edit = walletPreferences(context).edit().remove(LEGACY_KEY)
       if (accounts.isEmpty()) edit.remove(KEY) else edit.putString(KEY, json(accounts))
       edit.apply()
     }
-
-    private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
   }
 }

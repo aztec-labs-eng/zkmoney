@@ -1,5 +1,7 @@
+import { WalletError } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
+  ExistingBackupRefusedError,
   base64UrlToBytes,
   bytesToBase64Url,
   decodeUserHandle,
@@ -18,12 +20,13 @@ import type {
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import {
   accountBackupFor,
+  accountRootFor,
   backupRecordFor,
   recordAddress,
   type BackupRecord,
 } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
-import { backupCreate } from "./backupPasskeyRuntime"
+import { backupCreate, existingBackupPick } from "./backupPasskeyRuntime"
 
 const passkeyOf = (record: BackupRecord | undefined): SignupPasskey => ({
   ...(record?.prfAaguid && { aaguid: record.prfAaguid }),
@@ -48,8 +51,10 @@ export function selectAccountPasskeys(
   const named = backup?.userHandle
     ? decodeUserHandle(base64UrlToBytes(backup.userHandle))
     : undefined
+  // The sign-up passkey first, as the account record orders them, whichever of them signed in.
+  const root = (record.backup && address && accountRootFor(passkeyMap, rpId, address)) || undefined
   return {
-    root: passkeyOf(record),
+    root: passkeyOf(root ? backupRecordFor(passkeyMap, root) : record),
     ...(backup && {
       backup: passkeyOf(
         backupRecordFor(passkeyMap, bytesToBase64Url(hexToBytes(backup.credentialId))),
@@ -69,7 +74,8 @@ const createdPasskey = ({
 }): SignupPasskey => ({
   ...(created.aaguid && { aaguid: created.aaguid }),
   securityKey,
-  deviceBound: !created.backupEligible,
+  deviceBound: recordProtection({ securityKey, backupEligible: created.backupEligible })
+    .deviceBound,
 })
 
 /**
@@ -136,10 +142,36 @@ export const signupBackup: SignupBackupFront = {
     }
   },
 
+  async useExisting(input) {
+    const { session } = input
+    const signUpCredentialId = session.device.get().credentialId
+    if (!signUpCredentialId)
+      throw new WalletError("account.locked", "no session passkey to back up")
+    const added = await addSignupBackup({
+      session,
+      keys: input.keys,
+      tag: input.tag,
+      signal: input.signal,
+      create: existingBackupPick(session, {
+        signUpCredentialId,
+        tag: input.tag,
+        attempt: input.attempt,
+      }),
+      credentialIdBytes: base64UrlToBytes,
+    })
+    return {
+      account: added.account,
+      session: added.session,
+      passkey: createdPasskey(added.creation),
+    }
+  },
+
   sameManager: (error) =>
     error instanceof BackupPasskeyRefusedError && error.kind === "same-manager",
 
   refusal(error) {
+    if (error instanceof ExistingBackupRefusedError)
+      return { name: error.name, message: error.message }
     if (!(error instanceof BackupPasskeyRefusedError) || error.kind === "same-manager") return
     const provider = error.kind === "provider"
     return {

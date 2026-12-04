@@ -32,8 +32,8 @@ export { bridgeRole, rowKeyPattern };
 
 type Json = Record<string, unknown>;
 
-// `beneficiaryRow` names the row whose bridge's FPC funder is the table beneficiary. The FPC funder converts only its
-// bridge's token, so only that row can charge a beneficiary fee. Name-core writes the rows and their fees.
+// `beneficiaryRow` names the row whose bridge's FPC funder is the table beneficiary. Name-core writes the rows and
+// their fees.
 export type ForwardingTableSeed = { beneficiaryRow: string };
 
 export function parseForwardingTableSeedDocument(value: unknown): ForwardingTableSeed {
@@ -81,8 +81,7 @@ export type ForwardingTableBody = Json & {
   // The constructor's beneficiary, so it is fixed for the ID; `beneficiary` is the current one.
   initialBeneficiary: string;
   beneficiary: string;
-  // The only row that can charge a beneficiary fee. Name-core writes the fees of the rows for life, so it is fixed
-  // for the ID.
+  // The row whose bridge's FPC funder the table pays. It is fixed for the ID.
   beneficiaryRow: string;
   calls: Json;
 };

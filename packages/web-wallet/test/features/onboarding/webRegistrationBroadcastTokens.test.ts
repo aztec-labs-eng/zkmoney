@@ -112,6 +112,7 @@ const PAYLOAD = {
   domainAuth: { nonce: 1n, deadline: 2n, signature: "0x" },
   signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: "0x" },
   r1Install: {},
+  recovery: [],
 }
 
 const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }

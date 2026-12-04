@@ -91,13 +91,12 @@ export function openDepositHandOutFlow(
           const held = state.get().address
           if (held?.address === address) set({ address: { ...held, publishing: false } })
         },
-        (e) =>
-          e instanceof WalletError && e.code === "registration.pending"
-            ? telemetry.event("address_publish_deferred", { reason: e.data!.pending })
-            : telemetry.event("address_publish_failed", {
-                duration_ms: publishLap(),
-                code: failureCode(e),
-              }),
+        (e) => {
+          if (e instanceof WalletError && e.code === "registration.pending")
+            return telemetry.event("address_publish_deferred", { reason: e.data!.pending })
+          const code = failureCode(e)
+          if (code) telemetry.event("address_publish_failed", { duration_ms: publishLap(), code })
+        },
       )
       return true
     } catch (e) {
@@ -105,10 +104,8 @@ export function openDepositHandOutFlow(
       if (e instanceof WalletError && e.code === "deposit.addressesPublishing") {
         set({ capped: !quiet })
       } else if (!quiet) {
-        telemetry.event("address_resolve_failed", {
-          duration_ms: elapsed(),
-          code: failureCode(e),
-        })
+        const code = failureCode(e)
+        if (code) telemetry.event("address_resolve_failed", { duration_ms: elapsed(), code })
         errors.report(e, "deposit:resolve", { message: errors.message(e) })
         set({ failed: true })
       }

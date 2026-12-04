@@ -3,11 +3,10 @@ import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, AppState, Share, View } from "react-native"
 import {
-  AmountField,
   Button,
   Disc,
-  Field,
   GradientSpinner,
+  haptic,
   Icon,
   NoteLine,
   Pill,
@@ -29,8 +28,6 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import { fill, sentences } from "../../logic/fill/fill"
 import {
   afterPay,
-  amountProblem,
-  amountText,
   checkAmount,
   payRequest,
   shownAmount,
@@ -41,7 +38,6 @@ import {
 import {
   holdsNext,
   linkConfirmation,
-  onWallet,
   payeeOf,
   paymentSince,
   queuePayment,
@@ -52,10 +48,12 @@ import {
   type QueuedPayment,
   type SheetBeat,
 } from "../../logic/payment/payment"
+import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
 import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
+import { AmountForm } from "../AmountForm/AmountForm"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -96,11 +94,8 @@ interface Props {
   /** The phone ended the app's background time while the payment ran. */
   paused: boolean
   onClose(): void
-  /**
-   * Wallet carries a send from the passkey's answer on, so the sheet closes. Its request goes on
-   * without the sheet.
-   */
-  onWallet(): void
+  /** The sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
+  sends: Sends
 }
 
 const IDLE: TagCheck = { status: "idle" }
@@ -152,7 +147,7 @@ export function PaySheet({
   hidden,
   paused,
   onClose,
-  onWallet: toWallet,
+  sends,
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
@@ -164,7 +159,10 @@ export function PaySheet({
   const kept = useRef(false)
   /** The last payment failed while this one waited, so it goes only if the person says so. */
   const [held, setHeld] = useState(false)
-  /** When the sheet asked the page for the payment, while the page pays. */
+  /**
+   * When the sheet asked the page for the payment, while the page pays. The sheet keeps its own: a
+   * sheet that mounts again, after the claim sheet showed in its place, asks for nothing yet.
+   */
   const [askedAt, setAskedAt] = useState<number>()
   /** The page replied, so the sheet waits no longer: it follows the payment, or shows the form. */
   const [replied, setReplied] = useState(false)
@@ -228,7 +226,6 @@ export function PaySheet({
   }
   const figure = shownAmount(amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
-  const carried = to.kind !== "link" && !!ours && onWallet(ours)
   // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
   const early = shownLink(ours)
   useEffect(() => {
@@ -239,9 +236,6 @@ export function PaySheet({
   useEffect(() => {
     if (signedOut && !outcome && !working && !link) onClose()
   }, [signedOut, outcome, working, link, onClose])
-  useEffect(() => {
-    if (carried) toWallet()
-  }, [carried, toWallet])
 
   const send = async (confirmed: PayRequest) => {
     // The page takes the queued payment out once it hears the request.
@@ -250,7 +244,11 @@ export function PaySheet({
     setWaitingSince(undefined)
     setReplied(false)
     setShown(undefined)
-    setAskedAt(Date.now())
+    setAskedAt(
+      confirmed.method === "send" || confirmed.method === "withdraw"
+        ? sends.ask(confirmed.method)
+        : Date.now(),
+    )
     // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
       confirmed.method === "createRequestLink"
@@ -258,7 +256,7 @@ export function PaySheet({
         : await engine.requestSigned(confirmed.method, confirmed.params)
     if (!mounted.current || attempt.current !== mine) return
     const next = afterPay(confirmed, reply)
-    if (next.outcome?.kind === "sent") return toWallet()
+    if (next.outcome?.kind === "sent") return sends.carry()
     setFailure(next.failure)
     setOutcome(next.outcome)
     // A paylink's sheet follows its payment on to the block, or to its failure once the link showed.
@@ -276,6 +274,8 @@ export function PaySheet({
   // The page takes no payment until the last one has landed, so the sheet asks for this one then.
   const onConfirm = () => {
     if (!request) return
+    // Once a sheet that mounted again confirms, the earlier sheet's send no longer closes it.
+    sends.clear()
     setFailure(undefined)
     setHeld(false)
     setWaitingSince(Date.now())
@@ -391,35 +391,28 @@ export function PaySheet({
     )
   }
 
-  const problem = amountProblem(amount)
   // A withdrawal pays only above its fee, which comes out of the amount.
   const belowFee = !!fee && !!balance && checkAmount(amount, { ...balance, atomic: fee }) === "ok"
-  const error =
-    checkAmount(amount, balance) === "over"
-      ? copy.overspent
-      : problem
-      ? copy.amountProblem[problem]
-      : belowFee && feeText
-      ? fill(copy.address.belowFee, { fee: feeText })
-      : undefined
   return (
     <Sheet onClose={onClose}>
-      <SheetHead
+      <AmountForm
         title={title}
         subtitle={subtitle}
         mark={demo && <Pill label={copy.demo.pill} />}
         onClose={onClose}
-      />
-      <AmountField
-        label={copy.amount}
-        value={amount}
-        onChangeText={(text) => edit({ amount: amountText(text), note })}
-        autoFocus={fixed === undefined}
+        amount={amount}
+        onAmount={(next) => edit({ amount: next, note })}
         editable={fixed === undefined}
-        note={fill(copy.available, {
-          amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
-        })}
-        noteLabel={hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined}
+        available={{
+          text: fill(copy.available, {
+            amount: hidden
+              ? copy.hidden
+              : balance
+              ? dollars(balance.atomic, balance.decimals)
+              : "…",
+          }),
+          label: hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined,
+        }}
         action={
           fixed !== undefined || !balance
             ? undefined
@@ -428,56 +421,60 @@ export function PaySheet({
                 onPress: () => edit({ amount: maxAmount(balance.atomic, balance.decimals), note }),
               }
         }
-        error={error}
-      />
-      {!address && (
-        <Field
-          pill
-          label={copy.note}
-          placeholder={copy.notePlaceholder}
-          value={note}
-          onChangeText={(text) => edit({ amount, note: text })}
-          autoCorrect
-        />
-      )}
-      {failure && <FailureMessage failure={failure} reports={engine.reports} />}
-      {quoted.failure && (
-        <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={quoted.retry} />
-      )}
-      <View style={styles.submit}>
-        <Button
-          title={
-            !balance
-              ? copy.checking
-              : to.kind !== "link"
-              ? request
-                ? fill(copy.tag.submitAmount, { amount: figure })
-                : copy.tag.submit
-              : copy.link.submit
-          }
-          isDisabled={!request}
-          onPress={onConfirm}
-        />
-        {(demo || !toTag) && (
-          <Text variant="fine" tone="secondary" align="center">
-            {demo
-              ? copy.demo.note
-              : address
-              ? fill(copy.address.note, { fee: feeText ?? "…" })
-              : copy.link.note}
-          </Text>
+        limit={
+          checkAmount(amount, balance) === "over"
+            ? copy.overspent
+            : belowFee && feeText
+            ? fill(copy.address.belowFee, { fee: feeText })
+            : undefined
+        }
+        message={
+          address ? undefined : { value: note, onChange: (text) => edit({ amount, note: text }) }
+        }
+        submit={
+          !balance
+            ? copy.checking
+            : to.kind !== "link"
+            ? request
+              ? fill(copy.tag.submitAmount, { amount: figure })
+              : copy.tag.submit
+            : copy.link.submit
+        }
+        ready={!!request}
+        onSubmit={onConfirm}
+        footnote={
+          demo
+            ? copy.demo.note
+            : address
+            ? fill(copy.address.note, { fee: feeText ?? "…" })
+            : toTag
+            ? undefined
+            : copy.link.note
+        }
+      >
+        {failure && <FailureMessage failure={failure} reports={engine.reports} />}
+        {quoted.failure && (
+          <FailureMessage
+            failure={quoted.failure}
+            reports={engine.reports}
+            onRetry={quoted.retry}
+          />
         )}
-      </View>
+      </AmountForm>
     </Sheet>
   )
 }
 
+/** A beat of the wait: a payment's, or a request's on its way to a contact. */
+type WaitBeat = SheetBeat | "requesting"
+
 /**
  * The wait from the tap: the beat, and whom the payment pays. Either sheet first waits for the last
  * payment to land when it has not, and closes only then. Then either sheet holds Preparing and the
- * passkey: a send's closes once the passkey answers, and a paylink's shows its link.
+ * passkey: a send's closes once the passkey answers, and a paylink's shows its link. A request to a
+ * contact waits here while it goes, and its sheet closes once the contact has it.
  */
-function Wait({
+export function Wait({
   beat,
   since,
   what,
@@ -485,7 +482,7 @@ function Wait({
   demo,
   onClose,
 }: {
-  beat: SheetBeat
+  beat: WaitBeat
   /** When the beat began. */
   since: number
   what: string
@@ -504,11 +501,12 @@ function Wait({
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [beat])
-  const slow = slowFor(beat, since, now)
+  const slow = beat === "requesting" ? undefined : slowFor(beat, since, now)
   // VoiceOver's focus was on the sheet's button, which is gone: it hears when the sheet waits for
-  // the last payment, and when the passkey asks.
+  // the last payment, when the passkey asks, and when a request goes.
   useEffect(() => {
-    if (beat === "landing" || beat === "passkey") AccessibilityInfo.announceForAccessibility(title)
+    if (beat === "landing" || beat === "passkey" || beat === "requesting")
+      AccessibilityInfo.announceForAccessibility(title)
   }, [beat, title])
   return (
     <View style={styles.wait}>
@@ -520,6 +518,7 @@ function Wait({
             size={size.sheetButton}
             label={copy.wait.close}
             onPress={onClose}
+            glass
           />
         </View>
       )}
@@ -576,6 +575,9 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(title)
   }, [title])
+  useEffect(() => {
+    haptic("failure")
+  }, [])
   return (
     <View style={styles.wait}>
       <View style={styles.close}>
@@ -585,6 +587,7 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
           size={size.sheetButton}
           label={copy.wait.close}
           onPress={onCancel}
+          glass
         />
       </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, what)}>
@@ -626,6 +629,9 @@ function Unsent({
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(sentences(title, body))
   }, [title, body])
+  useEffect(() => {
+    haptic("failure")
+  }, [])
   return (
     <View style={styles.wait}>
       <View style={styles.close}>
@@ -635,6 +641,7 @@ function Unsent({
           size={size.sheetButton}
           label={copy.wait.close}
           onPress={onClose}
+          glass
         />
       </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>
@@ -689,6 +696,10 @@ function Ready({
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead} ${line}`)
   }, [lead, line])
+  // Once, as the link shows: not again when the network confirms it.
+  useEffect(() => {
+    haptic("success")
+  }, [])
   const onShare = async () => {
     try {
       await Share.share({
@@ -701,6 +712,7 @@ function Ready({
   }
   const onCopy = async () => {
     await Clipboard.setStringAsync(url)
+    haptic("success")
     setCopied(true)
   }
   return (

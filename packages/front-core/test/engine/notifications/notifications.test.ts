@@ -400,7 +400,7 @@ describe("saving", () => {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
-      operations: { ended: [], running: [] },
+      operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
     const stop = writing(sources.readonly, memoryStore(NOW).readonly, n)
@@ -576,7 +576,7 @@ describe("notificationStamps and claimReversalReports", () => {
       bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       registrations: [],
-      operations: { ended: [], running: [] },
+      operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
     const clock = memoryStore(Date.now())
@@ -608,7 +608,7 @@ describe("notificationStamps and claimReversalReports", () => {
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
-    operations: { ended: [], running: [] },
+    operations: { ended: [], running: [], records: [] },
     loaded: true,
   })
   const token = {
@@ -713,7 +713,7 @@ describe("backupAddEndingReports", () => {
     bridgeIns: { records: [], hydrated: true },
     processing: new Map(),
     registrations: [],
-    operations: { ended: [], running: [] },
+    operations: { ended: [], running: [], records: [] },
     loaded: true,
   })
 

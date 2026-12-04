@@ -4,7 +4,7 @@ import { formatUnits, isAddress, type Address } from "viem"
 import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { useAnalytics } from "../../../lib/analytics"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { fmt } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { shortL1Addr, tokenFigure } from "../../parts/format"
@@ -135,7 +135,7 @@ export function FrozenDepositRefundModal({
       }
       onError={(e) => {
         if (flowCancelled(session.page.platform)(e)) return
-        analytics.fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
+        actionFailed(analytics.fireEvent, "deposit:recover", e)
         session.page.platform.errors.report(e, "deposit:frozen-refund", { title: copy.stopped })
       }}
       done={paid && fmt(copy.done, { amount: units(paid.amount), to: shortL1Addr(paid.to) })}

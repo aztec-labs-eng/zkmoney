@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
+import type { AccountRecord } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { recoverAddress, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -11,6 +12,7 @@ import {
 import {
   boundGrantCandidateProbe,
   enterTiers,
+  recordCandidateProbe,
   reservationCandidateProbe,
   reservedNameHashes,
 } from "../../../src/engine/registration/recoveryProbes"
@@ -37,13 +39,33 @@ describe("enterTiers", () => {
       enterTiers({ accountServiceTestMode: true } as never, Date.now, GENERATIONS).map(
         (t) => t.name,
       ),
-    ).toEqual(["registry"])
+    ).toEqual(["registry", "reservation"])
     expect(
       enterTiers({ accountServiceTestMode: false } as never, Date.now, GENERATIONS, {
         nameHash: `0x${"ab".repeat(32)}`,
         token: "grant-token",
       }).map((t) => t.name),
     ).toEqual(["registry", "name-grant", "reservation"])
+  })
+
+  it("asks the account record after the Registry, before the grant and account-service's claim records", async () => {
+    const records = async () => undefined
+    const grant = { nameHash: `0x${"ab".repeat(32)}` as Hex, token: "grant-token" }
+    const config = { accountServiceTestMode: false } as never
+    expect(
+      enterTiers(config, Date.now, GENERATIONS, grant, undefined, records).map((t) => t.name),
+    ).toEqual(["registry", "record", "name-grant", "reservation"])
+  })
+})
+
+describe("recordCandidateProbe", () => {
+  it("anchors only a master key that sealed an account record", async () => {
+    const owner = Fr.random()
+    const probe = recordCandidateProbe(async (msk) =>
+      msk.equals(owner) ? ({ tag: "alice" } as AccountRecord) : undefined,
+    )
+    expect(await probe(owner, "0x01")).toBe("anchored")
+    expect(await probe(Fr.random(), "0x01")).toBe("absent")
   })
 })
 

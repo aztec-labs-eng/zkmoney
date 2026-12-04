@@ -1,6 +1,11 @@
 import { useState, type ReactNode } from "react"
 import { Platform } from "react-native"
-import { SafeAreaProvider } from "react-native-safe-area-context"
+import {
+  type EdgeInsets,
+  SafeAreaInsetsContext,
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context"
 import { Tabs, type TabsScreenItemAppearanceIOS } from "react-native-screens"
 import { SafeAreaView } from "react-native-screens/experimental"
 import { type } from "./tokens"
@@ -37,19 +42,23 @@ export function TabBar<K extends string>({
   onTabChange(name: K): void
   /** Hides the bar, for a page with its own head. */
   hidden?: boolean
-  /** The page a tab holds. In it, `useSafeAreaInsets()` counts the bar. */
+  /** The page a tab holds. On iOS, `useSafeAreaInsets()` in it counts the bar while the bar shows. */
   children(tab: K): ReactNode
 }) {
   const { color } = usePalette()
+  const screen = useSafeAreaInsets()
   // The bar's own record of its last selection, which a change of tab from the app builds on.
   const [provenance, setProvenance] = useState(0)
   const label = { tabBarItemTitleFontFamily: type.nav.fontFamily }
   const item: TabsScreenItemAppearanceIOS = { normal: label, selected: label }
-  // iOS lays a page under the bar and gives it the bar as its safe area. Android lays it under the bar too, and
-  // only its own SafeAreaView knows the bar's height, so it stops the page above it.
+  // iOS lays a page under the bar and gives it the bar as its safe area. From iOS 27 it keeps the bar's height there
+  // while the bar is hidden, so a page under a hidden bar takes the screen's safe area. Android lays it under the bar
+  // too, and only its own SafeAreaView knows the bar's height, so it stops the page above it.
   const page = (content: ReactNode) =>
     Platform.OS === "ios" ? (
-      <SafeAreaProvider>{content}</SafeAreaProvider>
+      <SafeAreaProvider>
+        <PageInsets screen={hidden ? screen : undefined}>{content}</PageInsets>
+      </SafeAreaProvider>
     ) : (
       <SafeAreaView
         collapsable={false}
@@ -110,5 +119,15 @@ export function TabBar<K extends string>({
         </Tabs.Screen>
       ))}
     </Tabs.Host>
+  )
+}
+
+/** A tab's page on iOS: its tab's safe area, which counts the bar, or `screen`'s in its place. */
+function PageInsets({ screen, children }: { screen?: EdgeInsets; children: ReactNode }) {
+  const tab = useSafeAreaInsets()
+  return (
+    <SafeAreaInsetsContext.Provider value={screen ?? tab}>
+      {children}
+    </SafeAreaInsetsContext.Provider>
   )
 }
