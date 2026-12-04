@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { reviewRoot } from "../reviewRoot";
 import * as cp from "child_process";
 import * as fs from "fs";
 import * as os from "os";
@@ -39,10 +40,13 @@ export class GitService {
   // Monotonic suffix for temp blob/base files, so concurrent writeBlob/getHunks
   // calls within the same millisecond don't collide on a filename.
   private tmpCounter = 0;
+  private stateListener: vscode.Disposable | undefined;
+  // Ends initialize()'s wait for the repository, when the service is disposed first.
+  private stopWaiting: (() => void) | undefined;
 
   constructor(private context: vscode.ExtensionContext) {
     this.workspaceRoot =
-      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+      reviewRoot()?.fsPath ?? "";
   }
 
   async initialize(): Promise<boolean> {
@@ -56,11 +60,19 @@ export class GitService {
       await gitExtension.activate();
     }
 
-    const api = gitExtension.exports.getAPI(1);
-
-    // If repos are already available, use them
-    if (api.repositories.length > 0) {
-      this.repo = api.repositories[0];
+    const api: GitApi = gitExtension.exports.getAPI(1);
+    // The repository whose root is the review root's top level. A repository that
+    // only contains the root, such as the main checkout around a worktree under
+    // it, is a different checkout with its own branch.
+    const top =
+      (await this.execGitAllow("rev-parse --show-toplevel")).trim() || this.workspaceRoot;
+    const holdsRoot = (repo: GitRepository) =>
+      path.resolve(repo.rootUri.fsPath) === path.resolve(top);
+    const known = api.repositories.find(holdsRoot);
+    const repo =
+      known ?? (await api.openRepository?.(vscode.Uri.file(this.workspaceRoot))) ?? undefined;
+    if (repo) {
+      this.repo = repo;
       this._trackBranchChanges();
       return true;
     }
@@ -71,15 +83,32 @@ export class GitService {
         disposable.dispose();
         resolve(false);
       }, 10000);
-
-      const disposable = api.onDidOpenRepository((repo: GitRepository) => {
+      this.stopWaiting = () => {
         clearTimeout(timeout);
         disposable.dispose();
+        resolve(false);
+      };
+
+      const disposable = api.onDidOpenRepository((repo: GitRepository) => {
+        if (!holdsRoot(repo)) {
+          return;
+        }
+        clearTimeout(timeout);
+        disposable.dispose();
+        this.stopWaiting = undefined;
         this.repo = repo;
         this._trackBranchChanges();
         resolve(true);
       });
     });
+  }
+
+  dispose(): void {
+    this.stopWaiting?.();
+    this.stateListener?.dispose();
+    this._onDidChangeBranch.dispose();
+    this._onDidChangeHead.dispose();
+    this._onDidChangeState.dispose();
   }
 
   private _trackBranchChanges(): void {
@@ -88,7 +117,7 @@ export class GitService {
     }
     this._lastBranch = this.repo.state.HEAD?.name;
     this._lastCommit = this.repo.state.HEAD?.commit;
-    this.repo.state.onDidChange(() => {
+    this.stateListener = this.repo.state.onDidChange(() => {
       const current = this.repo?.state.HEAD?.name;
       const currentCommit = this.repo?.state.HEAD?.commit;
       if (current && current !== this._lastBranch) {
