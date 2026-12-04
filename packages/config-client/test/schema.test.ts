@@ -112,7 +112,14 @@ describe("document rules", () => {
   it("requires https on every network but sandbox, for every URL a version carries", () => {
     // Data-driven over the whole set: the rule enumerates its fields by hand, so a field added to
     // the schema and forgotten there would otherwise ship a plaintext endpoint silently.
-    const urlFields = ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "zkmoneyApiUrl", "paylinkDomain"]
+    const urlFields = [
+      "nodeUrl",
+      "l1RpcUrl",
+      "accountServiceUrl",
+      "zkmoneyApiUrl",
+      "cardholderApiUrl",
+      "paylinkDomain",
+    ]
     for (const field of urlFields) {
       const doc = stagingDoc()
       doc.versions["0.0.2"][field] = "http://insecure.test"
@@ -124,7 +131,7 @@ describe("document rules", () => {
     expect(() => parseConfigProfile(nested)).toThrow(/https/)
 
     // Every httpUrl-typed field in the version schema is covered above.
-    expect(urlFields.length + 1).toBe(6)
+    expect(urlFields.length + 1).toBe(7)
   })
 
   it("lets a sandbox profile point at localhost", () => {

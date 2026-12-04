@@ -48,6 +48,7 @@ export function stagingDoc(): any {
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
         zkmoneyApiUrl: "https://api.example",
+        cardholderApiUrl: "https://card.example",
         paylinkDomain: "https://paylink.example",
         oxide: {
           manifestUrl: "https://manifest.example/staging.v4.json",

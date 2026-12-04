@@ -37,6 +37,7 @@ export function demoProfile(): Record<string, unknown> {
         l1RpcUrl: "http://demo.invalid/l1",
         accountServiceUrl: "http://demo.invalid/account",
         zkmoneyApiUrl: "http://demo.invalid/api",
+        cardholderApiUrl: "http://demo.invalid/card",
         paylinkDomain: "http://demo.invalid/paylink",
         oxide: {
           manifestUrl: "http://demo.invalid/oxide/sandbox.json",

@@ -18,6 +18,9 @@ import {
   type ReadonlyStore,
   type SessionDeps,
   type Store,
+  openCard,
+  type CardPage,
+  type CardPorts,
   type Page as EnginePage,
   type PortalCapacityRegistry,
   type PrimedReads,
@@ -247,6 +250,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
   ticketOffer: PageTicketOffer
+  /** The Card section's ports and Queries. Absent: the build or the profile has no card program. */
+  card?: CardPage
   theme: PageTheme
   platform: BrowserPlatform
 }
@@ -277,6 +282,7 @@ export function openPage(
     bridgeInProvider,
     loaders,
     now: demoNow,
+    cardPorts,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
@@ -304,6 +310,11 @@ export function openPage(
     teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
+    /**
+     * A demo page's card ports. The HTTP adapter over `@zkmoney-card/wallet` fills them for
+     * `config.card` in a later change; until then only a demo page has the Card section.
+     */
+    cardPorts?: (deps: { now: () => number }) => CardPorts
   },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
@@ -399,6 +410,7 @@ export function openPage(
     noirWasm,
     preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
+    card: config.card && cardPorts ? openCard(query, cardPorts({ now })) : undefined,
     theme: platform.theme,
     platform,
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),

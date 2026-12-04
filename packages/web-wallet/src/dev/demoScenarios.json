@@ -5,5 +5,6 @@
   "empty": "a zero-balance wallet with an empty feed",
   "contacts": "long L1 and L2 contacts with recorded activity",
   "contact-search": "local, registry and retryable add-contact states",
+  "card": "the Card section; &card=new|pending|declined|approved|setup|active|empty|locked|cancelled|loading|readFails|lockFails picks its state (default active). Needs VITE_CARD_ENABLED=true",
   "onboarding": "identity-free onboarding; combine with /claim?mock=create|claiming|funded, plus &min=&fee= for the chain schedule, &token=DAI|USDC|USDT and &received= for a deposit already at the address"
 }

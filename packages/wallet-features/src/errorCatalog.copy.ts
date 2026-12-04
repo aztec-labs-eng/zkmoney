@@ -305,6 +305,18 @@ export default {
     "Transaction {hash} reverted, so nothing moved and the withdrawal can still be sent. Try again in a little while.",
   "withdraw.oldVersionUnloaded":
     "Your old version's funds aren't loaded yet. Try again in a little while.",
+  // Proposed: the card codes need design and compliance review before the Card flag turns on.
+  "card.unreachable": "Couldn't reach the card service. Check your connection and try again.",
+  "card.providerFailed": "The card provider couldn't complete this. Nothing changed. Try again.",
+  "card.applicationExists": "You already have a card application.",
+  "card.kycRefused": "Your identity check didn't go through. Try zkPassport again.",
+  "card.applicantRefused":
+    "The card provider couldn't accept these details. Check your address, email and phone.",
+  "card.applicantExists":
+    "This phone number is already in use for a card. Use a different phone number.",
+  "card.notAllowed": "This card can't do that anymore.",
+  "card.notFound": "This card isn't on your account.",
+  "card.vaultTaken": "This card already has a different vault.",
   "withdraw.notSubmitted":
     "This withdrawal hasn't been submitted to Aztec yet, so there is nothing to finalize.",
   "withdraw.alreadyReleased":

@@ -78,6 +78,7 @@ import { demoDepositAddress } from "./demoDeposit"
 import { demoBridgeIn } from "./fakeBridgeIn"
 import { mockQuoteBridgeOut, withdrawMock } from "./mockWithdraw/mockWithdraw"
 import { depositMock } from "./mockDeposit"
+import { demoCardPorts, demoCardState } from "./demoCard"
 import { payMock } from "./mockPay"
 import { homeMock } from "./mockHome"
 import type { DemoMock } from "./demoMock"
@@ -313,6 +314,9 @@ export async function seedDemo(
     now: testNow,
     ...(mock && { screens }),
     teeSignerSource: demoTeeSigner,
+    ...(scenario === "card" && {
+      cardPorts: (deps: { now: () => number }) => demoCardPorts(demoCardState(), deps),
+    }),
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(() => page.now()),
     loaders: {
       bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask, page),

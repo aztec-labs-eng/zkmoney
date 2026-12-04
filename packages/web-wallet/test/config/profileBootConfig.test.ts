@@ -172,6 +172,23 @@ describe("profile mode", () => {
     expect(config.assets.map((asset) => asset.symbol)).toEqual(["DAI", "sUSDS"])
   })
 
+  it.each([
+    ["the flag is off", {}, "http://localhost:8095", undefined],
+    ["the profile names no cardholder API", { VITE_CARD_ENABLED: "true" }, undefined, undefined],
+    [
+      "the flag is on and the profile names the API",
+      { VITE_CARD_ENABLED: "true" },
+      "http://localhost:8095",
+      { cardholderApiUrl: "http://localhost:8095", sandbox: true },
+    ],
+  ])("shows the card program only when %s", async (_, flag, cardholderApiUrl, card) => {
+    const profile = sandboxProfile() as Record<string, any>
+    if (cardholderApiUrl)
+      Object.assign(profile.versions["0.0.1"], { cardholderApiUrl, cardSandbox: true })
+    const { config } = await boot({ ...PROFILE_ENV, ...flag }, serve(profile))
+    expect(config.card).toEqual(card)
+  })
+
   it("build overrides win for RPCs, while the profile owns XMTP and account service", async () => {
     const result = await boot(
       {
