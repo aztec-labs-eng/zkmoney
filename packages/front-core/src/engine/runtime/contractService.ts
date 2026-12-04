@@ -65,8 +65,8 @@ export function openContractService(deps: OpenContractServiceDeps): Service<Cont
 
 /**
  * Fails once the pinned policy refuses a mainnet manifest (wrong schema or missing field), so the
- * wallet never runs on empty registry rows. A failed fetch is not fatal: the
- * tuple's next reader reads it again.
+ * wallet never runs on empty registry rows. A failed fetch is not fatal: the tuple's next reader
+ * reads it again.
  */
 export function manifestGate(
   network: Network,
