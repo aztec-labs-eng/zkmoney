@@ -37,16 +37,14 @@ type OnboardingMock = SignupMock<BrowserPasskey>
  *   picker; `backup-adding` while the backup is made; `backup-refused`: a backup in the sign-up
  *   passkey's own manager; `backup-too-long`: a backup whose credential id no backup key can
  *   carry. `account-ready`: both passkeys. `draft` (on `/`, not /claim): Home's
- *   drawn tag with the passkey made and no backup yet; its "Add backup" needs
- *   `VITE_BACKUP_PASSKEY_SIGNUP=true`, which the UI capture server sets itself. `draft-verified`:
+ *   drawn tag with the passkey made and no backup yet. `draft-verified`:
  *   the same Home after a past user's old wallet checked out, with the welcome-back banner.
  *   `draft-activating`: the sheet Activate holds while the account is made and the claim runs.
- * - `claim`, `claiming`: the claim. `deposit`/`deposit-free`/`funded` render the campaign deposit
- *   panel (registration-fee.md Campaign) over a synthetic record and claim, never the real store;
- *   `deposit-expired` is that record past its reservation deadline with no deposit — see
- *   OnboardingScreen's `mockRecord`/`freshClaim` seeding. `&min=<tokens>&fee=<tokens>` set the
- *   schedule the previews quote (18 decimals, with a default per kind below), `&token=DAI|USDC|USDT`
- *   picks the deposit token and `&received=<tokens>` seeds a deposit already at the address.
+ * - `claim`, `claiming`: the claim. `funded` renders the pending step once the deposit arrived, over
+ *   a synthetic record and claim, never the real store; see signupFlow's `mockRecord` seeding.
+ *   `&min=<tokens>&fee=<tokens>` set the schedule the previews quote (18 decimals),
+ *   `&token=DAI|USDC|USDT` picks the deposit token and `&received=<tokens>` seeds a deposit already
+ *   at the address.
  *
  * `import.meta.env.DEV` is a build-time literal — production drops this.
  */
@@ -81,16 +79,7 @@ const MOCKS = {
   "refused": { step: "create", busy: false },
   "claim": { step: "claim", busy: false },
   "claiming": { step: "claim", busy: true },
-  "deposit": { step: "pending", busy: false, depositPhase: "awaiting_deposit", free: false },
-  "deposit-free": { step: "pending", busy: false, depositPhase: "awaiting_deposit", free: true },
-  "deposit-expired": {
-    step: "pending",
-    busy: false,
-    depositPhase: "awaiting_deposit",
-    free: false,
-    expired: true,
-  },
-  "funded": { step: "pending", busy: false, depositPhase: "funded", free: false },
+  "funded": { step: "pending", busy: false, depositPhase: "funded" },
   "ready": { step: "ready", busy: false, state: { rootPasskey: SYNCED } },
   "ready-poor": {
     step: "ready",
@@ -206,8 +195,7 @@ export function mockOnboarding(): OnboardingMock | null {
   if (!mock) return null
   const token = (q.get("token") ?? "").toUpperCase()
   const received = q.get("received")
-  const earned = "free" in mock && mock.free
-  const schedule = REGISTRATION_SCHEDULE_DEFAULTS[earned ? "earned_tag" : "standard"]
+  const schedule = REGISTRATION_SCHEDULE_DEFAULTS.standard
   return {
     ...mock,
     ...(name === "passkey" && { sheet: mockSheet(q) }),

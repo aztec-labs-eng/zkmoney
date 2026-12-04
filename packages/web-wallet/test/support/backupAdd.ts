@@ -1,12 +1,15 @@
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import {
+  createOperations,
   fundingFits,
   fundingLocalId,
   memoryBackend,
   openDatabase,
   moveProgress,
   persistedRotation,
+  sealMasterKey,
   unreadDeposits,
   type BackupRotationRecord,
   type BackupRotationStored,
@@ -17,6 +20,7 @@ import {
   type WithdrawalSpeedupEstimate,
   type FasterWithdrawal,
   type FasterWithdrawalQuote,
+  type Operations,
 } from "@obsidion/front-core"
 import {
   bytesToBase64Url,
@@ -24,7 +28,12 @@ import {
   passkeyWritten,
   providerNameFor,
 } from "@obsidion/passkey-web"
-import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
+import {
+  RECOVERY_LOG_FIELDS,
+  type PersistedRotationVerdict,
+  type RecoveryEntry,
+  type SpendShape,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import { vi } from "vitest"
 import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
@@ -37,6 +46,7 @@ import {
   seededRotations,
   type SeededRotations,
 } from "../../../front-core/test/__test-helpers__/backupRotation"
+import { moveTries } from "../../../front-core/test/__test-helpers__/moveTries"
 
 export type { SeededRotations }
 
@@ -92,6 +102,15 @@ export const fakeDriver =
     }
   }
 
+/**
+ * A fixed recovery pointer. Sealing a real one hashes its tag in Barretenberg, which refuses jsdom's
+ * typed arrays; the codec is covered in the sdk.
+ */
+const sealPointerStub = async (): Promise<RecoveryEntry> => ({
+  tag: new Fr(1n),
+  payload: Array.from({ length: RECOVERY_LOG_FIELDS }, () => new Fr(2n)),
+})
+
 export function makeBackupAddDeps(
   opts: {
     driver?: BackupCreationDriver
@@ -133,7 +152,8 @@ export function makeBackupAddDeps(
     passkey: { base64Url: bytesToBase64Url },
     store,
     upgradeUnfinished: () => opts.upgradeUnfinished ?? false,
-    ...(opts.seal ? { seal: opts.seal } : {}),
+    seal: opts.seal ?? sealMasterKey,
+    sealPointer: sealPointerStub,
     now: () => ++now,
     attemptId: () => "attempt-1",
   }
@@ -213,24 +233,35 @@ export const createdRecord = (over: Partial<BackupRotationRecord> = {}): BackupR
 export const signedRecord = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord =>
   createdRecord({ phase: "signed", plan: PLAN, rotation: storedRotation(), fromBlock: 50, ...over })
 
-/** A record whose funding was sent at `sentAt`, with the hash the fake world mints first. */
+/** A record whose funding went out; {@link paid} writes the withdraw Operation that holds its hash. */
 export const sent = (
-  sentAt = 5,
   over: Partial<BackupRotationRecord["fundings"][number]> = {},
 ): Pick<BackupRotationRecord, "fundings"> => ({
   fundings: [
     {
       attemptId: "attempt-1",
       localId: fundingLocalId("attempt-1"),
-      sentAt,
+      operationId: "withdraw-attempt-1",
       session: "life-1",
-      txHash: word(0x101),
       expiresAtMs: 5000,
-      outcome: "pending",
       ...over,
     },
   ],
 })
+
+/**
+ * The withdraw Operation of {@link sent}'s funding, begun at `startedAt` and sent with the hash the
+ * fake world mints first. A store an earlier test wrote takes the funding's own `operationId`.
+ */
+export async function paid(
+  operations: Pick<Operations, "begin" | "apply" | "release">,
+  startedAt = 5,
+  operationId = "withdraw-attempt-1",
+): Promise<void> {
+  await operations.begin({ operationId, flow: "withdraw", summary: "" }, startedAt)
+  await operations.apply(operationId, { type: "sent", txHash: word(0x101) })
+  operations.release(operationId)
+}
 
 /** The phase with the move's progress, as the tests list what a resume wrote. */
 export const phaseLine = (r: BackupRotationRecord): string => {
@@ -310,6 +341,9 @@ export function makeFlowDeps(
   }
   const backend = opts.backend ?? memoryBackend()
   const store = opts.store ?? testRotations(backend)
+  const operations = createOperations({ db: openDatabase(backend), now: () => world.clock.t })
+  const receiptOf = async (hash: string) => world.receipts.get(hash) ?? receipt(TxStatus.DROPPED)
+  const tries = moveTries(operations, { getTxReceipt: receiptOf }, () => world.clock.t)
   const nextHash = () => word(0x100 + ++world.hashes)
   const { signature: _signature, ...prepared } = persistedRotation(storedRotation())
   const deps: BackupFlowDeps = {
@@ -318,6 +352,7 @@ export function makeFlowDeps(
     mintAttemptId: () => `attempt-${world.hashes + 2}`,
     activeSince: 1000,
     session: "life-1",
+    operations,
     verify: vi.fn(async () => world.verdict),
     fundability: vi.fn(async () => "fundable" as const),
     route: vi.fn(async () => world.route),
@@ -331,9 +366,7 @@ export function makeFlowDeps(
       releaseSettled: vi.fn(async () => world.releaseSettled),
     },
     node: {
-      getTxReceipt: vi.fn(
-        async (hash: string) => world.receipts.get(hash) ?? receipt(TxStatus.DROPPED),
-      ),
+      getTxReceipt: vi.fn(receiptOf),
       finalizedTimestampMs: vi.fn(async () => world.finalizedAt),
     },
     tracker: {
@@ -372,21 +405,23 @@ export function makeFlowDeps(
       usesLeft: vi.fn(async () => true),
       links: vi.fn(async () => []),
       refundable: vi.fn(async () => "now" as const),
-      refund: vi.fn(async () => undefined),
+      refund: vi.fn(tries.asRefund(async () => undefined)),
       // The one-key balance leaves with each chunk, as one note.
-      send: vi.fn(async (_token: string, amount: bigint, onTxHash) => {
-        const hash = nextHash()
-        await onTxHash(hash, { expiresAtMs: 5000 })
-        world.receipts.set(hash, receipt(TxStatus.PENDING))
-        const left = world.shape.balance - amount
-        world.shape = { notes: left > 0n ? [left] : [], depositTotal: 0n, balance: left }
-      }),
+      send: vi.fn(
+        tries.asSend(async (_token, amount, onTxHash) => {
+          const hash = nextHash()
+          await onTxHash(hash, { expiresAtMs: 5000 })
+          world.receipts.set(hash, receipt(TxStatus.PENDING))
+          const left = world.shape.balance - amount
+          world.shape = { notes: left > 0n ? [left] : [], depositTotal: 0n, balance: left }
+        }),
+      ),
       declined: vi.fn(isPasskeyCancelled),
     },
   }
   /** What the session's faster option quotes: the world's offer. */
   const quoteFaster = vi.fn(async () => fasterQuote(world.faster))
-  return { deps, world, store, backend, quoteFaster }
+  return { deps, world, store, backend, quoteFaster, operations, ...tries }
 }
 
 /** The browser's passkey reads the backup screen takes, as the page's host composes them. */

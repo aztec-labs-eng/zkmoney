@@ -29,7 +29,7 @@ export const OldLinks: Story = {
 export const Alert: Story = {
   args: {
     tone: "alert",
-    title: "Your backup landed in iCloud Keychain",
+    title: "Your backup landed in Apple Passwords",
     children: "That's where your sign-up passkey already is. Pick somewhere else.",
   },
 }
@@ -38,7 +38,7 @@ export const Alert: Story = {
 export const Untitled: Story = {
   args: {
     children:
-      "When your browser asks, pick your iCloud Keychain passkey, not the new security key.",
+      "When your browser asks, pick your Apple Passwords passkey, not the new security key.",
   },
 }
 

@@ -431,11 +431,12 @@ describe("the deposit modal's sheet", () => {
     const { flow } = world()
     flow.entry({ intent: "wallet" })
     flow.carry({ amount: "20", side: "from" })
-    flow.open({ kind: "sent", deposit: sent })
+    flow.open({ kind: "sent", deposit: sent, at: 1 })
     flow.awaitAccount({ kind: "fund", saved: SAVED })
     expect(selectEntrySheet(flow.state.get(), { account: ACCOUNT, accounts: [ACCOUNT] })).toEqual({
       kind: "sent",
       deposit: sent,
+      at: 1,
     })
     flow.close()
     const s = flow.state.get()
@@ -620,6 +621,16 @@ describe("the funds the watched address shows", () => {
     expect(flow.state.get().funded).toBe(c.funded)
   })
 
+  it("opens no fund sheet over a withheld target until its broadcast lands", () => {
+    const withheld: DepositTarget = { kind: "registration", address: { ...SHOWN, withheld: true } }
+    const { flow, shownTarget } = world({}, { target: withheld })
+    flow.open({ kind: "fund" })
+    expect(flow.state.get().sheet).toBeUndefined()
+    shownTarget.set({ ...withheld, address: { ...SHOWN, withheld: false } })
+    flow.open({ kind: "fund" })
+    expect(flow.state.get().sheet).toEqual({ kind: "fund" })
+  })
+
   it("spots nothing at a target whose floor is not known yet", () => {
     const { flow, read } = world({}, { watching: true, target: target() })
     read(10n ** 18n)
@@ -758,7 +769,7 @@ describe("the pool read on open", () => {
     },
     {
       holds: "a sent deposit's detail is open",
-      initial: { sheet: { kind: "sent", deposit: sent } },
+      initial: { sheet: { kind: "sent", deposit: sent, at: 1 } },
       async open() {
         return { options: {}, lift: (w) => w.flow.shut("sent") }
       },

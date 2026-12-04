@@ -10,7 +10,7 @@ import {
   type PaymentRequest,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import { cancelRequestById } from "./requestActions"
 import {
   requestDetailTransition,
@@ -107,10 +107,7 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
         if (!fresh) latest().onClose()
         dispatch({ type: "lost", row: fresh })
       } catch (cause) {
-        telemetry.event("action_failed", {
-          action: "contact:request-cancel",
-          code: failureCode(cause),
-        })
+        actionFailed(telemetry.event, "contact:request-cancel", cause)
         errors.report(cause, "contact:request-cancel")
         dispatch({ type: "failed" })
       }

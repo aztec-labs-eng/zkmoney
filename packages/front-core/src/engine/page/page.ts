@@ -31,6 +31,7 @@ import { decodePaylinkInline, readPaylinkEscrow } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
+import { createFpcRefuelCursors, type FpcRefuelCursors } from "../fees/fpcRefuelCursors"
 import {
   contractServiceFactory,
   manifestGate,
@@ -60,9 +61,11 @@ import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
 import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
 import { readInstalledPasskeyKey, type InstalledKeyOutcome } from "../../oxide/installedPasskeyKey"
+import { recoveryLogs, type RecoveryLogs } from "../recovery/recoveryLogs"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
+  CHAIN_READS_PREFIX,
   l1PublicClient,
   openPageChain,
   type PageChainConfig,
@@ -361,14 +364,22 @@ export interface PlatformErrors {
   logoutFailed(error: unknown, retry?: () => void): void
   /** The asserted passkey derives a different account than the one the claim was started with. */
   passkeyMismatch(): Error
-  /** Shows a failure the user can report; `context` names the step, as in "registration:fund". */
+  /** Shows a failure the user can report; `context` names the step, as in "onboarding:identity". */
   report(
     error: unknown,
     context: string,
     options?: { title?: string; message?: string; retry?: { label: string; run: () => void } },
   ): void
-  /** Sends a bug report with the device's details; whether the reports took it. */
-  send(report: { title: string; message: string; context: string }): Promise<boolean>
+  /**
+   * Sends a bug report with the device's details; whether the reports took it. With `passkeyError`,
+   * the error a passkey attempt ended with, it also sends that attempt's passkey snapshot.
+   */
+  send(report: {
+    title: string
+    message: string
+    context: string
+    passkeyError?: unknown
+  }): Promise<boolean>
   /** The words a failure shows, with the front's fallback for one it has no words for. */
   message(error: unknown): string
   /** A `WalletError`'s words, its data filled in; undefined for any other error. */
@@ -496,12 +507,20 @@ export type StoredRecoveryMetadata = RecoveryMetadata & {
   userHandle?: string
   securityKey?: true
   backupEligible?: boolean
+  /** The authenticator stores nothing, so a browser must name the credential id to ask it. */
+  nonDiscoverable?: true
 }
 
 /** What the device recorded of the authenticator holding a passkey, and when it last opened a session. */
 export type AuthenticatorRecord = Pick<
   StoredRecoveryMetadata,
-  "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports"
+  | "prfAaguid"
+  | "authenticatorType"
+  | "securityKey"
+  | "backupEligible"
+  | "transports"
+  | "inferredTransports"
+  | "nonDiscoverable"
 > & { usedAt?: number }
 
 /**
@@ -531,7 +550,15 @@ export interface IdentityMap<K = unknown> {
     map: string | null,
     rpId: string,
     l2Address: string,
-  ): { pubkeyHex: string; credentialId: Hex; envelope: Hex } | undefined
+  ):
+    | {
+        pubkeyHex: string
+        credentialId: Hex
+        envelope: Hex
+        pointer?: Hex
+        nonDiscoverable?: true
+      }
+    | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
   /** The base64url user handle the device's record for `credentialId` keeps under `rpId`. */
@@ -899,6 +926,8 @@ export interface Page extends PageWallet {
   config: PageIdentityConfig
   /** The page's chain core: its manifest facts, L1 clients, node generations and oxide env. */
   chain: PageChainCore
+  /** Where each FPC's next refuel scan starts. */
+  fpcRefuelCursors: FpcRefuelCursors
   /** Who pays each sponsored batch, over the auth service of the session it runs in. */
   sponsors: PageSponsors
   /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
@@ -914,6 +943,8 @@ export interface Page extends PageWallet {
     pubkeyCandidates: readonly string[],
     deps: Omit<Parameters<typeof readInstalledPasskeyKey>[2], "reader">,
   ): Promise<InstalledKeyOutcome>
+  /** The sealed recovery entries under each entry's tag, which a sign-in reads before the sweep. */
+  recoveryLogs: RecoveryLogs
 }
 
 /**
@@ -980,6 +1011,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     registrationTurn: createTurn(),
     config,
     chain,
+    fpcRefuelCursors: createFpcRefuelCursors({ db: database.scoped(CHAIN_READS_PREFIX) }),
     sponsors: pageSponsors(),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
@@ -990,5 +1022,6 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
         ...deps,
         reader: createOxideL1Reader(chain.l1Client()),
       }),
+    recoveryLogs: recoveryLogs(query, wallet.wallet, contractService),
   }
 }
