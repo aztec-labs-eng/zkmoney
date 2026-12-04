@@ -4,7 +4,7 @@
  * the user was doing and how it ended. Nothing here throws into, waits on, or changes a ceremony.
  */
 
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type {
   PasskeyAnswerEvidence,
   PasskeyAssertRequest,
@@ -177,8 +177,7 @@ export type PasskeyAttemptHandle = {
 export type PasskeyTelemetryOptions = {
   /** The front's transport. Called synchronously; whatever it throws or rejects is logged. */
   send: (props: PasskeyCeremonyProps) => void
-  /** The front's own error names and tests, tried after the policy's. */
-  extraNames?: Readonly<Record<string, PasskeyClassification>>
+  /** The front's own error tests, tried after the policy's. */
   extraPredicates?: readonly PasskeyErrorPredicate[]
   /** The front's clock, in ms, which times each request. */
   now: () => number
@@ -417,7 +416,6 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       classifyPasskeyError(error, {
         issued: issuedCalls(attempt).length > 0,
         answered: attempt.firstAnswered !== undefined,
-        extraNames: options.extraNames,
         extraPredicates: options.extraPredicates,
       }),
     errorName: passkeyErrorNameFor(error),
@@ -505,20 +503,29 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     return undefined
   }
 
-  /** A snapshot for an error no ended attempt matches, kept under it so its reference holds. */
+  /**
+   * A snapshot for an error no ended attempt matches, kept under it so its reference holds. A
+   * sheet's card is read as the coded error it holds as its `cause`.
+   */
   function takeUnmatched(error: unknown): Capture {
+    const subject =
+      typeof error === "object" &&
+      error !== null &&
+      !(error instanceof Error) &&
+      (error as { cause?: unknown }).cause instanceof WalletError
+        ? (error as { cause: WalletError }).cause
+        : error
     const classification =
-      error === undefined
+      subject === undefined
         ? undefined
         : quiet(() =>
-            classifyPasskeyError(error, {
+            classifyPasskeyError(subject, {
               issued: false,
               answered: false,
-              extraNames: options.extraNames,
               extraPredicates: options.extraPredicates,
             }),
           )
-    const taken = taking(diagnosticsInput(lastEnded, error, classification, false))
+    const taken = taking(diagnosticsInput(lastEnded, subject, classification, false))
     if (typeof error === "object" && error !== null) captures.set(error, taken)
     return taken
   }

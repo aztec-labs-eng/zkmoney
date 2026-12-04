@@ -57,13 +57,12 @@ import {
   WalletError,
   type WalletPlatform,
   within,
-  type RouteRefusal,
   STAGE_NOTHING,
   lapTimer,
 } from "@obsidion/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
 import { actionFailed, failureCode } from "../../failureCode"
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, isPasskeyRefusal } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { BackupCredentialIdLengthError, type ObsidionAccount } from "@obsidion/sdk"
@@ -224,10 +223,6 @@ export interface SignupBackupFront {
     attempt: number
     signal: AbortSignal
   }): Promise<{ account: ObsidionAccount; session: SignupSession; passkey: SignupPasskey }>
-  /** The error refuses a backup in the sign-up passkey's own manager. */
-  sameManager(error: unknown): boolean
-  /** Any other refusal of the backup, as the refusal card a refused sign-up passkey shows reads it. */
-  refusal(error: unknown): RouteRefusal | undefined
   /** A passkey this page made that no account names yet, as its creation recorded it. */
   madePasskeyOf(session: SignupSession, made: MadePasskey): SignupPasskey
   /**
@@ -1083,11 +1078,16 @@ export function openSignupFlow<P extends CreateTypes>(
         if (!platform.passkey.onLaptop()) dispatch({ type: "to", step: "ready" })
         return
       }
-      if (backup.sameManager(err))
-        return dispatch({ type: "backupRefused", refusal: "same-manager" })
-      // Any other refused backup shows the card a refused sign-up passkey shows.
-      const refusal = backup.refusal(err)
-      if (refusal) return dispatch({ type: "backupRefusal", refusal })
+      if (err instanceof WalletError && err.code === "passkey.backupRefused") {
+        if (err.data?.kind === "same-manager")
+          return dispatch({ type: "backupRefused", refusal: "same-manager" })
+        // Any other refused backup shows the card a refused sign-up passkey shows; the card words a
+        // provider's under the unsupported-provider title, without its own.
+        return dispatch({
+          type: "backupRefusal",
+          refusal: { code: err.code, data: err.data, cause: err },
+        })
+      }
       actionFailed(io.fire, "add_backup_passkey", err)
       if (err instanceof BackupCredentialIdLengthError)
         return dispatch({ type: "backupRefused", refusal: "credential-too-long" })
@@ -1126,8 +1126,15 @@ export function openSignupFlow<P extends CreateTypes>(
       dispatch({ type: "backupAdded", passkey: added.passkey })
     } catch (err) {
       if (ran !== op || platform.passkey.isCancelled(err)) return
-      const refusal = backup.refusal(err)
-      if (refusal) return dispatch({ type: "existingBackupRefused", refusal })
+      if (
+        err instanceof WalletError &&
+        (err.code === "passkey.existingBackupRefused" ||
+          (err.code === "passkey.backupRefused" && err.data?.kind !== "same-manager"))
+      )
+        return dispatch({
+          type: "existingBackupRefused",
+          refusal: { code: err.code, data: err.data, cause: err },
+        })
       const code = failureCode(err)
       if (code) io.fire("action_failed", { action: "use_existing_backup", code })
       dispatch({ type: "backupFailed", error: err })
@@ -1652,15 +1659,15 @@ export function openSignupFlow<P extends CreateTypes>(
               if (!(await recoverKeys(rec, true, op.signal))) return
             } catch (err) {
               if (isGateCancelled(err)) return
-              if (err instanceof Error && err.name === "PasskeyMismatchError")
+              if (err instanceof WalletError && err.code === "passkey.claimMismatch")
                 return dispatch({ type: "note", note: { kind: "mismatch" } })
               if (platform.passkey.isCancelled(err) || platform.passkey.noCredential(err))
                 return dispatch({ type: "note", note: { kind: "notOffered" } })
-              if (!platform.passkey.isRefusal(err)) throw err
+              if (!(err instanceof WalletError && isPasskeyRefusal(err.code))) throw err
               actionFailed(io.fire, "pending_retry", err)
               return dispatch({
                 type: "pendingRefusal",
-                refusal: { name: err.name, message: platform.errors.message(err), cause: err },
+                refusal: { code: err.code, data: err.data, cause: err },
               })
             }
           }

@@ -149,12 +149,12 @@ export interface RailSpec {
  *
  * Everything the product sponsors after registration rides the open rail, which refills and is
  * gated on the L1 NamePortal's message — the portal reads the NameRegistry's `nameOf`, so the
- * message exists only for an account that actually holds a name (docs/fees/fpc.md §1.4).
+ * message exists only for an account that actually holds a name.
  *
  * The voucher rail has no gate anyone can pass: an open-rail subscriber hands one use to another
  * address with `gift_voucher`, and the single-use note lands here. It carries the open policy, so a
  * voucher is one of the gifter's own transactions handed over, and it never refills, which is what
- * keeps a gifted note from growing into an allowance (docs/fees/fpc.md §1.10).
+ * keeps a gifted note from growing into an allowance.
  */
 export const CLAIM_FPC_RAILS: RailSpec[] = [
   {

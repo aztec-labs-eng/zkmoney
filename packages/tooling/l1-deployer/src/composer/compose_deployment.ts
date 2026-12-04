@@ -101,9 +101,11 @@ export type BridgeFields = {
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: Record<string, unknown>;
-  fpcFunder: string;
-  fpcBeneficiary: string;
-  fpcBeneficiarySalt: string;
+  // The FPC funder and the ClaimFPC that it pays. A bridge without a funder omits them, which the relayer reads as no
+  // funder.
+  fpcFunder?: string;
+  fpcBeneficiary?: string;
+  fpcBeneficiarySalt?: string;
   proverSubsidy: string;
   withdrawalSubsidy: string;
   // The Portal's default executor: withdrawals with the plain payload, the refunds and the withdrawal fee use it.
@@ -428,13 +430,14 @@ export function resolveRecords(
     }
     return { ref, feature };
   });
-  // The fees fund the ClaimFPC of a bridge of this deployment, so that bridge's relayer calls their funder.
+  // The fees fund the ClaimFPC of a bridge of this deployment, so that bridge's relayer calls their funder. A bridge
+  // without an FPC funder has no ClaimFPC.
   const fees = request.fees && readRecord(store, feesUnit, request.fees);
   if (fees) {
     requireCurrentRevision(store, feesUnit, fees.id, request.fees!, `fees ${fees.id} reference is not their current revision`);
     requireSameL2(fees, first, `fees ${fees.id} are on another L2 than the bridges`);
     requireValue(
-      bridges.some(item => equalHex(item.bridge.claimFpc.beneficiary, fees.fpcBeneficiary)),
+      bridges.some(item => item.bridge.claimFpc && equalHex(item.bridge.claimFpc.beneficiary, fees.fpcBeneficiary)),
       `fees ${fees.id} fund the FPC ${fees.fpcBeneficiary}, which no bridge of this deployment has`,
     );
   }
@@ -547,9 +550,13 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     portalCodeHash: bridge.portalCodeHash,
     l2Token: bridge.token,
     l2TokenImmutables: bridge.l2TokenImmutables,
-    fpcFunder: bridge.fpcFunder,
-    fpcBeneficiary: bridge.claimFpc.beneficiary,
-    fpcBeneficiarySalt: bridge.claimFpc.salt,
+    ...(bridge.claimFpc
+      ? {
+          fpcFunder: bridge.fpcFunder,
+          fpcBeneficiary: bridge.claimFpc.beneficiary,
+          fpcBeneficiarySalt: bridge.claimFpc.salt,
+        }
+      : {}),
     proverSubsidy: bridge.proverSubsidy,
     withdrawalSubsidy: bridge.withdrawalSubsidy,
     plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
@@ -898,7 +905,8 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
     requireEqual(cast(rpc, ['codehash', contract]), proof.codeHash, `${name} code hash`);
     requireEqual(call(rpc, contract, getter), expected, `${name} ${getter.slice(0, getter.indexOf('('))}`);
   }
-  requireEqual(cast(rpc, ['codehash', bridge.fpcFunder]), gadgets.fpcFunder.codeHash, 'FPC funder code hash');
+  if (bridge.fpcFunder)
+    requireEqual(cast(rpc, ['codehash', bridge.fpcFunder]), gadgets.fpcFunder!.codeHash, 'FPC funder code hash');
 
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push(`portal-frozen:${bridge.id}`);
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');

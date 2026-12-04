@@ -171,7 +171,6 @@ describe("ContractService", () => {
     const l1 = await service.getL1Addresses()
     expect(l1.token).toBe(prodEntry.token)
     expect(l1.portal).toBe(prodEntry.portal)
-    service.getOxideClient()?.dispose()
   })
 
   describe("local resolution is exhaustive — there is no remote fallback", () => {

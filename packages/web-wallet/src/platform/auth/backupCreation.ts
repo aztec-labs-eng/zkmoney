@@ -1,9 +1,7 @@
-import type { BackupPasskeyRefusal } from "@obsidion/front-core"
-import {
-  BackupPasskeyRefusedError,
-  type BackupPasskeyCreation,
-  type runBackupPasskeyCreation,
-  type runExistingBackupAssertion,
+import type {
+  BackupPasskeyCreation,
+  runBackupPasskeyCreation,
+  runExistingBackupAssertion,
 } from "@obsidion/passkey-web"
 
 /** A created backup passkey with the PRF output the master key is sealed under. */
@@ -20,17 +18,3 @@ export type BackupCreationDriver = typeof runBackupPasskeyCreation
  * `runExistingBackupAssertion` in production, a fake in tests.
  */
 export type ExistingBackupDriver = typeof runExistingBackupAssertion
-
-/** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
-export const securityKeyWithoutPrf = (error: unknown): boolean =>
-  error instanceof BackupPasskeyRefusedError && error.kind === "key-no-prf"
-
-/** The backup passkey landed in the sign-up passkey's manager, which no retry moves it out of. */
-export const sameManagerRefused = (error: unknown): boolean =>
-  error instanceof BackupPasskeyRefusedError && error.kind === "same-manager"
-
-/** The device's refusal of a backup passkey, in its own words; undefined for any other error. */
-export const backupRefusal = (error: unknown): BackupPasskeyRefusal | undefined =>
-  error instanceof BackupPasskeyRefusedError
-    ? { words: error.message, removalAdvice: error.removalAdvice }
-    : undefined

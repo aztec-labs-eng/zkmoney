@@ -6,6 +6,7 @@ import {
   YUBIKEY_5_USB_A_AAGUID,
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
+import type { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import type { PasskeyHint } from "../src/ceremony/passkeyCeremony.js"
@@ -22,11 +23,7 @@ import {
   type ObservedCeremony,
   runBackupPasskeyCreation,
 } from "../src/drivers.js"
-import {
-  BackupPasskeyRefusedError,
-  markPasskeyWritten,
-  passkeyWritten,
-} from "../src/refusals/passkeyErrors.js"
+import { markPasskeyWritten, passkeyWritten } from "../src/refusals/passkeyErrors.js"
 import { LAPTOP_CREATION_HINTS, LAPTOP_LOCAL_HINTS } from "../src/rules/slotRule.js"
 import { providerNameFor } from "../src/rules/passkeyProviders.js"
 import { parseUserAgent } from "../src/browser/userAgentInfo.js"
@@ -81,7 +78,10 @@ function backup(
 }
 
 const refused = (kind: string) =>
-  expect.objectContaining({ name: "BackupPasskeyRefusedError", kind })
+  expect.objectContaining({
+    code: "passkey.backupRefused",
+    data: expect.objectContaining({ kind }),
+  })
 
 let signalled: { rpId: string; credentialId: string }[]
 let original: unknown
@@ -314,34 +314,33 @@ describe("runBackupPasskeyCreation", () => {
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toBe(
-        new BackupPasskeyRefusedError("provider", {
-          providerName: providerNameFor(PROTON_PASS),
-          overQr: true,
-        }).message,
-      )
-      expect((error as BackupPasskeyRefusedError).removalAdvice).toBe(false)
+      expect((error as WalletError).data).toEqual({
+        kind: "provider",
+        variant: "providerOverQr",
+        provider: providerNameFor(PROTON_PASS),
+      })
     })
 
     it("a candidate refused on this device keeps the message that names no route", async () => {
       const { run } = backup({ route: "local", aaguid: WINDOWS_HELLO }, { choice: "computer" })
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toBe(
-        new BackupPasskeyRefusedError("provider", { providerName: providerNameFor(WINDOWS_HELLO) })
-          .message,
-      )
+      expect((error as WalletError).data).toEqual({
+        kind: "provider",
+        variant: "provider",
+        provider: providerNameFor(WINDOWS_HELLO),
+      })
     })
 
     it("a key reported without transports is refused without naming a route", async () => {
       const { run } = backup(key({ transports: [] }), { choice: "phone" })
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toBe(
-        new BackupPasskeyRefusedError("provider", {
-          providerName: providerNameFor(YUBIKEY_5_USB_A_AAGUID),
-        }).message,
-      )
+      expect((error as WalletError).data).toEqual({
+        kind: "provider",
+        variant: "provider",
+        provider: providerNameFor(YUBIKEY_5_USB_A_AAGUID),
+      })
     })
   })
 
@@ -357,7 +356,7 @@ describe("runBackupPasskeyCreation", () => {
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as BackupPasskeyRefusedError).providerName).toBe(providerNameFor(WINDOWS_HELLO))
+      expect((error as WalletError).data?.provider).toBe(providerNameFor(WINDOWS_HELLO))
       expect(passkeyWritten(error)).toBe(true)
       const made = [...ceremony.creds.keys()][0]!
       expect(signalled).toEqual([{ rpId: "localhost", credentialId: made }])
@@ -378,8 +377,10 @@ describe("runBackupPasskeyCreation", () => {
       )
       const error = await run.catch((e: unknown) => e)
       expect(error).toEqual(refused("no-prf"))
-      expect((error as BackupPasskeyRefusedError).providerName).toBe(providerNameFor(WINDOWS_HELLO))
-      expect((error as BackupPasskeyRefusedError).removalAdvice).toBe(true)
+      expect((error as WalletError).data).toMatchObject({
+        variant: "noPrfWindowsHello",
+        provider: providerNameFor(WINDOWS_HELLO),
+      })
     })
 
     it("nothing for a measured candidate on the OS it covers, and it elsewhere", async () => {
@@ -413,7 +414,7 @@ describe("runBackupPasskeyCreation", () => {
     it("a security key whose id names a manager, even one counted as other", async () => {
       const error = await backup(key({ aaguid: BRAVE })).run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as BackupPasskeyRefusedError).providerName).toBe(providerNameFor(BRAVE))
+      expect((error as WalletError).data?.provider).toBe(providerNameFor(BRAVE))
     })
 
     it("a passkey with no PRF at all, and a key with none in its own words", async () => {
