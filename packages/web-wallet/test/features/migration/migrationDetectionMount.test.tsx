@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   reconcile: vi.fn(),
   /** The page's Reload check: whether the live profile or manifest moved on. */
   outOfDate: undefined as unknown as Store<{ status: "ready"; value: boolean; refreshing: false }>,
+  /** The page's Later on the Reload prompt. */
+  reloadLater: undefined as unknown as Store<boolean>,
   config: { oxideProfile: { portal: "0x" + "AA".repeat(20) } } as never,
   metadataSession: vi.fn(),
   runMetadata: vi.fn(),
@@ -178,6 +180,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
         now: () => Date.now(),
       },
       pace: (await import("@obsidion/core/cadence")).createPace(),
+      reloadLater: (h.reloadLater = core.memoryStore(false)),
       // Savings held at the portals sUSDS sources move into; one sUSDS is worth 1.2 DAI.
       chain: {
         outOfDate: (h.outOfDate = core.memoryStore({
@@ -419,6 +422,7 @@ beforeEach(() => {
   sessionStorage.setItem("zkm:upgrade-reopen-shown", "1")
   h.reconcile.mockResolvedValue(undefined)
   h.outOfDate.set({ status: "ready", value: false, refreshing: false })
+  h.reloadLater.set(false)
   h.asset.current = { tokenService: undefined, loadAssets: async () => {} }
   client = new QueryClient()
   container = document.createElement("div")
@@ -3320,6 +3324,16 @@ describe("MigrationDetectionMount — profile repoint", () => {
     expect(repointModal()).toBeNull()
     await act(async () => end())
     expect(repointModal()?.textContent).toContain("Reload")
+  })
+
+  it("keeps Later after the screen mounts again", async () => {
+    await render({ request: false })
+    await repoint()
+    await act(async () => button("Later")!.click())
+    act(() => root.unmount())
+    root = pageRoot(container)
+    await render({ request: false })
+    expect(repointModal()).toBeNull()
   })
 })
 

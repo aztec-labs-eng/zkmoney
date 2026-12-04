@@ -13,6 +13,7 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Session,
+  type Store,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -58,16 +59,19 @@ export function useLeavingLosesTransaction(session: OpenSession): boolean {
 
 /**
  * Whether the Reload prompt shows: the page is out of date, Later was not chosen, and a reload
- * would end no transaction. `later` hides it for the rest of the page.
+ * would end no transaction. `later` hides it on every screen for the rest of the page.
  */
 export function useReloadAsked(
-  page: { chain: { outOfDate: ReadonlyStore<QueryState<boolean>> } },
+  page: { chain: { outOfDate: ReadonlyStore<QueryState<boolean>> }; reloadLater: Store<boolean> },
   session: OpenSession,
 ): { asked: boolean; later(): void } {
   const outOfDate = useStore(page.chain.outOfDate, (s) => s.status === "ready" && s.value)
-  const [later, setLater] = useState(false)
+  const later = useStore(page.reloadLater)
   const losesTransaction = useLeavingLosesTransaction(session)
-  return { asked: outOfDate && !later && !losesTransaction, later: () => setLater(true) }
+  return {
+    asked: outOfDate && !later && !losesTransaction,
+    later: () => page.reloadLater.set(true),
+  }
 }
 
 const NO_CLOCK = memoryStore(0).readonly
