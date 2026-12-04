@@ -63,6 +63,15 @@ describe("errorPayload", () => {
     await vi.waitFor(() => expect(reloadPage).toHaveBeenCalledOnce())
   })
 
+  it("offers Copy and Report on a passkey sheet's report of a wedged request, its snapshot with them", () => {
+    const wedged = new WalletError("passkey.tabWedged")
+    const diagnostics = testAnalytics().passkeys.tracker.diagnostics(wedged)
+    const payload = errorPayload(wedged, "passkey", { diagnostics })
+
+    expect(payload).toMatchObject({ showReport: true, error: wedged, diagnostics })
+    expect(payload.retry?.label).toBe(reload)
+  })
+
   it("reads parallel tasks that all ran out of memory as out of memory, and keeps the report", async () => {
     const reloadPage = vi.fn()
     vi.stubGlobal("location", { reload: reloadPage })

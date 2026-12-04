@@ -3,6 +3,7 @@
  * passkey identity map and auth errors, and the host the app composes over its session and screens.
  */
 import type { Pace } from "@obsidion/core/cadence"
+import { liveStore } from "@obsidion/front-core"
 import type {
   AuthErrors,
   IdentityMap,
@@ -45,13 +46,28 @@ import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
 import { browserZkPassport } from "./zkPassport"
 
-/** Whether the tab is shown: the page's polls pause while it is not. */
-export const documentVisible: ReadonlyStore<boolean> = {
-  get: () => document.visibilityState === "visible",
-  subscribe(listener) {
-    document.addEventListener("visibilitychange", listener)
-    return () => document.removeEventListener("visibilitychange", listener)
-  },
+const shown = () => document.visibilityState === "visible"
+
+/**
+ * Whether the tab is shown: the page's polls pause while it is not. It follows the tab while
+ * something subscribes, and reads the tab on each `get()` while nothing does. The boot builds one
+ * per page.
+ */
+export function documentVisibility(): ReadonlyStore<boolean> {
+  let following = false
+  const followed = liveStore(true, {
+    whileSubscribed(set) {
+      const follow = () => set(shown())
+      following = true
+      follow()
+      document.addEventListener("visibilitychange", follow)
+      return () => {
+        following = false
+        document.removeEventListener("visibilitychange", follow)
+      }
+    },
+  })
+  return { get: () => (following ? followed.get() : shown()), subscribe: followed.subscribe }
 }
 
 /** The generation bundles this build serves, each loaded on its first read. */
@@ -132,8 +148,13 @@ export const browserAuthErrors: AuthErrors = {
   observed: observedOf,
 }
 
-/** The tab's platform on `network`, its polls on `pace`, over the app's `host`. */
-export function browserPlatform(network: Network, pace: Pace, host: BrowserHost): BrowserPlatform {
+/** The tab's platform on `network`, its polls on `pace` while `visible`, over the app's `host`. */
+export function browserPlatform(
+  network: Network,
+  pace: Pace,
+  visible: ReadonlyStore<boolean>,
+  host: BrowserHost,
+): BrowserPlatform {
   return {
     ...host,
     identityMap: browserIdentityMap,
@@ -144,7 +165,7 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     zkPassport: browserZkPassport(network),
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
-    visible: documentVisible,
+    visible,
     pace,
     // The page's clock: every other read of the time on the page goes through the Page's `now`.
     now: wallNow,

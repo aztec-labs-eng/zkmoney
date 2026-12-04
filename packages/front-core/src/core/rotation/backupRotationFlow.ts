@@ -317,8 +317,6 @@ export interface FlowResult {
   soon?: true
 }
 
-export type FlowRefusal = "gone" | "phase" | "funding-open" | "not-cancellable"
-
 export interface RunOptions {
   /** Whether a step may ask for the root passkey: set only for a run the user's tap started. */
   prompt?: boolean
@@ -326,25 +324,14 @@ export interface RunOptions {
   signal?: AbortSignal
 }
 
-/** A step the record's state refuses. */
-export class RotationFlowError extends Error {
-  constructor(readonly code: FlowRefusal, message: string) {
-    super(`backup rotation: ${message}`)
-    this.name = "RotationFlowError"
-  }
-}
-
 /** A refusal because the record changed under the step; the store's change already shows the outcome. */
 export const recordMoved = (error: unknown): boolean =>
-  error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
+  error instanceof WalletError &&
+  (error.code === "backupPasskey.recordMoved" || error.code === "backupPasskey.attemptGone")
 
 /** A funding's hash could not be written durably; the send is aborted before the node takes it. */
-export class FundingCheckpointError extends Error {
-  constructor(cause: unknown) {
-    super("backup rotation: the funding's hash was not saved", { cause })
-    this.name = "FundingCheckpointError"
-  }
-}
+const fundingUnsaved = (cause: unknown) =>
+  new WalletError("backupPasskey.fundingUnsaved", "the funding's hash was not saved", { cause })
 
 // ---------------------------------------------------------------------------------------------
 // Record writes.
@@ -358,8 +345,8 @@ const rotationEvent = (
 
 /**
  * Applies `step` to the attempt through the record's Transition. A replaced or removed attempt
- * throws `gone`; a step the stored record declines throws `phase`, so no step goes on over a record
- * that moved.
+ * throws `backupPasskey.attemptGone`; a step the stored record declines throws
+ * `backupPasskey.recordMoved`, so no step goes on over a record that moved.
  */
 async function save(
   deps: Pick<RotationFlowDeps, "store" | "now">,
@@ -367,8 +354,9 @@ async function save(
   step: RotationStep,
 ): Promise<BackupRotationRecord> {
   const { held, applied } = await deps.store.apply(record.owner, rotationEvent(deps, record, step))
-  if (held?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
-  if (!applied) throw new RotationFlowError("phase", "the record moved on")
+  if (held?.attemptId !== record.attemptId)
+    throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
+  if (!applied) throw new WalletError("backupPasskey.recordMoved", "the record moved on")
   return held
 }
 
@@ -467,7 +455,8 @@ export async function signRotation(
   record: BackupRotationRecord,
   input: SignInput,
 ): Promise<BackupRotationRecord> {
-  if (record.phase !== "created") throw new RotationFlowError("phase", "already signed")
+  if (record.phase !== "created")
+    throw new WalletError("backupPasskey.recordMoved", "already signed")
   const signature = await deps.sign(input.prepared)
   return save(deps, record, {
     type: "signed",
@@ -526,7 +515,8 @@ export async function publishRotation(
   record: BackupRotationRecord,
 ): Promise<FlowResult> {
   const rotation = whole(record)
-  if (!rotation || record.phase !== "signed") throw new RotationFlowError("phase", "not signed")
+  if (!rotation || record.phase !== "signed")
+    throw new WalletError("backupPasskey.recordMoved", "not signed")
   const stop = await preconditions(deps, record, rotation)
   if (stop) return { record: await save(deps, record, stop.step), wait: stop.wait }
   await deps.publish(record, rotation)
@@ -550,9 +540,9 @@ export async function fundRotation(
 ): Promise<FlowResult> {
   const rotation = whole(record)
   if (!rotation || record.phase !== "published")
-    throw new RotationFlowError("phase", "not published")
+    throw new WalletError("backupPasskey.recordMoved", "not published")
   if (fundingInFlight(record, await operationsNow(deps)))
-    throw new RotationFlowError("funding-open", "a funding may still land")
+    throw new WalletError("backupPasskey.fundingOpen", "a funding may still land")
   const stop = await preconditions(deps, record, rotation)
   if (stop) return { record: await save(deps, record, stop.step), wait: stop.wait }
   if (await depositFunded(deps, record)) {
@@ -575,37 +565,37 @@ export async function fundRotation(
     try {
       await save(deps, seeded, { type: "fundingHashed", funding: attemptId, expiresAtMs, preauth })
     } catch (err) {
-      throw new FundingCheckpointError(err)
+      throw fundingUnsaved(err)
     }
     try {
       await deps.tracker.stamp(entry.localId, txHash)
     } catch (err) {
-      await save(
-        deps,
-        seeded,
-        { type: "fundingUnstamped", funding: attemptId },
-        // eslint-disable-next-line local/no-swallow -- ZKM-1671
-      ).catch(() => undefined)
-      throw new FundingCheckpointError(err)
+      await bestEffort(
+        "backupPasskey.recordUnsaved",
+        save(deps, seeded, { type: "fundingUnstamped", funding: attemptId }),
+      )
+      throw fundingUnsaved(err)
     }
   }
   try {
     await deps.fund(seeded, entry, onTxHash)
   } catch (err) {
-    try {
-      const { op } = withOperation(entry, await operationsNow(deps))
-      const sent =
-        (!!op && (op.state !== "failed" || !!op.txHash)) ||
-        !!(await deps.tracker.row(entry.localId))?.l2TxHash
-      await save(deps, seeded, { type: "fundingUnsent", funding: attemptId, sent })
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // The entry keeps its session for a resume to end.
-    }
+    // A write that fails leaves the entry its session, for a resume to end.
+    await bestEffort(
+      "backupPasskey.recordUnsaved",
+      (async () => {
+        const { op } = withOperation(entry, await operationsNow(deps))
+        const sent =
+          (!!op && (op.state !== "failed" || !!op.txHash)) ||
+          !!(await deps.tracker.row(entry.localId))?.l2TxHash
+        await save(deps, seeded, { type: "fundingUnsent", funding: attemptId, sent })
+      })(),
+    )
     throw err
   }
   const after = await deps.store.get(record.owner)
-  if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
+  if (after?.attemptId !== record.attemptId)
+    throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
   return { record: after }
 }
 
@@ -628,7 +618,7 @@ export async function watchRotation(
       record.suspended !== "recovered")
   const sipa = record.rotation?.sipa
   if (!watching || !sipa || record.fromBlock === undefined)
-    throw new RotationFlowError("phase", "nothing to watch")
+    throw new WalletError("backupPasskey.recordMoved", "nothing to watch")
   const sweep = await deps.l1.sweep(sipa, record.fromBlock)
   if (sweep) {
     if (!(await deps.l1.isSettled(sweep))) return { record, wait: "sweep", soon: true }
@@ -670,7 +660,7 @@ export async function rerootRotation(
   record: BackupRotationRecord,
 ): Promise<BackupRotationRecord> {
   if (record.phase !== "swept" && record.phase !== "installed") {
-    throw new RotationFlowError("phase", "not swept")
+    throw new WalletError("backupPasskey.recordMoved", "not swept")
   }
   const from = record.phase
   const checkpoint = async (fields: RerootCheckpoints) => {
@@ -689,11 +679,11 @@ export async function rerootRotation(
 export async function readOneKeyBalances(
   move: Pick<MoveDeps, "tokens" | "shape">,
 ): Promise<TokenAmount[]> {
-  const tokens = (await bestEffort("unknown", move.tokens())) ?? []
+  const tokens = (await bestEffort("balance.unread", move.tokens())) ?? []
   const read = await Promise.all(
     tokens.map((token) =>
       bestEffort(
-        "unknown",
+        "balance.unread",
         move.shape(token).then(({ balance }) => ({ token, amount: `${balance}` })),
       ),
     ),
@@ -913,7 +903,7 @@ export async function moveRotation(
   { prompt = true, signal }: RunOptions = {},
 ): Promise<FlowResult> {
   if (record.phase !== "rerooted" && record.phase !== "moved") {
-    throw new RotationFlowError("phase", "not rerooted")
+    throw new WalletError("backupPasskey.recordMoved", "not rerooted")
   }
   let run = record.move?.runs.at(-1)
   let current = record
@@ -1012,18 +1002,20 @@ async function sendNextChunk(
     // the refusal kept on the cover's send. A covered chunk the node turned away for its envelope,
     // such as a balance spent elsewhere since the run was planned, gives its cover up so the retry
     // cuts it again over the live balance.
-    await apply({
-      type: "failed",
-      send,
-      operationId,
-      ...(spent && { refused: spent }),
-      ...(auth && envelope && !spent && { recut: true as const }),
-      ...(declined && { declined: true as const }),
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    }).catch(() => undefined)
+    await bestEffort(
+      "backupPasskey.recordUnsaved",
+      apply({
+        type: "failed",
+        send,
+        operationId,
+        ...(spent && { refused: spent }),
+        ...(auth && envelope && !spent && { recut: true as const }),
+        ...(declined && { declined: true as const }),
+      }),
+    )
     if (refusal) {
       await bestEffort(
-        "unknown",
+        "backupPasskey.recordUnsaved",
         apply({ type: "rejected", send, operationId, ...(spent && { refused: spent }) }),
       )
     }
@@ -1036,7 +1028,8 @@ async function sendNextChunk(
   }
   await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
-  if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
+  if (after?.attemptId !== record.attemptId)
+    throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
   return {
     record: after,
     wait: withdrawn ? "approval" : moveDeclined(after) ? "declined" : "chunk",
@@ -1056,12 +1049,10 @@ async function readSentChunk(deps: RotationFlowDeps, record: BackupRotationRecor
   const event = await sendRead(deps, sent, { chunk: at }, ops)
   const seen = event && moveSendTransition(stored, event)?.move?.runs.at(-1)?.chunks[at]
   if (!seen || !moveSendLanded(seen)) return
-  await save(
-    deps,
-    stored,
-    { type: "chunksRead", basis: stored, events: [event] },
-    // eslint-disable-next-line local/no-swallow -- ZKM-1671
-  ).catch(() => undefined)
+  await bestEffort(
+    "backupPasskey.recordUnsaved",
+    save(deps, stored, { type: "chunksRead", basis: stored, events: [event] }),
+  )
 }
 
 /**
@@ -1149,22 +1140,26 @@ async function sendNextRefund(
     const refusal = attempt.sent ? nodeRefusal(err) : undefined
     const apply = attempt.apply
     const refundable =
-      withdrawn || declined ? "now" : await deps.move.refundable(link).catch(() => "now" as const)
+      withdrawn || declined
+        ? "now"
+        : (await bestEffort("paylink.statusUnread", deps.move.refundable(link))) ?? "now"
     later = refundable === "later"
     const spent = spentCover(auth, err)
     const skipped = refundable === "spent" && { skipped: true as const }
-    await apply({
-      type: "failed",
-      send,
-      operationId,
-      ...skipped,
-      ...(spent && { refused: spent }),
-      ...(declined && { declined: true as const }),
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    }).catch(() => undefined)
+    await bestEffort(
+      "backupPasskey.recordUnsaved",
+      apply({
+        type: "failed",
+        send,
+        operationId,
+        ...skipped,
+        ...(spent && { refused: spent }),
+        ...(declined && { declined: true as const }),
+      }),
+    )
     if (refusal) {
       await bestEffort(
-        "unknown",
+        "backupPasskey.recordUnsaved",
         apply({
           type: "rejected",
           send,
@@ -1182,7 +1177,8 @@ async function sendNextRefund(
     if (!declined && !withdrawn && !spent && !refusal && refundable === "now") throw err
   }
   const after = await deps.store.get(record.owner)
-  if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
+  if (after?.attemptId !== record.attemptId)
+    throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
   return {
     record: after,
     wait: withdrawn ? "approval" : moveDeclined(after) ? "declined" : later ? "link" : "chunk",
@@ -1260,7 +1256,7 @@ export async function retryMove(
     })
   }
   if (record.attention !== "move" || !record.suspended)
-    throw new RotationFlowError("phase", "not a paused move")
+    throw new WalletError("backupPasskey.recordMoved", "not a paused move")
   return resumeRotation(deps, await save(deps, record, { type: "lifted", basis: record }), {
     prompt: true,
     signal,
@@ -1464,7 +1460,7 @@ export async function resumeRotation(
     if (result !== MOVED) return result
     const fresh = await deps.store.get(record.owner)
     if (fresh?.attemptId !== record.attemptId)
-      throw new RotationFlowError("gone", "attempt is gone")
+      throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
     if (reads >= RESUME_READS) return { record: fresh }
     current = fresh
   }
@@ -1535,7 +1531,10 @@ async function resumeOnce(
       const rechecking = !!under && AFTER_SWEEP.includes(under) && sweepWatched(snapshot)
       // A read that fails changes nothing, and the step runs.
       rechecked = rechecking
-        ? await bestEffort("unknown", recheckSweep(deps, snapshot, sipa, fromBlock))
+        ? await bestEffort(
+            "backupPasskey.depositUnread",
+            recheckSweep(deps, snapshot, sipa, fromBlock),
+          )
         : undefined
       sweep = rechecked ?? sweep
       watched = rechecking && sweepWatched({ sweep })
@@ -1585,7 +1584,7 @@ async function resumeOnce(
         landing: fundingInFlight({ fundings }, ops),
       })
     } catch (err) {
-      if (err instanceof RotationFlowError && err.code === "phase") return MOVED
+      if (err instanceof WalletError && err.code === "backupPasskey.recordMoved") return MOVED
       throw err
     }
     const watching = (result: FlowResult): FlowResult =>
@@ -1902,24 +1901,27 @@ export async function cancelRotation(
   const current = await deps.store.get(record.owner)
   if (!current) return
   if (current.attemptId !== record.attemptId)
-    throw new RotationFlowError("gone", "the attempt moved on")
+    throw new WalletError("backupPasskey.attemptGone", "the attempt moved on")
   const landing = fundingInFlight(current, await operationsNow(deps))
-  if (landing) throw new RotationFlowError("funding-open", "a funding may still land")
+  if (landing) throw new WalletError("backupPasskey.fundingOpen", "a funding may still land")
   if (!cancellable(current, landing))
-    throw new RotationFlowError("not-cancellable", `${current.phase} cannot be cancelled`)
+    throw new WalletError("backupPasskey.notCancellable", `${current.phase} cannot be cancelled`)
   const seen =
     current.attention === "corrupt"
       ? fundingEvidence(deps, current)
       : depositSeen(deps, current, fundingFloor(current.plan))
   if (await seen) {
-    throw new RotationFlowError("not-cancellable", "money may have reached the deposit address")
+    throw new WalletError(
+      "backupPasskey.notCancellable",
+      "money may have reached the deposit address",
+    )
   }
   const { held, applied } = await deps.store.apply(
     record.owner,
     rotationEvent(deps, current, { type: "cancelled", basis: current, landing }),
   )
   if (applied || !held) return
-  throw new RotationFlowError("phase", "the record moved on")
+  throw new WalletError("backupPasskey.recordMoved", "the record moved on")
 }
 
 // ---------------------------------------------------------------------------------------------

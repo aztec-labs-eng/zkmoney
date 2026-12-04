@@ -1,5 +1,5 @@
 /**
- * Self-initiated intent tracking for registration deposits (sipa-intents.md §Wallet): the discovery
+ * Self-initiated intent tracking for registration deposits: the discovery
  * note carries no intent type, so a registration deposit's claim inputs must be recorded by the
  * wallet itself — this seeder writes them into the SIPA rail's store, whose known-address scan then
  * reads the L1 sweep and claims the bridged funds. `healRegistrationDeposits` covers records from

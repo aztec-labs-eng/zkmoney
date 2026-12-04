@@ -42,7 +42,6 @@ function bridgesFile(listed: { portalOwner: string; portal: string }) {
             portalCodeHash: bytes32('7'),
             l2Token: bytes32('8'),
             l2TokenImmutables: { maxNoteAmount: '1' },
-            proverSubsidy: address('9'),
             firstProverProofSubmitter: address('a'),
             frozenNotesRefundVerifier: address('b'),
             frozenDepositsRefundVerifier: address('c'),

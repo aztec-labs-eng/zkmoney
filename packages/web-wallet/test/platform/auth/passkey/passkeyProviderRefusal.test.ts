@@ -22,8 +22,8 @@ describe("creation admits only the measured providers", () => {
   it("names the manager, records nothing, and issues no follow-up assertion", async () => {
     const { service, ceremony } = laptop({ aaguid: BITWARDEN })
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
-      name: "UnsupportedProviderError",
-      providerName: "Bitwarden",
+      code: "passkey.providerUnsupported",
+      data: { provider: "Bitwarden" },
     })
     expect(ceremony.assertRequests).toHaveLength(0)
     expect(await service.rootCredentialId()).toBeUndefined()

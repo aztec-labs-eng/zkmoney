@@ -40,6 +40,12 @@ export type RegistrationEvent =
       terms?: RegistrationTerms
       route?: RegistrationRoute
     }
+  /**
+   * The registration an account record names, on a browser that never held it, with the terms the
+   * record kept. The broadcast that wrote the record published this address for a settled tag, so
+   * nothing is owed and nothing broadcasts again.
+   */
+  | { type: "restored"; record: RegistrationStart; terms?: RegistrationTerms }
   /** An earned-quote replacement or a moved derivation closed the address. */
   | { type: "replaced" }
   | { type: "funded"; fundingTxHash?: Hex }
@@ -48,6 +54,8 @@ export type RegistrationEvent =
   | { type: "fundingSubmitted" | "sweepSubmitted"; tx: SubmittedTx }
   /** That transaction's receipt shows it did not land. */
   | { type: "submissionFailed"; txHash: Hex }
+  /** The saved funding transfer landed and the address shows its funds: it holds nothing back. */
+  | { type: "fundingLanded"; txHash: Hex }
   /** A refund off the address; `entry` is the wallet entry it bought, when it bought one. */
   | {
       type: "refunded"
@@ -167,6 +175,11 @@ function next(
       ...(tagConfirmed ? { tagConfirmed } : {}),
     }
   }
+  if (event.type === "restored") {
+    if (record) return undefined
+    const restored = opened({ type: "started", record: event.record, terms: event.terms }, now)
+    return { ...restored, broadcast: true, tagConfirmed: true }
+  }
   if (!record) return undefined
   if (isTerminalRegistrationPhase(record.phase) && !TERMINAL_EVENTS.has(event.type))
     return undefined
@@ -196,6 +209,9 @@ function next(
       return { ...record, submittedFunding: event.tx }
     case "sweepSubmitted":
       return { ...record, submittedSweep: event.tx }
+    case "fundingLanded":
+      if (record.submittedFunding?.txHash !== event.txHash) return undefined
+      return { ...record, submittedFunding: undefined }
     case "submissionFailed": {
       const funding = record.submittedFunding?.txHash === event.txHash
       const sweep = record.submittedSweep?.txHash === event.txHash

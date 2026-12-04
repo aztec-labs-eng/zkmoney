@@ -9,7 +9,7 @@ The deployment environment selects the browser passkey RP. Changing the wallet's
 | `preview`                  | `staging.zk.money` | `https://wallet-pr-123.staging.zk.money`, `https://pr-123.launch.staging.zk.money` |
 | `prod-preview`             | `preview.zk.money` | `https://wallet-pr-123.preview.zk.money` |
 | `local` (default)          | `localhost`        | Local browser and desktop development, including different ports                   |
-| `local` with `VITE_PASSKEY_RP_ID` | the named host | A local build served at a public https origin ([sandbox runbook §2c](../sandbox-e2e-runbook.md#2c-serve-the-wallet-at-a-public-url)) |
+| `local` with `VITE_PASSKEY_RP_ID` | the named host | A local build served at a public https origin ([public URL](../../.claude/skills/run/public-url.md)) |
 
 Hosted workflows set `VITE_PASSKEY_ENVIRONMENT` directly. They no longer consume the redundant `WEB_WALLET_PASSKEY_RP_ID`, campaign `VITE_PASSKEY_RP_ID`, or `LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID` GitHub variables. Existing repository, staging and Preview settings can remain; they do not select the RP. A manually supplied `VITE_PASSKEY_RP_ID` must match the selected environment or the build fails. The `local` environment alone also accepts a DNS name outside zk.money, which the web wallet's dev server sets from `SANDBOX_PUBLIC_ORIGIN`; such a bundle records the host as its RP, so `assert-target.mjs` refuses to publish it. Both front ends emit `passkey-target.json`, checked by `scripts/passkeys/assert-target.mjs` before publication. Production deploy/release workflows also use its `--live` check to require the approved related-origins document before publishing. The build also rejects handoff origins from another environment.
 
