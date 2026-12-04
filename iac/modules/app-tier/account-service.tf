@@ -21,6 +21,7 @@ module "account_service_domain_owner" {
   name        = "${local.name_prefix}-account-service-domain-owner"
   description = "account-service domainOwner — signs EIP-712 NameClaim. AWS-managed secp256k1; Registry-authorize the derived address (kms-eoa-address.mjs)."
 
+  # The prod Oxide periphery deploy role and the role namespaces its boundary (iac/accounts/prod) lets it create.
   denied_signing_principal_arns = var.env == "prod" ? [
     "arn:aws:iam::${data.aws_caller_identity.account_service.account_id}:role/github-actions-oxide-periphery-prod",
     "arn:aws:iam::${data.aws_caller_identity.account_service.account_id}:role/zkmoney-*",
