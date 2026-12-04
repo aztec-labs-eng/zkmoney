@@ -52,7 +52,6 @@ export function activityType(item: FeedItem): ActivityType | undefined {
     case "tx":
       return item.direction === "out" ? "sent" : "received"
     case "link":
-    case "tagPurchase":
       return "sent"
     case "paidLink":
       return "received"

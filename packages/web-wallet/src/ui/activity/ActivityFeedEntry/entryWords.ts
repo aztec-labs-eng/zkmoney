@@ -282,12 +282,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
           ? arriving.net !== undefined
             ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
             : ""
-          : depositRowAmount(
-              record,
-              !!offer,
-              host.depositDecimals(record.tokenAddress),
-              item.tagPrice,
-            ),
+          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress)),
         ...(offer?.action === "sweep" ? { sweep: true as const } : {}),
       }
     }
@@ -307,12 +302,6 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
     }
     case "move":
       return moveWords(item, "main", ctx)
-    case "tagPurchase":
-      return {
-        title: tag(item.tag),
-        kind: rowCopy.counterparty.tagPurchase,
-        amount: `-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`,
-      }
     case "registration":
       return {
         title: host.registration ? tag(host.registration.tag) : rowCopy.counterparty.deposit,

@@ -68,7 +68,6 @@ const ARIA: Record<FeedItem["kind"], string> = {
   deposit: rowCopy.aria.deposit,
   bridgeIn: rowCopy.aria.bridgeIn,
   move: moveRowCopy.open,
-  tagPurchase: rowCopy.aria.tagPurchase,
   registration: rowCopy.aria.registration,
 }
 

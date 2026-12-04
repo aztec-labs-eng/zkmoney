@@ -224,8 +224,6 @@ export function useRowBehavior(item: FeedItem): {
       return { open: () => host.open({ kind: "upgradeRun", id: item.run.run }), actions: [] }
     case "move":
       return { open: () => host.open({ kind: "savings", id: item.id }), actions: [] }
-    case "tagPurchase":
-      return { open: () => host.open({ kind: "tag", address: depositDetailId(item) }), actions: [] }
     case "registration":
       return { open: () => host.registration?.open(), actions: [] }
     case "bridgeIn":
