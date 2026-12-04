@@ -3,9 +3,9 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
 import { OxidePortalContract } from '@oxide/l1-contracts';
 
-import type { SentAuthorization, VerifiedSipa } from '@obsidion/app-client/verified_sipa.js';
 import type { BroadcastL1Operation } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import type { Address, Hex } from 'viem';
+import { type SentAuthorization, type VerifiedSipa, fetchSipaEvents } from '@obsidion/sdk';
+import { type Address, type Hex, keccak256 } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { findSweepReceipts } from '../test_utils/deposit/deposit_l1.js';
@@ -60,16 +60,20 @@ describe('e2e_verified_deposit/sweep', () => {
   const balanceOf = (address: Address) => token().read.balanceOf([address]);
 
   it('the relayer sweeps a verified SIPA from its checkpoint log witness broadcast, before the epoch is proven', async () => {
-    const { l1Client, plain, verified, relayer, relayerAddress, rollupSetup } = setup;
+    const { l1Client, plain, verified, relayer, relayerAddress, rollupSetup, user } = setup;
     const executor = plain.operationExecutorAddress;
     const sipa = await setup.prepareSipa();
     const fromBlock = await l1Client.getBlockNumber();
 
     const sent = await setup.authorize(sipa);
     const authorizedAt = Date.now();
-    const { operation, witness } = await setup.sweepOperation(sipa, sent);
-    expect(witness.fromOutbox).toBe(false);
+    const { operation, kind, witness } = await setup.sweepOperation(sipa, sent);
+    expect(kind).toBe('log');
     const operationId = await setup.broadcast(operation);
+    // The broadcast tells the account its SIPA's salt.
+    expect(await fetchSipaEvents(rollupSetup.context.wallet, verified.portal.contract.address, user)).toEqual([
+      { sharedSecretSalt: sipa.salt, resweepable: true, intentHash: keccak256(sipa.intentData) },
+    ]);
     await setup.fund(sipa.sipa, DEPOSIT_AMOUNT);
 
     // The worker of the plain portal, whose token pays out, sends the operation through its OperationExecutor.
@@ -116,8 +120,8 @@ describe('e2e_verified_deposit/sweep', () => {
     const sipa = await setup.prepareSipa();
     const sent = await setup.authorize(sipa);
     const authorizedAt = Date.now();
-    const { operation, witness } = await setup.sweepOperation(sipa, sent);
-    expect(witness.fromOutbox).toBe(false);
+    const { operation, kind, witness } = await setup.sweepOperation(sipa, sent);
+    expect(kind).toBe('log');
     const operationId = await setup.broadcast(operation);
     await relayer.waitForOperation(operationId, row => row.status === 'waiting');
 
@@ -145,8 +149,8 @@ describe('e2e_verified_deposit/sweep', () => {
 
   it('the same authorization, broadcast with an Outbox witness, sweeps the SIPA, and the stale operation is dropped', async () => {
     const { relayer, rollupSetup } = setup;
-    const { operation, witness } = await setup.sweepOperation(stale.sipa, stale.sent);
-    expect(witness.fromOutbox).toBe(true);
+    const { operation, kind } = await setup.sweepOperation(stale.sipa, stale.sent);
+    expect(kind).toBe('outbox');
     const operationId = await setup.broadcast(operation);
 
     await relayer.waitForOperation(operationId, row => row.status === 'executed');

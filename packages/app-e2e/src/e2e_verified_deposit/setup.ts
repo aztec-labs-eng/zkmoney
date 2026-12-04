@@ -2,6 +2,7 @@
 // factory on a forwarding table of its own, the deployment's Broadcaster, an account that holds a credential, and the
 // unchanged relayer pinned to the plain portal.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { BatchCall } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
@@ -9,22 +10,13 @@ import { deployMulticall3 } from '@aztec-labs/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
+import { ExecutionPayload } from '@aztec-labs/stdlib/tx';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
 import { VERIFIED_TIER, type VerifiedPortal } from '@oxide/end-to-end/dest/src/test_utils/portal/verified_portal.js';
 import { VerifiedOxidePortalAbi } from '@oxide/l1-contracts/abis/VerifiedOxidePortal.js';
-import { authorize } from '@oxide/oxide-client/verified_deposit.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import {
-  type SentAuthorization,
-  type VerifiedSipa,
-  type VerifiedSweepOperation,
-  buildVerifiedSweepOperation,
-  prepareVerifiedSipa,
-  recoverVerifiedSipa,
-} from '@obsidion/app-client/verified_sipa.js';
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
 import { accountPersonalSignHash } from '@obsidion/l1-contracts/account.js';
@@ -33,6 +25,17 @@ import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js
 import { DEPOSIT_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { type BroadcastL1Operation, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+import {
+  type SentAuthorization,
+  type VerifiedSipa,
+  type VerifiedWitness,
+  buildVerifiedAuthorization,
+  buildVerifiedSweepBroadcast,
+  buildVerifiedSweepOperation,
+  prepareVerifiedSipa,
+  readVerifiedWitness,
+  recoverVerifiedSipa,
+} from '@obsidion/sdk';
 import {
   type Address,
   type Hex,
@@ -60,6 +63,12 @@ const FUNDS = 20n * TX_AMOUNT_CAP;
 /** The factory's errors and the portal's, which pass through the SIPA, so a revert is named. */
 const FACTORY_ABI = [...VerifiedDepositSIPAFactoryAbi, ...VerifiedOxidePortalAbi.filter(item => item.type === 'error')];
 
+/** A verified SIPA of the suite, with what its account needs to store each deposit. */
+export type SuiteSipa = VerifiedSipa & { account: AztecAddress; salt: Fr };
+
+/** A sweep operation and the witness that it carries. */
+export type VerifiedSweep = { operation: BroadcastL1Operation } & Exclude<VerifiedWitness, { kind: 'none' }>;
+
 export interface VerifiedDepositSetup {
   rollupSetup: RollupSetup;
   l1Client: ExtendedViemWalletClient;
@@ -83,19 +92,22 @@ export interface VerifiedDepositSetup {
   relayer: RelayerHarness;
   relayerAddress: EthAddress;
   /** A new verified SIPA of `account`, by default `user`, for a new salt. */
-  prepareSipa(account?: AztecAddress): Promise<VerifiedSipa & { salt: Fr }>;
+  prepareSipa(account?: AztecAddress): Promise<SuiteSipa>;
   /** The user authorizes `sipa` at the verified portal, sending the call itself. */
-  authorize(sipa: VerifiedSipa & { salt: Fr }): Promise<SentAuthorization>;
-  /** The sweep broadcast of `sipa`, once L1 has a root for its authorization. */
-  sweepOperation(sipa: VerifiedSipa, sent: SentAuthorization): Promise<VerifiedSweepOperation>;
-  /** The user broadcasts `operation` on the deployment's Broadcaster and returns its ID. */
+  authorize(sipa: SuiteSipa): Promise<SentAuthorization>;
+  /** The sweep operation of `sipa`, once L1 has a witness for its authorization. */
+  sweepOperation(sipa: VerifiedSipa, sent: SentAuthorization): Promise<VerifiedSweep>;
+  /**
+   * The user broadcasts `operation` on the deployment's Broadcaster and returns its ID. The first broadcast for a SIPA
+   * also sends its account the `SIPA` event, as the wallet does.
+   */
   broadcast(operation: BroadcastL1Operation): Promise<Hex>;
   /** Simulates the factory call of `operation` on L1. */
   simulateSweep(operation: BroadcastL1Operation): Promise<unknown>;
   /** Sends `amount` of the token to `sipa`, as a depositor does. */
   fund(sipa: Address, amount: bigint): Promise<void>;
   /** The recovery account moves the token that `sipa` holds to `target`. */
-  recover(sipa: VerifiedSipa & { salt: Fr }, target: Address): Promise<void>;
+  recover(sipa: SuiteSipa, target: Address): Promise<void>;
   teardown(): Promise<void>;
 }
 
@@ -176,6 +188,10 @@ export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
     },
   });
 
+  // The SIPAs of the suite by address, and those whose account has its `SIPA` event.
+  const sipas = new Map<string, SuiteSipa>();
+  const notified = new Set<string>();
+
   return {
     rollupSetup,
     l1Client,
@@ -199,10 +215,12 @@ export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
         salt,
         recoveryAccount: EthAddress.fromString(recovery.owner),
       });
-      return { ...sipa, salt };
+      const suiteSipa = { ...sipa, account, salt };
+      sipas.set(sipa.sipa.toLowerCase(), suiteSipa);
+      return suiteSipa;
     },
     authorize: async sipa => {
-      const { authorization, txHash } = await authorize(
+      const { innerCalls, authorization } = await buildVerifiedAuthorization(
         verified.depositAuth,
         {
           user,
@@ -215,25 +233,42 @@ export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
         },
         { from: user },
       );
-      return { authorization, domain: verified.authorizationDomain, txHash };
+      const { receipt } = await wallet.sendTx(new ExecutionPayload(innerCalls, [], []), { from: user });
+      return { authorization, domain: verified.authorizationDomain, txHash: receipt.txHash };
     },
-    sweepOperation: (sipa, sent) =>
-      retryUntil(
-        () =>
-          buildVerifiedSweepOperation({
+    sweepOperation: async (sipa, sent) => {
+      const held = await retryUntil(
+        async () => {
+          const witness = await readVerifiedWitness({
             chain: aztecNode,
             l1: { client: l1PublicClient, rollup: l1ContractAddresses.rollupAddress.toString() as Address },
-            sipa,
             sent,
-            token,
-            operationExecutor: plain.operationExecutorAddress.toString() as Address,
-          }),
-        'a root on L1 for the authorization',
+          });
+          return witness.kind === 'none' ? undefined : witness;
+        },
+        'a witness on L1 for the authorization',
         120,
         1,
-      ),
+      );
+      const operation = buildVerifiedSweepOperation({
+        sipa,
+        sent,
+        witness: held.witness,
+        token,
+        operationExecutor: plain.operationExecutorAddress.toString() as Address,
+      });
+      return { operation, ...held };
+    },
     broadcast: async operation => {
-      await broadcastL1Operation(broadcaster, operation).send({ from: user });
+      const sipa = sipas.get(operation.condition.recipient.toString().toLowerCase())!;
+      const first = !notified.has(sipa.sipa.toLowerCase());
+      const calls = buildVerifiedSweepBroadcast({
+        broadcaster,
+        operation,
+        notify: first ? { token: verified.portal.contract, sipa, recipient: sipa.account, salt: sipa.salt } : undefined,
+      });
+      await new BatchCall(wallet, calls).send({ from: user });
+      notified.add(sipa.sipa.toLowerCase());
       return computeL1OperationId(operation);
     },
     simulateSweep: operation => {
