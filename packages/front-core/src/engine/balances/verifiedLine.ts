@@ -31,9 +31,14 @@ export const NO_VERIFIED: ReadonlyStore<VerifiedLine | null> = memoryStore<Verif
   null,
 ).readonly
 
-/** What the features document's `verifiedPortal` says of the Verified account: the feature it binds. */
+/**
+ * What the features document's `verifiedPortal` says of the Verified account: the feature it binds,
+ * and the service domain and dev mode its zkPassport requests name.
+ */
 export interface VerifiedPortalProfile {
   oxide: { verified: string }
+  domain: string
+  devMode?: boolean
 }
 
 /**
