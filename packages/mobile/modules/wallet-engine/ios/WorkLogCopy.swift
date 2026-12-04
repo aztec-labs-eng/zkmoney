@@ -3,7 +3,9 @@
 /// the app"). Steps and outcomes only, never the words, so each line logs as public.
 enum WorkLogCopy {
   static let storesWhileAway = "the page posted its Stores in the background"
-  static let stalled = "no step followed the proof: the Live Activity says to open the app"
+  static let stalled = "no step followed the proof: the Live Activities say to open the app"
+  static let pageSilent =
+    "the page did not answer while the app is away: the Live Activities say to open the app"
   static let notRegistered = "the continued task's identifier was not registered"
   static let asked = "asked iOS for a continued task"
   static let runs = "the continued task runs"

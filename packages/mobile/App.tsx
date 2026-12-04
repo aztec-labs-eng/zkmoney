@@ -14,7 +14,9 @@ import { followOpenedLinks } from "./src/logic/links/opened"
 import { followSends } from "./src/logic/payment/sends"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
+import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
 import { followShowingWork } from "./src/logic/payment/showingWork"
+import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
@@ -30,11 +32,21 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 
 // What iOS's Live Activity, and Android's notification, say of a payment that runs while the person
 // is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
-// under it (docs/mobile/README.md and android.md, "Leaving the app").
+// under it, which iOS shows in a Live Activity of its own. On iOS the app's own Live Activity, in its
+// design, says the same (docs/mobile/README.md and android.md, "Leaving the app").
+const liveActivityWidget =
+  LiveActivityWidget &&
+  showLiveActivityWidget(LiveActivityWidget, () => AppState.currentState === "active")
+if (liveActivityWidget) {
+  WalletEngine.addListener("onWorkStalled", () => liveActivityWidget.stalled())
+  WalletEngine.addListener("onWorkEnded", ({ sent }) => liveActivityWidget.ended(sent))
+  WalletEngine.addListener("onWorkHeld", ({ held }) => liveActivityWidget.held(held))
+}
 if (WalletEngine.describeWork)
-  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) =>
-    WalletEngine.describeWork?.(words),
-  )
+  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {
+    WalletEngine.describeWork?.(words)
+    liveActivityWidget?.describe(words)
+  })
 
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
 // only the phone's settings change (src/logic/payment/showingWork.ts).

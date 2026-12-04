@@ -12,8 +12,8 @@ import { payeeOf, paymentFigure, reached, sheetBeat, type EnginePayment } from "
  * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
  * runs while the person is away from the app: the work, which for a send or a withdrawal names its
  * amount and payee as Wallet's card does, a saved wallet by its name, and for a paylink its amount,
- * its step, and how many of its steps are done for the bar. Once the page's work for it ended, its
- * `outcome`: `sent` once the node has it, or `failed`.
+ * its step, and how many of its two steps, proving and sending, are done for the bar. Once the
+ * page's work for it ended, its `outcome`: `sent` once the node has it, or `failed`.
  */
 export interface LiveNotificationCopy {
   title: string
@@ -25,8 +25,11 @@ export interface LiveNotificationCopy {
   stalled: string
 }
 
-/** The steps a payment runs through, in order, until the node has it. */
-const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving", "sending"]
+/**
+ * The steps the bar counts while the person is away. Preparing and the passkey run with the app in
+ * front, so they count as the start of proving (Niall, 2026-12-02).
+ */
+const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
 
 /**
  * The Live Activity's words for the payment, with its outcome once the node has it or it failed:
@@ -37,7 +40,8 @@ export function liveNotificationCopy(
   l1Wallets?: readonly EngineL1Wallet[],
 ): LiveNotificationCopy | undefined {
   if (!payment) return undefined
-  const running = RUNNING.indexOf(reached(payment) as PaymentRunningStep)
+  const step = reached(payment)
+  const sent = step === "sent" || step === "settled"
   const payee = payeeOf(payment, l1Wallets)
   const amount = paymentFigure(payment.amount)
   const words: LiveNotificationCopy = {
@@ -50,12 +54,25 @@ export function liveNotificationCopy(
         ? fill(copy.creating, { amount })
         : copy.liveNotification.title[payment.kind],
     subtitle: copy.beat[sheetBeat(payment)],
-    done: running < 0 ? RUNNING.length : running,
-    total: RUNNING.length,
+    done: sent ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
+    total: AWAY.length,
     stalled: copy.liveNotification.stalled,
   }
-  const outcome = payment.step === "failed" ? "failed" : running < 0 ? "sent" : undefined
-  return outcome ? { ...words, subtitle: copy.liveNotification.outcome[outcome], outcome } : words
+  const outcome = payment.step === "failed" ? "failed" : sent ? "sent" : undefined
+  return outcome ? endedCopy(words, outcome) : words
+}
+
+/** The copy once the payment ended: how, in place of its step, with the bar full once it was sent. */
+export function endedCopy(
+  words: LiveNotificationCopy,
+  outcome: "sent" | "failed",
+): LiveNotificationCopy {
+  return {
+    ...words,
+    subtitle: copy.liveNotification.outcome[outcome],
+    outcome,
+    ...(outcome === "sent" && { done: words.total }),
+  }
 }
 
 /**

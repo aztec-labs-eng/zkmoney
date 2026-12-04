@@ -3,6 +3,23 @@ import { requireNativeModule, type NativeModule } from "expo"
 type Events = {
   /** The wallet page's state, as JSON; null when iOS ended the page's process. */
   onState(event: { state: string | null }): void
+  /**
+   * On iOS, the app can no longer follow the work it described while the person is away: no step
+   * followed the native proof, or the page stopped answering (`AppLifecycle.stall`).
+   */
+  onWorkStalled(event: Record<string, never>): void
+  /**
+   * On iOS, the work the app described ended, `sent` or not, as its continued processing task ends:
+   * the app said how, or the page's work ended with no word from the app, or the page loaded again
+   * (`AppLifecycle.describedWorkEnded`).
+   */
+  onWorkEnded(event: { sent: boolean }): void
+  /**
+   * On iOS, whether iOS holds the work the app described as a continued processing task, which it
+   * shows in a Live Activity of its own. False before iOS 26, and when iOS refused the task
+   * (`AppLifecycle.startBackgroundTask`).
+   */
+  onWorkHeld(event: { held: boolean }): void
 }
 
 /** The hidden web view that runs the wallet page. Text crosses it as JSON. */
