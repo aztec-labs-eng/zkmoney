@@ -21,6 +21,7 @@ import {
   sipaIntentRow,
   tableRowByPortal,
   verifiedRoutes,
+  verifiedRoutesOfTable,
 } from "../../dist/oxide/index.js"
 
 const GIT_SHA = "c92f24e54e11222d5255e653d673851122cbbf04"
@@ -579,4 +580,14 @@ test("verifiedRoutes refuses a feature that binds no verified bridge of its depl
       (err) => err instanceof OxideManifestValidationError && error.test(err.message),
     )
   }
+})
+
+test("verifiedRoutesOfTable finds the verified feature by its table, and none for the plain one", () => {
+  const { deployment } = pinnedOxideDeployment(withVerified(), { portal: DAI_PORTAL })
+
+  assert.equal(
+    verifiedRoutesOfTable(deployment, `0x${"FC".repeat(20)}`)?.bridge.portal,
+    VDAI_PORTAL,
+  )
+  assert.equal(verifiedRoutesOfTable(deployment, TABLE), undefined)
 })

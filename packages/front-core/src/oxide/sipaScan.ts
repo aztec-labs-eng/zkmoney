@@ -80,6 +80,7 @@ import {
   sipaSetTuple,
   sipaSweepRow,
   type SipaRow,
+  type SipaSetRows,
 } from "./sipaRows"
 import {
   firstFunding,
@@ -204,6 +205,11 @@ export interface SipaScanDeps {
    * row each token settles on.
    */
   rows: readonly SipaRow[]
+  /**
+   * The verified SIPA set and its table's rows, while the verified portal is on. A verified record
+   * is read only under it: without it the pass leaves the record alone.
+   */
+  verified?: SipaSetRows
   /** A row portal's `TX_AMOUNT_CAP()`. */
   txAmountCap: (row: SipaRow) => Promise<bigint>
   l1ChainId: number
@@ -285,12 +291,14 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   const startRecords = await callerDeps.store.byRecipient(recipient)
   const deps: PassDeps = {
     ...callerDeps,
+    // Every set's rows: a record's own set narrows them.
+    rows: [...callerDeps.rows, ...(callerDeps.verified?.rows ?? [])],
     publicClient: passClient(callerDeps.publicClient),
     store: workingSet(startRecords, callerDeps.now),
     saved: callerDeps.store,
   }
   const { tuple } = deps
-  if (!sipaFactoryFor(tuple, "deposit") || !deps.rows.length) {
+  if (!sipaFactoryFor(tuple, "deposit") || !callerDeps.rows.length) {
     throw new WalletError("config.invalid", "the manifest lacks the SIPA factory or table rows")
   }
 
@@ -307,8 +315,13 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     republished: 0,
   }
 
-  // The tuples of the SIPA sets an address can be of, the pinned deployment's first.
-  const sets: [OxideEnvTuple] = [tuple]
+  // The SIPA sets an address can be of, each with its table's rows: the pinned deployment's first,
+  // then the verified one while it is on.
+  const sets: [SipaSetRows, ...SipaSetRows[]] = [
+    { tuple, rows: callerDeps.rows },
+    ...(callerDeps.verified ? [callerDeps.verified] : []),
+  ]
+  const setTuples = sets.map((set) => set.tuple) as [OxideEnvTuple, ...OxideEnvTuple[]]
   // A received deposit is the deposit intent, so its clone delegates to its set factory's deposit
   // implementation; the offline address derivation needs it. The factory's pointer is read rather
   // than the tuple's `depositSIPAImplementation` on purpose: the pointer is what the deposit-address
@@ -320,17 +333,28 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
   // would ever walk back over them.
   const [implementations, read, head] = await Promise.all([
-    Promise.all(sets.map((set) => readDepositSIPAImplementation(deps.publicClient, set))),
+    Promise.all(setTuples.map((set) => readDepositSIPAImplementation(deps.publicClient, set))),
     deps.discover ? readRowEvents(deps) : Promise.resolve([]),
     deps.publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   live()
   const implementation = implementations[0]!
   const depositImplementations = implementations.map((address) => EthAddress.fromString(address))
-  /** The set `table` names, with its factory's deposit implementation. */
-  const setOf = (table: string | undefined): SipaSet => {
-    const set = sipaSetTuple(sets, table)
-    return { tuple: set, depositImplementation: depositImplementations[sets.indexOf(set)]! }
+  /**
+   * The set `table` names, with its factory's deposit implementation and the pass's deps under its
+   * rows. A verified address has the verified set alone: none while that set is off or lists
+   * another table, never the pinned one an unlisted table falls back to.
+   */
+  const setOf = (table: string | undefined, verified: boolean): SipaSet | undefined => {
+    const i = setTuples.indexOf(sipaSetTuple(setTuples, table))
+    const { tuple: set, rows } = sets[i]!
+    if ((sets[i] === callerDeps.verified) !== verified) return undefined
+    return {
+      tuple: set,
+      depositImplementation: depositImplementations[i]!,
+      deps: { ...deps, tuple: set, rows },
+      verified,
+    }
   }
   // A direct deposit's announcement names no SIPA: it only gives its record, before any derivation.
   const events = await recordDirectAnnouncements(deps, read)
@@ -494,21 +518,25 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       if (seen.has(key)) continue
       seen.add(key)
       // The event is of the set its emitting token's row names.
-      const set = setOf(sipaRowByL2Token(deps.rows, l2Token)?.table)
+      const row = sipaRowByL2Token(deps.rows, l2Token)
+      const set = setOf(row?.table, !!row && !!callerDeps.verified?.rows.includes(row))
+      if (!set) continue
       for (const pin of localByKey.get(key) ?? [undefined]) {
-        const plan = await attempt("event", () => planEvent(deps, event, set, run, pin))
+        const plan = await attempt("event", () => planEvent(event, set, run, pin))
         if (plan) planned.push(plan)
         else if (pin) unplanned.push(pin)
       }
     }
     for (const r of eventless) {
+      const set = setOf(sipaRecordTable(r), !!r.verified)
+      if (!set) continue
       const plan = await attempt("record", () => {
         const pseudo: SipaEvent = {
           sharedSecretSalt: Fr.fromString(r.messageSecret!),
           resweepable: false,
           intentHash: NO_EVENT_INTENT,
         }
-        return planEvent(deps, pseudo, setOf(sipaRecordTable(r)), run, r.sipaAddress)
+        return planEvent(pseudo, set, run, r.sipaAddress)
       })
       if (plan) planned.push(plan)
       else unplanned.push(r.sipaAddress)
@@ -565,7 +593,12 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       }
     }
     // A slot shown and never published has no event; only its own derivation finds it.
-    const self = selfDeployment(tuple, implementation, deps.recoveryAccount, fundingTokens)
+    const self = selfDeployment(
+      tuple,
+      implementation,
+      deps.recoveryAccount,
+      sipaRowFundingTokens(callerDeps.rows),
+    )
     const salts = new Set(events.map(({ event }) => event.sharedSecretSalt.toString()))
     const own =
       deps.discover && self && deps.selfCandidates
@@ -893,9 +926,9 @@ async function adoptStrays(
                 l1ChainId: deps.l1ChainId,
                 networkId: deps.networkId,
                 amount: "0",
-                tokenSymbol: sipaDefaultRow(deps.tuple, deps.rows, intent).token.symbol,
+                tokenSymbol: sipaDefaultRow(plan.deps.tuple, plan.deps.rows, intent).token.symbol,
                 startTime: deps.now(),
-                tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
+                tokenAddress: sipaDefaultRow(plan.deps.tuple, plan.deps.rows, intent).token.address,
                 ...(origin ? { origin } : {}),
                 ...(intent ? { intent } : {}),
               },
@@ -1197,10 +1230,12 @@ function sweepsOf(scan: DueScan): PassSweep[] {
   )
 }
 
-/** A SIPA set's tuple, and the deposit implementation its factory points to. */
+/** A SIPA set's tuple, the deposit implementation its factory points to, and the pass under its rows. */
 interface SipaSet {
   tuple: OxideEnvTuple
   depositImplementation: EthAddress
+  deps: PassDeps
+  verified: boolean
 }
 
 /**
@@ -1209,9 +1244,8 @@ interface SipaSet {
  * from L1.
  */
 async function planEvent(
-  deps: PassDeps,
   sipaEvent: SipaEvent,
-  { tuple, depositImplementation }: SipaSet,
+  { tuple, depositImplementation, deps, verified }: SipaSet,
   run: SyncRunContext,
   local?: Address,
 ) {
@@ -1390,6 +1424,7 @@ async function planEvent(
   }
   return {
     deps,
+    verified,
     sipaEvent,
     depositImplementation,
     local,
@@ -1519,6 +1554,8 @@ async function finishEvent(
     startTime: deps.now(),
     tokenAddress: sipaDefaultRow(deps.tuple, deps.rows, intent).token.address,
     ...(intent ? { intent } : {}),
+    // Restored with no authorization: the verified rail authorizes it again.
+    ...(plan.verified ? { verified: { authorizations: [] } } : {}),
   }
   // Writes what the event proved about an address. A record first seen this run (a fresh device
   // replaying history) carries no real start time until its funding or sweep block is read below.

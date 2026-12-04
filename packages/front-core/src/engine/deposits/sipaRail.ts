@@ -24,12 +24,19 @@ import {
 import { keyedService, service, type KeyedService, type Service } from "../runtime/service"
 import { readResolverDeployments, type ResolverDeployment } from "../../oxide/resolverPayments"
 import { setupSipaDiscovery } from "../../oxide/sipaDiscovery"
-import { sipaRowFundingTokens, sipaRows, type SipaRow } from "../../oxide/sipaRows"
+import {
+  sipaRowFundingTokens,
+  sipaRows,
+  verifiedSipaSet,
+  type SipaRow,
+  type SipaSetRows,
+} from "../../oxide/sipaRows"
 import type { QueryFactory } from "../runtime/query"
 import { tokenMetadata } from "./depositTokens"
 import { WalletError } from "../errors"
 import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
+import { selectVerifiedRoutes, type VerifiedPortalProfile } from "../balances/verifiedLine"
 
 /** What the rail reads of the page. */
 export interface SipaRailPage {
@@ -50,6 +57,22 @@ export async function pinnedToken(
 export async function railRows({ config, chain }: SipaRailPage): Promise<SipaRow[]> {
   const table = await chain.deploymentTable.read()
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
+}
+
+/**
+ * The verified SIPA set and its table's rows, while the deployment and the features document turn
+ * the verified portal on.
+ */
+export async function verifiedRail(
+  page: SipaRailPage & { config: { features: { verifiedPortal?: VerifiedPortalProfile } } },
+): Promise<SipaSetRows | undefined> {
+  const { deployment } = await page.chain.oxideDeployment.read()
+  const routes = selectVerifiedRoutes(deployment, page.config.features.verifiedPortal)
+  if (!routes) return undefined
+  const table = await page.chain.sipaDeploymentTable(routes.sipaGeneration.forwardingTable!).read()
+  const rows = await sipaRows(table, page.config.l1ChainId, (token) => tokenMetadata(page, token))
+  // A verified SIPA swaps nothing.
+  return { tuple: verifiedSipaSet(routes), rows: rows.map((row) => ({ ...row, swapped: [] })) }
 }
 
 /** The unlocked account's keys the rail derives, observes and claims with. */
