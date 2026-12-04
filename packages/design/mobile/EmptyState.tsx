@@ -1,25 +1,24 @@
-import { Image, StyleSheet, View } from "react-native"
+import { StyleSheet, View } from "react-native"
+import { Disc } from "./Disc"
+import type { IconName } from "./Icon"
 import { Text } from "./Text"
-import { art as sizes, size, space } from "./tokens"
+import { size, space } from "./tokens"
 
-const ART = {
-  contacts: require("./assets/empty-contacts.webp"),
-  chat: require("./assets/empty-txns.webp"),
-} as const
-
-/** What a page with nothing to list shows: the web's `ww-empty`, with its illustration. */
+/** What a page with nothing to list shows: the redesign's empty state, a quiet disc with an icon. */
 export function EmptyState({
-  art,
+  icon,
   title,
   body,
 }: {
-  art: keyof typeof ART
+  icon: IconName
   title: string
   body: string
 }) {
   return (
     <View style={styles.empty}>
-      <Image source={ART[art]} style={[sizes[art], styles.art]} accessibilityIgnoresInvertColors />
+      <View style={styles.mark}>
+        <Disc icon={icon} tone="control" size={size.emptyMark} />
+      </View>
       <Text variant="heading" align="center" accessibilityRole="header">
         {title}
       </Text>
@@ -38,6 +37,6 @@ const styles = StyleSheet.create({
     gap: space[12],
     paddingVertical: space[24],
   },
-  art: { marginBottom: space[12] },
+  mark: { marginBottom: space[4] },
   body: { maxWidth: size.emptyCopy },
 })
