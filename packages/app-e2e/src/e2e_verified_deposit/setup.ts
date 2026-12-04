@@ -1,0 +1,223 @@
+// The one setup of the verified deposit suites: a plain portal and a verified portal of one token, the verified SIPA
+// factory on a forwarding table of its own, the deployment's Broadcaster, an account that holds a credential, and the
+// unchanged relayer pinned to the plain portal.
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+
+import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
+import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
+import { VERIFIED_TIER, type VerifiedPortal } from '@oxide/end-to-end/dest/src/test_utils/portal/verified_portal.js';
+import { authorize } from '@oxide/oxide-client/verified_deposit.js';
+
+import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
+import {
+  type SentAuthorization,
+  type VerifiedSipa,
+  type VerifiedSweepOperation,
+  buildVerifiedSweepOperation,
+  prepareVerifiedSipa,
+} from '@obsidion/app-client/verified_sipa.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
+import { VerifiedDepositSIPAFactoryAbi, VerifiedDepositSIPAFactoryBytecode } from '@obsidion/l1-contracts/artifacts.js';
+import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
+import { DEPOSIT_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { type BroadcastL1Operation, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+import { type Address, type Hex, type PublicClient, createPublicClient, http } from 'viem';
+import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
+import { foundry } from 'viem/chains';
+
+import { addTestForwardingTableRows, deployTestForwardingTable } from '../test_utils/deposit/forwarding_table.js';
+import { DomainNonces, deployNamedAccount } from '../test_utils/deposit/identity_sweeps.js';
+import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from '../test_utils/l1/gas.js';
+import { getL1PrivateKey, waitForL1 } from '../test_utils/l1/l1.js';
+import type { Portal } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { RelayerHarness, relayerDeploymentFor } from '../test_utils/relayer_harness.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+
+const DAY = 24n * 60n * 60n;
+/** What the suite's L1 account holds to fund the SIPAs. */
+const FUNDS = 20n * TX_AMOUNT_CAP;
+
+export interface VerifiedDepositSetup {
+  rollupSetup: RollupSetup;
+  l1Client: ExtendedViemWalletClient;
+  l1PublicClient: PublicClient;
+  /** The account that holds the credential and receives each deposit. */
+  user: AztecAddress;
+  /** The plain portal of the token. The relayer is pinned to it and sends through its OperationExecutor. */
+  plain: Portal;
+  verified: VerifiedPortal;
+  /** The Broadcaster of the deployment, which the relayer reads. */
+  broadcaster: BroadcasterContract;
+  verifiedSIPAFactory: Address;
+  /** The table of the verified factory: one row, the token at the verified portal. */
+  verifiedForwardingTable: Address;
+  /** The sweep tip of the verified factory in that row. */
+  sweepTip: bigint;
+  /** The deadline of each authorization of the suite. */
+  deadline: bigint;
+  /** The Oxide account that recovers the suite's SIPAs, and the key that signs for it. */
+  recovery: { owner: Address; bootstrap: PrivateKeyAccount };
+  relayer: RelayerHarness;
+  relayerAddress: EthAddress;
+  /** A new verified SIPA of `user`, for a new salt. */
+  prepareSipa(): Promise<VerifiedSipa & { salt: Fr }>;
+  /** The user authorizes `sipa` at the verified portal, sending the call itself. */
+  authorize(sipa: VerifiedSipa & { salt: Fr }): Promise<SentAuthorization>;
+  /** The sweep broadcast of `sipa`, once L1 has a root for its authorization. */
+  sweepOperation(sipa: VerifiedSipa, sent: SentAuthorization): Promise<VerifiedSweepOperation>;
+  /** The user broadcasts `operation` on the deployment's Broadcaster and returns its ID. */
+  broadcast(operation: BroadcastL1Operation): Promise<Hex>;
+  /** Sends `amount` of the token to `sipa`, as a depositor does. */
+  fund(sipa: Address, amount: bigint): Promise<void>;
+  teardown(): Promise<void>;
+}
+
+export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
+  // Automine does not prove, so with the default one-epoch proof window the archiver prunes the chain mid-suite.
+  const rollupSetup = await RollupSetup.create({ setupOptions: { aztecProofSubmissionEpochs: 16 } });
+  const { accounts, aztecNode, wallet, deployL1ContractsValues } = rollupSetup.context;
+  const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
+  const l1PublicClient = createPublicClient({ chain: foundry, transport: http(getL1RpcUrl(rollupSetup)) });
+  const [user] = accounts;
+
+  const portalFactory = new PortalFactory(rollupSetup);
+  const plain = await portalFactory.deployPortal({ mintAmount: FUNDS });
+  const verified = await portalFactory.deployVerifiedPortal(plain, { owner: user, mintAmount: 0n });
+  const token = plain.token.address;
+  const { contract: broadcaster } = await BroadcasterContract.deploy(wallet, await getBroadcasterArtifact()).send({
+    from: user,
+  });
+
+  const verifiedForwardingTable = await deployTestForwardingTable(l1Client, l1PublicClient, BigInt(rollupVersion));
+  const verifiedSIPAFactory = await deployContract(
+    l1Client,
+    l1PublicClient,
+    VerifiedDepositSIPAFactoryAbi,
+    VerifiedDepositSIPAFactoryBytecode,
+    [verifiedForwardingTable],
+  );
+  const sweepTip = DEPOSIT_SWEEP_FEE;
+  await addTestForwardingTableRows(l1Client, l1PublicClient, verifiedForwardingTable, {
+    rows: [{ token, portal: verified.portal.portal.address.toString() as Address }],
+    fees: [{ sipaFactory: verifiedSIPAFactory, beneficiaryFee: 0n, sweepTip }],
+  });
+
+  const recovery = await deployNamedAccount(l1Client, l1PublicClient, {
+    contracts: {
+      nameRegistry: rollupSetup.nameRegistry.toString() as Address,
+      accountMetadataRegistry: await l1PublicClient.readContract({
+        address: rollupSetup.nameRegistry.toString() as Address,
+        abi: NameRegistryAbi,
+        functionName: 'accountMetadataRegistry',
+      }),
+      registrationSIPAFactory: rollupSetup.registrationSIPAFactory.toString() as Address,
+      accountFactory: rollupSetup.accountFactory.toString() as Address,
+    },
+    // `RollupSetup` makes the direct-write account the deployer, so it is the NameRegistry's domain owner.
+    domainOwner: privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX)),
+    nonce: new DomainNonces().take(),
+    name: 'verified-recovery.oxide.eth',
+  });
+
+  const deadline = (await l1PublicClient.getBlock()).timestamp + DAY;
+  await verified.credentials.methods.issue(0, deadline + 30n * DAY).send({ from: user });
+
+  // The sweep tip clears the relayer's floor at this price.
+  await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
+  const relayerPrivateKey = getL1PrivateKey(9);
+  const relayer = await RelayerHarness.start({
+    rollupSetup,
+    tempDirPrefix: 'oxide-relayer-verified-deposit-e2e-',
+    relayerPrivateKey,
+    deployment: relayerDeploymentFor(plain, rollupSetup, {
+      broadcaster: broadcaster.address.toString(),
+      operationExecutor: plain.operationExecutorAddress.toString(),
+    }),
+    teeSigner: plain.signer,
+    config: {
+      readL1RpcUrl: getL1RpcUrl(rollupSetup),
+      flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+      modes: ['l1-operations'],
+      signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_RELAYER_PRIVATE_KEY' },
+      disableSubmission: false,
+      allowUnprofitable: false,
+      l1OperationsPollIntervalMs: 2_000,
+      l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
+    },
+  });
+
+  return {
+    rollupSetup,
+    l1Client,
+    l1PublicClient,
+    user,
+    plain,
+    verified,
+    broadcaster,
+    verifiedSIPAFactory,
+    verifiedForwardingTable,
+    sweepTip,
+    deadline,
+    recovery,
+    relayer,
+    relayerAddress: EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address),
+    prepareSipa: async () => {
+      const salt = Fr.random();
+      const sipa = await prepareVerifiedSipa(l1PublicClient, {
+        factory: verifiedSIPAFactory,
+        user,
+        salt,
+        recoveryAccount: EthAddress.fromString(recovery.owner),
+      });
+      return { ...sipa, salt };
+    },
+    authorize: async sipa => {
+      const { authorization, txHash } = await authorize(
+        verified.depositAuth,
+        {
+          user,
+          portal: verified.portal.portal.address,
+          depositor: EthAddress.fromString(sipa.sipa),
+          salt: sipa.salt,
+          tier: VERIFIED_TIER,
+          held: VERIFIED_TIER,
+          deadline,
+        },
+        { from: user },
+      );
+      return { authorization, domain: verified.authorizationDomain, txHash };
+    },
+    sweepOperation: (sipa, sent) =>
+      retryUntil(
+        () =>
+          buildVerifiedSweepOperation({
+            chain: aztecNode,
+            l1: { client: l1PublicClient, rollup: l1ContractAddresses.rollupAddress.toString() as Address },
+            sipa,
+            sent,
+            token,
+            operationExecutor: plain.operationExecutorAddress.toString() as Address,
+          }),
+        'a root on L1 for the authorization',
+        120,
+        1,
+      ),
+    broadcast: async operation => {
+      await broadcastL1Operation(broadcaster, operation).send({ from: user });
+      return computeL1OperationId(operation);
+    },
+    fund: async (sipa, amount) => waitForL1(l1Client, await plain.token.write.transfer([sipa, amount])),
+    teardown: async () => {
+      await relayer.stop();
+      await rollupSetup.teardown();
+    },
+  };
+}
