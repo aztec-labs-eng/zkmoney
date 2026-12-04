@@ -67,8 +67,8 @@ export interface VerifiedDepositSetup {
   recovery: { owner: Address; bootstrap: PrivateKeyAccount };
   relayer: RelayerHarness;
   relayerAddress: EthAddress;
-  /** A new verified SIPA of `user`, for a new salt. */
-  prepareSipa(): Promise<VerifiedSipa & { salt: Fr }>;
+  /** A new verified SIPA of `account`, by default `user`, for a new salt. */
+  prepareSipa(account?: AztecAddress): Promise<VerifiedSipa & { salt: Fr }>;
   /** The user authorizes `sipa` at the verified portal, sending the call itself. */
   authorize(sipa: VerifiedSipa & { salt: Fr }): Promise<SentAuthorization>;
   /** The sweep broadcast of `sipa`, once L1 has a root for its authorization. */
@@ -169,11 +169,11 @@ export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
     recovery,
     relayer,
     relayerAddress: EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address),
-    prepareSipa: async () => {
+    prepareSipa: async (account = user) => {
       const salt = Fr.random();
       const sipa = await prepareVerifiedSipa(l1PublicClient, {
         factory: verifiedSIPAFactory,
-        user,
+        user: account,
         salt,
         recoveryAccount: EthAddress.fromString(recovery.owner),
       });
