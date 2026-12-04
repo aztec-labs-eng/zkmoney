@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { claimFpcPasswordHash, claimFpcSalt } from '../bridge/derive_claim_fpc_address.js';
+import { readClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
+import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
+
+// The ClaimFPCs that prod's FPC funders pay, from the live v6-prod app manifest. A seed that derives another address
+// would make the next prod root deploy new funders and the next contracts deploy a new ClaimFPC.
+const V6_PROD_CLAIM_FPCS = {
+  'brg-dai-v6': '0x15cd6b14759b315baf74cd8f5934fa951ad9a2336e2968038835e84e1261612b',
+  'brg-steakusdc-v6': '0x25626611b47f760b9dfe81647ed35ac455e8c19c380def9d1527128d2d4bd365',
+  'brg-susds-v6': '0x2474c467e9e903c372395fdcb6d3ad31b1f20b98e9dbd4f27497acdbcaeca643',
+};
+
+test('the v6-prod ClaimFPC seeds derive the addresses the live funders pay', async () => {
+  for (const [bridgeId, address] of Object.entries(V6_PROD_CLAIM_FPCS)) {
+    assert.equal(await deriveClaimFpcAddress(readClaimFpcSeed('v6-prod', bridgeId)), address, bridgeId);
+  }
+});
 
 test('ClaimFPC salt is stable for a bridge and changes with its environment or ID', () => {
   const salt = claimFpcSalt('dev', 'brg-v1');

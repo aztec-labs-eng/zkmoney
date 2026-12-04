@@ -12,7 +12,7 @@ tokens into a fresh deposit address for you — see [Deposit](/docs/deposit).
 
 **If the name resolver stops.** The resolver turns `yourtag.zk.money` into a deposit address for
 someone paying you from an outside Ethereum wallet. While it is down they cannot look up your tag,
-so give them the deposit address from your Receive screen instead. Payments inside zk.money are
+so give them the deposit address from your Deposit screen instead. Payments inside zk.money are
 unaffected. The resolver can never return a wrong address: Ethereum verifies the proof behind every
 resolution.
 

@@ -8,7 +8,7 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const { createAnalytics } = await import("../../src/lib/analytics")
 const { captureLanding } = await import("../../src/lib/trafficSource")
 const { txTimingProps, wireTxTimingAnalytics } = await import("../../src/lib/txTimingAnalytics")
-const analytics = createAnalytics(captureLanding(), testDemo())
+const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
 
 afterEach(() => {
   setTimingBenchFlag(undefined)

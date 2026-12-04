@@ -53,6 +53,12 @@ describe("planMove with notes only", () => {
     expect(amounts(plan)).toEqual([CAP, 50n * DAI])
   })
 
+  it("refuses a cap that is not positive", () => {
+    expect(() => planMove(shape([DAI]), 0n, NONE)).toThrow(
+      expect.objectContaining({ code: "invariant" }),
+    )
+  })
+
   it("plans nothing over an empty balance", () => {
     expect(planMove(shape([]), CAP, NONE)).toEqual({ chunks: [], m: 0, bound: "exact" })
   })
