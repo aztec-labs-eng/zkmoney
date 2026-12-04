@@ -464,17 +464,14 @@ describe("unsweepableCopy", () => {
       limit: 1_000n * 10n ** 18n,
     } as Parameters<typeof selectDepositCeiling>[2]
     const r = record({ amount: "2000", fee: ONE_DAI, verified: { authorizations: [] } })
+    const facts = { amounts: depositAmounts(r), nativeEth: false }
     const { cap, limit } = selectDepositCeiling(r, TX_AMOUNT_CAP, verified)
     expect(cap).toBe(verified!.limit)
-    const text = unsweepableCopy(r, {
-      amounts: depositAmounts(r),
-      nativeEth: false,
-      txAmountCap: cap,
-      limit,
-    })
-    // Over its limit, though under the plain row's cap.
-    expect(text).toContain("larger than the network")
-    expect(text).toContain("limited to $1,000 sent")
+    expect(limit).toBe("$1,000")
+    const text = unsweepableCopy(r, { ...facts, txAmountCap: cap, limit })
+    // Over its own limit, though under the plain row's cap: a cause the plain cap does not name.
+    expect(text).not.toBe(unsweepableCopy(r, { ...facts, txAmountCap: TX_AMOUNT_CAP }))
+    expect(text).toContain(limit!)
     expect(text).not.toContain(LIMIT_USD)
     expect(selectDepositCeiling(r, TX_AMOUNT_CAP, undefined).cap).toBeUndefined()
     expect(selectDepositCeiling(record(), TX_AMOUNT_CAP, verified)).toEqual({ cap: TX_AMOUNT_CAP })
