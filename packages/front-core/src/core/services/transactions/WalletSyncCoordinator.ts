@@ -86,6 +86,11 @@ export class WalletSyncCoordinator {
     }
   }
 
+  /** When the read the anchor step holds back falls due, by the page's `now`. */
+  readDueAt(): number | undefined {
+    return this.scanner.readDueAt()
+  }
+
   /** Wakes `link` on a new terminal send or a withdrawal leaving `submitting`. Returns the detach. */
   attach(link: SyncLink): () => void {
     const wake = () => void link.wake()
