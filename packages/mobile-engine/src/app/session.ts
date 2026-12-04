@@ -723,8 +723,8 @@ export function mobileAuth({
         credentialId: passkey.credentialId,
         l2Address: address,
         pubkey: passkey.pubkeyHex,
-        // ponytail: true after a backup's sign-in too. Nothing the phone runs reads it, but
-        // `previousRootKey` would take a backup's key as root: set it from the sign-in first.
+        // TODO(MOB-122): wrong after a backup's sign-in. Nothing the phone runs reads it, but
+        // `previousRootKey` would take a backup's key as root.
         isMskRoot: true,
         passkeySet: passkey.passkeys,
         ...(feePayer && { feePayer }),
