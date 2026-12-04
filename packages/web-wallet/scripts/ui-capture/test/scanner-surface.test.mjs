@@ -15,7 +15,7 @@ const repo = path.resolve(wallet, "../..")
 const insets = { top: 47, right: 6, bottom: 34, left: 6 }
 
 async function assertRecoveredFocus(page, label) {
-  const card = page.locator(".ww-modal.ww-scan")
+  const card = page.getByRole("dialog", { name: "Scan QR code", exact: true }).locator(".ww-modal")
   const close = page.getByRole("button", { name: "Close scanner", exact: true })
   const focus = await card.evaluate((node) => ({
     card: document.activeElement === node,
@@ -108,9 +108,10 @@ test("isolated scanner surface uses controlled media, persistent video and acces
                 const rect = node.getBoundingClientRect()
                 return { label: node.getAttribute("aria-label") || node.textContent?.trim() || "paste", top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }
               })
-              const frame = element.querySelector(".ww-scan__frame").getBoundingClientRect()
-              const toolbar = element.querySelector(".ww-scan__toolbar").getBoundingClientRect()
-              const preview = element.querySelector(".ww-scan__preview").getBoundingClientRect()
+              const video = element.querySelector("video")
+              const frame = video.nextElementSibling.getBoundingClientRect()
+              const toolbar = element.querySelector('[aria-label="Close scanner"]').parentElement.getBoundingClientRect()
+              const preview = video.parentElement.getBoundingClientRect()
               return { top: box.top, bottom: box.bottom, width: box.width, scrollWidth: element.scrollWidth, controls,
                 frame: { top: frame.top, bottom: frame.bottom }, toolbar: { top: toolbar.top, bottom: toolbar.bottom },
                 preview: { top: preview.top, bottom: preview.bottom } }
@@ -157,15 +158,15 @@ test("isolated scanner surface uses controlled media, persistent video and acces
               await page.getByRole("button", { name: "Show my QR code", exact: true }).click()
               await cameraStep(page, { operation: "assertStopped" })
               await page.getByRole("button", { name: "Return to isolated scanner", exact: true }).click()
-              await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
+              await modal.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
               await cameraStep(page, { operation: "payload", value: "invalid" })
               await page.getByRole("alert").waitFor()
-              assert.equal(await page.getByLabel("Paste a link or @tag", { exact: true }).getAttribute("aria-invalid"), "false", "camera error does not invalidate paste field")
+              assert.equal(await modal.getByLabel("Paste a link or @tag", { exact: true }).getAttribute("aria-invalid"), "false", "camera error does not invalidate paste field")
               await cameraStep(page, { operation: "assertStopped" })
               await cameraStep(page, { operation: "payload", value: "" })
               await page.getByRole("button", { name: "Try camera again", exact: true }).focus()
               await page.keyboard.press("Enter")
-              await page.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
+              await modal.getByText("Point your camera at a wallet QR code.", { exact: true }).waitFor()
               await assertRecoveredFocus(page, "retry")
               await cameraStep(page, { operation: "payload", value: "@alice.zk.money" })
               await page.getByText("Isolated destination received", { exact: true }).waitFor()

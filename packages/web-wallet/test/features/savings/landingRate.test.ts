@@ -6,7 +6,7 @@ import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/front-core"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
 import { testPageChain } from "../../support/pageChain"
-import { landingRate } from "../../../src/features/savings/landingRate"
+import { landingRate } from "@obsidion/front-core"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
 
@@ -153,7 +153,10 @@ beforeEach(async () => {
   })
   config = await sandboxConfig()
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 /** A page over the sandbox config, or one that lists `holdings`, with chain reads of its own. */
 const page = (holdings?: string[]) => {
@@ -186,6 +189,25 @@ describe("landingRate", () => {
     await expect(
       landingRate(testQuery(), page([SKY_ID, BROKEN_ID, STEAK_ID])).read(),
     ).resolves.toEqual({ rate: yearlyRate(PRICE_NOW, STEAK_THEN) })
+  })
+
+  it("settles at 2 s with the rates read by then, past one still out", async () => {
+    vaults = true
+    vi.useFakeTimers()
+    const listed = page([SKY_ID, STEAK_ID])
+    const stalled = testQuery()<[], never>("stalledPrice", { load: () => new Promise(() => {}) })()
+    const chain = {
+      holdings: listed.chain.holdings,
+      holdingPrice: (holding: Parameters<typeof listed.chain.holdingPrice>[0]) =>
+        holding.held.token.toLowerCase() === STEAK ? stalled : listed.chain.holdingPrice(holding),
+    }
+    let settled = false
+    const read = landingRate(testQuery(), { config: listed.config, chain }).read()
+    void read.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(read).resolves.toEqual({ rate: yearlyRate(PRICE_NOW, PRICE_THEN) })
   })
 
   it("is nothing, with no L1 read, where the deployment names no Sky savings", async () => {

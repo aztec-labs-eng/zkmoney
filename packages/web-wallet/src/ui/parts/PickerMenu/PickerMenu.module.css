@@ -1,0 +1,22 @@
+/* Hung under the nearest positioned card. On a phone its bottom padding is the sheet's, so a sheet
+   that scrolls to show the list keeps it clear of the bottom edge and the home indicator. */
+.hang {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  padding-bottom: var(--sheet-inset-bottom, 0px);
+  pointer-events: none;
+}
+/* Past a few rows it scrolls, so it fits a phone's sheet. */
+.menu {
+  max-height: min(288px, 40dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--surface-sheet);
+  box-shadow: 0 0 12px 6px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+}

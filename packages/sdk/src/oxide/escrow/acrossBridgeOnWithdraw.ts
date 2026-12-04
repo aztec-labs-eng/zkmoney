@@ -1,20 +1,19 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import {
   AcrossBridgeEscrowFactoryAbi,
   encodeAcrossBridgeEscrowDeploy,
   predictAcrossBridgeEscrowAddressLocally,
   type AcrossBridgeEscrowArgs,
-} from "@oxide/l1-contracts/across_bridge_on_withdraw.js"
-import { fetchAcrossFees } from "@oxide/oxide-client/withdraw_escrows/across_api.js"
+} from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
+import { fetchAcrossFees } from "@obsidion/app-client/withdraw_escrows/across_api.js"
 import {
   ACROSS_EVM_DESTINATIONS,
   acrossEvmDestination,
   buildAcrossBridgeOnWithdraw,
   quoteAcrossBridge,
   type AcrossBridgeRoute,
-} from "@oxide/oxide-client/withdraw_escrows/across_bridge.js"
+} from "@obsidion/app-client/withdraw_escrows/across_bridge.js"
 import {
   encodeFunctionData,
   keccak256,
@@ -27,15 +26,14 @@ import type { WithdrawalOptions } from "../../services/withdrawal/plainWithdrawa
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { SwapRecovery } from "./swapOnWithdraw.js"
 import { findBalanceOfSlot, mappingSlot } from "./swapOnWithdrawSimulator.js"
-import { PAR_TIP_TOKEN } from "../tip/tipQuote.js"
 
 export {
   encodeAcrossBridgeEscrowDeploy,
   predictAcrossBridgeEscrowAddressLocally,
   type AcrossBridgeEscrowArgs,
-} from "@oxide/l1-contracts/across_bridge_on_withdraw.js"
-export type { AcrossBridgeRoute } from "@oxide/oxide-client/withdraw_escrows/across_bridge.js"
-export { fetchAcrossDepositStatus } from "@oxide/oxide-client/withdraw_escrows/across_api.js"
+} from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
+export type { AcrossBridgeRoute } from "@obsidion/app-client/withdraw_escrows/across_bridge.js"
+export { fetchAcrossDepositStatus } from "@obsidion/app-client/withdraw_escrows/across_api.js"
 
 /** What Across can land on another chain from a withdrawal: the escrow swaps DAI into one of these. */
 export type BridgeOutToken = keyof typeof ACROSS_EVM_DESTINATIONS
@@ -201,8 +199,6 @@ export interface BridgeOutDeployment {
   acrossBridgeEscrowFactory: Address
   operationExecutor: Address
   dai: Address
-  /** A withdrawal subsidy on the same chain; its `PRICE_FEED` prices the relayer's gas. */
-  withdrawalSubsidy: Address
 }
 
 export interface BridgeOutQuote {
@@ -220,7 +216,12 @@ export interface BridgeOutQuote {
 export async function quoteAcrossBridgeOnWithdraw(
   client: Pick<
     PublicClient,
-    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract"
+    | "getBlock"
+    | "estimateMaxPriorityFeePerGas"
+    | "simulateBlocks"
+    | "readContract"
+    | "multicall"
+    | "getChainId"
   >,
   deployment: BridgeOutDeployment,
   args: {
@@ -256,19 +257,10 @@ export async function quoteAcrossBridgeOnWithdraw(
     deployment.acrossBridgeEscrowFactory,
     simulated,
   )
-  const [balanceOfSlot, ethUsdFeed] = await Promise.all([
-    findBalanceOfSlot(client, deployment.dai),
-    client.readContract({
-      address: deployment.withdrawalSubsidy,
-      abi: PlainWithdrawalSubsidyAbi,
-      functionName: "PRICE_FEED",
-    }),
-  ])
+  const balanceOfSlot = await findBalanceOfSlot(client, deployment.dai)
   const tip = await quoteL1OperationTip(client, {
     executor: deployment.operationExecutor,
     sender: args.sender,
-    eth: { feed: ethUsdFeed },
-    token: PAR_TIP_TOKEN,
     payout: SIMULATION_TIP,
     operation: {
       target: deployment.acrossBridgeEscrowFactory,

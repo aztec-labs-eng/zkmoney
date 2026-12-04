@@ -8,17 +8,28 @@
  * settled and the anchor named.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { RecoverPasskeyResult } from "@obsidion/sdk"
-import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
+import { accountRecordEntries, type AccountRecord, type RecoverPasskeyResult } from "@obsidion/sdk"
+import {
+  recoverySecret,
+  type AnchorTier,
+  type CandidateProbe,
+  type Page,
+  type RecoveryLogs,
+} from "@obsidion/front-core"
 import { PhoneUnreachableError } from "@obsidion/passkey-web"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
-import { openTestSession } from "../../support/session"
-import { testCore } from "../../support/page"
+import { openTestSession, type SessionValues } from "../../support/session"
+import { testCore, testPlatform } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
+import {
+  recoveryLogsHolding,
+  stalledRecoveryLogs,
+  unreadRecoveryLogs,
+} from "../../support/recoveryLogs"
 
 const h = vi.hoisted(() => ({
   beginRecovery: vi.fn(),
@@ -33,7 +44,6 @@ const h = vi.hoisted(() => ({
   getCode: vi.fn(),
   readAuthKeys: vi.fn(),
   readInstalledPasskeyKey: vi.fn(),
-  enterTiers: vi.fn(),
 }))
 
 const fakeAuth = () => ({
@@ -46,16 +56,9 @@ const fakeAuth = () => ({
   sessionHeld: () => true,
   sessionAddress: async () => undefined,
   markRecordsStale: () => {},
+  recordsStale: () => false,
   recordRecoveryMetadata: h.recordRecoveryMetadata,
 })
-vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  l1PublicClient: () => ({}),
-}))
-vi.mock("../../../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/recoveryProbes")>()),
-  enterTiers: h.enterTiers,
-}))
 const FACTORY = `0x${"11".repeat(20)}` as const
 const REGISTRY = `0x${"22".repeat(20)}` as const
 const identityReader = {
@@ -65,51 +68,47 @@ const identityReader = {
   readNamePortalRegistry: async () => REGISTRY,
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({
-    reader: identityReader,
-    registry: REGISTRY,
-    rollupVersion: "1",
-    catalog: [
-      {
-        fpcAddress: `0x${"0b".repeat(32)}`,
-        accountFactory: FACTORY,
-        namePortal: `0x${"11".repeat(19)}ee`,
-        rollupVersion: "1",
-      },
-    ],
-  }),
-  generationFactories: () => [FACTORY],
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@obsidion/front-core")>()
-  // The real selection, spied so a test can see the stop signal the wait handed it.
-  h.readInstalledPasskeyKey.mockImplementation(actual.readInstalledPasskeyKey)
-  return {
-    ...actual,
-    createOxideL1Reader: () => ({
-      readNameOf: h.installedNameOf,
-      getCode: h.getCode,
-      readAuthKeys: h.readAuthKeys,
-      readAuthKeysCounted: async (account: string, max: number) => {
-        const entries = await h.readAuthKeys(account, max)
-        return { entries, authKeyCount: entries.length }
-      },
-    }),
-    readInstalledPasskeyKey: h.readInstalledPasskeyKey,
-  }
+const oxideGenerations = async () => ({
+  reader: identityReader,
+  registry: REGISTRY,
+  rollupVersion: "1",
+  catalog: [
+    {
+      fpcAddress: `0x${"0b".repeat(32)}`,
+      accountFactory: FACTORY,
+      namePortal: `0x${"11".repeat(19)}ee`,
+      rollupVersion: "1",
+    },
+  ],
 })
+/** The L1 reads the installed-key read takes. */
+const installedReader = {
+  readNameOf: h.installedNameOf,
+  getCode: h.getCode,
+  readAuthKeysCounted: async (account: string, max: number) => {
+    const entries = await h.readAuthKeys(account, max)
+    return { entries, authKeyCount: entries.length }
+  },
+}
 
-const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { enterWithPasskey } = await import(
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+)
 const { reusePasskeyAccount } = await import(
-  "@obsidion/wallet-features/engine/identity/passkeyAccount"
+  "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
+const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
-const { GateCancelledError, isGateCancelled } = await import(
-  "@obsidion/wallet-features/engine/identity/ceremonyGate"
+const { gateCancelled, isGateCancelled } = await import(
+  "@obsidion/wallet-features/flows/identity/ceremonyGate"
 )
-const { deriveBootstrapKey } = await import("@obsidion/front-core")
+const { deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, memoryStore, readInstalledPasskeyKey } =
+  await import("@obsidion/front-core")
+// The real selection, spied so a test can see the stop signal the wait handed it.
+h.readInstalledPasskeyKey.mockImplementation(
+  (...[masterKeys, pubkeyCandidates, deps]: Parameters<Page["readInstalledPasskeyKey"]>) =>
+    readInstalledPasskeyKey(masterKeys, pubkeyCandidates, { ...deps, reader: installedReader }),
+)
 
 const msk = Fr.random()
 const sibling = Fr.random()
@@ -136,7 +135,20 @@ const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly stri
 const wallet = { deriveAccountAddress, createObsidionAccount } as never
 const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney.eth" }
 const chain = fakeReads({ oxideTuple: async () => tuple })
-const page = { config: { rpId: "localhost" }, chain } as never
+const pageFields = {
+  config: { rpId: "localhost" },
+  now: () => Date.now(),
+  platform: testPlatform(),
+  chain,
+  oxideGenerations,
+  readAuthKeys: (account: string) =>
+    installedReader.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+  readInstalledPasskeyKey: h.readInstalledPasskeyKey,
+  recoveryLogs: (...key: Parameters<RecoveryLogs>) => recovery(...key),
+}
+const page = pageFields as never
+/** The recovery entries the chain holds for this suite's sign-ins. */
+let recovery: RecoveryLogs = recoveryLogsHolding()
 
 const anchoring: CandidateProbe = async (_msk, address) =>
   address === ADDR ? "anchored" : "absent"
@@ -203,7 +215,7 @@ function gateFor(again: (signal: AbortSignal) => Promise<void> = async () => {})
   const controller = new AbortController()
   const gate = vi.fn(async (options?: { again?: AbortSignal }) => {
     if (options?.again) {
-      if (options.again.aborted) throw new GateCancelledError()
+      if (options.again.aborted) throw gateCancelled()
       await again(options.again)
       return { signal: options.again, reach: "unknown" as const }
     }
@@ -279,11 +291,18 @@ const stopHandedToRead = () => h.readInstalledPasskeyKey.mock.calls.at(-1)?.[2]?
 let warn: ReturnType<typeof vi.spyOn>
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
+/**
+ * The suite's session, on a wall clock that stands still. A ticking one re-arms on whichever
+ * `setTimeout` is in place when its tick comes due, so a tick inside a case that fakes the timers
+ * leaves a timer that case counts as the wait's.
+ */
+const openSession = (values: SessionValues = {}) =>
+  openTestSession({ ...values, wallClock: memoryStore(Date.now()).readonly })
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
 const signInDeps: WebSignIn = {
   accounts,
   get session() {
-    return openTestSession()
+    return openSession()
   },
   commit: commitSecret,
   handOff: handOffAccount,
@@ -291,12 +310,19 @@ const signInDeps: WebSignIn = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  const tab = new Map<string, string>()
+  vi.stubGlobal("sessionStorage", {
+    getItem: (k: string) => tab.get(k) ?? null,
+    setItem: (k: string, v: string) => void tab.set(k, v),
+    removeItem: (k: string) => void tab.delete(k),
+  })
   h.recoverFromCache.mockResolvedValue(undefined)
   h.readNameOf.mockReset().mockResolvedValue(NAMELESS)
   h.installedNameOf.mockReset().mockResolvedValue(NAMELESS)
   h.getCode.mockReset().mockResolvedValue(undefined)
   h.readAuthKeys.mockReset().mockResolvedValue([])
   warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  recovery = recoveryLogsHolding()
 })
 
 afterEach(() => {
@@ -305,7 +331,7 @@ afterEach(() => {
   warn.mockRestore()
 })
 
-beforeEach(() => void openTestSession({ auth: fakeAuth() }))
+beforeEach(() => void openSession({ auth: fakeAuth() }))
 
 describe("enterWithPasskey settles the key from the L1 accounts", () => {
   it("plain entry, key installed: one gate, one prompt, adopted with that key", async () => {
@@ -342,19 +368,24 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
   it("with no tiers given, the anchors are the sign-in's own, claim ledger included", async () => {
     h.beginRecovery.mockResolvedValue(unsettled())
     installs(REAL)
-    h.enterTiers.mockReturnValue(registry)
+    // The Registry names neither key, so the claim ledger is asked next, and holds no claim.
+    const ledger = vi.fn(async () => Response.json({ nameHashes: [] }))
+    vi.stubGlobal("fetch", ledger)
     const { gate } = gateFor()
-    await enterWithPasskey(wallet, page, "alice", {
-      signIn: signInDeps,
-      contractService: {} as never,
-      gate,
-      chooser: true,
-    })
-    expect(h.enterTiers).toHaveBeenCalledWith(
-      expect.objectContaining({ rpId: "localhost" }),
-      expect.objectContaining({ rollupVersion: "1" }),
-      undefined,
-      expect.any(Function),
+    const result = await enterWithPasskey(
+      wallet,
+      {
+        ...pageFields,
+        config: { rpId: "localhost", accountServiceUrl: "https://account.test" },
+      } as never,
+      "alice",
+      { signIn: signInDeps, contractService: {} as never, gate, chooser: true },
+    )
+    expect(result).toMatchObject({ entered: false, reason: "unknown" })
+    expect(h.readNameOf).toHaveBeenCalledWith(REGISTRY, accountOf(msk))
+    expect(ledger).toHaveBeenCalledWith(
+      "https://account.test/domain/reservation",
+      expect.objectContaining({ method: "POST" }),
     )
   })
 
@@ -417,7 +448,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     installs(REAL)
     h.readInstalledPasskeyKey.mockResolvedValueOnce({ kind: "incomplete" })
     const { gate } = gateFor()
-    await expect(enter(gate)).rejects.toMatchObject({ name: "PasskeySetUnreadError" })
+    await expect(enter(gate)).rejects.toMatchObject({ code: "passkey.setUnread" })
     expect(gate).toHaveBeenCalledTimes(1)
     expect(begun.settle).not.toHaveBeenCalled()
     expectNothingAdopted()
@@ -532,6 +563,100 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     expect(h.getCode).toHaveBeenCalledTimes(1)
     expect(h.readAuthKeys).not.toHaveBeenCalled()
     expect(warn).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("a passkey L1 does not hold yet settles from the account record its broadcast wrote", () => {
+  const recordOf = (keys: readonly string[]): AccountRecord => ({
+    sequence: 1n,
+    rollupVersion: 1n,
+    factory: FACTORY,
+    tag: "alice",
+    fee: 0n,
+    keys: keys.map(authKey) as AccountRecord["keys"],
+  })
+  /** The chain holds `record` under the real master key only. */
+  const recorded = async (record: AccountRecord): Promise<RecoveryLogs> =>
+    recoveryLogsHolding(await accountRecordEntries(recoverySecret(msk), record))
+
+  it("one prompt, settled with the recorded key and set, and the result names the recorded tag", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = await recorded(recordOf([REAL, OTHER]))
+    const { gate } = gateFor()
+    const result = await enter(gate)
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed", recordTag: "alice" })
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(begun.settle).toHaveBeenCalledWith(REAL, undefined, [REAL, OTHER])
+    expect(keysDerivedUnder()).toEqual(new Set([REAL, OTHER]))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("a record naming neither possible key: asked again", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = await recorded(recordOf([OTHER]))
+    const { gate, controller } = gateFor()
+    await enter(gate)
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(begun.settle).toHaveBeenCalledWith(undefined, controller.signal)
+  })
+
+  it("a failed record read: asked again, and the warning carries no error text", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = unreadRecoveryLogs(new Error("node down at 10.0.0.1"))
+    const { gate } = gateFor()
+    const result = await enter(gate)
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(result).not.toHaveProperty("recordTag")
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("10.0.0.1")
+  })
+
+  /** Runs the fake clock a second at a time until `entering` settles; false if a minute passes first. */
+  async function settlesWithinAMinute(entering: Promise<unknown>) {
+    let settled = false
+    void entering.then(
+      () => (settled = true),
+      () => (settled = true),
+    )
+    for (let second = 0; second < 60 && !settled; second++) {
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    return settled
+  }
+
+  it("a record read that never answers: asked again, and the recorded tag is given up within the budget", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    h.beginRecovery.mockResolvedValue(unsettled())
+    recovery = stalledRecoveryLogs()
+    const { gate } = gateFor()
+    const entering = enter(gate)
+    expect(await settlesWithinAMinute(entering)).toBe(true)
+    const result = await entering
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(result).not.toHaveProperty("recordTag")
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("the record anchor's read that never answers ends the sign-in within the budget, never as absent", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    h.beginRecovery.mockResolvedValue(unsettled())
+    recovery = stalledRecoveryLogs()
+    const { gate } = gateFor()
+    const entering = enterWithPasskey(
+      wallet,
+      { ...pageFields, config: { rpId: "localhost", accountServiceTestMode: true } } as never,
+      undefined,
+      { signIn: signInDeps, contractService: {} as never, gate, chooser: true },
+    )
+    expect(await settlesWithinAMinute(entering)).toBe(true)
+    await expect(entering).rejects.toMatchObject({ code: "timeout" })
+    expect(gate).toHaveBeenCalledTimes(2)
+    expectNothingAdopted()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

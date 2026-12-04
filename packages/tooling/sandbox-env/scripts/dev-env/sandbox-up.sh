@@ -7,7 +7,7 @@
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
 #      SANDBOX_L1_FORK_URL makes it a fork of Ethereum mainnet, at SANDBOX_L1_FORK_BLOCK when set
-#      (packages/tooling/sandbox-env/README.md, "Mainnet fork").
+#      (.claude/skills/run/holdings.md, "Mainnet fork").
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
@@ -29,14 +29,13 @@
 #       generation; the server re-reads per request).
 #   6. (--wallet) The web wallet dev server on 5173, unless something already answers there. Behind
 #      a tunnel or proxy, SANDBOX_PUBLIC_ORIGIN in its .env.local names the public URL
-#      (docs/sandbox-e2e-runbook.md §2c).
+#      (.claude/skills/run/public-url.md).
 #
 # Every long-lived service starts in a session of its own (DETACH in lib.sh), so the stack outlives
 # the terminal or session that ran this script.
 #
 # SANDBOX_UP_SERIAL=1 restores the pre-overlap ordering: the aztec node, the relayer and the
-# enclave are each waited on where they start, and the launcher builds the relayer and resolver
-# runtimes. Bring-up varies by more than a minute run to run, which is wider than any single
+# enclave are each waited on where they start. Bring-up varies by more than a minute run to run, which is wider than any single
 # overlap, so this is how to A/B them on one machine instead of across runs.
 set -euo pipefail
 
@@ -370,8 +369,7 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_
     pkg=$(basename "$(dirname "$artifact")")
     mkdir -p "$NOIR_PROJECTS/$pkg/target" && cp "$artifact" "$NOIR_PROJECTS/$pkg/target/"
   done
-  node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract \
-    name_notification_test_contract
+  node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract
   # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
   # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
@@ -404,16 +402,13 @@ ACCOUNT_PORT=$((5060 + ${PORT_OFFSET:-0}))
 RESOLVER_PORT=$((5070 + ${PORT_OFFSET:-0}))
 BACKEND_UP=0
 wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_PORT/health 2 && BACKEND_UP=1
-# Build the relayer and resolver runtimes (minutes cold) under the deploys. They need step 3's outputs; step 5 waits for
-# them before starting the launcher, so the launcher's own run.sh calls find the runtimes current.
-RUNTIME_BUILDS=""
-if [ "$BACKEND_UP" = 0 ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
-  for svc in oxide-relayer resolver-service; do
-    "$SANDBOX_ENV_DIR/$svc/run.sh" --build-only > "$LOG_DIR/$svc-runtime-build.log" 2>&1 &
-    RUNTIME_BUILDS="$RUNTIME_BUILDS $svc:$!"
-  done
-  # A build left behind would race the next run's rebuild of the same runtime/.
-  trap 'for build in $RUNTIME_BUILDS; do kill_tree "${build#*:}"; done' EXIT
+# The relayer and the resolver run from their workspace packages' builds (packages/backend), which the launcher's
+# run.sh calls read. They build here, before the deploys load the workspace packages they share.
+if [ "$BACKEND_UP" = 0 ]; then
+  say "building the relayer and the resolver"
+  (cd "$REPO_ROOT" && pnpm --filter '@obsidion/oxide-relayer...' --filter '@obsidion/resolver-service...' \
+    --filter '!@oxide/*' -r --if-present run build) > "$LOG_DIR/services-build.log" 2>&1 || {
+    echo "relayer and resolver build failed (see $LOG_DIR/services-build.log)"; exit 1; }
 fi
 
 # The node has been booting under the build above; everything past here needs it.
@@ -423,7 +418,7 @@ if [ "${AZTEC_STARTING:-0}" = "1" ]; then
   aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
 fi
 
-# Drop the L1 block timestamp interval the node's L1 deploy set (packages/tooling/sandbox-env/README.md).
+# Drop the L1 block timestamp interval the node's L1 deploy set (.claude/skills/run/stack.md).
 curl -sf -m 5 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}' | grep -q '"result"' \
   || { echo "could not remove anvil's block timestamp interval on 8545"; exit 1; }
@@ -435,6 +430,11 @@ export L1_TX_MONITOR_CHECK_INTERVAL_MS="${L1_TX_MONITOR_CHECK_INTERVAL_MS:-100}"
 # The service launcher would also do this, but the obsidion deploy below runs
 # first and the proven order is oxide-stack-first.
 if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
+  # The roots' runners: Oxide's deployer (run_local_bridges) and zk.money's l1-deployer (run_local_root).
+  say "building the roots' deployers"
+  (cd "$REPO_ROOT" && pnpm --filter @obsidion/oxide-build run build:deployer &&
+    pnpm --filter @obsidion/l1-deployer run build) > "$LOG_DIR/deployers-build.log" 2>&1 || {
+    echo "the roots' deployers failed to build (see $LOG_DIR/deployers-build.log)"; exit 1; }
   say "deploying oxide sandbox stack"
   drop_oxide_service_state
   # A DAI-only stack leaves out Sky savings' sUSDS bridge.
@@ -512,27 +512,14 @@ fi
 # ── 5. Backend services ─────────────────────────────────────────────────────
 LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
 # This side owns the bring-up budget: the launcher's own resolver deadline is derived from it, so
-# the inner wait always expires first and reports which service is late. Under SANDBOX_UP_SERIAL=1 it also covers the
-# launcher's cold resolver runtime build, just under 4 minutes on a CI runner. A service that dies is caught by its pid
-# in seconds, so this number only has to be too large to hit by accident.
+# the inner wait always expires first and reports which service is late. A service that dies is caught by its pid in
+# seconds, so this number only has to be too large to hit by accident.
 LAUNCHER_READY_SECS="${LAUNCHER_READY_SECS:-480}"
 LAUNCHER_PID=""
 if [ "$BACKEND_UP" = 1 ]; then
   say "backend services already up"
 else
   wait "$DATASTORES_PID" 2>/dev/null || true
-  if [ -n "$RUNTIME_BUILDS" ]; then
-    say "waiting for the relayer and resolver runtime builds"
-    build_failed=0
-    for build in $RUNTIME_BUILDS; do
-      wait "${build#*:}" && continue
-      build_failed=1
-      echo "${build%%:*} runtime build failed — the end of $LOG_DIR/${build%%:*}-runtime-build.log:"
-      tail -20 "$LOG_DIR/${build%%:*}-runtime-build.log"
-    done
-    trap - EXIT
-    [ "$build_failed" = 0 ] || exit 1
-  fi
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   rm -f "$LAUNCHER_READY_FILE"
   LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" RESOLVER_READY_SECS="$((LAUNCHER_READY_SECS - 60))" \
@@ -556,7 +543,7 @@ else
   # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
   # runs. This short probe only catches a runner that died on the spot.
-  RELAYER_BIN="$SANDBOX_ENV_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+  RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/dist/bin/oxide-relayer.js"
   if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
     say "waiting for the oxide relayer"
     tries=$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))
@@ -650,15 +637,9 @@ for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
 done
-# The relayer has no HTTP surface, so its liveness is the process itself. Three states, not two:
-# the sweeper is running, or its runner is still building the runtime copy — minutes on a cold
-# cache — or neither, which is the only one worth failing on. Nothing needs a sweeper before a
-# deposit is funded, and the e2e blocks on it in its own global setup, so "still building" is a
-# note here rather than an unhealthy stack.
-if pgrep -f "oxide-relayer/dest/bin/oxide-relayer.js" >/dev/null 2>&1; then
+# The relayer has no HTTP surface, so its liveness is the process itself.
+if pgrep -f "oxide-relayer/dist/bin/oxide-relayer.js" >/dev/null 2>&1; then
   printf "  %-30s %s\n" "oxide-relayer (process)" "up"
-elif pgrep -f "oxide-relayer/run.sh" >/dev/null 2>&1; then
-  printf "  %-30s %s\n" "oxide-relayer (process)" "starting (runtime build)"
 else
   printf "  %-30s %s\n" "oxide-relayer (process)" "DOWN"
   UNHEALTHY="$UNHEALTHY oxide-relayer"

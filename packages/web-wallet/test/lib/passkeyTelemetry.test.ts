@@ -4,6 +4,7 @@
  */
 import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { testDemo } from "../support/demo"
 import { testPage, pageOver } from "../support/page"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
@@ -33,11 +34,13 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-/** Fresh modules, with the consent answer given. */
+/** A fresh page load's analytics and its passkey tracker, with the consent answer given. */
 async function load(consent = true) {
-  const analytics = await import("../../src/lib/analytics")
-  analytics.bindAnalyticsConsent(() => consent)
-  return import("../../src/lib/passkeyTelemetry")
+  const { createAnalytics } = await import("../../src/lib/analytics")
+  const { captureLanding } = await import("../../src/lib/trafficSource")
+  const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
+  analytics.bindConsent(() => consent)
+  return { analytics, passkeyTelemetry: analytics.passkeys.tracker }
 }
 
 /** Every `passkey_ceremony` body posted so far. */
@@ -115,7 +118,7 @@ describe("sending", () => {
   )
 
   it("names where the passkey was made, as the handle the wallet wrote claims", async () => {
-    const { passkeyTelemetry } = await load(true)
+    const { analytics, passkeyTelemetry } = await load(true)
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
     const fake = new FakePasskeyCeremony({
       route: "cross-device",
@@ -130,6 +133,7 @@ describe("sending", () => {
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
       new WebAlphaAuthService({
         ...pageOver(storage),
+        analytics,
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -147,29 +151,23 @@ describe("sending", () => {
 })
 
 describe("the wallet's own errors", () => {
-  it("reads each by its name, and rethrows it unchanged", async () => {
+  it("reads each by its name or code, and rethrows it unchanged", async () => {
     const { passkeyTelemetry } = await load()
     const { PasskeyEnvelopeError, StoredAddressMismatchError } = await import(
       "@obsidion/front-core"
     )
-    const { PasskeyMismatchError } = await import("../../src/features/identity/passkeyMismatch")
-    const { HintedKeyMismatchError } = await import("../../src/platform/auth/WebAlphaAuthService")
-    const { SignerKeyMismatchError } = await import("../../src/platform/auth/webauthnSigning")
-    const { NoPasskeySessionError, SessionChangedError } = await import(
-      "../../src/platform/auth/sessionErrors"
-    )
-    const { GateCancelledError } = await import(
-      "@obsidion/wallet-features/engine/identity/ceremonyGate"
-    )
+    const { PasskeyMismatchError } = await import("../../src/platform/auth/passkeyMismatch")
+    const { WalletError } = await import("@obsidion/core/errors")
+    const { gateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
     const cases: [Error, string, string][] = [
       [new PasskeyMismatchError(), "refused", "passkey_mismatch"],
-      [new HintedKeyMismatchError(), "refused", "passkey_mismatch"],
+      [new WalletError("passkey.hintedKeyMismatch"), "refused", "passkey_mismatch"],
       [new StoredAddressMismatchError(), "refused", "passkey_mismatch"],
-      [new SignerKeyMismatchError(), "failed", "signer_mismatch"],
+      [new WalletError("passkey.signerKeyMismatch"), "failed", "signer_mismatch"],
       [new PasskeyEnvelopeError("decrypt"), "failed", "backup_envelope"],
-      [new NoPasskeySessionError(), "failed", "session_lost"],
-      [new SessionChangedError(), "failed", "session_lost"],
-      [new GateCancelledError(), "cancelled", "in_app_cancel"],
+      [new WalletError("account.noPasskeySession"), "failed", "session_lost"],
+      [new WalletError("account.sessionChanged"), "failed", "session_lost"],
+      [gateCancelled(), "cancelled", "in_app_cancel"],
     ]
     const { inner } = await authenticator(passkeyTelemetry.requestHook)
     const ceremony = passkeyTelemetry.wrap(inner)
@@ -193,7 +191,7 @@ describe("the wallet's own errors", () => {
   })
 
   it("reads the recovery's answer from a passkey it did not ask for as a mismatch", async () => {
-    const { passkeyTelemetry } = await load()
+    const { analytics, passkeyTelemetry } = await load()
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
     const fake = new FakePasskeyCeremony({
       route: "cross-device",
@@ -203,6 +201,7 @@ describe("the wallet's own errors", () => {
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
       new WebAlphaAuthService({
         ...pageOver(storage),
+        analytics,
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -234,13 +233,14 @@ describe("the wallet's own errors", () => {
   })
 
   it("counts a sign-in's second request in the same attempt", async () => {
-    const { passkeyTelemetry } = await load()
+    const { analytics, passkeyTelemetry } = await load()
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
     const { inner } = await authenticator(passkeyTelemetry.requestHook)
     inner.opts.route = "cross-device"
     // A browser with no record of the passkey: its key is settled by a second assertion.
     const service = new WebAlphaAuthService({
       ...pageOver(testPage().database),
+      analytics,
       rpId: "localhost",
       ceremony: passkeyTelemetry.wrap(inner),
       posture: () => "laptop",

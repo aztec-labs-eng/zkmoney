@@ -58,6 +58,7 @@ import {
   fakePrf,
 } from "./support/fakePasskeyCeremony.js"
 import { WINDOWS_FIREFOX_UA, edge, windows } from "./support/laptopRows.js"
+import { IPADS } from "./support/iosDevices.js"
 
 /** Outside the measured set, and unknown to the name table, so a refusal cannot name it. */
 const UNMEASURED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
@@ -78,7 +79,6 @@ function create(
     laptopHints?: readonly PasskeyHint[] | null
     localCreation?: PasskeyCreationOptions["localCreation"]
     extensionAllowed?: true
-    withdrawnManagers?: readonly LocalManager[]
     extraProviders?: readonly string[]
   } = {},
 ) {
@@ -705,7 +705,11 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
   }
   const rows = [
     ["Edge on Windows 11", windows(edge), ["1password", "proton"]],
-    ["Firefox on Windows", parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }), []],
+    [
+      "Firefox on Windows",
+      parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
+      ["1password", "proton"],
+    ],
   ] as const
 
   describe.each(rows)("%s", (_, ua, others) => {
@@ -744,7 +748,6 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
 
 describe("Proton Pass at creation", () => {
   const row = { managers: ["gpm", "1password", "proton"] as const }
-  const withdrawn = ["windows_hello", "proton"] as const
   const ua = (userAgent: string) => parseUserAgent({ userAgent })
   const android = ua(
     "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
@@ -826,15 +829,6 @@ describe("Proton Pass at creation", () => {
       await expect(run).rejects.toThrow(refused)
       await expect(run).rejects.toMatchObject({ message: expected.message })
       expect(expected.message).toContain(localManagersClause(["gpm", "1password"]))
-      expect(ceremony.assertRequests).toHaveLength(0)
-    })
-
-    it("refuses it on a build that withdraws it", async () => {
-      const { ceremony, run } = proton(
-        { prfAtCreate: false },
-        { ...picked, withdrawnManagers: withdrawn },
-      )
-      await expect(run).rejects.toThrow(refused)
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -937,8 +931,8 @@ describe("Proton Pass at creation", () => {
     const proton = (extra: Parameters<typeof create>[2] = {}, fake: FakeCeremonyOptions = {}) =>
       create("phone", { route: "local", aaguid: PROTON_PASS_AAGUID, ...fake }, extra)
 
-    it("binds on every OS the browser names but iOS", async () => {
-      for (const userAgent of [android, mac]) {
+    it("binds on every OS the browser names", async () => {
+      for (const userAgent of [android, iphone, mac]) {
         const { ceremony, run } = proton({ userAgent })
         const result = await run
         expect(result).toMatchObject({ slot: "second", securityKey: false, backupEligible: true })
@@ -946,34 +940,11 @@ describe("Proton Pass at creation", () => {
       }
     })
 
-    it("is refused on an iPhone, before any follow-up, with copy about its app", async () => {
-      const { ceremony, run } = proton({ userAgent: iphone }, { prfAtCreate: false })
-      const onIphone = (userAgent: UserAgentInfo) =>
-        new UnsupportedProviderError("manager", {
-          providerName: PROTON_PASS,
-          keyOfferable: true,
-          userAgent,
-        })
-      await expect(run).rejects.toThrow(refused)
-      await expect(run).rejects.toMatchObject({ message: onIphone(iphone).message })
-      expect(onIphone(iphone).message).not.toBe(onIphone(android).message)
-      expect(ceremony.assertRequests).toHaveLength(0)
-    })
-
     it("is refused when the browser does not say which OS it runs", async () => {
       await expect(proton().run).rejects.toThrow(refused)
       const unknown = ua("Mozilla/5.0 (compatible)")
       expect(unknown.osFamily).toBe("unknown")
       await expect(proton({ userAgent: unknown }).run).rejects.toThrow(refused)
-    })
-
-    it("is refused on a build that withdraws it, which still admits the measured managers", async () => {
-      const options = { userAgent: android, withdrawnManagers: withdrawn }
-      const { ceremony, run } = proton(options, { prfAtCreate: false })
-      await expect(run).rejects.toThrow(refused)
-      expect(ceremony.assertRequests).toHaveLength(0)
-      const gpm = create("phone", { route: "local", manager: "gpm", aaguid: GPM_AAGUID }, options)
-      expect((await gpm.run).slot).toBe("second")
     })
 
     it("keeps the key-material gate, naming Proton Pass with the phone route's tail", async () => {
@@ -1092,6 +1063,80 @@ describe("runPasskeyCreation", () => {
     // No class demanded, so the sheet can offer a key; the hints name the two it may answer with.
     expect(ceremony.creates[0]!.authenticatorAttachment).toBeUndefined()
     expect(ceremony.creates[0]!.hints).toEqual(["client-device", "security-key"])
+  })
+
+  it("reads a zero-id platform passkey as stored on an Apple device only", async () => {
+    const zeroId = async (userAgent: string) =>
+      (
+        await create(
+          "phone",
+          { route: "local", aaguid: ZERO_AAGUID },
+          { userAgent: parseUserAgent({ userAgent }) },
+        ).run
+      ).nonDiscoverable
+    expect(
+      await zeroId(
+        "Mozilla/5.0 (iPad; CPU OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBeUndefined()
+    expect(
+      await zeroId(
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
+      ),
+    ).toBe(true)
+  })
+
+  it("reads a zero-id platform passkey from a desktop-mode iPad as stored, as on an iPhone", async () => {
+    for (const mode of ["Safari, desktop mode", "Chrome, desktop mode"]) {
+      const userAgent = parseUserAgent(IPADS[mode]!)
+      expect(userAgent.osFamily).toBe("ios")
+      const run = await create("phone", { route: "local", aaguid: ZERO_AAGUID }, { userAgent }).run
+      expect(run.nonDiscoverable).toBeUndefined()
+    }
+  })
+
+  describe("replaying report 334E-KY3H, iCloud Keychain on iOS 27.3 under its new id", () => {
+    const IOS_27_ID = "f24a8e70-d0d3-f82c-2937-32523cc4de5a"
+    const IOS_27 = {
+      "an iPhone":
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1",
+      "an iPad":
+        "Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1",
+      "a desktop-mode iPad":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+    }
+    const replay = (userAgent: string, aaguid: string) => {
+      const info = parseUserAgent({ userAgent, maxTouchPoints: 5 })
+      return create(
+        "phone",
+        { route: "local", aaguid, transports: ["internal", "hybrid"], backupEligible: true },
+        { userAgent: info },
+      ).run
+    }
+
+    it.each(Object.entries(IOS_27))(
+      "on %s, admits it, binds second and reads it as stored",
+      async (_, userAgent) => {
+        const result = await replay(userAgent, IOS_27_ID)
+        expect(result.slot).toBe("second")
+        expect(result.securityKey).toBe(false)
+        expect(result.backupEligible).toBe(true)
+        expect(result.prfOutput).toHaveLength(32)
+        expect(result.nonDiscoverable).toBeUndefined()
+        expect(providerNameFor(result.created.aaguid)).toBe(providerNameFor(APPLE_ICLOUD_AAGUID))
+      },
+    )
+
+    it.each(Object.entries(IOS_27))(
+      "on %s, still admits the zero id and Apple's older id as before",
+      async (_, userAgent) => {
+        for (const aaguid of [ZERO_AAGUID, APPLE_ICLOUD_AAGUID]) {
+          const result = await replay(userAgent, aaguid)
+          expect(result.slot).toBe("second")
+          expect(result.nonDiscoverable).toBeUndefined()
+        }
+      },
+    )
   })
 
   it("gives a laptop's phone five minutes to answer, and names no timeout on a phone", async () => {
@@ -2045,9 +2090,11 @@ describe("security keys at creation", () => {
       ])
       const drivers = read("drivers.ts")
       expect(drivers.match(/signalUnknownCredential\(/g)).toHaveLength(1)
-      // The definition, one call in each creation driver's catch, and the backup driver's call for
-      // a creation the browser saved but the wallet could not read.
-      expect(drivers.match(/forgetCredential\(/g)).toHaveLength(4)
+      // The definition, one call in each creation driver's catch, the backup driver's call for a
+      // creation the browser saved but the wallet could not read, and discardPasskey's, the one
+      // export that deletes: the signup flow calls it only for a passkey its page made and no claim
+      // ran for.
+      expect(drivers.match(/forgetCredential\(/g)).toHaveLength(5)
     })
   })
 

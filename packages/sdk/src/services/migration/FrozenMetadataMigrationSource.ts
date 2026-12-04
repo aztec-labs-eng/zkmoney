@@ -1,12 +1,12 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { TxHash, TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
+import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import type {
   FrozenMigrationFundingBatch,
   FrozenRefundKind,
@@ -14,8 +14,10 @@ import type {
   MigrationSavedOperation,
   OxideEnvTuple,
 } from "@obsidion/core/types"
+import type { ErrorCode } from "@obsidion/core/errors"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
+import { OxideSipaIntent, sipaFactoryOf } from "../sipa/sipaGeneration.js"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
@@ -136,28 +138,27 @@ export function refundedDeposits(
   )
 }
 
-/** A short user-facing message for one of oxide's `canMigrate` reasons. It names no amounts. */
-export function migrationSubsidyMessage(reason: string): string {
-  if (reason.includes("not frozen")) return "The old version is not closed yet."
-  if (reason.includes("below the subsidy minimum")) return "This amount is too small to move."
-  if (reason.includes("price feed")) return "Price data is out of date. Try again later."
-  if (reason.includes("balance")) return "The fund that pays for moves is low. Try again later."
-  if (reason.includes("pays nothing")) return "Moves are paused. Try again later."
-  return "Moves are not available now. Try again later."
+/** The code for one of oxide's `canMigrate` reasons; the wallet's catalog words it. */
+export function migrationSubsidyCode(reason: string): ErrorCode {
+  if (reason.includes("not frozen")) return "migration.sourceOpen"
+  if (reason.includes("below the subsidy minimum")) return "migration.amountBelowMinimum"
+  if (reason.includes("price feed")) return "migration.priceStale"
+  if (reason.includes("balance")) return "migration.subsidyLow"
+  if (reason.includes("pays nothing")) return "migration.subsidyPaused"
+  return "migration.subsidyUnavailable"
 }
 
 /**
  * The migration subsidy would not pay the relayer of this refund now, so no relayer is expected to
- * run it. `reasons` are oxide's raw `canMigrate` reasons; `messages` and the error message are
- * their short user-facing forms. It can clear by itself, for example when the price feed updates.
+ * run it. `reasons` are oxide's raw `canMigrate` reasons, which the error message joins; `codes`
+ * are their codes. It can clear by itself, for example when the price feed updates.
  */
 export class MigrationSubsidyNotReadyError extends Error {
-  readonly messages: string[]
+  readonly codes: ErrorCode[]
 
   constructor(readonly reasons: string[]) {
-    const messages = [...new Set(reasons.map(migrationSubsidyMessage))]
-    super(messages.join(" "))
-    this.messages = messages
+    super(reasons.join("; "))
+    this.codes = [...new Set(reasons.map(migrationSubsidyCode))]
     this.name = "MigrationSubsidyNotReadyError"
   }
 }
@@ -459,7 +460,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
           source: o.runtime.identity,
           destination: [
             o.destination.portal,
-            o.destination.factory,
+            sipaFactoryOf(o.destination.generation, OxideSipaIntent.Deposit),
             String(o.destination.rollupVersion),
             o.destinationAsset,
             o.registered.user.toString(),
@@ -824,6 +825,14 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     // The subsidy's floor read now: its owner can raise it.
     await o.runtime.minimumMigratedAmount?.({ fresh: true })
     const minimumAmount = await this.batchMinimum()
+    // An unsent batch planned for other deployments is planned again for these.
+    for (let index = 0; ; index++) {
+      const id = `remaining-${index}`
+      const batch = await o.batches.get(id)
+      if (!batch) break
+      if (!batch.abandoned && !batch.broadcastTx && batch.binding !== this.identity)
+        await o.batches.set(id, { ...batch, abandoned: true })
+    }
     // An unsent batch whose selection lost an id, or that is not on the current route, or that is
     // below the subsidy's floor now, is planned again. A sent batch stays: its refund is valid on
     // chain.

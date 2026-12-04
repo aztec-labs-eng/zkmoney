@@ -118,7 +118,7 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
       "This passkey can't be backed up, so it can't protect a wallet. " +
         (options.localManagers
           ? tryAgainLocally(options.localManagers)
-          : "Try again with a passkey manager that syncs, such as iCloud Keychain or Google " +
+          : "Try again with a passkey manager that syncs, such as Apple Passwords or Google " +
             "Password Manager."),
     )
     this.name = "DeviceBoundPasskeyError"
@@ -226,11 +226,14 @@ const WINDOWS_HELLO_NO_PRF =
 // Proposed copy, pending review.
 const PROTON_NO_PRF = `${PROTON_PASS} didn't give the key a wallet needs on this device. `
 
-/** An assertion names no provider, so an iPhone that returned no key gets this as advice. */
+/** An assertion names no provider, so an iPhone or iPad that returned no key gets this as advice. */
+// Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
+const SIGN_IN_ON_IOS = ` If this passkey is saved in ${PROTON_PASS}, update the app to version 1.23 or later.`
+
+/** A phone's Proton Pass app that gave no key, as one older than iOS's 1.23 does. */
 // Proposed copy, pending review.
-const SIGN_IN_ON_IOS =
-  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone. Sign in ` +
-  "on the computer or Android phone that made it."
+const PROTON_APP_UPDATE =
+  "Update the Proton Pass app, then try again, or pick a different passkey provider."
 
 function noPrfLead(manager: LocalManager | undefined): string {
   if (manager === "windows_hello") return WINDOWS_HELLO_NO_PRF
@@ -248,6 +251,8 @@ export class NoPrfError extends PasskeyPolicyError {
       noPrfLead(options.manager) +
         (options.localManagers
           ? tryAgainLocally(options.localManagers)
+          : options.manager === "proton"
+          ? PROTON_APP_UPDATE
           : "Try again and pick a different passkey provider in the browser's sheet.") +
         (options.signInOnIos ? SIGN_IN_ON_IOS : ""),
     )
@@ -291,15 +296,7 @@ function unsupportedProviderMessage(
     const lead =
       "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
     if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
-    return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
-  }
-  if (options.providerName === PROTON_PASS && options.userAgent?.osFamily === "ios") {
-    // Proposed copy, pending review.
-    return (
-      `${PROTON_PASS}'s iPhone app can't protect a wallet: it doesn't return the key a wallet ` +
-      `needs. Try again with iCloud Keychain or 1Password. If ${PROTON_PASS} kept a zk.money ` +
-      "passkey from this attempt, delete it in the app."
-    )
+    return `${lead} Try again with Apple Passwords, Google Password Manager, or 1Password.`
   }
   // The row names Proton Pass, but another option was picked: only the sheet's own reaches it.
   if (options.providerName === PROTON_PASS && options.localManagers?.includes("proton")) {
@@ -312,7 +309,7 @@ function unsupportedProviderMessage(
   const lead = `${options.providerName ?? "This passkey manager"} can't protect a wallet yet.`
   if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
   return (
-    `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password` +
+    `${lead} Try again with Apple Passwords, Google Password Manager, or 1Password` +
     `${options.keyOfferable ? ", or a YubiKey 5, Trezor or Ledger security key" : ""}.`
   )
 }
@@ -337,6 +334,7 @@ export const BACKUP_REFUSAL_KINDS = [
   "key-no-prf",
   "unverified",
   "other-credential",
+  "same-manager",
 ] as const
 export type BackupRefusalKind = (typeof BACKUP_REFUSAL_KINDS)[number]
 
@@ -406,27 +404,23 @@ function backupRefusalCopy(
   const manager = providerName ?? "This passkey manager"
   switch (kind) {
     case "provider":
-      if (providerName === PROTON_PASS && userAgent?.osFamily === "ios")
-        return {
-          title: "Proton Pass's iPhone app can't make a backup passkey",
-          fix: "It doesn't return the key a backup needs. Try again with iCloud Keychain or 1Password.",
-          cleanup:
-            "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
-        }
       if (overQr)
         return {
           title: `${manager} can't hold a backup passkey from a phone over QR`,
-          fix: "Try again with iCloud Keychain, Google Password Manager, or 1Password on your phone.",
+          fix: "Try again with Apple Passwords, Google Password Manager, or 1Password on your phone.",
         }
       return {
         title: `${manager} can't hold a backup passkey yet`,
-        fix: "Try again with iCloud Keychain, Google Password Manager, 1Password, or a security key.",
+        fix: "Try again with Apple Passwords, Google Password Manager, 1Password, or a security key.",
       }
     case "no-prf":
       if (providerName === WINDOWS_HELLO) return windowsHelloNoPrfCopy(userAgent)
       return {
         title: `${manager} can't make a backup key on this device`,
-        fix: "Try again with a different passkey manager, or a security key.",
+        fix:
+          providerName === PROTON_PASS
+            ? PROTON_APP_UPDATE
+            : "Try again with a different passkey manager, or a security key.",
       }
     case "key-no-prf":
       return {
@@ -446,6 +440,41 @@ function backupRefusalCopy(
         title: "A different passkey answered than the one just made",
         fix: "Try again and pick the new one.",
       }
+    case "same-manager":
+      return {
+        title: "That's where your sign-up passkey already is",
+        fix: "It adds no protection there. Pick somewhere else.",
+        cleanup:
+          "The backup passkey stays on your device but does not open this account. You can delete " +
+          "it from your passkey manager.",
+      }
+  }
+}
+
+/**
+ * Why a backup passkey the account already has was refused: the sign-up passkey itself, a passkey
+ * made for another account, or one without the key material or the user check a backup needs.
+ */
+export const EXISTING_BACKUP_REFUSAL_KINDS = [
+  "sign-up",
+  "other-account",
+  "no-prf",
+  "unverified",
+] as const
+export type ExistingBackupRefusalKind = (typeof EXISTING_BACKUP_REFUSAL_KINDS)[number]
+
+// Proposed copy, pending review: picking the backup a restarted signup first added.
+const SIGN_UP_PASSKEY_PICKED =
+  "That's the passkey you signed up with. Pick your backup passkey instead."
+const NOT_THIS_BACKUP =
+  "That passkey can't be used as your backup. Pick the backup passkey you added when you signed " +
+  "up, and unlock it with your face, fingerprint, or PIN when asked."
+
+/** A backup passkey the account already has, picked to bring back, that can't be its backup. */
+export class ExistingBackupRefusedError extends PasskeyPolicyError {
+  constructor(readonly kind: ExistingBackupRefusalKind) {
+    super(kind === "sign-up" ? SIGN_UP_PASSKEY_PICKED : NOT_THIS_BACKUP)
+    this.name = "ExistingBackupRefusedError"
   }
 }
 
@@ -537,21 +566,22 @@ export function isPasskeyCancelled(err: unknown): boolean {
 }
 
 /**
- * Errors thrown after the browser returned a credential: whatever the prompt saved is still there.
- * A side table rather than a property, since the browser's and an extension's errors are not ours.
+ * Marks an error thrown after the browser returned a credential: whatever the prompt saved is still
+ * there. A non-enumerable symbol property, since the browser's and an extension's errors are not
+ * ours.
  */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const written = new WeakSet<object>()
+const WRITTEN = Symbol("passkeyWritten")
 
 export function markPasskeyWritten<T>(err: T): T {
-  if (typeof err === "object" && err !== null) written.add(err)
+  if (typeof err === "object" && err !== null)
+    Reflect.defineProperty(err, WRITTEN, { value: true, configurable: true })
   return err
 }
 
 /** Whether a passkey was written before this error, or before the error it carries as `cause`. */
 export function passkeyWritten(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false
-  if (written.has(err)) return true
+  if (Object.hasOwn(err, WRITTEN)) return true
   const cause = (err as { cause?: unknown }).cause
-  return typeof cause === "object" && cause !== null && written.has(cause)
+  return typeof cause === "object" && cause !== null && Object.hasOwn(cause, WRITTEN)
 }

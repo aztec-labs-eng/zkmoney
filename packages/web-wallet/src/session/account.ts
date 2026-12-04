@@ -3,16 +3,13 @@ import {
   type IdentityView,
   type WalletIdentity,
   type Session,
+  type Write,
 } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
 import { activeNamespace } from "./session"
 
-export {
-  collectOnboardingKeys,
-  sessionOwnsAccount,
-  type OnboardingKeys,
-} from "@obsidion/front-core"
+export { collectOnboardingKeys, sessionOwnsAccount } from "@obsidion/front-core"
 
 /** Where the page's identity writes go: the committed account's namespace. */
 type IdentityPage = Pick<Session["page"], "database" | "device" | "config">
@@ -23,17 +20,21 @@ type IdentityPage = Pick<Session["page"], "database" | "device" | "config">
  * identity could not be saved, and saves none once a sign-out left no committed account. Settled
  * tags only reach the hint: a pending claim can still lose the name race, and a nameless save must
  * not disturb a hint from an earlier claim. `stillOwns` reaches the hint's write: a sign-in that
- * ended while the map write waited leaves it unwritten.
+ * ended while the map write waited leaves it unwritten. `stage` writes in the identity's
+ * transaction, on the committed namespace's database, so both commit or neither does.
  */
 export async function saveIdentity(
   page: IdentityPage,
   identity: WalletIdentity,
+  stage: (w: Write) => Promise<void>,
   stillOwns?: () => boolean,
 ): Promise<void> {
   const { database, device, config } = page
   await database.write(async (w) => {
     const committed = activeNamespace(device)
-    if (committed.id !== null) stageIdentity(w, committed.prefix, identity)
+    if (committed.id === null) return
+    stageIdentity(w, committed.prefix, identity)
+    await stage(w.scoped(committed.prefix))
   })
   const { credentialId } = device.get()
   const handle = identity.handle

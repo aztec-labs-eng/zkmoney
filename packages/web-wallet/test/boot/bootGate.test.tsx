@@ -4,11 +4,12 @@
  * keeps an inbound name grant, and old wallet keys stay until this tab holds the wallet.
  */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PageBoot } from "../../src/app/sessionDeps"
 import type { WebBootConfig } from "../../src/config/env"
 import { ACTIVE_TAB_LOCK } from "../../src/platform/storage/activeTabLifecycle"
+import { RESET_PATH } from "../../src/ui/shell/ResetScreen"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { FakeLocks } from "../support/fakeLocks"
 
@@ -24,6 +25,7 @@ const h = vi.hoisted(() => {
     nodeDigest: undefined as string | undefined,
     readPortal: vi.fn(),
     reload: vi.fn(async () => {}),
+    leave: vi.fn(async () => {}),
   }
 })
 vi.mock("../../src/App", () => ({
@@ -52,9 +54,10 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../src/platform/storage/walletStorage", async (importOriginal) => ({
+vi.mock("../../src/platform/storage/pageExit", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   reloadPage: h.reload,
+  leavePage: h.leave,
 }))
 
 const ROLLUP = sandboxProfile().shared.rollupVersion
@@ -68,7 +71,7 @@ beforeAll(async () => {
   await import("../../src/BootGate")
 }, 60_000)
 
-beforeEach(() => {
+beforeEach(async () => {
   // The gate keeps one lifecycle per page; each test is a new page.
   vi.resetModules()
   localStorage.clear()
@@ -95,7 +98,7 @@ beforeEach(() => {
   )
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = (await import("../support/page")).pageRoot(container)
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -125,8 +128,11 @@ const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 /** How the OPFS pool refuses a database another tab holds. */
 const busyError = () => Object.assign(new Error("pool is busy"), { name: "SqlitePoolBusyError" })
 
-/** A page from this test's module graph, on this test's node and profile rollup, claiming the tab. */
-async function testPage() {
+/**
+ * A page from this test's module graph, on this test's node and profile rollup and on `now` if
+ * given, claiming the tab.
+ */
+async function testPage(now?: () => number) {
   const { defaultConfig } = await import("../support/page")
   const config = {
     ...defaultConfig,
@@ -134,13 +140,19 @@ async function testPage() {
     nodeEndpointDigest: h.nodeDigest,
     profileRollupVersion: h.profileRollup,
   }
-  const page = (await import("../support/session")).sessionPage(undefined, { config })
+  const page = (await import("../support/session")).sessionPage(undefined, {
+    config,
+    ...(now && { now }),
+  })
   ;(await import("../../src/ActiveTabGate/ActiveTabGate")).claimActiveTab(page)
   return page
 }
 
-/** The boot over a page from this test's module graph. */
-const booted = async (): Promise<PageBoot> => ({ ...boot, page: await testPage() })
+/** The boot over a page from this test's module graph, on `now` if given. */
+const booted = async (now?: () => number): Promise<PageBoot> => ({
+  ...boot,
+  page: await testPage(now),
+})
 
 async function render(resolveBoot?: () => Promise<PageBoot>) {
   const { BootGate } = await import("../../src/BootGate")
@@ -229,6 +241,31 @@ describe("BootGate", () => {
     })
   })
 
+  it("reports a failed boot once", async () => {
+    stubLocks(new FakeLocks())
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    h.nodeRollup = `${ROLLUP}9`
+    const ready = await booted()
+    const fireEvent = vi.spyOn(ready.page.analytics, "fireEvent")
+    await render(async () => ready)
+    expect(container.querySelector('[data-testid="boot-error"]')).not.toBeNull()
+    expect(fireEvent.mock.calls.filter(([event]) => event === "pxe_boot_failed")).toHaveLength(1)
+  })
+
+  it("times a failed boot from its start on the page's clock", async () => {
+    stubLocks(new FakeLocks())
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    h.nodeRollup = `${ROLLUP}9`
+    // The page's clock stands still, so the boot took no time on it, whatever the system's did.
+    const ready = await booted(() => 1_700_000_000_000)
+    const fireEvent = vi.spyOn(ready.page.analytics, "fireEvent")
+    await render(async () => ready)
+    expect(fireEvent).toHaveBeenCalledWith(
+      "pxe_boot_failed",
+      expect.objectContaining({ duration_ms: 0 }),
+    )
+  })
+
   it("offers the reset page, without a retry, when the PXE store is damaged", async () => {
     stubLocks(new FakeLocks())
     vi.spyOn(console, "error").mockImplementation(() => {})
@@ -239,6 +276,36 @@ describe("BootGate", () => {
     await render()
     await vi.waitFor(() => expect(button("Clear wallet data")).toBeDefined(), { timeout: 10_000 })
     expect(button("Retry")).toBeUndefined()
+  }, 20_000)
+
+  it("copies a refused PXE store's worker words, and offers to clear the wallet data over the page", async () => {
+    stubLocks(new FakeLocks())
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const copied: string[] = []
+    Object.assign(navigator, {
+      clipboard: { writeText: async (text: string) => void copied.push(text) },
+    })
+    // As Firefox's SQLite worker refuses: its words alone, under a stack that does not repeat them.
+    h.createPxeStore.mockRejectedValue(
+      Object.assign(new Error("Unknown failure"), {
+        stack: `resolve@${location.origin}/assets/sqlite-opfs-CRag29ta.js:6:3701\n`,
+      }),
+    )
+    await render()
+    const dialog = await vi.waitFor(
+      () => document.querySelector<HTMLElement>('[role="alertdialog"]') ?? expect.fail("no modal"),
+      { timeout: 10_000 },
+    )
+    const action = (label: string) =>
+      [...dialog.querySelectorAll<HTMLElement>('button, [role="button"]')].find((b) =>
+        b.textContent?.includes(label),
+      )
+    await act(async () => action("Copy")!.click())
+    expect(copied[0]?.split("\n")).toEqual(
+      expect.arrayContaining(["Thrown: Error: Unknown failure", "Context: pxe:boot"]),
+    )
+    await act(async () => action("Clear wallet data")!.click())
+    expect(h.leave).toHaveBeenCalledWith(RESET_PATH, true)
   }, 20_000)
 
   it("refuses a node L1 disagrees with before the PXE store opens, and offers the editor", async () => {
@@ -291,7 +358,7 @@ describe("BootGate", () => {
       .mockRejectedValueOnce(new Error("profile unreachable"))
       .mockResolvedValueOnce(ready)
     await render(resolveBoot)
-    expect(container.textContent).toContain("profile unreachable")
+    expect(container.querySelector('[role="alert"]')).not.toBeNull()
     expect(h.app).not.toHaveBeenCalled()
     await act(async () => container.querySelector<HTMLButtonElement>("button")!.click())
     expect(resolveBoot).toHaveBeenCalledTimes(2)

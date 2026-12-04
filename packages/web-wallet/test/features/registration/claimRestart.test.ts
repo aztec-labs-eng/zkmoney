@@ -1,3 +1,4 @@
+// @vitest-environment node
 // A claim that restarts a refunded registration, or replaces one nothing reached, at the earned price.
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { formatUnits } from "viem"
@@ -9,15 +10,14 @@ import {
   type PendingRegistrationRecord,
   type Session,
   loadRegistrationTerms,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
-import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/oxideOnboarding"
+import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { hasDepositAdmission } from "@obsidion/wallet-features/registration/admission"
-import { admissionRules } from "../../../src/features/registration/askRules"
-import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
+import { admissionRules } from "../../../src/app/askRules"
 import { setIdentity } from "../../support/identity"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
 import { PAID, PAID_ASK, RANDOM } from "../../support/registrationPrices"
 import {
@@ -47,6 +47,8 @@ const old: PendingRegistrationRecord = {
   tag: "demo",
   nameHash: HASH,
   l2Address: L2,
+  r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+  credentialId: "Y3JlZC1pZC0wMDE",
   l1ChainId: 11155111,
   sipaAddress: OLD,
   fee: String(PAID.fee),
@@ -107,7 +109,7 @@ beforeEach(async () => {
   harness.h.sign.mockResolvedValue(randomClaim())
   harness.h.receipt.mockResolvedValue(transfer(REFUND))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("a restart from a refund", () => {
   it("replaces the refunded commitment with the earned terms, the spent broadcast inherited", async () => {

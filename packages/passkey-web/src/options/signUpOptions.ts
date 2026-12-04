@@ -2,13 +2,18 @@ import type { SignInRoute } from "@obsidion/core/types"
 import type { LaptopCreation, LocalManager } from "../rules/laptopCreation.js"
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
-import { PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY, SUPPORTED_NAMES } from "../refusals/refusalCopy.js"
+import {
+  PHONE_STEPS_COPY,
+  SECURITY_KEY_NAME,
+  SIGN_UP_SHEET_COPY,
+  SUPPORTED_NAMES,
+} from "../refusals/refusalCopy.js"
 import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 
 /** Where the user says the passkey will live. */
 export type SignUpChoice = "1password" | "proton" | "computer" | "phone" | "key" | "phone-or-key"
 
-export type KeyWarning = (typeof SIGN_UP_SHEET_COPY)["keyWarning" | "keyWarningNoBackup"]
+export type KeyWarning = typeof SIGN_UP_SHEET_COPY.keyWarning
 
 export type HelloWarning = typeof SIGN_UP_SHEET_COPY.computer.helloWarning
 
@@ -25,6 +30,11 @@ export type SignUpOption = {
   helloWarning?: HelloWarning
   /** On Proton Pass. */
   protonWarning?: ProtonWarning
+  /**
+   * On the phone where this computer reaches none: Continue shows a link that opens the sign-up on
+   * the phone, and no prompt opens here.
+   */
+  phoneLink?: true
   /** The managers behind this option; an early pick is re-checked against it. */
   supported: readonly string[]
 }
@@ -61,8 +71,8 @@ export type SignUpOptionsInput = {
   ignoresHints: boolean
   /** The user agent's, since a phone-only row has none. */
   os: OsFamily
-  /** Whether the front lets the account add a backup passkey once it is in. */
-  backupAddable: boolean
+  /** Whether the front can hand the sign-up to the phone by a link, where this computer reaches none. */
+  phoneLink: boolean
   /** The option a re-open or an earlier pick asks for. */
   preferred?: SignUpChoice
   /** Set when the sheet re-opens after a creation ended with nothing made. */
@@ -104,11 +114,10 @@ const names = (managers: readonly LocalManager[]) => managers.map((m) => SUPPORT
 const either = (xs: readonly string[]) =>
   xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`
 
-const MANAGER_NAMES: readonly string[] = Object.values(SUPPORTED_NAMES)
-const ALL_SUPPORTED = PHONE_STEPS_COPY.supported.providers
-/** A phone creation admits every manager; a key is only the key. */
-const PHONE_SUPPORTED = ALL_SUPPORTED.filter((p) => MANAGER_NAMES.includes(p))
-const KEY_SUPPORTED = ALL_SUPPORTED.filter((p) => !MANAGER_NAMES.includes(p))
+/** The managers a phone reaches over QR; Proton Pass refuses QR, and Windows Hello is no phone's. */
+const PHONE_SUPPORTED = names(["apple", "gpm", "1password"])
+const KEY_SUPPORTED = [SECURITY_KEY_NAME]
+const ANOTHER_DEVICE_SUPPORTED = [...PHONE_SUPPORTED, ...KEY_SUPPORTED]
 
 const lines = (...xs: (string | false | undefined)[]): string[] =>
   xs.filter((x): x is string => typeof x === "string")
@@ -120,13 +129,14 @@ const lines = (...xs: (string | false | undefined)[]): string[] =>
  * aside; "1Password" names none so it answers, and is offered only where the script answering the
  * page is 1Password's. "Proton Pass" is offered where the row names it and the page-start lock kept
  * its creation wrapper, which the pick then calls. Where the browser ignores hints, phone and key
- * are one option.
+ * are one option. Where this computer reaches no phone, the phone stays on the list wherever the
+ * front can hand the sign-up over by a link, and the key stands apart.
  */
 export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const { creation, reach, extension, protonKept, refusedOften, ignoresHints, os } = input
   const { preferred, reopened } = input
   const copy = SIGN_UP_SHEET_COPY
-  const keyWarning = input.backupAddable ? copy.keyWarning : copy.keyWarningNoBackup
+  const keyWarning = copy.keyWarning
   const localCopy = PHONE_STEPS_COPY.local
   const row = creation.local ? creation : undefined
   // The extension-only managers have their own options; This computer saves in the rest.
@@ -138,14 +148,19 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const script = extension !== "none"
   // A script the page cannot use: any pop-up it opens must be closed.
   const unsupported = extension === "bitwarden" || extension === "other"
-  // A row whose extension surface is withdrawn offers 1Password through the Mac's window alone, as
-  // a Mac with no extension does; off a Mac its app gives no key.
-  const viaExtension = extension === "1password" && !row?.extensionWithdrawn
+  const viaExtension = extension === "1password"
   // With no 1Password option beside it, This Mac reaches 1Password through the Mac's window.
   const macOnePassword = mac && listsOnePassword && !viaExtension
   const macWindow = macOnePassword && onePasswordAlone
   const offersOnePassword = viaExtension && listsOnePassword
-  const phone = reach === "no-hybrid" ? undefined : ignoresHints ? "phone-or-key" : "phone"
+  const linkOnly = reach === "no-hybrid"
+  const phone = linkOnly
+    ? input.phoneLink
+      ? "phone"
+      : undefined
+    : ignoresHints
+    ? "phone-or-key"
+    : "phone"
   const computerLabel = mac ? copy.computer.macLabel : copy.computer.label
   const crossDevice = script && PHONE_STEPS_COPY.extension
   const windows = os === "windows"
@@ -201,8 +216,9 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
     options.push({
       id: "phone",
       label: copy.phone.label,
-      description: copy.phone.description,
-      advice: lines(crossDevice),
+      description: linkOnly ? copy.phone.linkDescription : copy.phone.description,
+      advice: linkOnly ? [] : lines(crossDevice),
+      ...(linkOnly ? { phoneLink: true as const } : {}),
       supported: PHONE_SUPPORTED,
     })
   } else if (phone === "phone-or-key") {
@@ -212,7 +228,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       description: copy.phoneOrKey.description,
       advice: lines(windows && copy.phoneOrKey.windows, crossDevice),
       keyWarning,
-      supported: ALL_SUPPORTED,
+      supported: ANOTHER_DEVICE_SUPPORTED,
     })
   }
   if (phone !== "phone-or-key") {

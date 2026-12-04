@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
-import { createPace } from "@obsidion/core/cadence"
 import {
   admitDeposit,
   createBridgeIns,
@@ -16,17 +15,20 @@ import {
   type BridgeInQuoteRequest,
   type DepositLanding,
   type UsdValuation,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
-import { createWalletPrompt } from "../../../src/session/walletPrompt"
-import { fundDeposit, type FundDepositDeps } from "../../../src/features/deposit/fundDeposit"
-import { openFundFlow } from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletFlow"
-import { openBridgeInFlow } from "../../../src/features/deposit/BridgeInModal/bridgeInFlow"
-import { bridgeInStart } from "../../../src/features/deposit/BridgeInModal/bridgeInTransition"
-import { FundingPreflightError } from "../../../src/features/deposit/fundingPreflight"
-import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
+import {
+  fundDeposit,
+  type FundDepositDeps,
+} from "@obsidion/wallet-features/flows/deposit/fundDeposit"
+import { openFundFlow } from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
+import { openBridgeInFlow } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
+import { bridgeInStart } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
+import { createWalletPrompt } from "@obsidion/front-core"
+import type { L1WalletView } from "@obsidion/front-core"
+import { testPlatform } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const ADDRESS = `0x${"5e".repeat(20)}` as Address
@@ -80,10 +82,7 @@ const admitted = (ask: Ask, route: "ethereum" | "bridge") =>
 
 let epoch = 0
 const bucket = (available: bigint) =>
-  fakeCapacityStore({ availableAtomic: available, epoch: ++epoch }).depositCapacityStore(
-    undefined,
-    FAKE_ACTIVE_KEY,
-  )
+  fakeCapacityStore({ availableAtomic: available, epoch: ++epoch }).store(FAKE_ACTIVE_KEY)
 
 /** The Ethereum send over the real transfer, its chain and wallet faked. */
 async function sendFromEthereum(ask: Ask) {
@@ -119,7 +118,10 @@ async function sendFromEthereum(ask: Ask) {
         },
       },
     }),
-    desktop: { active: () => false, submit: async () => `0x${"0f".repeat(32)}` as Hex },
+    desktop: {
+      viaHelperPage: () => false,
+      helperPageTransfer: async () => `0x${"0f".repeat(32)}` as Hex,
+    },
   } as unknown as FundDepositDeps
   const admission = admitted(ask, "ethereum")
   const view = memoryStore<L1WalletView>({
@@ -128,13 +130,14 @@ async function sendFromEthereum(ask: Ask) {
     chainId: 1,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const flow = openFundFlow(
     {
       l1Wallet: { view: view.readonly, switchNetwork: async () => true },
+      platform: testPlatform(),
       walletPrompt: createWalletPrompt(),
-      pace: createPace({ signalled: true }),
+      seconds: memoryStore(0).readonly,
       now: () => 0,
       chainId: 1,
       fundDeposit: (params) => fundDeposit(params, deps),
@@ -167,7 +170,7 @@ async function sendFromEthereum(ask: Ask) {
   await flow.send()
   const s = flow.state.get()
   const refused =
-    s.note && "error" in s.note && s.note.error instanceof FundingPreflightError
+    s.note && "code" in s.note && s.note.code === "deposit.capacityChanged"
       ? "capacity"
       : s.review.changed
       ? "fee-changed"
@@ -195,7 +198,7 @@ async function sendFromBridge(ask: Ask) {
     chainId: 8453,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const quote = testQuery()<[BridgeInQuoteRequest], BridgeInQuote>("bridgeInQuote", {
     load: quoted,
@@ -216,6 +219,7 @@ async function sendFromBridge(ask: Ask) {
           } as never,
         }),
       },
+      platform: testPlatform(),
       quote,
       reader: () => ({
         waitForTransactionReceipt: (async () => ({ status: "success" })) as never,

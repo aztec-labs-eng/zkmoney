@@ -21,22 +21,24 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
+import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
+import { getUserOpHash, CANONICAL_ENTRY_POINT_V08 } from "@obsidion/l1-contracts/entrypoint.js"
+import { getAuthKeys, predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import {
-  buildR1InstallUserOp,
-  getUserOpHash,
-  getAuthKeys,
-  CANONICAL_ENTRY_POINT_V08,
   encodeRegistrationIntentData,
   encodeRegistrationRecord,
-  predictAccountAddressLocally,
+  type RegistrationIntent,
+} from "@obsidion/l1-contracts/intent.js"
+import {
   predictSIPA,
+  encodeDeploySIPA,
+  type SipaDeployArgs,
+} from "@obsidion/l1-contracts/sipa_factory.js"
+import {
   readRegistrationController,
   readUserAddress,
-  MintableTokenAbi,
-  encodeDeploySIPA,
-  type RegistrationIntent,
-  type SipaDeployArgs,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/name_registry.js"
+import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { p256 } from "@noble/curves/p256"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { type ContractName, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
@@ -66,10 +68,7 @@ import {
   encodePaylinkInline,
 } from "../../src/services/paylink/link/paylinkInlineCodec.js"
 import { buildRegistrationSweepCall, readDepositFee } from "../../src/services/sipa/sipaClaim.js"
-import {
-  OxideSipaIntent,
-  readRegistrationSIPAImplementation,
-} from "../../src/services/sipa/sipaIntents.js"
+import { readRegistrationSIPAImplementation } from "../../src/services/sipa/sipaIntents.js"
 import { SipaSelfResolver } from "../../src/services/sipa/sipaSelfResolve.js"
 import { TokenService } from "../../src/services/token/TokenService.js"
 import { epochDay, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -236,7 +235,7 @@ describe.skipIf(!dockerAvailable())(
       sweepFee = await readDepositFee(sandbox.oxideStack.publicClient, {
         forwardingTable: l1.forwardingTable,
         token: l1.testToken,
-        intent: OxideSipaIntent.Registration,
+        rowKey: l1.registrationSIPAFactory,
       })
 
       // The creator: a registered account with an allowance on the registered rail, as in production.
@@ -291,7 +290,6 @@ describe.skipIf(!dockerAvailable())(
         creator,
         await TokenService.create(wallet, creator, tokenAddress, teeSigner),
         contractService,
-        undefined,
         teeSigner,
       )
 
@@ -489,7 +487,6 @@ describe.skipIf(!dockerAvailable())(
         const resolver = new SipaSelfResolver({ stealthScalar, selfSipaKey: Fr.random() })
         const day = epochDay((await publicClient.getBlock()).timestamp)
         const resolution = await resolver.resolve(l2Address, day, 7, EthAddress.fromString(owner))
-        const beneficiary = privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address
         const intent: RegistrationIntent = {
           owner,
           nameHash,
@@ -500,35 +497,20 @@ describe.skipIf(!dockerAvailable())(
             resolverOperator: domainOwner.address,
           },
           fee: BigInt(claim.terms.fee),
-          beneficiary,
           recipientCommitment: resolution.recipientHash.toString() as Hex,
           namePortalRecipient: toHex(fpc.fpcAddress.toBuffer(), { size: 32 }),
         }
         const registrationData = encodeRegistrationIntentData(intent)
         const recordData = encodeRegistrationRecord(owner, nameHash, intent.record)
         const intentHash = keccak256(registrationData)
-        const implementation = await readRegistrationSIPAImplementation(
-          publicClient,
-          l1.sipaFactory,
-        )
+        const implementation = await readRegistrationSIPAImplementation(publicClient, l1.generation)
         const sipaArgs: SipaDeployArgs = {
           implementation,
           intentHash,
           recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
-          rollupVersion: sandbox.rollupVersion,
           resweepable: false,
-          forwardingTable: l1.forwardingTable,
         }
-        const sipaAddress = await predictSIPA(
-          publicClient,
-          l1.sipaFactory,
-          implementation,
-          intentHash,
-          sipaArgs.recoveryCommitment,
-          sandbox.rollupVersion,
-          false,
-          l1.forwardingTable,
-        )
+        const sipaAddress = await predictSIPA(publicClient, l1.registrationSIPAFactory, sipaArgs)
         const consentSig = await bootstrap.sign({
           hash: keccak256(
             encodeAbiParameters(
@@ -544,7 +526,6 @@ describe.skipIf(!dockerAvailable())(
           fresh,
           await TokenService.create(holder, fresh, tokenAddress, teeSigner),
           contractService,
-          undefined,
           teeSigner,
         )
 
@@ -603,18 +584,19 @@ describe.skipIf(!dockerAvailable())(
           const receipt = await publicClient.waitForTransactionReceipt({ hash })
           expect(receipt.status).toBe("success")
         }
-        await send(l1.sipaFactory, encodeDeploySIPA(sipaArgs))
+        await send(l1.registrationSIPAFactory, encodeDeploySIPA(sipaArgs))
         const r1PublicKey = p256.getPublicKey(p256.utils.randomPrivateKey(), false)
         const r1Key = { qx: toHex(r1PublicKey.slice(1, 33)), qy: toHex(r1PublicKey.slice(33, 65)) }
         const metadata = toHex("golden-ticket-e2e-credential")
-        const installOp = buildR1InstallUserOp(owner, 0n, r1Key, metadata)
+        const keys = [{ key: r1Key, metadata }]
+        const installOp = buildR1InstallUserOp(owner, 0n, keys)
         const signature = await bootstrap.sign({
           hash: await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, installOp),
         })
         const sweep = buildRegistrationSweepCall({
-          r1Install: { ...r1Key, metadata, signature },
+          r1Install: { keys, signature },
           deployed: true,
-          sipaFactory: l1.sipaFactory,
+          sipaFactory: l1.registrationSIPAFactory,
           sipa: sipaAddress,
           deployArgs: sipaArgs,
           registrationData,

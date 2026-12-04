@@ -14,10 +14,14 @@ import {
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimate,
   type Session,
+  type EtherfiAddressVerdict,
+  type LoadFasterWithdrawal,
+  type SwapQuote,
+  type Page,
 } from "@obsidion/front-core"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import type { PageLoaders } from "../../app/pageChain"
+import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import { delay } from "../delay"
 import {
   ACROSS_INPUT_TO_DAI,
@@ -25,24 +29,21 @@ import {
   bridgeOutDecimals,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "../../features/withdraw/bridgeOutQuote"
-import type { L1AddressActivity } from "@obsidion/front-core"
-import { ETHERFI_CONTACT_NAME } from "../../features/withdraw/etherfi"
-import { ETHERFI_PROVIDER } from "../../session/savedL1Wallets"
-import type { EtherfiAddressVerdict } from "../../features/withdraw/etherfiCheck"
-import type { FreshQuote } from "../../features/withdraw/freshAddressGateway"
-import type { LoadFasterWithdrawal } from "../../features/withdraw/useFasterWithdrawal"
-import type { SwapQuote } from "../../features/withdraw/withdrawQuote"
-import type { WithdrawStep } from "../../features/withdraw/withdrawQuoteView"
-import type { WithdrawStart } from "../../features/withdraw/WithdrawFlow/withdrawStart"
-import type { WithdrawSent } from "../../features/withdraw/WithdrawFlow/withdrawTransition"
-import type { WithdrawStage } from "../../features/withdraw/withdrawGateway"
-import type { WithdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
-import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE, demoAcrossExit } from "../demoFixtures"
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { ETHERFI_PROVIDER, type L1AddressActivity } from "@obsidion/front-core"
+import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
+import type { FreshQuote } from "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
+import type { WithdrawStep } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
+import type { WithdrawSent } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
+import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE } from "../demoFixtures"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"
 
 /** A view's start as a mock declares it: the prompt as a flag, and the records it seeds. */
+type PageClock = Pick<Page, "now" | "seconds">
 type Start = Omit<WithdrawStart, "signing"> & {
   signing?: boolean
   record?: WithdrawalRecord
@@ -128,7 +129,7 @@ interface MockDef {
   speed?: Speed
   /** The private balance in DAI; 1,240.50 when unset. */
   balance?: string
-  start?: (routes: BridgeOutChain[], l1ChainId: number) => Start
+  start?: (routes: BridgeOutChain[], l1ChainId: number, now: number) => Start
 }
 
 const RAINBOW = { recipient: RECIPIENT, name: "Rainbow" }
@@ -198,7 +199,7 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number):
       minPayout: dai("0.04"),
       gasUsed: 180_000n,
       maxFeePerGas: 2_000_000_000n,
-      usdPerEth: USD_PER_ETH * 10n ** 8n,
+      tokenWeiPerEth: dai(String(USD_PER_ETH)),
       baseFee: 1_500_000_000n,
       priorityFee: 500_000_000n,
     },
@@ -266,8 +267,8 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): With
 }
 
 /** The store's record for `sent` at `phase`, as the tracker would have written it. */
-function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase): WithdrawalRecord {
-  const start = Date.now() - 4 * 60_000
+function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number): WithdrawalRecord {
+  const start = now - 4 * 60_000
   const { route } = plan
   const terminal = phase === "done" || phase === "failed" || phase === "recovered"
   return {
@@ -286,7 +287,7 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase): WithdrawalR
       l2TxHash: TX,
       blockNumber: 4_812,
       minedAt: start + 60_000,
-      phaseEnteredAt: Date.now() - 45_000,
+      phaseEnteredAt: now - 45_000,
     }),
     ...(route.kind !== "direct" && { swapOutput: plan.coin, swapEscrow: ESCROW }),
     ...(route.kind === "bridge" && {
@@ -307,7 +308,7 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase): WithdrawalR
 
 const status =
   (kind: Kind, at: { stage?: WithdrawStage; signing?: boolean; phase?: WithdrawalPhase }) =>
-  (routes: BridgeOutChain[], l1ChainId: number): Start => {
+  (routes: BridgeOutChain[], l1ChainId: number, now: number): Start => {
     const sent = sentPlan(kind, routes, l1ChainId)
     return {
       entry: {},
@@ -322,13 +323,13 @@ const status =
       stage: at.stage,
       signing: at.signing,
       ...(at.phase
-        ? { sent: { ...sent, localId: LOCAL_ID }, record: sentRecord(sent, at.phase) }
+        ? { sent: { ...sent, localId: LOCAL_ID }, record: sentRecord(sent, at.phase, now) }
         : { sent }),
     }
   }
 
 /** 12.42 DAI to Rainbow on Ethereum with $5 of gas: confirm, prove, release, done. */
-const journey: MockDef["start"] = (routes, l1ChainId) => {
+const journey: MockDef["start"] = (routes, l1ChainId, now) => {
   const direct = sentPlan("direct", routes, l1ChainId)
   const sent: WithdrawSent = {
     ...direct,
@@ -342,12 +343,12 @@ const journey: MockDef["start"] = (routes, l1ChainId) => {
     },
   }
   return {
-    ...status("direct", { stage: "proving", signing: true })(routes, l1ChainId),
+    ...status("direct", { stage: "proving", signing: true })(routes, l1ChainId, now),
     sent: { ...sent, localId: LOCAL_ID },
     journey: [
       { at: 3_500, signing: false },
-      { at: 8_000, signing: false, record: sentRecord(sent, "finalizing_l1") },
-      { at: 12_000, signing: false, record: sentRecord(sent, "done") },
+      { at: 8_000, signing: false, record: sentRecord(sent, "finalizing_l1", now) },
+      { at: 12_000, signing: false, record: sentRecord(sent, "done", now) },
     ],
   }
 }
@@ -538,10 +539,10 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
 }
 
 /** Answers like the speed estimator after a short wait: Fast, none, never, or a failure. */
-function speedLoader(speed: Speed): LoadFasterWithdrawal {
+function speedLoader(speed: Speed, clock: () => PageClock): LoadFasterWithdrawal {
   return async () => {
     if (speed === "loading") return new Promise(() => {})
-    await delay(600)
+    await delay(clock(), 600)
     if (speed === "failed")
       throw new WalletError("withdrawal.failed", "mock: speed estimate unavailable")
     const estimate = {
@@ -617,14 +618,17 @@ export function mockSwapQuote({
   return { fee, estimate }
 }
 
-/** A bridge-out quote after a short wait: $0.10 plus the tip off the amount. */
-export async function mockQuoteBridgeOut(args: {
-  chainId: number
-  token: BridgeOutToken
-  amount: bigint
-  proverTip?: bigint
-}): Promise<BridgeOutPriced> {
-  await delay(500)
+/** A bridge-out quote after a short wait on `clock`: $0.10 plus the tip off the amount. */
+export async function mockQuoteBridgeOut(
+  args: {
+    chainId: number
+    token: BridgeOutToken
+    amount: bigint
+    proverTip?: bigint
+  },
+  clock: PageClock,
+): Promise<BridgeOutPriced> {
+  await delay(clock, 500)
   return bridgeQuote(args.amount, args.proverTip ?? 0n, bridgeOutDecimals(args.token, args.chainId))
 }
 
@@ -640,15 +644,21 @@ function readsOf(def: MockDef) {
 
 const never = <T>() => new Promise<T>(() => {})
 
-/** The mock named `name`; undefined for no such mock. */
-export function withdrawMock(name: string, config: WebWalletConfig): DemoMock | undefined {
+/** The mock named `name` over the page `clock` returns once it exists; undefined for no such mock. */
+export function withdrawMock(
+  name: string,
+  config: WebWalletConfig,
+  clock: () => PageClock,
+): DemoMock | undefined {
   const def = WITHDRAW_MOCKS[name as WithdrawMockName]
   if (!def) return undefined
-  const routes = def.noBridge ? [] : bridgeOutChains(config, demoAcrossExit(), DEMO_OXIDE_TUPLE)
+  const routes = def.noBridge
+    ? []
+    : bridgeOutChains(config, DEMO_OXIDE_TUPLE.acrossBridgeEscrowFactory, DEMO_OXIDE_TUPLE)
   const reads = readsOf(def)
   const loaders: Partial<PageLoaders> = {
     bridgeOutRoutes: async () => routes,
-    bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask),
+    bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask, clock()),
     l1AddressActivity: (address) => {
       const { activity } = reads(address)
       return activity ? Promise.resolve(activity) : never()
@@ -670,7 +680,7 @@ export function withdrawMock(name: string, config: WebWalletConfig): DemoMock | 
         mockSwapQuote({ receiveAsset: output, amountAtomic, proverTip, daiForGas }),
       executor: async () => ({ fee: BASE_FEE - WITHDRAW_RELAYER_TIP }),
     },
-    fasterOffer: speedLoader(def.speed ?? "ready"),
+    fasterOffer: speedLoader(def.speed ?? "ready", clock),
   }
   return {
     connected: false,
@@ -682,7 +692,7 @@ export function withdrawMock(name: string, config: WebWalletConfig): DemoMock | 
         ...(def.savedEtherfi ? [SAVED_ETHERFI] : []),
       ])
       await seedLocal(session, READS[def.reads ?? "fresh"])
-      const start = def.start?.(routes, config.l1ChainId)
+      const start = def.start?.(routes, config.l1ChainId, session.page.now())
       if (!start) return {}
       const { signing, record, journey, ...rest } = start
       const create = (r: WithdrawalRecord) =>
@@ -720,7 +730,7 @@ async function seedLocal(session: Session, reads: AddressReads) {
   const past = sentPlan("direct", [], 0)
   for (const localId of ["wdraw_past_1", "wdraw_past_2"])
     await session.withdrawals.create({
-      ...sentRecord(past, "done"),
+      ...sentRecord(past, "done", session.page.now()),
       localId,
       networkId: DEMO_NETWORK_ID,
     })

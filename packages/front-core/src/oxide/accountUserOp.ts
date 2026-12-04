@@ -16,16 +16,15 @@ import {
   type BackupPasskeyAdd,
   type RotationIntent,
 } from "@obsidion/sdk"
+import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from "@obsidion/l1-contracts/entrypoint.js"
 import {
-  CANONICAL_ENTRY_POINT_V08,
   encodeR1UserOpSignature,
-  getAccountNonce,
   getAuthKeys,
-  type AddPasskeyIntent,
   type R1PublicKeyArg,
-  type UserRecordArg,
   type WebAuthnAuthArg,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/account.js"
+import type { AddPasskeyIntent } from "@obsidion/l1-contracts/add_passkey_intent.js"
+import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { toHex, type Address, type Hex, type PublicClient } from "viem"
 import { WalletError } from "../engine/errors"
 import type { AccountPasskey } from "./accountSignature"
@@ -43,14 +42,6 @@ export interface ExpectedUserOp {
   record: UserRecordArg
   /** The two-key account the record will name. */
   recipient: Hex
-}
-
-/** The session's passkey is installed on the account but is not its first one. */
-export class RootPasskeyRequiredError extends Error {
-  constructor() {
-    super("Use your first passkey to approve this change")
-    this.name = "RootPasskeyRequiredError"
-  }
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -103,7 +94,7 @@ export async function signAccountUserOp(
   const keys = await getAuthKeys(deps.client, expected.owner)
   if (keys.length === 0) throw new RootKeyNotInstalledError(expected.owner)
   const index = keys.findIndex(({ key }) => sameKey(key, deps.passkey.key))
-  if (index !== 0) throw new RootPasskeyRequiredError()
+  if (index !== 0) throw new WalletError("account.firstPasskeyRequired")
   const userOpHash = rotationUserOpHash(deps.client, rotation.intent, expected)
   if (!same(userOpHash, rotation.userOpHash)) throw mismatch("the operation hash")
   const signature = encodeR1UserOpSignature(
@@ -111,8 +102,7 @@ export async function signAccountUserOp(
     lowS(await deps.passkey.sign(userOpHash)),
   )
   if (!verifyWebAuthnUserOpSignature(signature, keys[index]!.key, userOpHash).valid) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("The passkey's assertion did not verify")
+    throw new WalletError("account.assertionUnverified")
   }
   return signature
 }

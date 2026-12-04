@@ -1,0 +1,230 @@
+/**
+ * The last check before a transfer, over a real front-core store: under `proceed` only a fee change, known capacity
+ * that cannot take the deposit, or a deployment capacity cannot be read for stops it; under `hold` only a fresh fit
+ * lets it through.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
+import { WalletError } from "@obsidion/core/errors"
+import {
+  createPortalCapacityStore,
+  memoryStore,
+  queries,
+  type PortalCapacityStore,
+  type RequiredCredit,
+} from "@obsidion/front-core/headless"
+import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@obsidion/sdk"
+import {
+  runFundingPreflight,
+  PROCEED_READ_WAIT_MS,
+} from "../../../src/flows/deposit/fundingPreflight"
+
+const now = () => Date.now()
+const testQuery = () => queries({ pace: createPace(), visible: memoryStore(true).readonly, now })
+
+const DAI = 10n ** 18n
+const KEY = {
+  chainId: 1,
+  portal: "0x1111111111111111111111111111111111111111",
+  token: "0x2222222222222222222222222222222222222222",
+} as const
+const UNKNOWN: RequiredCredit = { status: "unknown" }
+const known = (whole: bigint): RequiredCredit => ({
+  status: "known",
+  atomic: whole * DAI,
+  token: KEY.token,
+  decimals: 18,
+})
+
+type Read = () => Promise<PortalCapacitySnapshot>
+const snapshot = (availableAtomic: bigint, blockAgeS = 0): PortalCapacitySnapshot => ({
+  ...KEY,
+  decimals: 18,
+  blockNumber: 1n,
+  blockTimestamp: BigInt(Math.floor(Date.now() / 1000) - blockAgeS),
+  rateAtomicPerSecond: DAI,
+  globalLimitAtomic: 50_000n * DAI,
+  availableAtomic,
+  txAmountCapAtomic: 5166n * DAI,
+})
+const storeWith = (read: Read): PortalCapacityStore =>
+  createPortalCapacityStore(KEY, {
+    read,
+    now: () => Date.now(),
+    query: testQuery(),
+  })
+const available = (atomic: bigint) => storeWith(async () => snapshot(atomic))
+
+const refusal = (promise: Promise<void>) =>
+  promise.then(
+    () => undefined,
+    (e: unknown) => e,
+  )
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe("runFundingPreflight under proceed", () => {
+  const proceed = (store: PortalCapacityStore | undefined, required: RequiredCredit) =>
+    runFundingPreflight({
+      store,
+      required,
+      unknownCapacity: "proceed",
+      shownFee: "0.5",
+      freshFee: "0.5",
+      now,
+    })
+
+  it("stops waiting for a read that does not answer, and lets the deposit through", async () => {
+    vi.useFakeTimers()
+    const hung = storeWith(() => new Promise(() => {}))
+    let settled = false
+    const check = proceed(hung, known(10n)).then(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS - 1)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await check
+    expect(settled).toBe(true)
+  })
+
+  /** Each read waits until the test settles `pending[i]`. */
+  const controlled = () => {
+    const pending: {
+      resolve: (s: PortalCapacitySnapshot) => void
+      reject: (e: unknown) => void
+    }[] = []
+    const store = storeWith(
+      () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+    )
+    return { store, pending }
+  }
+
+  /** A store whose first read has answered with `answer`. */
+  const answered = async (answer: PortalCapacitySnapshot | Error) => {
+    const { store, pending } = controlled()
+    const earlier = store.reads.read()
+    if (answer instanceof Error) pending[0]!.reject(answer)
+    else pending[0]!.resolve(answer)
+    await earlier
+    return { store, pending }
+  }
+
+  describe("when its own read fails after an earlier read answered", () => {
+    it("lets the deposit through after a fit, or after a shortfall whose head was not current", async () => {
+      for (const answer of [snapshot(50_000n * DAI), snapshot(0n, 3_600)]) {
+        const { store, pending } = await answered(answer)
+        const check = proceed(store, known(10n))
+        pending[1]!.reject(new Error("rpc down"))
+        await expect(check).resolves.toBeUndefined()
+        expect(store.state(Date.now())).toMatchObject({
+          status: "unavailable",
+          lastSnapshot: answer,
+        })
+      }
+    })
+  })
+
+  describe("when its own read does not answer in time", () => {
+    it("stops on a current shortfall that an earlier read found", async () => {
+      vi.useFakeTimers()
+      const { store, pending } = await answered(snapshot(0n))
+      const check = refusal(proceed(store, known(10n)))
+      await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
+      expect(pending).toHaveLength(2)
+      expect(await check).toMatchObject({
+        code: "deposit.capacityChanged",
+        detail: "exceeds-available",
+      })
+    })
+
+    it("stops on a mismatch that an earlier read found", async () => {
+      vi.useFakeTimers()
+      const { store, pending } = await answered(
+        new PortalCapacityUnsupportedError("chain-mismatch", "RPC serves chain 5, not 1"),
+      )
+      const check = refusal(proceed(store, UNKNOWN))
+      await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
+      expect(pending).toHaveLength(2)
+      expect(await check).toMatchObject({
+        code: "deposit.capacityChanged",
+        detail: "unsupported",
+      })
+    })
+  })
+
+  it("lets the deposit through when the portal has no capacity getters", async () => {
+    const noGetters = storeWith(async () => {
+      throw new PortalCapacityUnsupportedError("no-capacity-getters", "portal returned no data")
+    })
+    await expect(proceed(noGetters, known(10n))).resolves.toBeUndefined()
+    await expect(proceed(noGetters, UNKNOWN)).resolves.toBeUndefined()
+  })
+
+  it("stops an amount above the per-operation cap, even when the read after it fails", async () => {
+    const overCap = { code: "deposit.capacityChanged", detail: "exceeds-operation-cap" }
+    expect(await refusal(proceed(available(50_000n * DAI), known(6_000n)))).toMatchObject(overCap)
+    const { store, pending } = await answered(snapshot(50_000n * DAI))
+    const check = refusal(proceed(store, known(6_000n)))
+    pending[1]!.reject(new Error("rpc down"))
+    expect(await check).toMatchObject(overCap)
+  })
+
+  it("stops a node that follows another chain, but not a node that has not synced", async () => {
+    const withReference = (l1ChainId: number, synced = true) =>
+      createPortalCapacityStore(KEY, {
+        read: async () => snapshot(50_000n * DAI),
+        reference: async () => ({
+          l1ChainId,
+          l1Timestamp: synced ? BigInt(Math.floor(Date.now() / 1000)) : undefined,
+        }),
+        now: () => Date.now(),
+        query: testQuery(),
+      })
+    const error = await refusal(proceed(withReference(11155111), UNKNOWN))
+    expect(error).toMatchObject({ code: "deposit.capacityChanged", detail: "unavailable" })
+    await expect(proceed(withReference(KEY.chainId, false), UNKNOWN)).resolves.toBeUndefined()
+    await expect(proceed(withReference(KEY.chainId), UNKNOWN)).resolves.toBeUndefined()
+  })
+})
+
+describe("runFundingPreflight on a fee change", () => {
+  it("stops before any capacity read when the fresh fee differs from the one shown", async () => {
+    const read = vi.fn(async () => snapshot(50_000n * DAI))
+    const error = await refusal(
+      runFundingPreflight({
+        store: storeWith(read),
+        required: known(10n),
+        shownFee: "0.5",
+        freshFee: "0.6",
+        now,
+      }),
+    )
+    expect(error).toBeInstanceOf(WalletError)
+    expect(error).toMatchObject({ code: "deposit.feeChanged", detail: undefined })
+    expect(read).not.toHaveBeenCalled()
+  })
+})
+
+describe("runFundingPreflight under hold", () => {
+  it("needs a fresh fit", async () => {
+    await expect(
+      runFundingPreflight({ store: available(500n * DAI), required: known(10n), now }),
+    ).resolves.toBeUndefined()
+    for (const [store, required] of [
+      [available(50_000n * DAI), UNKNOWN],
+      [undefined, known(10n)],
+      [
+        storeWith(async () => {
+          throw new Error("rpc down")
+        }),
+        known(10n),
+      ],
+    ] as const) {
+      const error = await refusal(runFundingPreflight({ store, required, now }))
+      expect(error).toMatchObject({ code: "deposit.capacityChanged" })
+    }
+  })
+})

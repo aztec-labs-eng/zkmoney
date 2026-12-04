@@ -34,9 +34,10 @@ export function readStash<T = string>(
   key: string,
   parse = (raw: string) => raw as T,
 ) {
+  const raw = bestEffortSync("storage.unavailable", () => stash.get(key), null)
+  if (!raw) return undefined
   try {
-    const raw = stash.get(key)
-    return raw ? parse(raw) : undefined
+    return parse(raw)
   } catch {
     return undefined
   }
@@ -73,9 +74,13 @@ export function createSignupStash(stash: TabStash) {
   const write = (next: Partial<SignupStashState>, keys: [string, string | undefined][]) => {
     state.set({ ...state.get(), ...next })
     // Without tab storage the page keeps the values.
-    bestEffortSync(() => {
-      for (const [key, value] of keys) put(key, value)
-    }, undefined)
+    bestEffortSync(
+      "storage.unavailable",
+      () => {
+        for (const [key, value] of keys) put(key, value)
+      },
+      undefined,
+    )
   }
   const setGrant = (grant?: { token: string; handle?: string }) =>
     write({ grant }, [
@@ -132,6 +137,12 @@ export function createSignupStash(stash: TabStash) {
     setChosenTag: (chosenTag?: ChosenTag) =>
       write({ chosenTag }, [[KEYS.chosenTag, chosenTag && JSON.stringify(chosenTag)]]),
     setTagDraft: (tagDraft: string) => write({ tagDraft }, [[KEYS.tagDraft, tagDraft]]),
+    /** A sign-out ends the tab's signup: the next one starts from a new draw. */
+    clear: () =>
+      write(
+        { grant: undefined, drawnOffer: undefined, chosenTag: undefined, tagDraft: "" },
+        Object.values(KEYS).map((key) => [key, undefined]),
+      ),
   }
 }
 

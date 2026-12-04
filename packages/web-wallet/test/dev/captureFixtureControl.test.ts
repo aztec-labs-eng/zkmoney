@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { PortalCapacityState } from "@obsidion/front-core"
 
-const demo = vi.hoisted(() => ({ enabled: true }))
-vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => demo.enabled }))
-const { fixtureState } = await import("../../scripts/ui-capture/fixtures/control")
+const demo = { enabled: true }
+const { captureDemo, fixtureState } = await import("../../scripts/ui-capture/fixtures/control")
 
 beforeEach(() => {
   sessionStorage.clear()
   history.replaceState(null, "", "/")
   demo.enabled = true
+  vi.spyOn(captureDemo, "active").mockImplementation(() => demo.enabled)
 })
 
 afterEach(() => {
@@ -46,14 +46,20 @@ it("clears: the bucket is empty until a capacity Check again, then full and newe
   history.replaceState(null, "", "/?demo=activity&flowFixture=success&capacityFixture=clears")
   const store = depositCapacityStore(
     {} as never,
-    portalCapacityKey({ chainId: 31337, portal: `0x${"ab".repeat(20)}`, token: `0x${"cd".repeat(20)}` }),
+    portalCapacityKey({
+      chainId: 31337,
+      portal: `0x${"ab".repeat(20)}`,
+      token: `0x${"cd".repeat(20)}`,
+    }),
   )
   // A read clears a confirmed capacity blocker only when its fetchedAt is later than the blocker's.
   const read = async (next: Promise<PortalCapacityState>) => {
     const state = await next
-    return state.status === "fresh" ? [state.snapshot.availableAtomic, state.fetchedAt] : [state.status]
+    return state.status === "fresh"
+      ? [state.snapshot.availableAtomic, state.fetchedAt]
+      : [state.status]
   }
-  const [empty, blockedAt] = await read(store.refresh())
+  const [empty, blockedAt] = await read(store.retry())
   expect(empty).toBe(0n)
 
   const reason = document.createElement("div")

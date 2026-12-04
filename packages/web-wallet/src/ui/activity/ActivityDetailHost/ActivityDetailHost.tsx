@@ -2,8 +2,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
-  useRef,
   useState,
   type Context,
   type ReactNode,
@@ -13,10 +11,8 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
-  bridgeDetailTarget,
   depositDetailItem,
   depositDetailOffer,
-  findBridgeItem,
   isWithdrawalDelayed,
   payerForPaidLink,
   registrationFor,
@@ -49,78 +45,81 @@ import {
   type Transaction,
   WalletError,
   serviceStatus,
+  settlementDecimals,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
-import { useActionGuard } from "../../../features/actionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import type { LinkOrigins } from "@obsidion/front-core"
-import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
-import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
-import { declineRequestById } from "../../../features/contacts/requestActions"
-import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
-import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
-import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
-import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
+import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
+import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
+import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
+import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
+import { BridgeInDetailModal } from "../../deposit/BridgeInDetailModal/BridgeInDetailModal"
+import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { acrossBridge } from "../../../session/walletChains"
-import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
-import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
+import { RegistrationDepositDetailModal } from "../../onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
   type RegistrationDepositEntry,
-} from "../../../features/onboarding/useRegistrationDepositEntry"
-import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
-import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
-import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
-import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
-import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
-import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
-import { moveFinalizeDeployment } from "../../../features/savings/movesSession"
-import { ledgerNote } from "../../../features/savings/savingsLine"
-import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
-import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
-import { useHoldingPrices } from "../../../features/savings/useSavings"
-import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
-import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
-import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
-import { writeClipboard } from "../../hooks"
-import { usdFigure } from "../../format"
-import { PasskeysSheet } from "../../PasskeysSheet/PasskeysSheet"
+} from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
+import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
+import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
+import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
+import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
+import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
+import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
+import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
+import { OldVersionRefundExitModal } from "../../withdraw/OldVersionRefundExitModal"
+import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { SwapExitModal } from "../../withdraw/SwapExitModal"
+import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
+import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
+import { writeClipboard } from "../../parts/hooks"
+import { useScreenFlow } from "../../parts/useScreenFlow"
+import { usdFigure } from "../../parts/format"
+import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
 import {
   DepositDetailModal,
   TagPurchaseModal,
-} from "../../screens/DepositDetailModal/DepositDetailModal"
-import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
-import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
-import { UpgradeBatchDetailModal } from "../../screens/UpgradeBatchDetailModal"
-import { UpgradeRunDetailModal } from "../../screens/UpgradeRunDetailModal"
-import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
+} from "../../parts/DepositDetailModal/DepositDetailModal"
+import { FreshWithdrawalDetailModal } from "../../withdraw/FreshWithdrawalDetailModal"
+import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
+import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal"
+import { UpgradeRunDetailModal } from "../../migration/UpgradeRunDetailModal"
+import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
 import {
   linkFragmentOf,
   txNoteFor,
   rowView,
   type RowItem,
   type ActivityRowView,
-} from "../../screens/activityView"
-import copy from "../ActivityRow.copy"
+  DETECTING_AMOUNT,
+} from "../../parts/activityView"
+import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
+import copy from "../../parts/ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
-
-const hashOf = (item: RowItem) => (item.kind === "link" ? item.link.txHash : item.tx.txHash)
-
-/**
- * The notification text a detail opened with. `staleOn` marks a failure alert: the row status that
- * outdates it, and a withdrawal outdates it in every phase but failed.
- */
-export type DetailNotice = { text: string; staleOn?: "success" }
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import {
+  routedDetail,
+  rowHash,
+  type DetailNotice,
+  type DetailTarget,
+  type RouterState,
+} from "@obsidion/wallet-features/flows/activity/routedDetail"
+import { Opened } from "../../parts/useScreenFlow"
 
 export function detailNoticeFor(
   notice: DetailNotice | undefined,
@@ -129,26 +128,6 @@ export function detailNoticeFor(
   const stale = "phase" in row ? row.phase !== "failed" : row.status === notice?.staleOn
   return notice?.staleOn && stale ? undefined : notice?.text
 }
-
-/** The one detail open. Held by id, so it follows its record as the trackers advance it. */
-export type DetailTarget =
-  | { kind: "tx"; item: RowItem }
-  /** A record's localId or a fresh withdrawal's group id. */
-  | { kind: "withdrawal"; id: string }
-  | { kind: "upgradeBatch"; id: string }
-  | { kind: "upgradeRun"; id: string }
-  /** `address:index` picks that payment's row, an address alone the address's own. */
-  | { kind: "deposit"; address: string }
-  /** The payment that bought the tag, keyed as a deposit is. */
-  | { kind: "tag"; address: string }
-  | { kind: "savings"; id: string }
-  | { kind: "requestLink"; id: string }
-  | { kind: "cancelLink"; id: string }
-  | { kind: "cancelRequest"; id: string }
-  | { kind: "sentRequest"; id: string }
-  | { kind: "incomingRequest"; id: string }
-  /** A bridge-in from another chain, by origin hash. */
-  | { kind: "bridgeIn"; id: string }
 
 /**
  * The open exit sheet, held by value: a submitted exit advances its record out of the list under
@@ -227,27 +206,20 @@ export function useActivityHost(): ActivityHost {
   return host
 }
 
-interface RouterState {
-  openTxHash?: string
-  /** A creator paylink row by its claim URL: the key a row has before its tx hash. */
-  openPaylink?: string
-  openWithdrawalId?: string
-  openDepositAddress?: string
-  openUpgradeRun?: string
-  /** A request link's id: its share sheet. */
-  openRequestId?: string
-  /** A bridge-in's origin hash. */
-  openBridgeIn?: string
-  /** Full text of the notification that opened the detail. */
-  notice?: string
-  noticeStaleOn?: "success"
-}
-
-/** Share sheet where the browser has one; clipboard otherwise. */
-function shareLink(url: string, text: string): void {
-  const done = (err: unknown) => console.warn("[activity] share failed:", err)
-  if (typeof navigator.share === "function") void navigator.share({ text, url }).catch(done)
-  else void navigator.clipboard?.writeText(url).catch(done)
+/**
+ * Share sheet where the browser has one, and a copy where it has none or refuses one; the person
+ * closing the sheet ends it. False when the link went nowhere.
+ */
+async function shareLink(url: string, text: string): Promise<boolean> {
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ text, url })
+      return true
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return true
+    }
+  }
+  return writeClipboard(url)
 }
 
 /**
@@ -263,46 +235,45 @@ export function ActivityDetailHost({
   rows?: ReadonlyStore<RecordSet<Transaction>>
 }) {
   const navigate = useNavigate()
-  const guard = useActionGuard()
-  const pauseForMove = useBalanceMovingPause()
   const session = useSession()
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
+  const pauseForMove = useBalanceMovingPause(session)
   const tokenAddress = useStore(session.mainToken)?.address
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const { contacts } = useContactDirectory()
-  const paylinkDeps = usePaylinkDeps()
-  const { checkAgain } = useWithdrawals()
-  const savingsLine = useStore(session.savingsLine)
-  const holdingPrices = useHoldingPrices()
+  const paylinkDeps = usePaylinkDeps(session)
+  const { checkAgain } = useWithdrawals(session)
+  const holdingPrices = useHoldingPrices(session)
   const movePrice = (holdingId: string | undefined) =>
     holdingId === undefined ? undefined : holdingPrices.get(holdingId)
   const settleTask = session.tasks.settleMoves
   const recoverable = useStore(session.recoverableRails)
   const runnable = useStore(session.runnableRails)
-  const depositTokens = useDepositTokens()
+  const depositTokens = useDepositTokens(session)
   const upgradePricing = useStore(session.upgradePricing)
-  const timing = useSavingsMoveTiming()
+  const timing = useSavingsMoveTiming(session)
   const { wallClock } = useSession().page
   const now = useStore(wallClock)
-  const registrationDeposit = useRegistrationDepositEntry()
+  const registrationDeposit = useRegistrationDepositEntry(session, {
+    detecting: DETECTING_AMOUNT,
+    formatTokenAmount,
+  })
   const savedWallets = useSavedL1Wallets(Infinity)
-  // A just-created paylink or a tapped notification lands here with its row key in router state;
-  // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
-  const {
-    openTxHash,
-    openPaylink,
-    openWithdrawalId,
-    openDepositAddress,
-    openUpgradeRun,
-    openRequestId,
-    openBridgeIn,
-    notice: routedText,
-    noticeStaleOn: routedStale,
-  } = (useLocation().state as RouterState | null) ?? {}
+  const location = useLocation()
+  const routerState = location.state as RouterState | null
+  const openPasskeys = routerState?.openPasskeys
   const [sheet, setSheet] = useState<Sheet>(null)
   const detail = sheet && "detail" in sheet ? sheet.detail : undefined
   // A row outside the listed rows stays watched by its hash while its sheet is open.
-  const shownHash = detail?.kind === "tx" ? hashOf(detail.item) : undefined
+  const shownHash = detail?.kind === "tx" ? rowHash(detail.item) : undefined
   const { feed, registrations, handle } = useFeed({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
@@ -310,7 +281,7 @@ export function ActivityDetailHost({
     chainTime: !!paylinkDeps,
     account: paylinkDeps && accountAddress,
     rows,
-    txHash: openTxHash ?? shownHash,
+    txHash: routerState?.openTxHash ?? shownHash,
   })
   const notice = sheet && "detail" in sheet ? sheet.notice : undefined
   const backRun = sheet && "detail" in sheet ? sheet.backRun : undefined
@@ -331,21 +302,19 @@ export function ActivityDetailHost({
   )
   const regs = { records: registrations, handle }
 
-  // Desktop has no useful share sheet, so a sent link's row copies; the id keeps the "Copied!"
-  // flash on the one row that was clicked.
-  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
-  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => () => clearTimeout(copiedTimer.current), [])
-  const copyLink = useCallback(async (id: string, url: string) => {
-    if (!(await writeClipboard(url))) return
-    setCopiedLinkId(id)
-    clearTimeout(copiedTimer.current)
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
-    copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
-  }, [])
+  // Desktop has no useful share sheet, so a sent link's row copies; the row's id keys the "Copied!"
+  // beat, so it shows on the one row that was clicked.
+  const linkCopy = useScreenFlow(session.page, () =>
+    openCopyFlow({ clock: session.page, write: writeClipboard }),
+  )
+  const copiedLinkId = useStore(linkCopy.state, (s) => s.copied?.key ?? null)
+  const copyLink = linkCopy.copy
 
-  const { remind, stateOf } = useRemind(tokenAddress)
+  const { remind, stateOf } = useRemind(
+    session,
+    tokenAddress,
+    import.meta.env.DEV && session.page.demo.active(),
+  )
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const send = (request: PaymentRequest) =>
@@ -364,8 +333,11 @@ export function ActivityDetailHost({
       }),
     )
   const decline = (id: string) =>
-    void declineRequestById(session, id).catch((err) =>
-      console.warn("[activity] decline failed:", err),
+    void declineRequestById(session, id).catch((cause: unknown) =>
+      session.page.platform.errors.report(
+        new WalletError("request.undeclined", id, { cause }),
+        "activity:decline",
+      ),
     )
   const savingsEta = (move: MoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
@@ -384,53 +356,9 @@ export function ActivityDetailHost({
     setSheet({ exit: { kind: "deposit", record, ...offer } })
   }
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    const notice = routedText ? { text: routedText, staleOn: routedStale } : undefined
-    const settle = (target: DetailTarget, withNotice: DetailNotice | undefined = notice) => {
-      setSheet({ detail: target, notice: withNotice })
-      navigate(".", { replace: true, state: null })
-    }
-    if (openTxHash || openPaylink) {
-      const item = feed.items.find(
-        (i): i is RowItem =>
-          (i.kind === "tx" || i.kind === "link") &&
-          (openTxHash
-            ? hashOf(i) === openTxHash
-            : i.kind === "link" && !!openPaylink && i.link.paylink === openPaylink),
-      )
-      if (item) return settle({ kind: "tx", item })
-    }
-    const hit = findBridgeItem(feed.bridge, { openWithdrawalId, openDepositAddress, openTxHash })
-    if (hit) return settle(bridgeDetailTarget(hit))
-    if (openUpgradeRun && feed.upgradeRuns.some((run) => run.run === openUpgradeRun))
-      return settle(
-        { kind: "upgradeRun", id: openUpgradeRun },
-        routedText ? { text: routedText } : undefined,
-      )
-    if (openRequestId && feed.csv.requests.some((r) => r.id === openRequestId))
-      return settle({ kind: "requestLink", id: openRequestId })
-    if (openBridgeIn) settle({ kind: "bridgeIn", id: openBridgeIn })
-  }, [
-    openTxHash,
-    openPaylink,
-    openWithdrawalId,
-    openDepositAddress,
-    openUpgradeRun,
-    openRequestId,
-    openBridgeIn,
-    routedText,
-    routedStale,
-    feed,
-    navigate,
-  ])
-
-  // The savings ledger's figure may be off: the console says why, once per change.
-  const ledgerOff = ledgerNote(savingsLine)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (ledgerOff) console.info(`[savings] earnings: ${ledgerOff}`)
-  }, [ledgerOff])
+  // A just-created paylink or a tapped notification lands here with its row key in router state;
+  // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
+  const routed = routedDetail(feed, routerState)
 
   const host: ActivityHost = {
     feed,
@@ -441,7 +369,7 @@ export function ActivityDetailHost({
     // Straight to the confirm sheet: the row's own status put the button there. A claim that beat
     // it spends the same nullifier, and that revert has its own copy.
     linkRecovery(item) {
-      const row = rowView(item)
+      const row = rowView(item, session.page.now())
       const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
       const { creatorAction: action, paylinkRow } = row
       if (!action || !fragment || !paylinkRow) return
@@ -464,7 +392,14 @@ export function ActivityDetailHost({
     send,
     remind,
     remindState: stateOf,
-    shareLink,
+    shareLink: (url, text) =>
+      void shareLink(url, text).then((shared) => {
+        if (!shared)
+          session.page.platform.errors.report(
+            new WalletError("share.linkUncopied"),
+            "activity:share",
+          )
+      }),
     copyLink: (id, url) => void copyLink(id, url),
     network: session.network,
     links: session.page.platform.links,
@@ -490,10 +425,14 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
-    if (sheet && "passkeys" in sheet) {
-      const { back } = sheet.passkeys
+    // A bell entry opens the sheet through router state, which closing it clears, so a back or
+    // refresh doesn't reopen it.
+    const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined
+    if (passkeys) {
+      const { back } = passkeys
+      const leave = openPasskeys ? () => navigate(".", { replace: true, state: null }) : close
       return (
-        <PasskeysSheet from="activity" onClose={back ? () => open(back) : close} onLeave={close} />
+        <PasskeysSheet from="activity" onClose={back ? () => open(back) : leave} onLeave={leave} />
       )
     }
     if (!detail) return null
@@ -509,7 +448,7 @@ export function ActivityDetailHost({
               (i.id === detail.item.id ||
                 (!!linkId(detail.item) && linkId(i) === linkId(detail.item))),
           ) ?? detail.item
-        const row = rowView(live)
+        const row = rowView(live, now)
         return (
           <TxDetailModal
             row={row}
@@ -525,6 +464,7 @@ export function ActivityDetailHost({
           return (
             <FreshWithdrawalDetailModal
               group={group}
+              now={now}
               notice={detailNoticeFor(notice, { phase: worstWithdrawalPhase(group) })}
               onViewLeg={(record) => open({ kind: "withdrawal", id: record.localId })}
               onClose={close}
@@ -544,6 +484,7 @@ export function ActivityDetailHost({
         return (
           <WithdrawalDetailModal
             record={record}
+            now={now}
             intent={intent}
             amount={withdrawalHeroAmount(record, fee)}
             fee={fee}
@@ -591,6 +532,7 @@ export function ActivityDetailHost({
         return run ? (
           <UpgradeRunDetailModal
             run={run}
+            now={now}
             title={upgradeRunTitle[upgradeRunAccount(session.page.config, run.run)]}
             pricing={upgradePricing}
             onViewDeposit={(deposit) =>
@@ -628,6 +570,7 @@ export function ActivityDetailHost({
           savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
         return (
           <DepositDetailModal
+            session={session}
             readsFills={readsBridgeFills(session.page.config)}
             record={record}
             bridgeIn={
@@ -637,6 +580,12 @@ export function ActivityDetailHost({
                 chainName: acrossBridge(session.page.config)?.chains.find(
                   (c) => c.chainId === bridgeIn.originChainId,
                 )?.name,
+                label: bridgeTokenLabel(
+                  session.page.config,
+                  "in",
+                  bridgeIn.originChainId,
+                  bridgeIn.symbol,
+                ),
               }
             }
             registrationTag={registrationTagForDeposit(regs, record)}
@@ -661,6 +610,7 @@ export function ActivityDetailHost({
         return record && tag ? (
           <TagPurchaseModal
             record={record}
+            now={now}
             tag={tag}
             price={formatUnits(tagPriceOf(record), DEFAULT_DECIMALS)}
             onClose={close}
@@ -748,6 +698,7 @@ export function ActivityDetailHost({
         return shown && request ? (
           <IncomingRequestDetailModal
             request={request}
+            now={now}
             onClose={close}
             onDecline={() => {
               close()
@@ -842,6 +793,15 @@ export function ActivityDetailHost({
         <RegistrationDepositDetailModal {...registrationDeposit.detail} />
       )}
       {modal()}
+      {routed && (
+        <Opened
+          key={location.key}
+          fire={() => {
+            setSheet(routed)
+            navigate(".", { replace: true, state: null })
+          }}
+        />
+      )}
     </HostContext.Provider>
   )
 }

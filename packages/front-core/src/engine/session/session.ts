@@ -1,7 +1,8 @@
 /**
  * A Session: the stores, services and Tasks of one namespace, a visitor's or an account's, over the
- * Page every session shares. A front opens it with its deps and holds the current one; what its
- * features build over the core, each of its domains declares in `SessionParts` and `SessionTasks`.
+ * Page every session shares. A front opens it with its deps and holds the current one; each feature
+ * declares what it builds over the core in `SessionParts` and `SessionTasks`, and so does the front
+ * for the parts only it has.
  */
 import { WalletError } from "@obsidion/core/errors"
 import type {
@@ -22,9 +23,13 @@ import { createAccountRecord, openAccount, type AccountService } from "../accoun
 import { createIdentity } from "../account/identity"
 import { createNameClaims } from "../account/nameClaims"
 import { createSavedPreviousAccount } from "../account/savedPreviousAccount"
-import { createZkJwtProofs } from "../account/zkJwtProofs"
+import { createRotationMarks } from "../account/rotationMarks"
 import { createBackupFunnel } from "../backup/backupFunnel"
-import { createBackupRotations, type UnreadableRotationRow } from "../backup/backupRotations"
+import {
+  createBackupRotations,
+  unreadableRow,
+  type UnreadableRotationRow,
+} from "../backup/backupRotations"
 import { createBalanceStore, createBalances, type Balances } from "../balances/balances"
 import { savingsHoldingRef } from "../balances/holdings"
 import { createContacts } from "../contacts/contacts"
@@ -33,9 +38,11 @@ import { createSipaDeposits, type SipaDeposit } from "../deposits/sipaDeposits"
 import { createXmtpCursors } from "../messaging/xmtpCursors"
 import { createXmtpInbox } from "../messaging/xmtpInbox"
 import { createMoveStore } from "../moves/moves"
+import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
+import { bestEffort } from "../errors"
 import { createNotifications } from "../notifications/notifications"
-import { createOperations } from "../operations/operations"
-import type { Page } from "../page/page"
+import { createOperations, operationIndex } from "../operations/operations"
+import type { Leaving, Page } from "../page/page"
 import { createPaylinks } from "../paylinks/paylinks"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import type { RegistrationChange } from "../registration/registrationTransition"
@@ -47,11 +54,12 @@ import type { Service } from "../runtime/service"
 import { openTeeSigner, openToken } from "../runtime/token"
 import type { CatchUp } from "../store/catchUp"
 import type { Database } from "../store/database"
-import type { RecordSet } from "../store/persistentStore"
+import { loadRecords, type RecordSet } from "../store/persistentStore"
 import type { Loaded } from "../store/recordSource"
 import { derived, memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createOwedClaims } from "../transfers/owedClaims"
 import { createReceiveCodes } from "../transfers/receiveCodes"
+import { createReceiveVisits } from "../transfers/receiveVisit"
 import { createTransfers } from "../transfers/transfers"
 import { createBurnDurations } from "../withdrawals/burnDurations"
 import { createWithdrawFunnel } from "../withdrawals/withdrawFunnel"
@@ -75,7 +83,11 @@ export interface SignInDeps {
 /** What the session's core reads of its page; the front's `SessionParts.page` holds more. */
 export interface CorePage extends Pick<Page, "now" | "pace"> {
   config: { network: Network; holdings: readonly string[] | undefined }
-  chain: Pick<ChainReads, "holdings"> & {
+  /** The timing every Savings move shares. */
+  savingsMoveTiming: SavingsMoveTimings
+  /** The clock the Savings figure ticks on while it shows. */
+  savingsEstimateClock: ReadonlyStore<number>
+  chain: Pick<ChainReads, "holdings" | "savingsPrices"> & {
     /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
     withdrawalRails(): Service<TrackerRails | null>
   }
@@ -85,7 +97,7 @@ export interface SessionDeps {
   namespace: Namespace
   /** The page's, as are `leaving` and `visible`. */
   database: Database
-  leaving: Store<boolean>
+  leaving: Store<Leaving>
   /** The page's: it outlives every session. */
   wallet: Service<ObsidionWallet>
   /** The page's, over `wallet`. */
@@ -118,21 +130,21 @@ export interface SessionDeps {
     upgrades: UpgradeActivity
     oldVersionWithdrawals(): ReadonlyStore<Loaded<OldVersionWithdrawal>>
   }
-  /** The front's feature tasks and parts over the session's core. */
+  /** The tasks and parts the features and the front build over the session's core. */
   features(core: SessionCore): SessionFeatures
   /** What every session of the page shares. */
   page: SessionPage
 }
 
 /**
- * What a session holds beside its core: the front's page (`page`), and the parts the front and its
- * features build. Each of the front's domains declares the members it builds, by declaration
- * merging, so the engine names no feature.
+ * What a session holds beside its core: the front's page (`page`), and the parts the features and
+ * the front build. Each feature, and the front for the parts only it has, declares the members it
+ * builds, by declaration merging, so the engine names no feature.
  */
 export interface SessionParts {}
 type SessionPage = SessionParts extends { page: infer P extends CorePage } ? P : CorePage
 
-/** The session's Tasks a caller wakes by name: each of the front's domains declares its own. */
+/** The session's Tasks a caller wakes by name: each feature declares its own. */
 export interface SessionTasks {
   withdrawalTracker: Task
   /** The core wakes it when a registration record opens, or its address shows its first funds. */
@@ -145,8 +157,8 @@ export interface SessionFeatures {
   named: Omit<SessionTasks, "withdrawalTracker">
   /** Each part the session holds, or a getter that builds it on its first read. */
   parts: Omit<SessionParts, "page">
-  /** Called once the session's runtime runs `tasks`. */
-  started(): void
+  /** Called with the built session once its runtime runs `tasks`. */
+  started(session: Session): void
   close(): void
 }
 
@@ -158,7 +170,7 @@ const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 
 /**
- * What a session builds before its front's features: its stores, services and milestones. `detect`
+ * What a session builds before the features: its stores, services and milestones. `detect`
  * wakes registration detection: a record opened, or its address showed its first funds.
  */
 function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) {
@@ -200,7 +212,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     legacy: { db: deps.database.scoped(deps.storagePrefixes.root), scope: namespace.id },
     transfers,
   })
-  const zkJwtProofs = createZkJwtProofs({ db, now })
   const opened = deps.openedAddress
   const identity = createIdentity({ db, legacy: deps.database, opened })
   const unresolvedSends = createUnresolvedSends({
@@ -218,8 +229,23 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const teeSigner = openTeeSigner(deps.teeSignerSource, assetsWanted.readonly)
   const accountRecord = signIn ? createAccountRecord({ db, now }) : null
   const contacts = signIn ? createContacts({ db, now }) : null
+  const report = signIn?.backupRotationUnreadable
   const backupRotations = signIn
-    ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
+    ? createBackupRotations({
+        db,
+        after: Promise.all([withdrawals.ready, operations.ready]),
+        ...(report && {
+          // The row's latest funding is joined to its Operation once the Operations load.
+          onUnreadable: (read) =>
+            void bestEffort(
+              "unknown",
+              (async () => {
+                const records = await bestEffort("unknown", loadRecords(operations.view))
+                report(unreadableRow(read, records && operationIndex(records)))
+              })(),
+            ),
+        }),
+      })
     : null
   const backupFunnel = signIn ? createBackupFunnel({ db }) : null
   const moves = createMoveStore(db, {
@@ -228,6 +254,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const receiveVisits = signIn ? createReceiveVisits() : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
@@ -260,17 +287,18 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaDeposits,
     registrations,
     nameClaims,
-    zkJwtProofs,
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
-    savedPreviousAccount: createSavedPreviousAccount(db),
+    savedPreviousAccount: createSavedPreviousAccount({ db, operations }),
+    rotationMarks: createRotationMarks({ db }),
     accountRecord,
     contacts,
     backupRotations,
     backupFunnel,
     moves,
     receiveCodes,
+    receiveVisits,
     xmtpCursors,
     xmtpInbox,
     owedClaims: createOwedClaims({ db }),
@@ -306,16 +334,16 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   }
 }
 
-/** What a front's features build over: the session's stores, services and milestones. */
+/** What the features build over: the session's stores, services and milestones. */
 export type SessionCore = ReturnType<typeof openCore>
 
-/** The session's stores by name: a front mirrors them without knowing any domain. */
+/** The session's stores by name: a front mirrors them without knowing any feature. */
 export type SessionStores = SessionCore["stores"]
 
 /**
- * An open session: its stores, services and tasks, and the parts its front builds over them, which
- * each of the front's domains declares in `SessionParts`. Deps a task builds take a `Pick` of it,
- * which the core it is built over satisfies.
+ * An open session: its stores, services and tasks, and the parts built over them, which each
+ * feature, and the front for the parts only it has, declares in `SessionParts`. Deps a task builds
+ * take a `Pick` of it, which the core it is built over satisfies.
  */
 export interface Session
   extends Omit<SessionCore, "deps" | "ended" | "rollup" | "sipaProcessingObserver">,
@@ -355,7 +383,6 @@ export function openSession(deps: SessionDeps): Session {
     now: deps.page.now,
     sinceLoad: deps.sinceLoad,
   })
-  features.started()
   const session = {
     namespace,
     page: deps.page,
@@ -384,14 +411,14 @@ export function openSession(deps: SessionDeps): Session {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
-    /** The account's sealed zkJWT proofs for email-locked links. */
-    zkJwtProofs: core.zkJwtProofs,
     /** The account's desktop deposit approved with no known hash, if one is held. */
     unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
     savedPreviousAccount: core.savedPreviousAccount,
+    /** The accounts a passkey rotation moved the identity onto here, each with the one it left. */
+    rotationMarks: core.rotationMarks,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return core.sipaProcessingObserver()
@@ -416,6 +443,8 @@ export function openSession(deps: SessionDeps): Session {
     moves: core.moves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
+    /** Receive's showing now: its code and whether it was paid; a visitor has none. */
+    receiveVisits: core.receiveVisits,
     /** The account's inbox cursors; a visitor has none. */
     xmtpCursors: core.xmtpCursors,
     /** The account's XMTP inboxes on this device; a visitor has none. */
@@ -464,7 +493,10 @@ export function openSession(deps: SessionDeps): Session {
   }
   // Copied as descriptors, so a part built on its first read is not built here.
   const parts = Object.getOwnPropertyDescriptors(features.parts)
-  return Object.defineProperties(session, parts) as typeof session & SessionFeatures["parts"]
+  const opened = Object.defineProperties(session, parts) as typeof session &
+    SessionFeatures["parts"]
+  features.started(opened)
+  return opened
 }
 
 export type ChainSession = Pick<Session, "wallet" | "contractService">
@@ -486,8 +518,14 @@ export async function signerKitOf(
 }
 
 /** An account session's wallet, contracts, account and token, once each is ready. */
-export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
+export async function accountKitOf(
+  session: ChainSession & Pick<Session, "account" | "token">,
+  signal?: AbortSignal,
+) {
   if (!session.token) throw new WalletError("wallet.notReady", "no account session")
-  return { ...(await signerKitOf(session)), tokenService: await session.token.ready() }
+  return {
+    ...(await signerKitOf(session, signal)),
+    tokenService: await session.token.ready(signal),
+  }
 }
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>

@@ -11,7 +11,7 @@
 
 import { formatUnits, type Hash, type Hex } from "viem"
 import type { Holding } from "@obsidion/core/oxide"
-import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeRoute,
   type ScannedWithdrawEvent,
@@ -50,8 +50,8 @@ export interface WithdrawalRescanDeps {
   fromBlock?: number
   /** The burns to rebuild; every one when absent. */
   keep?: (event: ScannedWithdrawEvent) => boolean
-  /** Stands in for a burn whose block time cannot be read. Defaults to Date.now. */
-  now?: () => number
+  /** The page's wall time, ms epoch: it stands in for a burn whose block time cannot be read. */
+  now: () => number
   /** The name a bridge-out's destination chain shows under; its chain id where the profile has none. */
   chainName?: (chainId: number) => string | undefined
   /** Told what the scan found, for the console of a device whose history is being rebuilt. */
@@ -91,7 +91,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   try {
     for (const event of missing) {
       const blockTime = await deps.source.blockTimestampMs(event.blockNumber)
-      const startTime = blockTime ?? (deps.now ?? Date.now)()
+      const startTime = blockTime ?? deps.now()
       const rebuilt = rebuiltRecord(event, startTime, deps, blockTime === undefined)
       // A record the flow saved meanwhile holds the hash and wins.
       const { record, adopted } = await deps.store.adopt(rebuilt)
@@ -118,7 +118,7 @@ function rebuiltRecord(
 ): OnNetwork<WithdrawalRecord> {
   const { swap, sky, bridge, stablecoin } = event
   return {
-    localId: newWithdrawalLocalId((deps.now ?? Date.now)()),
+    localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,

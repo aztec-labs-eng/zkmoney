@@ -10,53 +10,25 @@ const h = vi.hoisted(() => ({
   sign: vi.fn(async () => ({ signature: "0x01" })),
 }))
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ openDatabase, memoryStore, queries, ACROSS_INPUT_DECIMALS }) => ({
-    openDatabase,
-    memoryStore,
-    queries,
-    ACROSS_INPUT_DECIMALS,
-  }))(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createMetadataMigrationSession: h.session,
-  portalContract: vi.fn(),
-  pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
-  UpgradeActivity: { get: () => ({}) },
-  WalletSyncCoordinator: {},
-  BROADCASTS_STORAGE_KEY: "broadcasts",
-  OPERATIONS_STORAGE_KEY: "operations",
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   createLocalMetadataMigrationSource: vi.fn(),
   FrozenMetadataMigrationSource: class {},
   frozenRuntimeFromSourceGeneration: vi.fn(),
 }))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1MulticallClient: () => ({}),
-}))
-vi.mock("../../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/account")>()),
-  collectOnboardingKeys: async () => ({ secretKey: {}, pubkeyHex: "0x04ab", authProvider: {} }),
-}))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: vi.fn(),
-}))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
-  sourceChain: vi.fn(),
+vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: vi.fn(),
 }))
 
 const { createWebMetadataMigration } = await import(
-  "../../../src/features/migration/createWebMetadataMigration"
+  "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
 )
-const { seedDeviceKeys, testCore } = await import("../../support/page")
+const { seedDeviceKeys, testCore, testPlatform } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
-const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
-const { SourceBusyError } = await import("../../../src/features/migration/migrationErrors")
 
 type Run = {
   lock<T>(fn: () => Promise<T>): Promise<T>
@@ -66,7 +38,11 @@ type Run = {
 }
 
 const tuple = { portal: `0x${"ab".repeat(20)}` } as never
-const account = { getAddress: () => `0x${"01".repeat(32)}` } as never
+const passkey = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+const account = {
+  getAddress: () => `0x${"01".repeat(32)}`,
+  getAuthProvider: () => passkey,
+} as never
 
 beforeEach(() => {
   localStorage.clear()
@@ -79,11 +55,17 @@ async function compose(): Promise<Run> {
     wallet: {} as never,
     account,
     deposits: { get: async () => undefined },
-    auth: { signMetadataChallenge: h.sign } as never,
+    auth: {
+      signMetadataChallenge: h.sign,
+      sessionKeys: async () => ({ secretKey: {}, authProvider: passkey }),
+    } as never,
     own: {
       page: {
         config: { network: "sandbox" },
-        chain: fakeReads({ feeTokenBridgeTuple: async () => tuple }),
+        chain: Object.assign(fakeReads({ feeTokenBridgeTuple: async () => tuple }), {
+          l1MulticallClient: () => ({}),
+        }),
+        platform: testPlatform(),
       },
       namespace: { id: "wallet-1" },
       device: testCore().device,
@@ -95,6 +77,8 @@ async function compose(): Promise<Run> {
     toTokenService: {} as never,
     historic: tuple,
     current: tuple,
+    sourceChain: vi.fn(),
+    steps: { session: h.session as never },
   })
   return run as unknown as Run
 }
@@ -111,8 +95,12 @@ describe("the browser's migration run", () => {
   it("ends once the account is signed in under another passkey", async () => {
     const run = await compose()
     await seedDeviceKeys({ credentialId: "cred-b" })
-    await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
-    expect(() => run.passkey.signChallenge("0xaa")).toThrow(SessionChangedError)
+    await expect(run.storage.setItem("k", "v")).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
+    expect(() => run.passkey.signChallenge("0xaa")).toThrow(
+      expect.objectContaining({ code: "account.sessionChanged" }),
+    )
     expect(h.sign).not.toHaveBeenCalled()
   })
 
@@ -121,7 +109,9 @@ describe("the browser's migration run", () => {
     const run = await compose()
     let endPass = () => {}
     const pass = run.lock(() => new Promise<void>((resolve) => (endPass = resolve)))
-    await expect(run.lockNow(async () => "ran")).rejects.toThrow(SourceBusyError)
+    await expect(run.lockNow(async () => "ran")).rejects.toMatchObject({
+      code: "migration.sourceBusy",
+    })
     endPass()
     await pass
     await expect(run.lockNow(async () => "ran")).resolves.toBe("ran")
@@ -131,6 +121,8 @@ describe("the browser's migration run", () => {
   it("ends once another account is signed in", async () => {
     const run = await compose()
     await seedDeviceKeys({ storageId: "wallet-2" })
-    await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
+    await expect(run.storage.setItem("k", "v")).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
   })
 })

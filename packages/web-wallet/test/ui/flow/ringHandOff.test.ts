@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { shownRing } from "../../../src/ui/flow/RingStage/ringHandOff"
-import type { RingPhase } from "../../../src/ui/flow/RingLoader/RingLoader"
+import { shownRing } from "../../../src/ui/parts/flow/RingStage/ringHandOff"
+import type { RingPhase } from "../../../src/ui/parts/flow/RingLoader/RingLoader"
 
 describe("ring hand-off", () => {
   it.each<[RingPhase, RingPhase, RingPhase]>([

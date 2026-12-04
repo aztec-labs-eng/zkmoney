@@ -1,7 +1,8 @@
 /** Guards: no send past balance, fee, limit or the row's capacity; one send; a hold saved first. */
+import { testErrors } from "../../support/errors"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Root } from "react-dom/client"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { formatUnits, parseUnits, type Hex } from "viem"
 import {
@@ -9,26 +10,29 @@ import {
   NOMINAL_USD_VALUATION,
   type PortalCapacityStore,
   type UsdValuation,
+  type DepositTokenOption,
+  type L1TokenBalance,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
-import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
-import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
+import type { fundDeposit } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import {
   MAINNET_DAI,
   MAINNET_USDC,
   mainnetTokens,
-  mockLoadDepositFacts,
   ROW_USDC,
   tokenOption,
   twoRowTokens,
 } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
-import { tokenFigure } from "../../../src/ui/format"
-import sendCopy from "../../../src/features/deposit/sendFromWallet.copy"
-import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"
-import flowCopy from "../../../src/ui/flow/flow.copy"
+import { tokenFigure } from "../../../src/ui/parts/format"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import amountCopy from "../../../src/ui/parts/flow/AmountStep/AmountStep.copy"
+import flowCopy from "../../../src/ui/parts/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
+import type { CapacityFake } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
+import { testAnalytics } from "../../support/analytics"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balanceLine = (figure: string) => `${amountCopy.balance} ${figure}`
@@ -45,24 +49,28 @@ type DepositParams = {
   beforeApprove?: (submission: string) => Promise<void>
   record?: boolean
 }
-const deposit = vi.fn(async (_params: DepositParams) => ({
-  txHash: "0x01",
-  address: "0xdeadbeef",
-  name: "alice",
-}))
+const deposit = vi.fn(
+  async (_params: DepositParams): ReturnType<typeof fundDeposit> => ({
+    txHash: "0x01",
+    address: "0xdeadbeef",
+    name: "alice",
+  }),
+)
 
 const useL1TokenBalance = vi.hoisted(() => vi.fn())
 const TX_AMOUNT_CAP = vi.hoisted(() => 5166n * 10n ** 18n)
 const rowCap = vi.hoisted(() => ({ asked: [] as (string | undefined)[], twoRows: false }))
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({
+vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => TX_AMOUNT_CAP,
-  useRowTxAmountCap: (rowToken?: string) => {
+  useRowTxAmountCap: (_session: unknown, rowToken?: string) => {
     rowCap.asked.push(rowToken)
     return TX_AMOUNT_CAP
   },
 }))
-vi.mock("../../../src/features/deposit/useL1TokenBalance", () => ({ useL1TokenBalance }))
-vi.mock("../../../src/ui/screening", () => ({
+vi.mock("../../../../wallet-features/src/flows/deposit/useL1TokenBalance", () => ({
+  useL1TokenBalance,
+}))
+vi.mock("../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
   ScreeningNotice: () => <span>screening-notice</span>,
 }))
@@ -85,17 +93,13 @@ const capacity = vi.hoisted(() => ({
   store: undefined as unknown,
   rowTokens: [] as (string | undefined)[],
 }))
-vi.mock("../../../src/features/deposit/capacityStore", () => ({
-  activeCapacityKey: async (_page: unknown, rowToken?: string) => {
+const capacityFake: CapacityFake = {
+  activeKey: async (rowToken) => {
     capacity.rowTokens.push(rowToken)
-    return {
-      chainId: 11155111,
-      portal: "0x1111111111111111111111111111111111111111",
-      token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-    }
+    return KEY
   },
-  depositCapacityStore: () => capacity.store,
-}))
+  store: () => capacity.store as PortalCapacityStore,
+}
 const snapshot = (): PortalCapacitySnapshot => ({
   ...KEY,
   decimals: 18,
@@ -106,27 +110,25 @@ const snapshot = (): PortalCapacitySnapshot => ({
   availableAtomic: capacity.availableAtomic,
   txAmountCapAtomic: TX_AMOUNT_CAP,
 })
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
-  mockLoadDepositFacts(importOriginal, () => (rowCap.twoRows ? twoRowTokens() : mainnetTokens())),
-)
-const fireEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent,
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "b",
-}))
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
+  const { mainnetTokens, mockLoadDepositFacts, twoRowTokens } = await import(
+    "../../support/depositTokens"
+  )
+  return mockLoadDepositFacts(importOriginal, () =>
+    rowCap.twoRows ? twoRowTokens() : mainnetTokens(),
+  )
+})
 
 const { DepositFromWalletModal } = await import(
-  "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
+  "../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal"
 )
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 // Not sandbox: the balance ceiling only applies where nothing is minted on the way.
 const config = await (await import("../../support/seedBootConfig")).testnetConfig()
-beforeEach(() => void openTestSession({ config, fundDeposit: deposit }))
-afterEach(closeSession)
+beforeEach(() => void openTestSession({ config, fundDeposit: deposit, capacity: capacityFake }))
+afterEach(closeTestSession)
+const fireEvent = vi.spyOn(testAnalytics(), "fireEvent")
+afterAll(() => fireEvent.mockRestore())
 
 const l1 = {
   account: ACCOUNT,
@@ -232,7 +234,7 @@ const checkedDeposit = (feeDisplay = "0.5", approval = false) =>
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   balance.current = holds("10")
   useL1TokenBalance.mockReset().mockImplementation(() => balance.current)
   screening.cleared = true
@@ -259,6 +261,7 @@ beforeEach(() => {
       if (capacity.fail) return Promise.reject(new Error("rpc down"))
       return Promise.resolve(snapshot())
     },
+    now: () => Date.now(),
     query: testQuery(),
   })
 })
@@ -333,10 +336,7 @@ describe("DepositFromWalletModal", () => {
   })
 
   it("clears a rejected transfer's balance on the next read, even one that reads the same", async () => {
-    const { InsufficientL1BalanceError } = await import(
-      "../../../src/features/deposit/l1DepositTokenBalance"
-    )
-    deposit.mockRejectedValueOnce(new InsufficientL1BalanceError(holds("2")))
+    deposit.mockResolvedValueOnce({ shortfall: holds("2") })
     await render("0.5")
     await type("5")
     await act(async () => button("Review").click())
@@ -619,21 +619,19 @@ describe("DepositFromWalletModal shared capacity", () => {
   )
 
   it.each([
-    ["the recheck budget ran out", true, "DesktopRecheckTimeoutError"],
-    ["the send was approved without a hash", false, "DesktopSendUnresolvedError"],
+    ["the recheck budget ran out", true, "desktop.recheckTimeout"],
+    ["the send was approved without a hash", false, "desktop.sendUnresolved"],
   ] as const)(
     "when %s, reports the submission as never approved: %s",
-    async (_case, notApproved, name) => {
-      const desktop = await import("../../../src/platform/desktopBridge")
+    async (_case, notApproved, code) => {
+      const { WalletError } = await import("@obsidion/core/errors")
       onApproving.mockResolvedValue(undefined)
       await render("0.5")
       await type("2")
       await act(async () => button("Review").click())
       deposit.mockImplementationOnce(async (params) => {
         await params.beforeApprove?.("submission-1")
-        throw name === "DesktopSendUnresolvedError"
-          ? new desktop.DesktopSendUnresolvedError(new Error("no hash"))
-          : new desktop.DesktopRecheckTimeoutError()
+        throw new WalletError(code)
       })
       await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
       if (notApproved) expect(onNotApproved).toHaveBeenCalledWith("submission-1")
@@ -653,12 +651,14 @@ describe("DepositFromWalletModal shared capacity", () => {
   })
 
   it("hands a possibly funded address back to the caller instead of the form", async () => {
-    const { DesktopSendUnresolvedError } = await import("../../../src/platform/desktopBridge")
+    const { WalletError } = await import("@obsidion/core/errors")
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
     deposit.mockImplementationOnce(async () => {
-      throw new DesktopSendUnresolvedError(new Error("Network capacity changed."))
+      throw new WalletError("desktop.sendUnresolved", undefined, {
+        cause: new WalletError("deposit.capacityChanged"),
+      })
     })
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
     expect(onSendUnresolved).toHaveBeenCalledOnce()
@@ -693,7 +693,7 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     const before = capacity.attempts
     await act(async () => void (capacity.store as PortalCapacityStore).retry())
     expect(capacity.attempts).toBeGreaterThan(before)
-    expect((capacity.store as PortalCapacityStore).getState().status).toBe("unavailable")
+    expect((capacity.store as PortalCapacityStore).state(Date.now()).status).toBe("unavailable")
     expect(button("Review").disabled).toBe(true)
     expect(capacityReason()).toBe("No network capacity is available right now.")
     await act(async () => button("Review").click())
@@ -726,14 +726,18 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
 describe("DepositFromWalletModal waiting on the wallet", () => {
   const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
   const note = () => byTestId("wallet-prompt-stall")
-  const stall = () => act(async () => vi.advanceTimersByTime(30_000))
+  // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+  const stall = () => act(async () => vi.advanceTimersByTime(31_000))
   const cancel = () => act(async () => note()!.querySelector("button")!.click())
-  /** Reaches the confirm step, then a transfer the wallet holds until the test answers for it. */
+  /**
+   * Reaches the confirm step, then a transfer the wallet holds until the test answers for it. The timers are fake
+   * before the form renders, because its capacity starts the Page clock.
+   */
   async function toPrompt() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
     deposit.mockImplementationOnce(async (params) => {
       params.onStage?.("sending")
@@ -763,13 +767,12 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
   })
 
   it("swallows a rejection that arrives after Cancel", async () => {
-    const { showReportableError } = await import("../../../src/errors/errorModal")
-    vi.mocked(showReportableError).mockClear()
+    vi.mocked(testErrors().report).mockClear()
     const held = await toPrompt()
     await stall()
     await cancel()
     await act(async () => held.reject(new Error("wallet closed")))
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(testErrors().report).not.toHaveBeenCalled()
     expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
     expect(onSendFailed).not.toHaveBeenCalled()
     expect(button("Send DAI").disabled).toBe(false)

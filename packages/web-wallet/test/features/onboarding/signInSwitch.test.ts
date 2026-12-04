@@ -4,12 +4,12 @@
  * pointer under record stores already loaded: the document is replaced before anything reads them.
  * The page serves PAGE throughout, as the session module keeps the first account a page served.
  */
+import { gateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import type { Session } from "@obsidion/front-core"
-import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { confirmResult, flush, named, nameless } from "../../support/signIn"
 import { deferred, signInSuite } from "../../support/signInFlow"
 
@@ -61,7 +61,7 @@ describe("a sign-in that commits", () => {
   })
 
   it.each([
-    ["a cancel", Object.assign(new Error("cancelled"), { name: "GateCancelledError" })],
+    ["a cancel", gateCancelled()],
     ["a failure", new Error("rpc down")],
   ])(
     "%s that lands after another account was committed still replaces the document",
@@ -119,24 +119,24 @@ describe("a sign-in that commits", () => {
     expect(navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("a nameless account reloads on the carried tag, where its reservation then resumes", async () => {
+  it("a nameless account reloads on the carried tag, where its reservation then restarts", async () => {
     const first = await commits(ANOTHER, nameless, { search: "handle=cris" })
     expect(first.io.leave).toHaveBeenCalledWith("/enter?handle=cris")
     expect(first.io.reservedNameHashes).not.toHaveBeenCalled()
 
     // The reloaded document, opened under the account the first one committed.
     first.ended.abort()
-    closeSession()
+    closeTestSession()
     await seedDeviceKeys({ storageId: PAGE })
     const reloaded = await open("handle=cris", { start: false })
     reloaded.io.enterWithPasskey.mockResolvedValueOnce(nameless(reloaded.session))
     reloaded.io.reservedNameHashes.mockResolvedValueOnce([namehash("cris.zk.money")])
-    reloaded.io.claimTag.mockRejectedValueOnce(new Error("claim ledger unavailable"))
     await reloaded.start()
     expect(reloaded.io.leave).not.toHaveBeenCalled()
-    expect(reloaded.io.claimTag.mock.calls[0]![1]).toBe("cris")
-    reloaded.flow.resume("cris")
-    expect(reloaded.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
+    expect(reloaded.io.claimTag).not.toHaveBeenCalled()
+    expect(reloaded.navigate).toHaveBeenCalledWith("/claim/cris?resume=1&restart=1", {
+      replace: true,
+    })
   })
 
   it("an earlier commit on this page that left the records stale replaces the document", async () => {

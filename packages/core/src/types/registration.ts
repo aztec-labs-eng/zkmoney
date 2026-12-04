@@ -1,4 +1,4 @@
-// Registration-by-deposit shared types (registration-fee.md §SIPA / §Registry).
+// Registration-by-deposit shared types.
 //
 // Leaf types only — no runtime, no @aztec/* or workspace imports. Mirrors oxide's
 // `AccountMetadataRegistry.UserRecord` struct and its `RegistrationIntent` codec field-for-field,
@@ -30,8 +30,8 @@ export interface UserRecord {
 
 /**
  * The full registration intent a registration SIPA commits to: the registration record plus the
- * payment the SIPA base performs. The fee and the funder are committed in the SIPA address, so a
- * controller swapped in after the deposit can refuse the sweep but cannot re-price or redirect it.
+ * payment the SIPA base performs. The fee is committed in the SIPA address, so a controller swapped
+ * in after the deposit can refuse the sweep but cannot re-price it.
  *
  * - `owner` — the predicted OxideAccount; `FACTORY.predictAccountAddress(bootstrapKey)` must equal it.
  * - `nameHash` — the wire nameHash the NameRegistry keys the claim on (`bytes32`).
@@ -39,7 +39,6 @@ export interface UserRecord {
  *   claimed.
  * - `fee` — the fee the sweep pays, in the fee token. Must equal the controller's schedule fee (or
  *   the signed terms' fee).
- * - `beneficiary` — the allowlisted funder the fee goes to. Irrelevant when `fee` is zero.
  * - `recipientCommitment` — the owner's L2 recipient the SIPA base bridges the post-fee remainder to.
  * - `namePortalRecipient` — the L2 address the NamePortal reports the claimed name to. Zero notifies
  *   nobody, which is what a deployment with no registration-gated rail commits to.
@@ -49,7 +48,6 @@ export interface RegistrationIntent {
   nameHash: `0x${string}`
   record: UserRecord
   fee: bigint
-  beneficiary: `0x${string}`
   recipientCommitment: `0x${string}`
   namePortalRecipient: `0x${string}`
 }

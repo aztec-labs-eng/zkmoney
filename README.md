@@ -28,7 +28,7 @@ curl -s -X POST http://localhost:8080 -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}'
 ```
 
-Then remove anvil's block timestamp interval ([why](packages/tooling/sandbox-env/README.md#l1-block-timestamp-interval)):
+Then remove anvil's block timestamp interval ([why](.claude/skills/run/stack.md#l1-block-timestamp-interval)):
 
 ```shell
 curl -s -X POST http://localhost:8545 -H "Content-Type: application/json" \
@@ -69,7 +69,6 @@ into its address (`immutables_hash`); no initializer, no key state:
 
 ```shell
 cd packages/backend/config-service && pnpm start     # Config profiles + sandbox oxide manifest (localhost:8083)
-cd packages/backend/oidc-jwk-cron && pnpm start      # OidcKeyRegistry JWK sync cron (no port)
 ```
 
 ## Testnet Deployment

@@ -6,7 +6,7 @@ const { active, historic, readNote, findHistoric } = vi.hoisted(() => ({
   readNote: vi.fn(),
   findHistoric: vi.fn(),
 }))
-vi.mock("../../../src/features/migration/historicTokenContext", () => ({
+vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   findHistoricTuple: findHistoric,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -15,7 +15,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readPaylinkEscrowNote: readNote,
 }))
 const { readPaylinkSource, assertPaylinkSwapSource } = await import(
-  "../../../src/features/paylink/paylinkSource"
+  "../../../../wallet-features/src/flows/paylink/paylinkSource"
 )
 
 const page = { config: {}, chain: fakeReads({ oxideTuple: async () => active }) } as never
@@ -35,9 +35,9 @@ it("uses the escrow token to select its historical deployment", async () => {
 it("refuses a delisted source instead of substituting active services", async () => {
   readNote.mockResolvedValue({ tokenAddress: { toString: () => historic.l2Token } })
   findHistoric.mockResolvedValue(null)
-  await expect(readPaylinkSource({} as never, "fragment", page)).rejects.toThrow(
-    "deployment is unavailable",
-  )
+  await expect(readPaylinkSource({} as never, "fragment", page)).rejects.toMatchObject({
+    code: "paylink.deploymentUnavailable",
+  })
 })
 it("rejects a preplanned swap from another portal or token", () => {
   expect(() => assertPaylinkSwapSource({ source: active }, historic as never)).toThrow(

@@ -105,8 +105,9 @@ echo "Cleaning up all codegenCache.json files..."
 find packages/contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
-# link_locator: only its artifact is used; a typed wrapper would offer a deploy nobody makes.
-SKIP_DIRS=("authenticators/interface" "contracts/link_locator")
+# link_locator, noticeboard: only their artifacts are used; a typed wrapper would offer a deploy
+# nobody makes.
+SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "contracts/noticeboard")
 
 # Function to check if CONTRACT_DIR is in SKIP_DIRS
 should_skip() {
@@ -170,19 +171,18 @@ mkdir -p "$COMPILED_TARGET_DIR"
 echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
 
 # 1) Find each folder that has Nargo.toml under contracts/ and circuits/.
-# Also include the vendored oxide contracts the wallet bundles artifacts for:
-# oxide_token_contract (the canonical L2 bridge) and broadcaster_contract
-# (the L2 Broadcaster the wallet sends L1 operations through).
+# Also include the vendored oxide contract the wallet bundles artifacts for:
+# oxide_token_contract (the canonical L2 bridge).
 SEARCH_ROOTS=()
 [[ -d "packages/contracts/contracts" ]] && SEARCH_ROOTS+=("packages/contracts/contracts")
 [[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")
 [[ -d "vendor/oxide/noir-projects/oxide_token_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/oxide_token_contract")
-[[ -d "vendor/oxide/noir-projects/broadcaster_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/broadcaster_contract")
 
 # `aztec compile` arguments for a contract package.
 #
-# The vendored oxide contracts must match oxide's deploy compile flags exactly so the bytecode (and therefore the
-# contract class id) matches the on-chain instances deployed by oxide's pipeline. oxide compiles every contract with
+# The contracts oxide built (its vendored token, and the Broadcaster and name-notification test contract that moved
+# here from it) must match oxide's deploy compile flags exactly so the bytecode (and therefore the contract class id)
+# matches the on-chain instances deployed by oxide's pipeline. oxide compiles every contract with
 # `--inliner-aggressiveness 0` (`build_contract` in vendor/oxide/noir-projects/bootstrap.sh, invoked by
 # deploy/build.sh). The flags live in noir-source.mjs, so the pins' source key hashes the flags this compiles with.
 compile_args() {

@@ -3,9 +3,10 @@
  * executor pays it out of the burned amount, and the record is the only place the sheet can learn
  * what the recipient is left with, since nothing reads it back off chain.
  */
+import { WalletError } from "@obsidion/core/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fakeReads } from "../../support/fakeReads"
-import { testPage, testCore } from "../../support/page"
+import { fakeExecutors, fakeReads } from "../../support/fakeReads"
+import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -33,10 +34,13 @@ const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 96_000_000n, decimals:
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // The wallet's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
+const PORTAL = `0x${"70".repeat(20)}`
+const EXECUTORS = fakeExecutors(PORTAL)
 const SWAP_TUPLE = {
+  ...EXECUTORS.tuple,
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
-  portal: `0x${"70".repeat(20)}`,
+  portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
@@ -44,13 +48,6 @@ const SWAP_TUPLE = {
 
 // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
 const executorAt = vi.fn(async (..._args: unknown[]) => ({ fee: 0n }))
-vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => 0n,
-  activeWithdrawalFee: async () => 0n,
-  activeWithdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutor: async () => ({ fee: 0n }),
-  useActiveWithdrawalFee: () => 0n,
-}))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   // The tracker's rails build an L1 client this suite never reads.
@@ -58,16 +55,18 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
 // override the tuple per-test via mockTuple.
-const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}` }
+const PORTAL_ONLY = { portal: PORTAL, ...EXECUTORS.tuple }
 const WIRED_TUPLE = {
   ...PORTAL_ONLY,
   token: SWAP_TUPLE.token,
   l2Token: `0x${"2a".repeat(32)}`,
-  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-  stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
 }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
-const reads = fakeReads({ oxideTuple: () => mockTuple(), currentTxAmountCap: () => TX_AMOUNT_CAP })
+const reads = fakeReads({
+  oxideTuple: () => mockTuple(),
+  currentTxAmountCap: () => TX_AMOUNT_CAP,
+  withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
+})
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
 // A swap asks the account factory for the wallet's account.
@@ -78,14 +77,11 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract }),
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
-  noteSubscribed: vi.fn(),
-}))
 // The L1 token a burn's amount counts; its symbol differs from the L2 token's.
 const SUSDS = `0x${"5d".repeat(20)}`
 const l1Symbol = async (token: string) => (token === SUSDS ? "sUSDS" : "DAI")
-vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   tokenMetadata: async (_page: unknown, token: string) => ({
     symbol: await l1Symbol(token),
     decimals: 18,
@@ -113,18 +109,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const D120 = parseUnits("120", 18)
 const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
-  "../../../src/features/withdraw/withdrawGateway"
+  "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
   Object.assign(page.chain, reads)
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
@@ -150,7 +144,11 @@ const deps = () => {
       })),
     },
   }
-  const session = openTestSession({ ...kit, token: kit.tokenService })
+  const session = openTestSession({
+    ...kit,
+    token: kit.tokenService,
+    sponsors: { context: async () => ({ fpcAddress: {}, policy: {} } as never) },
+  })
   return {
     ...kit,
     screener: { screen: async () => ({ compliant: true }) },
@@ -159,6 +157,7 @@ const deps = () => {
 }
 
 const rescanDeps = () => ({
+  now: Date.now,
   store: withdrawals(),
   deployment: async () => WIRED_TUPLE as never,
   l1Symbol,
@@ -244,9 +243,27 @@ describe("submitSponsoredWithdrawal", () => {
     expect(ops.live.get().has(record.operationId!)).toBe(false)
   })
 
+  it("logs a mined burn whose record is gone, and leaves it to the chain", async () => {
+    const d = deps()
+    const warn = vi.spyOn(console, "warn")
+    d.tokenService.exitToL1PrivateSponsored = (async (...args: unknown[]) => {
+      await sendLikeTheWallet(args[3] as WalletSendOptions, L2_TX, () => {})
+      for (const r of await withdrawals().all()) await withdrawals().remove(r.localId)
+      return { txHash: L2_TX, blockNumber: 42, amount: parseUnits("120", 18) }
+    }) as never
+
+    const record = await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ code: "withdraw.recordMissing", detail: record.localId }),
+    )
+    expect(operationRecord(record.operationId!)).toMatchObject({ state: "sent", txHash: L2_TX })
+    warn.mockRestore()
+  })
+
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
     const cancel = (stage: string) => {
-      if (stage === "proving") throw new Error("Cancelled")
+      if (stage === "proving") throw new WalletError("aborted", "Cancelled")
     }
     await expect(submitSponsoredWithdrawal(deps(), RECIPIENT, D120, cancel)).rejects.toThrow(
       /Cancelled/,
@@ -299,9 +316,7 @@ describe("submitSponsoredWithdrawal", () => {
       parseUnits(String(LIMIT), 18) + 1n,
       vi.fn(),
     )
-    await expect(run).rejects.toThrow(
-      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
-    )
+    await expect(run).rejects.toMatchObject({ code: "withdraw.overPublicLimit" })
     expect(screen).not.toHaveBeenCalled()
     expect(over.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
@@ -610,7 +625,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   it("refuses a swap without a simulated tip, before any record exists", async () => {
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH"),
-    ).rejects.toThrow(/Swap fee unavailable/)
+    ).rejects.toMatchObject({ code: "withdraw.swapFeeUnavailable" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
@@ -620,7 +635,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     mockSecretKey.mockResolvedValueOnce(undefined as never)
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH", SWAP_COMMIT),
-    ).rejects.toThrow(/Unlock your wallet/)
+    ).rejects.toMatchObject({ code: "account.unlockWithPasskey" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )

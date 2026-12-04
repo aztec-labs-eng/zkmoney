@@ -1,13 +1,13 @@
 /** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
+import type { Root } from "react-dom/client"
+import { MemoryRouter, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import { COPIED_MS } from "../../../src/features/deposit/DepositScreen/depositScreenFlow"
-import { testScreenings } from "../../support/page"
+import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
@@ -15,9 +15,7 @@ const SECOND = `0x${"b2".repeat(20)}`
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
   // An open with nothing queued stays resolving.
@@ -36,28 +34,10 @@ const loadDepositDisplayFacts = vi.hoisted(() =>
     txAmountCap: 5166n * 10n ** 18n,
   })),
 )
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken("0x00000000000000000000000000000000000000bb", "TEST")
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
-})
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// A test's own target stands in for the registration's.
-const targeted = vi.hoisted(() => ({
-  target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
-}))
-vi.mock("../../../src/features/registration/registrationDepositTarget", async (importOriginal) => {
-  const real = await importOriginal<
-    typeof import("../../../src/features/registration/registrationDepositTarget")
-  >()
-  return {
-    useRegistrationDepositTarget: (
-      ...args: Parameters<typeof real.useRegistrationDepositTarget>
-    ) => {
-      const made = real.useRegistrationDepositTarget(...args)
-      return targeted.target ?? made
-    },
-  }
 })
 vi.mock("../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => true,
@@ -68,7 +48,7 @@ const approvals = vi.hoisted(() => ({
   submission: "submission-1",
   pending: Promise.resolve(),
 }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
+vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: {
     deposit: { address: string }
     onSendUnresolved: () => void
@@ -123,7 +103,7 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
   ),
 }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { backToMethod, closeFlow, openDepositSheet, depositAddressSheet, pickL1Coin } = await import(
   "../../support/depositFlow"
 )
@@ -135,8 +115,10 @@ function Navigator() {
   return null
 }
 const { setIdentity } = await import("../../support/identity")
-const noClaim = () => async () => {}
-import { shortL1Addr } from "../../../src/ui/format"
+const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
+import { shortL1Addr } from "../../../src/ui/parts/format"
+import { whenLabel } from "../../../src/ui/parts/detailRows"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
@@ -145,18 +127,22 @@ const dbs = testWalletDbs()
 const ROLLUP = sandboxProfile().shared.rollupVersion
 const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
-const { activeNamespace, closeSession } = await import("../../../src/session/session")
+const { activeNamespace } = await import("../../../src/session/session")
 const { testCore } = await import("../../support/page")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
 beforeEach(
   () =>
-    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
-      .ready,
+    openTestSession({
+      capacity: capacityFake,
+      wallet: {},
+      contractService: {},
+      sipaAddresses: gateway,
+    }).registrations.ready,
 )
 /** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen after an unresolved desktop send", () => {
   let container: HTMLDivElement
@@ -179,7 +165,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
         <MemoryRouter>
           <Navigator />
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -203,7 +189,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await act(async () => root.unmount())
     await closeWalletStore()
     await openSaved()
-    root = createRoot(container)
+    root = pageRoot(container)
     await render()
   }
   const openSheet = async (address = FIRST) => {
@@ -220,16 +206,17 @@ describe("DepositScreen after an unresolved desktop send", () => {
     act(async () =>
       addressSheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click(),
     )
+  /**
+   * Fakes the timers before the screen renders: its capacity starts the Page clock, which then keeps the timer it
+   * started with. Time still passes as it does for real, so every other wait goes on.
+   */
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true })
   /** Copies in the address sheet and waits out the copied feedback, so the sheet waits for funds. */
   const copyAndWait = async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
-    try {
-      await act(async () => byTestId("deposit-copy")!.click())
-      // The copied note ends on the first Page clock second past its two.
-      await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
-    } finally {
-      vi.useRealTimers()
-    }
+    await act(async () => byTestId("deposit-copy")!.click())
+    // The copied note ends on the first Page clock second past its two.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
     expect(addressSheet()!.textContent).toContain("Waiting for your TEST")
   }
   /** Presses one of the funding sheet's buttons by its exact label. */
@@ -249,7 +236,9 @@ describe("DepositScreen after an unresolved desktop send", () => {
     `${activeNamespace(testCore().device).prefix}acct/unresolved-send/send`
   /** Another send's hold, saved after this screen mounted. */
   const holdOther = (send: { address: string; at: number; submission: string }) =>
-    act(() => openTestSession().unresolvedSends.apply({ type: "held", send }))
+    act(() =>
+      openTestSession({ capacity: capacityFake }).unresolvedSends.apply({ type: "held", send }),
+    )
 
   beforeEach(async () => {
     // Copy hands the sheet to the waiting state only when the clipboard took the address.
@@ -262,9 +251,13 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await closeWalletStore()
     await openSaved()
     // The session reads the database just opened.
-    closeSession()
-    await openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
-      .ready
+    closeTestSession()
+    await openTestSession({
+      capacity: capacityFake,
+      wallet: {},
+      contractService: {},
+      sipaAddresses: gateway,
+    }).registrations.ready
     // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,
@@ -283,13 +276,13 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
   afterEach(async () => {
     dbs.onApply = undefined
     await act(async () => root.unmount())
-    targeted.target = undefined
     container.remove()
+    vi.useRealTimers()
   })
 
   it("waits on the old address with funding paused, and keeps waiting after a reload", async () => {
@@ -312,6 +305,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   })
 
   it("holds from the waiting sheet, and a new deposit's sheet opens ready", async () => {
+    fakeTimers()
     await render()
     await openAddress()
     await copyAndWait()
@@ -330,6 +324,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   })
 
   it("opens the next sheet ready once a send made while waiting is reported", async () => {
+    fakeTimers()
     await render()
     await openAddress()
     await copyAndWait()
@@ -479,43 +474,46 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).toBeNull()
   })
 
-  /** The screen on /deposit, with Home a route away. */
-  const renderRouted = async () => {
+  it("keeps a registration's sent detail at the time it opened while the Page clock moves on", async () => {
+    fakeTimers()
+    await seedRegistration(
+      pendingRecord({
+        tag: "alice",
+        l2Address: L2_ADDRESS,
+        l1ChainId: defaultConfig.l1ChainId,
+        sipaAddress: SECOND,
+      }),
+    )
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    // Home's deposit sheet, where an owed registration's deposit is asked for.
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/deposit"]}>
+        <MemoryRouter>
           <Navigator />
-          <Routes>
-            <Route
-              path="/deposit"
-              element={
-                <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-                  <DepositScreen claimName={noClaim} />
-                </ScreeningProvider>
-              }
-            />
-            <Route path="/" element={<i data-testid="home" />} />
-          </Routes>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+            <DepositScreen onClose={() => {}} />
+          </ScreeningProvider>
         </MemoryRouter>,
       )
     })
     for (let i = 0; i < 3; i++) await act(async () => {})
-  }
-
-  it("ends the screen when a registration's sent detail closes, so its deposit is not asked again", async () => {
-    const fee = 5n * 10n ** 17n
-    targeted.target = {
-      kind: "registration",
-      address: { address: SECOND as Hex, name: "alice" },
-      fee,
-      floor: fee + 1n,
-      ask: 10n ** 18n,
-    }
-    await renderRouted()
-    await openSheet(SECOND)
+    await vi.waitFor(() =>
+      expect(byTestId("deposit-coin-continue")?.hasAttribute("disabled")).toBe(false),
+    )
+    await act(async () => byTestId("deposit-coin-continue")!.click())
+    // The registration's landing sends from a wallet straight to its own address.
+    await act(async () => byTestId("deposit-pay-with-wallet")!.click())
+    expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
+    const opening = Date.now()
     await click("sent")
-    await closeTop()
-    expect(byTestId("home")).not.toBeNull()
+    const opened = Date.now()
+    const started = () => openSheets().at(-1)!.querySelector(".ww-sheet__title small")!.textContent
+    const shown = started()
+    expect([opening, opened].map((at) => whenLabel(at, localDay(at)))).toContain(shown)
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)))
+
+    expect(started()).toBe(shown)
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {

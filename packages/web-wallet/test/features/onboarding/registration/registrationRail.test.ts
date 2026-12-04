@@ -25,28 +25,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
-vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => L1_CLIENT,
-  rollupScanFloor: async () => 7_000n,
-}))
-const { createOxideL1Reader, predictAccountAddress, readNameOf } = vi.hoisted(() => ({
-  createOxideL1Reader: vi.fn(),
-  predictAccountAddress: vi.fn(),
-  readNameOf: vi.fn(),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideL1Reader,
-}))
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { bootstrapKeyProof } from "@obsidion/sdk"
-import { deriveBootstrapKey, deriveBootstrapScalar } from "@obsidion/front-core"
-import { claimSponsorContext } from "../../../../src/features/registration/claimSponsorship"
-import { registrationGateWitness } from "../../../../src/features/registration/registrationRail"
-import { RAIL_REGISTERED } from "../../../../src/features/registration/rails"
+import { RAIL_REGISTERED, bootstrapKeyProof } from "@obsidion/sdk"
+import {
+  deriveBootstrapKey,
+  deriveBootstrapScalar,
+  registrationGateWitness,
+  claimSponsorContext,
+} from "@obsidion/front-core"
 import { selfPayingSession } from "../../../support/sponsors"
 import { answered } from "../../../support/query"
 
@@ -74,7 +62,15 @@ const HISTORIC_TUPLE = {
 const OXIDE_ACCOUNT = "0x5555555555555555555555555555555555555555"
 const NAME_HASH = `0x${"ab".repeat(32)}`
 const FPC = AztecAddress.fromNumberUnsafe(7)
-const L1_CLIENT = { getBlockNumber: async () => 4242n }
+const L1_CLIENT = { getBlockNumber: async () => 9_000n }
+/** The manifest's deployments on the pinned rollup: the earliest starts at block 7,000. */
+const DEPLOYMENTS = [
+  {
+    bridges: [
+      { tuple: { rollupVersion: String(ROLLUP_VERSION), portal: PORTAL, deployedAtBlock: "7000" } },
+    ],
+  },
+]
 const INBOX_SOURCE = { kind: "inbox-source" }
 const MESSAGE_HASH = new Fr(0x5151n)
 
@@ -100,6 +96,7 @@ const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_
     wallet,
     page: {
       config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
+      chain: { l1Client: () => L1_CLIENT, manifestDeployments: answered(DEPLOYMENTS) },
     },
     identity,
     generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
@@ -124,11 +121,6 @@ describe("the registration message a sponsored subscribe rides on", () => {
     })
     registrationInbox.mockReset()
     registrationInbox.mockReturnValue(INBOX_SOURCE)
-    predictAccountAddress.mockReset()
-    readNameOf.mockReset()
-    predictAccountAddress.mockResolvedValue(OXIDE_ACCOUNT)
-    readNameOf.mockResolvedValue(NAME_HASH)
-    createOxideL1Reader.mockReturnValue({ predictAccountAddress, readNameOf })
   })
 
   it("waits while no published generation holds a name for this wallet's key", async () => {

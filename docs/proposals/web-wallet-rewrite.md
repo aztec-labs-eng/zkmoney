@@ -6,156 +6,9 @@ status: Draft
 
 # Web wallet rewrite: analysis and plan
 
-Written 2026-10-22. Nothing here is decided; §9 lists the open decisions.
+Written 2026-10-22. This document holds the sections that the [refactor preamble](./web-wallet-refactor-preamble.md) cites: §3, §4, §11 and §12. Each keeps its number.
 
-## 1. Scope and the headline number
-
-The rewrite covers `packages/web-wallet`, `packages/front-core` and `packages/passkey-web`. `packages/sdk`, `contracts`, `core` and `config-client` stay as dependencies: the sdk has nine consumers besides the wallet, so it is trimmed at the edges, not rewritten.
-
-| | Source LOC | Test LOC |
-|---|---|---|
-| web-wallet | 85.4k | 111k unit + 6.1k e2e |
-| front-core | 40.1k | 52k |
-| passkey-web | 6.1k | 12.7k |
-| **Total** | **131.6k** | **~182k** |
-
-The whole thing is ~314k lines, and 58% of it is tests.
-
-**Is 70% realistic?**
-
-- **Source alone, same product surface:** about 55–60% less (131.6k → 55–60k). The savings come from plumbing, which collapses 65–75%. Domain logic (SIPA, withdrawals, registration, frozen refunds, passkey device matrix) only shrinks 30–45%, because the protocol requires its recovery paths.
-- **Source with the feature cuts in §9:** about 63–67% less (→ 44–50k).
-- **Source plus tests:** about 75–80% less (314k → 65–80k). Tests drop ~90% (182k → 15–20k), because 45% of web-wallet test LOC mirrors mocks and 27% is per-file mock scaffolding.
-
-So 70% holds for total code. On source alone it needs feature cuts.
-
-## 2. What is wrong today
-
-Each finding below maps to one of your rewrite goals.
-
-### 2.1 Persistence: one good kernel, three namespacing schemes, 25 hand-rolled stores
-
-- **The kernel is right.** `web-wallet/src/platform/storage/walletStorage.ts` gives one OPFS sqlite DB per rollup, an in-memory mirror, sync reads, ordered commits, `batch`, `flush` and a page-exit flush.
-- **Three layers sit on top of it:**
-  - An async `IStorageAdapter` (`WebStorageAdapter.ts`) wraps the sync mirror.
-  - Each of ~25 store classes keeps its own parsed copy, load promise, write chain and listener set.
-  - Every mutation writes the whole collection back as one JSON blob. `TransactionStorage.withSerializedTransactions` re-parses and re-saves the full history on every patch.
-- **Three namespacing schemes share one DB:**
-  - adapter keys prefixed `obsidion.<storageId>.`;
-  - `GLOBAL_KEYS` with a `scope` field inside each record (`OperationStore`, `BroadcastLedger`);
-  - ~17 feature files that write raw `webwallet.*` keys straight to `walletStorage`. These are per-rollup but not per-account.
-  Cursors embed network, endpoint and account in the key string, inconsistently (`TransferEventScanner.ts:84` has no endpoint scope).
-- **Boilerplate:** 30 `getInstance` singletons, 12 `resetForTests`, ~39 ad-hoc `JSON.parse` shape checks, and bigint-as-string by per-field convention.
-- **Dead weight:**
-  - cross-tab locks and `IStorageAdapter.watch/subscribe`, which web never implements, so `ContactStorage.ts:349` and others subscribe to nothing;
-  - `PendingTxStore`, which nothing in web wires;
-  - legacy migrations made unreachable by #2107 ("start every browser fresh").
-
-### 2.2 In-memory state: no owner per domain value
-
-- **Domain state lives in singletons, not in React.** There are 14 contexts, but they mostly carry services. State is reached through 217 `X.get(` calls, `getPendingStore()` ×54, 86 module-level `let`s and 58 static singletons. `getConfig()` is called 191 times.
-- **The activity feed has no in-memory owner.**
-  - Five readers each re-load the transaction blob into their own `useState`.
-  - `useActivityEntries` (1,552 LOC, ~21 `useState`, 9 effects, returns JSX) is instantiated three times, by Home, Activity and Requests. Each instance re-subscribes to every source.
-- **The Home balance takes a lossy round trip:** bigint → float `.toFixed(2)` → string → bigint (`useBalance.ts:17`, `HomeScreen.tsx:274`). It also depends on the activity hook being mounted.
-- **Pending transaction status has five owners:** `TransactionTracker`, `TxLifecycleService`, `PendingTxStore`, `OperationStore`, and rows patched into `TransactionStorage`.
-- **Notifications are derived state that gets persisted, along with its English text.** Five producers (~2k LOC) diff domain stores into `AppNotificationStore`.
-- **Subscription plumbing is everywhere:**
-  - 30 hand-rolled `new Set<…>()` listener sets;
-  - about 10 different names for "subscribe";
-  - two `eventemitter3` channels;
-  - 113 `useSyncExternalStore` calls, each paired by hand;
-  - 46 effects with hand-rolled `let cancelled` guards.
-- **The commit log is a list of divergence fixes.** About 40 subjects read "one X" (#1542, #1943, #2000, #2294, #2532, #2708, #2718). Each is a late patch for a missing owner.
-
-### 2.3 Background work: ~20 jobs, 11 single-flight flags, 11 backoffs, 4 PXE serialization points
-
-- **Jobs run inside React.** Eight null-rendering `*Mount` components, `SipaDepositsMount` and the `setInterval` in `SavingsProvider` all live as long as their route gate, not as long as the session.
-- **The same plumbing is written again and again:**
-  - 146 `setTimeout`/`setInterval` sites;
-  - ~11 exponential backoffs;
-  - 4+ timeout wrappers;
-  - ~11 single-flight or serial gates;
-  - three scheduler shapes;
-  - 8 `visibilitychange` listeners.
-- **The PXE is one FIFO with no priority**, and local proving is hard single-flight (`ObsidionWallet.ts:685`). Ordering across the four gates that touch it (`provingGate`, `BroadcastScheduler.runExclusive`, `gateway.serial`, the sync coordinator) is enforced only by a comment in `bootPriority.ts`.
-- **`bootPriority.BOOT_ORDER` is the right idea, in the wrong place.** It is a table of stage gates that each reader has to remember to call, instead of a runtime that owns the readers.
-- **Dead or redundant code:**
-  - `TxLifecycleService`'s 1 Hz poll (1,064 LOC). In web, only the paylink row facade in `sponsoredPaylink.ts` uses this service.
-  - `useTransactions` and `usePendingTx`, which have no callers.
-  - `navigator.locks` leader election in `TransferScannerMount` and `XmtpMount`, which a single-tab wallet doesn't need.
-
-### 2.4 Generations: eight overlapping models, none explicit
-
-- **Eight separate notions of "generation"** overlap:
-  - the compiled-in `GENERATIONS` (`core/src/constants/index.ts:722`), which ships testnet portals in mainnet builds;
-  - `stack: "v4" | "v5"`, whose v4 branches never run;
-  - `CONTRACT_SERVICE_VERSION`;
-  - profile path prefixes;
-  - Oxide `migrationSources`/`retiredRollupSources`, discovered twice;
-  - the class-id→sha256 artifact catalog;
-  - `IdentityGeneration`;
-  - on `feat/v6`, `SourceGenerationModule` with the pinned `generation-v5` bundle.
-- **PXE store naming has three schemes.**
-- **Generation is global state.** `setActiveGenerationNode` and `registerGenerationArtifact` exist because a generation is never a value passed to services.
-- **One manifest field picks the migration flow.** `MigrationDetectionMount.tsx` (1,057 LOC) branches on `metadataFlow` ~20 times.
-- **The generic abstraction failed.** It was built before a real second generation existed and died unused (#2403 deleted 901 lines).
-- **Already right, and must be kept:**
-  - the content-addressed artifact catalog, which checks both sha256 and recomputed class id;
-  - `feat/v6`'s plain-data-only bundle boundary.
-
-### 2.5 Errors: 954 catch sites, ~20 mappers, copy used as data
-
-- **Discarded errors:** 954 catch sites, about 44% of which throw the error away (156 `.catch(() => {})`-style, 260 unbound `catch {`).
-- **No codes:** 88 `Error` subclasses, none with a code. 121 `instanceof` checks and 18 places that sniff the message text.
-- **About 20 separate error-to-copy mappers:** `describeBootError`, `passkeyErrorMessage`, `friendlyError`, `sponsorshipErrorCopy`, `failureReason`, `refusalFor` ×2 and more.
-- **Copy is used as a storage format.** `TransactionStorage.ts:135-153` classifies stored rows with `INTERRUPTED_TEXTS.has(tx.error)`, and 30 record types hold `error: string`. Editing a sentence reclassifies old records.
-- **Analytics depends on message wording.** `lib/analytics.ts:548` (`FAILURE_PATTERNS`) derives telemetry codes by regex over `error.message`.
-- **One passkey refusal is spread over five tables**, all keyed on `error.name` strings.
-- **Raw `err.message` reaches the screen** at 17 `setError` sites.
-- **The only error boundary** is at the root (`main.tsx:27`), and it shows `error.message` in red monospace.
-
-### 2.6 Copy: ~69% inline in components
-
-- **Copy lives mostly in component files.** About 3.2k prose strings in total: 727 JSX text nodes, 535 UI props and 915 other literals in `.tsx`.
-- **Only about 9.5% sits in the 14 copy modules.**
-- **front-core (layer 4) holds 226 strings**, including notification titles frozen into stored records at mint time.
-- **No lint config exists in the repo** (Prettier only), so nothing enforces the style rules. "Exit money" and "Send money" in `HomeScreen.tsx:72,80` break the "funds" rule.
-- **A non-engineer cannot safely edit copy.** A sentence may sit in JSX, a ternary, an error constructor, a storage constant or a passkey-web table. Some sentences are also identifiers (§2.5).
-
-### 2.7 Tests: 1.28× the source, mostly mock mirrors, slow because of jsdom
-
-- **What the web-wallet unit suite is made of:**
-  - 49% of test LOC sits in files with 5+ `vi.mock` (1,402 mocks in total);
-  - 40% both renders React and mocks 5+ modules;
-  - 27% is per-file hoisted mock scaffolding;
-  - an estimated 45% mirrors mocks, 10–15% pins copy (384 literal-sentence assertions), and ~30% is behavior worth keeping.
-- **The other packages are healthier:**
-  - front-core is ~75% behavior tests;
-  - passkey-web has zero mocks but enumerates cases (`webAlphaAuthService` test is 3,852 lines).
-- **CI cost (run 39451745580, ~23 min wall):**
-  - web vitest takes 291 s wall, most of it collecting module graphs under jsdom (1,149 s cumulative collect vs 463 s of tests);
-  - the e2e ordinary and expiry groups take ~20 min each.
-- **Tests churn with every fix:** 73% of `fix` commits since June edited unit tests. Test churn is 0.83× source churn.
-- **Real regressions were caught by real-chain e2e:** #2708, #2737, the withdraw to-the-wei check, the fresh-device nonce, and the ACVM init race. The mocked React suites show up in fix commits only as "updated alongside".
-- **Some suites gate nothing:** `test/browser/*.mjs`, `test:qr`, `test:scan-qr` and `scripts/ui-capture` (~11k) aren't in any workflow.
-- **The 13 onboarding e2e suites (~900 s) are one journey split by passkey and tag variants.**
-
-### 2.8 Architecture: gateways, giant screens, a layer that buys nothing
-
-- **front-core has one real consumer** (web-wallet, plus `cli/xmtp-bot` and a CI graph node). Every concern ends up as a front-core module plus a web "gateway" singleton that binds config, storage and the PXE to it.
-- **The gateways have become god-modules:**
-  - `sipaGateway.ts` (1.8k, 25 exports): address pool, nonces, L1 reads, derivation, broadcast publishing;
-  - `sponsoredPaylink.ts` (1.75k, 33 exports);
-  - `oxideOnboarding.ts` (1.4k);
-  - `withdrawGateway.ts` (674).
-- **Giant screens hold domain logic:**
-  - `OnboardingScreen.tsx` is one 2,900-line component with 39 `useState`, 38 `useRef` and ~900 lines of recovery logic inside the view;
-  - `EnterAppScreen.tsx` holds the whole sign-in decision tree inline.
-- **Real state machines are absent.** Steps are string unions plus flags, and `useReducer` appears in 3 files.
-- **The sponsored-transaction sequence is copy-pasted.** "operation → building → claim sponsor context → proving → send → submitting → save row" appears in savings, withdraw, paylink ×2, contact pay and claim-to-L1. Its stage type is defined 4 times.
-- **Formatting is duplicated:** 7 address shorteners, 52 inline `formatUnits` calls and 16 `toFixed(2)` calls.
-- **Dead code is under 1.5%.** Deleting it alone buys almost nothing; the savings are structural.
+Where this document differs from the [wallet guidelines](../conventions/wallet-architecture.md), the guidelines win.
 
 ## 3. Lessons that must survive the rewrite
 
@@ -182,7 +35,7 @@ These are the things that cost real time to learn. Several of them are not visib
   3. let the user leave after submit and pick up again on reload.
 - **Broadcasts check `landed()` before every attempt and never give up.**
 
-**SIPA pipeline (#2718–#2729, `docs/bridge/sipa-pipeline.md`)**
+**SIPA pipeline (#2718–#2729, `packages/front-core/src/oxide/sipaObservation.ts`)**
 
 - **Every flavor is one subject:** SIPA address plus commitment.
 - **Request budget per tick is fixed:** 3 `getLogs` and 1 Multicall3 (`aggregate3`) whatever the SIPA count, with up to 500 topics per filter.
@@ -234,15 +87,16 @@ These are the things that cost real time to learn. Several of them are not visib
 
 ### 4.1 Packages
 
-Keep `core`, `contracts`, `sdk`, `config-client` and `passkey-web` (its tests trimmed). Replace `front-core` with a framework-free engine:
+Keep `core`, `contracts`, `sdk`, `config-client` and `passkey-web` (its tests trimmed). The wallet's own code splits into the engine, the features and the views, as the [wallet guidelines](../conventions/wallet-architecture.md#the-engine) describe:
 
-- **`wallet-engine`.** No React, no DOM, no copy.
+- **The engine, in `front-core`.** No React, no DOM, no copy, no display formatting.
   - Contents: storage kernel, store primitive, task runtime, error codes, generation registry, session, and every domain pipeline.
   - It runs and is tested in plain node.
-  - It is consumed by `web-wallet`, `cli/xmtp-bot` and the CI graph node.
-- **`web-wallet`.** Platform adapters (OPFS, WebAuthn, XMTP client), React views, view-model selectors and copy files. Nothing else.
+  - It is consumed by `wallet-features`, `web-wallet`, `cli/xmtp-bot` and the CI graph node.
+- **The features, in `wallet-features`.** Each feature's screen flows, view-model selectors, hooks, copy files and tasks, which the web wallet and the mobile app share: whatever combines the engine's building blocks, however many features use it. It is `.ts` only and is tested in plain node too.
+- **`web-wallet`.** Platform adapters (OPFS, WebAuthn, XMTP client) and React views. Nothing else.
 
-This turns the layer rule from "shared front-end library" (which nothing shares) into "engine vs view". That split is what lets ~90% of tests run without jsdom.
+This turns the layer rule from "shared front-end library" (which nothing shares) into "engine, features and views". That split is what lets ~90% of tests run without jsdom.
 
 Gateways disappear. Domain services take a `Session` (§4.6) as an argument, instead of importing singletons and `getConfig()`.
 
@@ -250,7 +104,7 @@ Before porting anything under `front-core/src/oxide`, check which parts are gene
 
 ### 4.2 Generations
 
-Done last, in its own slice (§10).
+Done last, in its own slice.
 
 - **A generation is an Aztec runtime** (version plus pinned bundle). It holds rollups, and a rollup holds deployments, one per asset: an Oxide portal, its contracts and frozen artifacts. Store and PXE database names derive from the rollup (and the node, for a custom one).
 - **A transition is per portal pair,** source portal to destination portal: DAI goes to Main, sUSDS to Savings. Each account also has one identity step (L1 record update plus FPC bootstrap) that its funds transitions wait on. An account with nothing to move still runs it.
@@ -290,7 +144,7 @@ Where the v6 branch stands against this model:
 |---|---|---|
 | Holds | One driver; funds through the deposit pipeline; artifacts by class id and sha256; pinned bundle; per-pass verification; generations passed in (sdk, front-core) | `advanceMetadataMigration`, `directMigrationDeposits`, `generation-v5` |
 | Cheap | Worker around the typed bundle session; one transition kind for both flows; registry grown from `WalletSourceRollup`; web-wallet globals into a session object; migrate-at-open for run records | seams exist |
-| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); freeze from the registry, not `FREEZE_AT`; `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into one `db.write` | future slices |
+| Structural | One registry instead of profile chain plus manifests plus asset pairing (needs Oxide); `MigrationDetectionMount` (2.4k lines) into derived detection; multi-key run state into one `db.write` | future slices |
 
 ### 4.3 Persistence
 
@@ -304,7 +158,7 @@ Where the v6 branch stands against this model:
 - **A store's memory is its declared load plus its open queries, nothing else.** `view` holds what the spec's `load` declares: all, a window, or one index value. `store.where(index, key | range)` is a shared, read-only store of `{ records, loaded, failed }`: it loads on first subscribe, updates after commits that touch its range, and is released when unsubscribed. A new consumer gets an index, never a bigger window.
 - **A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty.** Stores never retry; flows and the runtime's backoff do.
 - **`walletStorage` keeps its synchronous full load only for the rollup migration** (§12). `opfsBackend` shares its connection and commit queue, so legacy writes and new transactions commit in call order. Its copy leaves out the persistent stores' `acct/` keys, which only the `Database` reads.
-- **A store holds what two screens read.** Component state is only form input, focus and whether a sheet is open.
+- **A store holds what two screens read.** Component state is only form input, focus, whether a sheet is open and measured layout.
 - **Device keys** (the session tuple, the passkey identity map, the local settings and this browser's preferences) live in the wallet database beside the accounts' namespaces. The page loads them once into `Page.device` after the database opens, and each commit's writes update it. The account's identity is its own store, `acct/identity/current`. **Cross-navigation stashes** go through one `sessionStorage` helper, `tabStash`.
 - **Nothing else touches storage.** `localStorage` keeps five keys, all read or captured before a database opens: `webwallet.endpoints`, `zkm_bid`, `webwallet.attribution`, `webwallet.inbound-invite` and `webwallet.theme`. A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage. `scripts/store-map.mjs` lists every file that still keeps state through a legacy channel, and `slice-check` fails on one its baseline does not list.
 
@@ -406,11 +260,13 @@ Steps 1–6 are the shape `createRequests` and the scan take on the async storag
 
 Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers; the screen flows below hold onboarding's and sign-in's. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
 
-**Screen flows.** A screen whose steps span several async commands (signup, sign-in) builds one flow per mount with `useScreenFlow` (`ui/useScreenFlow.ts`): a `memoryStore` of the screen's state, one pure `<screen>Transition` over it, and the commands, which read the latest render's inputs through `latest()`. The flow starts once the screen shows and aborts when it goes, so a command that ends after that commits nothing. The screen reads the state with `useStore` and calls the commands. The reducers (`signupTransition`, `signInTransition`) live beside their screens in `web-wallet`, not in the engine, because they classify `passkey-web` errors, which front-core does not import.
+**Screen flows.** A screen whose steps span several async commands (signup, sign-in) builds one flow per mount with `useScreenFlow` (`ui/parts/useScreenFlow.ts`): a `memoryStore` of the screen's state, one pure `<screen>Transition` over it, and the commands, which read the latest render's inputs through `latest()`. The flow starts once the screen shows and aborts when it goes, so a command that ends after that commits nothing. The screen reads the state with `useStore` and calls the commands. The reducers (`signupTransition`, `signInTransition`) live beside their screens in `web-wallet`, not in the engine, because they classify `passkey-web` errors, which front-core does not import.
 
 ### 4.5 Task runtime
 
 **Glossary**
+
+The [wallet guidelines](../conventions/wallet-architecture.md#services) call a resource a **Service**.
 
 | Name | Is | Never |
 |---|---|---|
@@ -425,7 +281,7 @@ Derived values are selectors (`select*`), never state: the activity feed, arrivi
 
 **Resources and tasks**
 
-- **A resource is built, never fetched.** `resource(name, { from, lazy, backoff }, build)` builds its value from its `from` resources and rebuilds it when one changes. A `lazy` one builds on its first `start()`. Screens read one with `useResource`.
+- **A resource is built, never fetched.** `resource(name, { from, lazy, backoff }, build)` builds its value from its `from` resources and rebuilds it when one changes. A `lazy` one builds on its first `start()`. A screen never holds one: the flow it starts awaits it with `ready()`.
 - **A task runs while its needs are ready.** `task(name, spec)` declares its `needs` (resources), the milestones it waits for (`after`), its cadence (`every` ms or `"once"`), its pace while hidden (`whenHidden`, default `"pause"`) and its `backoff`. A run receives the need values. A task never builds a resource and never reads a global.
 - **The runtime runs every background job.** `startRuntime(tasks, { db, milestones, visible })` owns timers, visibility, single flight, persisted backoff and the abort signal. A need leaving ready aborts the run in flight. `wake(task)` runs a task now, or after the run in flight. A run started by a wake, the start, a show or its needs arriving sees `woken`.
 - **Runs are idempotent.** Running one twice gives the same state.
@@ -448,7 +304,7 @@ task("withdrawalTracker", {
   },
 })
 
-// web-wallet/src/features/savings/savingsTasks.ts: waits for milestones first
+// front-core/src/core/services/moves/replayMoves.ts: waits for milestones first
 after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
 
 session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins a run in flight
@@ -504,7 +360,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 
 - **The engine emits codes and no prose.**
 - **Records store `{ code, data }`, and analytics sends `code`.**
-- **Copy for each code lives in `errors.copy.ts`** (§4.8).
+- **The words for each code live in `wallet-features`** (§4.8).
 - **`catch` is allowed in only three places:**
   1. I/O adapters, which call `toWalletError`;
   2. the per-screen boundary plus one `useErrorPresenter`;
@@ -515,218 +371,12 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 
 ### 4.8 Copy
 
-- **Each screen or component gets a colocated `Foo.copy.ts`**: a plain object `as const`. Strings use `{name}` placeholders, and `fmt` reads them from the literal types, so a missing argument fails the typecheck. `copy/common.ts` holds phrases that recur.
+- **A feature's screens and components take their words from the feature's copy file in `wallet-features`,** which the web wallet and the mobile app share. A part in `ui/parts/` or a view in `ui/shell/` gets a colocated `Foo.copy.ts`. Each copy file is a plain object `as const`. Strings use `{name}` placeholders, and `fmt` reads them from the literal types, so a missing argument fails the typecheck. `copy/common.ts` holds phrases that recur.
 - **Components contain no literals:** `react/jsx-no-literals`, plus a rule covering the `title`, `label`, `placeholder` and `aria-label` props.
 - **`pnpm copy:lint` enforces the CLAUDE.md style rules:** "funds" not "money" outside the brand, US spelling, "reverted".
 - **`pnpm copy:extract` emits one table** of key, string and file for review.
 - **Non-engineers edit `*.copy.ts` in the GitHub web editor.** The typecheck catches a missing interpolation argument.
 - **Copy is never asserted in tests.**
-
-## 5. Test strategy
-
-**Layers**
-
-1. **Engine unit tests (node, no jsdom).** Only pure domain logic and state machines: SIPA attribution and phases, withdrawal phases, registration machine, migration driver, operations, fee and capacity math, selectors.
-   - Dependencies are injected as in-memory fakes of the public interfaces.
-   - Every fake has a contract test that runs the same cases against the real implementation (the `operationsParity.test.tsx` pattern).
-   - Models to copy: `front-core/test/engine/contacts/contacts.test.ts` and `test/migration/migrationFlow.test.ts`.
-2. **Sandbox integration tests.** About one suite per domain (deposit/SIPA, withdraw, paylink, registration, migration) at engine level, against the real sandbox. These replace the mocked-sdk suites such as `sipaClaims.test.ts`.
-3. **Playwright, 8–10 journeys:** onboarding-claim, recovery, send, request, deposit, fresh-device deposit, withdraw, paylink (+swap), savings balances, migration. They assert outcomes (balances to the wei, rows by role or test id), not wording. Passkey and tag variants move into unit tests of the policy.
-4. **React component tests** only for interaction contracts (focus, sheets), and few of them.
-
-**Policy**
-
-- **Banned:**
-  - `vi.mock` of workspace modules, the design system, the router or the module under test;
-  - tests that grep source (architecture rules become lint or dependency-cruiser rules);
-  - copy pinning, snapshots and `*ForTests` exports;
-  - test files over 600 lines.
-- **Required tables:** every `<record>Transition` is tested as every event against every state. Every task has a start, hide, stop, restart and show table. Every source a screen waits on has a test where it arrives late.
-- **Every write path has a failed-save test:** a save that fails produces no action, and the retry that lands does (`diskKv` with `fail(true)`).
-- **e2e reads the screen, never storage.** An e2e assertion never changes to make a test pass.
-- **Upstream drift tests are the only allowed reads outside the package**, per CLAUDE.md.
-- **Any suite not in CI is deleted.**
-- **A fix commit adds a test at the lowest layer that would have caught the bug,** and the test fails without the fix.
-
-**Targets**
-
-| | Target |
-|---|---|
-| Test LOC | ~15–20k (≤0.4× source) |
-| Unit suite | <60 s wall |
-| e2e | 8–10 journeys over 4 lanes, ~6–8 min critical path |
-| Overall CI wall time | ~12 min, down from ~23 |
-
-## 6. Sizing
-
-Source LOC per area. The "Today" column includes wallet-only sdk code: that code is trimmed, not rewritten. The scenario table below measures against the §1 denominator, which excludes the sdk.
-
-| Area | Today (≈) | Target (≈) |
-|---|---|---|
-| Kernel primitives: storage kernel, stores, task runtime, session, errors, generation registry | ~10k of plumbing spread across everything | 3–3.5k |
-| Onboarding, sign-in, passkeys (incl. passkey-web) | 33k | 13–15k |
-| SIPA deposit + broadcasts | 16k | 7–8k |
-| Withdraw | 11k | 5–6k |
-| Paylinks | 14k | 6–7k |
-| Contacts, requests, receive, scan, XMTP | 14.6k | 6–7k |
-| Activity, notifications | 14k | 3–4k (selectors) |
-| Savings | 4k | 2k |
-| Migration | 7.4k | 3–4k (one driver) |
-| Copy | inline | ~3.5k |
-| Dev demo + profiling | 4.7k | moved out of `src` to a dev-only package |
-
-Domain stores and their selectors count in their feature rows. The overlap between rows is small.
-
-| Scenario | Source | Tests | Total vs today |
-|---|---|---|---|
-| Same surface | ~55–60k (−55–58%) | ~18–20k | ~−75% |
-| With §9 cuts | ~44–50k (−63–67%) | ~15k | ~−80% |
-
-## 7. Do not port
-
-- `TxLifecycleService` and its `PendingTxStore`, and the `TransactionTracker`/`GlobalEventEmitter` channels. Operations plus the transactions store replace them.
-- `useTransactions` and `usePendingTx` (no callers).
-- Cross-tab locks (`contactsLock.ts`, `withWebLock`) and `navigator.locks` leader election.
-- `IStorageAdapter.watch/subscribe`.
-- Legacy storage migrations, `NetworkStorage`'s persisted network list, and `rollupStorage`.
-- `GENERATIONS`, `migrationFlow.ts`, `detectGenerations`, `activeGenerationNode`, and the legacy store names.
-- Duplicate passkey files in `web-wallet/src/platform/auth/` (`passkeyErrors.ts` and five others; ~470 LOC with no app importers).
-- Notification producers that persist English text. Notifications become a selector over records, plus `readAt`/`dismissedAt`.
-- `isDemoMode()` checks in production files (22 files). The demo becomes a fake `Session`.
-- `scripts/ui-capture`, `test/browser/*.mjs`, `test:qr` and `test:scan-qr`.
-- Email-locked paylinks, if §9 confirms the cut. The path is off in every deploy today (~1.6k).
-
-## 8. Build order
-
-This is the clean-room order. The in-place path in §10 replaces it, and there generations come last, in their own slice. Each phase ends with its engine tests green and lint rules on.
-
-**Phase 0: Ground rules.** Add the ESLint config (no JSX literals, no `.catch(() => {})`, no `vi.mock` of workspace modules, a ban on direct storage access, dependency boundaries) and the test policy. Create the `wallet-engine` package in the graph (`pnpm graph:check`).
-
-**Phase 1: Generation registry and Session.**
-- Registry schema, fetch and sha pin; `OpenGeneration`; storage and PXE namespace derivation.
-- Decide where the registry is published (config-service vs Oxide manifest).
-
-**Phase 2: Persistence kernel.**
-- Port `walletStorage`.
-- Add persistent stores, the codec, schema versions with migrations at open (rebuildable data migrates to empty), and the device and session helpers.
-
-**Phase 3: Store primitive and domain stores.**
-- `memoryStore`, `derived`, `useStore`, and stores for balances, transactions, operations, contacts, requests, registration and generations.
-- Selector modules for activity and the balance.
-
-**Phase 4: Task runtime.**
-- Stages, the PXE lane, cadence, visibility and online handling, persisted backoff, and task state as a store.
-- Port `BroadcastScheduler` and `OperationStore` semantics as the first durable tasks.
-
-**Phase 5: Errors and copy infrastructure.** Codes, catalog, normalizer, presenter, `copy:lint` and `copy:extract`.
-
-**Phase 6: Domain ports**, each with its sandbox integration suite. The order follows dependencies:
-1. transfer scan + balance;
-2. operations and submit boundary + `runSponsored`;
-3. SIPA pipeline + broadcast ledger (hold the §3 benchmark);
-4. registration and sign-in machines;
-5. withdraw + reorg fence;
-6. paylinks;
-7. contacts, requests, XMTP;
-8. savings;
-9. migration driver over `Transition`.
-
-**Phase 7: Views.**
-- Screens per feature, from the Figma mockups.
-- Each screen renders one machine state or selector, with a colocated copy file.
-
-**Phase 8: Journeys and cutover.**
-- Playwright journeys.
-- The importer for the stores the chain cannot rebuild, from the old `wallet_<rollupVersion>` DB, written as a declared migration.
-  - Under option 1 in §9 (v6-native), the new app opens a different DB, so the importer just reads across.
-  - Under the alternative (build on v5), both apps would use the same DB name, so the new app needs either a distinct name or an in-place migration.
-- Run both apps in parallel on staging, then cut over.
-
-## 9. Decisions
-
-Taken 2026-10-22:
-
-1. **v6-native.** The new wallet targets v6. v5 is the first frozen generation, reached through `generation-v5`.
-2. **No feature cuts.** The source target is the same-surface one (§6): −55–58% on source, about −75% overall.
-3. **Fresh start at cutover.** No importer. Phase 8 drops the importer.
-4. **State tooling: to be investigated.** The vertical slice compares the hand-rolled stores (§4.4) with a library behind the same selector API.
-5. **Copy as plain TS.** Each screen gets a colocated `Foo.copy.ts` (`as const`). JSON with a generator was tried first and dropped as extra machinery.
-6. **The generation registry moves in tandem with Oxide.** The schema is agreed with Oxide and extends their manifest; it is not a wallet-only document.
-
-The options as first written:
-
-1. **Cutover target.**
-   - Recommended: build the new wallet v6-native and treat v5 as the first frozen generation through `feat/v6`'s `generation-v5` bundle. The new architecture's first real test is then a real transition, and the old app never needs a refactor.
-   - Alternative: build on v5 `next` and cut over before v6, which couples less to v6 timing.
-2. **Feature cuts that get source to −65%.** Candidates (≈LOC):
-   - passkey device-matrix trimming (3–5k);
-   - swap-on-withdraw + fresh-address withdrawals (3.1k);
-   - registration quote/replace/refund mechanics (2–3k);
-   - telemetry beyond a core (2k);
-   - email paylinks (1.6k);
-   - past-user proof (1k);
-   - golden ticket (0.9k);
-   - etherfi (0.45k).
-
-   Two further scope questions don't move the source number above:
-   - the Electron desktop app (5.4k) sits outside this scope;
-   - dropping retired-generation refunds entirely would remove the migration driver (3–4k), which is a product and protocol call.
-3. **Local state at cutover.**
-   - Recommended: one importer for the stores the chain cannot rebuild. Contacts, requests and in-flight operations cannot be rebuilt from chain.
-   - Alternative: require in-flight operations to settle and start every rebuildable store fresh, as #2107 did.
-4. **State tooling.**
-   - Recommended: hand-rolled stores (~150 LOC) plus typed reducers.
-   - Alternatives: zustand or XState.
-5. **Copy format for non-engineers.**
-   - `.copy.ts` edited in the GitHub editor (recommended, type-checked);
-   - or JSON files plus a generated type.
-6. **Registry ownership.** Wallet config-service or the Oxide manifest. This needs a conversation with Oxide.
-
-## 10. In-place refactor path (recommended 2026-10-22)
-
-With no feature cuts, the domain code gets ported line for line either way. A clean room would only add structural freedom, and the kernel in §4 already existed in the tree as generalizations of `walletStorage`, `RecordStorage`, `OperationStore`, `BroadcastScheduler` and `bootPriority`. So the plan runs in place, one vertical slice at a time, on `next`.
-
-**Conditions**
-
-- **Each slice deletes its old path in the same PR stack.** Two patterns never coexist past one slice.
-- **Mock-mirroring tests of a converted module are deleted and replaced with engine tests,** never updated. The e2e journeys are the safety net.
-- **A LOC ratchet per area,** for source and tests separately, is reported in every slice.
-
-**Zero downtime**
-
-- Storage migrations are forward-only and run at DB open, in one transaction.
-- Old keys stay for one release, so a rollback still reads valid data.
-- A store the chain can rebuild migrates to empty, which costs one fresh-device replay of about 20 s.
-- Stores the chain cannot rebuild need real migrations here. Decision 3 ("fresh") covers only the v6 cutover.
-
-**Slice order**
-
-1. **Activity, balance and the transfer-scan task.**
-   - Size: 9.5k source LOC in 27 files, 138 commits since June. Only 12 of these files (~213 lines) differ on `feat/v6`.
-   - Deletes: `TxLifecycleService`, `PendingTxStore`, `TransactionTracker`, `GlobalEventEmitter`, `useTransactions`/`usePendingTx`, the notification producers and the triple `useActivityEntries`.
-   - Builds: persistent stores, `memoryStore` and `derived` with selectors, the first runtime task, error codes for stored rows, and `Foo.copy.ts` files for the row wording.
-2. **Operations and the single `runSponsored` primitive.** The six copies of the sponsored sequence collapse into it.
-3. **The SIPA gateway, split onto the task runtime.**
-4. **Withdraw, paylinks, contacts/requests/XMTP, then savings.**
-5. **Onboarding and sign-in machines.** This needs coordination with the registration owner.
-6. **Generations (§4.2), last and in their own slice.** The registry is designed with Oxide in parallel and lands when the schema is agreed; until then, scopes derive from today's rollup version and `storageId`.
-
-**Slice 1 exit criteria**
-
-- The e2e journeys pass unchanged.
-- Home reads one store, in bigint end to end.
-- Boot-to-operational time is no worse.
-- New tests mock no workspace modules.
-- The old path is gone.
-- The state-tooling comparison is written up.
-
-**Size targets apply to the whole refactor and to each slice.** Overall, the refactor should cut about 70% of total code (source plus tests). App source is net-negative over each slice, measured with `scripts/slice-loc.mjs`. A slice that grows needs the owner's sign-off first, and the slice plan records the reason.
-
-**A slice fails, and the in-place approach is reconsidered, if any of these holds:**
-
-- An e2e journey has to change its assertions to pass.
-- Boot-to-operational time gets worse.
-- The old and new paths still coexist when the stack is done.
 
 ## 11. Recurring review findings
 

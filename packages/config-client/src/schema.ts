@@ -103,6 +103,7 @@ export const PER_INSTANCE_CONTRACTS = [
   "obsidionAccountAlpha",
   "obsidionAccountAlphaTest",
   "linkLocator",
+  "noticeboard",
 ] as const
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>
@@ -212,8 +213,8 @@ const versionSchema = z.strictObject({
    */
   contracts: z.record(contractName, contractEntry),
   /**
-   * Hashes, never full vkeys; reported, never bound — consumers compare and warn, never adopt.
-   * Omit the block rather than serve a zero hash.
+   * The zkJWT vkey hash the email paylink claim compared. Nothing writes or reads it now; versions
+   * published before still carry it, so the strict version schema still accepts it.
    */
   vkeys: z
     .strictObject({

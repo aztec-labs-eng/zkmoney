@@ -21,6 +21,9 @@ import type { ReadonlyStore } from "../store/store"
 /** How long a failed Savings lookup waits before it tries again. */
 export const SAVINGS_LOOKUP_RETRY_MS = 30_000
 
+/** Longest a `refresh()` issued while no pass can run waits for one. */
+const REFRESH_WAIT_MS = 60_000
+
 export interface BalanceReader {
   readBalanceAssumingSynced(): Promise<bigint>
 }
@@ -58,7 +61,7 @@ export type TransferScanDeps = { [K in keyof Ready]: Service<Ready[K]> } & {
   /** The account's display tag; a nameless account shows its address. */
   tag(): string | undefined
   endpointScope?(): string | undefined
-  /** The coordinator's refreshes run passes only while it holds. */
+  /** Refreshes run passes only while it holds. */
   visible: ReadonlyStore<boolean>
   /** The coordinator over Main's token, reading every balance through `readBalances`. */
   coordinator(ready: Ready, readBalances: () => Promise<WalletBalanceRead>): SyncCoordinator
@@ -68,6 +71,12 @@ export interface TransferScan {
   readonly task: Task
   /** Reads `reader` beside Main's balance at every synced anchor. */
   alsoRead(address: string, reader: BalanceReader): void
+  /**
+   * A full pass now. While none can run (the scan still building, the page hidden) it settles after
+   * the next pass, or after `REFRESH_WAIT_MS`, so a caller's spinner never hangs on a pass that
+   * never comes.
+   */
+  refresh(): Promise<void>
   /** The balances alone at a fresh anchor; a full pass while the coordinator is not live. */
   refreshBalance(): Promise<void>
   dispose(): void
@@ -81,7 +90,25 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
     | undefined
   let detach: (() => void) | undefined
   let disposed = false
+  /**
+   * A `refresh()` no pass could take yet: the next pass settles it once it ends or aborts, and so
+   * does its cap.
+   */
+  let waiting: { promise: Promise<void>; settle: () => void } | null = null
   const live = () => !disposed && deps.visible.get()
+
+  const waitForPass = () => {
+    let settle!: () => void
+    const passed = new Promise<void>((resolve) => (settle = resolve))
+    const capped = within(passed, "transfer refresh", { ms: REFRESH_WAIT_MS })
+    const request = {
+      settle,
+      promise: bestEffort("timeout", capped).then(() => {
+        if (waiting === request) waiting = null
+      }),
+    }
+    return request
+  }
 
   const build = (ready: Ready, wake: () => Promise<void>) => {
     const { account, token } = ready
@@ -102,29 +129,47 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
       return { balances, readAt }
     })
     detach?.()
-    detach = disposed ? undefined : coordinator.attach({ wake, canRun: live })
+    detach = disposed ? undefined : coordinator.attach({ wake })
     return (built = { token, coordinator, wake })
   }
 
   const { wallet, account, token, contractService } = deps
-  const scan: Task = transferScanTask({ wallet, account, token, contractService }, (opts, ctx) => {
-    const { coordinator } = built?.token === ctx.token ? built : build(ctx, () => ctx.wake(scan))
-    const address = ctx.account.getAddress().toString()
-    const context = {
-      accountAddress: address,
-      accountTag: deps.tag() ?? address,
-      networkId: ctx.wallet.networkId,
-      endpointScope: deps.endpointScope?.(),
-    }
-    return coordinator.pass(context, opts)
-  })
+  const scan: Task = transferScanTask(
+    { wallet, account, token, contractService },
+    async (opts, ctx) => {
+      const { coordinator } = built?.token === ctx.token ? built : build(ctx, () => ctx.wake(scan))
+      const address = ctx.account.getAddress().toString()
+      const context = {
+        accountAddress: address,
+        accountTag: deps.tag() ?? address,
+        networkId: ctx.wallet.networkId,
+        endpointScope: deps.endpointScope?.(),
+      }
+      const taken = waiting
+      waiting = null
+      const release = () => taken?.settle()
+      opts.signal?.addEventListener("abort", release)
+      try {
+        return await coordinator.pass(context, opts)
+      } finally {
+        opts.signal?.removeEventListener("abort", release)
+        release()
+      }
+    },
+  )
   return {
     task: scan,
     alsoRead: (address, reader) => others.set(address, reader),
+    refresh() {
+      if (built && live()) return built.wake()
+      waiting ??= waitForPass()
+      return waiting.promise
+    },
     async refreshBalance() {
       if (!built) return
       if (!live()) return built.wake()
-      await built.coordinator.readBalanceCoalesced().catch(built.wake)
+      const read = await bestEffort("balance.unread", built.coordinator.readBalanceCoalesced())
+      if (read === undefined) await built.wake()
     },
     dispose() {
       disposed = true

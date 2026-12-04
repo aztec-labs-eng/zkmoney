@@ -6,14 +6,16 @@
  * the right `parentId`.
  */
 
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import type { ServiceBase } from "@obsidion/sdk"
 import type { Profiler } from "./index"
 import { findAncestorSpan } from "./context"
+import type { Profiled } from "./types"
 
 // Categories to skip when re-parenting batched fetches. A batched RPC call is triggered by a
 // setTimeout scheduled inside a `node` method, so it would otherwise nest under that first node
 // call. Skipping `node` makes the batch record a sibling of the node calls it groups.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const SKIP_FOR_BATCH_PARENT = new Set(["node" as const, "rpc" as const])
+const SKIP_FOR_BATCH_PARENT: ReadonlySet<"node" | "rpc"> = new Set(["node", "rpc"])
 
 // ─── Fetch interceptor ──────────────────────────────────────────────────────
 
@@ -47,21 +49,18 @@ function describeRequest(
   ).toUpperCase()
   const body = init?.body
 
-  if (typeof body === "string") {
-    try {
-      const parsed = JSON.parse(body)
-      if (Array.isArray(parsed)) {
-        return {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-          label: `[batch] ${parsed.map((r: any) => r?.method ?? "?").join(", ")}`,
-          batched: true,
-        }
+  // Parse only a body that opens as JSON: a plain one would log a throw on every request.
+  if (typeof body === "string" && (body.startsWith("{") || body.startsWith("["))) {
+    const parsed = bestEffortSync("unknown", () => JSON.parse(body), undefined)
+    if (Array.isArray(parsed)) {
+      return {
+        label: `[batch] ${parsed
+          .map((r: { method?: unknown } | null) => r?.method ?? "?")
+          .join(", ")}`,
+        batched: true,
       }
-      if (parsed?.method) return { label: String(parsed.method), batched: false }
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // Not JSON — fall through to the path label.
     }
+    if (parsed?.method) return { label: String(parsed.method), batched: false }
   }
   if (body != null) return { label: `${method} ${url?.pathname ?? "?"}`, batched: false }
   if (url?.pathname.startsWith(SERVICE_PATH_PREFIX)) {
@@ -137,8 +136,21 @@ function decodeMsgpackOpName(buf: Uint8Array): string | null {
 
 // ─── WASM interceptor ───────────────────────────────────────────────────────
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-function wrapBackendCall(backend: any, profiler: Profiler, fallbackName: string): () => void {
+/** A bb.js backend: `call` runs one msgpack-encoded operation. */
+interface Backend {
+  call: Profiled<(input: Uint8Array) => unknown>
+}
+
+/** A bb.js singleton instance, whose `backend` bb.js's types keep protected. */
+type Instance = { backend?: Backend } | undefined
+
+/** One of bb.js's singleton classes, as the profiler reaches it. */
+interface Singleton {
+  getSingleton(): Instance
+  initSingleton?: Profiled<(...args: unknown[]) => Promise<Instance>>
+}
+
+function wrapBackendCall(backend: Backend, profiler: Profiler, fallbackName: string): () => void {
   if (!backend || typeof backend.call !== "function" || backend.call.__profiled) return () => {}
 
   const original = backend.call.bind(backend)
@@ -163,46 +175,47 @@ function wrapBackendCall(backend: any, profiler: Profiler, fallbackName: string)
 export async function installWasmInterceptor(profiler: Profiler): Promise<() => void> {
   const restores: (() => void)[] = []
 
-  try {
-    const bbMod = await import("@aztec-foundation/bb.js")
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-    const singletons: [any, string][] = [
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      [(bbMod as any).BarretenbergSync, "bb_sync"],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      [(bbMod as any).Barretenberg, "bb_async"],
-    ]
+  // Without @aztec-foundation/bb.js there is no WASM profiling.
+  await bestEffort(
+    "unknown",
+    (async () => {
+      const bbMod = (await import("@aztec-foundation/bb.js")) as unknown as Partial<
+        Record<"BarretenbergSync" | "Barretenberg", Singleton>
+      >
+      const singletons: [Singleton | undefined, string][] = [
+        [bbMod.BarretenbergSync, "bb_sync"],
+        [bbMod.Barretenberg, "bb_async"],
+      ]
 
-    for (const [Class, fallbackName] of singletons) {
-      if (!Class) continue
+      for (const [Class, fallbackName] of singletons) {
+        if (!Class) continue
 
-      try {
-        const existing = Class.getSingleton()
-        if (existing?.backend)
-          restores.push(wrapBackendCall(existing.backend, profiler, fallbackName))
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      } catch {
-        /* not yet init'd */
-      }
+        // `getSingleton` throws until the singleton is initialized.
+        bestEffortSync(
+          "unknown",
+          () => {
+            const existing = Class.getSingleton()
+            if (existing?.backend)
+              restores.push(wrapBackendCall(existing.backend, profiler, fallbackName))
+          },
+          undefined,
+        )
 
-      if (Class.initSingleton && !Class.initSingleton.__profiled) {
-        const orig = Class.initSingleton.bind(Class)
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-        Class.initSingleton = async (...args: any[]) => {
-          const inst = await orig(...args)
-          if (inst?.backend) restores.push(wrapBackendCall(inst.backend, profiler, fallbackName))
-          return inst
+        if (Class.initSingleton && !Class.initSingleton.__profiled) {
+          const orig = Class.initSingleton.bind(Class)
+          Class.initSingleton = async (...args: unknown[]) => {
+            const inst = await orig(...args)
+            if (inst?.backend) restores.push(wrapBackendCall(inst.backend, profiler, fallbackName))
+            return inst
+          }
+          Class.initSingleton.__profiled = true
+          restores.push(() => {
+            Class.initSingleton = orig
+          })
         }
-        Class.initSingleton.__profiled = true
-        restores.push(() => {
-          Class.initSingleton = orig
-        })
       }
-    }
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // @aztec-foundation/bb.js not available — no WASM profiling
-  }
+    })(),
+  )
 
   return () => restores.forEach((r) => r())
 }
@@ -216,16 +229,14 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
  * them, so this is a Proxy rather than a copied object: functions are wrapped on the way out and
  * everything else — `publicKey`, `ethAddress`, `encryptionPublicKey` — passes through untouched.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-function wrapTeeSigner(signer: any, profiler: Profiler): any {
-  if (!signer || typeof signer !== "object" || signer.__profiled) return signer
+function wrapTeeSigner<T extends object>(signer: T, profiler: Profiler): T {
+  if (!signer || typeof signer !== "object" || (signer as Profiled<T>).__profiled) return signer
   const facade = new Proxy(signer, {
     get(target, prop, receiver) {
       if (prop === "__profiled") return true
-      const value = Reflect.get(target, prop, receiver)
+      const value: unknown = Reflect.get(target, prop, receiver)
       if (typeof value !== "function" || typeof prop !== "string") return value
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      return function (this: any, ...args: any[]) {
+      return function (this: unknown, ...args: unknown[]) {
         if (!profiler.isRecording) return value.apply(target, args)
         return profiler.runSpan(prop, "tee", () => value.apply(target, args))
       }
@@ -244,16 +255,15 @@ function wrapTeeSigner(signer: any, profiler: Profiler): any {
  * it as an `rpc` child of the `tee` span — the gap between the two is the local crypto.
  */
 export async function installTeeInterceptor(profiler: Profiler): Promise<() => void> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-    const sdk: any = await import("@obsidion/sdk")
-    const proto = sdk.ServiceBase?.prototype
+  const install = async (): Promise<() => void> => {
+    const sdk = await import("@obsidion/sdk")
+    const proto: { setTeeSigner: Profiled<ServiceBase["setTeeSigner"]> } | undefined =
+      sdk.ServiceBase?.prototype
     if (!proto || typeof proto.setTeeSigner !== "function" || proto.setTeeSigner.__profiled) {
       return () => {}
     }
     const original = proto.setTeeSigner
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-    proto.setTeeSigner = function (this: any, signer: any) {
+    proto.setTeeSigner = function (this: ServiceBase, signer) {
       return original.call(this, signer ? wrapTeeSigner(signer, profiler) : signer)
     }
     proto.setTeeSigner.__profiled = true
@@ -261,13 +271,39 @@ export async function installTeeInterceptor(profiler: Profiler): Promise<() => v
     return () => {
       proto.setTeeSigner = original
     }
-  } catch {
-    // @obsidion/sdk not resolvable — no TEE profiling
-    return () => {}
   }
+  // An sdk that doesn't resolve or patch installs no TEE profiling.
+  return (await bestEffort("unknown", install())) ?? (() => {})
 }
 
 // ─── Simulator + oracle callback interceptor ───────────────────────────────
+
+/** An ACIR callback: one function per oracle, keyed by its name. */
+type OracleCallback = Record<string, unknown>
+
+/** A circuit's artifact, as far as its span's label reads it. */
+interface Artifact {
+  name?: string
+  functionName?: string
+  contractName?: string
+}
+
+/** One of the simulator's two execute methods, as the profiler patches it. */
+type Execute = Profiled<
+  (
+    this: unknown,
+    input: unknown,
+    artifact: Artifact | undefined,
+    callback: OracleCallback | undefined,
+    ...rest: unknown[]
+  ) => unknown
+>
+
+/** The circuit simulator's prototype, reached through the PXE. */
+interface SimulatorProto {
+  executeUserCircuit?: Execute
+  executeProtocolCircuit?: Execute
+}
 
 /**
  * Wrap every method on an ACIRCallback (oracle) object with profiling. Each key is an oracle
@@ -276,20 +312,20 @@ export async function installTeeInterceptor(profiler: Profiler): Promise<() => v
  * Returns a NEW object with wrapped methods — the original callback is left untouched and the ACVM
  * only ever sees the wrapped one.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-function wrapOracleCallback(callback: any, profiler: Profiler): any {
+function wrapOracleCallback(
+  callback: OracleCallback | undefined,
+  profiler: Profiler,
+): OracleCallback | undefined {
   if (!callback || typeof callback !== "object") return callback
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-  const wrapped: any = {}
+  const wrapped: OracleCallback = {}
   for (const key of Object.keys(callback)) {
     const original = callback[key]
     if (typeof original !== "function") {
       wrapped[key] = original
       continue
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-    wrapped[key] = function (this: any, ...args: any[]) {
+    wrapped[key] = function (this: unknown, ...args: unknown[]) {
       if (!profiler.isRecording) return original.apply(this, args)
       return profiler.runSpan(key, "oracle", () => original.apply(this, args))
     }
@@ -305,14 +341,16 @@ function wrapOracleCallback(callback: any, profiler: Profiler): any {
  * `executeUserCircuit` records the circuit execution and wraps the oracle callback so every oracle
  * call gets its own span; `executeProtocolCircuit` records protocol circuit execution.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-export function installSimulatorInterceptorFromPXE(pxe: any, profiler: Profiler): () => void {
+export function installSimulatorInterceptorFromPXE(
+  pxe: { simulator?: object },
+  profiler: Profiler,
+): () => void {
   const restores: (() => void)[] = []
 
   const sim = pxe?.simulator
   if (!sim) return () => {}
 
-  const simProto = Object.getPrototypeOf(sim)
+  const simProto: SimulatorProto | null = Object.getPrototypeOf(sim)
   if (!simProto) return () => {}
 
   if (
@@ -320,18 +358,7 @@ export function installSimulatorInterceptorFromPXE(pxe: any, profiler: Profiler)
     !simProto.executeUserCircuit.__profiled
   ) {
     const original = simProto.executeUserCircuit
-    simProto.executeUserCircuit = function (
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      this: any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      input: any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      artifact: any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      callback: any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      ...rest: any[]
-    ) {
+    simProto.executeUserCircuit = function (this: unknown, input, artifact, callback, ...rest) {
       if (!profiler.isRecording) return original.call(this, input, artifact, callback, ...rest)
       const name = artifact?.name ?? artifact?.functionName ?? "circuit"
       const contract = artifact?.contractName ?? ""
@@ -352,18 +379,7 @@ export function installSimulatorInterceptorFromPXE(pxe: any, profiler: Profiler)
     !simProto.executeProtocolCircuit.__profiled
   ) {
     const original = simProto.executeProtocolCircuit
-    simProto.executeProtocolCircuit = function (
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      this: any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      input: any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      artifact: any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      callback: any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-      ...rest: any[]
-    ) {
+    simProto.executeProtocolCircuit = function (this: unknown, input, artifact, callback, ...rest) {
       if (!profiler.isRecording) return original.call(this, input, artifact, callback, ...rest)
       const label = artifact?.name ?? "protocol_circuit"
       const wrappedCallback =

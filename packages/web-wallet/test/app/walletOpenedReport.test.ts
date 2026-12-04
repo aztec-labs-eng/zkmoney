@@ -6,19 +6,33 @@ import { memoryBackend, openDatabase, startRuntime } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { later, sessions, table } from "../../../front-core/test/engine/taskTable"
+import { currentSession } from "../../src/session/currentSession"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-const { appVersion, bindAnalyticsConsent } = await import("../../src/lib/analytics")
-const { resetDemoFlagForTests } = await import("../../src/dev/demoFlag")
-const { walletOpenedReport } = await import("../../src/app/walletOpenedReport")
+const { appVersion, createAnalytics } = await import("../../src/lib/analytics")
+const { captureLanding } = await import("../../src/lib/trafficSource")
+const { walletOpenedReport } = await import(
+  "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+)
+const { markWalletOpened } = await import("../../src/platform/storage/deviceKeys")
 
+/** The page's demo switch, which the demo case turns on. */
+const demo = { on: false }
+const pageDemo = { active: () => demo.on }
+const analytics = createAnalytics(captureLanding(Date.now()), pageDemo)
+const { testErrors } = await import("../support/errors")
+const { telemetry } = (await import("../../src/app/browserHost")).browserHost(
+  currentSession(),
+  analytics,
+  testErrors().report,
+)
 const ends: (() => void)[] = []
 beforeEach(() => {
   vi.useFakeTimers()
   vi.spyOn(console, "warn").mockImplementation(() => {})
   fetchSpy.mockClear()
-  bindAnalyticsConsent(() => false)
+  analytics.bindConsent(() => false)
 })
 afterEach(() => {
   for (const end of ends.splice(0)) end()
@@ -43,6 +57,8 @@ function browser() {
       account: account.service,
       database: openDatabase(backend),
       now: () => clock.now,
+      telemetry,
+      markWalletOpened,
     }),
   )
   const reload = (at?: string) => () => {
@@ -75,18 +91,15 @@ describe("walletOpenedReport", () => {
     ["demo mode", true, true, 0],
   ])(
     "sends only its name and closed envelope, with no cookie: %s",
-    async (_, granted, demo, sent) => {
-      bindAnalyticsConsent(() => granted)
-      if (demo) window.history.replaceState({}, "", "/?demo=activity")
-      resetDemoFlagForTests()
+    async (_, granted, inDemo, sent) => {
+      analytics.bindConsent(() => granted)
+      demo.on = inDemo
       try {
         const b = browser()
         b.open()
         await table([["the wallet opens", b.start, 60_000, sent]], pings)
       } finally {
-        window.history.replaceState({}, "", "/")
-        sessionStorage.removeItem("webwallet.demo")
-        resetDemoFlagForTests()
+        demo.on = false
       }
       for (const [url, init] of fetchSpy.mock.calls) {
         expect(url).toBe("https://api.test/events")

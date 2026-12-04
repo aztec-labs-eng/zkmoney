@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   FrozenMetadataMigrationSource,
   selectFrozenBatch,
@@ -65,8 +65,13 @@ function fixture(
     runtime,
     owner: addr("0a"),
     destinationAsset: addr("55"),
-    destination: { portal: ROUTE.destinationPortal, factory: addr("fa"), rollupVersion: 5n },
+    destination: {
+      portal: ROUTE.destinationPortal,
+      generation: { depositSIPAFactory: addr("fa") },
+      rollupVersion: 5n,
+    },
     registered: { user: AztecAddress.ZERO },
+    selfResolver: { resolve: async () => ({ messageSecret: { toBigInt: () => 7n } }) },
     wallet: { node: {} },
     client: {
       getBlockNumber: async () => 1n,
@@ -227,6 +232,21 @@ describe("a frozen source on the migration route", () => {
         .make()
         .movable(),
     ).toBe(true)
+  })
+
+  it("plans an unsent batch again once the deployments it was planned for changed", async () => {
+    const f = fixture([note("large")])
+    const source = f.make()
+    await source.prepareRemaining()
+    const planned = f.saved.get("remaining-0")!
+    f.saved.set("remaining-0", { ...planned, binding: "planned-for-the-old-deployments" })
+    await source.prepareRemaining()
+    expect(f.saved.get("remaining-0")).toMatchObject({ abandoned: true })
+    expect(f.saved.get("remaining-1")).toMatchObject({
+      binding: planned.binding,
+      sourceSelection: ["large"],
+    })
+    expect(f.saved.get("remaining-1")!.abandoned).toBeUndefined()
   })
 
   it("settles with a stranded residual below the subsidy's floor, after a fresh scan", async () => {

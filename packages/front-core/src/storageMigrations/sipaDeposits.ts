@@ -1,10 +1,13 @@
 /**
- * Storage migration: older builds' SIPA deposits, broadcasts, slots and pool entries. Remove when
- * no supported build older than the one that writes `acct/sipaDeposits` v3 remains and the rollup
- * migration (ZKM-1625) reads no deposit blob.
+ * Storage migration: older builds' SIPA deposits, broadcasts, slots and pool entries, and the hash
+ * each saved broadcast held. Remove when no supported build older than the one that writes
+ * `acct/sipaDeposits` v5 remains and the rollup migration (ZKM-1625) reads no deposit blob. Each
+ * version's step may go sooner, once no supported build older than the one that writes that version
+ * remains.
  */
 import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
+import type { OperationRecord } from "../engine/operations/operationTransition"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import { broadcastStub, sipaDepositId } from "../engine/deposits/sipaDepositTransition"
 import type {
@@ -67,6 +70,9 @@ export function decodeSipaDeposits(raw: string | undefined): [string, SipaDeposi
 
 /** The blob older builds kept every namespace's broadcasts in, keyed by lowercase address. */
 export const BROADCASTS_STORAGE_KEY = "@obsidion/sipa-broadcasts"
+
+/** A broadcast as builds before version 5 saved it, with the hash of its last attempt. */
+type HashedJob = SipaBroadcast & { txHash?: string }
 
 /** What an older build's failure text meant. */
 const LEGACY_WAITS: Record<string, SipaBroadcastWait> = {
@@ -162,7 +168,7 @@ function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDep
   const { day, nonce, deployment } = legacy
   const slot = record.slot ?? { day, nonce, ...(deployment ? { deployment } : {}) }
   if (record.broadcast || (legacy.published && !legacy.pooled)) return { ...record, slot }
-  const job: SipaBroadcast = legacy.pooled
+  const job: HashedJob = legacy.pooled
     ? {
         kind: "pool",
         source: { type: "slot" },
@@ -187,14 +193,15 @@ function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDep
  * folds this namespace's legacy broadcasts into their records: an owed one exists nowhere else.
  * Version 3 moves each held address's legacy slot or pool entry onto its record. Version 4 clears
  * each bridge fill's funding, so it is read again for its bridge-in, and renames a plain one's.
+ * Version 5 moves each broadcast's hash onto its Operation.
  */
 export async function migrateSipaDeposits(
   from: number | undefined,
   w: Write,
-  deps: { db: Database; prefix: string; legacy: SipaDepositsDeps["legacy"] },
+  deps: { db: Database; prefix: string; legacy: SipaDepositsDeps["legacy"]; now: () => number },
 ): Promise<void> {
   const { db, prefix } = deps
-  if (from !== undefined && from !== 1 && from !== 2 && from !== 3)
+  if (from !== undefined && from !== 1 && from !== 2 && from !== 3 && from !== 4)
     throw new WalletError("invariant", `sipaDeposits: unknown version ${from}`)
   const held = new Set((await db.range(`${prefix}/`)).map(([key]) => key.slice(prefix.length + 1)))
   const read = async (id: string) => {
@@ -206,15 +213,58 @@ export async function migrateSipaDeposits(
     held.add(id)
     w.put(`${prefix}/${id}`, encodeRecord(record))
   }
-  if (from !== 3) await toVersion3(from, held, read, save, deps, w)
+  if ((from ?? 0) < 3) await toVersion3(from, held, read, save, deps, w)
+  if ((from ?? 0) < 4)
+    for (const id of held) {
+      const record = await read(id)
+      if (!record) continue
+      // Older builds wrote a plain transfer's funding as "transfer".
+      const { funding, ...unread } = record as Omit<SipaDeposit, "funding"> & { funding?: string }
+      if (funding === "bridge") save(unread)
+      else if (funding === "transfer") save({ ...unread, funding: "plain" })
+    }
+  // A job the chain decides, sent or proving past its hash, is sent under an Operation that holds
+  // the hash. A sent one with no hash is owed again. Any other hash is an ended attempt's.
   for (const id of held) {
     const record = await read(id)
-    if (!record) continue
-    // Older builds wrote a plain transfer's funding as "transfer".
-    const { funding, ...unread } = record as Omit<SipaDeposit, "funding"> & { funding?: string }
-    if (funding === "bridge") save(unread)
-    else if (funding === "transfer") save({ ...unread, funding: "plain" })
+    const job = record?.broadcast as HashedJob | undefined
+    if (!record || !job) continue
+    const { txHash, ...kept } = job
+    if (txHash && (job.state === "sent" || job.state === "proving")) {
+      const operationId = await sentOperation(job, txHash, w)
+      save({ ...record, broadcast: { ...kept, state: "sent", operationId } })
+    } else if (job.state === "sent") {
+      save({ ...record, broadcast: { ...kept, state: "queued" } })
+    } else if (txHash !== undefined) {
+      save({ ...record, broadcast: kept })
+    }
   }
+}
+
+const OPERATIONS = "acct/operations"
+
+/**
+ * The Operation a job the chain decides is sent under, `sent` with its hash: its own while that one
+ * runs, else a new `legacy-<hash>` one, as a pool fill or a broadcast owed sent never had one.
+ */
+async function sentOperation(job: HashedJob, txHash: string, w: Write): Promise<string> {
+  const raw = job.operationId && (await w.get(`${OPERATIONS}/${job.operationId}`))
+  const own = raw ? (decodeRecord(raw) as OperationRecord) : undefined
+  const op: OperationRecord =
+    own && own.endedAt === undefined
+      ? { ...own, state: "sent", txHash }
+      : {
+          operationId: `legacy-${txHash}`,
+          flow: "deposit",
+          summary: "",
+          resumable: true,
+          background: true,
+          state: "sent",
+          startedAt: job.createdAt,
+          txHash,
+        }
+  w.put(`${OPERATIONS}/${op.operationId}`, encodeRecord(op))
+  return op.operationId
 }
 
 async function toVersion3(
@@ -222,7 +272,7 @@ async function toVersion3(
   held: Set<string>,
   read: (id: string) => Promise<SipaDeposit | undefined>,
   save: (record: SipaDeposit) => void,
-  deps: { legacy: SipaDepositsDeps["legacy"] },
+  deps: { legacy: SipaDepositsDeps["legacy"]; now: () => number },
   w: Write,
 ): Promise<void> {
   if (from === undefined) {
@@ -243,7 +293,7 @@ async function toVersion3(
   }
   const slots = deps.legacy?.slots
   const legacySlots = slots ? decodeSlots((await slots.range("")).map(([, value]) => value)) : []
-  const at = Date.now()
+  const at = deps.now()
   for (const legacy of legacySlots) {
     const record = await read(sipaDepositId(legacy.address))
     if (record) save(adoptSlot(record, legacy, at))

@@ -4,8 +4,15 @@
  * runs. The view decides all three, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
-import { seedDeviceKeys, testPage, testCore } from "../support/page"
-import { createRoot, type Root } from "react-dom/client"
+import {
+  seedDeviceKeys,
+  testPage,
+  testCore,
+  closeTestSession,
+  pageRoot,
+  openedTestSession,
+} from "../support/page"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
@@ -14,7 +21,6 @@ const state = vi.hoisted(() => ({
   unlocked: true,
   handle: "alice" as string | undefined,
   owed: false,
-  blocked: false,
   onboarded: true,
   launcher: false,
   phone: true,
@@ -33,27 +39,40 @@ const state = vi.hoisted(() => ({
   path: "",
   back: null as (() => void) | null,
 }))
-vi.mock("../../src/features/actionGate", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../src/features/actionGate")>()
+/** Presses run unless the action waits for the upgrade, or go through the real guard. */
+async function actionGuardMock(importOriginal: <T>() => Promise<T>) {
+  const real = await importOriginal<
+    typeof import("../../../wallet-features/src/flows/actionGuard")
+  >()
   return {
     ...real,
-    useActionGuard: (): ReturnType<typeof real.useActionGuard> => {
-      const guard = real.useActionGuard()
-      return (action, run, options) => {
-        state.asked.push(action)
-        if (state.realGuard) guard(action, run, options)
-        else if (!state.upgrade.has(action)) run()
+    openActionGuard: (
+      ...args: Parameters<typeof real.openActionGuard>
+    ): ReturnType<typeof real.openActionGuard> => {
+      const guard = real.openActionGuard(...args)
+      return {
+        ...guard,
+        press: (action, run, options) => {
+          state.asked.push(action)
+          if (state.realGuard) guard.press(action, run, options)
+          else if (!state.upgrade.has(action)) run()
+        },
       }
     },
   }
-})
-vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
-  openRegistration: () => null,
-  useRegistrationTagChangeable: () => false,
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => state.owed,
-}))
+}
+vi.mock("../../../wallet-features/src/flows/actionGuard", actionGuardMock) // debt-check-ignore: the base mocked useActionGuard in flows/useActionGate.ts, now openActionGuard in flows/actionGuard.ts
+vi.mock(
+  "../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useRegistrationTagChangeable: () => false,
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => state.owed,
+  }),
+)
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   Icon: () => null,
@@ -73,25 +92,22 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
-vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 const fakeAuth = () => ({ getSecretKey: async () => new Uint8Array([1]) })
 vi.mock("../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),
 }))
-vi.mock("../../src/features/scan/ScannerModal", () => ({
-  ScannerModal: ({ onClose }: { onClose: () => void }) => (
-    <div role="dialog" aria-label="Scan QR code">
-      <button onClick={onClose}>Close scanner</button>
-    </div>
-  ),
-}))
-vi.mock("../../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
-vi.mock("@obsidion/wallet-features/engine/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
-vi.mock("../../src/features/registration/webRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/registration/webRegistration")>()),
-  isLogoutBlockedByRegistration: () => state.blocked,
-}))
-vi.mock("../../src/features/contacts/TagSearchBar", () => ({
+function scannerModalMock() {
+  return {
+    ScannerModal: ({ onClose }: { onClose: () => void }) => (
+      <div role="dialog" aria-label="Scan QR code">
+        <button onClick={onClose}>Close scanner</button>
+      </div>
+    ),
+  }
+}
+vi.mock("../../src/ui/scan/ScannerModal/ScannerModal", scannerModalMock) // debt-check-ignore: the base mocked the same component at ui/scan/ScannerModal.tsx, now in its folder
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("../../src/ui/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
     autoFocus,
     onDismiss,
@@ -109,37 +125,36 @@ vi.mock("../../src/features/contacts/TagSearchBar", () => ({
     />
   ),
 }))
-vi.mock("../../src/ui/LogoutModal", () => ({
+vi.mock("../../src/ui/parts/LogoutModal", () => ({
   LogoutModal: ({ onConfirm }: { onConfirm: () => void }) => (
     <div role="dialog" aria-label="Log out">
       <button onClick={onConfirm}>Confirm logout</button>
     </div>
   ),
 }))
-vi.mock("../../src/ui/LogoutBlockedModal", () => ({
+vi.mock("../../src/ui/parts/LogoutBlockedModal", () => ({
   LogoutBlockedModal: ({ onClose }: { onClose: () => void }) => (
     <div role="dialog" aria-label="Registration in progress">
       <button onClick={onClose}>OK</button>
     </div>
   ),
 }))
-import { SidebarLayout } from "../../src/ui/AppShell/AppShell"
-import {
-  activeNamespace,
-  closeSession,
-  openedSession,
-  switchSession,
-} from "../../src/session/session"
-import shellCopy from "../../src/ui/AppShell/AppShell.copy"
+import { SidebarLayout } from "../../src/ui/shell/AppShell/AppShell"
+import { activeNamespace, switchSession } from "../../src/session/session"
+import shellCopy from "../../src/ui/shell/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
-import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
-import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
+import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
+import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { useMigrationDialogRequest } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+
+const ADDRESS = "0x123"
 
 /** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {
-  const identity = { handle: state.handle, address: "0x123" }
+  const identity = { handle: state.handle, address: ADDRESS }
   if (state.onboarded) return seedOnboarded(identity, "localhost")
   await setIdentity(identity)
   await seedDeviceKeys({ passkeyMap: null })
@@ -166,10 +181,11 @@ function Location() {
   state.sheets = useMigrationDialogRequest()
   return null
 }
+let session: ReturnType<typeof openTestSession>
 const render = () =>
   act(() => {
     // The session's account: unlocked, or its own, which stays locked.
-    openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
+    session = openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
     root.render(
       <MemoryRouter>
         <Routes>
@@ -190,7 +206,6 @@ beforeEach(async () => {
   state.unlocked = true
   state.handle = "alice"
   state.owed = false
-  state.blocked = false
   state.onboarded = true
   state.launcher = false
   state.listeners.clear()
@@ -223,7 +238,7 @@ beforeEach(async () => {
   }
   host = document.createElement("div")
   document.body.append(host)
-  root = createRoot(host)
+  root = pageRoot(host)
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -231,7 +246,7 @@ afterEach(() => {
   document.documentElement.style.overflow = ""
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  closeSession()
+  closeTestSession()
 })
 
 describe("logout gate", () => {
@@ -240,10 +255,21 @@ describe("logout gate", () => {
     click("Open menu")
     click("Log out")
   }
+  /** The menu unmounts once its animations have ended: jsdom runs none, so on the next microtask. */
+  const menuClosed = () => act(async () => {})
+  /** A claim for the signed-in account under another tag, opened now: it holds logout. */
+  const claimInFlight = () => act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS })))
+  /** The claim confirms, which the shell re-renders on. */
+  const claimSettles = () =>
+    act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS, phase: "confirmed" })))
+  /** The claim outlives its retries and no longer holds logout, which nothing re-renders on. */
+  const claimEscalates = () => vi.setSystemTime(Date.now() + ESCALATION_MAX_AGE_MS + 1)
+  afterEach(() => vi.useRealTimers())
 
-  it("confirms and logs out when no claim is in flight", () => {
+  it("confirms and logs out when no claim is in flight", async () => {
     render()
     openLogout()
+    await menuClosed()
     expect(menu()).toBeNull()
     expect(dialog("Log out")).not.toBeNull()
     expect(dialog("Registration in progress")).toBeNull()
@@ -251,10 +277,11 @@ describe("logout gate", () => {
     expect(state.logout).toHaveBeenCalledTimes(1)
   })
 
-  it("refuses while a claim is in flight and never reaches logout", () => {
-    state.blocked = true
+  it("refuses while a claim is in flight and never reaches logout", async () => {
     render()
+    await claimInFlight()
     openLogout()
+    await menuClosed()
     expect(menu()).toBeNull()
     expect(dialog("Registration in progress")).not.toBeNull()
     expect(dialog("Log out")).toBeNull()
@@ -263,24 +290,25 @@ describe("logout gate", () => {
     expect(state.logout).not.toHaveBeenCalled()
   })
 
-  it("reads the claim at the click, not at the last render", () => {
+  it("reads the claim at the click, not at the last render", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
     render()
     click("Open menu")
-    state.blocked = true
+    await claimInFlight()
     click("Log out")
     expect(dialog("Registration in progress")).not.toBeNull()
     click("OK")
     click("Open menu")
-    state.blocked = false
+    claimEscalates()
     click("Log out")
     expect(dialog("Log out")).not.toBeNull()
   })
 
-  it("keeps the open popup when the claim settles underneath it", () => {
-    state.blocked = true
+  it("keeps the open popup when the claim settles underneath it", async () => {
     render()
+    await claimInFlight()
     openLogout()
-    state.blocked = false
+    await claimSettles()
     render()
     expect(dialog("Registration in progress")).not.toBeNull()
     expect(dialog("Log out")).toBeNull()
@@ -289,10 +317,10 @@ describe("logout gate", () => {
     expect(dialog("Log out")).not.toBeNull()
   })
 
-  it("leaves a locked wallet's Log out alone even with a claim in flight", () => {
+  it("leaves a locked wallet's Log out alone even with a claim in flight", async () => {
     state.unlocked = false
-    state.blocked = true
     render()
+    await claimInFlight()
     openLogout()
     expect(dialog("Log out")).not.toBeNull()
     click("Confirm logout")
@@ -303,7 +331,7 @@ describe("logout gate", () => {
 describe("theme control", () => {
   it("switches the page theme from the phone menu, naming the theme it switches to", () => {
     render()
-    const theme = openedSession.get()!.page.theme.current
+    const theme = openedTestSession()!.page.theme.current
     click(shellCopy.openMenu)
     click(shellCopy.theme.light)
     expect(theme.get()).toBe("light")
@@ -359,6 +387,24 @@ describe("tab bar", () => {
     expect(change(REQUESTS_PATH)).toBe(true)
     expect(state.path).toBe(REQUESTS_PATH)
     expect(state.sheets).toBe(before + 1)
+  })
+
+  it("opens Home's deposit sheet for an owed registration that needs no check", async () => {
+    state.owed = true
+    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
+    await setIdentity({
+      handle: record.tag,
+      address: record.l2Address,
+      claimedAt: 1,
+      pending: true,
+    })
+    await seedRegistration(record)
+    render()
+    await act(() => session.withdrawals.all())
+    await vi.waitFor(() => expect(session.owedRegistration.get()?.needsCheck).toBe(false))
+    change("/send")
+    expect(state.path).toBe("/")
+    expect(session.page.depositSheet.get()).toBe(true)
   })
 
   it("leaves one history entry per drag that the activation gate redirects", () => {

@@ -14,19 +14,19 @@ import {
   openDatabase,
   service,
   type SipaDeposit,
+  type SipaKeys,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
-import { AddressesPublishingError } from "../../../src/features/deposit/addressesPublishing"
-import { openDepositHandOutFlow } from "../../../src/features/deposit/depositHandOutFlow"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
+import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,
   type SipaAddresses,
-} from "../../../src/features/deposit/sipaAddresses"
-import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
-import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
-import { defaultConfig } from "../../support/page"
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { defaultConfig, testPlatform } from "../../support/page"
 import { answered } from "../../support/query"
+import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address
@@ -43,7 +43,7 @@ function fakeSource() {
   const pending: { resolve(a: DepositAddress): void; reject(e: unknown): void }[] = []
   const source: Source = {
     async depositAddress(_tag, opts) {
-      if (opts?.publishingLimit === 0) throw new AddressesPublishingError()
+      if (opts?.publishingLimit === 0) throw new WalletError("deposit.addressesPublishing")
       return new Promise((resolve, reject) => {
         pending.push({ resolve, reject })
         opts?.signal?.addEventListener("abort", () => reject(new WalletError("aborted")))
@@ -56,7 +56,7 @@ function fakeSource() {
 let modals: ErrorModalPayload[] = []
 let unsubscribe = () => {}
 beforeAll(() => {
-  unsubscribe = subscribeErrorModal((p) => modals.push(p))
+  unsubscribe = onReported((p) => modals.push(p))
   return () => unsubscribe()
 })
 afterEach(() => {
@@ -70,10 +70,19 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
     broadcast: { kind: "deposit", source: { type: "slot" }, state, createdAt: 1, failures: 0 },
   } as SipaDeposit)
 
-function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
+function open(
+  source: Source,
+  held: SipaDeposit[] = [],
+  sheetOpen = false,
+  platform = testPlatform(),
+) {
   const records = memoryStore({ records: held })
-  const live = () => ({ handle: "alice", account: ACCOUNT, addresses: source, sheetOpen })
-  const flow = openDepositHandOutFlow(live, records.readonly, String)
+  const flow = openDepositHandOutFlow(
+    () => ({ sheetOpen }),
+    () => ({ handle: "alice", account: ACCOUNT, addresses: source }),
+    records.readonly,
+    platform,
+  )
   const screen = new AbortController()
   flow.start(screen.signal)
   return { flow, screen, records }
@@ -115,11 +124,42 @@ describe("depositHandOutFlow", () => {
     expect(await second).toBe(true)
   })
 
+  it("reports a derivation a closed session aborted, and counts no failed resolve", async () => {
+    const platform = testPlatform()
+    const event = vi.spyOn(platform.telemetry, "event")
+    const { source, pending } = fakeSource()
+    const { flow } = open(source, [], false, platform)
+    const ask = flow.handOut()
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    pending[0]!.reject(new WalletError("aborted", "keys closed"))
+    expect(await ask).toBe(false)
+    expect(flow.state.get().failed).toBe(true)
+    expect(modals).toHaveLength(1)
+    expect(event.mock.calls.map(([name]) => name)).not.toContain("address_resolve_failed")
+  })
+
+  it("counts no failed publish for an address whose broadcast a closed session aborted", async () => {
+    const platform = testPlatform()
+    const event = vi.spyOn(platform.telemetry, "event")
+    const { source, pending } = fakeSource()
+    const { flow } = open(source, [], false, platform)
+    const ask = flow.handOut()
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    let fail!: (e: unknown) => void
+    const publish = () => new Promise<void>((_, reject) => (fail = reject))
+    pending[0]!.resolve({ address: ADDRESS, name: "alice", source: "derived", publish })
+    expect(await ask).toBe(true)
+    fail(new WalletError("aborted"))
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(flow.state.get().address).toMatchObject({ address: ADDRESS, publishing: true })
+    expect(event.mock.calls.map(([name]) => name)).not.toContain("address_publish_failed")
+  })
+
   it("holds a refused derivation as capped until a counted address lands, then hands out", async () => {
     let refuse = true
     const source: Source = {
       depositAddress: async () => {
-        if (refuse) throw new AddressesPublishingError()
+        if (refuse) throw new WalletError("deposit.addressesPublishing")
         return { address: ADDRESS, name: "alice", source: "derived" }
       },
     }
@@ -142,7 +182,7 @@ describe("depositHandOutFlow", () => {
     let refuse = true
     const source: Source = {
       depositAddress: async () => {
-        if (refuse) throw new AddressesPublishingError()
+        if (refuse) throw new WalletError("deposit.addressesPublishing")
         return { address: ADDRESS, name: "alice", source: "derived" }
       },
     }
@@ -170,7 +210,7 @@ describe("depositHandOutFlow", () => {
       depositAddress: async () => {
         if (!refuse) return { address: ADDRESS, name: "alice", source: "derived" }
         refuse = false
-        throw new AddressesPublishingError()
+        throw new WalletError("deposit.addressesPublishing")
       },
     }
     const { flow } = open(source, [], true)
@@ -218,7 +258,11 @@ describe("the fake address source", () => {
       () => new Promise<never>(() => {}),
     )
     return createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      page: {
+        config: defaultConfig,
+        chain: { oxideTuple: answered(TUPLE) },
+        now: () => Date.now(),
+      } as never,
       store: createSipaDeposits({
         db: openDatabase(memoryBackend()),
         account: true,
@@ -244,9 +288,9 @@ describe("the fake address source", () => {
   ] as const) {
     it(`${name}: refuses a pool read on an empty pool`, async () => {
       const source = await make()
-      await expect(source.depositAddress("alice", { publishingLimit: 0 })).rejects.toBeInstanceOf(
-        AddressesPublishingError,
-      )
+      await expect(source.depositAddress("alice", { publishingLimit: 0 })).rejects.toMatchObject({
+        code: "deposit.addressesPublishing",
+      })
     })
 
     it(`${name}: a derivation waiting for the keys ends with its signal`, async () => {

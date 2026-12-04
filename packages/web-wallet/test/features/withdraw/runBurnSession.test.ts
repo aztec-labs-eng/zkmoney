@@ -1,12 +1,13 @@
 /** A burn writes its withdrawal to the session it was handed, whichever session is current. */
 import { afterEach, expect, it } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../../../src/features/operations/flowCancelled"
-import { runBurn } from "../../../src/features/withdraw/withdrawGateway"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { runBurn } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { closeSession, handOffAccount } from "../../../src/session/session"
-import { testPage } from "../../support/page"
+import { handOffAccount } from "../../../src/session/session"
+import { testPage, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const L2_TX = `0x${"2a".repeat(32)}`
@@ -22,7 +23,7 @@ const seed: Omit<WithdrawalRecord, "localId" | "operationId"> = {
   startTime: 1_700_000_000_000,
 }
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 it("keeps a visitor's burn in the visitor's session after a sign-in makes another current", async () => {
   const visitor = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node: {} } })
@@ -31,7 +32,7 @@ it("keeps a visitor's burn in the visitor's session after a sign-in makes anothe
   let mine!: () => void
   const burning = runOperation(
     visitor,
-    isFlowCancelled,
+    flowCancelled(visitor.page.platform),
     { operationId: "op-burn", flow: "withdraw", summary: "25 DAI" },
     (op) =>
       runBurn({
@@ -55,4 +56,39 @@ it("keeps a visitor's burn in the visitor's session after a sign-in makes anothe
     blockNumber: 42,
   })
   expect(await account.withdrawals.get(record.localId)).toBeUndefined()
+})
+
+const INACTIVE = "This tab is not the active zk.money tab: it is passive"
+
+it.each([
+  [
+    "keeps the code of a refusal that has one",
+    new WalletError("withdrawal.inactiveTab", INACTIVE),
+    { code: "withdrawal.inactiveTab", detail: INACTIVE },
+  ],
+  [
+    "records any other failure as withdrawal.failed, whatever its text says",
+    new Error(INACTIVE),
+    { code: "withdrawal.failed", detail: INACTIVE },
+  ],
+])("a burn that never went out %s", async (_case, thrown, failure) => {
+  const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node: {} } })
+  const burning = runOperation(
+    session,
+    flowCancelled(session.page.platform),
+    { operationId: "op-burn", flow: "withdraw", summary: "25 DAI" },
+    (op) =>
+      runBurn({
+        op,
+        session,
+        record: seed,
+        localId: "burn-refused",
+        burn: async () => {
+          throw thrown
+        },
+      }),
+  )
+
+  await expect(burning).rejects.toBe(thrown)
+  expect(await session.withdrawals.get("burn-refused")).toMatchObject({ phase: "failed", failure })
 })

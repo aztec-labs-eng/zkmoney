@@ -1,15 +1,27 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PrfSlot } from "@obsidion/core/types"
-import type { PersistedRotation } from "@obsidion/sdk"
+import type { PrfSlot, SipaGeneration } from "@obsidion/core/types"
+import { isIntentDeployArgs, RECOVERY_LOG_FIELDS, type PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
 import type { Database } from "../store/database"
-import { bestEffort, bestEffortSync, WalletError } from "../errors"
+import { bestEffort, bestEffortSync, WalletError, type Failure } from "../errors"
 import { loadRecords, type RecordSet } from "../store/persistentStore"
 import type { SipaOrigin } from "../deposits/sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
 import { strictRecords, type StrictRecords } from "../store/strictRecords"
+import type { OperationIndex } from "../operations/operations"
+import { moveSendState } from "./moveSends"
+import {
+  fundingLanding,
+  fundingSent,
+  fundingState,
+  moveSendLanded,
+  rotationTransition,
+  withReadBalances,
+  type FundingState,
+  type RotationEvent,
+} from "./rotationTransition"
 
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
@@ -48,11 +60,17 @@ export interface BackupRotationPasskey {
   pubkeyHex: string
   /** The master key sealed under this passkey's PRF, hex; absent from `done` on. */
   envelopeHex?: string
+  /** The recovery pointer to that envelope, sealed under the same PRF output and kept as hex. */
+  pointer?: Hex
+  /** The authenticator stores nothing, so the tag's credential list names its id. */
+  nonDiscoverable?: true
   /** The WebAuthn user handle it was created with, base64url; the identity map takes it at install. */
   userHandle: string
   prfSlot: PrfSlot
   prfAaguid?: string
   securityKey: boolean
+  /** The authenticator's backup-eligible flag, as its creation reported; absent when unread. */
+  backupEligible?: boolean
   transports?: readonly string[]
 }
 
@@ -109,14 +127,13 @@ export interface StoredAuthKey {
   metadata: Hex
 }
 
-export interface StoredDeployArgs {
+/** A per-type factory's deploy args, or the intent factory's with its rollup version and table. */
+export type StoredDeployArgs = {
   implementation: Address
   intentHash: Hex
   recoveryCommitment: Hex
-  rollupVersion: string
   resweepable: boolean
-  forwardingTable: Address
-}
+} & ({ rollupVersion?: undefined } | { rollupVersion: string; forwardingTable: Address })
 
 /**
  * The signed change as the sdk keeps it, in JSON: bigints as decimal strings, the salt as a field
@@ -173,7 +190,9 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
       metadata,
     })),
     implementation: rotation.implementation,
-    deployArgs: { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() },
+    deployArgs: isIntentDeployArgs(deployArgs)
+      ? { ...deployArgs, rollupVersion: deployArgs.rollupVersion.toString() }
+      : deployArgs,
     sipa: rotation.sipa,
     add: {
       pubkey: { qx: rotation.add.pubkey.qx, qy: rotation.add.pubkey.qy },
@@ -191,35 +210,56 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
  */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
-  factories: { sipaFactory: Address; accountFactory: Address },
+  deployment: { generations: readonly SipaGeneration[]; accountFactory: Address },
 ): SipaOrigin {
   const { deployArgs } = rotation
-  return {
-    protocol: "account",
-    sipaFactory: factories.sipaFactory,
+  const recovery = {
     implementation: deployArgs.implementation,
     intentHash: deployArgs.intentHash,
     recoveryCommitment: deployArgs.recoveryCommitment,
-    rollupVersion: deployArgs.rollupVersion,
     resweepable: deployArgs.resweepable,
-    forwardingTable: deployArgs.forwardingTable,
     recoveryAccount: rotation.owner,
-    accountFactory: factories.accountFactory,
+    accountFactory: deployment.accountFactory,
+  }
+  if (deployArgs.rollupVersion !== undefined) {
+    const generation = deployment.generations.find(
+      (generation) =>
+        generation.sipaFactory &&
+        sameAddress(generation.forwardingTable, deployArgs.forwardingTable),
+    )
+    if (!generation?.sipaFactory) {
+      throw new WalletError("config.invalid", "no intent factory serves the rotation's table")
+    }
+    return {
+      ...recovery,
+      protocol: "account",
+      sipaFactory: generation.sipaFactory as Address,
+      rollupVersion: deployArgs.rollupVersion,
+      forwardingTable: deployArgs.forwardingTable,
+    }
+  }
+  const generation = deployment.generations.find((generation) =>
+    sameAddress(generation.addPasskeySIPAImplementation, deployArgs.implementation),
+  )
+  if (!generation?.addPasskeySIPAFactory || !generation.forwardingTable) {
+    throw new WalletError("config.invalid", "no add-passkey factory clones the rotation's SIPA")
+  }
+  return {
+    ...recovery,
+    protocol: "factory",
+    sipaFactory: generation.addPasskeySIPAFactory as Address,
+    forwardingTable: generation.forwardingTable as Address,
   }
 }
 
 /** A record stripped of what the sdk's rotation needs cannot be checked or swept again. */
-export class RotationStrippedError extends Error {
-  constructor(readonly field: "salt" | "signature" | "envelope") {
-    super(`backup rotation: the ${field} has left the record`)
-    this.name = "RotationStrippedError"
-  }
-}
+const stripped = (field: "salt" | "signature" | "envelope") =>
+  new WalletError("backupPasskey.recordStripped", `the ${field} has left the record`)
 
 export function persistedRotation(stored: BackupRotationStored): PersistedRotation {
-  if (!stored.sharedSecretSalt) throw new RotationStrippedError("salt")
-  if (!stored.signature) throw new RotationStrippedError("signature")
-  if (!stored.add.envelope) throw new RotationStrippedError("envelope")
+  if (!stored.sharedSecretSalt) throw stripped("salt")
+  if (!stored.signature) throw stripped("signature")
+  if (!stored.add.envelope) throw stripped("envelope")
   const { intent, builtOver, deployArgs } = stored
   return {
     owner: stored.owner,
@@ -249,7 +289,10 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
     },
     expectedKeys: stored.expectedKeys.map(({ key, metadata }) => ({ key: { ...key }, metadata })),
     implementation: stored.implementation,
-    deployArgs: { ...deployArgs, rollupVersion: BigInt(deployArgs.rollupVersion) },
+    deployArgs:
+      deployArgs.rollupVersion === undefined
+        ? deployArgs
+        : { ...deployArgs, rollupVersion: BigInt(deployArgs.rollupVersion) },
     sipa: stored.sipa,
     add: {
       pubkey: { ...stored.add.pubkey },
@@ -261,56 +304,54 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
 }
 
 /**
- * What became of one funding send. `pending` until its transaction is finalized on L2 or past its expiry;
- * `never-sent` when the send was aborted before the node took it; `swept` once its withdrawal
- * reached the deposit address and a sweep took the money.
+ * A chain fact of one funding send: its transaction finalized on L2 (`mined`), finalized reverted
+ * (`reverted`), or missing once the chain passed its expiry (`dead`); or its withdrawal swept from
+ * the deposit address (`swept`). Everything else is its Operation's.
  */
-export type BackupFundingOutcome =
-  | "pending"
-  | "never-sent"
-  | "mined"
-  | "swept"
-  | "reverted"
-  | "dead"
+export type BackupFundingOutcome = "mined" | "swept" | "reverted" | "dead"
 
 /** One funding send, appended before it goes out and never rewritten by a later one. */
 export interface BackupFunding {
   attemptId: string
   /** The withdrawal tracker's row for this send. */
   localId: string
-  sentAt: number
-  /** The life of the wallet that seeded the send. */
-  session: string
-  txHash?: Hex
+  /** The pay's withdraw Operation, which holds the send's state and hash. */
+  operationId: string
+  /**
+   * The life of the wallet that seeded the send. It covers the moment between the entry's write
+   * and the Operation's begin, and goes once the send is known never to have gone out.
+   */
+  session?: string
+  /** Saved with the hash, before the node takes it. */
   expiresAtMs?: number
-  outcome: BackupFundingOutcome
+  outcome?: BackupFundingOutcome
 }
 
 export const fundingLocalId = (attemptId: string): string => `wdraw_backup_${attemptId}`
 
 /** The republish accounting of the deposit address's broadcast; `count` is written before each send. */
 export interface BackupPublish {
-  txHash?: Hex
   l2Block?: number
   count: number
   lastAt?: number
-  history: { txHash: Hex; l2Block: number; at: number }[]
+  history: { l2Block: number; at: number }[]
 }
 
-/** `mined` once an L1 checkpoint holds the transaction; the sequencer alone can drop the tiers before. */
-export type MoveChunkState = "planned" | "claimed" | "submitted" | "included" | "mined"
-
-/** One sponsored send of the move, from its plan until an L1 checkpoint holds it. */
-export interface MoveSend<State extends string = MoveChunkState> {
-  state: State
-  /** The send holding it before its hash; a claim from another life of the wallet is released. */
-  claim?: { id: string; session: string }
-  txHash?: Hex
+/**
+ * One sponsored send of the move, from its plan until an L1 checkpoint holds it. Each try of it is
+ * an Operation, which holds the try's state and hash; the send keeps the chain's facts.
+ */
+export interface MoveSend {
+  /** The Operation of its latest try. */
+  operationId?: string
+  /** The latest try's expiry, saved once its hash is on the Operation. */
   expiresAtMs?: number
-  /** The block the send was seen in, kept once `mined`; a send first read as final has none. */
+  /** The block the send was seen in, kept once checkpointed; a send first read as final has none. */
   inclusion?: { blockNumber: number; blockHash: string }
   /** An included send whose transaction reverted; nothing moved, re-read like any inclusion. */
   effect?: "reverted"
+  /** An L1 checkpoint holds it; the sequencer alone can drop the tiers before. */
+  checkpointed?: true
 }
 
 export interface TokenAmount {
@@ -319,18 +360,22 @@ export interface TokenAmount {
   amount: string
 }
 
-export interface MoveChunkRecord extends MoveSend, TokenAmount {}
+export interface MoveChunkRecord extends MoveSend, TokenAmount {
+  /** The send of `preauth.sends` that covers it; it asks for no approval. */
+  preauth?: number
+}
 
-/**
- * An open paylink the move takes back: its refund pays the one-key account, which the move then
- * empties. `skipped` once the link was spent another way, by a claim or another refund.
- */
-export interface LinkRefundRecord extends MoveSend<MoveChunkState | "skipped"> {
+/** An open paylink the move takes back: its refund pays the one-key account, which the move then empties. */
+export interface LinkRefundRecord extends MoveSend {
   /**
    * The link's fragment, which its refund takes. Its create row drops the fragment once a refund
    * is included, and a reorg can still drop that refund.
    */
   link: string
+  /** As a chunk's. */
+  preauth?: number
+  /** The link was spent another way, by a claim or another refund. */
+  skipped?: true
 }
 
 /** The open paylinks the move takes back before its first run, listed once. */
@@ -351,6 +396,42 @@ export interface MoveRun {
   chunks: MoveChunkRecord[]
 }
 
+/**
+ * One move send the pay's approval covers: a transfer of `amount` of `token` to the two-key
+ * account, or the refund of `link`.
+ */
+export interface PreauthorizedSend {
+  token?: string
+  /** Atomic units, decimal. */
+  amount?: string
+  link?: string
+  /** The send's authwit nonce, a field. */
+  nonce: Hex
+  /** Its batch in `MovePreauth.batches`. */
+  batch: number
+  /** Why the node refused the send under its cover; no chunk rides it again. */
+  failure?: Failure
+}
+
+/** The intents one signature covers, and that signature as an AuthWitness, hex. */
+export interface PreauthorizedBatch {
+  intents: Hex[]
+  witness: Hex
+}
+
+/**
+ * The moves the pay's approval authorized ahead, saved with the funding's hash. The first batch
+ * holds the pay's own intent first and is written by the pay; a later one by its first send.
+ */
+export interface MovePreauth {
+  /** The attempt of the funding that carries the first batch. */
+  funding: string
+  batches: PreauthorizedBatch[]
+  sends: PreauthorizedSend[]
+  /** Every move the pay planned rides a signature: no further prompt was closed. */
+  complete?: true
+}
+
 export interface BackupRotationRecord {
   /** The L1 account the backup is installed on; the record key. */
   owner: string
@@ -358,6 +439,8 @@ export interface BackupRotationRecord {
   attemptId: string
   phase: BackupRotationPhase
   attention?: BackupRotationAttention
+  /** When the record entered its attention state, kept while the same one goes on. */
+  heldAt?: number
   /** The phase the attention state interrupted; the record returns to it. */
   suspended?: BackupRotationPhase
   backup: BackupRotationPasskey
@@ -396,16 +479,15 @@ export interface BackupRotationRecord {
     rebound?: boolean
     receiveCode?: boolean
     /**
-     * What the one-key account held per move token, read just before the switch; a token whose
-     * read failed there is read again while a paylink refund holds the first run. Home counts it
-     * until the first run
-     * names what is left to move: the session then runs on the two-key account, whose balance
-     * leaves it out.
+     * What the one-key account held per move token, read just before the switch. Home counts it
+     * until its live read of the one-key account lands, and that until the first run names what is
+     * left to move: the session then runs on the two-key account, whose balance leaves it out.
      */
     oneKeyBalances?: TokenAmount[]
   }
   move?: { runs: MoveRun[] }
   refunds?: LinkRefunds
+  preauth?: MovePreauth
   createdAt: number
   updatedAt: number
 }
@@ -429,21 +511,11 @@ const PLANNED: readonly BackupRotationPhase[] = [...APPROVED, "done"]
 /** Phases where the envelope may already have left the record. */
 const STRIPPED: readonly BackupRotationPhase[] = ["done", "recovered", "attention"]
 export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
-  "pending",
-  "never-sent",
   "mined",
   "swept",
   "reverted",
   "dead",
 ]
-const CHUNK_STATES: readonly MoveChunkState[] = [
-  "planned",
-  "claimed",
-  "submitted",
-  "included",
-  "mined",
-]
-const REFUND_STATES: readonly LinkRefundRecord["state"][] = [...CHUNK_STATES, "skipped"]
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v)
@@ -462,6 +534,8 @@ const oneOf = <T extends string>(set: readonly T[], v: unknown): v is T => set.i
 const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v)
 const arrayOf = <T>(v: unknown, check: (v: unknown) => v is T): v is T[] =>
   Array.isArray(v) && v.every(check)
+const sameAddress = (left: string | undefined, right: string) =>
+  left?.toLowerCase() === right.toLowerCase()
 
 function isPlan(v: unknown): v is BackupRotationPlan {
   return (
@@ -514,9 +588,8 @@ function isDeployArgs(v: unknown): v is StoredDeployArgs {
     isAddress(v.implementation) &&
     isWord(v.intentHash) &&
     isWord(v.recoveryCommitment) &&
-    isDecimal(v.rollupVersion) &&
     isBool(v.resweepable) &&
-    isAddress(v.forwardingTable)
+    (v.rollupVersion === undefined || (isDecimal(v.rollupVersion) && isAddress(v.forwardingTable)))
   )
 }
 
@@ -537,37 +610,38 @@ function isFunding(v: unknown): v is BackupFunding {
     isObj(v) &&
     isStr(v.attemptId) &&
     isStr(v.localId) &&
-    isNum(v.sentAt) &&
-    isStr(v.session) &&
-    optional(v.txHash, isWord) &&
+    isStr(v.operationId) &&
+    optional(v.session, isStr) &&
     optional(v.expiresAtMs, isNum) &&
-    oneOf(BACKUP_FUNDING_OUTCOMES, v.outcome)
+    optional(v.outcome, (o) => oneOf(BACKUP_FUNDING_OUTCOMES, o)) &&
+    !("txHash" in v) &&
+    !("sentAt" in v)
   )
 }
 
 function isPublish(v: unknown): v is BackupPublish {
   return (
     isObj(v) &&
-    optional(v.txHash, isWord) &&
     optional(v.l2Block, isNum) &&
     isNum(v.count) &&
     optional(v.lastAt, isNum) &&
     arrayOf(
       v.history,
-      (h): h is BackupPublish["history"][number] =>
-        isObj(h) && isWord(h.txHash) && isNum(h.l2Block) && isNum(h.at),
+      (h): h is BackupPublish["history"][number] => isObj(h) && isNum(h.l2Block) && isNum(h.at),
     )
   )
 }
 
-function isSend(v: Record<string, unknown>, states: readonly string[]): boolean {
+function isSend(v: Record<string, unknown>): boolean {
   return (
-    oneOf(states, v.state) &&
-    optional(v.claim, (k) => isObj(k) && isStr(k.id) && isStr(k.session)) &&
-    optional(v.txHash, isWord) &&
+    !("state" in v) &&
+    !("txHash" in v) &&
+    !("claim" in v) &&
+    optional(v.operationId, isStr) &&
     optional(v.expiresAtMs, isNum) &&
     optional(v.inclusion, (i) => isObj(i) && isNum(i.blockNumber) && isStr(i.blockHash)) &&
-    optional(v.effect, (e) => e === "reverted")
+    optional(v.effect, (e) => e === "reverted") &&
+    optional(v.checkpointed, (c) => c === true)
   )
 }
 
@@ -575,15 +649,41 @@ const isTokenAmount = (v: unknown): v is TokenAmount =>
   isObj(v) && isStr(v.token) && isDecimal(v.amount)
 
 const isChunk = (v: unknown): v is MoveChunkRecord =>
-  isObj(v) && isSend(v, CHUNK_STATES) && isTokenAmount(v)
+  isObj(v) && isSend(v) && isTokenAmount(v) && optional(v.preauth, isNum)
 
 const isRefunds = (v: unknown): v is LinkRefunds =>
   isObj(v) &&
   optional(v.declined, (d) => d === true) &&
   arrayOf(
     v.links,
-    (l): l is LinkRefundRecord => isObj(l) && isStr(l.link) && isSend(l, REFUND_STATES),
+    (l): l is LinkRefundRecord =>
+      isObj(l) &&
+      isStr(l.link) &&
+      isSend(l) &&
+      optional(l.preauth, isNum) &&
+      optional(l.skipped, (s) => s === true),
   )
+
+const isPreauthSend = (v: unknown): v is PreauthorizedSend =>
+  isObj(v) &&
+  isField(v.nonce) &&
+  isNum(v.batch) &&
+  optional(v.failure, (f) => isObj(f) && isStr(f.code) && optional(f.detail, isStr)) &&
+  (isStr(v.link)
+    ? v.token === undefined && v.amount === undefined
+    : isStr(v.token) && isDecimal(v.amount) && v.link === undefined)
+
+const isPreauth = (v: unknown): v is MovePreauth =>
+  isObj(v) &&
+  isStr(v.funding) &&
+  arrayOf(
+    v.batches,
+    (b): b is PreauthorizedBatch =>
+      isObj(b) && arrayOf(b.intents, isField) && b.intents.length > 0 && isHex(b.witness),
+  ) &&
+  arrayOf(v.sends, isPreauthSend) &&
+  v.sends.every((s) => s.batch >= 0 && s.batch < (v.batches as unknown[]).length) &&
+  optional(v.complete, (c) => c === true)
 
 const isRun = (v: unknown): v is MoveRun =>
   isObj(v) &&
@@ -605,12 +705,14 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
   if (!isObj(b) || !isStr(b.credentialId) || !isStr(b.pubkeyHex) || !isStr(b.userHandle))
     return false
   if (!oneOf(PRF_SLOTS, b.prfSlot) || !isBool(b.securityKey)) return false
+  if (!optional(b.backupEligible, isBool)) return false
   if (
     b.envelopeHex === undefined
       ? !STRIPPED.includes(v.phase)
       : !isHexBytes(b.envelopeHex, PASSKEY_ENVELOPE_BYTES)
   )
     return false
+  if (!optional(b.pointer, (p) => isHexOf(p, 32 * (1 + RECOVERY_LOG_FIELDS)))) return false
   if (v.plan === undefined ? PLANNED.includes(v.phase) : !isPlan(v.plan)) return false
   if (
     v.rotation === undefined
@@ -634,6 +736,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     )
   )
     return false
+  if (!optional(v.heldAt, isNum)) return false
   if (!optional(v.unswept, (u) => u === true)) return false
   if (!optional(v.dismissed, (d) => d === true)) return false
   if (!optional(v.recovery, (r) => isObj(r) && isWord(r.txHash))) return false
@@ -653,28 +756,65 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     return false
   if (!optional(v.move, (m) => isObj(m) && arrayOf(m.runs, isRun))) return false
   if (!optional(v.refunds, isRefunds)) return false
+  if (!optional(v.preauth, isPreauth)) return false
   return isNum(v.createdAt) && isNum(v.updatedAt)
 }
 
-/** Whether a funding can still land: sent, or seeded and not yet known to be aborted. */
-export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome === "pending"
+/** Whether the add's pay is sent and may still land: a funding with its hash out that may land. */
+export const rotationLanding = (
+  record: Pick<BackupRotationRecord, "fundings">,
+  ops: OperationIndex,
+): boolean => record.fundings.some((f) => fundingSent(f, ops) && fundingLanding(f, ops))
 
-/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or on L2 and not swept. */
-export const fundingLanding = (funding: BackupFunding): boolean =>
-  fundingOpen(funding) || funding.outcome === "mined"
+/** Whether the add's pay is still being made: a funding that may land, its prompt or proof out. */
+export const rotationPaying = (
+  record: Pick<BackupRotationRecord, "fundings">,
+  ops: OperationIndex,
+): boolean => record.fundings.some((f) => !fundingSent(f, ops) && fundingLanding(f, ops))
 
-/** Whether a funding entry was ever appended; the next send mints its own id. */
-export const fundingStarted = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
-  record.fundings.length > 0
+/**
+ * The add's row on its four-step tracker at `phase`: 2 approves and pays, 3 waits on the network
+ * once a sent funding may land, 4 moves the funds. An attention state stays on the step it stopped.
+ */
+export function rotationStep(
+  record: Pick<BackupRotationRecord, "fundings" | "suspended">,
+  phase: BackupRotationPhase,
+  ops: OperationIndex,
+): 2 | 3 | 4 {
+  switch (phase) {
+    case "created":
+    case "signed":
+      return 2
+    case "published":
+      return rotationLanding(record, ops) ? 3 : 2
+    case "funded":
+    case "swept":
+    case "installed":
+      return 3
+    case "attention":
+      return record.suspended && record.suspended !== "attention"
+        ? rotationStep(record, record.suspended, ops)
+        : 2
+    default:
+      return 4
+  }
+}
 
-/** Whether the sweep is still re-read from the chain: it has a block to compare and is not yet deep or lost. */
-export const sweepWatched = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
-  record.sweep?.blockNumber !== undefined &&
-  (record.sweep.recheck === undefined || record.sweep.recheck === "gone")
-
-/** Whether a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
-export const sweepGone = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
-  record.sweep?.recheck === "gone"
+/**
+ * The add's sends that still ask for an approval: an open paylink's refund or a move chunk the pay's
+ * approval does not cover, planned or with its prompt out, joined to `ops`. A run not planned yet
+ * asks for nothing.
+ */
+export function rotationAsks(
+  { refunds, move }: Pick<BackupRotationRecord, "refunds" | "move">,
+  ops: OperationIndex,
+): number {
+  const asking = (send: LinkRefundRecord | MoveChunkRecord) => {
+    const state = moveSendState(send, ops)
+    return send.preauth === undefined && (state === "planned" || state === "claimed")
+  }
+  return [...(refunds?.links ?? []), ...(move?.runs.at(-1)?.chunks ?? [])].filter(asking).length
+}
 
 /**
  * Whether the rotation has yet to switch the wallet onto the two-key account. Until then the wallet
@@ -697,15 +837,13 @@ export function rerootAhead(
   }
 }
 
-/** The latest run's progress as "n of m": its included or mined chunks over its plan. */
+/** The latest run's progress as "n of m": its chunks a block holds over its plan. */
 export function moveProgress(
   record: Pick<BackupRotationRecord, "move">,
 ): { included: number; total: number; depositBound: boolean } | undefined {
   const run = record.move?.runs.at(-1)
   if (!run) return undefined
-  const included = run.chunks.filter(
-    (c) => c.state === "mined" || (c.state === "included" && c.effect !== "reverted"),
-  ).length
+  const included = run.chunks.filter(moveSendLanded).length
   return { included, total: run.m, depositBound: run.depositBound }
 }
 
@@ -714,21 +852,9 @@ export function refundProgress(
   record: Pick<BackupRotationRecord, "refunds">,
 ): { landed: number; total: number } | undefined {
   const links = record.refunds?.links ?? []
-  const landed = links.filter(
-    (l) =>
-      l.state === "skipped" ||
-      l.state === "mined" ||
-      (l.state === "included" && l.effect !== "reverted"),
-  ).length
+  const landed = links.filter((l) => l.skipped || moveSendLanded(l)).length
   return landed < links.length ? { landed, total: links.length } : undefined
 }
-
-/** Whether the move waits for the user to ask again after they closed a refund's or a chunk's prompt. */
-export const moveDeclined = (
-  record: Pick<BackupRotationRecord, "phase" | "move" | "refunds">,
-): boolean =>
-  (record.phase === "rerooted" || record.phase === "moved") &&
-  (!!record.move?.runs.at(-1)?.declined || !!record.refunds?.declined)
 
 /**
  * Whether the balance move can be spending now: from the re-root's switch until the move ends. Its
@@ -746,24 +872,6 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
     default:
       return false
   }
-}
-
-/**
- * The record as `done` keeps it: the signature and the envelope gone, the salt too once no funding
- * can land unswept, nothing is held and the sweep is no longer re-read. A record whose funding
- * resolves later is stripped again by the same function.
- */
-export function stripSettled(record: BackupRotationRecord): BackupRotationRecord {
-  const { envelopeHex: _envelope, ...backup } = record.backup
-  if (!record.rotation) return { ...record, backup }
-  const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
-  const { envelope: _sealed, ...addRest } = add
-  const rotation: BackupRotationStored = { ...rest, add: addRest }
-  const held = record.fundings.some(fundingLanding) || record.unswept || sweepWatched(record)
-  if (held && sharedSecretSalt) {
-    rotation.sharedSecretSalt = sharedSecretSalt
-  }
-  return { ...record, backup, rotation }
 }
 
 /**
@@ -806,35 +914,51 @@ export function balanceMoving(
  * final when first read, and is taken as held.
  */
 const chunkHeld = (chunk: MoveChunkRecord, anchor: number | undefined): boolean =>
-  (chunk.state === "mined" || (chunk.state === "included" && chunk.effect !== "reverted")) &&
+  moveSendLanded(chunk) &&
   (!chunk.inclusion || (anchor !== undefined && chunk.inclusion.blockNumber <= anchor))
+
+/** The add moving into the two-key account at `address`, a move paused for the user's retry included. */
+const movingInto = (records: readonly BackupRotationRecord[], address: string) =>
+  records.find(
+    (r) =>
+      r.plan?.address.toLowerCase() === address.toLowerCase() &&
+      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
+  )
+
+/**
+ * The one-key account whose balance Home counts for the two-key account at `address`: an add's,
+ * until it plans its first run. Undefined when none is to be read.
+ */
+export function oneKeyToRead(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+): string | undefined {
+  const record = address ? movingInto(records, address) : undefined
+  return record?.move?.runs.length ? undefined : record?.rotation?.builtOver.l2Address
+}
 
 /**
  * What a backup passkey add still has to move into the two-key account at `address` in `token`,
  * beyond what that account's balance read at `anchor` holds. The session runs on the two-key
  * account from the re-root, so its balance alone leaves the rest out until the move ends. A run is
  * planned only once the one before is checkpointed, so only the latest counts. Before the first,
- * `reroot.oneKeyBalances` counts.
+ * `reroot.oneKeyBalances` counts, with `oneKey`, the live read of the account
+ * {@link oneKeyToRead} names, over it by {@link withReadBalances}.
  */
 export function balanceToMove(
   records: readonly BackupRotationRecord[],
   address: string | undefined,
   token: string | null | undefined,
   anchor: number | undefined,
+  oneKey?: readonly TokenAmount[],
 ): bigint {
   if (!address || !token) return 0n
-  const key = address.toLowerCase()
   const unit = token.toLowerCase()
-  const record = records.find(
-    (r) =>
-      r.plan?.address.toLowerCase() === key &&
-      // A move paused for the user's retry still owes its balance.
-      movesBalance({ phase: r.suspended ?? r.phase, reroot: r.reroot }),
-  )
+  const record = movingInto(records, address)
   const run = record?.move?.runs.at(-1)
   const owed = run
     ? run.chunks.filter((c) => !chunkHeld(c, anchor))
-    : record?.reroot?.oneKeyBalances ?? []
+    : withReadBalances(record?.reroot?.oneKeyBalances ?? [], oneKey ?? [])
   return owed
     .filter((c) => c.token.toLowerCase() === unit)
     .reduce((total, c) => total + BigInt(c.amount), 0n)
@@ -849,14 +973,21 @@ export async function balanceMovingNow(
   address: string,
 ): Promise<boolean> {
   if (!rotations) return false
-  const records = await bestEffort("unknown", loadRecords(rotations.view))
+  const records = await bestEffort("backupPasskey.recordsUnread", loadRecords(rotations.view))
   return !records || balanceMoving(records, address)
 }
 
 /** The account's pending rotations, one per L1 owner, kept until each is done or cancelled. */
-export interface BackupRotations extends StrictRecords<BackupRotationRecord> {
-  put(record: BackupRotationRecord): Promise<void>
-  remove(owner: string): Promise<void>
+export interface BackupRotations
+  extends Pick<StrictRecords<BackupRotationRecord>, "ready" | "view" | "get"> {
+  /**
+   * `event` over the record under `owner`, through {@link rotationTransition} in one write: what
+   * the store holds afterwards, and whether the event applied.
+   */
+  apply(
+    owner: string,
+    event: RotationEvent,
+  ): Promise<{ held: BackupRotationRecord | null; applied: boolean }>
 }
 
 /**
@@ -865,29 +996,83 @@ export interface BackupRotations extends StrictRecords<BackupRotationRecord> {
  */
 export interface UnreadableRotationRow {
   phase: BackupRotationPhase | "unknown"
-  /** The latest funding's outcome; `none` when the row lists no funding. */
-  outcome: BackupFundingOutcome | "none" | "unknown"
+  /** The latest funding's state, joined to its Operation; `none` when the row lists no funding. */
+  outcome: FundingState | "none" | "unknown"
   /** The row's `unswept` flag; absent when the row holds one that is not a flag. */
   unswept?: boolean
 }
 
-function lastOutcome(fundings: unknown): UnreadableRotationRow["outcome"] {
+/** Such a row as its store reads it, before its latest funding is joined to its Operation. */
+export interface UnreadableRotationRead extends Omit<UnreadableRotationRow, "outcome"> {
+  funding: UnreadableFunding | "none" | "unknown"
+}
+
+/** The latest funding of a row that fails its check, field by field as far as each reads. */
+export interface UnreadableFunding {
+  /** A chain fact, or the state an older build saved; `unknown` for anything else. */
+  outcome?: FundingState | "unknown"
+  operationId?: string
+  session?: string
+  expiresAtMs?: number
+}
+
+const FUNDING_STATES: readonly FundingState[] = [
+  "pending",
+  "never-sent",
+  "mined",
+  "swept",
+  "reverted",
+  "dead",
+]
+
+function lastFunding(fundings: unknown): UnreadableRotationRead["funding"] {
   if (!Array.isArray(fundings)) return "unknown"
   if (fundings.length === 0) return "none"
   const last: unknown = fundings.at(-1)
-  return isObj(last) && oneOf(BACKUP_FUNDING_OUTCOMES, last.outcome) ? last.outcome : "unknown"
+  if (!isObj(last)) return "unknown"
+  return {
+    ...(last.outcome !== undefined && {
+      outcome: oneOf(FUNDING_STATES, last.outcome) ? last.outcome : "unknown",
+    }),
+    ...(isStr(last.operationId) && { operationId: last.operationId }),
+    ...(isStr(last.session) && { session: last.session }),
+    ...(isNum(last.expiresAtMs) && { expiresAtMs: last.expiresAtMs }),
+  }
 }
 
-function unreadableRow(v: unknown): UnreadableRotationRow {
+function unreadableRead(v: unknown): UnreadableRotationRead {
   const row = isObj(v) ? v : {}
   return {
     phase: oneOf(BACKUP_ROTATION_PHASES, row.phase) ? row.phase : "unknown",
-    outcome: isObj(v) ? lastOutcome(row.fundings) : "unknown",
+    funding: isObj(v) ? lastFunding(row.fundings) : "unknown",
     unswept: row.unswept === undefined ? false : row.unswept === true ? true : undefined,
   }
 }
 
-const damaged = (key: string) => new WalletError("unknown", `backup rotation ${key} is damaged`)
+/**
+ * What telemetry reports of such a row: its latest funding's saved outcome, else that funding
+ * joined to `ops` as {@link fundingState} reads it. `pending` only when the Operations could not be
+ * read; `unknown` when the funding names no Operation.
+ */
+export function unreadableRow(
+  { funding, ...row }: UnreadableRotationRead,
+  ops: OperationIndex | undefined,
+): UnreadableRotationRow {
+  if (typeof funding === "string") return { ...row, outcome: funding }
+  const { outcome, operationId, session, expiresAtMs } = funding
+  if (outcome) return { ...row, outcome }
+  if (operationId === undefined) return { ...row, outcome: "unknown" }
+  if (!ops) return { ...row, outcome: "pending" }
+  const entry = {
+    operationId,
+    ...(session !== undefined && { session }),
+    ...(expiresAtMs !== undefined && { expiresAtMs }),
+  }
+  return { ...row, outcome: fundingState(entry, ops) }
+}
+
+const damaged = (key: string) =>
+  new WalletError("backupPasskey.recordDamaged", `backup rotation ${key} is damaged`)
 
 /** A stored record every reader can act on, or a throw that fails the read. */
 export function rotationRecordOf(value: unknown, key: string): BackupRotationRecord {
@@ -897,28 +1082,38 @@ export function rotationRecordOf(value: unknown, key: string): BackupRotationRec
 
 export function createBackupRotations({
   db,
+  after,
   onUnreadable,
 }: {
   db: Database
+  /**
+   * The opens of the withdrawals and the Operations: the version step reads each funding's
+   * withdrawal row and writes an Operation for each send still in flight.
+   */
+  after?: Promise<unknown>
   /** Hears a saved row that fails its check, before the read fails. */
-  onUnreadable?(row: UnreadableRotationRow): void
+  onUnreadable?(row: UnreadableRotationRead): void
 }): BackupRotations {
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
     // A hook that throws must not replace the damaged-row error the read fails with.
-    bestEffortSync(() => onUnreadable?.(unreadableRow(value)), undefined)
+    bestEffortSync("invariant", () => onUnreadable?.(unreadableRead(value)), undefined)
     throw damaged(key)
   }
   const records = strictRecords(db, {
     prefix: "acct/backupRotations",
+    version: 2,
+    after,
     field: "owner",
     check: rotationRecordOf,
     checkSaved: saved,
-    migrate: (from, w, store) => migrateBackupRotations(from, w, store, saved),
+    migrate: (from, w, store) =>
+      migrateBackupRotations(from, w, store, { db, toRecord: saved, reads: isRecord }),
   })
   return {
-    ...records,
-    put: async (record) => void (await records.update(record.owner, () => record)),
-    remove: async (owner) => void (await records.removeIf(owner, () => true)),
+    ready: records.ready,
+    view: records.view,
+    get: records.get,
+    apply: (owner, event) => records.apply(owner, (current) => rotationTransition(current, event)),
   }
 }

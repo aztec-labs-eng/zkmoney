@@ -41,6 +41,7 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
       "paylinkEmail",
       "obsidionAccountAlpha",
       "linkLocator",
+      "noticeboard",
       "oxideToken",
     ] as const
   ).map((contract) => [contract, tagged(contract)]),
@@ -60,6 +61,7 @@ const CLASS_IDS: Record<string, string> = {
   paylinkEmail: CLASS(8),
   obsidionAccountAlpha: CLASS(9),
   linkLocator: CLASS(11),
+  noticeboard: CLASS(12),
 }
 
 const POLICY_MANIFEST = {
@@ -81,7 +83,6 @@ const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSlic
     passwordFPC: L2(6),
   },
   claimFpcMeta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
-  zkJwtVkeyHash: hex(0x2e, 32),
   ...overrides,
 })
 
@@ -106,6 +107,7 @@ describe("manifest artifact mapping", () => {
       paylinkEmail: tagged("paylinkEmail"),
       obsidionAccountAlpha: tagged("obsidionAccountAlpha"),
       linkLocator: tagged("linkLocator"),
+      noticeboard: tagged("noticeboard"),
     })
   })
 
@@ -139,15 +141,21 @@ describe("manifest slice", () => {
         paylinkEmail: { classId: CLASS(8) },
         obsidionAccountAlpha: { classId: CLASS(9) },
         linkLocator: { classId: CLASS(11) },
+        noticeboard: { classId: CLASS(12) },
       },
-      vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
     })
   })
 
   it("gives the class-only entries a class id and no address", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha", "linkLocator"]) {
+    for (const name of [
+      "paylinkDirect",
+      "paylinkEmail",
+      "obsidionAccountAlpha",
+      "linkLocator",
+      "noticeboard",
+    ]) {
       expect(contracts[name]).not.toHaveProperty("address")
       expect(contracts[name]).toHaveProperty("classId")
     }
@@ -246,13 +254,12 @@ describe("manifest envelope", () => {
       oxide,
     })
     expect(written.contracts.accountFactory).toBeUndefined()
-    expect(written.vkeys.zkJwtVkeyHash).toEqual(hex(0x2e, 32))
   })
 
   it("keeps the oxide block out of the slice the publisher merges", () => {
     const slice = buildManifestSlice(testnetInput())
 
-    expect(Object.keys(slice)).toEqual(["contracts", "vkeys"])
+    expect(Object.keys(slice)).toEqual(["contracts"])
     expect(Object.keys(envelope())).toContain("oxide")
   })
 
@@ -322,7 +329,6 @@ describe("readSeedEnvelope", () => {
       policyManifest: POLICY_MANIFEST,
     })
     expect(fresh.contracts).toHaveProperty("sponsorFPC")
-    expect(fresh.vkeys).toHaveProperty("zkJwtVkeyHash")
     rmSync(dir, { recursive: true, force: true })
   })
 

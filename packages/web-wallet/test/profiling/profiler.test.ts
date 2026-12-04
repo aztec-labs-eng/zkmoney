@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { profiler } from "../../src/profiling"
+import { Profiler } from "../../src/profiling"
 import { installFetchInterceptor } from "../../src/profiling/interceptors"
+
+/** The suite's profiler, as the panel builds one for its page. */
+const profiler = new Profiler()
 
 /** One recording, so a test asserts on the spans its own body produced. */
 async function record(run: () => Promise<void> | void) {
@@ -185,6 +188,48 @@ describe("instrumentWallet", () => {
     })
 
     expect(names(report)).toContain("getBlockNumber")
+  })
+
+  it("logs a method it cannot wrap with its name, and leaves it unwrapped", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const node = {}
+    Object.defineProperty(node, "getBlockNumber", { value: async () => 7, enumerable: true })
+    const wallet: any = { node }
+
+    profiler.instrumentWallet(wallet)
+    const report = await record(async () => {
+      expect(await wallet.node.getBlockNumber()).toBe(7)
+    })
+
+    expect(names(report)).toEqual([])
+    expect(warn).toHaveBeenCalledWith(
+      "[unknown]",
+      expect.objectContaining({ code: "unknown", detail: "node.getBlockNumber" }),
+    )
+    warn.mockRestore()
+  })
+
+  it("logs a reference it cannot repoint at a facade with its key, and leaves it as it was", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const target = { getBlockNumber: async () => 3 }
+    const trapped = new Proxy(target, {
+      get: (t, p) => {
+        const v = Reflect.get(t, p)
+        return typeof v === "function" ? v.bind(t) : v
+      },
+    })
+    const pxe = {}
+    Object.defineProperty(pxe, "cachedNode", { value: trapped, enumerable: true })
+    const wallet: any = { pxe }
+
+    profiler.instrumentWallet(wallet)
+
+    expect(wallet.pxe.cachedNode).toBe(trapped)
+    expect(warn).toHaveBeenCalledWith(
+      "[unknown]",
+      expect.objectContaining({ code: "unknown", detail: "cachedNode" }),
+    )
+    warn.mockRestore()
   })
 
   it("skips a queue-like object, whose blocking get() is idle time rather than work", async () => {

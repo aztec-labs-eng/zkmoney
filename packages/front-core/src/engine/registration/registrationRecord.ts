@@ -1,5 +1,5 @@
 /**
- * The record behind deposit-gated tag registration (registration-fee.md: registration by deposit),
+ * The record behind deposit-gated tag registration,
  * one per registration SIPA. It is created before the deposit address shows and closed when the
  * Registry settles the name. It holds no bearer material: the NameClaim and the consent signature
  * are re-requestable or re-derivable, so it stays valid in plain storage.
@@ -24,6 +24,19 @@ export interface PendingRegistrationR1Key {
   qy: Hex
 }
 
+/** A backup passkey the registration installs beside the device passkey, as a backup add names it. */
+export interface PendingRegistrationBackup {
+  pubkey: PendingRegistrationR1Key
+  /** The raw credential id. */
+  credentialId: Hex
+  /** The wallet key sealed under the backup passkey's PRF output. */
+  envelope: Hex
+  /** The backup's recovery pointer, sealed under its PRF output when it was made. */
+  pointer?: Hex
+  /** The authenticator stores nothing, so the tag's credential list names its id. */
+  nonDiscoverable?: true
+}
+
 export interface PendingRegistrationRecord {
   /** Predicted L1 OxideAccount (the record's `owner`). */
   account: string
@@ -38,19 +51,26 @@ export interface PendingRegistrationRecord {
   /** The passkey credential id (base64url) the install records as the r1 key's metadata — pinned so a
    *  resumed rebuild is identical. */
   credentialId?: string
+  /** The authenticator behind `credentialId` stores nothing, so the tag's credential list names it. */
+  nonDiscoverable?: true
+  /** The backup passkey the install adds after the r1 key — pinned so a resumed rebuild is identical. */
+  backup?: PendingRegistrationBackup
   /** Chain the session started on; a tick under a different chain no-ops. */
   l1ChainId: number
 
   // ── registration SIPA custody ──────────────────────────────────────────
   /** The registration SIPA a sender funds — the deposit address whose sweep registers the name. */
   sipaAddress: string
-  /** The exact fee (base units, decimal string) and the allowlisted funder the SIPA address commits
-   *  to; the sweep pays exactly these. */
+  /** The exact fee (base units, decimal string) the SIPA address commits to; the sweep pays it. */
   fee: string
-  beneficiary: Hex
+  /** Written by older builds; nothing reads it. */
+  beneficiary?: Hex
   /** The fee token the deposit must be paid in (`RegistrationController.FEE_TOKEN`). */
   depositToken: Hex
-  /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
+  /**
+   * Whether the initial broadcast to relayers was sent: set once the node took it, before it lands.
+   * Whether it landed is the address's broadcast job in `sipaDeposits`.
+   */
   broadcast: boolean
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number
@@ -91,6 +111,10 @@ export interface PendingRegistrationRecord {
   notice?: { recovery?: true; acknowledged?: true }
   /** The quote ran out with the deposit still owed. */
   lapsedAt?: number
+  /** ms epoch the wallet last re-derived another address from this record's committed intent: the
+   *  deployment that minted it was replaced, so no sweep this wallet signs lands there and its
+   *  deposit is only recovered. Cleared when the derivation lands here again. */
+  retiredAt?: number
 }
 
 /** A transaction this wallet sent, with its sender and nonce when the node reported them. */

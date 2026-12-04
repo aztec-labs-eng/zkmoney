@@ -75,9 +75,7 @@ In the repository settings, create the environment from the table above and set:
 | Variable | `WEB_WALLET_NETWORK` | `testnet` or `mainnet` |
 | Variable | `WEB_WALLET_CONFIG_PROFILE_URL` | `https://cdn.<zone>/profiles/v5/current.json` |
 | Variable | `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID` | `<env>-v5` |
-| Variable | `WEB_WALLET_ACCOUNT_SERVICE_URL` | `https://account.<zone>` |
-| Variable | `WEB_WALLET_ADMISSION_GATE` | `true` |
-| Variable | `WEB_WALLET_GOOGLE_CLIENT_ID`, `WEB_WALLET_PREDICATE_VERIFICATION_HASH`, `WEB_WALLET_PREDICATE_CHAIN` | Tier values. Mainnet refuses to build without Predicate |
+| Variable | `WEB_WALLET_PREDICATE_VERIFICATION_HASH`, `WEB_WALLET_PREDICATE_CHAIN` | Tier values. Mainnet refuses to build without Predicate |
 | Secret | `WEB_WALLET_NODE_URL`, `WEB_WALLET_NODE_API_KEY`, `WEB_WALLET_V5_ARCHIVE_NODE_URL`, `WEB_WALLET_L1_RPC_URL` | Endpoints baked into the wallet build; the archive URL names the archive node or snapshot service where the migration reads the retired v5 rollup |
 
 Set the environment's deployment branch policy: `dev` allows the branches you deploy from; `staging` allows `main` and `v6` branches plus `rc-*` tags; `production` admits protected `v*` tags and `main` for code-only dispatches. Prod releases also need the `release-production` environment with required reviewers and the deployer GitHub App's secrets, `DEPLOYER_APP_ID` and `DEPLOYER_APP_PRIVATE_KEY`. `Release Prod` uses that app to push the protected `v*` tag.
@@ -150,7 +148,7 @@ Run it on the bastion, not through a tunnel: it writes `RDS_ENDPOINT` into each 
 Wire the account-service signer first:
 
 - **staging, prod:** derive the KMS key's address and have the `Registry`'s domain owner authorize it. See [Verify the domain-owner address](services.md#verify-the-domain-owner-address).
-- **dev:** the raw `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY` must already be the `Registry`'s domain owner, and the Oxide manifest entry's `fpcBeneficiary` and `fpcBeneficiarySalt` must match the address derived from dev's `CLAIM_FPC_PASSWORD`. The deploy refuses a mismatch before sending any transaction. Ask Oxide for a dev-compatible manifest entry; the staging entry cannot be reused.
+- **dev:** the raw `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY` must already be the `Registry`'s domain owner, and the `passwordHash` in dev's ClaimFPC seeds (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`) must be the hash of dev's `CLAIM_FPC_PASSWORD` (the l1-deployer's `claim_fpc_password_hash` command). The manifest entry's `fpcBeneficiary` derives from that seed, and the deploy refuses a mismatch before sending any transaction.
 
 Then deploy everything except the wallet. This is the first profile for this tier, so tick `bootstrap_generation`:
 

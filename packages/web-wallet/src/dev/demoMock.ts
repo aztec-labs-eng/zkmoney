@@ -4,12 +4,14 @@
  */
 import type { Address } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
-import type { BridgeInProvider, Session } from "@obsidion/front-core"
+import { clockPasses, type BridgeInProvider, type Session } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import type { PageScreens } from "../app/sessionDeps"
-import type { PageLoaders } from "../app/pageChain"
-import type { SavedL1Wallet } from "../session/savedL1Wallets"
-import { acrossBridge } from "../session/walletChains"
+import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { SipaPredictions } from "./fakeL1Rpc"
+import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 export interface DemoMock {
   loaders: Partial<PageLoaders>
@@ -19,8 +21,13 @@ export interface DemoMock {
   connected: boolean
   /** The private balance, atomic DAI, in place of the scenario's. */
   balance?: bigint
-  /** Writes the mock's records and starts its journey; resolves to where its screen opens. */
-  seed(session: Session): Promise<PageScreens>
+  /** The deposit screen's fixture address, in place of the demo's. */
+  demoDepositAddress?: (tag: string) => ShownAddress
+  /**
+   * Writes the mock's records and starts its journey; resolves to where its screen opens. A record
+   * whose sweep the fake Registry must predict registers its address in `predictions`.
+   */
+  seed(session: Session, predictions: SipaPredictions): Promise<PageScreens>
 }
 
 /** A saved recipient's L1 wallet contact. */
@@ -51,14 +58,15 @@ export async function seedSavedWallets(session: Session, wallets: SavedL1Wallet[
     })
 }
 
-/** Runs each step `at` ms from now on the page's pace, until the page is leaving. */
+/** Runs each step `at` ms from now on the page's clock, until the page is leaving. */
 export function playJourney(
   session: Session,
   steps: { at: number; run: () => Promise<unknown> }[],
 ) {
+  const { now, seconds } = session.page
   for (const { at, run } of steps)
-    session.page.pace.after(at, () => {
-      if (!session.leaving.get()) void bestEffort("unknown", run())
+    void clockPasses(seconds, now() + at).then(() => {
+      if (session.leaving.get() === "no") void bestEffort("unknown", run())
     })
 }
 

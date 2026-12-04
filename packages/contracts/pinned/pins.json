@@ -45,8 +45,12 @@
     }
   },
   "broadcaster_contract": {
-    "dir": "vendor/oxide/noir-projects/broadcaster_contract",
-    "upstream": "broadcaster_contract",
+    "dir": "packages/contracts/contracts/broadcaster_contract",
+    "source": "b19ab9aec2ff47e7b69cd385fb8b6972f254171ce6a398e624395f327cb014de",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
     "artifacts": {
       "broadcaster_contract-Broadcaster.json": {
         "sha256": "9838abfe4563bcd60ef69cc2651355157641be278e7e7c919c0234b04c59e75e",
@@ -140,6 +144,36 @@
       }
     }
   },
+  "name_notification_test_contract": {
+    "dir": "packages/contracts/contracts/name_notification_test_contract",
+    "source": "bc516aedf2d8fe23b6068886d94ace3155381bdd239e54ad89e7b6c56031514e",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "name_notification_test_contract-NameNotificationTest.json": {
+        "sha256": "61b353cdf85725f9c6ff8ed625acd3e79e7aecdeb08bd7bef65cc492fa8012ff",
+        "classId": "0x08ac5f1652e91af9f0c8891a92e2f6e8f880a67d0944ae54a108fbdbdb3e8c07"
+      }
+    }
+  },
+  "noticeboard": {
+    "dir": "packages/contracts/contracts/noticeboard",
+    "source": "00ada7d5f76b9c47935400815235d197ddd41562a7f3f96ec95ccb1aee707b89",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
+    "artifacts": {
+      "noticeboard-Noticeboard.json": {
+        "sha256": "32a3eaf7b57c61400c3812a459ddd8b792eed3bae90e0d3a6bad78df376e8036",
+        "classId": "0x0908b491db19855adeee78574422f57622823f7cfd91e0ee69c9331da848700f"
+      }
+    }
+  },
   "oidc_key_registry": {
     "dir": "packages/contracts/contracts/oidc_key_registry",
     "source": "6958a0a0f0042bb0706b0e59c3052864e7bdce5fd30f4442b0d9c4a9232ed4eb",
@@ -222,6 +256,26 @@
       "paylink_email-PaylinkEmail.json": {
         "sha256": "0dcbd59f914c219c5625c5db91c94c2f9e31f916f90cc33ab94436241afedfa6",
         "classId": "0x009eadb30bac16703cd1043228f746ed771d483caca544b7a5c825f905addbc6"
+      }
+    }
+  },
+  "resolver_circuit": {
+    "dir": "packages/contracts/circuits/resolver_circuit",
+    "source": "0f2d8d1e99b4ae94fccd00e92cf81ec26a10887a27e63d3d1ecaa39fb5fb46f3",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/noir_bigcurve@v0.14.0:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "resolver_circuit.json": {
+        "sha256": "a7c180ab87199d26746d8b754858d949c1b3b8e38ace61fbb8e32555f332b2ab"
+      },
+      "vk": {
+        "sha256": "eb25b6a343d846d1db78aa3b384cf77ba1371c7a37322a7ffdb7bbc66e29c7e1"
       }
     }
   },

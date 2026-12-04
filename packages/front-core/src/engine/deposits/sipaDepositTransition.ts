@@ -94,17 +94,15 @@ export type SipaDepositEvent =
   | { type: "broadcastOwed"; address: string; owed: OwedBroadcast; at: number }
   /** The user asked for another try: clears a queued broadcast's backoff and failure count. */
   | { type: "broadcastRetry" }
-  | { type: "broadcastProving"; operationId?: string }
-  /** The proven tx's hash, saved before the node takes the tx. */
-  | { type: "broadcastHash"; txHash: string }
-  /** The node took the tx whose hash the record holds. */
-  | { type: "broadcastSent"; txHash: string }
+  | { type: "broadcastProving"; operationId: string }
+  /** The attempt's Operation holds the proven tx's hash, saved before the node takes the tx. */
+  | { type: "broadcastSent" }
   | { type: "broadcastLanded" }
   /** The attempt failed: back to the queue after a backoff. */
   | { type: "broadcastFailed"; failure: Failure; at: number }
   /** Not possible yet: tried again at `until`. */
   | { type: "broadcastDeferred"; until: number; wait?: SipaBroadcastWait }
-  /** A page stopped mid-attempt: the chain decides a known hash, anything else is owed again. */
+  /** A page stopped mid-attempt, before its hash was saved: owed again. */
   | { type: "broadcastInterrupted" }
   /** Nothing is left to publish: the broadcast leaves the record. */
   | { type: "broadcastAbandoned" }
@@ -128,8 +126,7 @@ const BEFORE_SWEEP: ReadonlySet<SIPADepositPhase> = new Set([
   "broadcast",
 ])
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const CREATIONS = new Set<SipaDepositEvent["type"]>([
+const CREATIONS: ReadonlySet<SipaDepositEvent["type"]> = new Set([
   "derived",
   "seeded",
   "rotationSeeded",
@@ -282,7 +279,8 @@ function markShown(job: SipaBroadcast, at: number): SipaBroadcast {
 }
 
 function owe(job: SipaBroadcast | undefined, owed: OwedBroadcast, at: number): SipaBroadcast {
-  if (!job) return { ...owed, createdAt: at, state: owed.txHash ? "sent" : "queued", failures: 0 }
+  if (!job)
+    return { ...owed, createdAt: at, state: owed.operationId ? "sent" : "queued", failures: 0 }
   const seen = owed.shownAt === undefined ? job : markShown(job, owed.shownAt)
   return owed.fundedAt === undefined ? seen : markFunded(seen, owed.fundedAt)
 }
@@ -314,7 +312,6 @@ function republish(
         fundedAt: at,
         failures: 0,
         retryAt: undefined,
-        txHash: undefined,
         failure: undefined,
         wait: undefined,
         operationId: undefined,
@@ -324,7 +321,7 @@ function republish(
 
 /**
  * A broadcast's next state: `null` when it leaves the record, `undefined` when it stays as it is.
- * A landed broadcast is final but for a republish; `sent` takes the hash already saved.
+ * A landed broadcast is final but for a republish; only a proving one is sent.
  */
 function broadcastTransition(
   record: SipaDeposit,
@@ -345,14 +342,11 @@ function broadcastTransition(
         ...job,
         state: "proving",
         retryAt: undefined,
-        txHash: undefined,
         wait: undefined,
-        operationId: event.operationId ?? job.operationId,
+        operationId: event.operationId,
       }
-    case "broadcastHash":
-      return job.txHash === event.txHash ? undefined : { ...job, txHash: event.txHash }
     case "broadcastSent":
-      return job.txHash ? { ...job, state: "sent", txHash: event.txHash } : undefined
+      return job.state === "proving" ? { ...job, state: "sent" } : undefined
     case "broadcastLanded":
       return { ...job, state: "landed", retryAt: undefined }
     case "broadcastFailed": {
@@ -363,14 +357,13 @@ function broadcastTransition(
         failures,
         failure: event.failure,
         wait: undefined,
-        txHash: undefined,
         retryAt: event.at + retryDelay(failures),
       }
     }
     case "broadcastDeferred":
       return { ...job, state: "queued", wait: event.wait, retryAt: event.until }
     case "broadcastInterrupted":
-      return job.state === "proving" ? { ...job, state: job.txHash ? "sent" : "queued" } : undefined
+      return job.state === "proving" ? { ...job, state: "queued" } : undefined
     case "broadcastAbandoned":
       return null
   }
@@ -595,4 +588,9 @@ export function isUnfundedSipaDeposit(record: SipaDeposit): boolean {
     !record.sweepTxHash &&
     !record.inboxIndex
   )
+}
+
+/** The phase a deposit shows: an address nobody has sent to yet awaits funds, whatever its phase. */
+export function shownSipaPhase(record: SipaDeposit): SIPADepositPhase {
+  return isUnfundedSipaDeposit(record) ? "resolved" : record.phase
 }

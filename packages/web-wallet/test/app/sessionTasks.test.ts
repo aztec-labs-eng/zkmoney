@@ -1,30 +1,40 @@
 // @vitest-environment node
 // What an account session's tasks read from its deps when they run, not when they are built.
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   encodeRecord,
   fixed,
   memoryBackend,
+  memoryStore,
   openDatabase,
-  registrationId,
   openSession,
+  registrationId,
   type SessionDeps,
   type SessionFeatures,
+  stashClaimLink,
 } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
+import { webFront, webPorts } from "../../src/app/sessionTasks"
+import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import type { FrontPorts, TaskGroup } from "@obsidion/wallet-features/flows/sessionFront"
+import type { MessagingClient, MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"
+import { PreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import type { WebWalletConfig } from "../../src/config/env"
-import { setUpgradeStatus } from "../../src/features/migration/migrationDialog"
-import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
-import { stashClaimLink } from "../../src/features/paylink/claimStash"
-import { linkIdentity } from "../../src/features/paylink/linkIdentity"
-import { TICKET_CLAIM_IO } from "../../src/features/paylink/ticketClaim"
+import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
+import { checkUpgradeLock } from "@obsidion/wallet-features/flows/migration/upgradeLock"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+import { TICKET_CLAIM_IO } from "@obsidion/wallet-features/flows/paylink/ticketClaim"
+import { platformStorage } from "../../src/platform/storage/platformStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
-import { PAYLINK_FRAGMENT } from "../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../wallet-features/test/fixtures/scanPayloads"
 import { testPage } from "../support/page"
+import { testDemo } from "../support/demo"
 import { pendingRecord } from "../support/registrationFixtures"
 
 type Core = Parameters<SessionDeps["features"]>[0]
 const WALLET = { networkId: "0xnet" }
+const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L2_ADDRESS = `0x${"0a".repeat(32)}` as const
 const ACCOUNT = { getAddress: () => ({ toString: () => L2_ADDRESS }) }
 const ends: (() => void)[] = []
@@ -35,9 +45,18 @@ afterEach(() => {
 })
 
 /** An account's session whose wallet, account and token are ready, running only `names`. */
-function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<SessionDeps> = {}) {
+function open(
+  names: string[] | "all",
+  over: Partial<Core> = {},
+  sessionOver: Partial<SessionDeps> = {},
+  {
+    front,
+    secretKey,
+  }: { front?: (page: SessionDeps["page"]) => SessionFront; secretKey?: Fr } = {},
+) {
   let services: SessionFeatures["parts"] | undefined
   let tasks: SessionFeatures["tasks"] = []
+  let listed: string[] = []
   const features = (core: Core) => {
     const ready = {
       ...core,
@@ -45,39 +64,163 @@ function open(names: string[], over: Partial<Core> = {}, sessionOver: Partial<Se
       token: fixed("token", {}),
       ...over,
     }
-    const real = page.features(ready as unknown as Core)
+    const real = (front ? sessionTasks(page.page, front(page.page)) : page.features)(
+      ready as unknown as Core,
+    )
     services = real.parts
-    tasks = real.tasks.filter((t) => names.includes(t.name))
+    listed = real.tasks.map((t) => t.name)
+    tasks = names === "all" ? real.tasks : real.tasks.filter((t) => names.includes(t.name))
     return { ...real, tasks }
   }
-  const page = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
-  const previous = {
-    serve: () => () => {},
-    locate: vi.fn(async () => undefined),
-    registeredAddress: async () => undefined,
-    readHistory: async () => true,
-  }
+  const page = pageSessionDeps(testPage()).open({ id: "a", prefix: "a." })
   const deps: SessionDeps = {
     ...page,
     database: openDatabase(memoryBackend()),
     wallet: fixed("wallet", WALLET) as never,
-    signIn: { ...page.signIn!, previousAccount: previous },
     features,
     ...sessionOver,
   }
   const activeSince = vi.spyOn(deps.page.activeSince, "get").mockReturnValue(5)
   const getSecretKey = vi
     .spyOn(deps.page.auth, "getSecretKey")
-    .mockResolvedValue(undefined as never)
+    .mockResolvedValue(secretKey as never)
   const session = openSession(deps)
   ends.push(session.close)
-  return { session, services: services!, tasks, previous, activeSince, getSecretKey }
+  return { session, services: services!, tasks, listed, activeSince, getSecretKey }
 }
 
 describe("an account session's tasks", () => {
-  it("look for the previous account through the page's watcher, in the session's wallet", async () => {
-    const { previous } = open(["previousAccountFind"])
-    await vi.waitFor(() => expect(previous.locate).toHaveBeenCalledWith(WALLET))
+  // The order the web's session listed its Tasks in before the shared front picked them by group.
+  it("list every Task in the web's order when the front picks no group", () => {
+    expect(open([]).listed).toEqual([
+      "bridgeInTracker",
+      "bridgeInRebuild",
+      "sipaBroadcasts",
+      "fpcRefuel",
+      "registrationDetection",
+      "registrationIdentity",
+      "registrationRefunds",
+      "registrationSavedFunding",
+      "registrationEntry",
+      "registrationRederive",
+      "registrationHeal",
+      "sipaCheck",
+      "sipaScan",
+      "sipaClaim",
+      "sipaPool",
+      "receiveCode",
+      "backupRotation",
+      "reorg",
+      "operationsSettle",
+      "interruptedSweep",
+      "xmtpStream",
+      "xmtpProbe",
+      "xmtpSweep",
+      "xmtpCatchUp",
+      "transferScan",
+      "withdrawalRescan",
+      "savingsLookup",
+      "settleMoves",
+      "replayMoves",
+      "oldVersionWithdrawals",
+      "historicActivity",
+      "historicContacts",
+      "paylinkSweep",
+      "ticketClaim",
+      "movedAccountCatchUp",
+      "oldVersionsByRecord",
+      "walletOpenedReport",
+      "previousAccountFind",
+      "previousAccountHistory",
+      "previousAccountScan",
+      "provingMarks",
+      "withdrawReports",
+      "backupReports",
+      "notificationStamps",
+      "claimReversalReports",
+      "backupAddEndingReports",
+      "payerApprovals",
+      "ensContactNames",
+    ])
+  })
+
+  it("build the SIPA parts with no request but the page's manifest while no SIPA Task is listed", async () => {
+    const asked: string[] = []
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(String(url))
+      throw new Error("offline")
+    })
+    const { listed, services } = open(
+      "all",
+      {},
+      {},
+      {
+        front: (page) => webFront(page, { ...webPorts(testDemo()), run: new Set() }),
+        secretKey: Fr.random(),
+      },
+    )
+    // The SIPA keys build with the account's key: their one read is the page's manifest.
+    await vi.waitFor(() => expect(services.sipaKeys!.get().status).toBe("failed"))
+    expect(listed).toEqual([])
+    expect(new Set(asked)).toEqual(new Set([MANIFEST_URL]))
+  })
+
+  it("need the catch-up and wallet-opened ports only while the groups that read them run", () => {
+    const { catchUp, markWalletOpened, ...phone } = webPorts(testDemo())
+    const front = (ports: FrontPorts) => ({
+      front: (page: SessionDeps["page"]) => webFront(page, ports),
+    })
+    const stage2 = new Set<TaskGroup>([
+      "scan",
+      "linkSweep",
+      "reorg",
+      "operations",
+      "provingMarks",
+      "fees",
+    ])
+    expect(open([], {}, {}, front({ ...phone, run: stage2 })).listed).toEqual([
+      "fpcRefuel",
+      "reorg",
+      "operationsSettle",
+      "interruptedSweep",
+      "transferScan",
+      "paylinkSweep",
+      "provingMarks",
+    ])
+    expect(() => open([], {}, {}, front({ ...phone, catchUp }))).toThrow(
+      expect.objectContaining({
+        code: "config.invalid",
+        detail: expect.stringContaining("markWalletOpened"),
+      }),
+    )
+    expect(() => open([], {}, {}, front({ ...phone, markWalletOpened }))).toThrow(
+      expect.objectContaining({
+        code: "config.invalid",
+        detail: expect.stringContaining("catchUp port"),
+      }),
+    )
+  })
+
+  it("look for the previous account through the session's watcher, in the session's wallet", async () => {
+    const locate = vi.spyOn(PreviousAccountWatcher.prototype, "locate").mockResolvedValue(undefined)
+    open(["previousAccountFind"])
+    await vi.waitFor(() => expect(locate).toHaveBeenCalledWith(WALLET))
+  })
+
+  it("give each account session a previous-account watcher of its own", () => {
+    const first = open([]).services.previousAccount
+    const second = open([]).services.previousAccount
+    expect(first).toBeInstanceOf(PreviousAccountWatcher)
+    expect(second).toBeInstanceOf(PreviousAccountWatcher)
+    expect(second).not.toBe(first)
+  })
+
+  it("stop the session's previous-account watcher when the session closes", () => {
+    const stop = vi.spyOn(PreviousAccountWatcher.prototype, "stop")
+    const { session } = open([])
+    expect(stop).not.toHaveBeenCalled()
+    session.close()
+    expect(stop).toHaveBeenCalledTimes(1)
   })
 
   it("end the operations interrupted before the tab became active, as of that time", async () => {
@@ -98,7 +241,8 @@ describe("an account session's tasks", () => {
     [
       "the account's upgrade lock is read",
       true,
-      (config: WebWalletConfig) => checkUpgradeLock(config, L2_ADDRESS),
+      (config: WebWalletConfig) =>
+        checkUpgradeLock({ config, platform: { storage: platformStorage } }, L2_ADDRESS),
     ],
     [
       "the upgrade check ends",
@@ -152,5 +296,60 @@ describe("an account session's tasks", () => {
     const passes = chainSeconds.mock.calls.length
     await (saved ? change(session.page.config) : save())
     await vi.waitFor(() => expect(chainSeconds.mock.calls.length).toBeGreaterThan(passes))
+  })
+})
+
+describe("an account session's messaging", () => {
+  /** An account's session over a front whose every client build is kept, with its page's showing. */
+  function messagingSession() {
+    const clients: { closed: boolean }[] = []
+    const messaging: MessagingPort = {
+      supported: true,
+      deriveDbKey: async () => new Uint8Array(32),
+      createClient: async () => {
+        const client = { closed: false, close: () => void (client.closed = true) }
+        clients.push(client)
+        return client as unknown as MessagingClient
+      },
+      deviceSync: false,
+      allowNonContactRequests: () => true,
+    }
+    const shown = memoryStore(true)
+    const { session } = open(
+      [],
+      {},
+      { visible: shown.readonly },
+      { front: (page) => webFront(page, { ...webPorts(testDemo()), messaging }) },
+    )
+    return { session, shown, clients }
+  }
+
+  /** Long enough for a build that may start to reach its client. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+  it("builds the client only while the page shows and once the first balance is read, and a hide closes it", async () => {
+    const { session, shown, clients } = messagingSession()
+    await settle()
+    expect(clients).toEqual([])
+
+    shown.set(false)
+    session.milestones.mark("firstBalance")
+    await settle()
+    expect(clients).toEqual([])
+
+    shown.set(true)
+    await vi.waitFor(() => expect(clients).toHaveLength(1))
+    shown.set(false)
+    await vi.waitFor(() => expect(clients[0]!.closed).toBe(true))
+  })
+
+  it("closes the client when the session closes", async () => {
+    const { session, clients } = messagingSession()
+    session.milestones.mark("firstBalance")
+    await vi.waitFor(() => expect(clients).toHaveLength(1))
+
+    session.close()
+
+    await vi.waitFor(() => expect(clients[0]!.closed).toBe(true))
   })
 })

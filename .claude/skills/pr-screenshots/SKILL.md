@@ -50,7 +50,7 @@ For a state that needs clicks or typed text, run a plan from `scripts/ui-capture
 
 ## 2. Capture a screen that no demo route opens
 
-Some screens have no demo route, for example the upgrade sheets in `src/features/cutover/sheets.tsx`. Mount such a screen on its own page, in `packages/web-wallet`, and capture that page with `pnpm ui:capture`.
+Some screens have no demo route, for example the upgrade sheets in `src/ui/cutover/sheets.tsx`. Mount such a screen on its own page, in `packages/web-wallet`, and capture that page with `pnpm ui:capture`.
 
 Do not commit the two files that these steps write.
 
@@ -59,7 +59,7 @@ Do not commit the two files that these steps write.
 
    ```tsx
    import { createRoot } from "react-dom/client"
-   import { MoveFundsSheet } from "./src/features/cutover/sheets"
+   import { MoveFundsSheet } from "./src/ui/cutover/sheets"
    import "../design-system/src/styles/styles.css"
    import "../design-system/src/styles/cards-modals.css"
 
@@ -116,7 +116,7 @@ Link each image through the commit, not the branch, and add `?raw=true`:
 ```markdown
 | Before (402x879) | After (402x879) |
 |---|---|
-| ![Before: the text touches the border](https://github.com/aztec-labs-eng/obsidion-wallet/blob/<commit>/before-402x879.png?raw=true) | ![After: space between the border and the text](https://github.com/aztec-labs-eng/obsidion-wallet/blob/<commit>/after-402x879.png?raw=true) |
+| ![Before: the text touches the border](https://github.com/aztec-labs-eng/zkmoney/blob/<commit>/before-402x879.png?raw=true) | ![After: space between the border and the text](https://github.com/aztec-labs-eng/zkmoney/blob/<commit>/after-402x879.png?raw=true) |
 ```
 
 Write each alt text as the difference that a person sees. The repository is internal, so a request without a GitHub login gets `404`. Do not delete the `-pr-assets` branch: the PR loads its images from that commit.

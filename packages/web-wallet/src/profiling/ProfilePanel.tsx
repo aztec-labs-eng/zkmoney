@@ -15,13 +15,20 @@
  * must read the same in every build, and it must not shift when the design system moves.
  */
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react"
+import { useState, useCallback, useRef, useMemo } from "react"
 import { createPortal } from "react-dom"
-import { serviceStatus } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { profiler, type ProfileReport, type ProfileRecord, type Category } from "./index"
+import {
+  Profiler,
+  openProfilerFlow,
+  type ProfileReport,
+  type ProfileRecord,
+  type Category,
+} from "./index"
 import { useSession } from "../session/session"
-import { useDomEffect } from "../ui/useDomEffect"
+import { useDomEffect } from "../ui/parts/useDomEffect"
+import { useScreenFlow } from "../ui/parts/useScreenFlow"
+import { fmt } from "../lib/fmt"
+import copy from "./ProfilePanel.copy"
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -48,7 +55,7 @@ const CATEGORY_COLORS: Record<Category, string> = {
 }
 
 /** Format milliseconds as a human-readable duration. */
-const fmt = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms.toFixed(1)}ms`)
+const fmtMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms.toFixed(1)}ms`)
 
 // ─── Shared chrome ───────────────────────────────────────────────────────────
 
@@ -483,7 +490,7 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
       ctx.lineTo(x, CHART_HEIGHT)
       ctx.stroke()
       ctx.fillStyle = "rgba(255,255,255,0.25)"
-      ctx.fillText(fmt(t), x + 3, 10)
+      ctx.fillText(fmtMs(t), x + 3, 10)
     }
 
     for (const item of layout) {
@@ -531,7 +538,7 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
           ROW_H,
         )
         ctx.clip()
-        ctx.fillText(`${r.name} ${fmt(r.duration)}`, Math.max(0, x) + textOffset, y + ROW_H - 6)
+        ctx.fillText(`${r.name} ${fmtMs(r.duration)}`, Math.max(0, x) + textOffset, y + ROW_H - 6)
         ctx.restore()
       }
     }
@@ -755,9 +762,13 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
       {/* Toolbar */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
         <span style={{ fontSize: 9, color: "rgba(255,255,255,0.4)", flexGrow: 1 }}>
-          {fmt(totalMs)} total · {filtered.length} spans
-          {zoom > 1 ? ` · ${zoom.toFixed(1)}x zoom` : ""} · drag to pan · wheel to scroll ·
-          ctrl+wheel or shift+drag to zoom
+          {zoom > 1
+            ? fmt(copy.waterfall.statusZoomed, {
+                total: fmtMs(totalMs),
+                spans: filtered.length,
+                zoom: zoom.toFixed(1),
+              })
+            : fmt(copy.waterfall.status, { total: fmtMs(totalMs), spans: filtered.length })}
         </span>
         <button
           className="zkp-btn"
@@ -775,17 +786,17 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
         </button>
         {zoom > 1 && (
           <button className="zkp-btn" onClick={() => doZoom(1)}>
-            fit
+            {copy.waterfall.fit}
           </button>
         )}
         {expanded.size > 0 && (
           <button className="zkp-btn" onClick={() => setExpanded(new Set())}>
-            collapse all
+            {copy.waterfall.collapseAll}
           </button>
         )}
         {expanded.size < expandableIds.size && expandableIds.size > 0 && (
           <button className="zkp-btn" onClick={() => setExpanded(new Set(expandableIds))}>
-            expand all
+            {copy.waterfall.expandAll}
           </button>
         )}
       </div>
@@ -879,8 +890,8 @@ function SpanTooltip({ info, totalMs }: { info: HoverInfo; totalMs: number }) {
         {record.name}
       </div>
       <div style={{ fontSize: 10, color: "rgba(255,255,255,0.65)" }}>
-        {record.category} · {fmt(record.start)} → {fmt(record.start + record.duration)} ·{" "}
-        {fmt(record.duration)} · {((record.duration / totalMs) * 100).toFixed(1)}%
+        {record.category} · {fmtMs(record.start)} → {fmtMs(record.start + record.duration)} ·{" "}
+        {fmtMs(record.duration)} · {((record.duration / totalMs) * 100).toFixed(1)}%
       </div>
       {record.detail && (
         <div style={{ fontSize: 9, color: "rgba(255,255,255,0.45)", marginTop: 4 }}>
@@ -925,8 +936,8 @@ function AggTable({
               {name}
             </td>
             <td className="r">×{count}</td>
-            <td className="r">{fmt(totalMs)}</td>
-            <td className="dim">max {fmt(maxMs)}</td>
+            <td className="r">{fmtMs(totalMs)}</td>
+            <td className="dim">{fmt(copy.tables.max, { duration: fmtMs(maxMs) })}</td>
           </tr>
         ))}
       </tbody>
@@ -963,7 +974,7 @@ function SummaryTable({ report, minDuration }: { report: ProfileReport; minDurat
   return (
     <div className="zkp-root" style={{ display: "flex", gap: 24, flexWrap: "wrap", marginTop: 16 }}>
       <div>
-        <SectionTitle>BY CATEGORY</SectionTitle>
+        <SectionTitle>{copy.tables.byCategory}</SectionTitle>
         <table className="zkp-table">
           <tbody>
             {[...byCat.entries()]
@@ -972,7 +983,7 @@ function SummaryTable({ report, minDuration }: { report: ProfileReport; minDurat
                 <tr key={cat}>
                   <td style={{ color: CATEGORY_COLORS[cat], fontWeight: 700 }}>{cat}</td>
                   <td className="r">{count}</td>
-                  <td className="r">{fmt(totalMs)}</td>
+                  <td className="r">{fmtMs(totalMs)}</td>
                 </tr>
               ))}
           </tbody>
@@ -981,28 +992,28 @@ function SummaryTable({ report, minDuration }: { report: ProfileReport; minDurat
 
       {allTee.length > 0 && (
         <div>
-          <SectionTitle>TEE (ENCLAVE)</SectionTitle>
+          <SectionTitle>{copy.tables.tee}</SectionTitle>
           <AggTable rows={allTee} color={CATEGORY_COLORS.tee} max={10} />
         </div>
       )}
 
       {allSim.length > 0 && (
         <div>
-          <SectionTitle>CIRCUIT EXECUTIONS</SectionTitle>
+          <SectionTitle>{copy.tables.circuits}</SectionTitle>
           <AggTable rows={allSim} color={CATEGORY_COLORS.sim} max={30} />
         </div>
       )}
 
       {topWasm.length > 0 && (
         <div>
-          <SectionTitle>TOP WASM</SectionTitle>
+          <SectionTitle>{copy.tables.topWasm}</SectionTitle>
           <AggTable rows={topWasm} />
         </div>
       )}
 
       {topRpc.length > 0 && (
         <div>
-          <SectionTitle>TOP RPC</SectionTitle>
+          <SectionTitle>{copy.tables.topRpc}</SectionTitle>
           <AggTable rows={topRpc} />
         </div>
       )}
@@ -1012,7 +1023,15 @@ function SummaryTable({ report, minDuration }: { report: ProfileReport; minDurat
 
 // ─── Full-screen profile page ────────────────────────────────────────────────
 
-function ProfilePage({ report, onClose }: { report: ProfileReport; onClose: () => void }) {
+function ProfilePage({
+  profiler,
+  report,
+  onClose,
+}: {
+  profiler: Profiler
+  report: ProfileReport
+  onClose: () => void
+}) {
   const [minDuration, setMinDuration] = useState(0.5)
 
   useDomEffect(() => {
@@ -1048,12 +1067,14 @@ function ProfilePage({ report, onClose }: { report: ProfileReport; onClose: () =
         }}
       >
         <span style={{ color: ACCENT, fontWeight: 700, fontSize: 12 }}>
-          PROFILE — {report.name} — {fmt(report.durationMs)}
+          {fmt(copy.page.title, { name: report.name, duration: fmtMs(report.durationMs) })}
         </span>
         <EnvChips report={report} />
         <span style={{ flexGrow: 1 }} />
 
-        <span style={{ fontSize: 9, color: "rgba(255,255,255,0.4)" }}>min {fmt(minDuration)}</span>
+        <span style={{ fontSize: 9, color: "rgba(255,255,255,0.4)" }}>
+          {fmt(copy.page.minDuration, { duration: fmtMs(minDuration) })}
+        </span>
         <input
           className="zkp-slider"
           type="range"
@@ -1065,10 +1086,10 @@ function ProfilePage({ report, onClose }: { report: ProfileReport; onClose: () =
         />
 
         <button className="zkp-btn" onClick={() => profiler.download(report)}>
-          JSON
+          {copy.page.download}
         </button>
         <button className="zkp-btn" onClick={onClose}>
-          Close
+          {copy.page.close}
         </button>
       </div>
 
@@ -1100,11 +1121,11 @@ function EnvChips({ report }: { report: ProfileReport }) {
   )
   return (
     <>
-      {chip(`${report.records.length} spans`)}
+      {chip(fmt(copy.chips.spans, { count: report.records.length }))}
       {report.env.network && chip(report.env.network)}
-      {chip(report.env.proverEnabled ? "proving on" : "proving off")}
-      {chip(`${report.env.hardwareConcurrency} cores`)}
-      {!report.env.zoneTracking && chip("zone tracking OFF — spans unparented", true)}
+      {chip(report.env.proverEnabled ? copy.chips.provingOn : copy.chips.provingOff)}
+      {chip(fmt(copy.chips.cores, { count: report.env.hardwareConcurrency }))}
+      {!report.env.zoneTracking && chip(copy.chips.zoneOff, true)}
     </>
   )
 }
@@ -1112,26 +1133,16 @@ function EnvChips({ report }: { report: ProfileReport }) {
 // ─── Main panel — compact pill ──────────────────────────────────────────────
 
 export function ProfilePanel() {
+  const [profiler] = useState(
+    () => (window as unknown as { __profiler?: Profiler }).__profiler ?? new Profiler(),
+  )
   const [recording, setRecording] = useState(false)
   const [report, setReport] = useState<ProfileReport | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const session = useSession()
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    void profiler.install(session.page.config)
-    // The same handle the panel drives, for scripted recordings from the console or a Playwright
-    // run: `__profiler.start()` / `.stop()` around a flow, `.download(report)` to save it.
-    ;(window as unknown as { __profiler: typeof profiler }).__profiler = profiler
-  }, [session.page.config])
-
-  // instrumentWallet is idempotent per wallet instance, so a re-render cannot double-wrap.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (!walletBuilt) return
-    void session.wallet.ready().then((wallet) => profiler.instrumentWallet(wallet))
-  }, [session, walletBuilt])
+  useScreenFlow({}, () =>
+    openProfilerFlow({ profiler, config: session.page.config, wallet: session.wallet }),
+  )
 
   const handleToggle = useCallback(() => {
     if (recording) {
@@ -1143,7 +1154,7 @@ export function ProfilePanel() {
       setRecording(true)
       setReport(null)
     }
-  }, [recording])
+  }, [profiler, recording])
 
   return (
     <>
@@ -1167,30 +1178,32 @@ export function ProfilePanel() {
         }}
       >
         <span className={`zkp-dot ${recording ? "zkp-dot-rec" : "zkp-dot-idle"}`} />
-        <span style={{ color: ACCENT, fontWeight: 700, fontSize: 10 }}>PROF</span>
+        <span style={{ color: ACCENT, fontWeight: 700, fontSize: 10 }}>{copy.pill.title}</span>
         <button
           className={`zkp-btn ${recording ? "zkp-btn-stop" : "zkp-btn-rec"}`}
           onClick={handleToggle}
         >
-          {recording ? "Stop" : "Rec"}
+          {recording ? copy.pill.stop : copy.pill.record}
         </button>
         {report && !recording && (
           <>
             <button className="zkp-btn zkp-btn-rec" onClick={() => setFullscreen(true)}>
-              {fmt(report.durationMs)}
+              {fmtMs(report.durationMs)}
             </button>
             <button
               className="zkp-btn"
-              title="Download JSON"
+              title={copy.pill.downloadTitle}
               onClick={() => profiler.download(report)}
             >
-              JSON
+              {copy.pill.download}
             </button>
           </>
         )}
       </div>
 
-      {fullscreen && report && <ProfilePage report={report} onClose={() => setFullscreen(false)} />}
+      {fullscreen && report && (
+        <ProfilePage profiler={profiler} report={report} onClose={() => setFullscreen(false)} />
+      )}
     </>
   )
 }

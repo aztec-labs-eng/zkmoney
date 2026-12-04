@@ -3,7 +3,11 @@
  * caller re-reads the table rather than keeping it for the life of a deposit.
  */
 import type { Address, PublicClient } from "viem"
-import { OxidePortalAbi, readForwardingTableRow, SipaIntent } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import type { SipaGeneration } from "@obsidion/core/types"
+import { sipaRowKey, type TypedIntent } from "../../services/sipa/sipaGeneration.js"
 import {
   SIPA_INTENT_NAMES,
   type OxideBridge,
@@ -14,14 +18,14 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 
-const SIPA_INTENTS: Record<SipaIntentName, SipaIntent> = {
+const SIPA_INTENTS = {
   "deposit": SipaIntent.Deposit,
   "registration": SipaIntent.Registration,
   "add-passkey": SipaIntent.AddPasskey,
-}
+} as const satisfies Record<SipaIntentName, SipaIntent>
 
 /** The factory intent of a row intent. */
-export function sipaIntentOf(intent: SipaIntentName): SipaIntent {
+export function sipaIntentOf(intent: SipaIntentName): TypedIntent {
   return SIPA_INTENTS[intent]
 }
 
@@ -38,14 +42,20 @@ export async function readDeploymentTable(
   if (!deployment.forwardingTable) {
     throw new Error(`Deployment ${deployment.label} publishes no forwarding table`)
   }
+  if (!deployment.sipaGeneration) {
+    throw new Error(`Deployment ${deployment.label} publishes no SIPA factory`)
+  }
   const forwardingTable = deployment.forwardingTable as Address
+  const generation = deployment.sipaGeneration
   const candidates = new Map<string, OxideBridge[]>()
   for (const bridge of deployment.bridges) {
     const token = bridge.underlying.toLowerCase()
     candidates.set(token, [...(candidates.get(token) ?? []), bridge])
   }
   const read = await Promise.all(
-    [...candidates.values()].map((bridges) => readTokenRow(client, forwardingTable, bridges)),
+    [...candidates.values()].map((bridges) =>
+      readTokenRow(client, forwardingTable, generation, bridges),
+    ),
   )
   const rows = read.flatMap((entry) => (entry ? [entry.row] : []))
   const beneficiary = read.find((entry) => entry?.beneficiary)?.beneficiary
@@ -55,6 +65,7 @@ export async function readDeploymentTable(
 async function readTokenRow(
   client: PublicClient,
   forwardingTable: Address,
+  generation: SipaGeneration,
   candidates: readonly OxideBridge[],
 ): Promise<{ row: OxideTableRow; beneficiary: Address } | undefined> {
   const token = candidates[0]!.underlying
@@ -64,7 +75,7 @@ async function readTokenRow(
         client as never,
         forwardingTable,
         token as Address,
-        SIPA_INTENTS[intent],
+        sipaRowKey(generation, SIPA_INTENTS[intent]),
       ),
     ),
   )

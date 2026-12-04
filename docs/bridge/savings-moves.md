@@ -14,6 +14,17 @@ Before a move's quote, the Sky escrow port (front-core `skyEscrowRoutes.ts`) rea
 
 A move belongs to the holding whose factory made its escrow. On a fresh device the replay (`replayMoves.ts`) rebuilds each move from the account's burns whose recovery memo names a listed holding's factory; a burn it cannot place is counted and logged. A rebuilt move has no burn record, so its settle pass reads its release's time from the release's L1 block, and an escrow nobody ran offers its run as it does on the device that moved. An upgraded device rebuilds its moves the same way: an older build's saved moves of this rollup are not read. The moves store's first open converts only the retired rollup's moves an older build's historic import carried into the active database (`storageMigrations/savingsMoves.ts`), since no replay here rebuilds them and an unfinished one marks funds the old version still holds.
 
+## Which run and deposit are the move's
+
+Anyone can fund and run a move's Sky escrow, any number of times, deposit to the move's public recipient commitment on the destination portal, or submit the move's release in a transaction of their own, since `OxidePortal.withdraw` is permissionless. Only the release itself, the source portal's `WithdrawalOrRefund` for the burn's withdrawal id, belongs to the burn, so the release anchors the move (ZKM-2143, ZKM-1969). The settle pass reads the release first and keeps its log in the record (`releasedIn`). Until the search reaches the release, nothing L1 shows is the move's.
+
+- **Sky escrow rail.** Neither Sky executor runs the escrow; both only pay it DAI. So the move's run is the escrow's first `SkyEscrowExecuted` logged after the release's log, and its deposit is the last portal deposit to the commitment that the run's transaction logs before the run's own log. A run logged before the release, even one in the release's own transaction, ran on someone else's DAI. A recovery of the move's token logged after the release and before that run is the move's outcome instead.
+- **Executor rail.** The source portal pays the release to the `MultiStepExecutor` and calls it just before it logs the release, so the executor's work for the withdrawal is what the release's transaction logs between that payment and the release. Nothing outside that call is the move's: anyone can deposit to the commitment or log a vault event around it, and anyone can call the executor's `recover` with a portal of their own, which logs `Recovered` for any withdrawal. The move's deposit is the last deposit to the commitment inside the call, on the portal the record names as its destination, and `assets` is the vault's last event there before it. A call without that deposit is a recovery only when the executor paid the whole release on to one address and logged nothing else, as `recover` has it do, and `Recovered` names that address right after the release. A route's call always logs more, so a forged `Recovered` never closes a move, even when a lagging node leaves the run's deposit out of a read or the deployment no longer serves a swap's destination.
+
+A reorg can move the release. While the search range still covers the release's block, the pass reads it again, and until the route runs a release seen at a new place replaces the old one.
+
+Builds whose moves store is at version 2 or earlier took the first run and deposit L1 showed. The store's version 3 migration (`storageMigrations/unboundMoves.ts`) sends a move that was still searching back to its burn, and flags a move with a deposit to `rebind`. The replay pass reads each flagged move again from its burn. A read that falls short of the release, as a lagging node's can, leaves the move flagged for the next replay. Once a read reaches the release, the move takes what L1 shows if it binds a different deposit, and otherwise keeps what it held, its end time included. The settle pass claims nothing for a flagged move until then.
+
 ## What a move pays
 
 A move pays three amounts, all in DAI. The port's `quote` prices them on L1 before the burn:
@@ -35,12 +46,12 @@ The executor's terms and its subsidy are immutables: the route read carries them
 
 ## Tips
 
-Both tips are paid in DAI. A move out's release pays its tip after the Sky executor redeems the shares, so sUSDS's vault rate never prices a tip. The sdk prices both through the tip seam (`tipQuote.ts`) at one USD per DAI (`SKY_TIP_TOKEN`), which is how the relayer values an L1 operation's payout:
+Both tips are paid in DAI. A move out's release pays its tip after the Sky executor redeems the shares, so sUSDS's vault rate never prices a tip. Both quotes value DAI at one USD:
 
-- `quoteSkyReleaseTip` prices the release's measured gas (`SKY_RELEASE_GAS`; a move out's release adds the redeem and the conversion) at the relayer's quote price, adds the wallet's margin, and nets the source's withdrawal subsidy with `netOfSubsidy`. Each release nets the subsidy of the executor it runs through, read from the executor's `SUBSIDY` (sdk `readExecutorSubsidy`): Main's DAI subsidy on a move in, the Sky executor's own on a move out, which also pays in DAI. The front-core quote takes the netted tip as it is and subtracts no subsidy itself.
-- `quoteSkyEscrowTip` simulates the relayer's exact run of the escrow, funded with `escrowFunding`, and prices its gas.
+- `quoteSkyReleaseTip` prices through the tip seam (`tipQuote.ts`) at `SKY_TIP_TOKEN`. It prices the release's measured gas (`SKY_RELEASE_GAS`; a move out's release adds the redeem and the conversion) at the relayer's quote price, adds the wallet's margin, and nets the source's withdrawal subsidy with `netOfSubsidy`. Each release nets the subsidy of the executor it runs through, read from the executor's `SUBSIDY` (sdk `readExecutorSubsidy`): Main's DAI subsidy on a move in, the Sky executor's own on a move out, which also pays in DAI. The front-core quote takes the netted tip as it is and subtracts no subsidy itself.
+- `quoteSkyEscrowTip` simulates the relayer's exact run of the escrow, funded with `escrowFunding`, and prices its gas with `RoutedPriceOracle`.
 
-The ETH/USD price comes from the subsidy's `PRICE_FEED`. A stale or non-positive answer fails the quote, and no fixed tip replaces it.
+The release tip reads the ETH/USD price from the subsidy's `PRICE_FEED`, and the escrow tip from the chain's canonical feed. A stale or non-positive answer fails the quote, and no fixed tip replaces it.
 
 ## Swapping between vaults
 

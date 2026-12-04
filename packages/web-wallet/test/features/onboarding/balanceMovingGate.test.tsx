@@ -1,37 +1,51 @@
 /** Guards: sponsored spends wait out a backup passkey's switch and balance move. */
+import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import type { BackupRotationRecord, BackupRotations } from "@obsidion/front-core"
+import type { BackupRotationRecord } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
-import { signedRecord, storedRotation, testRotations, TWO_KEY, word } from "../../support/backupAdd"
+import {
+  signedRecord,
+  storedRotation,
+  testRotations,
+  TWO_KEY,
+  word,
+  type SeededRotations,
+} from "../../support/backupAdd"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const ONE_KEY = word(10)
-vi.mock("../../../src/features/registration/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/openRegistration")>()),
-  useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => false,
-}))
-vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
+vi.mock(
+  "../../../../wallet-features/src/flows/registration/useOpenRegistration",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../wallet-features/src/flows/registration/useOpenRegistration")
+    >()),
+    useNameClaimPending: () => false,
+    useRegistrationDepositOwed: () => false,
+  }),
+)
+vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPending", () => ({
   useSponsoredRailPending: () => false,
 }))
-vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
+vi.mock("../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
-}))
-const { showErrorModal } = vi.hoisted(() => ({ showErrorModal: vi.fn() }))
-vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/errors/errorModal")>()),
-  showErrorModal,
 }))
 
 const { ActionGate, ContactRoute } = await import("../../../src/App")
-const { useActionGuard } = await import("../../../src/features/actionGate")
-const { useBalanceMovingPause } = await import(
-  "../../../src/features/backupPasskey/balanceMovingPause"
+const { useActionState } = await import("@obsidion/wallet-features/flows/useActionGate")
+const { openActionGuard } = await import("@obsidion/wallet-features/flows/actionGuard")
+const { openMigrationDialog } = await import(
+  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 )
-const { setUpgradeStatus } = await import("../../../src/features/migration/migrationDialog")
-const { checkUpgradeLock } = await import("../../../src/features/migration/upgradeLock")
+const { useScreenFlow } = await import("../../../src/ui/parts/useScreenFlow")
+const { useBalanceMovingPause } = await import(
+  "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
+)
+const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
+const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]
 
 const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)
@@ -39,29 +53,31 @@ const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
 
 const { openTestSession } = await import("../../support/session")
 const { defaultConfig } = await import("../../support/page")
-const { closeSession } = await import("../../../src/session/session")
+const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
+const lockPage = { config: defaultConfig, platform: { storage: platformStorage } }
+const { useSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
-  let rotations: BackupRotations
+  let rotations: SeededRotations
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock(defaultConfig, TWO_KEY)
-    await checkUpgradeLock(defaultConfig, ONE_KEY)
+    await checkUpgradeLock(lockPage, TWO_KEY)
+    await checkUpgradeLock(lockPage, ONE_KEY)
     localStorage.clear()
     rotations = testRotations()
     openTestSession({ backupRotations: rotations })
     await setIdentity({ address: TWO_KEY, handle: "taga" })
     setUpgradeStatus({ state: "none", registration: false })
-    showErrorModal.mockReset()
+    vi.mocked(testErrors().report).mockClear()
     host = document.createElement("div")
     document.body.appendChild(host)
-    root = createRoot(host)
+    root = pageRoot(host)
   })
   afterEach(() => {
     act(() => root.unmount())
-    closeSession()
+    closeTestSession()
     host.remove()
   })
 
@@ -125,9 +141,13 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   it("says why at the press and starts nothing", async () => {
     await save(moving())
-    let guard!: ReturnType<typeof useActionGuard>
+    let guard!: ReturnType<typeof openActionGuard>["press"]
     function Probe() {
-      guard = useActionGuard()
+      const session = useSession()
+      guard = useScreenFlow(
+        { state: useActionState(session, false), page: session.page, openMigrationDialog },
+        openActionGuard,
+      ).press
       return null
     }
     await render(<Probe />)
@@ -136,9 +156,10 @@ describe("sponsored spends during a backup passkey's balance move", () => {
       act(() => guard(action, run))
     }
     expect(run).not.toHaveBeenCalled()
-    expect(showErrorModal).toHaveBeenCalledTimes(5)
-    expect(showErrorModal).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: "Moving your balance" }),
+    expect(testErrors().report).toHaveBeenCalledTimes(5)
+    expect(testErrors().report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: "backupPasskey.balanceMoving" }),
+      "action:wait",
     )
     act(() => guard("deposit", run))
     expect(run).toHaveBeenCalledOnce()
@@ -148,17 +169,22 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     // A move started now would land for the one-key account after the switch, unclaimed.
     await save(record({ phase: "funded" }))
     await setIdentity({ address: ONE_KEY, handle: "taga" })
-    let guard!: ReturnType<typeof useActionGuard>
+    let guard!: ReturnType<typeof openActionGuard>["press"]
     function Probe() {
-      guard = useActionGuard()
+      const session = useSession()
+      guard = useScreenFlow(
+        { state: useActionState(session, false), page: session.page, openMigrationDialog },
+        openActionGuard,
+      ).press
       return null
     }
     await render(<Probe />)
     const run = vi.fn()
     act(() => guard("savings", run))
     expect(run).not.toHaveBeenCalled()
-    expect(showErrorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Finish adding your backup passkey" }),
+    expect(testErrors().report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "backupPasskey.savingsWaits" }),
+      "action:wait",
     )
     await save(record({ phase: "rerooted", reroot: { switched: true } }))
     await setIdentity({ address: TWO_KEY, handle: "taga" })
@@ -171,15 +197,16 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await save(moving())
     let pause!: ReturnType<typeof useBalanceMovingPause>
     function Probe() {
-      pause = useBalanceMovingPause()
+      pause = useBalanceMovingPause(useSession())
       return null
     }
     await render(<Probe />)
     const run = vi.fn()
     act(() => pause(run))
     expect(run).not.toHaveBeenCalled()
-    expect(showErrorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Moving your balance" }),
+    expect(testErrors().report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "backupPasskey.balanceMoving" }),
+      "action:wait",
     )
     await save(record({ phase: "done" }))
     act(() => pause(run))

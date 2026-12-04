@@ -1,7 +1,6 @@
 import { bestEffortSync } from "@obsidion/core/errors"
 import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey-web"
 import { deviceStorage } from "../platform/storage/rollupStorage"
-import { tabStash } from "../platform/storage/tabStash"
 
 /**
  * The link a visitor arrived on. `ticket` is a payment link that pays for the account; `site` is
@@ -97,9 +96,9 @@ const STORAGE_KEY = "webwallet.attribution"
 export const ATTRIBUTION_TTL_MS = 60 * 60 * 1000
 
 function readStored(now: number): Attribution {
+  const raw = bestEffortSync("storage.unavailable", () => deviceStorage.getItem(STORAGE_KEY), null)
+  if (!raw) return NO_ATTRIBUTION
   try {
-    const raw = deviceStorage.getItem(STORAGE_KEY)
-    if (!raw) return NO_ATTRIBUTION
     const { channel, source, at } = JSON.parse(raw) as Attribution & { at: number }
     if (!(now - at < ATTRIBUTION_TTL_MS)) return NO_ATTRIBUTION
     if (!CHANNELS.includes(channel) || !TRAFFIC_SOURCES.includes(source)) return NO_ATTRIBUTION
@@ -112,82 +111,70 @@ function readStored(now: number): Attribution {
 function store(value: Attribution, now: number): void {
   // Unstored attribution lasts the page.
   bestEffortSync(
+    "storage.unavailable",
     () => deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, at: now })),
     undefined,
   )
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let landing: Attribution = NO_ATTRIBUTION
+/** The visit's landing, captured once per page before routing. The wallet's entry holds it. */
+export interface Landing {
+  attribution(): Attribution
+  /**
+   * `url` with the landing's source as its utm_source and a website landing's `via=site`, each
+   * unless it has one. An app's browser keeps its storage and referrer to itself, so the phone's
+   * browser sees only what the link carries.
+   */
+  withSource(url: string): string
+  /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
+  stamp(): void
+  /** A payment link turned out to pay for the account. */
+  markTicket(now: number): void
+}
 
 /**
  * Runs once before routing, which can drop the landing URL's query on a redirect. Each field this
  * visit leaves untagged keeps the value from a visit in the last hour, so a reload or a second tab
  * stays attributed.
  */
-export function captureLandingSource(now = Date.now()): void {
+export function captureLanding(now: number): Landing {
   const current = attribution(window.location.href, document.referrer, currentIsXInAppBrowser())
   const stored = readStored(now)
-  landing = {
+  let landing: Attribution = {
     channel: current.channel !== "none" ? current.channel : stored.channel,
     source: current.source !== "direct" ? current.source : stored.source,
   }
   // Only a tagged visit restarts the hour; untagged visits read it without extending it.
   if (current.channel !== "none" || current.source !== "direct") store(landing, now)
-  stampLandingSource()
-}
-
-export function landingAttribution(): Attribution {
-  return landing
-}
-
-/**
- * `url` with the landing's source as its utm_source and a website landing's `via=site`, each
- * unless it has one. An app's browser keeps its storage and referrer to itself, so the phone's
- * browser sees only what the link carries.
- */
-export function withLandingSource(url: string): string {
-  const site = landing.channel === "site"
-  if (landing.source === "direct" && !site) return url
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return url
+  const withSource = (url: string): string => {
+    const site = landing.channel === "site"
+    if (landing.source === "direct" && !site) return url
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      return url
+    }
+    const params = parsed.searchParams
+    if (landing.source !== "direct" && !params.has("utm_source"))
+      params.set("utm_source", landing.source)
+    if (site && !params.has("via")) params.set("via", "site")
+    const href = parsed.toString()
+    return href === new URL(url).toString() ? url : href
   }
-  const params = parsed.searchParams
-  if (landing.source !== "direct" && !params.has("utm_source"))
-    params.set("utm_source", landing.source)
-  if (site && !params.has("via")) params.set("via", "site")
-  const href = parsed.toString()
-  return href === new URL(url).toString() ? url : href
-}
-
-/** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
-export function stampLandingSource(): void {
-  if (!currentIsInAppBrowser()) return
-  const href = withLandingSource(window.location.href)
-  if (href !== window.location.href) window.history.replaceState(window.history.state, "", href)
-}
-
-/** A payment link turned out to pay for the account. */
-export function markTicketChannel(now = Date.now()): void {
-  landing = { ...landing, channel: "ticket" }
-  store(landing, now)
-}
-
-/** True the first time `name` is asked for in this tab; tabs without storage answer true per page. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const askedThisPage = new Set<string>()
-export function firstInTab(name: string): boolean {
-  const key = `zkm.once.${name}` as const
-  try {
-    if (tabStash.get(key)) return false
-    tabStash.set(key, "1")
-    return true
-  } catch {
-    if (askedThisPage.has(key)) return false
-    askedThisPage.add(key)
-    return true
+  const stamp = (): void => {
+    if (!currentIsInAppBrowser()) return
+    const href = withSource(window.location.href)
+    if (href !== window.location.href) window.history.replaceState(window.history.state, "", href)
+  }
+  stamp()
+  return {
+    attribution: () => landing,
+    withSource,
+    stamp,
+    markTicket(at) {
+      landing = { ...landing, channel: "ticket" }
+      store(landing, at)
+    },
   }
 }

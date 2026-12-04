@@ -4,18 +4,18 @@
  * the burn's relayer tip settles to the submitting wallet, and a relayer that wins the race makes
  * the portal revert this transaction without moving anything.
  */
+import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
-import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { defaultConfig } from "../../support/page"
+import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 
-const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
+const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
@@ -26,16 +26,12 @@ const l1 = vi.hoisted(() => ({
   switchNetwork: vi.fn(),
 }))
 
-vi.mock("../../../src/features/withdraw/selfFinalize", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/selfFinalize")>()),
+vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@obsidion/wallet-features/flows/withdraw/selfFinalize")
+  >()),
   selfFinalize: h.selfFinalize,
 }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-}))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => l1,
@@ -71,8 +67,8 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { WithdrawalExitModal } = await import("../../../src/features/withdraw/WithdrawalExitModal")
-const { ManualExitSheet } = await import("../../../src/features/withdraw/ManualExitSheet")
+const { WithdrawalExitModal } = await import("../../../src/ui/withdraw/WithdrawalExitModal")
+const { ManualExitSheet } = await import("../../../src/ui/withdraw/ManualExitSheet")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -104,7 +100,7 @@ beforeEach(() => {
     teeSigner: {},
   })
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("ManualExitSheet", () => {
   type Run = React.ComponentProps<typeof ManualExitSheet>["run"]
@@ -149,7 +145,7 @@ describe("ManualExitSheet", () => {
     l1.wrongChain = false
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
@@ -221,7 +217,7 @@ describe("WithdrawalExitModal", () => {
     l1.wrongChain = false
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(
         <>
@@ -280,29 +276,30 @@ describe("WithdrawalExitModal", () => {
       return held
     }
 
-    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
+    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }))
     afterEach(() => vi.useRealTimers())
 
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()
       await finalize()
       expect(container.textContent).toContain("Approve the transaction in your wallet")
-      await act(async () => vi.advanceTimersByTime(29_999))
+      // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+      await act(async () => vi.advanceTimersByTime(30_000))
       expect(note()).toBeNull()
-      await act(async () => vi.advanceTimersByTime(1))
+      await act(async () => vi.advanceTimersByTime(1_000))
       expect(note()!.textContent).toContain("Still waiting for MetaMask.")
       await cancel()
       expect(note()).toBeNull()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
       await act(async () => held.reject(new Error("wallet closed")))
-      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(testErrors().report).not.toHaveBeenCalled()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
     })
 
     it("refuses a second release while the wallet holds the first, then lands its late hash", async () => {
       const held = atPrompt()
       await finalize()
-      await act(async () => vi.advanceTimersByTime(30_000))
+      await act(async () => vi.advanceTimersByTime(31_000))
       await cancel()
       await finalize()
       expect(h.selfFinalize).toHaveBeenCalledTimes(1)
@@ -353,7 +350,7 @@ describe("WithdrawalExitModal", () => {
     const tuple = { portal: `0x${"71".repeat(20)}` }
     const signer = { id: "sky" }
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(
         <WithdrawalExitModal
@@ -372,7 +369,7 @@ describe("WithdrawalExitModal", () => {
   })
 
   it("finalizes a link's burn from the request its record kept, with no account, as a visitor does", async () => {
-    closeSession()
+    closeTestSession()
     openTestSession({
       config: { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia },
       wallet: { node: {} },
@@ -384,7 +381,7 @@ describe("WithdrawalExitModal", () => {
       finalizationRequest: `0x${"ab".repeat(80)}`,
     } as WithdrawalRecord
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => {
       root.render(<WithdrawalExitModal record={link} onClose={vi.fn()} />)
     })

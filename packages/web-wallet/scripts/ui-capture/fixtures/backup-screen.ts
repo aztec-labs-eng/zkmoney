@@ -1,6 +1,6 @@
-import * as actual from "../../../src/features/backupPasskey/backupScreen"
+import * as actual from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { backupFixture, CAPTURE_NOW } from "./backup-passkey"
-export * from "../../../src/features/backupPasskey/backupScreen"
+export * from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 
 /**
  * The host's input under the open fixture; what the fixture leaves out, taps still change. Once the
@@ -17,20 +17,6 @@ export const selectBackupScreen: typeof actual.selectBackupScreen = (input) => {
   return screen
 }
 
-/** Home's and Settings' step under the open fixture: its driver, funding and release, at its time. */
-export const selectAddStep: typeof actual.selectAddStep = (saved, input = {}) => {
-  const fixture = backupFixture()
-  if (!fixture) return actual.selectAddStep(saved, input)
-  const { drive, funding, release } = fixture.input
-  return actual.selectAddStep(saved, {
-    ...input,
-    ...(drive && { drive }),
-    ...(funding && { funding }),
-    ...(release && { release }),
-    ...(input.now !== undefined && { now: CAPTURE_NOW }),
-  })
-}
-
 /** How the Passkeys sheet closes under the open fixture: with its driver, as its screen reads it. */
-export const selectSheetClose: typeof actual.selectSheetClose = (saved, drive) =>
-  actual.selectSheetClose(saved, backupFixture()?.input.drive ?? drive)
+export const selectSheetClose: typeof actual.selectSheetClose = (saved, operations, drive) =>
+  actual.selectSheetClose(saved, operations, backupFixture()?.input.drive ?? drive)

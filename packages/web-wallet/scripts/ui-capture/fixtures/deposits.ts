@@ -1,11 +1,11 @@
-import * as actual from "../../../src/features/deposit/fundDeposit"
+import * as actual from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import { formatUnits } from "viem"
 import { DEMO_DEPOSIT_FEE } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, operation, pause } from "./control"
 import { SIPA, TX_HASH } from "./data"
 import { desktopState, sendUnresolved } from "./desktop"
-import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
-export * from "../../../src/features/deposit/fundDeposit"
+import { WalletError } from "@obsidion/core/errors"
+export * from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 
 const address = { address: SIPA, name: "demo.sandbox.oxide" }
 /** The helper's submission id for a send to `target`: 32 hex characters, the same for every approval of that send. */
@@ -23,7 +23,7 @@ export const fundDeposit: typeof actual.fundDeposit = async (params, deps) => {
     await params.preflight({ feeDisplay })
     await params.beforeApprove?.(submissionFor(params.target.address))
     sendUnresolved(params.target.address)
-    throw new DesktopSendUnresolvedError(new Error("Capture: approved without a hash"))
+    throw new WalletError("desktop.sendUnresolved", "Capture: approved without a hash")
   }
   params.onStage?.("connecting")
   await operation("deposit")

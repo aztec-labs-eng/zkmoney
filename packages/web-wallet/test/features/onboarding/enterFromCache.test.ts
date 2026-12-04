@@ -5,14 +5,15 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
-import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
-import { testCore } from "../../support/page"
+import { testCore, testPlatform } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
+import { recoveryLogsHolding } from "../../support/recoveryLogs"
 
 const h = vi.hoisted(() => ({
   adoptAccountPasskey: vi.fn(),
@@ -51,10 +52,6 @@ const fakeAuth = () => ({
   // A held key answered no route, so a record mismatch is never the certain wrong key.
   mismatchVerdict: () => "not-reproduced",
 })
-vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  l1PublicClient: () => ({}),
-}))
 const { deriveBootstrapKey } = await import("@obsidion/front-core")
 const msk = Fr.random()
 const ACTIVE_FACTORY = `0x${"11".repeat(20)}` as const
@@ -87,25 +84,19 @@ const reader = {
   readAuthKeysCounted: async (account: string) => h.authKeys(account),
 }
 const published = { catalog: CATALOG as unknown[] }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({
-    reader,
-    registry: REGISTRY,
-    rollupVersion: "1",
-    catalog: published.catalog,
-  }),
-  generationFactories: () => [ACTIVE_FACTORY, PREVIOUS_FACTORY],
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideL1Reader: () => reader,
-}))
-
-const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { reusePasskeyAccount } = await import(
-  "@obsidion/wallet-features/engine/identity/passkeyAccount"
+const oxideGenerations = async () => ({
+  reader,
+  registry: REGISTRY,
+  rollupVersion: "1",
+  catalog: published.catalog,
+})
+const { enterWithPasskey } = await import(
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
-const { isGateCancelled } = await import("@obsidion/wallet-features/engine/identity/ceremonyGate")
+const { reusePasskeyAccount } = await import(
+  "@obsidion/wallet-features/flows/identity/passkeyAccount"
+)
+const { isGateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
 
 const ADDR = `0x${"aa".repeat(32)}`
 /** The two-key account a backup add on another browser moved the wallet to. */
@@ -147,7 +138,14 @@ const oxideTuple = async () => ({
   registry: `0x${"22".repeat(20)}`,
   ensDomain: "zkmoney.eth",
 })
-const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
+const page = {
+  config: { rpId: "localhost" },
+  platform: testPlatform(),
+  chain: fakeReads({ oxideTuple }),
+  oxideGenerations,
+  readAuthKeys: (account: string) => h.authKeys(account),
+  recoveryLogs: recoveryLogsHolding(),
+} as never
 const gate = vi.fn(async () => ({
   signal: new AbortController().signal,
   reach: "unknown" as const,

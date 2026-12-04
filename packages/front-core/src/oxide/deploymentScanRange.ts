@@ -1,6 +1,7 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
-import { WalletError } from "../engine/errors"
+import { bestEffort, WalletError } from "../engine/errors"
+import type { ChainFacts } from "./chainFacts"
 
 type BlockReader = Pick<PublicClient, "getBlock">
 
@@ -54,4 +55,30 @@ export async function deploymentScanRange(
   // An RPC behind the deployment has nothing about it below its head, so the window collapses onto
   // the head.
   return { fromBlock: start > toBlock ? toBlock : start, toBlock }
+}
+
+/**
+ * The first L1 block of the earliest deployment the manifest lists on `rollupVersion`: nothing a deployment on that
+ * rollup sent is older, so a log scan about the rollup starts here. Undefined when the manifest cannot be read.
+ * A deployment on the rollup that names no start block fails with `config.invalid`.
+ */
+export async function rollupScanFloor(
+  reads: Pick<ChainFacts, "manifestDeployments">,
+  publicClient: PublicClient,
+  rollupVersion: string,
+): Promise<bigint | undefined> {
+  const read = await bestEffort(
+    "config.unread",
+    Promise.all([reads.manifestDeployments.read(), publicClient.getBlockNumber({ cacheTime: 0 })]),
+  )
+  if (!read) return undefined
+  const [deployments, head] = read
+  const tuples = deployments
+    .flatMap((deployment) => deployment.bridges.map((bridge) => bridge.tuple))
+    .filter((tuple) => tuple.rollupVersion === rollupVersion)
+  if (!tuples.length) return undefined
+  const starts = await Promise.all(
+    tuples.map(async (tuple) => (await deploymentScanRange(publicClient, tuple, head)).fromBlock),
+  )
+  return starts.reduce((low, start) => (start < low ? start : low))
 }

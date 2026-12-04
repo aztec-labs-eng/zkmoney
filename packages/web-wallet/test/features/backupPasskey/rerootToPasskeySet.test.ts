@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   rerootToPasskeySet,
   type RerootDeps,
-} from "../../../src/features/backupPasskey/rerootToPasskeySet"
-import { RootPasskeyRequiredError } from "@obsidion/front-core"
+} from "@obsidion/wallet-features/flows/backupPasskey/rerootToPasskeySet"
 import { OWNER, PLAN, TWO_KEY, signedRecord, word } from "../../support/backupAdd"
 
 /** The root key the support record's change was built on. */
@@ -107,7 +106,9 @@ describe("rerootToPasskeySet", () => {
   it("refuses a two-key address that is not the signed one, writing nothing", async () => {
     const h = harness()
     const record = signedRecord({ phase: "swept", plan: { ...PLAN, address: OWNER } })
-    await expect(rerootToPasskeySet(h.deps, record, h.checkpoint)).rejects.toThrow("does not match")
+    await expect(rerootToPasskeySet(h.deps, record, h.checkpoint)).rejects.toMatchObject({
+      code: "backupPasskey.changeMismatch",
+    })
     expect(h.calls).toEqual([])
   })
 
@@ -116,7 +117,7 @@ describe("rerootToPasskeySet", () => {
     h.deps.root = { credentialId: "backup-credential", pubkeyHex: "bb".repeat(64) }
     await expect(
       rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
-    ).rejects.toThrow(RootPasskeyRequiredError)
+    ).rejects.toMatchObject({ code: "account.firstPasskeyRequired" })
     expect(h.calls).toEqual([])
   })
 
@@ -124,9 +125,9 @@ describe("rerootToPasskeySet", () => {
     const h = harness()
     const record = signedRecord({ phase: "swept" })
     const { envelopeHex: _, ...backup } = record.backup
-    await expect(rerootToPasskeySet(h.deps, { ...record, backup }, h.checkpoint)).rejects.toThrow(
-      "nothing signed",
-    )
+    await expect(
+      rerootToPasskeySet(h.deps, { ...record, backup }, h.checkpoint),
+    ).rejects.toMatchObject({ code: "backupPasskey.changeUnsigned" })
     expect(h.calls).toEqual([])
   })
 

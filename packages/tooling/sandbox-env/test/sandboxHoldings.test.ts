@@ -22,7 +22,6 @@ import {
 import {
   sandboxDeployment,
   sandboxManifest,
-  sandboxManifestDocument,
   type OxideSandboxOutputs,
 } from "../scripts/sandboxManifest.js"
 import { REPO_ROOT } from "../scripts/sandboxPaths.js"
@@ -173,7 +172,9 @@ describe("a deployment with a vault", () => {
     accountMetadataRegistry: L1("f"),
     accountFactory: L1("4"),
     paymaster: L1("5"),
-    sipaFactory: L1("6"),
+    depositSIPAFactory: L1("6"),
+    registrationSIPAFactory: L1("6"),
+    addPasskeySIPAFactory: L1("6"),
     sipaResolver: L1("e"),
     resolverProofVerifier: L1("8"),
     portal: L1("1"),
@@ -203,11 +204,12 @@ describe("a deployment with a vault", () => {
     ensDomain: "sandbox.oxide",
     ensNode: "",
     resolverGatewayUrl: "http://localhost:5070/{sender}/{data}.json",
+    resolverOperator: L1("a"),
     accountServiceUrl: "http://localhost:5060",
     fpcBeneficiary: L2("d"),
     fpcBeneficiarySalt: L2("e"),
   }
-  const doc = sandboxManifestDocument(sandboxManifest(sandboxDeployment(outputs, meta)))
+  const doc = sandboxManifest([sandboxDeployment(outputs, meta)])
 
   it("reads as a vault on the executor, beside Sky, which alone a profile without a list shows", () => {
     const { deployment, pinned } = pinnedOxideDeployment(doc, { portal: L1("1") })
@@ -228,12 +230,10 @@ describe("a deployment with a vault", () => {
   it("keeps its vault found after a portal roll pins a deployment without one", () => {
     // A roll appends a deployment under a new label, with no vault, and pins it.
     const rolled = { ...outputs, portal: L1("c"), l2Token: L2("c"), bridges: [], features: {} }
-    const manifest = sandboxManifestDocument(
-      sandboxManifest([
-        ...sandboxDeployment(outputs, meta),
-        ...sandboxDeployment(rolled, { ...meta, label: "sandbox-2" }),
-      ]),
-    )
+    const manifest = sandboxManifest([
+      sandboxDeployment(outputs, meta),
+      sandboxDeployment(rolled, { ...meta, label: "sandbox-2" }),
+    ])
     expect(vaultBridges(manifest, "svdai", L1("c"))).toMatchObject({
       id: "fea-vault-svdai-sandbox",
       base: { id: "brg-dai-sandbox" },

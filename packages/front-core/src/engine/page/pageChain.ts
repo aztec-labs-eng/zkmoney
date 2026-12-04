@@ -31,7 +31,10 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "../../oxide/oxideRegistrationDeps"
+import { resolveTagViaRegistry } from "../../oxide/registryTagResolution"
 import { deploymentScans } from "../../oxide/resolverOperatorRecords"
+import type { RegistryTagResolution } from "../../core/services/RegistryTagResolver"
+import { WalletError } from "../errors"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 import type { Database } from "../store/database"
 import {
@@ -59,6 +62,15 @@ export interface PageChainConfig
   claimFpcAddress?: string
   /** The retired rollups a sign-in admits: each one's manifest and node. */
   sourceRollups?: readonly (SourceRollupFacts & { nodeUrl: string })[]
+  /**
+   * Preview builds open the swap-backed withdrawal screens on a network without a swap stack.
+   * Their quotes stay unavailable there, so nothing can be confirmed.
+   */
+  swapRouteShowcase?: boolean
+  /** The Ethereum mainnet RPC an ether.fi check reads where the L1 is another chain; a public one stands in when unset. */
+  ethereumMainnetRpcUrl?: string
+  /** The Optimism RPC an ether.fi check reads; a public one stands in when unset. */
+  optimismRpcUrl?: string
 }
 
 /** The transport every L1 client of the page reads through. */
@@ -103,8 +115,8 @@ export function l1MulticallClient(
  */
 function namePortalRecipient(config: Pick<PageChainConfig, "claimFpcAddress">): Hex {
   if (!config.claimFpcAddress) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "the config profile carries no claimFpc address — a registration would name no recipient " +
         "for the name message, and the sponsored rail would never admit this account",
     )
@@ -139,6 +151,15 @@ export function oxideEnvOf(
   return { tuple, env, publicClient, resolver }
 }
 
+/**
+ * A Registry read of `tag`, over the page's cached manifest tuple or, when `fresh`, a refetched
+ * one. `signIn` also resolves a tag one of the profile's retired rollups still holds.
+ */
+export type TagResolver = (
+  tag: string,
+  read: { fresh: boolean; signIn: boolean },
+) => Promise<RegistryTagResolution>
+
 /** The page's chain core: what every front's chain reads are built over. */
 export interface PageChainCore
   extends ChainFacts,
@@ -151,6 +172,8 @@ export interface PageChainCore
   nodeGenerations: NodeGenerations
   /** The oxide env every onboarding rail builds. */
   oxideEnv: QueryEntry<OxideEnv>
+  /** `tag`'s Registry resolution, read again on every call. */
+  resolveTag: TagResolver
 }
 
 /**
@@ -188,10 +211,23 @@ export function openPageChain(
       load: async (signal) => {
         const pinned = await facts.oxideTuple.read(signal)
         const publicClient = client()
-        const record = await fetchSignupResolverRecord(scans, pinned, config.network)
+        const record = await fetchSignupResolverRecord(scans, pinned)
         return oxideEnvOf(config, pinned, publicClient, record)
       },
       stale: RESOLVER_OPERATOR_REUSE_MS,
     })(),
+    resolveTag: async (tag, { fresh, signIn }) =>
+      resolveTagViaRegistry(tag, {
+        publicClient: client(),
+        manifestUrl: config.oxideProfile.manifestUrl,
+        portal: config.oxideProfile.portal,
+        network: config.network,
+        expectedGitSha: config.oxideProfile.expectedGitSha,
+        tuple: fresh ? undefined : await facts.oxideTuple.read(),
+        retiredRollupVersions: signIn
+          ? async () =>
+              (await facts.retiredRollupSources.read()).map((source) => source.rollupVersion)
+          : undefined,
+      }),
   }
 }

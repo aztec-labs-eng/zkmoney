@@ -7,10 +7,17 @@ const lint = migrated({
   // The guidelines' barrel ban covers components, so front-core builds its entries from barrels.
   allowBarrels: true,
   effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
-  pageTime: [
-    "src/engine/**/*.ts",
-    "src/core/services/holdings/*.ts",
-    "src/core/services/moves/**/*.ts",
+  pageTime: ["src/**/*.ts", "src/**/*.tsx"],
+  timerFree: ["src/**/*.ts", "src/**/*.tsx"],
+  // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
+  // engine's timers.
+  timerOwners: [
+    "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/query.ts",
+    "src/engine/runtime/service.ts",
+    "src/engine/runtime/milestones.ts",
+    "src/engine/runtime/lookup.ts",
+    "src/engine/store/clock.ts",
   ],
   copyFreeTests: true,
   engine: [
@@ -38,6 +45,8 @@ const lint = migrated({
   ],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
+  // store.ts says beside `depth` and `queue` why the Store primitive keeps its batch at module level.
+  moduleStateIgnores: ["src/engine/store/store.ts"],
   tests: [
     "test/engine/**/*.ts",
     "test/core/failureReason.test.ts",

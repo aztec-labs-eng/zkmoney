@@ -5,8 +5,8 @@ import {
   keyboardInset,
   revealAboveKeyboard,
   revealFocusedField,
-  viewportSettled,
-} from "../../src/ui/keyboardInset"
+} from "../../src/ui/parts/keyboardInset"
+import { viewportSettled } from "../../src/ui/parts/viewportSettled"
 
 /** iOS Safari's visual viewport: the page keeps its height while the keyboard covers part of it. */
 class FakeViewport extends EventTarget {

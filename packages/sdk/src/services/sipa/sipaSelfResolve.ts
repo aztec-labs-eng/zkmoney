@@ -1,4 +1,4 @@
-import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
+import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 /**
  * SIPA self-resolution — the recipient derives its own deposit address from a key only it holds
  * (`deriveSelfSipaSecret`). Pure derivation — no gateway, no RPC — except `resolveAddress`, which
@@ -11,9 +11,12 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
+import type { SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
+import type { IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
+import type { SipaGeneration } from "@obsidion/core/types"
+import { OxideSipaIntent, predictSipaAddress, sipaFactoryOf } from "./sipaIntents.js"
 import type { Address, Hex, PublicClient } from "viem"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   buildDepositIntent,
   readDepositSIPAImplementation,
@@ -110,10 +113,8 @@ export class SipaSelfResolver {
     /** See {@link selfSipaNonce}. */
     nonce: number
     publicClient: PublicClient
-    /** The permanent CREATE2 deployer every SIPA address commits to. */
-    sipaFactory: Address
-    /** The deployment's ForwardingTable: it routes the SIPA's sweeps to the portal. */
-    forwardingTable: Address
+    /** The SIPA contracts the address is derived under. */
+    generation: SipaGeneration
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
     const resolution = await this.resolve(
@@ -123,7 +124,8 @@ export class SipaSelfResolver {
       EthAddress.fromString(args.recoveryAccount),
     )
     // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
-    const implementation = await readDepositSIPAImplementation(args.publicClient, args.sipaFactory)
+    const { generation, publicClient } = args
+    const implementation = await readDepositSIPAImplementation(publicClient, generation)
     const intent = buildDepositIntent({
       implementation,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
@@ -131,36 +133,32 @@ export class SipaSelfResolver {
     const common = {
       implementation,
       intentHash: intent.intentHash,
-      rollupVersion: args.rollupVersion,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     }
-    const sipaArgs: SipaDeployArgs | LegacySipaDeployArgs =
+    const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
+    if (args.protocol !== "legacy-eoa" && generation.sipaFactory && !generation.forwardingTable) {
+      throw new Error("intent-factory SIPA set has no forwarding table")
+    }
+    const sipaArgs: SelfResolvedSipa["sipaArgs"] =
       args.protocol === "legacy-eoa"
         ? {
             ...common,
+            rollupVersion: args.rollupVersion,
             recoveryAddress: deriveRecoveryAddress(
               this.userPublicKey,
               resolution.messageSecret,
             ).toString() as Address,
           }
-        : {
+        : generation.sipaFactory
+        ? {
             ...common,
-            recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
-            forwardingTable: args.forwardingTable,
+            recoveryCommitment,
+            rollupVersion: args.rollupVersion,
+            forwardingTable: generation.forwardingTable as Address,
           }
-    const sipaAddress =
-      "recoveryAddress" in sipaArgs
-        ? await predictLegacySIPA(args.publicClient, args.sipaFactory, sipaArgs)
-        : await predictSIPA(
-            args.publicClient,
-            args.sipaFactory,
-            sipaArgs.implementation,
-            sipaArgs.intentHash,
-            sipaArgs.recoveryCommitment,
-            sipaArgs.rollupVersion,
-            sipaArgs.resweepable,
-            sipaArgs.forwardingTable,
-          )
+        : { ...common, recoveryCommitment }
+    const sipaFactory = sipaFactoryOf(generation, OxideSipaIntent.Deposit)
+    const sipaAddress = await predictSipaAddress(publicClient, sipaFactory, sipaArgs)
     return { sipaAddress, sipaArgs, intent, resolution }
   }
 }
@@ -168,8 +166,8 @@ export class SipaSelfResolver {
 /** A self-resolved SIPA with its on-chain CREATE2 prediction. */
 export interface SelfResolvedSipa {
   sipaAddress: Address
-  /** The address's CREATE2 preimage, in the SIPAFactory's deploy-args shape. */
-  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
+  /** The address's CREATE2 preimage, in its factory's deploy-args shape. */
+  sipaArgs: SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
   /** The built deposit intent — `intentData`/`proofs` the broadcast publishes and the sweep reveals. */
   intent: SipaIntent
   resolution: SipaSelfResolution

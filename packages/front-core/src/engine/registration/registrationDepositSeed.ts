@@ -1,5 +1,5 @@
 /**
- * Self-initiated intent tracking for registration deposits (sipa-intents.md §Wallet): the discovery
+ * Self-initiated intent tracking for registration deposits: the discovery
  * note carries no intent type, so a registration deposit's claim inputs must be recorded by the
  * wallet itself — this seeder writes them into the SIPA rail's store, whose known-address scan then
  * reads the L1 sweep and claims the bridged funds. `healRegistrationDeposits` covers records from
@@ -10,6 +10,7 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { RegistrationSipaSeed } from "../../oxide/oxideRegistration"
 import { createRegistrationSipaDeriver } from "../../oxide/oxideRegistrationDeps"
 import type { IdentityView } from "../account/identity"
@@ -119,28 +120,31 @@ export async function healRegistrationDeposits(
   })
   let seeded = 0
   for (const record of candidates) {
-    try {
-      const derivation = await derive({
-        owner: record.account as Address,
-        nameHash: record.nameHash,
-        l2Address: record.l2Address,
-        fee: BigInt(record.fee),
-        beneficiary: record.beneficiary as Address,
-        masterSecret: secret,
-      })
-      if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) continue
-      await seeder({
-        sipaAddress: derivation.sipaAddress,
-        messageSecret: derivation.sharedSecretSalt,
-        recipientHash: derivation.recipientCommitment,
-        origin: derivation.origin,
-        recipientL2Address: record.l2Address,
-        registrationFee: BigInt(record.fee),
-      })
-      seeded += 1
-    } catch (err) {
-      console.warn("[registrationDepositSeed] heal failed for", record.tag, err)
-    }
+    const healed = await bestEffort(
+      "registration.depositUnseeded",
+      (async () => {
+        const derivation = await derive({
+          owner: record.account as Address,
+          nameHash: record.nameHash,
+          l2Address: record.l2Address,
+          fee: BigInt(record.fee),
+          masterSecret: secret,
+        })
+        if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) return false
+        await seeder({
+          sipaAddress: derivation.sipaAddress,
+          messageSecret: derivation.sharedSecretSalt,
+          recipientHash: derivation.recipientCommitment,
+          origin: derivation.origin,
+          recipientL2Address: record.l2Address,
+          registrationFee: BigInt(record.fee),
+        })
+        return true
+      })().catch((error: unknown) => {
+        throw new WalletError("registration.depositUnseeded", record.tag, { cause: error })
+      }),
+    )
+    if (healed) seeded += 1
   }
   if (seeded > 0) console.info(`[registrationDepositSeed] healed ${seeded} registration deposit(s)`)
   return seeded

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { floorTo } from "../../src/ui/format"
+import { floorTo } from "../../src/ui/parts/format"
 
 describe("floorTo", () => {
   it("floors to the given places, never rounding up", () => {

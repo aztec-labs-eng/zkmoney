@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage, testCore } from "../../support/page"
+import { testPage, testCore, closeTestSession } from "../../support/page"
+import { assignReads } from "../../support/fakeReads"
 import type { OnNetwork, Transaction, Session } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
@@ -7,20 +8,13 @@ const m = vi.hoisted(() => ({
   commit: vi.fn(),
 }))
 
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: m.typeAhead,
-  resolveTagForCommit: m.commit,
-}))
-
-const { TagValidationError, createContacts, memoryBackend, openDatabase } = await import(
+const { WalletError, createContacts, memoryBackend, openDatabase } = await import(
   "@obsidion/front-core"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
-  "../../../src/features/contacts/unsavedContact"
+  "@obsidion/wallet-features/flows/contacts/unsavedContact"
 )
 
 const ADDRESS = `0x${"2c".repeat(32)}`
@@ -30,9 +24,14 @@ const resolved = (l2Address = ADDRESS) => ({ status: "resolved", l2Address })
 let session: Session
 beforeEach(() => {
   vi.clearAllMocks()
-  session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  const page = testPage()
+  assignReads(page.chain, {
+    resolveTag: (tag: string, { fresh }: { fresh: boolean }) =>
+      (fresh ? m.commit : m.typeAhead)(tag),
+  })
+  session = switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("lookUpUnsavedContact", () => {
   it("opens a registered tag as an unsaved L2 contact", async () => {
@@ -46,7 +45,7 @@ describe("lookUpUnsavedContact", () => {
     m.typeAhead.mockResolvedValue({ status: "notFound" })
     expect(await lookUpUnsavedContact(session, "nobody", OWN)).toBeNull()
 
-    m.typeAhead.mockRejectedValue(new TagValidationError("bad tag"))
+    m.typeAhead.mockRejectedValue(new WalletError("name.invalid", "bad tag"))
     expect(await lookUpUnsavedContact(session, "bad-tag", OWN)).toBeNull()
 
     m.typeAhead.mockClear()
@@ -165,5 +164,18 @@ describe("saveUnsavedContact", () => {
     m.commit.mockResolvedValue(resolved())
     backend.failing.commits = true
     await expect(saveUnsavedContact(session, contacts, grace)).rejects.toThrow()
+  })
+
+  it("throws a refused add as a code", async () => {
+    m.commit.mockResolvedValue(resolved())
+    const refusing = {
+      all: async () => [],
+      addEntry: async () => {
+        throw new Error("disk full")
+      },
+    }
+    await expect(saveUnsavedContact(session, refusing, grace)).rejects.toMatchObject({
+      code: "contact.unsaved",
+    })
   })
 })

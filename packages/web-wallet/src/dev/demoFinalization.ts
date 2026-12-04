@@ -9,7 +9,7 @@
  * accepts any transaction, and nothing reads it back.
  */
 import { encodeFunctionData, keccak256, type Address, type Hex } from "viem"
-import type { FinalizationBuilder } from "../features/withdraw/selfFinalize"
+import type { FinalizationBuilder } from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 
 const WITHDRAW_ABI = [
   {

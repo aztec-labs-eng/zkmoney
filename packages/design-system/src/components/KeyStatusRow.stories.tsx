@@ -19,7 +19,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Added: Story = {
-  args: { name: "Sign-up passkey", detail: "This Mac · iCloud Keychain", status: "added" },
+  args: { name: "Sign-up passkey", detail: "This Mac · Apple Passwords", status: "added" },
 }
 
 export const Missing: Story = {
@@ -29,6 +29,26 @@ export const Missing: Story = {
 /** A missing key on a sheet whose hero already warns. */
 export const Unmarked: Story = {
   args: { name: "Backup passkey", detail: "Not added" },
+}
+
+/** B6: the backup being added sits on a security key. */
+export const SecurityKey: Story = {
+  args: { name: "Backup security key", detail: "Saved just now", icon: "security-key" },
+}
+
+/** A slot still to fill, with its own way to fill it, as the passkey-ready list's backup. */
+export const EmptyWithAdd: Story = {
+  args: {
+    name: "Backup passkey",
+    detail: "Free now during setup.\nAdding it later has a fee.",
+    status: "empty",
+    action: { label: "Add", onClick: () => {} },
+  },
+}
+
+/** A key with nothing on record beyond its role. */
+export const NoDetail: Story = {
+  args: { name: "Backup passkey", status: "added" },
 }
 
 export const BothKeys: Story = {

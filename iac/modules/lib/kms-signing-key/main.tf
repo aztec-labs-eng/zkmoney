@@ -37,8 +37,7 @@ resource "aws_kms_alias" "this" {
   target_key_id = local.key_id
 }
 
-# Account-root only — per-service kms:Sign granted out-of-band so the key doesn't have to
-# know its callers up front.
+# Delegate key access to IAM; explicit denies also constrain delegated roles.
 data "aws_iam_policy_document" "key" {
   statement {
     sid       = "Root"
@@ -47,6 +46,25 @@ data "aws_iam_policy_document" "key" {
     principals {
       type        = "AWS"
       identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.denied_signing_principal_arns) == 0 ? [] : [1]
+    content {
+      sid       = "DenySigningAndDelegation"
+      effect    = "Deny"
+      actions   = ["kms:Sign", "kms:PutKeyPolicy", "kms:CreateGrant"]
+      resources = ["*"]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "ArnLike"
+        variable = "aws:PrincipalArn"
+        values   = var.denied_signing_principal_arns
+      }
     }
   }
 }

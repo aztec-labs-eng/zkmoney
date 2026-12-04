@@ -1,9 +1,9 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
+import { bestEffort } from "@obsidion/core/errors"
 import {
   DOMAIN_SEPARATORS,
-  type InstalledPasskey,
   PasskeyEnvelopeError,
   StoredAddressMismatchError,
   answeringKey,
@@ -12,21 +12,30 @@ import {
   envelopeSlot,
   selectRecoveredMsk,
   type Database,
-  type RecoveredCandidates,
+  type AccountPasskeys,
+  type BeginRecoveryResult,
+  isUnsettled,
+  type MismatchVerdict,
+  type Observation,
+  type RecoverResult,
+  type SignInAuth,
+  type SignupAuth,
+  type UnsettledRecovery,
   type WebAuthnData,
   type Write,
   WalletError,
   type SigningReport,
+  type StoredRecoveryMetadata,
+  within,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
-  BrowserPasskeyCeremony,
   type CeremonyObserver,
   type DevicePosture,
   LAPTOP_LOCAL_HINTS,
   type LaptopCreation,
-  type LocalManager,
   LaptopPasskeyRefusedError,
+  type ExistingBackupPasskey,
   type PasskeyAssertResult,
   type PasskeyAttachment,
   type PasskeyCeremony,
@@ -46,7 +55,6 @@ import {
   currentMisreportsCrossDevice,
   currentTrustsAttachmentLabel,
   currentPhoneReach,
-  currentUserAgentInfoSoon,
   impliedKeyTransports,
   isPasskeyCancelled,
   isPasskeyPolicyError,
@@ -62,11 +70,12 @@ import {
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import {
+  type BackupSignInAnalytics,
   type BackupSignInFacts,
   type BackupSignInRoute,
   noteBackupSignIn,
-} from "../../features/identity/backupSignIn"
-import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
+} from "../../telemetry/backupSignIn"
+import type { BackupCreation, BackupCreationDriver, ExistingBackupDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {
   NO_SESSION,
@@ -82,7 +91,6 @@ import { writeDeviceKeys, type Device } from "../storage/deviceKeys"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,
-  type AlphaAuthService,
   type CommitSecretInput,
   type FeePayerEntry,
   type PrfSlot,
@@ -91,17 +99,12 @@ import {
   WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
+import { userAgentInfoSoon } from "../userAgent"
 import { countingLocalRefusals } from "./localRefusals"
 import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
-import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
-import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
-import {
-  type PasskeyAnswer,
-  type StoredRecoveryMetadata,
-  WebPasskeyIdentityMap,
-  opensWallet,
-} from "./WebPasskeyIdentityMap"
+import { type SigningPasskeys, type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
+import { type PasskeyAnswer, WebPasskeyIdentityMap, opensWallet } from "./WebPasskeyIdentityMap"
 
 /** The package's PRF candidates as the field elements the wallet's anchors compare. */
 const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({
@@ -113,14 +116,11 @@ const PROBE_WAIT_MS = 1000
 
 /** `probe`'s answer, or `fallback` when the browser has not given one in time to open the sheet. */
 async function answeredInTime<T>(probe: Promise<T>, fallback: T): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const expired = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), PROBE_WAIT_MS)
-  })
   try {
-    return await Promise.race([probe, expired])
-  } finally {
-    clearTimeout(timer)
+    return await within(probe, "passkey probe", { ms: PROBE_WAIT_MS })
+  } catch (error) {
+    if (error instanceof WalletError && error.code === "timeout") return fallback
+    throw error
   }
 }
 
@@ -131,6 +131,8 @@ async function answeredInTime<T>(probe: Promise<T>, fallback: T): Promise<T> {
  */
 export type RecoverPasskeyRequest = {
   credentialId?: string
+  /** The credentials a tag's credential list names: the sheet is held to them, with no record to steer it. */
+  credentialIds?: readonly string[]
   discover?: boolean
   signal?: AbortSignal
   own?: PasskeyRequestScope
@@ -142,53 +144,10 @@ export type RecoverPasskeyRequest = {
   unlock?: boolean
 }
 
-/** Which device answered and its class, kept beside a recovery result the plain result drops. */
-export type Observation = {
-  credentialId: string
-  attachment?: PasskeyAttachment
-  /** The provider this browser's record names for the credential, when it holds one. */
-  recordAaguid?: string
-}
-
-/**
- * A recovery result plus the observation the screens read to diagnose a miss, and, when the key
- * opened the wallet through its envelope, the account and envelope its record keeps and the facts
- * the backup sign-in event reports.
- */
-export type WebRecoverResult = RecoverPasskeyResult & {
-  observed?: Observation
-  backup?: RecoveryMetadata["backup"]
-  backupFacts?: BackupSignInFacts
-  /**
-   * The record's key set when the chain's list has moved past it (a backup added on another
-   * browser): the record still picks the key, by this set and `expectedAddress`; `passkeys` is the
-   * chain's, the entry derives under it, and the record is rewritten to it.
-   */
-  staleSet?: readonly string[]
-  /** The tag a retired rollup's record names for the credential: a hint, never trusted. */
-  usertag?: string
-}
-
-/**
- * A tag's account and the keys L1 lists for it, for a sign-in pinned to that account: the
- * answering credential is matched against the keys, never trusted. `l2Address` is diagnostic only;
- * the anchors name the address.
- */
-export type AccountPasskeys = {
-  account: Address
-  l2Address?: string
-  keys: readonly InstalledPasskey[]
-  /** The credential the user chose among `keys`: the prompt names only it. */
-  chosen?: string
-}
-
-/**
- * What a record-anchored mismatch means for the UI. `wrong-key` is a certain wrong key on this
- * computer — a `this-device` answer whose bound slot was evaluated and still did not derive the
- * recorded address; `not-reproduced` is the weaker "this attempt didn't open it", the copy a re-run
- * or another device may still fix.
- */
-export type MismatchVerdict = "wrong-key" | "not-reproduced"
+export type { MismatchVerdict, Observation }
+export type { AccountPasskeys, BeginRecoveryResult, UnsettledRecovery }
+export type { RecoverResult as WebRecoverResult }
+export { isUnsettled }
 
 /** An unlock ceremony in flight, with the signal that decides who may join it. */
 type UnlockFlight = { promise: Promise<void>; signal?: AbortSignal }
@@ -222,38 +181,22 @@ export const mismatchVerdictOf = (err: unknown): MismatchVerdict | undefined =>
 export const observedOf = (err: unknown): Observation | undefined =>
   typeof err === "object" && err ? (err as { observed?: Observation }).observed : undefined
 
-/**
- * A recovery whose public key is still one of two. It carries what the anchors need to name the
- * master key, and `settle` finishes it: with the candidate the account confirmed, or with none,
- * which runs the second assertion — one `attempt` can end, sheet and retries included. Only a
- * settled result carries a signer.
- */
-export type UnsettledRecovery = RecoveredCandidates & {
-  credentialId: string
-  /** The two keys the sign-in signature recovers to, as 64-byte `x||y` hex. Exactly one is the passkey's. */
-  pubkeyCandidates: readonly string[]
-  /** Which device answered the first assertion; a key-settling second one never overwrites it. */
-  observed?: Observation
-  /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
-  settle: (
-    pubkey?: string,
-    attempt?: AbortSignal,
-    passkeys?: readonly string[],
-  ) => Promise<WebRecoverResult>
-}
-
-export type BeginRecoveryResult = WebRecoverResult | UnsettledRecovery
-
-export const isUnsettled = (result: BeginRecoveryResult): result is UnsettledRecovery =>
-  "settle" in result
-
 /** The assertion succeeded, but the hinted key is not one its signature recovers to, or not this browser's record's. */
-export class HintedKeyMismatchError extends Error {
-  constructor() {
-    super("The hinted passkey key does not match the passkey that signed")
-    this.name = "HintedKeyMismatchError"
-  }
-}
+const hintedKeyMismatch = () =>
+  new WalletError(
+    "passkey.hintedKeyMismatch",
+    "The hinted passkey key does not match the passkey that signed",
+  )
+
+/** No passkey session on this device: not a refusal, the screen re-enters through `/enter`. */
+const noPasskeySession = () =>
+  new WalletError(
+    "account.noPasskeySession",
+    "no passkey session on this device — enter with your passkey first",
+  )
+
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 const randomChallenge = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
 
@@ -293,7 +236,12 @@ const backupFactsOf = (
 })
 /** The wallet's address derivation from a master key and the account's key set. */
 export type AddressDeriver = (msk: Fr, passkeys: readonly string[]) => Promise<string>
+/** What the service reports to the page's analytics: each signature's passkey attempt and the backup sign-in. */
+type AuthAnalytics = BackupSignInAnalytics & { readonly passkeys: SigningPasskeys }
+
 export type WebAlphaAuthServiceOptions = {
+  /** The page's analytics: its passkey tracker, the flow each signature belongs to, and the backup sign-in's report. */
+  analytics: AuthAnalytics
   /** Holds the passkey identity map. */
   database: Database
   /** The page's device keys, over `database`. */
@@ -302,8 +250,10 @@ export type WebAlphaAuthServiceOptions = {
   sessionLock: SessionLock
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
   rpId: string
+  /** The page's clock, which stamps when a passkey was saved and last used. */
+  now: () => number
   rpName?: string
-  ceremony?: PasskeyCeremony
+  ceremony: PasskeyCeremony
   /** Hears each transaction signature, which a proof waits for: the page's prover. */
   signing?: SigningReport
   posture?: () => DevicePosture
@@ -322,8 +272,6 @@ export type WebAlphaAuthServiceOptions = {
   /** Whether this laptop may create on its own password manager; tests fix it, production reads
    * the browser's claims. */
   laptopCreation?: () => Promise<LaptopCreation>
-  /** Managers this build takes off every laptop row, as a release gate would. */
-  withdrawnManagers?: readonly LocalManager[]
   /**
    * Hears each saved change of the session pointers: a commit, and a rejected cache's removal. A
    * commit returns once what it returns settles.
@@ -350,8 +298,9 @@ export type WebAlphaAuthServiceOptions = {
  * `undefined` means "locked".
  * Sign-out removes the cache with the pointers.
  */
-export class WebAlphaAuthService implements AlphaAuthService {
+export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   private readonly ceremony: PasskeyCeremony
+  private readonly analytics: AuthAnalytics
   private readonly signing: SigningReport | undefined
   private readonly identityMap: WebPasskeyIdentityMap
   private readonly database: Database
@@ -372,7 +321,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly onSessionSaved: () => Promise<void>
   private readonly probeEnabled: boolean
   private readonly laptopCreation: () => Promise<LaptopCreation>
-  private readonly withdrawnManagers: readonly LocalManager[]
   /** The gate's answer and the sheet's pick, for the next creation only; `createPasskey` consumes both. */
   private heldCreation?: { creation: LaptopCreation; choice?: SignUpChoice }
   /** Apple Passwords gave no key on this page, so a retry stops offering it here. */
@@ -403,7 +351,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private signingWindow?: AbortController
 
   constructor(options: WebAlphaAuthServiceOptions) {
-    this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
+    this.ceremony = options.ceremony
+    this.analytics = options.analytics
     this.signing = options.signing
     this.database = options.database
     this.device = options.device
@@ -412,18 +361,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
       save: (record) => writeDeviceKeys(options.database, { passkeyEnv: JSON.stringify(record) }),
     }
     this.withSessionLock = options.sessionLock
-    this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId)
+    this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId, options.now)
     this.rpId = options.rpId
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture
     this.misreportsCrossDevice = options.misreportsCrossDevice ?? currentMisreportsCrossDevice
     this.trustsAttachmentLabel = options.trustsAttachmentLabel ?? currentTrustsAttachmentLabel
-    this.userAgent = options.userAgent ?? currentUserAgentInfoSoon
+    this.userAgent = options.userAgent ?? userAgentInfoSoon
     this.laptopHints = options.laptopHints
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
     this.laptopCreation = options.laptopCreation ?? (() => currentLaptopCreation(this.posture()))
-    this.withdrawnManagers = options.withdrawnManagers ?? []
     this.onSessionSaved = options.onSessionSaved ?? (async () => {})
   }
 
@@ -467,6 +415,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /** The passkeys this session created that the driver judged security keys, for their records. */
   private readonly createdSecurityKeys = new Set<string>()
+
+  /** The passkeys this session created whose authenticator keeps nothing a browser can find. */
+  private readonly createdNonDiscoverable = new Set<string>()
 
   /**
    * Each credential's backup flag as this session first read it, at creation or on a prompt, for
@@ -524,9 +475,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
   ): Promise<void> {
     const where = this.answerOf(evidence)
     if (!where || (owns && !owns())) return
-    await this.identityMap
-      .setAnswered(evidence.credentialId, where, owns)
-      .catch((err) => console.warn("passkey answer not recorded", err))
+    await bestEffort(
+      "storage.unavailable",
+      this.identityMap.setAnswered(evidence.credentialId, where, owns),
+    )
     if (owns && !owns()) return
     this.answers.set(evidence.credentialId, { where, owns })
   }
@@ -544,9 +496,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (backupEligible === undefined || (owns && !owns())) return
     const kept = !this.backupFlags.has(credentialId)
     if (kept) this.backupFlags.set(credentialId, backupEligible)
-    await this.identityMap
-      .setBackupEligible(credentialId, backupEligible, owns)
-      .catch((err) => console.warn("passkey backup flag not recorded", err))
+    await bestEffort(
+      "storage.unavailable",
+      this.identityMap.setBackupEligible(credentialId, backupEligible, owns),
+    )
     if (kept && owns && !owns()) this.backupFlags.delete(credentialId)
   }
 
@@ -572,9 +525,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (!transports) return
     if (owns && !owns()) return
     this.implied.set(evidence.credentialId, transports)
-    await this.identityMap
-      .setInferredTransports(evidence.credentialId, transports, owns)
-      .catch((err) => console.warn("passkey transports not recorded", err))
+    await bestEffort(
+      "storage.unavailable",
+      this.identityMap.setInferredTransports(evidence.credentialId, transports, owns),
+    )
   }
 
   /**
@@ -631,9 +585,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
       learned: (assertion) => void this.learn(assertion),
       refused: () => {
         this.implied.set(credentialId, "refused")
-        void this.identityMap
-          .setInferredTransports(credentialId, undefined)
-          .catch((err) => console.warn("passkey transports not cleared", err))
+        void bestEffort(
+          "storage.unavailable",
+          this.identityMap.setInferredTransports(credentialId, undefined),
+        )
       },
     }
   }
@@ -778,11 +733,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * A browser that never answers gets phone creation.
    */
   probeLaptopCreation(): Promise<LaptopCreation> {
-    const gone: readonly LocalManager[] = this.appleRefused
-      ? [...this.withdrawnManagers, "apple"]
-      : this.withdrawnManagers
     const creation = this.laptopCreation().then((c) =>
-      gone.reduce((row, manager) => withoutManager(row, manager), c),
+      this.appleRefused ? withoutManager(c, "apple") : c,
     )
     return answeredInTime(creation, { local: false, chromeTip: false })
   }
@@ -816,7 +768,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     steered?: boolean
     opened?: { backup: NonNullable<RecoveryMetadata["backup"]>; backupFacts: BackupSignInFacts }
     staleSet?: readonly string[]
-  }): WebRecoverResult {
+  }): RecoverResult {
     const userHandle = decodeUserHandle(assertion.userHandle)
     const backup = opened?.backup ?? record?.backup
     return {
@@ -863,7 +815,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
       })
       return { candidates: { [slot]: msk }, backupFacts }
     } catch (err) {
-      if (err instanceof PasskeyEnvelopeError) noteBackupSignIn("failed", backupFacts)
+      if (err instanceof PasskeyEnvelopeError)
+        noteBackupSignIn(this.analytics, "failed", backupFacts)
       throw this.withObservation(err, assertion, steered, record)
     }
   }
@@ -884,6 +837,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       throw new WalletError("invariant", "the signing key is not in its account's passkey set")
     }
     const signFn = makeWebauthnSignFn(
+      this.analytics.passkeys,
       this.ceremony,
       this.rpId,
       credentialId,
@@ -975,11 +929,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
       this.device.get().storageId !== storageId || this.device.get().credentialId !== credentialId
     const provider = await this.getAuthProvider()
     if (!storageId || !credentialId || !(provider instanceof WebAuthnAlphaAuthProvider))
-      throw new NoPasskeySessionError()
+      throw noPasskeySession()
     // The signer read waits out a commit in flight: one that replaced the session prompts no one.
-    if (moved()) throw new SessionChangedError()
+    if (moved()) throw sessionChanged()
     const result = await provider.signChallenge(Buffer.from(challenge.slice(2), "hex"), opts)
-    if (moved()) throw new SessionChangedError()
+    if (moved()) throw sessionChanged()
     const clientDataJSON =
       typeof result.clientDataJSON === "string"
         ? result.clientDataJSON
@@ -1203,7 +1157,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
       ...(localCreation ? { localCreation } : {}),
       // The Proton Pass pick alone calls the wrapper the page-start lock kept aside.
       ...(choice === "proton" ? { extensionAllowed: true as const } : {}),
-      withdrawnManagers: this.withdrawnManagers,
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
       attachmentLabelTrusted: this.trustsAttachmentLabel(),
@@ -1231,18 +1184,20 @@ export class WebAlphaAuthService implements AlphaAuthService {
         }
       },
     })
-    const { created, slot, prfOutput, securityKey, backupEligible } = await (localCreation
-      ? countingLocalRefusals(this.database, creating)
-      : creating
-    ).catch((err: unknown) => {
-      if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere) this.appleRefused = true
-      throw err
-    })
+    const { created, slot, prfOutput, securityKey, backupEligible, nonDiscoverable } =
+      await (localCreation ? countingLocalRefusals(this.database, creating) : creating).catch(
+        (err: unknown) => {
+          if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere)
+            this.appleRefused = true
+          throw err
+        },
+      )
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const pubkey = Buffer.from(created.pubkey).toString("hex")
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, [pubkey])
     this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))
     if (securityKey) this.createdSecurityKeys.add(created.credentialId)
+    if (nonDiscoverable) this.createdNonDiscoverable.add(created.credentialId)
     this.backupFlags.set(created.credentialId, backupEligible)
 
     return {
@@ -1269,6 +1224,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
     opts: {
       userName: string
       choice?: BackupAddChoice
+      /** The sign-up passkey's id, which the driver refuses a backup beside. */
+      signUpAaguid?: string
       observe?: CeremonyObserver
       signal?: AbortSignal
     },
@@ -1284,6 +1241,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       extraProviders: this.extraProviders,
       challengeForChained: () => new Uint8Array(randomChallenge()),
       ...(opts.choice ? { choice: opts.choice } : {}),
+      ...(opts.signUpAaguid ? { signUpAaguid: opts.signUpAaguid } : {}),
       ...(opts.observe ? { observe: opts.observe } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
     })
@@ -1292,6 +1250,33 @@ export class WebAlphaAuthService implements AlphaAuthService {
       bytesToBase64Url(creation.created.userHandle),
     )
     return creation
+  }
+
+  /**
+   * Pick a backup passkey the account already has from the browser's list on `ceremony`, and read
+   * the PRF output and the public key the master key is sealed to it under. `signUpCredentialId`,
+   * the passkey the session signed in with, is refused: it can't be its own backup. So is a passkey
+   * made for any account but `tag`'s.
+   */
+  async pickExistingBackup(
+    driver: ExistingBackupDriver,
+    ceremony: PasskeyCeremony,
+    opts: {
+      signUpCredentialId: string
+      tag: string
+      observe?: CeremonyObserver
+      signal?: AbortSignal
+    },
+  ): Promise<ExistingBackupPasskey> {
+    opts.signal?.throwIfAborted()
+    return driver(ceremony, {
+      rpId: this.rpId,
+      signUpCredentialId: opts.signUpCredentialId,
+      tag: opts.tag,
+      challenge: () => new Uint8Array(randomChallenge()),
+      ...(opts.observe ? { observe: opts.observe } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    })
   }
 
   /**
@@ -1335,16 +1320,31 @@ export class WebAlphaAuthService implements AlphaAuthService {
     )
   }
 
-  /** `meta` with what this page's creation of the passkey knew. */
+  /** What this page's creation of the passkey learned of where it lives, before any record. */
+  createdFacts(credentialId: string): { securityKey: boolean; backupEligible?: boolean } {
+    const backupEligible = this.backupFlags.get(credentialId)
+    return {
+      securityKey: this.createdSecurityKeys.has(credentialId),
+      ...(backupEligible !== undefined ? { backupEligible } : {}),
+    }
+  }
+
+  /**
+   * `meta` with what this page's creation of the passkey knew. The backup flag this page's own
+   * ceremony read outranks one `meta` carries from elsewhere, such as an account record.
+   */
   private withCreation(meta: StoredRecoveryMetadata): StoredRecoveryMetadata {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
-    const backupEligible = meta.backupEligible ?? this.backupFlags.get(meta.credentialId)
+    const backupEligible = this.backupFlags.get(meta.credentialId) ?? meta.backupEligible
+    const nonDiscoverable =
+      meta.nonDiscoverable || this.createdNonDiscoverable.has(meta.credentialId)
     return {
       ...meta,
       ...(userHandle ? { userHandle } : {}),
       ...(securityKey ? { securityKey: true } : {}),
       ...(backupEligible !== undefined ? { backupEligible } : {}),
+      ...(nonDiscoverable ? { nonDiscoverable: true } : {}),
     }
   }
 
@@ -1352,15 +1352,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
   async recordLearned(credentialId: string, stillOwns?: () => boolean): Promise<void> {
     const where = this.answerSeen(credentialId)
     if (where) {
-      await this.identityMap
-        .setAnswered(credentialId, where, stillOwns)
-        .catch((err) => console.warn("passkey answer not recorded", err))
+      await bestEffort(
+        "storage.unavailable",
+        this.identityMap.setAnswered(credentialId, where, stillOwns),
+      )
     }
     const implied = this.implied.get(credentialId)
     if (!implied || implied === "refused") return
-    await this.identityMap
-      .setInferredTransports(credentialId, implied, stillOwns)
-      .catch((err) => console.warn("passkey transports not recorded", err))
+    await bestEffort(
+      "storage.unavailable",
+      this.identityMap.setInferredTransports(credentialId, implied, stillOwns),
+    )
   }
 
   /**
@@ -1510,9 +1512,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     })
     // The sign-in screens mark the key that last opened the wallet here.
     if (committed !== false && credentialId) {
-      void this.identityMap
-        .setUsed(credentialId)
-        .catch((err) => console.warn("passkey use not recorded", err))
+      void bestEffort("storage.unavailable", this.identityMap.setUsed(credentialId))
     }
     // What a sign-in reads next is the new session's, loaded.
     await followed
@@ -1532,7 +1532,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * /enter, never to whichever root is newest on the device. No-op when already unlocked, and a
    * cache that proves out now costs no ceremony. A session that changed while the prompt was open
    * (a commit or sign-out here, a logout or account switch elsewhere) keeps the result out:
-   * `SessionChangedError`, and whoever changed it owns the tab. `credentialId` is the key the user
+   * `account.sessionChanged`, and whoever changed it owns the tab. `credentialId` is the key the user
    * chose, the session's or another of its set; this browser must hold its record for the same
    * wallet, and the session moves to it.
    */
@@ -1563,7 +1563,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const sessionId = this.device.get().credentialId
     const epoch = this.epoch
     const session = sessionId ? await this.identityMap.get(sessionId) : undefined
-    if (!storageId || !sessionId || !session?.l2Address) throw new NoPasskeySessionError()
+    if (!storageId || !sessionId || !session?.l2Address) throw noPasskeySession()
     const credentialId = asked ?? sessionId
     const record =
       credentialId === sessionId ? session : await this.sameWalletRecord(session, credentialId)
@@ -1572,7 +1572,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // A backup record's unlock is one backup sign-in event, whatever ends it: a failure to open is
     // reported where the envelope is opened, every other end here.
     const backupFacts = record.backup ? backupFactsOf(undefined, record, "unlock") : undefined
-    let recovered: WebRecoverResult | undefined
+    let recovered: RecoverResult | undefined
     try {
       recovered = await this.recoverPasskey({
         credentialId,
@@ -1605,30 +1605,34 @@ export class WebAlphaAuthService implements AlphaAuthService {
       if (!committed) {
         // A cancel that landed inside the commit is the cancel, not a lost session.
         signal?.throwIfAborted()
-        throw new SessionChangedError()
+        throw sessionChanged()
       }
       // The stored signer follows the session. Already committed: if this write fails, the restore
       // still accepts the stored key as another of the wallet's.
       if (credentialId !== sessionId) {
-        await this.withSessionLock(async () => {
-          if (!this.sessionHeld(committed)) return
-          await this.writeSigner?.({
-            credentialId,
-            pubkey: record.pubkey,
-            authenticatorType: record.authenticatorType ?? "platform",
-          })
-        }).catch((err) => console.warn("stored signer not moved", err))
+        await bestEffort(
+          "storage.unavailable",
+          this.withSessionLock(async () => {
+            if (!this.sessionHeld(committed)) return
+            await this.writeSigner?.({
+              credentialId,
+              pubkey: record.pubkey,
+              authenticatorType: record.authenticatorType ?? "platform",
+            })
+          }),
+        )
       }
     } catch (err) {
       if (backupFacts && !(err instanceof PasskeyEnvelopeError)) {
         const facts = recovered?.backupFacts ?? backupFacts
-        if (isPasskeyCancelled(err)) noteBackupSignIn("cancelled", facts)
-        else if (isPasskeyPolicyError(err)) noteBackupSignIn("refused", facts)
-        else noteBackupSignIn("failed", facts)
+        if (isPasskeyCancelled(err)) noteBackupSignIn(this.analytics, "cancelled", facts)
+        else if (isPasskeyPolicyError(err)) noteBackupSignIn(this.analytics, "refused", facts)
+        else noteBackupSignIn(this.analytics, "failed", facts)
       }
       throw err
     }
-    if (backupFacts) noteBackupSignIn("succeeded", recovered.backupFacts ?? backupFacts)
+    if (backupFacts)
+      noteBackupSignIn(this.analytics, "succeeded", recovered.backupFacts ?? backupFacts)
   }
 
   /**
@@ -1659,7 +1663,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * throws the same mismatch, so a one-slot answer proves nothing. Anything else is the weaker
    * `not-reproduced`.
    */
-  mismatchVerdict(recovered: WebRecoverResult): MismatchVerdict {
+  mismatchVerdict(recovered: RecoverResult): MismatchVerdict {
     const boundSlotEvaluated =
       recovered.hasPersistedSlot && recovered.candidates[recovered.preferredSlot] !== undefined
     return this.answeredLocally(recovered.observed?.attachment) && boundSlotEvaluated
@@ -1676,7 +1680,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * A mismatch against a record we hold: decide the verdict and tag the error so the screen renders
    * the right card. Any other error passes through untouched.
    */
-  private tagRecordMismatch(err: unknown, recovered: WebRecoverResult): unknown {
+  private tagRecordMismatch(err: unknown, recovered: RecoverResult): unknown {
     if (!(err instanceof StoredAddressMismatchError)) return err
     return Object.assign(err, {
       verdict: this.mismatchVerdict(recovered),
@@ -1712,21 +1716,25 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // A recorded passkey is named to the authenticator, so the browser never asks the user to pick
     // one. A discoverable request, and a fresh device (no record), leave the list open, so the
     // browser's sheet offers every passkey for the relying party.
-    const rootId = asked?.discover
-      ? undefined
-      : asked?.credentialId ?? (await this.identityMap.getOpeningRecord())?.credentialId
+    const listed = asked?.credentialIds
+    const rootId =
+      asked?.discover || listed
+        ? undefined
+        : asked?.credentialId ?? (await this.identityMap.getOpeningRecord())?.credentialId
+    const named = listed ?? (rootId ? [rootId] : [])
     // The record for that credential, when this browser holds one: what it says about reaching the
     // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
     const assertion = await this.assertForRecovery(posture, randomChallenge(), {
-      ...(rootId
-        ? { credentialIds: [rootId], ...(await this.reachOf(rootId, asked?.chosen)) }
-        : {}),
+      ...(named.length > 0 ? { credentialIds: [...named] } : {}),
+      ...(rootId ? await this.reachOf(rootId, asked?.chosen) : {}),
       signal: asked?.signal,
       own: asked?.own,
       phone: asked?.phone,
     })
-    // The sheet was held to the named credential; an answer from any other is not the session's.
-    if (rootId && assertion.credentialId !== rootId) throw new WalletError("passkey.unasked")
+    // The sheet was held to the named credentials; an answer from any other is not the session's.
+    if (named.length > 0 && !named.includes(assertion.credentialId)) {
+      throw new WalletError("passkey.unasked")
+    }
     const record = await this.openingRecord(assertion.credentialId)
     const steered = asked?.phone === true
     if (record?.backup) {
@@ -1763,6 +1771,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
 
     const pubkeyCandidates = await candidatePubkeys(assertion)
+    const userHandle = decodeUserHandle(assertion.userHandle)
     if (record) {
       // A record whose key the signature cannot have come from is another credential's.
       if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
@@ -1785,6 +1794,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialId: assertion.credentialId,
       pubkeyCandidates,
       observed: this.observationOf(assertion, steered),
+      ...(userHandle ? { userHandle } : {}),
+      adopt: (account) => this.settleOnAccount(assertion, account, steered),
       settle: async (pubkey?: string, attempt?: AbortSignal, passkeys?: readonly string[]) => {
         if (pubkey !== undefined) {
           const wanted = normalKey(pubkey)
@@ -1828,7 +1839,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** `beginRecovery`, settled by the second assertion when the key is not known. */
-  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<WebRecoverResult> {
+  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverResult> {
     const begun = await this.beginRecovery(request)
     return isUnsettled(begun) ? begun.settle() : begun
   }
@@ -1846,11 +1857,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async adoptAccountPasskey(
     hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
-  ): Promise<WebRecoverResult> {
+  ): Promise<RecoverResult> {
     const posture = this.posture()
-    const { account, keys, chosen } = hint
+    const { keys, chosen } = hint
     const rawIds = candidateCredentialIds(keys)
-    if (chosen !== undefined && !rawIds.includes(chosen)) throw new HintedKeyMismatchError()
+    if (chosen !== undefined && !rawIds.includes(chosen)) throw hintedKeyMismatch()
     const named = chosen !== undefined ? [chosen] : rawIds
     // Steering from this browser's record applies when exactly one credential is named.
     const pinned = named.length === 1 ? named[0] : undefined
@@ -1864,14 +1875,26 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (chosen !== undefined && assertion.credentialId !== chosen) {
       throw new WalletError("passkey.unasked")
     }
+    return this.settleOnAccount(assertion, hint, hint.phone === true)
+  }
+
+  /**
+   * An assertion settled against an account's installed keys: the answering credential must name
+   * one of them and its signature must carry that key. A raw-id key derives the master key from the
+   * PRF, a hash-named one opens its envelope.
+   */
+  private async settleOnAccount(
+    assertion: PasskeyAssertResult,
+    { account, keys }: AccountPasskeys,
+    steered: boolean,
+  ): Promise<RecoverResult> {
     const record = await this.openingRecord(assertion.credentialId)
-    const steered = hint.phone === true
     const answer = answeringKey(keys, assertion.credentialId)
-    if (!answer) throw new HintedKeyMismatchError()
+    if (!answer) throw hintedKeyMismatch()
     const wanted = normalKey(answer.key.pubkeyHex)
-    if (!(await candidatePubkeys(assertion)).includes(wanted)) throw new HintedKeyMismatchError()
+    if (!(await candidatePubkeys(assertion)).includes(wanted)) throw hintedKeyMismatch()
     // This browser's own record for the credential outranks the hint.
-    if (record && !sameHex(record.pubkey, wanted)) throw new HintedKeyMismatchError()
+    if (record && !sameHex(record.pubkey, wanted)) throw hintedKeyMismatch()
     const pubkey = hexBytes(wanted)
     // L1 may list a key twice; the set holds it once.
     const listed = [...new Set(keys.map((k) => normalKey(k.pubkeyHex)))]
@@ -1920,7 +1943,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * the account and derives its address, on the way to the prompt. With no session on this rollup,
    * the key a retired rollup's session cached answers instead.
    */
-  async recoverFromCache(options?: { restore?: boolean }): Promise<WebRecoverResult | undefined> {
+  async recoverFromCache(options?: { restore?: boolean }): Promise<RecoverResult | undefined> {
     if (!this.msk && options?.restore !== false) await this.restoreFromCache()
     // One session's key, signer and credential, taken before the record's read: a session that
     // moved, or is still moving, during the read is read again.
@@ -1957,7 +1980,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * The retired session's key as a recovery result. No `expectedAddress`: the address it recorded
    * is the retired rollup's, so the sign-in's anchors on this rollup name the account.
    */
-  private retiredRecovery({ credentialId, msk, record }: RetiredSession): WebRecoverResult {
+  private retiredRecovery({ credentialId, msk, record }: RetiredSession): RecoverResult {
     const slot = record.prfSlot ?? "first"
     return {
       authProvider: this.buildProvider(hexBytes(record.pubkey), credentialId, setOf(record)),

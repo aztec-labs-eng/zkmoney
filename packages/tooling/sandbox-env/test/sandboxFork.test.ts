@@ -9,13 +9,15 @@ import {
   wardOnFork,
 } from "../scripts/lib/sandboxFork.js"
 
-/** Oxide's mainnet Sky seeds, at its pin. */
+/** The mainnet Sky seeds: zk.money's feature seed, and oxide's bridge seed at its pin. */
 const seed = (path: string) =>
   JSON.parse(
     readFileSync(
       fileURLToPath(
         new URL(
-          `../../../../vendor/oxide/environments/deployments/seeds/v6-prod/${path}`,
+          path.startsWith("bridges/")
+            ? `../../../../vendor/oxide/environments/deployments/seeds/v6-prod/${path}`
+            : `../../l1-deployer/environments/deployments/seeds/v6-prod/${path}`,
           import.meta.url,
         ),
       ),

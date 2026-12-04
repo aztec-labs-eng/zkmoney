@@ -9,18 +9,12 @@ const h = vi.hoisted(() => ({
   readRegistrationSIPAImplementation: vi.fn(
     async () => "0x00000000000000000000000000000000000000b2",
   ),
-  predictLegacySIPA: vi.fn(async () => "0x00000000000000000000000000000000000000a1"),
-  predictSIPA: vi.fn(async () => "0x00000000000000000000000000000000000000a2"),
+  predictSIPA: vi.fn(async (): Promise<Address> => "0x00000000000000000000000000000000000000a2"),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readSipaResolverOperatorEvents: h.readSipaResolverOperatorEvents,
   readRegistrationSIPAImplementation: h.readRegistrationSIPAImplementation,
-}))
-vi.mock("@oxide/l1-contracts/legacy_sipa.js", () => ({ predictLegacySIPA: h.predictLegacySIPA }))
-vi.mock("@oxide/l1-contracts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@oxide/l1-contracts")>()),
-  predictSIPA: h.predictSIPA,
 }))
 
 const {
@@ -39,7 +33,7 @@ const TUPLE = {
   ensDomain: "oxidestaging.eth",
   token: "0x0000000000000000000000000000000000000004",
   portal: "0x0000000000000000000000000000000000000012",
-  sipaFactory: "0x0000000000000000000000000000000000000013",
+  registrationSIPAFactory: "0x0000000000000000000000000000000000000013",
   forwardingTable: "0x0000000000000000000000000000000000000014",
 } as unknown as OxideEnvTuple
 const ENV_OPTS = {
@@ -53,10 +47,11 @@ const INPUT = {
   nameHash: `0x${"0d".repeat(32)}` as const,
   l2Address: `0x${"0e".repeat(32)}`,
   fee: 5n,
-  beneficiary: "0x00000000000000000000000000000000000000f4" as Address,
   masterSecret: new Fr(7n),
 }
 
+/** The SIPA factory's prediction, as a fake that answers a fixed address. */
+const predict = h.predictSIPA
 const env = () =>
   oxideEnvFromTuple(TUPLE, {
     resolverOperator: RESOLVER,
@@ -69,7 +64,6 @@ const input = (fee: bigint) => ({
   nameHash: `0x${"0d".repeat(32)}` as const,
   l2Address: `0x${"0e".repeat(32)}` as const,
   fee,
-  beneficiary: "0x00000000000000000000000000000000000000f4" as Address,
   masterSecret: new Fr(7n),
 })
 
@@ -79,35 +73,48 @@ describe("createRegistrationSipaDeriver", () => {
       publicClient: {} as never,
       env: env(),
       tuple: TUPLE,
+      predict,
     })
     const derived = await derive(input(5n))
-    expect(derived.sipaAddress).toBe("0x00000000000000000000000000000000000000a1")
+    expect(derived.sipaAddress).toBe("0x00000000000000000000000000000000000000a2")
     expect(derived.recordData.toLowerCase()).toContain(RESOLVER.slice(2).toLowerCase())
     expect(h.readSipaResolverOperatorEvents).not.toHaveBeenCalled()
   })
 
-  it("predicts an account-protocol registration SIPA under the deployment's table", async () => {
+  it("predicts a registration SIPA through the deployment's registration factory", async () => {
     const tuple = { ...TUPLE, sipaRecoveryProtocol: "account" } as OxideEnvTuple
     const env = oxideEnvFromTuple(tuple, ENV_OPTS)
-    const derive = createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple })
+    const derive = createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple, predict })
 
     const derived = await derive(INPUT)
 
     expect(derived.sipaAddress).toBe("0x00000000000000000000000000000000000000a2")
-    expect(h.readRegistrationSIPAImplementation).toHaveBeenCalledWith({}, TUPLE.sipaFactory)
-    expect(h.predictSIPA.mock.calls.at(-1)!.at(-1)).toBe(TUPLE.forwardingTable)
+    expect(h.predictSIPA.mock.calls.at(-1)!.slice(1)).toEqual([
+      TUPLE.registrationSIPAFactory,
+      expect.objectContaining({ implementation: "0x00000000000000000000000000000000000000b2" }),
+    ])
     expect(derived.origin).toMatchObject({
-      protocol: "account",
+      protocol: "factory",
+      sipaFactory: TUPLE.registrationSIPAFactory,
       forwardingTable: TUPLE.forwardingTable,
     })
+  })
+
+  it("refuses the intent factory, whose registrations the controller does not take", () => {
+    const { registrationSIPAFactory: _, ...rest } = TUPLE
+    const tuple = { ...rest, sipaFactory: TUPLE.registrationSIPAFactory } as OxideEnvTuple
+    const env = oxideEnvFromTuple(tuple, ENV_OPTS)
+    expect(() =>
+      createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple, predict }),
+    ).toThrow(/the deployment has the intent factory/)
   })
 
   it("refuses a deployment that names no table", () => {
     const tuple = { ...TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
     const env = oxideEnvFromTuple(tuple, ENV_OPTS)
-    expect(() => createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple })).toThrow(
-      /forwardingTable/,
-    )
+    expect(() =>
+      createRegistrationSipaDeriver({ publicClient: {} as never, env, tuple, predict }),
+    ).toThrow(/forwardingTable/)
   })
 
   it("reads the registration implementation once for every fee it derives at", async () => {
@@ -116,6 +123,7 @@ describe("createRegistrationSipaDeriver", () => {
       publicClient: {} as never,
       env: env(),
       tuple: TUPLE,
+      predict,
     })
     await Promise.all([0n, 5n, 7n].map((fee) => derive(input(fee))))
     expect(h.readRegistrationSIPAImplementation).toHaveBeenCalledOnce()
@@ -127,6 +135,7 @@ describe("createRegistrationSipaDeriver", () => {
       publicClient: {} as never,
       env: env(),
       tuple: TUPLE,
+      predict,
     })
     await expect(derive(input(5n))).rejects.toThrow("rpc down")
     await expect(derive(input(5n))).resolves.toMatchObject({ sipaAddress: expect.any(String) })
@@ -138,6 +147,7 @@ describe("createRegistrationSipaDeriver", () => {
       publicClient: {} as never,
       env: env(),
       tuple: TUPLE,
+      predict,
     })
     const resolverKey = deriveStealthKey(new Fr(9n)).publicKey
     const { masterSecret, nameHash, l2Address } = input(0n)

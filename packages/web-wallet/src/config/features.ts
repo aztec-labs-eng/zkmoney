@@ -3,15 +3,10 @@
  * string "true", the convention the other VITE_ flags follow.
  */
 
-/**
- * Email-locked paylinks (`VITE_EMAIL_LOCKED_LINKS`). Off by default (QA standup, 2026-09-22): a sender
- * could lock a link to any address with no warning that the claim needs a Google account for exactly
- * that address, and the proof cache mis-reported a good sign-in as a mismatch. Off hides the "Protect
- * payment" option, and `sponsoredPaylink.ts` refuses an email lock at creation and an email link at
- * decode. Before turning it on, move the Google sign-in hand-off in `googleAuth.tsx` off storage:
- * its callback popup would stop at the already-open screen (see that file).
- */
-export const emailLockedLinksEnabled = import.meta.env.VITE_EMAIL_LOCKED_LINKS === "true"
+/** E2e-only: a new payment link's grace window in seconds (`VITE_E2E_PAYLINK_GRACE_SECONDS`); unset keeps the default. */
+export const e2ePaylinkGraceSeconds = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as
+  | string
+  | undefined
 
 /**
  * The sdk's `[Perf][ProveTx]` console line per transaction (`VITE_PROVE_TX_PERF_LOGS`): request
@@ -26,15 +21,6 @@ export const proveTxPerfLogsEnabled = import.meta.env.VITE_PROVE_TX_PERF_LOGS ==
  * this deploy's own origin.
  */
 export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST === "true"
-
-/**
- * Lets a user start adding a backup passkey from the Passkeys sheet in settings
- * (`VITE_BACKUP_PASSKEY_SETTINGS`). Off by default. The rotation signs a real L1 user operation,
- * moves the balance and re-roots the wallet. It must stay off until it takes turns with the
- * upgrade's record update, which uses the same nonce. Off hides the "Add a backup passkey" row and
- * an empty Settings → Account history; a rotation already saved still shows and runs to the end.
- */
-export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SETTINGS === "true"
 
 /** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
 export const etherfiEntryShown = false

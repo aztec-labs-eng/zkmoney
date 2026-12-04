@@ -22,18 +22,14 @@ import {
   type EndpointOverrides,
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
-import {
-  CLAIM_FPC_FUNDING,
-  l1ChainIdForNetwork,
-  PASSKEY_RP_NAME,
-  ZKJWT_VKEY_HASH,
-} from "@obsidion/core/constants"
+import { CLAIM_FPC_FUNDING, l1ChainIdForNetwork, PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
-import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
+import type { Chain } from "viem/chains"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
 export type EndpointSource = "settings" | "default"
 
@@ -98,9 +94,17 @@ export type WebWalletConfig = {
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
   l1Chain: Chain
+  /** The chain whose SIPA swap rule applies, where it is not `l1ChainId`: a dev demo shows mainnet's. */
+  swapChainId?: number
   rpId: string
   rpName: string
   l1RpcUrl: string
+  /** `VITE_FRESH_ADDRESS_SHOWCASE`: preview builds open the swap-backed withdrawal screens without a swap stack. */
+  swapRouteShowcase?: boolean
+  /** `VITE_ETHEREUM_MAINNET_RPC_URL`: the mainnet RPC an ether.fi check reads where the L1 is another chain. */
+  ethereumMainnetRpcUrl?: string
+  /** `VITE_OPTIMISM_RPC_URL`: the Optimism RPC an ether.fi check reads. */
+  optimismRpcUrl?: string
   /** ClaimFPC fee-juice balance (wei) under which the wallet attempts a post-tx `refuel`. */
   fpcRefuelThreshold: bigint
   /**
@@ -110,13 +114,11 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
-  /** Always empty: the wallet names no campaign. */
-  campaignUrl: string
   /**
-   * Skip the account-service attestation gate. Only valid against an
-   * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
-   * without it cannot satisfy a live gate. Defaults ON only for sandbox; any
-   * other network must set it explicitly, and mainnet refuses it outright.
+   * Skip the account-service bootstrap-key signature gate. Only valid against an
+   * `IS_TEST_MODE=true` instance, whose gate is a pass-through. Defaults ON only
+   * for sandbox; any other network must set it explicitly, and mainnet refuses it
+   * outright.
    */
   accountServiceTestMode: boolean
   /**
@@ -128,11 +130,6 @@ export type WebWalletConfig = {
   proverEnabled: boolean
   /** XMTP network from the selected config profile. */
   xmtpEnv: "local" | "dev" | "production"
-  /**
-   * Google OAuth web client id for email-locked paylink claims (OIDC id_token popup). Unset means
-   * the /link view offers no in-browser email claim and hands off to the app.
-   */
-  googleClientId?: string
   /**
    * Predicate L1 address screening. Undefined means screening is off (every address passes) —
    * allowed everywhere except mainnet, which refuses to build unscreened. Must be the same
@@ -152,20 +149,6 @@ export type WebWalletConfig = {
   portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
-}
-
-/** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
-export function l1ChainFor(chainId: number): Chain {
-  switch (chainId) {
-    case mainnet.id:
-      return mainnet
-    case sepolia.id:
-      return sepolia
-    case foundry.id:
-      return foundry
-    default:
-      return { ...foundry, id: chainId, name: `Chain ${chainId}` }
-  }
 }
 
 /**
@@ -339,6 +322,9 @@ export function loadConfig(
     rpId: selectWebPasskeyRpId(env),
     rpName: env.VITE_PASSKEY_RP_NAME ?? PASSKEY_RP_NAME,
     l1RpcUrl: env.VITE_L1_RPC_URL ?? "http://localhost:8545",
+    swapRouteShowcase: env.VITE_FRESH_ADDRESS_SHOWCASE === "true",
+    ethereumMainnetRpcUrl: env.VITE_ETHEREUM_MAINNET_RPC_URL || undefined,
+    optimismRpcUrl: env.VITE_OPTIMISM_RPC_URL || undefined,
     // Whole fee-juice units (1 FJ = 1e18 wei).
     fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
       ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n
@@ -346,11 +332,9 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
-    campaignUrl: "",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
-    googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),
   }
 }
@@ -370,6 +354,8 @@ export interface ResolveBootConfigInput {
   bakedFeatures?: unknown
   /** Demo mode: its own partition and an in-memory wallet database; nothing persistent is touched. */
   demoStorage?: boolean
+  /** The chain whose SIPA swap rule applies, where it is not the L1's: a dev demo shows mainnet's. */
+  swapChainId?: number
 }
 
 export interface WebBootConfig {
@@ -377,8 +363,6 @@ export interface WebBootConfig {
   contractServiceOptions: ContractServiceOptions
   /** The portal the live profile pins now, read with the boot's expectations. */
   liveProfilePortal(): Promise<string>
-  /** The version's zkJWT vkey hash differs from the bundled one. Reported at boot, never gating. */
-  zkJwtVkeySkew: boolean
   /** The build's baked profile booted the wallet: the service was unreachable, or the host asked. */
   bootedFromBakedProfile: boolean
   /**
@@ -543,7 +527,6 @@ export async function resolveBootConfig(
     profileUrl,
     expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
     network,
-    expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
   }
   // Read beside the profile, so the two requests overlap.
   const featuresRead = (expectedProfileId: string) =>
@@ -568,12 +551,6 @@ export async function resolveBootConfig(
   // tab; demo mode's opens here.
   if (input.demoStorage) await openWalletStore(DEMO_ROLLUP, { persistent: false })
 
-  if (boot.zkJwtVkeySkew) {
-    console.error(
-      `[bootConfig] zkJWT vkey skew: profile "${boot.profile.profileId}" serves ` +
-        `${boot.version.vkeys?.zkJwtVkeyHash}, this build bundles ${ZKJWT_VKEY_HASH}`,
-    )
-  }
   for (const issue of boot.sourceRollupIssues) {
     console.warn(
       `[bootConfig] migration source unavailable at ${issue.profileUrl} ` +
@@ -620,7 +597,7 @@ export async function resolveBootConfig(
   for (const { id, reason } of features.rejected)
     console.warn(`[bootConfig] feature "${id}" is off: ${reason}`)
 
-  const base = loadConfig(env)
+  const base = { ...loadConfig(env), swapChainId: input.swapChainId }
   const merged = mergeProfileConfig(
     env,
     base,
@@ -651,7 +628,6 @@ export async function resolveBootConfig(
         await resolveWalletProfile({ ...request, fetchImpl: input.fetchImpl }),
         network,
       ).portal,
-    zkJwtVkeySkew: boot.zkJwtVkeySkew,
     bootedFromBakedProfile: boot.bootedFromBakedProfile,
     ...(bakedProfile ? { bakedProfile } : {}),
     ...(customProfileUrl ? { customProfileUrl } : {}),

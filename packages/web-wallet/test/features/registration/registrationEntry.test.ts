@@ -14,8 +14,8 @@ import {
 } from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { registrationEntry } from "@obsidion/wallet-features/engine/registration/registrationTasks"
-import { admissionRules } from "../../../src/features/registration/askRules"
+import { registrationEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
+import { admissionRules } from "../../../src/app/askRules"
 import {
   pendingRecord,
   registrationTerms,

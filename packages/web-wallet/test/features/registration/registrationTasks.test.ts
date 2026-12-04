@@ -19,6 +19,7 @@ import {
   openSession,
   type SessionDeps,
   makeRegistrationDepositSeeder,
+  seedRegistrationCandidates,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { Hex } from "viem"
@@ -29,10 +30,9 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "@obsidion/wallet-features/engine/registration/registrationTasks"
-import { seedRegistrationCandidates } from "../../../src/features/registration/registrationRederive"
-import { admissionRules } from "../../../src/features/registration/askRules"
-import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
+} from "@obsidion/wallet-features/flows/registration/registrationTasks"
+import { admissionRules } from "../../../src/app/askRules"
+import type { DetectionDeps } from "@obsidion/wallet-features/flows/registration/registrationDetection"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
 import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"
@@ -89,7 +89,7 @@ describe("registrationDetection", () => {
     const h = harness()
     const registrations = view(records)
     // Each call asks for the reads.
-    const start = vi.fn(() => fixed("registrationReads", {} as WebDetectionDeps))
+    const start = vi.fn(() => fixed("registrationReads", {} as DetectionDeps))
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
     h.tasks.push(
       registrationDetection({ view: registrations.readonly }, start, () => Date.now(), tick),
@@ -134,7 +134,7 @@ describe("a session's detection", () => {
       every: "once",
       run: async () => void runs++,
     })
-    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+    const deps = pageSessionDeps(testPage()).open({ id: "a", prefix: "a." })
     const built = deps.features
     const features = (core: Parameters<SessionDeps["features"]>[0]) => {
       const real = built(core)
@@ -184,7 +184,7 @@ describe("a session's tag confirmation", () => {
     type Core = Parameters<SessionDeps["features"]>[0]
     let wake: MockInstance<Core["wake"]> | undefined
     let broadcasts: unknown
-    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+    const deps = pageSessionDeps(testPage()).open({ id: "a", prefix: "a." })
     const built = deps.features
     const features = (core: Core) => {
       wake = vi.spyOn(core, "wake")

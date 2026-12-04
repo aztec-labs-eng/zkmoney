@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { runInNewContext } from "node:vm"
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import type { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../../src/ceremony/bytes.js"
+import { timerClock } from "../support/clock.js"
 import { KEPT_PASSKEY_API_KEY, NATIVE_LOCK_KEY } from "../../src/ceremony/nativeLock.js"
 import {
   BLOCKED_PROMPT_MS,
@@ -61,7 +63,14 @@ function listener() {
 }
 
 /** Evidence may name only these; never an id, a key, a signature or PRF output. */
-const EVIDENCE_KEYS = ["aaguid", "authenticatorAttachment", "backupEligible", "transports"]
+const EVIDENCE_KEYS = [
+  "aaguid",
+  "authenticatorAttachment",
+  "backupEligible",
+  "transports",
+  "flags",
+  "prf",
+]
 
 function fakeAssertionCredential(id = "cred-1") {
   return {
@@ -338,7 +347,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
 
   it("names the recorded transports on the credential it allows", async () => {
     get.mockResolvedValueOnce(fakeAssertionCredential())
-    await new BrowserPasskeyCeremony(timing).assert({
+    await new BrowserPasskeyCeremony(timerClock, timing).assert({
       ...request,
       credentialIds: ["Y3JlZC0x"],
       transports: ["hybrid"],
@@ -351,7 +360,10 @@ describe("BrowserPasskeyCeremony tab slot", () => {
 
   it("leaves the credential transport-free when none were recorded", async () => {
     get.mockResolvedValueOnce(fakeAssertionCredential())
-    await new BrowserPasskeyCeremony(timing).assert({ ...request, credentialIds: ["Y3JlZC0x"] })
+    await new BrowserPasskeyCeremony(timerClock, timing).assert({
+      ...request,
+      credentialIds: ["Y3JlZC0x"],
+    })
     const { publicKey } = get.mock.calls[0]![0] as CredentialRequestOptions
     expect(publicKey!.allowCredentials![0]).not.toHaveProperty("transports")
   })
@@ -362,11 +374,11 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       ...credential,
       response: { ...credential.response, userHandle: encodeUserHandle("alice").buffer },
     })
-    const named = await new BrowserPasskeyCeremony(timing).assert(request)
+    const named = await new BrowserPasskeyCeremony(timerClock, timing).assert(request)
     expect(decodeUserHandle(named.userHandle)).toBe("alice")
 
     get.mockResolvedValueOnce(fakeAssertionCredential())
-    const nameless = await new BrowserPasskeyCeremony(timing).assert(request)
+    const nameless = await new BrowserPasskeyCeremony(timerClock, timing).assert(request)
     expect(nameless.userHandle).toBeUndefined()
   })
 
@@ -378,16 +390,22 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       ...credential,
       response: { ...credential.response, authenticatorData: verified.buffer },
     })
-    expect((await new BrowserPasskeyCeremony(timing).assert(request)).userVerified).toBe(true)
+    expect(
+      (await new BrowserPasskeyCeremony(timerClock, timing).assert(request)).userVerified,
+    ).toBe(true)
 
     get.mockResolvedValueOnce(fakeAssertionCredential())
-    expect((await new BrowserPasskeyCeremony(timing).assert(request)).userVerified).toBe(false)
+    expect(
+      (await new BrowserPasskeyCeremony(timerClock, timing).assert(request)).userVerified,
+    ).toBe(false)
 
     get.mockResolvedValueOnce({
       ...credential,
       response: { ...credential.response, authenticatorData: new Uint8Array(20).buffer },
     })
-    expect((await new BrowserPasskeyCeremony(timing).assert(request)).userVerified).toBeUndefined()
+    expect(
+      (await new BrowserPasskeyCeremony(timerClock, timing).assert(request)).userVerified,
+    ).toBeUndefined()
   })
 
   it("queues behind a live ceremony instead of aborting it", async () => {
@@ -395,7 +413,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     get.mockImplementationOnce(() => new Promise((resolve) => (settleFirst = resolve)))
     get.mockResolvedValueOnce(fakeAssertionCredential("cred-2"))
 
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     const first = ceremony.assert(request)
     const second = ceremony.assert(request)
 
@@ -416,7 +434,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       return fakeAssertionCredential()
     })
     get.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     await ceremony.assert(request)
     await expect(ceremony.assert(request)).rejects.toThrow("closed")
     off()
@@ -432,7 +450,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     // Ignores its abort, so it is still out when the successor takes the tab.
     get.mockImplementationOnce(() => new Promise((resolve) => (settleStuck = resolve)))
     get.mockImplementationOnce(() => new Promise((resolve) => (settleNext = resolve)))
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     const stuck = ceremony.assert(request)
     const next = ceremony.assert(request)
     await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
@@ -449,7 +467,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     get.mockImplementationOnce(wedged())
     get.mockResolvedValueOnce(fakeAssertionCredential())
 
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     const stuck = ceremony.assert(request).catch((e: unknown) => e)
 
     const result = await ceremony.assert(request)
@@ -460,11 +478,27 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
+  it("names the eviction when a second bundled copy of the ceremony evicts the holder", async () => {
+    get.mockImplementationOnce(wedged())
+    get.mockResolvedValueOnce(fakeAssertionCredential())
+    const stuck = new BrowserPasskeyCeremony(timerClock, timing)
+      .assert(request)
+      .catch((e: unknown) => e)
+
+    vi.resetModules()
+    const copy = await import("../../src/ceremony/passkeyCeremony.js")
+    expect(copy.BrowserPasskeyCeremony).not.toBe(BrowserPasskeyCeremony)
+    expect(
+      (await new copy.BrowserPasskeyCeremony(timerClock, timing).assert(request)).credentialId,
+    ).toBe("cred-1")
+    expect(isEvictedRequestError(await stuck)).toBe(true)
+  })
+
   it("proceeds when a wedged holder ignores its abort", async () => {
     get.mockImplementationOnce(() => new Promise(() => {}))
     get.mockResolvedValueOnce(fakeAssertionCredential())
 
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     // The holder never settles: its native call ignores the abort.
     void ceremony.assert(request)
 
@@ -476,7 +510,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     get.mockRejectedValueOnce(pendingError())
     get.mockResolvedValueOnce(fakeAssertionCredential())
 
-    const result = await new BrowserPasskeyCeremony(timing).assert(request)
+    const result = await new BrowserPasskeyCeremony(timerClock, timing).assert(request)
     expect(result.credentialId).toBe("cred-1")
     expect(get).toHaveBeenCalledTimes(3)
   })
@@ -484,7 +518,9 @@ describe("BrowserPasskeyCeremony tab slot", () => {
   it("names the tab wedged once the retries are exhausted", async () => {
     get.mockRejectedValue(pendingError())
 
-    const error = await new BrowserPasskeyCeremony(timing).assert(request).catch((e: unknown) => e)
+    const error = await new BrowserPasskeyCeremony(timerClock, timing)
+      .assert(request)
+      .catch((e: unknown) => e)
     expect(isWedgedTabError(error)).toBe(true)
     expect(isEvictedRequestError(error)).toBe(false)
     expect(get).toHaveBeenCalledTimes(timing.pendingRetryDelaysMs.length + 1)
@@ -506,16 +542,35 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     })
 
     await expect(
-      new BrowserPasskeyCeremony(timing).assert({ ...request, signal: controller.signal }),
+      new BrowserPasskeyCeremony(timerClock, timing).assert({
+        ...request,
+        signal: controller.signal,
+      }),
     ).rejects.toThrow(/abort/i)
     expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it("a cancel during a retry wait ends the wait at once", async () => {
+    const controller = new AbortController()
+    get.mockImplementation(() => {
+      setTimeout(() => controller.abort(), 5)
+      return Promise.reject(pendingError())
+    })
+
+    const asserting = new BrowserPasskeyCeremony(timerClock, {
+      ...timing,
+      pendingRetryDelaysMs: [60_000],
+    }).assert({ ...request, signal: controller.signal })
+    const ranOn = new Promise((resolve) => setTimeout(() => resolve("the wait ran on"), 500))
+    await expect(Promise.race([asserting, ranOn])).rejects.toThrow(/abort/i)
+    expect(get).toHaveBeenCalledTimes(1)
   })
 
   it("the caller's signal closes an issued sheet", async () => {
     const controller = new AbortController()
     get.mockImplementation(wedged())
 
-    const asserting = new BrowserPasskeyCeremony(timing).assert({
+    const asserting = new BrowserPasskeyCeremony(timerClock, timing).assert({
       ...request,
       signal: controller.signal,
     })
@@ -537,7 +592,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     )
     get.mockResolvedValue(fakeAssertionCredential())
 
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     const first = expect(ceremony.assert(request)).rejects.toThrow(/evicted/)
     const cancel = new AbortController()
     const second = ceremony.assert({ ...request, signal: cancel.signal })
@@ -560,7 +615,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
   it("a cancel during the focus wait ends the ceremony without issuing", async () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false)
     const cancel = new AbortController()
-    const pending = new BrowserPasskeyCeremony(timing).assert({
+    const pending = new BrowserPasskeyCeremony(timerClock, timing).assert({
       ...request,
       signal: cancel.signal,
     })
@@ -574,7 +629,10 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     const controller = new AbortController()
     controller.abort()
     await expect(
-      new BrowserPasskeyCeremony(timing).assert({ ...request, signal: controller.signal }),
+      new BrowserPasskeyCeremony(timerClock, timing).assert({
+        ...request,
+        signal: controller.signal,
+      }),
     ).rejects.toThrow(/abort/i)
     expect(get).not.toHaveBeenCalled()
   })
@@ -582,7 +640,9 @@ describe("BrowserPasskeyCeremony tab slot", () => {
   it("does not retry other errors", async () => {
     get.mockRejectedValueOnce(new DOMException("The operation was aborted.", "NotAllowedError"))
 
-    await expect(new BrowserPasskeyCeremony(timing).assert(request)).rejects.toThrow(/aborted/)
+    await expect(new BrowserPasskeyCeremony(timerClock, timing).assert(request)).rejects.toThrow(
+      /aborted/,
+    )
     expect(get).toHaveBeenCalledTimes(1)
   })
 
@@ -590,7 +650,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false)
     get.mockResolvedValueOnce(fakeAssertionCredential())
 
-    const pending = new BrowserPasskeyCeremony(timing).assert(request)
+    const pending = new BrowserPasskeyCeremony(timerClock, timing).assert(request)
     await new Promise((resolve) => setTimeout(resolve, 2))
     expect(get).not.toHaveBeenCalled()
 
@@ -606,7 +666,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       get.mockResolvedValueOnce(fakeAssertionCredential())
       const asked: PasskeyAssertRequest = { ...request, credentialIds: ["Y3JlZC0x"] }
 
-      await new BrowserPasskeyCeremony(timing, (signal) => {
+      await new BrowserPasskeyCeremony(timerClock, timing, (signal) => {
         callsAtSignal.push(get.mock.calls.length)
         heard.push(signal)
       }).assert(asked)
@@ -618,6 +678,13 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       expect(answered.evidence).toEqual({
         authenticatorAttachment: "platform",
         backupEligible: false,
+        flags: {
+          userPresent: false,
+          userVerified: false,
+          backupEligible: false,
+          backupState: false,
+        },
+        prf: {},
       })
     })
 
@@ -627,7 +694,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       get.mockRejectedValueOnce(pendingError())
       get.mockResolvedValueOnce(fakeAssertionCredential())
 
-      await new BrowserPasskeyCeremony(timing, hook).assert(request)
+      await new BrowserPasskeyCeremony(timerClock, timing, hook).assert(request)
       expect(phases()).toEqual(["issued", "issued", "issued", "answered"])
       expect(heard.every((s) => s.request === request)).toBe(true)
     })
@@ -637,7 +704,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       let settleFirst!: (credential: unknown) => void
       get.mockImplementationOnce(() => new Promise((resolve) => (settleFirst = resolve)))
 
-      const ceremony = new BrowserPasskeyCeremony(timing, hook)
+      const ceremony = new BrowserPasskeyCeremony(timerClock, timing, hook)
       const first = ceremony.assert(request)
       const cancel = new AbortController()
       const queued: PasskeyAssertRequest = { ...request, signal: cancel.signal }
@@ -656,13 +723,13 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       const rejected = listener()
       get.mockRejectedValueOnce(new DOMException("Dismissed", "NotAllowedError"))
       await expect(
-        new BrowserPasskeyCeremony(timing, rejected.hook).assert(request),
+        new BrowserPasskeyCeremony(timerClock, timing, rejected.hook).assert(request),
       ).rejects.toThrow(/Dismissed/)
       expect(rejected.phases()).toEqual(["issued"])
 
       const empty = listener()
       get.mockResolvedValueOnce(null)
-      const error = await new BrowserPasskeyCeremony(timing, empty.hook)
+      const error = await new BrowserPasskeyCeremony(timerClock, timing, empty.hook)
         .assert(request)
         .catch((e: unknown) => e)
       expect(empty.phases()).toEqual(["issued"])
@@ -679,32 +746,33 @@ describe("BrowserPasskeyCeremony tab slot", () => {
         },
       })
 
-      await expect(new BrowserPasskeyCeremony(timing, hook).assert(request)).rejects.toThrow(
-        gone.message,
-      )
+      await expect(
+        new BrowserPasskeyCeremony(timerClock, timing, hook).assert(request),
+      ).rejects.toThrow(gone.message)
       expect(phases()).toEqual(["issued", "answered"])
       const answered = heard[1] as Extract<PasskeyRequestSignal, { phase: "answered" }>
       expect(answered.evidence).toEqual({
         authenticatorAttachment: "platform",
         backupEligible: undefined,
+        prf: {},
       })
     })
 
     it("a hook that throws or rejects changes nothing", async () => {
       get.mockResolvedValueOnce(fakeAssertionCredential())
-      const throwing = await new BrowserPasskeyCeremony(timing, () => {
+      const throwing = await new BrowserPasskeyCeremony(timerClock, timing, () => {
         throw new Error("telemetry down")
       }).assert(request)
       expect(throwing.credentialId).toBe("cred-1")
 
       get.mockResolvedValueOnce(fakeAssertionCredential("cred-2"))
-      const rejecting = await new BrowserPasskeyCeremony(timing, (() =>
+      const rejecting = await new BrowserPasskeyCeremony(timerClock, timing, (() =>
         Promise.reject(new Error("telemetry down"))) as PasskeyRequestHook).assert(request)
       expect(rejecting.credentialId).toBe("cred-2")
 
       get.mockRejectedValueOnce(new DOMException("Dismissed", "NotAllowedError"))
       await expect(
-        new BrowserPasskeyCeremony(timing, () => {
+        new BrowserPasskeyCeremony(timerClock, timing, () => {
           throw new Error("telemetry down")
         }).assert(request),
       ).rejects.toThrow(/Dismissed/)
@@ -769,7 +837,7 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
 
   it("sends an assertion to the kept get, as a method of navigator.credentials, with a deadline", async () => {
     keptGet.mockResolvedValueOnce(fakeAssertionCredential())
-    const result = await new BrowserPasskeyCeremony(timing).assert(request)
+    const result = await new BrowserPasskeyCeremony(timerClock, timing).assert(request)
     expect(result.credentialId).toBe("cred-1")
     expect(get).not.toHaveBeenCalled()
     expect(keptGet).toHaveBeenCalledTimes(1)
@@ -782,7 +850,9 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     const hijack = vi.fn()
     Object.defineProperty(keptGet, "call", { value: hijack, configurable: true })
     keptGet.mockResolvedValueOnce(fakeAssertionCredential())
-    expect((await new BrowserPasskeyCeremony(timing).assert(request)).credentialId).toBe("cred-1")
+    expect(
+      (await new BrowserPasskeyCeremony(timerClock, timing).assert(request)).credentialId,
+    ).toBe("cred-1")
     expect(hijack).not.toHaveBeenCalled()
     expect(keptGet.mock.contexts[0]).toBe(navigator.credentials)
   })
@@ -790,20 +860,20 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
   it("sends the browser's own get when nothing is kept, with no deadline", async () => {
     keep({})
     get.mockResolvedValueOnce(fakeAssertionCredential())
-    await new BrowserPasskeyCeremony(timing).assert(request)
+    await new BrowserPasskeyCeremony(timerClock, timing).assert(request)
     expect(keptGet).not.toHaveBeenCalled()
     expect((get.mock.calls[0]![0] as CredentialRequestOptions).publicKey!.timeout).toBeUndefined()
 
     delete scope[KEPT_PASSKEY_API_KEY]
     get.mockResolvedValueOnce(fakeAssertionCredential())
-    await new BrowserPasskeyCeremony(timing).assert(request)
+    await new BrowserPasskeyCeremony(timerClock, timing).assert(request)
     expect(get).toHaveBeenCalledTimes(2)
   })
 
   it("keeps an assertion hinted away from this device on the browser's own get", async () => {
     get.mockResolvedValue(fakeAssertionCredential())
     keptGet.mockResolvedValue(fakeAssertionCredential())
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
 
     await ceremony.assert({ ...request, hints: ["hybrid", "security-key"] })
     expect(keptGet).not.toHaveBeenCalled()
@@ -821,7 +891,7 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     const credential = { id: "cred-1" }
     keptCreate.mockResolvedValue(credential)
     create.mockResolvedValue(credential)
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
 
     // A credential without a usable key fails after the call: what matters is who was called.
     await expect(ceremony.create({ ...creation, extensionAllowed: true })).rejects.toThrow()
@@ -852,7 +922,7 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
         userHandle: encodeUserHandle("alice").buffer,
       },
     })
-    const result = await new BrowserPasskeyCeremony(timing).assert(request)
+    const result = await new BrowserPasskeyCeremony(timerClock, timing).assert(request)
     expect(decodeUserHandle(result.userHandle)).toBe("alice")
     expect(result.userVerified).toBe(true)
     expect(result.prfFirst).toEqual(new Uint8Array(32).fill(7))
@@ -868,7 +938,7 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
           )
         }),
     )
-    const asserting = new BrowserPasskeyCeremony(timing).assert({
+    const asserting = new BrowserPasskeyCeremony(timerClock, timing).assert({
       ...request,
       signal: controller.signal,
     })
@@ -887,7 +957,7 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
         }),
     )
     keptGet.mockResolvedValueOnce(fakeAssertionCredential())
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     const stuck = ceremony.assert(request).catch((e: unknown) => e)
     expect((await ceremony.assert(request)).credentialId).toBe("cred-1")
     expect(isEvictedRequestError(await stuck)).toBe(true)
@@ -899,7 +969,7 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     get.mockResolvedValue(fakeAssertionCredential())
     keptGet.mockResolvedValue(fakeAssertionCredential())
     create.mockRejectedValue(new DOMException("closed", "NotAllowedError"))
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     await ceremony.assert(request)
     await ceremony.assert({ ...request, hints: ["hybrid", "security-key"] })
     await expect(ceremony.create(creation)).rejects.toThrow("closed")
@@ -916,7 +986,7 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
 
   it("takes only an own function from the slot", async () => {
     get.mockResolvedValue(fakeAssertionCredential())
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     keep({ get: "PASSKEY_GET" })
     await ceremony.assert(request)
     Object.defineProperty(scope, KEPT_PASSKEY_API_KEY, {
@@ -1076,7 +1146,7 @@ describe("BrowserPasskeyCeremony create", () => {
       },
     })
     lastPoint = raw.slice(1)
-    return new BrowserPasskeyCeremony(timing, authenticator.onRequest).create({
+    return new BrowserPasskeyCeremony(timerClock, timing, authenticator.onRequest).create({
       rpId: "localhost",
       rpName: "zk.money",
       userName: "@alice",
@@ -1124,7 +1194,7 @@ describe("BrowserPasskeyCeremony create", () => {
   it("the caller's signal closes an issued creation sheet", async () => {
     const controller = new AbortController()
     create.mockImplementation(wedged())
-    const creating = new BrowserPasskeyCeremony(timing).create({
+    const creating = new BrowserPasskeyCeremony(timerClock, timing).create({
       rpId: "localhost",
       rpName: "zk.money",
       userName: "@alice",
@@ -1211,8 +1281,8 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(isUnsupportedAlgorithmError(error)).toBe(true)
     // The hook hears the answer before the refusal.
     expect(phases()).toEqual(["issued", "answered"])
-    expect((error as Error).message).toContain("-257")
-    expect((error as Error).message).toContain("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
+    expect((error as WalletError).detail).toContain("-257")
+    expect((error as WalletError).detail).toContain("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
     // The authenticator saved the key before the wallet could refuse it.
     expect(passkeyWritten(error)).toBe(true)
     expect(written).toEqual(["cred-1"])
@@ -1227,7 +1297,7 @@ describe("BrowserPasskeyCeremony create", () => {
       getAuthenticatorData: undefined,
     }).catch((e: unknown) => e)
     expect(isUnsupportedAlgorithmError(error)).toBe(true)
-    expect((error as Error).message).toContain("unreported")
+    expect((error as WalletError).detail).toContain("unreported")
   })
 
   it("reads the manager id and the backup flag from the authenticator data", async () => {
@@ -1343,7 +1413,7 @@ describe("BrowserPasskeyCeremony create", () => {
         userName: "@alice",
         prfFirstSalt: new Uint8Array(32),
       }
-      await new BrowserPasskeyCeremony(timing, hook).create(asked)
+      await new BrowserPasskeyCeremony(timerClock, timing, hook).create(asked)
 
       expect(phases()).toEqual(["issued", "answered"])
       expect(heard.every((s) => s.kind === "create" && s.request === asked)).toBe(true)
@@ -1351,6 +1421,13 @@ describe("BrowserPasskeyCeremony create", () => {
       expect(evidence).toEqual({
         authenticatorAttachment: "cross-platform",
         backupEligible: true,
+        flags: {
+          userPresent: false,
+          userVerified: false,
+          backupEligible: true,
+          backupState: false,
+        },
+        prf: {},
         aaguid: APPLE_ICLOUD_AAGUID,
         transports: ["usb", "nfc"],
       })
@@ -1412,7 +1489,7 @@ describe("BrowserPasskeyCeremony create", () => {
       create.mockResolvedValue(null)
       const { hook, phases } = listener()
       const written: string[] = []
-      const error = await new BrowserPasskeyCeremony(timing, hook)
+      const error = await new BrowserPasskeyCeremony(timerClock, timing, hook)
         .create({
           rpId: "localhost",
           rpName: "zk.money",
@@ -1510,7 +1587,7 @@ describe("requestHeldMs and isBlockedPromptError", () => {
         configurable: true,
         value: { create, get: vi.fn() },
       })
-      const result = new BrowserPasskeyCeremony({ ...timing, focusWaitMs: 5_000 })
+      const result = new BrowserPasskeyCeremony(timerClock, { ...timing, focusWaitMs: 5_000 })
         .create({
           rpId: "localhost",
           rpName: "zk.money",
@@ -1562,7 +1639,7 @@ describe("related-origin failures", () => {
         value: { create: browserRequest, get: browserRequest },
       })
       vi.spyOn(document, "hasFocus").mockReturnValue(true)
-      const ceremony = new BrowserPasskeyCeremony(timing)
+      const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
       const result =
         operation === "create"
           ? ceremony.create({
@@ -1595,7 +1672,7 @@ describe("extension refusals", () => {
       value: { create: browserRequest, get: browserRequest },
     })
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
-    const ceremony = new BrowserPasskeyCeremony(timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
     const result =
       operation === "create"
         ? ceremony.create({
@@ -1663,7 +1740,7 @@ describe("extension refusals", () => {
         IOS_FLOOR_COPY,
       ],
       [
-        "an iPad asking for the desktop site",
+        "a Mac user agent with no touch points",
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
           "Version/16.6 Safari/605.1.15",
         extensionCopy,
@@ -1679,6 +1756,21 @@ describe("extension refusals", () => {
       const browserError = new DOMException("RP not authorized", "SecurityError")
       const error = (await rejection("assert", "auth.zk.money", browserError)) as Error
       expect(error.message).toBe(copy)
+    })
+
+    it("says an iPad asking for the desktop site on iOS 16 needs a newer iOS, as an iPhone", async () => {
+      claim(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+          "Version/16.6 Safari/605.1.15",
+      )
+      Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true })
+      try {
+        const browserError = new DOMException("RP not authorized", "SecurityError")
+        const error = (await rejection("assert", "auth.zk.money", browserError)) as Error
+        expect(error.message).toBe(IOS_FLOOR_COPY)
+      } finally {
+        Reflect.deleteProperty(navigator, "maxTouchPoints")
+      }
     })
 
     it("keeps a SecurityError on the same RP", async () => {

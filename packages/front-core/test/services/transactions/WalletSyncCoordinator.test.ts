@@ -7,12 +7,19 @@ import { memoryStore } from "../../../src/engine/store/store"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
 import { createBalanceStore, selectEntry } from "../../../src/engine/balances/balances"
-import type { ScannedTransferEvent } from "@obsidion/sdk"
+import type {
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+  ScannedTransferEvent,
+  TokenService,
+} from "@obsidion/sdk"
 import { seededActivity } from "../../utils/transferFixture"
 import type { RecordSet } from "../../../src/engine/store/persistentStore"
 import type { Transaction } from "../../../src/types/transactions"
 import { startRuntime } from "../../../src/engine/runtime/runtime"
-import { transferScanTask } from "../../../src/engine/transfers/transferScan"
+import { fixed } from "../../../src/engine/runtime/service"
+import { transferScan } from "../../../src/engine/transfers/transferScan"
 
 const ME = "0x" + "aa".repeat(32)
 
@@ -80,6 +87,7 @@ function harness(
   const milestones = { mark: vi.fn() }
   const transfers = seededActivity()
   const coordinator = new WalletSyncCoordinator({
+    now: () => Date.now(),
     source,
     db: transfers.db,
     transactionStore: transfers,
@@ -96,26 +104,37 @@ function harness(
     milestones,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  const scan = transferScanTask({}, (pass) => coordinator.pass(ctx, pass))
-  const runtime = startRuntime([scan], {
+  const visible = memoryStore(true).readonly
+  const scan = transferScan({
+    wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
+    contractService: fixed("contractService", {} as ContractService),
+    account: fixed("account", { getAddress: () => ME } as unknown as ObsidionAccount),
+    token: fixed("token", {} as TokenService),
+    tag: () => "me",
+    visible,
+    coordinator: () => coordinator,
+    now: () => Date.now(),
+  })
+  const runtime = startRuntime([scan.task], {
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => false },
-    visible: memoryStore(true).readonly,
+    visible,
     pace: createPace(),
     now: () => Date.now(),
     sinceLoad: () => performance.now(),
   })
-  const wake = () => runtime.wake(scan)
-  const detach = coordinator.attach({ wake, canRun: () => true })
+  const wake = () => runtime.wake(scan.task)
   const stop = () => {
     runtime.stop()
-    detach()
+    scan.dispose()
   }
   stops.push(stop)
   return {
     /** Settles once the runtime's first pass ends. */
     start: wake,
     wake,
+    refresh: () => scan.refresh(),
+    refreshBalance: () => scan.refreshBalance(),
     stop,
     milestones,
     coordinator,
@@ -143,9 +162,9 @@ function storedBalances(h: ReturnType<typeof harness>) {
   return (token: string) => selectEntry(storage.view.get(), "net:me", token)
 }
 
-/** Fires the debounce and lets the resulting tick settle. */
+/** Lets the pass a wake starts settle, with no time passing. */
 const flushRefresh = async () => {
-  await vi.advanceTimersByTimeAsync(600)
+  await vi.advanceTimersByTimeAsync(0)
 }
 
 describe("WalletSyncCoordinator", () => {
@@ -163,42 +182,15 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("refresh() ticks the active coordinator", async () => {
+  it("a refresh runs a pass through the running scan", async () => {
     const h = harness()
     await h.start()
-    await WalletSyncCoordinator.refresh()
+    await h.refresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
     h.stop()
   })
 
-  it("refresh() before any coordinator started settles after the next start's first tick", async () => {
-    let settled = false
-    const early = WalletSyncCoordinator.refresh().then(() => {
-      settled = true
-    })
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(settled).toBe(false)
-
-    const h = harness({ balance: () => 7n })
-    await h.start()
-    await early
-    expect(settled).toBe(true)
-    expect(h.writes).toHaveLength(1) // the balance was really read before the caller resumed
-    h.stop()
-  })
-
-  it("refresh() with no coordinator ever starting gives up after the wait cap", async () => {
-    let settled = false
-    void WalletSyncCoordinator.refresh().then(() => {
-      settled = true
-    })
-    await vi.advanceTimersByTimeAsync(59_000)
-    expect(settled).toBe(false)
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(settled).toBe(true)
-  })
-
-  it("a new terminal send triggers one debounced refresh; pending progress and receives do not", async () => {
+  it("a new terminal send triggers one refresh; pending progress and receives do not", async () => {
     const h = harness()
     await h.start()
     expect(h.readBalance).toHaveBeenCalledTimes(1)
@@ -346,8 +338,8 @@ describe("WalletSyncCoordinator", () => {
     })
     const started = h.start()
     await entered.promise
-    const first = WalletSyncCoordinator.refresh()
-    const second = WalletSyncCoordinator.refresh()
+    const first = h.refresh()
+    const second = h.refresh()
     head.resolve(100)
     await Promise.all([started, first, second])
     expect(h.source.readSnapshot).toHaveBeenCalledTimes(2)
@@ -407,7 +399,7 @@ describe("WalletSyncCoordinator", () => {
       { scope: "net:me", token: "0xtok", balance: 42n, anchor: 100 },
       { scope: "net:me", token: "0xsav", balance: 7n, anchor: 100 },
     ])
-    await WalletSyncCoordinator.refreshBalance()
+    await h.refreshBalance()
     expect(h.writes.slice(-2)).toEqual([
       { scope: "net:me", token: "0xtok", balance: 42n, anchor: 101 },
       { scope: "net:me", token: "0xsav", balance: 7n, anchor: 101 },
@@ -424,7 +416,7 @@ describe("WalletSyncCoordinator", () => {
     const h = harness({ balance: () => balance })
     await h.start()
     balance = 9n
-    await WalletSyncCoordinator.refreshBalance()
+    await h.refreshBalance()
     expect(h.source.readSnapshot).toHaveBeenCalledTimes(1)
     expect(h.writes.at(-1)).toEqual({ scope: "net:me", token: "0xtok", balance: 9n, anchor: 101 })
     h.stop()
@@ -433,21 +425,17 @@ describe("WalletSyncCoordinator", () => {
   it("refreshBalance coalesces a burst into one read in flight plus one trailing", async () => {
     const h = harness({ balance: () => 4n })
     await h.start()
-    await Promise.all([1, 2, 3, 4].map(() => WalletSyncCoordinator.refreshBalance()))
+    await Promise.all([1, 2, 3, 4].map(() => h.refreshBalance()))
     expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(2)
     h.stop()
   })
 
-  it("refreshBalance retries a failed read before falling back to a full pass", async () => {
+  it("refreshBalance falls back to a full pass when its read fails", async () => {
     const h = harness({ balance: () => 3n })
     await h.start()
     h.source.readBalanceSnapshot.mockRejectedValueOnce(new Error("PXE anchor changed"))
-    await WalletSyncCoordinator.refreshBalance()
-    expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(2)
-    expect(h.source.readSnapshot).toHaveBeenCalledTimes(1)
-
-    h.source.readBalanceSnapshot.mockRejectedValue(new Error("PXE anchor changed"))
-    await WalletSyncCoordinator.refreshBalance()
+    await h.refreshBalance()
+    expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(1)
     expect(h.source.readSnapshot).toHaveBeenCalledTimes(2)
     h.stop()
   })
@@ -467,7 +455,7 @@ describe("WalletSyncCoordinator", () => {
     await entered.promise
     balance = 9n
 
-    await WalletSyncCoordinator.refreshBalance()
+    await h.refreshBalance()
     expect(h.writes.at(-1)).toMatchObject({ balance: 9n, anchor: 101 })
     late.resolve(9n)
     await pass

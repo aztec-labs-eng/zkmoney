@@ -1,8 +1,8 @@
 /**
  * Broadcaster class-id drift sentinel.
  *
- * `EXPECTED_CLASS_ID` is the LOCAL-build class id of `vendor/oxide`'s
- * broadcaster_contract at the vendor pin, compiled with the same
+ * `EXPECTED_CLASS_ID` is the class id of the pinned broadcaster_contract
+ * (packages/contracts/pinned), compiled with the same
  * `--inliner-aggressiveness 0` flag oxide's deploy pipeline uses.
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` is the check that matters: it resolves the live instance from the
@@ -10,11 +10,10 @@
  * have to register against. A divergence there means every broadcast fails with "No artifact
  * registered for contract class".
  *
- * Re-pin when oxide changes the contract SOURCE (a redeploy of unchanged source moves the instance
+ * Re-pin when the contract SOURCE changes (a redeploy of unchanged source moves the instance
  * but not the class, and needs no edit):
- * 1. Bump `vendor/oxide` to the new deploy commit.
- * 2. Run `pnpm build-contracts -c broadcaster_contract`.
- * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain, and move
+ * 1. Run `pnpm --filter @obsidion/contracts pin:contracts broadcaster_contract`.
+ * 2. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain, and move
  *    `EXPECTED_CLASS_ID` to the local build. If the two diverge with no pending redeploy,
  *    investigate (toolchain drift or a genuine source-level change).
  */
@@ -25,9 +24,8 @@ import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { getBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at the Broadcaster source of vendor/oxide a68f12206 (aztec 6.0.0). The broadcaster links oxide_lib, whose
-// WebAuthn P-256 signature normalisation is part of the compiled private functions, so the class id
-// commits to it. Every deployment from that oxide source runs this class.
+// Oxide's pin of the Broadcaster source at oxide a68f12206 (aztec 6.0.0), which moved here with the same
+// bytes. Every deployment from that source runs this class.
 const EXPECTED_CLASS_ID = "0x24f2762acb13987a767a20c311d980936ed4379147c8bf6db04c193aa93778ae"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"

@@ -1,12 +1,11 @@
 // The sign-in's ways on past a result: reservations, bound grants, the confirm step and the cards.
+import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import { PasskeyEnvelopeError } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { PasskeySetUnreadError } from "../../../src/features/onboarding/oxideOnboarding"
-import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
   confirmResult,
   flush,
@@ -44,7 +43,7 @@ beforeEach(() => sessionStorage.clear())
 afterEach(() => {
   for (const end of ended) end.abort()
   ended = []
-  closeSession()
+  closeTestSession()
 })
 
 describe("a reservation", () => {
@@ -57,10 +56,9 @@ describe("a reservation", () => {
     await seedDeviceKeys({ storageId: "storage-a" })
     flow.login()
     await flush()
-    expect(io.claimTag).toHaveBeenCalledTimes(1)
-    expect(io.claimTag.mock.calls[0]![1]).toBe("bob")
-    expect(await savedIdentity()).toMatchObject({ handle: "bob", pending: true })
-    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(io.claimTag).not.toHaveBeenCalled()
+    expect(await savedIdentity()).toBeNull()
+    expect(navigate).toHaveBeenCalledWith("/claim/bob?resume=1&restart=1", { replace: true })
     expect(flow.state.get().refusal).toBeUndefined()
   })
 
@@ -80,13 +78,13 @@ describe("a reservation", () => {
     ],
     ["the name a reload carried", "named=carol", {}, "carol"],
   ])("is named by %s", async (_l, search, extra, tag) => {
-    const { flow, io, session } = await open(search)
+    const { flow, io, session, navigate } = await open(search)
     io.enterWithPasskey.mockResolvedValueOnce(nameless(session, extra))
     io.reservedNameHashes.mockResolvedValueOnce(hashes("carol", "niall"))
     flow.showPasskeys()
     await flush()
     expect(flow.state.get().confirming).toBe(false)
-    expect(io.claimTag.mock.calls[0]?.[1]).toBe(tag)
+    expect(navigate).toHaveBeenCalledWith(`/claim/${tag}?resume=1&restart=1`, { replace: true })
   })
 
   it("nothing names asks for its tag, which a carried name never fills", async () => {
@@ -103,7 +101,7 @@ describe("a reservation", () => {
     const { flow, io, session, entered } = await open()
     let held = true
     io.enterWithPasskey.mockResolvedValueOnce(
-      nameless(session, { userHandle: "carol", held: () => held }),
+      nameless(session, { recordTag: "carol", held: () => held }),
     )
     io.reservedNameHashes.mockResolvedValueOnce(hashes("carol"))
     io.claimTag.mockImplementationOnce(async () => {
@@ -118,7 +116,7 @@ describe("a reservation", () => {
 
     held = false
     io.enterWithPasskey.mockResolvedValueOnce(
-      nameless(session, { userHandle: "carol", held: () => held }),
+      nameless(session, { recordTag: "carol", held: () => held }),
     )
     io.reservedNameHashes.mockResolvedValueOnce(hashes("carol"))
     flow.showPasskeys()
@@ -143,7 +141,7 @@ describe("a reservation", () => {
     const { flow, io, session, navigate } = await open()
     io.lookup.mockResolvedValueOnce(resolved("bob"))
     await typeTag(flow, "bob")
-    io.enterWithPasskey.mockResolvedValueOnce(nameless(session))
+    io.enterWithPasskey.mockResolvedValueOnce(nameless(session, { recordTag: "bob" }))
     io.reservedNameHashes.mockResolvedValueOnce(hashes("bob"))
     io.claimTag.mockRejectedValueOnce(new Error("claim ledger unavailable"))
     flow.login()
@@ -338,7 +336,7 @@ describe("the cards' ways on", () => {
 
   it("a passkey set the sign-in could not read sends the user to the tag field", async () => {
     const { flow, io } = await open()
-    io.enterWithPasskey.mockRejectedValueOnce(new PasskeySetUnreadError())
+    io.enterWithPasskey.mockRejectedValueOnce(new WalletError("passkey.setUnread"))
     flow.showPasskeys()
     await flush()
     const { refusal } = flow.state.get()

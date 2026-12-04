@@ -3,9 +3,9 @@ import type { Address, Hex } from "viem"
 import {
   canManualRegistrationSweep,
   type PendingRegistrationRecord,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
-import { assertScreened } from "../../../../src/features/registration/registrationSweep"
-import { registrationRecordForSipa } from "../../../../src/features/registration/webRegistration"
+import { assertScreened } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { openTestSession } from "../../../support/session"
 import { accountRecords, seedRegistration } from "../../../support/registrationFixtures"
 
@@ -55,6 +55,8 @@ describe("registrationRecordForSipa", () => {
       tag: "alice",
       nameHash: `0x${"77".repeat(32)}` as Hex,
       l2Address: `0x${"cd".repeat(32)}` as Hex,
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "Y3JlZC1pZC0wMDE",
       l1ChainId: 11155111,
       sipaAddress: SIPA,
       fee: "1",
@@ -75,7 +77,10 @@ describe("registrationRecordForSipa", () => {
   it("finds the pending registration behind a rail-tracked SIPA, case-insensitively", async () => {
     await accountRecords.upsert(ACCOUNT, {}, record())
     expect(registrationRecordForSipa(openTestSession().registrations, SIPA)?.tag).toBe("alice")
-    expect(registrationRecordForSipa(openTestSession().registrations, SIPA.toUpperCase() as Address)?.tag).toBe("alice")
+    expect(
+      registrationRecordForSipa(openTestSession().registrations, SIPA.toUpperCase() as Address)
+        ?.tag,
+    ).toBe("alice")
   })
 
   it("finds a registration the earned quote replaced, closed to any sweep; a live record wins", async () => {

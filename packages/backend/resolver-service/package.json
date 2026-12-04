@@ -1,0 +1,44 @@
+{
+  "name": "@obsidion/resolver-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*.js": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/main.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1045.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/kv-store": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/l1-contracts": "workspace:*",
+    "@obsidion/resolver-lib": "workspace:*",
+    "@obsidion/resolver-proof": "workspace:*",
+    "@obsidion/watcher-lib": "workspace:*",
+    "@oxide/l1-contracts": "workspace:*",
+    "@oxide/oxide-lib": "workspace:*",
+    "@oxide/telemetry": "workspace:*",
+    "ioredis": "^5.6.1",
+    "pg": "^8.16.0",
+    "viem": "2.57.1"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@obsidion/oxide-build": "workspace:*",
+    "@types/node": "^22.19.6",
+    "@types/pg": "^8.15.0",
+    "typescript": "5.7.3",
+    "vitest": "^4.1.12"
+  }
+}

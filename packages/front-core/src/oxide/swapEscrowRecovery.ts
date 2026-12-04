@@ -15,8 +15,8 @@
 
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, Hex } from "viem"
-import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { SwapEscrowReader, SwapRecovery } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
@@ -63,15 +63,10 @@ export interface SwapEscrowRecoveryDeps extends SwapEscrowExitDeps {
   chainNow: () => Promise<bigint>
 }
 
-/** The record's escrow leg, or a user-facing error when the record cannot rebuild it. */
+/** The record's escrow leg; a record that cannot rebuild it is refused. */
 function requireLeg(record: WithdrawalRecord) {
   const leg = escrowLeg(record)
-  if (!leg) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
-    )
-  }
+  if (!leg) throw new WalletError("withdraw.escrowUnstored", recordKey(record))
   return leg
 }
 
@@ -109,8 +104,7 @@ export async function runSwapEscrowExecute(
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   logger.log(`[swapEscrow] execute tx ${hash} sent — awaiting receipt`)
   if (!(await deps.channel.waitForReceipt(hash))) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`swap transaction ${hash} reverted`)
+    throw new WalletError("tx.failed", `swap transaction ${hash} reverted`)
   }
   await deps.store.apply(recordKey(record), {
     type: "patch",
@@ -146,10 +140,9 @@ export async function signEscrowRecovery(
     EthAddress.fromString(recovery.account),
   )
   if (commitment.toString().toLowerCase() !== recoveryCommitment.toLowerCase()) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      `This wallet's account is not the recovery account of this ${copy.owner}'s escrow`,
-    )
+    throw new WalletError("escrow.recoveryAccountMismatch", escrow, {
+      data: { owner: copy.owner },
+    })
   }
   await requireFunded(deps, escrow, token, copy.ran)
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
@@ -189,8 +182,7 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   logger.log(`[swapEscrow] recovery tx ${hash} sent — awaiting receipt`)
   if (!(await deps.channel.waitForReceipt(hash))) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`recovery transaction ${hash} reverted`)
+    throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
   }
   await deps.store.apply(recordKey(record), {
     type: "patch",

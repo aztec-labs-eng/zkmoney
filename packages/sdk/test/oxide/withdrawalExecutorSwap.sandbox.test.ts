@@ -9,11 +9,8 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
-import {
-  deployStablecoinWithdrawalExecutor,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
-} from "@oxide/l1-contracts"
+import { deployStablecoinWithdrawalExecutor } from "@obsidion/l1-contracts/deploy/index.js"
+import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from "@obsidion/l1-contracts/artifacts.js"
 import { getAddress, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"

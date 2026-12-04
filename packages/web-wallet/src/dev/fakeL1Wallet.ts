@@ -1,12 +1,11 @@
 /** The demo's connected L1 wallet: the page's `L1Wallet` over a memory Store that it writes. */
 import { createWalletClient, custom, type EIP1193Provider, type Hex } from "viem"
 import type { Config } from "wagmi"
-import type { Pace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
-import { memoryStore } from "@obsidion/front-core"
-import type { L1Wallet, L1WalletView } from "../session/l1Wallet"
-import { walletChainFor } from "../session/walletChains"
+import { clockPasses, memoryStore, type Page } from "@obsidion/front-core"
+import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { DEMO_L1_ACCOUNT } from "./fakeL1Rpc"
+import type { L1Wallet, L1WalletView } from "@obsidion/front-core"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
@@ -20,16 +19,19 @@ export interface FakeL1WalletOptions {
   connected?: boolean
   /** The demo's injected provider, once installed: `clients()` signs over it. */
   provider?: () => EIP1193Provider | undefined
+  /** The page's clock, which times the wallet's answers; read once the page exists. */
+  clock: () => Pick<Page, "now" | "seconds">
 }
 
 export function fakeL1Wallet(
-  { pace, wagmi }: { pace: Pace; wagmi: Config },
+  { wagmi }: { wagmi: Config },
   {
     chainId,
     account = DEMO_L1_ACCOUNT,
     walletName = "MetaMask",
     connected = false,
     provider,
+    clock,
   }: FakeL1WalletOptions,
 ): L1Wallet {
   const disconnected: L1WalletView = {
@@ -38,7 +40,7 @@ export function fakeL1Wallet(
     chainId: null,
     walletName: null,
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   }
   const on = (chain: number): L1WalletView => ({
     account,
@@ -46,23 +48,28 @@ export function fakeL1Wallet(
     chainId: chain,
     walletName,
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const state = memoryStore<L1WalletView>(connected ? on(chainId) : disconnected)
   const set = (change: Partial<L1WalletView>) => state.update((s) => ({ ...s, ...change }))
-  const answered = () => pace.wait(ANSWER_MS)
+  const answered = () => {
+    const { now, seconds } = clock()
+    return clockPasses(seconds, now() + ANSWER_MS)
+  }
   let attempts = 0
 
   return {
     view: state.readonly,
-    async connectAnother(_open, _pickerOpen, signal) {
+    // The demo stands in for the connect picker: it shows while the fake wallet connects.
+    async connectAnother(signal) {
       const id = ++attempts
-      state.set({ ...disconnected, reopening: true })
+      state.set({ ...disconnected, pickerOpen: true })
       await answered()
-      if (signal?.aborted || id !== attempts || !state.get().reopening) return undefined
+      if (signal?.aborted || id !== attempts || !state.get().pickerOpen) return undefined
       state.set(on(chainId))
       return { account, chainId, walletName }
     },
+    pickerSeen: (open) => set({ pickerOpen: open }),
     disconnect: () => state.set(disconnected),
     async switchNetwork(next) {
       set({ connecting: true })

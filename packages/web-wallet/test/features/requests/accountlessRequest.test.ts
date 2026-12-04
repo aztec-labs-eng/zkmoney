@@ -1,21 +1,19 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
-import type { PublicClient } from "viem"
+import {
+  ContractFunctionExecutionError,
+  ContractFunctionRevertedError,
+  encodeErrorResult,
+  type PublicClient,
+} from "viem"
+import { SIPAResolverAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { SipaNameUndepositableError } from "@obsidion/sdk"
 import {
   linkDeployment,
   MISMATCH_REASON_TIMEOUT_MS,
   resolveAccountlessRequest,
-} from "../../../src/features/requests/accountlessRequest"
-import {
-  RequestDecimalsMismatchError,
-  RequesterNotUpgradedError,
-} from "../../../src/features/requests/accountlessRequestErrors"
-import {
-  buildErc20TransferUri,
-  buildErc20TransferUriWithoutAmount,
-} from "../../../src/features/requests/eip681"
+} from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
@@ -163,7 +161,7 @@ describe("resolveAccountlessRequest", () => {
   it("refuses a link that declares other decimals than the token has", async () => {
     await expect(
       resolveAccountlessRequest(packet({ sipaAddress: SIPA, tokenDecimals: 18 }), deps()),
-    ).rejects.toBeInstanceOf(RequestDecimalsMismatchError)
+    ).rejects.toMatchObject({ code: "request.decimalsMismatch" })
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
   })
 
@@ -181,7 +179,7 @@ describe("resolveAccountlessRequest", () => {
         ...deps(),
         publicClient: l1(18),
       }),
-    ).rejects.toBeInstanceOf(RequestDecimalsMismatchError)
+    ).rejects.toMatchObject({ code: "request.decimalsMismatch" })
   })
 
   it("ignores decimals on an any-amount request, whose URI carries no amount", async () => {
@@ -363,9 +361,9 @@ describe("resolveAccountlessRequest", () => {
 
   it("times out a CCIP resolve that never settles", async () => {
     resolveSipaAddressMock.mockImplementationOnce(() => new Promise(() => {}))
-    await expect(resolveAccountlessRequest(packet(), { ...deps(), timeoutMs: 10 })).rejects.toThrow(
-      /timed out/,
-    )
+    await expect(
+      resolveAccountlessRequest(packet(), { ...deps(), timeoutMs: 10 }),
+    ).rejects.toMatchObject({ code: "timeout" })
   })
 
   it("CCIP-resolves a legacy packet without a SIPA", async () => {
@@ -391,7 +389,7 @@ describe("resolveAccountlessRequest", () => {
         packet(),
         deps(async () => ({ status: "staleRollup" })),
       ),
-    ).rejects.toBeInstanceOf(RequesterNotUpgradedError)
+    ).rejects.toMatchObject({ code: "contact.notUpgraded" })
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
   })
 
@@ -399,9 +397,26 @@ describe("resolveAccountlessRequest", () => {
     resolveSipaAddressMock.mockRejectedValueOnce(
       new SipaNameUndepositableError("alice.sandbox.oxide"),
     )
-    await expect(resolveAccountlessRequest(packet(), deps())).rejects.toBeInstanceOf(
-      RequesterNotUpgradedError,
+    await expect(resolveAccountlessRequest(packet(), deps())).rejects.toMatchObject({
+      code: "contact.notUpgraded",
+    })
+  })
+
+  it("names a requester the resolver holds no wallet for as unregistered", async () => {
+    resolveSipaAddressMock.mockRejectedValueOnce(
+      new ContractFunctionExecutionError(
+        new ContractFunctionRevertedError({
+          abi: SIPAResolverAbi,
+          data: encodeErrorResult({ abi: SIPAResolverAbi, errorName: "Resolver__UserNotFound" }),
+          functionName: "resolve",
+        }),
+        { abi: SIPAResolverAbi, functionName: "resolve", args: [] },
+      ),
     )
+    await expect(resolveAccountlessRequest(packet(), deps())).rejects.toMatchObject({
+      code: "contact.unregistered",
+      data: { tag: packet().requesterTag },
+    })
   })
 
   it("keeps the QR for a requester who hasn't upgraded, and says so", async () => {
@@ -494,21 +509,5 @@ describe("resolveAccountlessRequest deployment", () => {
       (await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), deps())).deployment,
     ).toBe("unproven")
     expect((await resolveAccountlessRequest(packet(), deps())).deployment).toBe("active")
-  })
-})
-
-describe("eip681", () => {
-  it("formats transfer URIs", () => {
-    expect(
-      buildErc20TransferUri({
-        token: TOKEN as never,
-        chainId: 1,
-        to: SIPA as never,
-        rawAmount: 42n,
-      }),
-    ).toBe(`ethereum:${TOKEN}@1/transfer?address=${SIPA}&uint256=42`)
-    expect(
-      buildErc20TransferUriWithoutAmount({ token: TOKEN as never, chainId: 1, to: SIPA as never }),
-    ).toBe(`ethereum:${TOKEN}@1/transfer?address=${SIPA}`)
   })
 })

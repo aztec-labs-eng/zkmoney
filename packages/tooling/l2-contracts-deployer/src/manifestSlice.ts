@@ -1,6 +1,6 @@
 /**
  * The deployment manifest's contracts slice — the shape compose_contracts_slice.sh embeds under
- * versions[].contracts / versions[].vkeys — plus the envelope the deploy hands it.
+ * versions[].contracts — plus the envelope the deploy hands it.
  *
  * A class id is a pure function of an artifact, so the deploy computes it from the artifact it
  * actually deployed with rather than inferring it later from an address record. Oxide-owned
@@ -28,6 +28,7 @@ const CATALOG_ENTRIES = [
   "paylinkEmail",
   "obsidionAccountAlpha",
   "linkLocator",
+  "noticeboard",
 ] as const satisfies readonly ContractName[]
 
 /**
@@ -37,7 +38,13 @@ const CATALOG_ENTRIES = [
 export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
 
 /** Entries pinned by class alone — no canonical instance is ever deployed for them. */
-const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha", "linkLocator"] as const
+const CLASS_ONLY = [
+  "paylinkDirect",
+  "paylinkEmail",
+  "obsidionAccountAlpha",
+  "linkLocator",
+  "noticeboard",
+] as const
 
 /**
  * Entries the deploy can publish an instance of. An address for anything else is refused rather
@@ -124,12 +131,10 @@ export interface ManifestSliceInput {
   /** Manifest entry → L2 address, holding only what this run deployed. */
   addresses: Record<string, string>
   claimFpcMeta?: ClaimFpcMeta
-  zkJwtVkeyHash: string
 }
 
 export interface ManifestSlice {
   contracts: Record<string, unknown>
-  vkeys: { zkJwtVkeyHash: string }
 }
 
 /** Provenance of the oxide read this deployment bound itself to. */
@@ -211,7 +216,7 @@ export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
     contracts[name] = record
   }
 
-  return { contracts, vkeys: { zkJwtVkeyHash: input.zkJwtVkeyHash } }
+  return { contracts }
 }
 
 /** Atomic so the publisher can never read a torn envelope. */

@@ -1,13 +1,12 @@
 # Web-wallet usage metrics — dashboards and views
 
-Environment setup and release procedure: [Metrics environments](./environments.md). The existing project and all pre-release events belong to staging; production uses a separate project.
+The existing project and all pre-release events belong to staging; production uses a separate project.
 
 The reporting layer for the wallet-first usage metrics (ULT-733, closing the ULT-719 gaps). Every
 measurable outcome in ULT-719 maps to a named PostHog dashboard panel or a gated Postgres view. The
 data flows: the wallet emits allowlisted events to zkmoney-api, zkmoney-api dual-writes to PostHog
 server-side, and the paylink stream reaches PostHog only as the 24h-delayed degraded copy — the k=5
-Postgres views remain the precision path. The launch campaign's funnel and queue-mechanics panels live in
-[campaign-dashboards.md](./campaign-dashboards.md).
+Postgres views remain the precision path.
 
 ## Two read paths
 
@@ -40,7 +39,7 @@ So every device panel counts consenting browsers, and a missing usage step is no
 - A golden-ticket signup claims its link during signup, so that claim is not sent.
 - A returning user who signs in on a new browser is asked once their identity holds no pending tag.
 
-Consented wallet events also carry the browser's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
+Consented wallet events, from the web wallet and the mobile app, also carry the device's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
 
 Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try.
 
@@ -50,7 +49,9 @@ Nothing here can be recovered by replaying earlier behavior after consent, and t
 
 When it fires. Once per account session, as soon as the account opens, without waiting for the first balance. A link's visitor, a wallet with no account, a locked wallet whose account never opens, and demo mode send nothing. The wallet keeps one device key on its wallet database, the UTC date it last sent the ping, and saves the day before it sends, so a browser sends at most one a day.
 
-What it carries. Only its name, `platform: "web-signup"` and the build version, on the onboarding stream's footing: no session id, no cookie, no viewport, no user agent and no props. The API stores it at the UTC hour with the build version, which stays in Postgres, and adds no geography. The hourly job sends it from the API under `distinct_id: "anonymous"`, with GeoIP off and no person profile, so PostHog never sees the browser's IP address and adds no location.
+What it carries. Only its name, the platform and the build version, on the onboarding stream's footing: no session id, no cookie, no viewport, no user agent and no props. The API stores it at the UTC hour with the build version, which stays in Postgres apart from the app's listed release (below), and adds no geography. The hourly job sends it from the API under `distinct_id: "anonymous"`, with GeoIP off and no person profile, so PostHog never sees the browser's IP address and adds no location.
+
+Which front sent it. The web wallet sends `platform: "web-signup"`. The mobile app's wallet page sends the same ping with `platform: "ios"` or `"android"` and its semver build version, through the same `/svc/usage` path, so filtering `platform` compares daily wallets on web and mobile. An app install counts like a browser. The app's ping also reaches PostHog with its release as `app_version`, such as `0.0.1`, since the export pattern (`FORWARDED_APP_VERSION` in `packages/backend/zkmoney-api/src/routes/events.ts`) accepts any semver release; its build number stays in Postgres, and so does the web's build version.
 
 How to count it. A day's count is `SELECT toDate(timestamp) AS day, count(DISTINCT uuid) FROM events WHERE event = 'wallet_opened' GROUP BY day`. Count distinct `uuid`, not events, because the hourly send can repeat an hour. Unique users mean nothing here: every row has the same distinct id.
 
@@ -98,9 +99,9 @@ Every signup's steps, from the "Create wallet" screen (or, for a golden-ticket s
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Signup steps by day | HogQL table: one count per step per UTC day, each row counted once by `uuid` because the hourly send can repeat an hour. Each step is dated to its own hour, so a day's later steps can exceed its earlier ones. `onboarding_tag_drawn` with `shuffle` is a re-roll on the activation card and counts as `shuffles`, not a new draw. A ticket signup's start is its payment link's offer, and its passkey requests count as attempts (both carry `entry` = `ticket`). `accounts` counts only accounts made with a new passkey (`mode = create`): an account entered with an existing passkey, as after the reload that follows a session switch, reports `enter` | `onboarding_started`, `onboarding_create_attempted`, `onboarding_tag_drawn`, signup `passkey_ceremony` creations, `onboarding_account_created`, `wallet_entered`, `registration_deposit_opened`, `_shown`, `_funded`, `_swept`, `onboarding_tag_claimed` |
+| Signup steps by day | HogQL table: one count per step per UTC day, each row counted once by `uuid` because the hourly send can repeat an hour. Each step is dated to its own hour, so a day's later steps can exceed its earlier ones. `onboarding_tag_drawn` with `shuffle` is a re-roll on the activation card and counts as `shuffles`, not a new draw. A ticket signup's start is its payment link's offer, and its passkey requests count as attempts (both carry `entry` = `ticket`). `accounts` counts only accounts saved with a new passkey (`mode = create`), which an ordinary signup does at Activate account and a ticket signup right after its passkey, so it can trail the passkey creations: an account entered with an existing passkey, as after the reload that follows a session switch, reports `enter` | `onboarding_started`, `onboarding_create_attempted`, `onboarding_tag_drawn`, signup `passkey_ceremony` creations, `onboarding_account_created`, `wallet_entered`, `registration_deposit_opened`, `_shown`, `_funded`, `_swept`, `onboarding_tag_claimed` |
 | Landings by source | Trends, breakdown by `source` — Create wallet screens and payment links that offered a ticket (`entry` = `ticket`). | `onboarding_started` |
-| Tag choice at passkey | HogQL table: accounts made with a new passkey (`mode = create`) per `route` (`random` \| `paid` \| `past_user` \| `ticket`) and each route's percent — the tag held when the passkey was made, so `paid` + `past_user` is the share that chose their own. A tag changed after the passkey shows in the name sheet routes | `onboarding_account_created` |
+| Tag choice at passkey | HogQL table: accounts saved with a new passkey (`mode = create`) per `route` (`random` \| `paid` \| `past_user` \| `ticket`) and each route's percent. It is the tag held when the account was saved, at Activate account for an ordinary signup, so `paid` + `past_user` is the share that chose their own. A tag changed after that shows in the name sheet routes | `onboarding_account_created` |
 | Deposit addresses by route | Trends, breakdown by `route` (`random` \| `paid` \| `invite` \| `past_user` \| `ticket`) — how the tag whose deposit address showed was got. A registration this browser did not start reports no route; a ticket signup asks no deposit | `registration_deposit_shown` |
 | Name sheet opens and routes | Trends — Choose your name sheets opened, by `screen` (`activation` \| `deposit` \| `settings`), and names chosen through it, by `route` (`pay` \| `invite` \| `past_user`) | `name_sheet_opened`, `name_route_chosen` |
 | Name sheet verdicts | Trends, breakdown by `status` (`available` \| `taken` \| `blocked`), once per distinct name the sheet checked | `onboarding_handle_checked` |
@@ -115,13 +116,15 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Signup conversion | HogQL table, default 7 days: landed → Get started clicks (and ticket passkey requests) → passkeys created → accounts with a new passkey (`mode = create`; an account entered with an existing passkey reports `enter`) → completed → registration deposit first funded, each with its percent of the step before, and funded as a percent of landings. The flow ends when the registration SIPA receives the deposit; a ticket signup owes none, so it stops at completed. The tag draw is left out because an own-tag or ticket signup skips it | `onboarding_started`, `onboarding_create_attempted`, signup `passkey_ceremony` creations, `onboarding_account_created`, `onboarding_completed`, `registration_deposit_funded` |
+| Signup conversion | HogQL table, default 7 days: landed → Get started clicks (and ticket passkey requests) → passkeys created → accounts saved with a new passkey (`mode = create`, at Activate account for an ordinary signup; an account entered with an existing passkey reports `enter`) → completed → registration deposit first funded, each with its percent of the step before, and funded as a percent of landings. The flow ends when the registration SIPA receives the deposit; a ticket signup owes none, so it stops at completed. The tag draw is left out because an own-tag or ticket signup skips it | `onboarding_started`, `onboarding_create_attempted`, signup `passkey_ceremony` creations, `onboarding_account_created`, `onboarding_completed`, `registration_deposit_funded` |
 | Golden ticket conversion | HogQL table, default 30 days: payment links that offered to pay for an account (a ticket, or the name's own price for a signup sent to the link) → passkey requests the link's signup made → accounts made with a new passkey, each with its percent of the step before, and accounts as a percent of offers. Claiming the payment is not counted. Compare ranges after the ticket flow joined the signup stream only: before that, no offers or requests were reported, and every account reported `mode = create`, an entered passkey included | `onboarding_started` (`entry` = `ticket`), `onboarding_create_attempted` (`entry` = `ticket`), `onboarding_account_created` (`route` = `ticket`, `mode` = `create`) |
 | Signup completion by day | HogQL line: Get started clicks (with ticket passkey requests) and completed signups as a percent of that day's landings (with ticket offers) | `onboarding_started`, `onboarding_create_attempted`, `onboarding_completed` |
-| Time to sign up | Trends: median and p90 `total_duration_ms` (Create wallet screen to completed), and median `duration_ms` of the passkey and key step | `onboarding_completed`, `onboarding_account_created` |
+| Time to sign up | Trends: median and p90 `total_duration_ms` (Create wallet screen to completed), and median `duration_ms` of the account step: the save alone for an ordinary signup, the passkey and the save where they run together | `onboarding_completed`, `onboarding_account_created` |
 | Signup passkey outcomes | HogQL stacked bar per day: signup passkey creations by `outcome` (`succeeded` \| `cancelled` \| `refused` \| `failed` \| `abandoned`) | `passkey_ceremony` (`web-signup`, `create`) |
 | Wallet in-app browser cards shown | Trends, breakdown by `in_app` (`ios_x` \| `ios_other` \| `android_x` \| `android_other`): the "open this in your browser" card's first display per page load per `when` (`up_front` before any passkey request, `after_miss` after a failed one), on the `screen` (`enter` \| `onboarding`). Displays, not people | `onboarding_in_app_shown` |
 | Wallet in-app browser card taps | Trends, breakdown by `control` (`open_link` \| `copy_link` \| `update_link`): every tap on the card's controls. Leaving through the app's own menu sends nothing, so taps are neither a floor nor a ceiling on people who left | `onboarding_in_app_exit` |
+| Wallet phone hand-off shown | Trends, breakdown by `os`: the QR code and link that "Your phone" opens on the sign-up sheet where this computer can't reach a phone (the browser reports no hybrid transport). Every showing counts, so Back and Continue again count twice. Displays, not people. A paylink's sign-up hands over the paylink itself; any other sign-up, the home page with the visit's invite | `onboarding_phone_handoff_shown` |
+| Wallet phone hand-off taps | Trends, breakdown by `control` (`copy_link` \| `back`): every tap on the panel's Copy link and Back. Scanning the code sends nothing, so taps are not a count of people who moved to the phone | `onboarding_phone_handoff_exit` |
 | Registration deposit conversion | HogQL table: addresses shown, funded, swept and lapsed, with funded as a percent of shown and swept as a percent of funded | `registration_deposit_shown`, `_funded`, `_swept`, `registration_lapsed` |
 | Tag-change conversion | HogQL table: opened → route chosen → confirmed → funded → registered, each with its percent of the step before, plus every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
 | Time to change tag | Trends: median `duration_ms` from confirmed to funded, and from funded to registered | `tag_change_funded`, `tag_change_registered` |
@@ -132,12 +135,12 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
-| Accounts by link type | HogQL stacked bars: accounts with a new passkey per week by `channel` | `onboarding_account_created` |
-| Accounts by source | HogQL stacked bars: accounts with a new passkey per week by `source`, X posts and ads together, Telegram, Discord and Reddit as `communities` | `onboarding_account_created` |
+| Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts saved with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
+| Accounts by link type | HogQL stacked bars: accounts saved with a new passkey per week by `channel` | `onboarding_account_created` |
+| Accounts by source | HogQL stacked bars: accounts saved with a new passkey per week by `source`, X posts and ads together, Telegram, Discord and Reddit as `communities` | `onboarding_account_created` |
 | Link types, landing to account | HogQL table, last 30 days, per `channel` and `source`: landings, signup screens, accounts, logins, accounts per landing | as above |
 | Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `pay_page`) | `onboarding_account_created` |
-| Signups and logins by week | HogQL bars: accounts with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
+| Signups and logins by week | HogQL bars: accounts saved with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
 | Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
 ### 2. Send (contact send + pay-a-request)
@@ -412,7 +415,7 @@ Caveats:
 - **The 5-event floor is display-only.** Rate panels hide small groups, but the raw events stay
   queryable by PostHog project members.
 
-Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune` (see [Metrics environments](./environments.md#dashboards)). The seeder matches insights by name. A panel whose spec lists its former names is renamed in place; a renamed panel without them — the wallet creation chart among them — leaves its predecessor published beside the new one until `--prune`. Then send a fixture set to the staging `/events`
+Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune`. The seeder matches insights by name. A panel whose spec lists its former names is renamed in place; a renamed panel without them — the wallet creation chart among them — leaves its predecessor published beside the new one until `--prune`. Then send a fixture set to the staging `/events`
 endpoint that includes a `SecurityError` creation, a created credential followed by a cancelled
 chained assertion, a failed create followed by a successful sign-in in one page load, a group under
 5 events, more than seven provider groups, and deliberately unequal route volumes (for example 990
@@ -421,12 +424,12 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `020_wallet_opened_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `021_phone_handoff_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
 A new sign-up event ships in this order: the migration, then the API on every replica, then the
-wallet, then the dashboard seed ([Dashboards](./environments.md#dashboards)). An API that does not
+wallet, then the dashboard seed. An API that does not
 know an event's name stores it on the generic path, with the request's user agent and exact time,
 and the hourly send never picks it up once its hour has passed. The release workflow publishes the
 wallet only after the backend roll when both are in one run.
@@ -462,7 +465,7 @@ Every backup passkey event is a consent-gated wallet usage event, on the `web` c
 | `provider` | the `passkey_ceremony` provider slugs | both |
 | `device_bound` | boolean: no other device can read the passkey; absent when its backup flag was not read | both |
 | `prf_at_create` | boolean: the creation returned key material with no second prompt; absent before a passkey was made | adds |
-| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
+| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential`, `same-manager` (saved in the password manager that holds the sign-up passkey) | refused adds |
 | `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
 | `windows_release` | `10` or `11`, from Client Hints; absent where the browser sends none, such as Firefox or any other OS | adds |
 | `choice` | where the passkey is saved: `phone`, `phone-or-key`, `key`, `1password`, `proton`, `computer`, or `none` without a picker | adds |
@@ -472,6 +475,7 @@ Every backup passkey event is a consent-gated wallet usage event, on the `web` c
 Caveats:
 
 - **`succeeded` on an add means the whole add step finished**, not only that a passkey was made. A refusal or failure after the passkey was made still names its provider and `prf_at_create`; a saved passkey whose response could not be decoded names its provider without `prf_at_create`; one before any passkey reads `provider = unknown`.
+- **On an add, `choice = computer` is the picker's password manager option**: whichever manager answers on this computer, unless 1Password's extension answers the page, which reads `1password`.
 - **A sign-in's provider is the one this browser recorded for the key**, so it usually reads `unknown`: assertions carry no AAGUID.
 - **A sign-in on /enter reports from the moment the backup's envelope opens.** A prompt closed before that sends nothing, since nothing yet says a backup answered; unlock knows its key up front and reports the prompt too. A key that opens an account other than the tag's is `refused`.
 - **`windows_release` is the release only.** Client Hints' Windows `platformVersion` is 13 or more on Windows 11; the build number and the raw version never leave the browser.
@@ -481,23 +485,22 @@ Caveats:
 
 `backup_rotation_unreadable` is sent once each time an account session opens its rotations and a saved row fails its record check, for the first such row, since the read stops there: usually once per page load. The wallet keeps that row as it was. Until a build reads it, that account cannot add or finish a backup passkey on this device, its payment links, Savings and link claims wait, and so do its deposit-address broadcasts, so deposits to new addresses wait too. It carries `phase`, the row's phase or `unknown`; `outcome`, its latest funding's outcome (`pending`, `never-sent`, `mined`, `swept`, `reverted`, `dead`), `none` when it lists no funding, or `unknown`; and `unswept`, a boolean, absent when the row's flag is malformed. A row with `unswept`, or a `pending` or `mined` funding, may have funds at its deposit address, and recovering them needs the salt that row holds. Nothing else of the row is sent. A row whose text does not parse sends nothing.
 
-The funnel's seventeen events follow an account from the card that asks for a backup to the account protected by both passkeys, and on to funds found at its earlier address. `backup_rotation_phase` reports each phase once per add attempt, across page loads (front-core `engine/backup/backupFunnel.ts`). The backup's approvals (the account change, its funding and the move) write `passkey_ceremony` rows with `flow = backup`.
+The funnel's fifteen events follow an account from the add to the account protected by both passkeys, and on to funds found at its earlier address. `backup_rotation_phase` reports each phase once per add attempt, across page loads (front-core `engine/backupFunnel.ts`). The backup's approvals (the account change, its funding and the move) write `passkey_ceremony` rows with `flow = backup`.
 
 | Event | Props | Sent on |
 | --- | --- | --- |
-| `backup_nudge_shown` | `surface` (`home`, `settings`), `kind` (`one_key`, `one_device`, `resume`, `adding`, `finish`, `move_funds`), `threshold` (`100`, `1k`, `10k`, `100k+`, on `one_key` only) | A backup card shown |
-| `backup_nudge_exit` | The same, and `control` (`open`, `not_now`) | A card's control tapped |
-| `backup_sheet_opened` | `from` (`home_card`, `settings_card`, `settings_row`, `activity`), `screen` (`keys`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `approve`, `adding`, `finish`, `done`, `recovery`, `failed`, `unreadable`) | The Passkeys sheet opened, on its first screen |
-| `backup_add_tapped` | `entry` (`ready`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `unreadable`); on a blocked entry `block` (`first_passkey`, `registered`, `route`, `savings`, `withdrawal`, `link`, `migration`, `balance`, `pieces`, `synced`, `uses`) and `blocks` (`1`, `2`, `3+`); on `ready` `links` (`0`, `1`, `2+`), the open payment links | Add tapped |
+| `backup_sheet_opened` | `from` (`settings_row`, `activity`; older builds also `home_card` and `settings_card`), `screen` (`keys`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `approve`, `adding`, `finish`, `done`, `recovery`, `failed`, `unreadable`) | The Passkeys sheet opened, on its first screen |
+| `backup_add_tapped` | none | A1's Add tapped, every tap, the sheet closed while it loads included |
+| `backup_add_checked` | `entry` (`ready`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `unreadable`); on a blocked entry `block` (`first_passkey`, `registered`, `route`, `savings`, `withdrawal`, `link`, `upgrade`, `migration`, `balance`, `pieces`, `synced`, `uses`) and `blocks` (`1`, `2`, `3+`); on `ready` `links` (`0`, `1`, `2+`), the open paylinks | What an Add tap found, at most once per tap: `ready` as Before you start's Continue is tapped, any other entry as the sheet that holds the add opens (`unreadable` also covers a failed time read). A tap that leaves Before you start without Continue sends none |
 | `backup_intro_answered` | `action` (`continue`, `back`), `picker` (boolean), `eta` (`<5m`, `<15m`, `<30m`, `>=30m`: the most the add takes from paying; absent until read) | The intro answered |
 | `backup_place_chosen` | `choice` and `default` (`phone`, `phone-or-key`, `key`, `1password`, `proton`, `computer`: the pick, and the option the picker opened on), `options` (how many were offered), `windows10_warning` (boolean) | A place picked |
-| `backup_pay_submitted` | `speed` (`standard`, `faster`), `faster` (`offered`, `blocked`, `none`), `amount_bucket` (the fee in USD, in the send ranges), `approvals` (`1`, `2-3`, `4+`) | The payment sent |
+| `backup_pay_submitted` | `speed` (`standard`, `faster`), `faster` (`offered`, `blocked`, `none`), `amount_bucket` (the fee in USD, in the send ranges), `approvals` (`1`, `2-3`, `4+`: the prompts paying takes, one per four intents it signs, the burn's and the moves' it authorizes ahead) | The payment sent |
 | `backup_rotation_phase` | `phase` (`signed`, `published`, `funded`, `swept`, `installed`, `rerooted`, `moved`, `done`, `conflict`, `recovered`, `attention`), `attention` (`stranded`, `route`, `corrupt`, `move`, with `phase = attention`), `since_start_ms` (since the attempt's creation) and `prev_phase_ms` (since the phase before it on the path, through any attention between them), both only on the phase the record stands at, and `prev_phase_ms` only when a page saw the phase before it | Each phase reached, once per attempt |
 | `backup_step_failed` | `step` (`add`, `approve`, `fund`, `move`, `cancel`, `recover`, `finish`), `kind` (`declined`, `refused`, `credential-too-long`, `changed`, `first-passkey`, `route-not-live`, `route`, `corrupt`, `funding-open`, `not-cancellable`, `deposit-read`, `unknown`), `charged` (`nothing`, `funding`: whether the attempt had taken the funding), `leftover` (boolean: a passkey saved on the device that the account never lists), `phase` | A step failed |
 | `backup_cancelled` | `phase`, `from` (`cancel`, `failure_sheet`, `check_passkeys`), `charged` | An attempt cancelled |
-| `backup_failure_answered` | `sheet` (`closed`, `refused`, `changed`, `failed`, `fees`, `damaged`, `mismatch`), `control` (`retry`, `phone`, `back`, `cancel`, `keys`, `check`, `report`) | A failure sheet's control tapped |
+| `backup_failure_answered` | `sheet` (`closed`, `refused`, `changed`, `failed`, `fees`, `damaged`, `mismatch`), `control` (`retry`, `phone`, `back`, `cancel`, `keys`, `check`, `report`, `close`) | A failure sheet's control tapped |
 | `backup_leave_prompted` | `kind` (`leave`, `cancel`), `answer` (`stay`, `confirm`), `phase` | A leave or cancel prompt answered |
-| `backup_block_action` | `block` (as on `backup_add_tapped`), `action` (`deposit`, `activity`, `savings`, `migration`, `sign_out`) | A blocked screen's way out tapped |
+| `backup_block_action` | `block` (as on `backup_add_checked`), `action` (`deposit`, `activity`, `savings`, `migration`, `sign_out`) | A blocked screen's way out tapped |
 | `backup_delayed` | `delay` (`route`, `uses`, `late`), `phase` | A paid add held by the route, by the sponsor's uses, or past its time |
 | `backup_recovery` | `state` (`held`, `sent`, `recovered`, `empty`), `extra` (boolean: the funding arrived after the backup was added) | The funding held at an attempt's deposit address |
 | `account_history_checked` | `result` (`empty`, `found`, `unclaimed`, `incomplete`), `holdings` (`main`, `savings`, `both`, on `found` only) | A check of the account's earlier address for funds |
@@ -509,15 +512,13 @@ The seeded Backup passkey dashboard reads them. Its funnels follow one device, s
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Backup prompt to protected | Funnel, 30-day window, breakdown `kind` from the first step: card shown, card opened (`control = open`), Add tapped (`entry = ready`), passkey added (`outcome = succeeded`), paid, done (`phase = done`) | `backup_nudge_shown`, `backup_nudge_exit`, `backup_add_tapped`, `backup_passkey_add`, `backup_pay_submitted`, `backup_rotation_phase` |
-| Backup sheet to protected | The same funnel from the Passkeys sheet opening on its keys screen (`screen = keys`), with no card step and no breakdown | `backup_sheet_opened` and the same |
-| Backup add, step by step | Funnel, 14-day window, breakdown `choice` taken from the passkey-added step: Add tapped (`entry = ready`), intro passed (`action = continue`), passkey added, `signed`, paid, `funded`, `rerooted`, `done` | `backup_add_tapped`, `backup_intro_answered`, `backup_passkey_add`, `backup_rotation_phase`, `backup_pay_submitted` |
-| Backup unblocking | Funnel, 7-day window, breakdown `block`: Add tapped on `blocked` or `low_balance`, a way out taken, Add tapped on `ready`, passkey added | `backup_add_tapped`, `backup_block_action`, `backup_passkey_add` |
-| Backup card performance | Trends, breakdown `kind` and `control` | `backup_nudge_shown`, `backup_nudge_exit` |
+| Backup sheet to protected | Funnel, 30-day window: the Passkeys sheet opening on its keys screen (`screen = keys`), Add tapped, Add found ready (`entry = ready`), passkey added (`outcome = succeeded`), paid, done (`phase = done`) | `backup_sheet_opened`, `backup_add_tapped`, `backup_add_checked`, `backup_passkey_add`, `backup_pay_submitted`, `backup_rotation_phase` |
+| Backup add, step by step | Funnel, 14-day window, breakdown `choice` taken from the passkey-added step: Add found ready (`entry = ready`, sent on the same tap as the intro's Continue), passkey added, `signed`, paid, `funded`, `rerooted`, `done` | `backup_add_checked`, `backup_passkey_add`, `backup_rotation_phase`, `backup_pay_submitted` |
+| Backup unblocking | Funnel, 7-day window, breakdown `block`: an add found `blocked` or `low_balance`, a way out taken, an add found `ready`, passkey added | `backup_add_checked`, `backup_block_action`, `backup_passkey_add` |
 | Where backups are saved | Trends, breakdown `choice` and `default` | `backup_place_chosen` |
 | Backup add outcome by place | HogQL, a bar per `choice` stacked to 100% by `outcome`; adds without `choice` are left out | `backup_passkey_add` |
 | Backup speed | Trends, breakdown `speed` and `faster` | `backup_pay_submitted` |
-| Backup entry blocks | Trends, breakdown `entry` and `block` | `backup_add_tapped` |
+| Backup entry blocks | Trends, breakdown `entry` and `block`: what each Add tap found | `backup_add_checked` |
 | Backup failures | Trends, breakdown `step`, `kind` and `control` | `backup_step_failed`, `backup_failure_answered` |
 | Backup abandonment | Trends, breakdown `kind`, `answer` and `phase` | `backup_leave_prompted`, `backup_cancelled` |
 | Backup approval prompts | HogQL, daily wallet `approve_tx` results with `flow = backup`, stacked by `outcome` | `passkey_ceremony` |
@@ -525,6 +526,8 @@ The seeded Backup passkey dashboard reads them. Its funnels follow one device, s
 | Backup delays and stranded funding | Trends, breakdown `delay` and `state`, beside the unreadable rotations | `backup_delayed`, `backup_recovery`, `backup_rotation_unreadable` |
 | Backup sign-ins | Trends, breakdown `outcome` and `route` | `backup_passkey_sign_in` |
 | Funds at the earlier address | Trends, breakdown `result` and `outcome` | `account_history_checked`, `account_history_move_ended` |
+
+**Removed: Home's backup card.** The bell replaced it, so `backup_nudge_shown` and `backup_nudge_exit` are no longer sent or accepted, and the Backup prompt to protected and Backup card performance panels are gone from the seed. Their stored events are unchanged. The next seed lists both panels as orphans, and `--prune` removes them.
 
 ### 8. Wallet geography
 
@@ -537,11 +540,11 @@ Consented wallet events carry two properties that zkmoney-api sets, in the Postg
 
 Nothing finer is kept. The raw IP address, city, postal code, coordinates, time zone and ASN are not stored or exported, no identifier is added, the browser is never asked for its location, and the export still sets `$geoip_disable` and turns person profiles off, so PostHog adds no location of its own.
 
-Which events carry them. An event gets them only when it arrives on the wallet's consent-gated channel: its name is one of the wallet's own events (`WALLET_USAGE_EVENTS` in `packages/backend/zkmoney-api/src/routes/events.ts`, held to the wallet's `AnalyticsEvent` list by a test), `platform` is `web`, the session id is a wallet analytics id (a UUID) and the build version is a wallet version. Wallet `passkey_ceremony` results on that channel carry them too. Campaign pings and facts, marketing page pings, signup passkey results, the hand-off diagnostics, paylink lifecycle events and their delayed copy, error reports and feedback never carry them, whatever envelope a request claims. Client-sent `geo_country` or `geo_region` properties are dropped from every event before it is stored.
+Which events carry them. An event gets them only when it arrives on the wallet's consent-gated channel: its name is one of the wallet's own events (`WALLET_USAGE_EVENTS` in `packages/backend/zkmoney-api/src/routes/events.ts`, held to the wallet's `AnalyticsEvent` list by a test), `platform` is `web`, `ios` or `android`, the session id is a wallet analytics id (a UUID) and the build version is a wallet version. Wallet `passkey_ceremony` results on that channel carry them too. Campaign pings and facts, marketing page pings, signup passkey results, the hand-off diagnostics, paylink lifecycle events and their delayed copy, error reports and feedback never carry them, whatever envelope a request claims. Client-sent `geo_country` or `geo_region` properties are dropped from every event before it is stored.
 
 The consent check itself happens in the wallet: it sends these events only after `analyticsConsent` is on, and never in demo mode. The API cannot see consent. A modified client or a hand-made request with the same envelope would get the country and region of its own connection.
 
-How the value gets there. CloudFront adds its viewer location headers on the wallet distribution's `/svc/*` behavior (managed `AllViewerExceptHostHeader` policy). Because that policy adds them, CloudFront replaces any header of the same name that the viewer sent ([Lambda@Edge restrictions, CloudFront headers](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-edge-function-restrictions.html#lambda-at-edge-restrictions-cloudfront-headers)). The `/svc` proxy Lambda builds its upstream request from scratch and copies only the country and region, and only for `POST /svc/usage/events`, into one `x-viewer-geo` header (`CC` or `CC-RRR`). Malformed or repeated values are dropped. The API's CloudFront forwards `x-viewer-geo`, and the API reads it only behind the ingest key, which only the proxy holds. That CloudFront's WAF redacts `x-viewer-geo` from its logs, because the proxy sends it on every usage event, including those the API keeps no geography for. CloudFront documents that it does not add `CloudFront-Viewer-Country-Region` for requests from the AWS network; it does not say what then happens to a region header the viewer sent. The staging acceptance check in [Metrics environments](./environments.md#wallet-geography-rollout) covers that case.
+How the value gets there. CloudFront adds its viewer location headers on the wallet distribution's `/svc/*` behavior (managed `AllViewerExceptHostHeader` policy). Because that policy adds them, CloudFront replaces any header of the same name that the viewer sent ([Lambda@Edge restrictions, CloudFront headers](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-edge-function-restrictions.html#lambda-at-edge-restrictions-cloudfront-headers)). The `/svc` proxy Lambda builds its upstream request from scratch and copies only the country and region, and only for `POST /svc/usage/events`, into one `x-viewer-geo` header (`CC` or `CC-RRR`). Malformed or repeated values are dropped. The API's CloudFront forwards `x-viewer-geo`, and the API reads it only behind the ingest key, which only the proxy holds. That CloudFront's WAF redacts `x-viewer-geo` from its logs, because the proxy sends it on every usage event, including those the API keeps no geography for. CloudFront documents that it does not add `CloudFront-Viewer-Country-Region` for requests from the AWS network; it does not say what then happens to a region header the viewer sent.
 
 Coverage. Events stored before the rollout have no geography, and nothing backfills them. A missing country shows as `unknown`. The location is the connection's, so a VPN or relay reports its exit, and one device seen in two countries counts in both.
 
@@ -552,13 +555,13 @@ The dashboard reads only consenting wallet devices. It does not count campaign v
 | Active wallet devices by country | Table: devices that booted the wallet with analytics on in the range, by the country on that boot, with an `unknown` row | `pxe_boot_completed` |
 | Active wallet devices by region | Table: the same boots by `geo_region`, for boots that carry one | `pxe_boot_completed` |
 | Deposits and sends by country | Table: per country, devices with each event in the range, counted separately. Not a funnel and not a conversion rate | `deposit_swept`, `send_submitted` |
-| Wallet events with a country, weekly | Line: share of `platform = web` events that carry a country — the coverage the other panels have | all wallet events |
+| Wallet events with a country, weekly | Line: share of the web wallet's events (`platform = web`) that carry a country — the coverage the other panels have, measured on the web wallet | all wallet events |
 
 The tables hide groups under 5 devices, except `unknown`, and the entries, deposits and sends table also blanks each count under 5. That is a display choice for the dashboard, not anonymization: the events keep every value, and project members can query them.
 
 ### 9. Upgrade (v5 to v6)
 
-Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value left in each v5 portal is the total. `source` is the old deployments' labels joined with `+`. Times live in the wallet store per account, so they span page loads but not browsers.
+Consenting browsers only (`wallet-features/src/flows/migration/useMigrationFunnel.ts`); the L1 value left in each v5 portal is the total. `source` is the old deployments' labels joined with `+`. Times live in the wallet store per account, so they span page loads but not browsers.
 
 | Event | Props | Fires |
 | --- | --- | --- |
@@ -619,7 +622,7 @@ The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifie
 | Error/empty-state impressions                        | **Not instrumented** — failure counts come from `action_failed` by code (no attempt denominator); state-impression counting would need new events (open in ULT-719)                     |
 | Device / breakpoint split                            | Wallet events by viewport (event counts, not devices)                                                                                                                |
 
-Proving outcomes cover an attempt while its initiating screen owns it. `proving_cancelled` records an accepted user cancellation or an in-app exit before handoff or completion; `proving_abandoned` records page teardown during that interval. Normal handoffs to background proving and successful or failed completion emit neither. `proving_leave_prompted` fires when the browser's leave prompt is raised over a running proof, before or after handoff; it carries `flow` only. These events do not confirm that a proof or on-chain transaction was cancelled. The `proving` stage also covers signing in sponsored flows, so it is not a precise proof-execution boundary. Dismissing the passkey prompt is currently reported as a failure, not `proving_cancelled`, so these rates do not include every user abort. Builds before ULT-857 can count normal handoffs as cancellations; use the Postgres `app_version` column to separate those builds when comparing rates. Deployed builds use commit-SHA versions, which the PostHog export allowlist currently drops; that build comparison is not available in PostHog.
+Proving outcomes cover an attempt while its initiating screen owns it. `proving_cancelled` records an accepted user cancellation or an in-app exit before handoff or completion; `proving_abandoned` records page teardown during that interval. Normal handoffs to background proving and successful or failed completion emit neither. `proving_leave_prompted` fires when the browser's leave prompt is raised over a running proof, before or after handoff; it carries `flow` only. These events do not confirm that a proof or on-chain transaction was cancelled. The `proving` stage also covers signing in sponsored flows, so it is not a precise proof-execution boundary. Dismissing the passkey prompt is currently reported as a failure, not `proving_cancelled`, so these rates do not include every user abort. Builds before ULT-857 can count normal handoffs as cancellations; use the Postgres `app_version` column to separate those builds when comparing rates. Deployed builds use commit-SHA versions, which the PostHog export drops; that build comparison is not available in PostHog.
 
 ## Postgres k=5 views (precision path)
 
@@ -671,7 +674,7 @@ Earlier API builds advanced the cursor before PostHog confirmed anything and dro
 
 ## Error reports (ULT-827)
 
-Each environment's analytics Postgres database stores error reports. The cloud console that staff read them in is deprecated. The wallet error modal's Report action and the campaign's "Report this issue" link submit to `POST /v1/usage/error-reports`. The wallet scrubs its report first; see [What a wallet report holds](#what-a-wallet-report-holds). In a tier with no `SENTRY_DSN`, each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
+Each environment's analytics Postgres database stores error reports. The wallet error modal's Report action and the campaign's "Report this issue" link submit to `POST /v1/usage/error-reports`. The wallet scrubs its report first; see [What a wallet report holds](#what-a-wallet-report-holds). In a tier with no `SENTRY_DSN`, each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
 
 The Report click is the submission consent, so it works with analytics consent enabled or disabled. The wallet sends a report-scoped identifier that differs from its analytics identifier, and it sends no reports in demo mode. Campaign reports use `platform=campaign-web`. The campaign cannot read the response, so confirm campaign reports where the tier keeps them, in Postgres or in Sentry, not by their dispatch. Mobile opens the native share sheet, and `/feedback` sends email only; neither creates a report row.
 
@@ -710,9 +713,7 @@ It sends no IP address, user agent, URL, cookie or `detail` text, and it tells S
 
 ### Reading reports
 
-The deprecated cloud console reads the `cloud_console_error_reports` view in each database through a separate restricted reader login. The [read contract](../cloud-console-read-contract.md) defines the view columns, the visibility policy and the reader privileges. The view does not include `env`. Staff sign in with a verified `aztec-labs.com` Google Workspace account and select staging or production explicitly. The console shows each row's diagnostics as inert text. Counts are submissions, not distinct bugs or users. Missing metadata appears as Unknown, and reports have no stored severity.
-
-Monitor reports with console and source checks: sign-in, availability of the selected environment, list, detail and summary responses, query latency, the last refresh time, and the visibility of a new report after refresh. An unavailable environment stays visibly unavailable and never shows another environment's rows. Keep the ingestion health checks, and confirm one stored row per accepted Report action.
+The cloud console that staff read reports in is deprecated, and no tier has a reader login. The `cloud_console_error_reports` view stays in each database, and its [read contract](../cloud-console-read-contract.md) defines the view columns, the visibility policy and the reader privileges. The view does not include `env`. Counts are submissions, not distinct bugs or users, and reports have no stored severity. Keep the ingestion health checks, and confirm one stored row per accepted Report action.
 
 ### Retention
 
@@ -722,12 +723,27 @@ The read view hides reports older than 90 days on every query. zkmoney-api does 
 
 Keep `report_environment`, the historical migrations, and the `posthog_*` columns and indexes from migration `008_error_report_delivery.sql`. No code reads or writes the delivery columns. Rows that show pending delivery are not exported; do not deliver or clear them. The migration runner replays every SQL file, so a migration that drops these columns would add and drop them again on every run. Removing them requires a separate migration ledger with a verified baseline for existing databases and fresh-install tests.
 
-Rows with a NULL `report_environment` stay hidden. Only the legacy classification in [report maintenance](../cloud-console-maintenance.md) can assign their environment, from verified provenance and after the [cutover record](../cloud-console-cutover.md#per-environment-cutover-record) shows that every worker-enabled task has stopped. ULT-829's staging provenance applies only to the database and interval that its evidence identifies.
+Rows with a NULL `report_environment` stay hidden. Only the legacy classification in [report maintenance](../cloud-console-maintenance.md) can assign their environment, from verified provenance and after the environment's cutover record shows that every worker-enabled task has stopped. ULT-829's staging provenance applies only to the database and interval that its evidence identifies.
 
 ### PostHog report history
 
-Deployments that ran the report export worker left `error_reported` events and seeded report panels in each PostHog project. The seeder does not define those panels, and the seed specification test fails if a definition is added. The [cutover runbook](../cloud-console-cutover.md#retire-the-posthog-report-objects) lists the exact objects, how to retire them and the decision on historical events.
+Deployments that ran the report export worker left `error_reported` events and seeded report panels in each PostHog project. The seeder does not define those panels, and the seed specification test fails if a definition is added. Retire these objects in each project after that environment's cutover:
+
+| Object type | Exact name |
+| --- | --- |
+| Dashboard | Error reports |
+| Insight | Latest error reports |
+| Insight | Error reports per day |
+| Insight | Common reported error categories |
+| Insight on the **Passkeys** dashboard | Error reports by provider and browser |
+
+1. Run `pnpm posthog:seed --env <staging|production> --dry --prune` in `packages/backend/zkmoney-api` with operator credentials and save the output. Its orphan list holds insights only, and can include unrelated insights; record the dashboard separately.
+2. For each object in the table, record its project ID, object ID, URL and `seeded` tag.
+3. Delete exactly those objects by ID in PostHog. Keep the Passkeys dashboard and its other insights. Do not run a mutating `--prune`, which deletes every seeded insight the specification no longer defines, or `--reset`, which deletes every dashboard in the project.
+4. Confirm that the usage, Passkeys and paylink dashboards and their remaining insights are unchanged.
+
+Retiring these objects deletes no events. The PostHog project owner decides, for each project, whether to keep the historical `error_reported` events under the project's retention or delete them, including downstream copies such as exports and warehouse destinations. Record the owner, the decision and its date, the event count and time range, and the downstream copies in the cutover record.
 
 ### Verification
 
-`pnpm test` in `packages/backend/zkmoney-api` checks report validation, `env` storage, environment routing and the seed specification without Docker. Two suites need a disposable Postgres and `python3`: `scripts/run_test.sh packages/backend/zkmoney-api test:pg` and `scripts/run_test.sh packages/web-wallet test:reports`, each of which starts Postgres beside the suite as a CI3 compose project (`scripts/postgres-suite.sh`), so they need Docker but run none themselves. They run the real zkmoney-api app for staging and production with both capture keys set, submit reports, and assert zero report exports and continued usage and paylink exports. The report suite also reads each accepted report back through that environment's `cloud_console_error_reports` view. Each run gets its own server on a free port, so the suites can run at once. CI3 runs both. The PostHog capture endpoint in these tests is a local test server, so the tests do not show live PostHog behavior. Hosted verification for each environment is part of the [cutover record](../cloud-console-cutover.md#per-environment-cutover-record).
+`pnpm test` in `packages/backend/zkmoney-api` checks report validation, `env` storage, environment routing and the seed specification without Docker. Two suites need a disposable Postgres and `python3`: `scripts/run_test.sh packages/backend/zkmoney-api test:pg` and `scripts/run_test.sh packages/web-wallet test:reports`, each of which starts Postgres beside the suite as a CI3 compose project (`scripts/postgres-suite.sh`), so they need Docker but run none themselves. They run the real zkmoney-api app for staging and production with both capture keys set, submit reports, and assert zero report exports and continued usage and paylink exports. The report suite also reads each accepted report back through that environment's `cloud_console_error_reports` view. Each run gets its own server on a free port, so the suites can run at once. CI3 runs both. The PostHog capture endpoint in these tests is a local test server, so the tests do not show live PostHog behavior.

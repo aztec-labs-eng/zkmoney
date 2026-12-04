@@ -1,0 +1,107 @@
+# Releases the L1 observer of a deploy target through iac/oxide-periphery (services.md, "Release one service"): it
+# builds and pushes the observer image when the commit's tag is missing, then applies only the observer with the image
+# digest and the app manifest URL. The observer runs on its 5-minute schedule as soon as it exists, so a target's first
+# release is its switch-over (services.md, "Switch the observer on"). The GitHub environment's required reviewers hold
+# each run until then.
+name: Release Oxide periphery observer
+run-name: Release Oxide periphery observer / ${{ inputs.target }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deploy target (targets/<target>.json)
+        required: true
+        type: choice
+        options: [dev, devnext, staging, prod]
+      major_version:
+        description: Major version of the app manifest the observer reads
+        required: true
+        default: "6"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+# The same group as every workflow that applies iac/oxide-periphery for the environment.
+concurrency:
+  group: oxide-periphery-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  AZTEC_VERSION: 6.0.0 # must match pnpm-lock.yaml
+  AWS_REGION: eu-west-2
+  DEPLOY_TARGET: ${{ inputs.target }}
+  DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+  # What `pnpm build:l1-deployer` needs installed: the deployer, and @obsidion/l1-contracts alone for the
+  # libraries its forge project compiles against.
+  DEPLOYER_INSTALL_ARGS: "--filter '@obsidion/l1-deployer...' --filter '@obsidion/l1-contracts'"
+  DEPLOYER: packages/tooling/l1-deployer
+
+jobs:
+  preflight:
+    name: Resolve the deploy target
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      oxide_environment: ${{ steps.target.outputs.oxide_environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Resolve the deploy target
+        id: target
+        run: |
+          set -euo pipefail
+          source "$DEPLOYER/bash/lib/targets.sh"
+          oxide=$(oxide_environment "$DEPLOY_TARGET")
+          echo "oxide_environment=$oxide" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Release the observer
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
+    needs: preflight
+    environment: oxide-periphery-${{ inputs.target }}
+    timeout-minutes: 60
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.preflight.outputs.oxide_environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: ${{ env.DEPLOYER_INSTALL_ARGS }}
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the deployer and the contracts it reads
+        run: pnpm build:l1-deployer
+      - name: Check the environment's role, region and ref
+        run: |
+          set -euo pipefail
+          target="targets/$DEPLOY_TARGET.json"
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$(jq -er .awsAccountId "$target")":role/github-actions-oxide-periphery-"$DEPLOY_TARGET" ]]
+          [[ $AWS_REGION == "$(jq -er .awsRegion "$target")" ]]
+          bash "$DEPLOYER/bash/shared/ci_ref_allowed.sh" "$GITHUB_REF"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Load deployment settings
+        run: cd "$DEPLOYER" && node dist/cli.js load_aws_params --github-env L1_OBSERVER_ECR_REPOSITORY
+      - name: Release the observer
+        env:
+          MAJOR_VERSION: ${{ inputs.major_version }}
+        run: bash "$DEPLOYER/bash/observer/deploy_observer.sh"

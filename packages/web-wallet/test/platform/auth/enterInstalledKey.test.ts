@@ -3,126 +3,39 @@
  * A fresh-browser sign-in over the real auth service and real P-256 signatures, with only an anchor
  * that looks at the master key (as the campaign's signup record does). The key a registry-named L1
  * account installed is the credential's own, so the sign-in takes one assertion and adopts that
- * key; a nameless account is not read, and the second assertion recovers the same one.
+ * key; a nameless account is not read, and the second assertion recovers the same one. A backup
+ * passkey's user handle is read in `enterBackupByHandle.test.ts`.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
-import { getContractAddress } from "viem"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WebSignIn } from "../../../src/features/identity/signInDeps"
-import { fakeReads } from "../../support/fakeReads"
-import { testPage, committed, pageOver } from "../../support/page"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { committed, pageOver, testPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
-import { recordingAccounts } from "../../support/accountRecord"
+import {
+  accountOf,
+  accounts,
+  ADDR,
+  freshBrowserWithPasskey,
+  gateFor,
+  h,
+  held,
+  masterKeyOnly,
+  NAME,
+  NAMELESS,
+  nameAlice,
+  page,
+  signInDeps,
+  signInHooks,
+  unnamedGenerations,
+} from "../../support/freshBrowserSignIn"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
-import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
+import type { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
-const h = vi.hoisted(() => ({
-  service: undefined as unknown,
-  /** The installed-key read's name read; the resolver's control below stays nameless. */
-  readNameOf: vi.fn(),
-  getCode: vi.fn(),
-  readAuthKeys: vi.fn(),
-  /** The published generations a test wants read instead of the unnamed default. */
-  generations: undefined as unknown,
-}))
-
-vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  l1PublicClient: () => ({}),
-}))
-const FACTORY = `0x${"11".repeat(20)}` as const
-const NAME = `0x${"ab".repeat(32)}`
-const NAMELESS = `0x${"0".repeat(64)}`
-/** One published generation that admits, holding no name: the legitimate new-user control. */
-const unnamedGenerations = {
-  reader: {
-    readNameOf: async () => NAMELESS,
-    readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
-    readUserRecord: async () => null,
-    readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
-    readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
-  },
-  registry: `0x${"22".repeat(20)}`,
-  rollupVersion: "1",
-  catalog: [
-    {
-      fpcAddress: `0x${"0b".repeat(32)}`,
-      accountFactory: FACTORY,
-      namePortal: `0x${"11".repeat(19)}ee`,
-      rollupVersion: "1",
-    },
-  ],
-}
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => h.generations ?? unnamedGenerations,
-  generationFactories: () => [FACTORY],
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideL1Reader: () => ({
-    readNameOf: h.readNameOf,
-    getCode: h.getCode,
-    readAuthKeys: h.readAuthKeys,
-    readAuthKeysCounted: async (account: string, max: number) => {
-      const entries = await h.readAuthKeys(account, max)
-      return { entries, authKeyCount: entries.length }
-    },
-  }),
-}))
-
-const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { credentialIdToMetadata, deriveBootstrapKey } = await import("@obsidion/front-core")
-let accounts = recordingAccounts()
-/** What a sign-in reads beside its request: the account records and the session it starts in. */
-const signInDeps: WebSignIn = {
-  get accounts() {
-    return accounts
-  },
-  get session() {
-    const { device, page } = openTestSession()
-    return { auth: h.service as never, device, page }
-  },
-  commit: commitSecret,
-  handOff: handOffAccount,
-}
-const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
-/** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
-const accountOf = (secret: Fr) =>
-  predictAccountAddressLocally(FACTORY, deriveBootstrapKey(secret).address)
-
-const ADDR = `0x${"aa".repeat(32)}`
-const account = {
-  getAddress: () => ({ toString: () => ADDR }),
-  getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
-}
-const oxideTuple = async () => ({
-  accountFactory: `0x${"11".repeat(20)}`,
-  registry: `0x${"22".repeat(20)}`,
-  ensDomain: "zkmoney.eth",
-})
-const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
-
-/** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
-function gateFor(route?: "this-device" | "phone" | "security-key") {
-  const controller = new AbortController()
-  const gate = vi.fn(async (options?: { again?: AbortSignal }) => ({
-    signal: options?.again ?? controller.signal,
-    reach: "unknown" as const,
-    ...(route ? { route } : {}),
-  }))
-  return { gate, controller }
-}
-
-const serviceOver = (ceremony: FakePasskeyCeremony) =>
-  new WebAlphaAuthService({
-    ...pageOver(testPage().database),
-    rpId: "localhost",
-    ceremony,
-    posture: () => "phone",
-  })
+const { enterWithPasskey } = await import(
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+)
+const { credentialIdToMetadata } = await import("@obsidion/front-core")
 
 /** A laptop whose browser labels a cross-device answer as its own, or one that does not. */
 const laptopOver = (ceremony: FakePasskeyCeremony, misreportsCrossDevice: boolean) =>
@@ -134,52 +47,9 @@ const laptopOver = (ceremony: FakePasskeyCeremony, misreportsCrossDevice: boolea
     misreportsCrossDevice: () => misreportsCrossDevice,
   })
 
-/** A passkey created on one browser, and a second browser with nothing stored signing in with it. */
-async function freshBrowserWithPasskey(manager: "icloud" | "gpm" = "icloud") {
-  const ceremony = new FakePasskeyCeremony({ route: "local", manager })
-  const created = await serviceOver(ceremony).createPasskey("@alice")
-  h.service = serviceOver(ceremony)
-  openTestSession({ auth: h.service })
-  ceremony.asserts.length = 0
-  const createObsidionAccount = vi.fn(async () => account)
-  // Only the passkey's own master key AND its own signing key derive the account.
-  const deriveAccountAddress = vi.fn(async (msk: Fr, [pubkeyHex]: readonly string[]) => ({
-    toString: () =>
-      msk.equals(created.secretKey) && pubkeyHex === created.pubkey ? ADDR : `0x${"bb".repeat(32)}`,
-  }))
-  const wallet = { deriveAccountAddress, createObsidionAccount }
-  return { ceremony, created, wallet, createObsidionAccount, deriveAccountAddress }
-}
-
-const store = new Map<string, string>()
-/** What this browser holds in `localStorage`, for asserting that a refusal wrote nothing. */
-const held = () => JSON.stringify([...store].sort())
-
-beforeEach(() => {
-  accounts = recordingAccounts()
-})
-beforeEach(() => {
-  vi.clearAllMocks()
-  store.clear()
-  h.generations = undefined
-  vi.stubGlobal("localStorage", {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k),
-  })
-  h.readNameOf.mockResolvedValue(NAMELESS)
-  h.getCode.mockResolvedValue(undefined)
-  h.readAuthKeys.mockResolvedValue([])
-})
-afterEach(() => vi.unstubAllGlobals())
-afterEach(closeSession)
+signInHooks()
 
 describe("a sign-in anchored only by the master key adopts the credential's real key", () => {
-  const masterKeyOnly = (secret: Fr): AnchorTier[] => {
-    const probe: CandidateProbe = async (msk) => (msk.equals(secret) ? "anchored" : "absent")
-    return [{ name: "campaign", probes: [probe] }]
-  }
-
   const authKey = (pubkey: string) => ({
     key: { qx: `0x${pubkey.slice(0, 64)}`, qy: `0x${pubkey.slice(64)}` },
     metadata: `0x${"07".repeat(16)}`,
@@ -305,17 +175,8 @@ describe("a sign-in anchored only by the master key adopts the credential's real
   })
 
   it("the name the passkey carries names a registered claim, with nothing typed", async () => {
-    const { composeWireNameHash } = await import("@obsidion/front-core")
     const { created, wallet } = await freshBrowserWithPasskey()
-    // The account holds "alice" on the Registry and its record names this account.
-    h.generations = {
-      ...unnamedGenerations,
-      reader: {
-        ...unnamedGenerations.reader,
-        readNameOf: async () => composeWireNameHash("alice", "zkmoney.eth"),
-        readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
-      },
-    }
+    nameAlice()
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, page, undefined, {
       signIn: signInDeps,
@@ -416,7 +277,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       it("refuses an account-less key instead of sending it to a name claim", async () => {
         const { created, wallet } = await laptopSignIn("local", false)
         await expect(signIn(wallet, masterKeyOnly(created.secretKey))).rejects.toMatchObject({
-          name: "OxideIdentityUnavailableError",
+          code: "identity.unavailable",
         })
       })
 

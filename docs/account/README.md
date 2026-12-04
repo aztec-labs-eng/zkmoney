@@ -235,14 +235,14 @@ different PRF values. A laptop **creation** binds through the phone (a `cross-pl
 authenticator over QR) or a security key, to slot `first`, or — where the browser's claims put it on
 a measured row ([laptop creation](./secret-key.md#laptop-creation)) — through the laptop's own
 password manager, to slot `second`; a phone browser uses its own passkey and
-binds to `second`. At **sign-in** the screen names the account first — a remembered account's row
+binds to `second`. An iPad, in desktop or mobile mode, and an iPhone asking for the desktop site are phones: their Mac user agent with touch points is read as iOS, so they take the iPhone's rules and never a laptop's row. At **sign-in** the screen names the account first — a remembered account's row
 (this rollup's records, then those this browser kept for earlier rollups, read as hints only) or a
 typed tag pins the prompt to that account's passkey — and "Show passkeys" lets the browser's
 own prompt offer whatever holds one: this computer's synced copy, a phone over QR, or a security
 key. Every read evaluates both slots, derives one
 address per candidate with the passkey's settled public key, and commits only a candidate an anchor
-names — this browser's own record, the L1 Registry entry registration wrote, or a configured
-campaign's record — so a laptop's own copy is safe to read there, and to create from only on a
+names — this browser's own record, the L1 Registry entry registration wrote, or account-service's
+claim ledger — so a laptop's own copy is safe to read there, and to create from only on a
 row measured to read right. See
 [the web policy](./secret-key.md#slot-selection-fail-closed-and-persistence).
 
@@ -271,7 +271,7 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - **RP ID** `"auth.zk.money"` in production (reached from the wallet origin via related origins),
   `"localhost"` in dev and e2e. `residentKey: "required"`, `userVerification: "required"` (PRF keys
   on user verification). The attachment asked for depends on the device: a laptop asks for
-  `cross-platform`, a phone asks for nothing ([`secret-key.md`](./secret-key.md#slot-selection-fail-closed-and-persistence)).
+  `cross-platform`, a phone (an iPad included) asks for nothing ([`secret-key.md`](./secret-key.md#slot-selection-fail-closed-and-persistence)).
 - `pubKeyCredParams` lists **ES256 (`-7`, P-256) only** — the contract's verifier is
   `ecdsa_secp256r1` (see below), and offering a second algorithm would let an authenticator mint a
   credential the wallet must then refuse, stranding it on the authenticator.
@@ -299,8 +299,8 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - The P-256 public key (64 bytes, `x || y`) is read at creation from the browser's `getPublicKey()`
   SPKI accessor, falling back to the attestation object's CBOR where the browser lacks it. In a
   fresh browser that holds no record, it is **recovered from the assertions**: ECDSA recovery yields
-  two candidates per signature, so a campaign hand-off that names the key, or an L1 account that
-  installed it, settles after one assertion, and otherwise a second assertion over another random
+  two candidates per signature, so an L1 account that installed the key settles it after one
+  assertion, and otherwise a second assertion over another random
   challenge picks the one candidate both share
   ([`pubkeyRecovery.ts`](../../packages/passkey-web/src/ceremony/pubkeyRecovery.ts)).
 
@@ -308,7 +308,7 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 
 Because the address depends on the passkey set, a sign-in in a fresh browser settles the set
 **before** it resolves the MSK. The set comes from the first source that has it: this browser's
-stored record for the credential (its `passkeySet`), a campaign hand-off's `pk`, the keys the
+stored record for the credential (its `passkeySet`), the keys the
 by-tag sign-in reads off the L1 OxideAccount, the key registration installed on the L1 OxideAccount
 a PRF-slot candidate predicts (taken only when exactly one of the signature's two candidates is
 among those accounts' installed keys, read within five seconds), or the second-assertion
@@ -334,7 +334,7 @@ an envelope that does not open is refused ("This passkey can't open the wallet o
 another one.") and the browser keeps nothing. Either way the wallet derives one address per
 candidate with `deriveAccountAddress` bound to the settled set, probes the anchors, resolves the
 identity on L1, and adopts exactly one candidate (`settleRecovery` and `enterWithPasskey` in
-[`oxideOnboarding.ts`](../../packages/web-wallet/src/features/onboarding/oxideOnboarding.ts);
+[`oxideOnboarding.ts`](../../packages/wallet-features/src/flows/onboarding/oxideOnboarding.ts);
 `adoptAccountPasskey`, `beginRecovery` and `settle` in
 [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts);
 the selection in
@@ -595,6 +595,9 @@ calls. The four-element input is length-domain-separated from the
 five-element combined `[app_payload_hash, ...intent_hashes]` form
 (`compute_intents_only_signature_hash`, `lib/src/utils.nr`).
 
+
+A signature over intents need not be spent in the transaction that carries it. The backup add's pay signs its own burn and the move's first three sends together, and signs each further four the same way, at the same step, so the move asks for nothing later ([Backup passkeys](./secret-key.md#backup-passkeys)). Each later batch passes the same intent list as its capsule (`preauthorizedBatch` in the SDK's `claimSponsor.ts`). While no transaction has written that list's note it also carries the stored signature and the `authorize_intents` call that writes it; after that the note authorizes it with no signature. The token's authwit nullifier spends each intent once, so a signed list authorizes only those exact sends.
+
 ### Why per-intent witnesses are empty
 
 Because the single combined-payload signature already binds the intent hashes, the **per-intent
@@ -719,7 +722,7 @@ set, and when, is not covered here.
 
 #### The previous account
 
-Adding a backup passkey moves the wallet and its balance to the two-key account. Before it moves the balance it cancels the open payment links the one-key account made, one sponsored refund and one passkey prompt each, so their funds move with the balance; a link its recipient claimed, before the add listed the links or since, is skipped once an L1 checkpoint holds the claim, since a reorg can reopen it. The add waits instead on a link still being created, one in a retired deployment's token, and one whose cancel window closes before its expiry: the entry asks the user to cancel that link in Activity while a cancel can still land, then waits for its expiry. The one-key account it leaves can still be paid from outside the app: through a deposit address shared before, or by a private transfer to its raw address. A refund of a paylink it made, or a move chunk a reorg undid, lands there too. A Savings move can't start while an add has yet to switch, like a new paylink: its funds land for the account that started it, and nothing claims them for the one-key account. Every device signed in to the two-key account derives that account from the MSK and the sign-up passkey and registers it ([`previousAccountWatcher.ts`](../../packages/web-wallet/src/features/backupPasskey/previousAccountWatcher.ts)). Each session finds it as it opens (`previousAccountFind`), a local lookup that waits on no scan, and saves it, so Activity and the bell leave out the moves from it before the account's own scan files them. Funds waiting there stay off Home and out of the bell: the wallet claims and reads them only when the user asks, through "Check for old funds" on the rotation's entry in Settings → Account history ([`AccountHistorySheet`](../../packages/web-wallet/src/features/backupPasskey/AccountHistorySheet/AccountHistorySheet.tsx)). The sheet offers that check only once this device's add no longer moves the balance, since until then the check would list the balance the add is moving as found: it says the backup passkey is still being set up, or that its setup can't be read while the device's add records don't read. An add parked with a damaged record never moves on, so it leaves the balance to the check and its move. Another device signed in to the account has no record of the add and offers the check throughout. That check runs its claims pass, which alone sweeps and claims what lands at its deposit addresses, then reads its Main balance and its Savings shares, since a payment to an old Savings deposit address lands as shares there. Once a session, a scan of the same addresses that claims and publishes nothing (`previousAccountHistory`) records the deposits the account was paid, and saves those already claimed on any device as claimed, so a device signed in after the rotation lists that history; a deposit still on its way there stays out of Activity until a check claims it, unless its sweep is stuck, so its row still offers the sweep or the recovery, and no deposit to the old account rings the bell. When it finds funds, "Move funds" sends them to the session's account, Main's token first, one sponsored transfer at a time under each token's portal cap, after the L1 user record confirms that account. Each transfer is saved before it leaves, so a reload waits for it by its hash and never sends it twice. Only the sign-up passkey signs for the one-key account, so a session opened with a backup passkey sees what was found without the action. It can't claim either: when its check leaves a deposit unclaimed, the sheet says funds may be waiting and asks for the sign-up passkey. A second history scan files the account's own transfers into Activity every five minutes (`previousAccountScan`), so a private transfer to it shows with its sender but rings no bell, and a device signed in after the rotation gets the history from before it, its paylinks included. The moves between the two accounts show nowhere: they only shift the wallet's own funds.
+Adding a backup passkey moves the wallet and its balance to the two-key account. Before it moves the balance it cancels the open payment links the one-key account made, one sponsored refund and one passkey prompt each, so their funds move with the balance; a link its recipient claimed, before the add listed the links or since, is skipped once an L1 checkpoint holds the claim, since a reorg can reopen it. The add waits instead on a link still being created, one in a retired deployment's token, and one whose cancel window closes before its expiry: the entry asks the user to cancel that link in Activity while a cancel can still land, then waits for its expiry. The one-key account it leaves can still be paid from outside the app: through a deposit address shared before, or by a private transfer to its raw address. A refund of a paylink it made, or a move chunk a reorg undid, lands there too. A Savings move can't start while an add has yet to switch, like a new paylink: its funds land for the account that started it, and nothing claims them for the one-key account. Every device signed in to the two-key account derives that account from the MSK and the sign-up passkey and registers it ([`previousAccountWatcher.ts`](../../packages/wallet-features/src/flows/backupPasskey/previousAccountWatcher.ts)). Each session finds it as it opens (`previousAccountFind`), a local lookup that waits on no scan, and saves it, so Activity and the bell leave out the moves from it before the account's own scan files them. Funds waiting there stay off Home and out of the bell: the wallet claims and reads them only when the user asks, through "Check for old funds" on the rotation's entry in Settings → Account history ([`AccountHistorySheet`](../../packages/web-wallet/src/ui/backupPasskey/AccountHistorySheet/AccountHistorySheet.tsx)). The sheet offers that check only once this device's add no longer moves the balance, since until then the check would list the balance the add is moving as found: it says the backup passkey is still being set up, or that its setup can't be read while the device's add records don't read. An add parked with a damaged record never moves on, so it leaves the balance to the check and its move. Another device signed in to the account has no record of the add and offers the check throughout. That check runs its claims pass, which alone sweeps and claims what lands at its deposit addresses, then reads its Main balance and its Savings shares, since a payment to an old Savings deposit address lands as shares there. Once a session, a scan of the same addresses that claims and publishes nothing (`previousAccountHistory`) records the deposits the account was paid, and saves those already claimed on any device as claimed, so a device signed in after the rotation lists that history; a deposit still on its way there stays out of Activity until a check claims it, unless its sweep is stuck, so its row still offers the sweep or the recovery, and no deposit to the old account rings the bell. When it finds funds, "Move funds" sends them to the session's account, Main's token first, one sponsored transfer at a time under each token's portal cap, after the L1 user record confirms that account. Each transfer is saved before it leaves, so a reload waits for it by its hash and never sends it twice. Only the sign-up passkey signs for the one-key account, so a session opened with a backup passkey sees what was found without the action. It can't claim either: when its check leaves a deposit unclaimed, the sheet says funds may be waiting and asks for the sign-up passkey. A second history scan files the account's own transfers into Activity every five minutes (`previousAccountScan`), so a private transfer to it shows with its sender but rings no bell, and a device signed in after the rotation gets the history from before it, its paylinks included. The moves between the two accounts show nowhere: they only shift the wallet's own funds.
 
 #### The off-chain signature check
 

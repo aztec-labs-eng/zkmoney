@@ -35,8 +35,7 @@ const SIDE = {
 const termsKey = (account: string, tag: string) =>
   `webwallet.registration.terms:${account.toLowerCase()}:${tag.toLowerCase()}`
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const PHASES = new Set<PendingRegistrationPhase>([
+const PHASES: ReadonlySet<PendingRegistrationPhase> = new Set([
   "awaiting_deposit",
   "funded",
   "confirmed",
@@ -127,6 +126,7 @@ export async function migrateRegistrations(
     legacy: Pick<Reads, "getMany">
     deposits: Pick<SipaDeposits, "get" | "apply">
     owesBroadcast: (record: PendingRegistrationRecord) => boolean
+    now: () => number
   },
 ): Promise<void> {
   const { prefix, legacy } = deps
@@ -226,7 +226,7 @@ export async function migrateRegistrations(
 
   for (const id of archived) fold(id, { phase: "replaced" })
 
-  const at = Date.now()
+  const at = deps.now()
   for (const [id, record] of records) {
     w.put(`${prefix}/${id}`, encodeRecord(record))
     if (!confirmedUnpublished(record, await deps.deposits.get(id, w), deps.owesBroadcast)) continue

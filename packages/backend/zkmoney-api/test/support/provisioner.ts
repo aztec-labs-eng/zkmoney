@@ -1,12 +1,9 @@
 /**
  * Helpers for provider tests on the disposable server globalSetup readies: extra databases, SQL run through node-pg,
- * and the reader provisioner's own SQL and script. The provisioner's tests (vitest.provisioner.config.ts) also run psql
- * itself, over the trusted socket of the server their isolated container starts.
+ * and the reader provisioner's own SQL.
  */
-import { execFile, execFileSync, spawn } from "node:child_process"
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { execFileSync } from "node:child_process"
+import { readFileSync, readdirSync } from "node:fs"
 import pg from "pg"
 
 const serverUrl = process.env.ZKMONEY_API_TEST_DATABASE_URL
@@ -93,14 +90,9 @@ export async function runPsqlScript(database: string, script: string): Promise<v
   })
 }
 
-export const scriptPath = new URL(
-  "../../../../../iac/scripts/cloud-console-reader.sh",
-  import.meta.url,
-)
+const scriptPath = new URL("../../../../../iac/scripts/cloud-console-reader.sh", import.meta.url)
 /** The provisioner's Python SQL generator. */
-export const generator = readFileSync(scriptPath, "utf8")
-  .split("python3 - <<'PY'\n")[1]
-  .split("\nPY")[0]
+const generator = readFileSync(scriptPath, "utf8").split("python3 - <<'PY'\n")[1].split("\nPY")[0]
 
 /** The SQL the provisioner feeds psql for one reader. The script's own psql/TLS handling is not exercised. */
 export function provisionerSql(input: {
@@ -121,124 +113,12 @@ export function provisionerSql(input: {
   })
 }
 
-/**
- * The server's trusted socket, which only the provisioner's isolated suite has (scripts/provisioner-suite.sh): any role
- * logs in there without a password, as the provisioner's administrator and ingest roles do in its tests.
- */
-function trustedSocket(): { host: string; port: string } {
-  const host = process.env.ZKMONEY_API_TEST_PGSOCKET
-  if (!host) {
-    throw new Error(
-      "psql runs only in the provisioner suite: scripts/run_test.sh packages/backend/zkmoney-api test:provisioner",
-    )
-  }
-  return { host, port: new URL(serverUrl!).port || "5432" }
-}
-
-export interface ProvisionerRun {
-  status: number | null
-  stdout: string
-  stderr: string
-}
-
-/**
- * Runs the provisioner script with a `psql` on PATH that reaches the server over its trusted socket as PGUSER. The
- * script's TLS settings are not exercised.
- */
-export function runProvisioner(env: Record<string, string | undefined>): Promise<ProvisionerRun> {
-  const { host, port } = trustedSocket()
-  const shim = mkdtempSync(join(tmpdir(), "zkmoney-api-psql-"))
-  writeFileSync(
-    join(shim, "psql"),
-    `#!/bin/sh\nPATH=${JSON.stringify(
-      process.env.PATH,
-    )} PGHOST=${host} PGPORT=${port} exec psql "$@"\n`,
-    { mode: 0o755 },
-  )
-  const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !/^(PG|CLOUD_CONSOLE_|VERIFIED_)/.test(key)),
-  )
-  return new Promise<ProvisionerRun>((resolve, reject) => {
-    const child = spawn("bash", [scriptPath.pathname], {
-      env: { ...inherited, PATH: `${shim}:${process.env.PATH}`, ...env },
-    })
-    const output = { stdout: "", stderr: "" }
-    child.stdout.on("data", (data) => (output.stdout += data))
-    child.stderr.on("data", (data) => (output.stderr += data))
-    child.on("error", reject)
-    child.on("close", (status) => resolve({ status, ...output }))
-  }).finally(() => rmSync(shim, { recursive: true, force: true }))
-}
-
-/** Provisioner inputs for `database` on the disposable server. */
-export function provisionerEnv(input: {
-  database: string
-  environment: string
-  role: string
-  password: string
-  admin?: string
-}): Record<string, string> {
-  return {
-    VERIFIED_REPORT_ENVIRONMENT: input.environment,
-    PGHOST: "localhost",
-    PGDATABASE: input.database,
-    PGUSER: input.admin ?? "postgres",
-    PGSSLROOTCERT: "/dev/null",
-    CLOUD_CONSOLE_READER_ROLE: input.role,
-    CLOUD_CONSOLE_READER_PASSWORD: input.password,
-  }
-}
-
-/** Runs SQL through psql as `user` over the trusted socket. */
-export function psql(user: string, database: string, input: Buffer | string): string {
-  return execFileSync("psql", psqlArgs(user, database), {
-    input,
-    stdio: ["pipe", "pipe", "pipe"],
-  }).toString()
-}
-
-const psqlArgs = (user: string, database: string) => {
-  const { host, port } = trustedSocket()
-  return [
-    "--no-psqlrc",
-    "-h",
-    host,
-    "-p",
-    port,
-    "-U",
-    user,
-    "-d",
-    database,
-    "-v",
-    "ON_ERROR_STOP=1",
-  ]
-}
-
-export function psqlAsync(user: string, database: string, input: Buffer | string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      "psql",
-      psqlArgs(user, database),
-      { timeout: 15000 },
-      (error, stdout, stderr) => {
-        if (error) reject(new Error(stderr, { cause: error }))
-        else resolve(stdout)
-      },
-    )
-    child.stdin!.end(input)
-  })
-}
-
 export function migrationQueries(through?: string): string[] {
   const dir = new URL("../../src/db/migrations/", import.meta.url)
   return readdirSync(dir)
     .filter((f) => f.endsWith(".sql") && (through === undefined || f <= through))
     .sort()
     .map((f) => readFileSync(new URL(f, dir), "utf8"))
-}
-
-export function migrationsSql(through?: string): string {
-  return migrationQueries(through).join("\n")
 }
 
 /** Applies the migrations through `through` to `database`, one query per file like migrate.ts. */
@@ -257,4 +137,12 @@ export async function createReportDatabase(
   await migrate(database)
   await migrate(database)
   if (reader) await runPsqlScript(database, provisionerSql({ database, ...reader }).toString())
+}
+
+/**
+ * Drops `database` unforced, so Postgres waits for its sessions to close: a pool's end() resolves before the server
+ * has closed its connections. WITH (FORCE) ends a session that is still closing, with an error that its pool throws.
+ */
+export async function dropDatabase(database: string): Promise<void> {
+  await sql("postgres", `DROP DATABASE IF EXISTS ${database}`)
 }

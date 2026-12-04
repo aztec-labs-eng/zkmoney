@@ -1,0 +1,48 @@
+// hermes-check: skipped until S9 -- ZKM-2271
+import { WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
+import { stablecoinSwapsOffered, type SwapEscrowOutput } from "@obsidion/sdk"
+import { tokenName } from "../token/tokenName"
+
+export type WithdrawalReceiveAsset = SwapEscrowOutput
+
+export interface WithdrawalReceiveAssetOption {
+  id: WithdrawalReceiveAsset
+  symbol: WithdrawalReceiveAsset
+  name: string
+  direct: boolean
+}
+
+/**
+ * Output choices for the web withdrawal. USDC and USDT come out of the stablecoin withdrawal executor's swap at
+ * release; ETH routes through oxide's SwapEscrow.
+ */
+export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
+  { id: "DAI", symbol: "DAI", name: tokenName("DAI"), direct: true },
+  { id: "USDC", symbol: "USDC", name: tokenName("USDC"), direct: false },
+  { id: "USDT", symbol: "USDT", name: tokenName("USDT"), direct: false },
+  { id: "ETH", symbol: "ETH", name: tokenName("ETH"), direct: false },
+]
+
+/**
+ * The choices to actually offer. USDC and USDT need a stablecoin withdrawal executor that swaps, which only one paying
+ * mainnet DAI does. ETH needs the factory whose counterfactual escrow the burn pays; without it there is nowhere to
+ * burn to, so offering the route would strand the DAI. Fail closed instead — DAI always works.
+ */
+export function withdrawalReceiveAssets(
+  tuple: Partial<
+    Pick<OxideEnvTuple, "swapEscrowFactoryV2" | "stablecoinWithdrawalExecutor" | "token">
+  >,
+): readonly WithdrawalReceiveAssetOption[] {
+  return WITHDRAWAL_RECEIVE_ASSETS.filter((o) => {
+    if (o.direct) return true
+    return o.id === "ETH" ? tuple.swapEscrowFactoryV2 != null : stablecoinSwapsOffered(tuple)
+  })
+}
+
+export function withdrawalReceiveAsset(id: WithdrawalReceiveAsset): WithdrawalReceiveAssetOption {
+  const option = WITHDRAWAL_RECEIVE_ASSETS.find((candidate) => candidate.id === id)
+  if (!option) throw new WalletError("invariant", `Unknown withdrawal receive asset: ${id}`)
+  return option
+}

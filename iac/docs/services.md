@@ -107,7 +107,7 @@ Only for a raw-key tier moving to KMS, or a key compromise. It changes the signi
    ```
 
 3. Authorize the new address on the `Registry` ([Verify the domain-owner address](#verify-the-domain-owner-address)). Until then every new claim is rejected on-chain.
-4. ClaimFPC pins the old public key. Rotate `deploy/CLAIM_FPC_PASSWORD` with `seed-secrets.sh --rotate` and run the contracts deploy, which deploys a fresh ClaimFPC bound to the new key.
+4. ClaimFPC pins the old public key. Put a fresh salt in the bridge's ClaimFPC seed (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`), run the periphery root deploy, which deploys an FPC funder for the new address, and then the contracts deploy, which deploys a fresh ClaimFPC bound to the new key.
 
 ### Test mode
 
@@ -123,9 +123,10 @@ Stores analytics events, paylink events and error reports in Postgres, forwards 
 | `POST /v1/usage/paylink-events` | Paylink funnel events |
 | `POST /v1/usage/error-reports` | Error reports: Postgres, or Sentry with `SENTRY_DSN` |
 | `POST /v1/usage/feedback` | Feedback email |
+| `GET /v1/app/minimum-version` | The mobile app's oldest build that may still run, per platform. See [Set the mobile app's minimum version](#set-the-mobile-apps-minimum-version) |
 | `GET /health` | 200 when Postgres answers |
 
-Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it.
+Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `/svc/usage` proxy adds it. The minimum version is public and needs no key: the app reads it from `api.<zone>` directly.
 
 ### Secrets
 
@@ -137,6 +138,7 @@ Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `
 | `POSTHOG_STAGING_*` (dev, staging), `POSTHOG_PRODUCTION_*` (prod), `POSTHOG_HOST` | Optional. Without an API key, forwarding is off and Postgres is unaffected |
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `FEEDBACK_EMAIL_TO` | Optional. Feedback sends from `feedback@<MAILGUN_DOMAIN>` |
 | `SENTRY_DSN` | Optional. With it, error reports go to that Sentry project and not to Postgres. US-region DSN only (`…ingest.us.sentry.io`); the deploy gate stops any other, and the service refuses to start on it. See [Send error reports to Sentry](#send-error-reports-to-sentry) |
+| `APP_MINIMUM_VERSION_IOS`, `APP_MINIMUM_VERSION_ANDROID` | Optional. The mobile app's oldest build that may still run on each platform. See [Set the mobile app's minimum version](#set-the-mobile-apps-minimum-version) |
 
 > [!WARNING]
 > Rotating `ANALYTICS_PEPPER` breaks every in-flight created-to-claimed paylink join for the 30-day claim window. When you must rotate it, bump `ANALYTICS_PEPPER_VERSION` in the same change. Rotating `POSTHOG_PAYLINK_PEPPER` splits PostHog paylink funnels at the rotation.
@@ -160,6 +162,30 @@ curl -fsS https://api.$ZONE/health
 ```
 
 Then send an event through the wallet (`/svc/usage/events`) and check the stored `user_agent` is the browser's, not `Amazon CloudFront`.
+
+### Set the mobile app's minimum version
+
+A phone whose app is older than its platform's minimum shows an Update screen with one button, which opens the app's store page, and nothing else. The staging app reads the staging tier's minimum, and the production app reads prod's. With no minimum, or one the service can't read, every build runs, and so does every phone that can't reach the service.
+
+1. Name the oldest build that may still run, in the form the app reports its version: `<version>+<build>`. Error reports and analytics events carry it as `app_version`. iOS numbers its builds by the UTC minute they were made, such as `0.0.1+202612031200`. Android numbers them by the minutes since 1970, such as `0.0.1+29409840`. A bare version, such as `1.2.0`, stops every build of an older version, whatever its build number.
+2. Set it for each platform that needs one:
+
+   ```sh
+   aws ssm put-parameter --overwrite --type SecureString \
+     --name /obsidion/$ENV/zkmoney-api/APP_MINIMUM_VERSION_IOS --value 0.0.1+202612031200
+   ```
+
+3. [Re-roll zkmoney-api](operations.md#re-roll-a-service). The service reads the value when it starts.
+4. Check what phones get. A platform shows `null` when its key is unset or unreadable, and the service's log names an unreadable key:
+
+   ```sh
+   curl -fsS https://api.$ZONE/v1/app/minimum-version
+   ```
+
+To lift a minimum, delete its key (`aws ssm delete-parameter --name /obsidion/$ENV/zkmoney-api/APP_MINIMUM_VERSION_IOS`) and re-roll. Don't set an empty value: the deploy gate fails on one.
+
+> [!WARNING]
+> A minimum above the newest build in the store blocks every phone on that platform, with no way forward. Check the store's current build first. A phone that is already blocked lets the person in again once a check finds the minimum lowered.
 
 ### Send error reports to Sentry
 
@@ -214,9 +240,9 @@ aws ssm delete-parameter --region $AWS_REGION --name /obsidion/$ENV/zkmoney-api/
 
 To replace a key, create the new one in Sentry, run step 1 with it, re-roll the service, and then revoke the old key in Sentry.
 
-## oidc-jwk-cron
+## OIDC JWK cron (deleted)
 
-The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration.
+The scheduled backend was deleted with the email paylink removal; its source is in git history. It has no package, image recipe, ECS task, hourly schedule, or alarms.
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 
@@ -227,7 +253,7 @@ A new container service touches the package, the image recipe, Terraform, secret
 1. **Package.** Create `packages/backend/<name>` with a `GET /health` route. Load secrets with `@obsidion/service-runtime/secrets` (`OBSIDION_SECRETS_SOURCE=aws`). Follow [package graph rules](../../docs/conventions/package-graph.md).
 2. **Image.** Add an entry to [`packages/backend/images.json`](../../packages/backend/images.json): `dir`, `entry`, `kind` (`service` or `scheduled`), `maxBytes`, and `migrations` plus `migrationsDir` if it has a database.
 3. **Terraform.** In `iac/modules/app-tier/`:
-   - Add `<name>.tf` using `../lib/ecs-service` (HTTP) or `../lib/eventbridge-cron-task` (scheduled). Pick an unused listener rule priority.
+   - Add `<name>.tf` using `../lib/ecs-service`. Pick an unused listener rule priority.
    - For a public HTTP service, add a `../lib/cloudfront-origin` distribution with `web_acl_arn = module.waf_cloudfront.web_acl_arn`, list every header the service reads in `forward_headers`, and add a Route 53 record gated by `publish_dns`.
    - Add the service to `local.secret_services` in `main.tf` and to the `backend_services` output in `outputs.tf`. CI builds and rolls exactly that list.
    - Add an enable flag in `variables.tf`, set it in `iac/zkmoney-app/environment.tf`, and add alarms in `observability.tf`.

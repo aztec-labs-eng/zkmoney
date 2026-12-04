@@ -38,6 +38,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  rotations: [],
   deposits: { records: [], loaded: true, failed: false },
   withdrawals: { records: [], hydrated: true },
   bridgeIns: { records: [], hydrated: true },
@@ -46,7 +47,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   upgradePricing: PRICED,
   processing: new Map(),
   registrations: [],
-  operations: { ended: [], running: [] },
+  operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...over,
 })

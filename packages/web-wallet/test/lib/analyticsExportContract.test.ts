@@ -8,6 +8,8 @@ import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import ts from "typescript"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { paylinkAmountBucket } from "@obsidion/front-core"
+import { testDemo } from "../support/demo"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
@@ -26,8 +28,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   decodePaylinkInline: (...args: unknown[]) => decodePaylinkInline(...args),
 }))
 
-const analytics = await import("../../src/lib/analytics")
-const { emitLinkOpened } = await import("../../src/features/paylink/sponsoredPaylink")
+const { createAnalytics } = await import("../../src/lib/analytics")
+const { captureLanding } = await import("../../src/lib/trafficSource")
+const { emitLinkOpened } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
+const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
 
 const SRC = join(__dirname, "../../src/")
 
@@ -148,8 +152,12 @@ function callSites(): { props: Sent[]; actions: { where: string; name: string }[
       if (runners.has(callee) && node.arguments[1]) {
         for (const name of strings(node.arguments[1]) ?? []) actions.push({ where, name })
       }
-      const onboarding = callee === "fireOnboardingEvent"
-      if ((callee !== "fireEvent" && !onboarding) || !node.arguments[0]) return
+      // A send is a call of the page analytics' member, through whichever path reaches it.
+      const fire = ts.isPropertyAccessExpression(node.expression)
+        ? node.expression.name.text
+        : callee
+      const onboarding = fire === "fireOnboardingEvent"
+      if ((fire !== "fireEvent" && !onboarding) || !node.arguments[0]) return
       for (const event of strings(node.arguments[0]) ?? []) {
         if (!node.arguments[1]) continue
         for (const [key, value] of entries(node.arguments[1])) {
@@ -245,12 +253,12 @@ describe("paylink bodies through the ingest route", () => {
         return new Response(null, { status: 204 })
       }),
     )
-    analytics.bindAnalyticsConsent(() => true)
+    analytics.bindConsent(() => true)
   })
 
   afterAll(async () => {
     vi.unstubAllGlobals()
-    analytics.bindAnalyticsConsent(() => false)
+    analytics.bindConsent(() => false)
     await server.close()
   })
 
@@ -267,7 +275,7 @@ describe("paylink bodies through the ingest route", () => {
       secret: { toBuffer: () => new Uint8Array(32).fill(7) },
     })
     bodies.length = 0
-    emitLinkOpened("0x" + "ab".repeat(20), "fragment")
+    emitLinkOpened({ paylinkEvent: analytics.firePaylinkEvent }, "0x" + "ab".repeat(20), "fragment")
     await vi.waitFor(() => expect(bodies).toHaveLength(1))
     expect(JSON.parse(bodies[0]!)).toMatchObject({ stage: "link_opened", amount_bucket: "unknown" })
     const res = await post(bodies[0]!)
@@ -280,7 +288,7 @@ describe("paylink bodies through the ingest route", () => {
     const amounts = [undefined, 0n, 5n, 10n, 50n, 100n, 500n, 1000n].map((whole) =>
       whole === undefined ? undefined : whole * 10n ** BigInt(decimals),
     )
-    const buckets = new Set(amounts.map((a) => analytics.paylinkAmountBucket(a, decimals)))
+    const buckets = new Set(amounts.map((a) => paylinkAmountBucket(a, decimals)))
     // The route's closed set is exactly what the wallet can emit.
     expect([...buckets].sort()).toEqual([...PAYLINK_AMOUNT_BUCKETS].sort())
     for (const stage of ["created", "link_opened", "claimed", "refunded"] as const) {

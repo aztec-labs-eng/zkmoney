@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AccountServiceError, deriveBootstrapKey } from "@obsidion/front-core"
-import {
-  claimPastUser,
-  PastUserAlreadyUsedError,
-} from "../../../../src/features/registration/pastUserClaim"
+import { deriveBootstrapKey, WalletError } from "@obsidion/front-core"
+import { claimPastUser } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
 
 const SECRET = new Fr(7n)
 const OWNER = deriveBootstrapKey(SECRET).address.toLowerCase()
@@ -20,18 +17,30 @@ describe("claimPastUser", () => {
     prove,
   })
   beforeEach(() => {
-    prove.mockReset().mockResolvedValue(proved)
+    prove.mockReset().mockResolvedValue({ listed: true, ...proved })
     claim.mockReset().mockResolvedValue({ status: "created" })
   })
 
   it("proves for this account's bootstrap key and submits only the proof", async () => {
-    await claimPastUser("0x5151", deps())
+    await expect(claimPastUser("0x5151", deps())).resolves.toBe(true)
     expect(prove).toHaveBeenCalledWith({ signature: "0x5151", owner: OWNER })
     expect(claim).toHaveBeenCalledWith(proved)
   })
 
+  it("spends nothing when the old wallet is off the list", async () => {
+    prove.mockResolvedValue({ listed: false })
+    await expect(claimPastUser("0x5151", deps())).resolves.toBe(false)
+    expect(claim).not.toHaveBeenCalled()
+  })
+
   it("reports a nullifier that was already spent", async () => {
-    claim.mockRejectedValue(new AccountServiceError(409, "past_user_claimed"))
-    await expect(claimPastUser("0x5151", deps())).rejects.toBeInstanceOf(PastUserAlreadyUsedError)
+    claim.mockRejectedValue(
+      new WalletError("accountService.refused", "past_user_claimed", {
+        data: { status: "409", error: "past_user_claimed" },
+      }),
+    )
+    await expect(claimPastUser("0x5151", deps())).rejects.toMatchObject({
+      code: "pastUser.alreadyUsed",
+    })
   })
 })

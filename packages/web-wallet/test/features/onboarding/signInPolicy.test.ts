@@ -1,16 +1,19 @@
 // @vitest-environment node
 // How a sign-in on /enter ends when it does not enter: the card, its retry, and the cancels.
 import { describe, expect, it } from "vitest"
-import { AccountServiceTimeoutError, StoredAddressMismatchError } from "@obsidion/front-core"
+import {
+  saveTicketSignupAccount,
+  stashClaimLink,
+  StoredAddressMismatchError,
+  WalletError,
+} from "@obsidion/front-core"
 import { DeviceBoundPasskeyError, PhoneRequiredError } from "@obsidion/passkey-web"
-import copy from "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen.copy"
-import { missDiagnosisCard } from "../../../src/features/onboarding/EnterAppScreen/signInSettle"
-import { BY_TAG_FAILURE_CODES } from "../../../src/features/onboarding/findPasskeyByTag"
-import { saveTicketSignupAccount } from "../../../src/features/paylink/ticketSignupAccount"
-import { linkIdentity } from "../../../src/features/paylink/linkIdentity"
-import { stashClaimLink } from "../../../src/features/paylink/claimStash"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+import { missDiagnosisCard } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
+import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 import { savedIdentity } from "../../support/identity"
 import { committed, seedDeviceKeys, testCore } from "../../support/page"
 import {
@@ -86,9 +89,7 @@ describe("a refusal or a failed read", () => {
 
   it("an account-service timeout on the chooser is the network card with a retry, not a closed prompt", async () => {
     const { flow, io, navigate, failures } = await toScreen()
-    io.enterWithPasskey.mockRejectedValueOnce(
-      new AccountServiceTimeoutError("/domain/reservation", 15_000),
-    )
+    io.enterWithPasskey.mockRejectedValueOnce(new WalletError("timeout", "/domain/reservation"))
     flow.showPasskeys()
     await flush()
     const { refusal } = flow.state.get()
@@ -102,7 +103,10 @@ describe("a refusal or a failed read", () => {
   it.each([
     ["NotAllowedError", () => closed()],
     ["AbortError", () => new DOMException("closed", "AbortError")],
-    ["no credential", () => new Error("Passkey assertion returned no credential")],
+    [
+      "no credential",
+      () => new WalletError("passkey.noCredential", "Passkey assertion returned no credential"),
+    ],
   ])(
     "a chooser closed with %s is unreported, with no retry; Back returns to the screen",
     async (_l, error) => {

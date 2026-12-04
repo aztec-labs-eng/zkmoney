@@ -94,6 +94,7 @@ import {
 } from "./feedRules"
 import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
+import { derived, type ReadonlyStore } from "../store/store"
 import { selectMoveState, type MoveState } from "../moves/moveState"
 import { isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
@@ -135,12 +136,29 @@ export interface FeedSources {
   movesReplayed: boolean
   /** "Withdraw to Ethereum" runs from old versions. */
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
+  /** The read of `oldVersionWithdrawals` failed, so it may miss saved runs. */
+  oldVersionWithdrawalsUnread?: boolean
   /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
   /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
   rotations: readonly BackupRotationRecord[] | "unread"
+  /** The read of `rotations` failed, on a saved row it cannot read; they stay `unread`. */
+  rotationsFailed?: boolean
   catchingUp: boolean
   now: number
+}
+
+export type FeedBase = Omit<FeedSources, "rows">
+
+/** Several reads as one, each record once: loaded once all are, failed if any is. */
+export function mergedRows<R extends { id: string } = Transaction>(
+  sets: readonly ReadonlyStore<RecordSet<R>>[],
+): ReadonlyStore<RecordSet<R>> {
+  return derived(sets, (...read) => ({
+    records: [...new Map(read.flatMap((set) => set.records.map((row) => [row.id, row]))).values()],
+    loaded: read.every((set) => set.loaded),
+    failed: read.some((set) => set.failed),
+  }))
 }
 
 /** What the feed reads beside the stores. */
@@ -339,6 +357,8 @@ export interface Feed {
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. */
   requestsUnavailable: boolean
+  /** This browser's old-version withdrawals could not be read, so they are hidden. */
+  oldVersionWithdrawalsUnread: boolean
   arriving: Arriving
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
@@ -427,8 +447,7 @@ const isPaidLink = (r: PaymentRequest) =>
   r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
 
 // A refund is not a movement of its own: the creator's PAY row carries the round trip.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const VISIBLE_ACTIONS = new Set<string>([
+const VISIBLE_ACTIONS: ReadonlySet<string> = new Set([
   "send",
   "receive",
   "faucet",
@@ -702,14 +721,15 @@ function withdrawalItem(
   record: WithdrawalRecord,
   sources: FeedSources,
   ctx: FeedContext,
+  ops: OperationIndex,
 ): FeedItem {
   const base = { id: record.localId, ts: bridgeItemTime({ kind: "bridge.withdrawal", record }) }
   const exit = withdrawalExit(record, sources.now)
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
-  const recovery = fundingRecovery(record, sources.rotations, recipient)
-  const running = backupAddRunning(record, sources.rotations, recipient)
+  const recovery = fundingRecovery(record, sources.rotations, recipient, ops)
+  const running = backupAddRunning(record, sources.rotations, recipient, ops)
   const added = backupAdded(record, sources.rotations, recipient)
   return {
     ...base,
@@ -731,7 +751,7 @@ function withdrawalItem(
     recovery,
     ...(added ? { added: true as const } : {}),
     ...(running ? { running: true as const } : {}),
-    fee: backupFee(record, sources.rotations, recipient),
+    fee: backupFee(record, sources.rotations, recipient, ops),
   }
 }
 
@@ -1098,7 +1118,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
         if (record.groupId || holdingMoves.burns.has(record.localId)) return []
         // A move's burn no move here carries yet: the move replay rebuilds it.
         if (record.skyMove || record.vaultMove) return []
-        return [withdrawalItem(record, sources, ctx)]
+        return [withdrawalItem(record, sources, ctx, ops)]
       }
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)
       return []
@@ -1143,6 +1163,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
       !sources.catchingUp,
     requestsUnavailable: ctx.contacts.failed,
+    oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
     arriving: arrivingFunds({
       deposits,

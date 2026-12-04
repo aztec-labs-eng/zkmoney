@@ -1,24 +1,24 @@
-// Guard: link recovery waits for a new link's create before it runs.
+// Link recovery waits for a new link's create before it runs, and shows a refused one under its code.
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { asOperation } from "../../support/handOff"
+import { pageRoot } from "../../support/page"
+import { onReported } from "../../support/errors"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import copy from "@obsidion/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
 
 const h = vi.hoisted(() => ({
   recoverSponsoredLink: vi.fn(),
-  fireEvent: vi.fn(),
 }))
 
-vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: (...args: unknown[]) =>
     asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
 }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: h.fireEvent,
-  failureCode: () => "unknown",
-}))
 
-const { LinkRecoverModal } = await import("../../../src/features/paylink/LinkRecoverModal")
+const { LinkRecoverModal } = await import("../../../src/ui/paylink/LinkRecoverModal")
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -57,7 +57,7 @@ describe("LinkRecoverModal", () => {
     h.recoverSponsoredLink.mockResolvedValue(undefined)
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {
@@ -80,5 +80,31 @@ describe("LinkRecoverModal", () => {
       await creating
     })
     expect(button("Cancel link")?.disabled).toBe(false)
+  })
+
+  it.each([
+    [
+      "cancel",
+      "a spent nullifier",
+      "Assertion failed: nullifier already exists",
+      "paylink.alreadySpent",
+    ],
+    ["reclaim", "a closed window", "Invalid expiration timestamp", "paylink.windowClosed"],
+  ] as const)("shows a %s refused by %s under its code", async (action, _, text, code) => {
+    h.recoverSponsoredLink.mockRejectedValueOnce(new Error(text))
+    const shown: ErrorModalPayload[] = []
+    const off = onReported((p) => void shown.push(p))
+    await render(action)
+    await act(async () => button(copy.actions[action].cta)?.click())
+    await vi.waitFor(() => expect(shown).toHaveLength(1))
+    off()
+    expect(shown).toMatchObject([
+      {
+        title: errorCatalog[code].title,
+        message: errorCatalog[code].words,
+        context: `paylink:${action}`,
+      },
+    ])
+    expect(shown[0]?.showReport).toBeUndefined()
   })
 })

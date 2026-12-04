@@ -14,12 +14,14 @@ import type { MigrationDirectDeposit } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { directDepositKey, type SipaDeposits } from "../engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
-import { logger } from "../utils/logger"
+import { bestEffort, WalletError } from "../engine/errors"
 import { sipaRowByPortal, type SipaRow } from "./sipaRows"
 
 type DirectBatch = Pick<UpgradeBatchItem, "run" | "direct" | "fromBlock" | "amount">
 
 export interface DirectMigrationDepositDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   store: Pick<SipaDeposits, "get" | "apply">
   /** The sent direct batches (`UpgradeActivity.directBatches`). */
   batches(): Promise<readonly DirectBatch[]>
@@ -52,27 +54,28 @@ export async function ensureDirectMigrationDepositRecords(
     const direct = batch.direct
     if (!direct) continue
     const key = directDepositKey(direct.recipientCommitment)
-    try {
-      const existing = await deps.store.get(key)
-      if (!existing) {
-        if (await ensure(deps, batch, direct)) written += 1
-      } else if (existing.direct && existing.direct.expected === undefined) {
-        // The batch's amount fills in on a record its announcement wrote.
-        await deps.store.apply(key, {
-          type: "directBatch",
-          fields: {
-            ...existing,
-            networkId: deps.networkId,
-            direct: { ...existing.direct, expected: batch.amount },
-          },
-        })
-      }
-    } catch (err) {
-      logger.warn(
-        `[directMigrationDeposits] ${direct.recipientCommitment} not recorded (will retry next sync):`,
-        err,
-      )
-    }
+    const created = await bestEffort(
+      "storage.unavailable",
+      (async () => {
+        const existing = await deps.store.get(key)
+        if (!existing) return ensure(deps, batch, direct)
+        if (existing.direct && existing.direct.expected === undefined) {
+          // The batch's amount fills in on a record its announcement wrote.
+          await deps.store.apply(key, {
+            type: "directBatch",
+            fields: {
+              ...existing,
+              networkId: deps.networkId,
+              direct: { ...existing.direct, expected: batch.amount },
+            },
+          })
+        }
+        return false
+      })().catch((error: unknown) => {
+        throw new WalletError("storage.unavailable", direct.recipientCommitment, { cause: error })
+      }),
+    )
+    if (created) written += 1
   }
   return written
 }
@@ -85,12 +88,14 @@ async function ensure(
   const commitment = direct.recipientCommitment.toLowerCase() as Hex
   const portal = deps.destinationPortal(batch)
   const row = portal && sipaRowByPortal(deps.rows, portal)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!row) throw new Error(`no rail row for the destination portal ${portal}`)
+  if (!row)
+    throw new WalletError("config.invalid", `no rail row for the destination portal ${portal}`)
   const { recipientCommitment, sharedSecret } = await deps.secret(direct)
   if (recipientCommitment.toLowerCase() !== commitment)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("the batch's commitment does not derive from its coordinates")
+    throw new WalletError(
+      "migration.batchMismatch",
+      "the batch's commitment does not derive from its coordinates",
+    )
   const from = BigInt(batch.fromBlock ?? 0).toString()
   // An address handed out and not yet paid: the rail's first sight of the deposit fills the rest.
   const key = directDepositKey(commitment)
@@ -108,7 +113,7 @@ async function ensure(
     tokenSymbol: row.token.symbol,
     tokenAddress: row.token.address,
     tokenDecimals: row.token.decimals,
-    startTime: Date.now(),
+    startTime: deps.now(),
     direct: { recipientCommitment: commitment, executor: direct.executor, expected: batch.amount },
     fee: "0",
     // The rail reads the commitment's deposits from the batch's block on.

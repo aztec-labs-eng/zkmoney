@@ -1,34 +1,41 @@
 /** The withdraw flow's commands: the burn and its cancel, and the To→From solve. */
+import { testErrors } from "../../support/errors"
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { passThroughScreener, type BalanceView } from "@obsidion/front-core"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import {
+  passThroughScreener,
+  type BalanceView,
+  type SwapQuote,
+  type WithdrawalQuoteState,
+  type SwapKey,
+} from "@obsidion/front-core"
 import {
   openWithdrawFlow,
   withdrawInitial,
   type SentRecord,
   type WithdrawFlowDeps,
   type WithdrawInputs,
-} from "../../../src/features/withdraw/WithdrawFlow/withdrawScreenFlow"
-import type { WithdrawState } from "../../../src/features/withdraw/WithdrawFlow/withdrawTransition"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import type { WithdrawState } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
 import {
   bridgeOutDecimals,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutChain,
-} from "../../../src/features/withdraw/bridgeOutQuote"
-import type { WithdrawStage } from "../../../src/features/withdraw/withdrawGateway"
-import type { SwapQuote, WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
-import type { SwapKey } from "../../../src/features/withdraw/swapQuotes"
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import {
   selectWithdrawQuote,
   type WithdrawPlan,
   type WithdrawQuotes,
-} from "../../../src/features/withdraw/withdrawQuoteView"
+} from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
-import { testWagmi } from "../../support/page"
-import { testQuery } from "../../support/query"
+import { testPlatform, testWagmi } from "../../support/page"
+import { answered, testQuery } from "../../support/query"
+import { DISCONNECTED, fakeL1Wallet } from "../../support/fakeL1Wallet"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const BASE = 8453
@@ -50,7 +57,7 @@ const WALLET: BalanceView = {
 const ROUTE: BridgeOutChain = {
   provider: "across",
   l2Token: `0x${"0b".repeat(32)}`,
-  chain: { chainId: BASE, name: "Base", etaMinutes: 3, rpcUrl: "https://base.example", in: [] },
+  chain: { chainId: BASE, name: "Base", etaMinutes: 3 },
   tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
 }
 const DIRECT: WithdrawalQuoteState = {
@@ -97,7 +104,7 @@ const bridgeQuotes = () => {
             minPayout: 0n,
             gasUsed: 0n,
             maxFeePerGas: 0n,
-            usdPerEth: 0n,
+            tokenWeiPerEth: 0n,
             baseFee: 0n,
             priorityFee: 0n,
           },
@@ -151,7 +158,11 @@ function fakeAuth() {
   }
 }
 
-function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
+function harness(
+  initial: WithdrawState,
+  over: Partial<WithdrawFlowDeps> = {},
+  quotes: WithdrawQuotes = QUOTES,
+) {
   const saved: WithdrawPlan[] = []
   const auth = fakeAuth()
   const bridge = bridgeQuotes()
@@ -160,21 +171,25 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
     initial,
     send: fakeGateway().send,
     auth,
+    passkey: { isCancelled: isPasskeyCancelled },
+    platform: testPlatform(),
+    now: () => 0,
     saveRecipient: async (plan) => void saved.push(plan),
     recordBurn: async () => {},
-    l1Wallet: openL1Wallet({ wagmi: testWagmi }),
+    l1Wallet: openL1Wallet({ wagmi: testWagmi, report: testErrors().report }),
     bridgeOutQuote: bridge.query,
     swapQuote: testQuery()<[SwapKey], SwapQuote>("swapQuote", {
       load: async () => {
         throw new WalletError("unknown", "no swap here")
       },
     }),
+    executorTerms: answered({ fee: dai("0.1") - WITHDRAW_RELAYER_TIP }),
     ...over,
   }
   const balance = { wallet: WALLET }
   const inputs = (): WithdrawInputs => ({
-    view: selectWithdrawQuote(flow.state.get(), QUOTES, balance),
-    quotes: QUOTES,
+    view: selectWithdrawQuote(flow.state.get(), quotes, balance),
+    quotes,
     balance,
     screener: passThroughScreener,
     network: "Ethereum",
@@ -182,8 +197,6 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
     saved: [],
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     handOff: { current: null },
-    openPicker: () => {},
-    pickerShown: () => false,
     onClose: () => void closed++,
   })
   const flow = openWithdrawFlow(deps, inputs)
@@ -198,6 +211,33 @@ const atReview = (): WithdrawState => ({
   history: ["address", "amount", "review"],
   amount: { text: "20", side: "from", maxed: false },
   review: { feeAtomic: dai("0.1"), changed: false },
+})
+
+describe("openWithdrawFlow: a wallet the picker connects", () => {
+  const ANOTHER = getAddress(`0x${"33".repeat(20)}`)
+  /** At the amount step for RECIPIENT, with the picker up for another wallet. */
+  function picking() {
+    const l1 = fakeL1Wallet()
+    const { flow } = harness(withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), {
+      l1Wallet: l1.wallet,
+    })
+    l1.view.set({ ...DISCONNECTED, pickerOpen: true })
+    flow.walletPicked()
+    return { flow, l1 }
+  }
+
+  it("becomes the recipient when it connects while the picker is up", () => {
+    const { flow, l1 } = picking()
+    l1.connect(ANOTHER)
+    expect(flow.state.get().chosen?.recipient).toBe(ANOTHER)
+  })
+
+  it("is not the recipient once the picker closed before it connected", () => {
+    const { flow, l1 } = picking()
+    l1.set({ pickerOpen: false })
+    l1.connect(ANOTHER)
+    expect(flow.state.get().chosen?.recipient).toBe(RECIPIENT)
+  })
 })
 
 describe("openWithdrawFlow: submit", () => {
@@ -308,5 +348,47 @@ describe("openWithdrawFlow: solve", () => {
     // The first guess is To plus the fixed fee; the second lands within a cent of To.
     expect(bridge.asked[0]).toBe(dai("99.5"))
     expect(flow.state.get().solve?.from).toBe(dai("100"))
+  })
+
+  const atStandard = () =>
+    harness(
+      { ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), speed: "standard" },
+      {},
+      {
+        ...QUOTES,
+        offer: {
+          proverTip: dai("0.4"),
+          standardEtaSeconds: 1800,
+          tippedEtaSeconds: 480,
+          worstSpeedupSeconds: 1320,
+          measured: true,
+        },
+      },
+    )
+
+  it("solves a typed To again at the speed picked, pricing the direct fee at its tip", async () => {
+    const { flow } = atStandard()
+    flow.typed("20", "to")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
+    // The last render's quote was priced without the tip; the solve prices Fast's own.
+    flow.speed("faster")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("20.5"), fee: dai("0.5") })
+  })
+
+  it("solves a direct To whose first guess falls under the new speed's fee", async () => {
+    const { flow } = atStandard()
+    flow.typed("0.2", "to")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("0.3"), fee: dai("0.1") })
+    // The guess at Standard's fee is 0.3, under Fast's 0.5.
+    flow.speed("faster")
+    await expect
+      .poll(() => flow.state.get().solve)
+      .toMatchObject({ from: dai("0.7"), fee: dai("0.5") })
   })
 })

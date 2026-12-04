@@ -1,10 +1,11 @@
 /** The Choose page's note links to the transactions sheet, which lists the feed by day. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
+import { uiRoot } from "../../support/uiRoot"
 import { MemoryRouter } from "react-router-dom"
 
-vi.mock("../../../src/features/operations/useOperations", () => ({
+vi.mock("../../../../wallet-features/src/flows/operations/useOperations", () => ({
   useLeavingLosesTransaction: () => false,
 }))
 vi.stubGlobal(
@@ -16,8 +17,8 @@ vi.stubGlobal(
   },
 )
 
-const { BalanceCard } = await import("../../../src/features/cutover/parts")
-const { TransactionsSheet } = await import("../../../src/features/cutover/TransactionsSheet")
+const { BalanceCard } = await import("../../../src/ui/cutover/parts")
+const { TransactionsSheet } = await import("../../../src/ui/cutover/TransactionsSheet")
 
 let root: Root | undefined
 afterEach(() => {
@@ -26,7 +27,7 @@ afterEach(() => {
 })
 const mount = (node: React.ReactNode) => {
   const host = document.body.appendChild(document.createElement("div"))
-  root = createRoot(host)
+  root = uiRoot(host)
   act(() => root!.render(<MemoryRouter>{node}</MemoryRouter>))
   return host
 }

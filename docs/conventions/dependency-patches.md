@@ -6,7 +6,7 @@ title: Local patches to dependencies
 
 The workspace patches five dependencies through pnpm (`pnpm.patchedDependencies` in the root
 `package.json`, the diffs under `patches/`). Patching `@aztec-labs/*` is the exception the
-[boundary rule (CLAUDE.md)](../../CLAUDE.md#workflow-rule-dont-copy-oxideaztec-logic-to-work-around-a-boundary)
+[boundary rule (CLAUDE.md)](../../CLAUDE.md#dont-copy-oxideaztec-logic-to-work-around-a-boundary)
 allows only with a rationale, an upstream issue or fix, a test that fails when the patch stops
 applying, and an owner who closes the gap. This page records each of them.
 
@@ -113,7 +113,8 @@ Not a patch, but the same boundary rule applies, so the copies are recorded here
 - **What**: `packages/sdk/src/utils/waitForTx.ts` is aztec.js's `waitForTx`, and
   `waitForRegistrationMessage` in `packages/sdk/src/services/name/registrationMessage.ts` is its
   `waitForL1ToL2MessageReady` at the latest tip. Each copy waits between reads on the page's
-  `Pace` (`@obsidion/core/cadence`) where aztec.js calls its own `sleep`. Everything else is
+  `Pace` (`@obsidion/core/cadence`) where aztec.js calls its own `sleep`, and marks the pace
+  before each read, so a wake that comes during the read ends the wait after it. Everything else is
   aztec.js's: the options and their defaults, the order of the status checks, the grace for
   DROPPED receipts, and the errors. The receipt read decides whether a send is mined, dropped or
   reverted, so the copies must not drift.
@@ -123,7 +124,8 @@ Not a patch, but the same boundary rule applies, so the copies are recorded here
   over the same scripted node and fake clock: pending then mined, a status below the one asked
   for, DROPPED inside and past the grace, a revert, a timeout, no timeout, an interval and an
   initial delay. Each case must read at the same times and end the same way. It fails when a new
-  aztec.js changes its waits.
+  aztec.js changes its waits. Its last suite covers the pace: a copy reads again after a wake that
+  came while it read.
 - **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 1.
 - **Owner and removal**: nventuro, through the upstream issue. Delete both copies when the pinned
   aztec.js lets a caller supply the wait between reads, and pass the pace there.

@@ -1,0 +1,40 @@
+{
+  "deployment": {
+    "feeTokenAddress": "0x0165878a594ca255338adfa4d48449f69242eb8f",
+    "feeTokenCodeHash": "0x8737209271c7a6df5dc78bacb29c960c0c80b1c47a1731c51724c146941de299",
+    "registrationMin": "750000",
+    "registrationFee": "500000",
+    "sweepGasCeilings": {
+      "deposit": "278000",
+      "registration": "855000",
+      "add_passkey": "820000"
+    },
+    "sweepFees": {
+      "deposit": {
+        "dai": {
+          "sweepTip": "250000",
+          "beneficiaryFee": "0"
+        }
+      },
+      "registration": {
+        "dai": {
+          "sweepTip": "500000",
+          "beneficiaryFee": "0"
+        }
+      },
+      "add_passkey": {
+        "dai": {
+          "sweepTip": "350000",
+          "beneficiaryFee": "0"
+        }
+      }
+    },
+    "depositConfigs": {
+      "dai": {
+        "targetRelayerProfit": "0",
+        "maxSubsidyPerOperation": "0",
+        "minCreditedAmount": "0"
+      }
+    }
+  }
+}

@@ -1,7 +1,6 @@
 # Builds a per-PR web-wallet UI bundle against a deployed tier and uploads it as an artifact.
 # Deploying is deploy-web-wallet-preview.yml, which consumes the artifact over `workflow_run` so
-# the default branch's copy of the deploy file runs and AWS credentials never sit beside PR code
-# (the ci-vercel-pages / deploy-desktop-download-web split).
+# the default branch's copy of the deploy file runs and AWS credentials never sit beside PR code.
 #
 # This job DOES hold OXIDE_SUBMODULE_PAT — the bundle cannot build without the vendored oxide
 # submodule — matching what ci.yml already grants same-repo PR builds. It holds nothing else:
@@ -10,7 +9,7 @@
 # of those values is already baked verbatim into the publicly served bundle of that tier.
 #
 # preview-wallet or preview-full builds against STAGING (environment `Preview`); preview-prod against
-# PROD's backend (environment `preview-prod`: mainnet, admission gate on), hosted on staging under
+# PROD's backend (environment `preview-prod`: mainnet), hosted on staging under
 # preview.zk.money so no prod passkey is reachable from PR code; it cannot coexist with any staging
 # preview label. Both build environments hold variables only — a pull_request job could mint an OIDC token from any
 # environment attached here; the publish roles live in default-branch-only environments. Neither job
@@ -94,7 +93,6 @@ jobs:
       provisioned: ${{ steps.check.outputs.provisioned }}
       target: ${{ env.TARGET }}
       passkey_environment: ${{ steps.check.outputs.passkey_environment }}
-      admission_gate: ${{ steps.check.outputs.admission_gate }}
     steps:
       - name: Refuse conflicting preview labels
         if: >-
@@ -119,15 +117,12 @@ jobs:
           WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID:
             ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
-          WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
           WEB_WALLET_PREVIEW_L1_RPC_URL:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           WEB_WALLET_PREVIEW_HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
           WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREVIEW_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
-          WEB_WALLET_PREVIEW_ADMISSION_GATE: ${{ vars.WEB_WALLET_PREVIEW_ADMISSION_GATE }}
-          WEB_WALLET_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
           .github/scripts/web-wallet-preview-config.sh "$TARGET"
           echo "provisioned=true" >> "$GITHUB_OUTPUT"
@@ -185,7 +180,6 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_CONFIG_EDITOR: "true"
-          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
           # Staging requires real credentials; test mode is only valid against a local service.
           VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL:
@@ -206,14 +200,6 @@ jobs:
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Staging-backed previews show the backup-passkey work (settings row, Windows Hello at
-          # sign-up). Prod-backed ones opt in only once mainnet can run the backup-passkey add
-          # (iac/docs/web-wallet-hosting.md).
-          VITE_BACKUP_PASSKEY_SETTINGS:
-            ${{ (needs.guard.outputs.target == 'staging' ||
-            vars.WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS == 'true') && 'true' || 'false' }}
-          VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
         run: |
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"
@@ -225,12 +211,7 @@ jobs:
             ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
-          V_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-        run: |
-          packages/tooling/deployctl/bash/web/assert_bundle_baked.sh packages/web-wallet/dist
-          cd packages/web-wallet
-          check() { grep -rqF -- "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
-          check "$V_GOOGLE_CLIENT_ID" "Google client ID"
+        run: packages/tooling/deployctl/bash/web/assert_bundle_baked.sh packages/web-wallet/dist
 
       # The deploy gate cross-checks it against the PR's labels.
       - name: Record preview target

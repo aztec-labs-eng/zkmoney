@@ -21,18 +21,24 @@ For how the app makes your passkey work without the real website, see
 
 ## Where your wallet data is stored
 
-In the app's own data folder on your computer, separate from your normal browser. Deleting the app
-or its data does not affect your funds. They live on the network, and signing in with your passkey
-brings back your accounts, balances and payment history.
+In the app's own data folder on your computer, separate from your normal browser:
+`~/Library/Application Support/zk.money Desktop` on macOS, `%APPDATA%\zk.money Desktop` on Windows,
+and `~/.config/zk.money Desktop` on Linux. Your wallet data is in its `Chrome Profile` folder. Deleting the app
+or its data does not affect your money. Signing in with your passkey
+brings back your accounts and balances. Contacts, activity and anything still pending, such as a tag
+registration or a deposit, are stored only locally and hence it won't be recovered.
 
 ## What to watch for
 
 - **Only install official releases.** The app carries a full copy of the wallet, so a tampered copy
   could act as the real wallet and take your funds. Never download it from a third-party website,
   and check the file you got against its published fingerprint before you open it.
+- **The app does not update itself.** To update, download the latest release from the
+  [download page](https://download.zk.money), check its fingerprint, and install it over the old
+  one. Your wallet data and settings are kept.
 - **One tab runs the wallet at a time.** A second tab or window on the wallet says zk.money is open
   in another tab and offers **Use this tab**. Taking over interrupts whatever the other tab was
-  doing, although transactions already submitted still complete. Close the other tab instead when
+  doing, although transactions already submitted may still complete. Close the other tab instead when
   you can.
 - **The first launch starts fresh.** The app keeps its wallet data separate from your normal
   browser, so there is nothing there the first time you open it. Signing in with your passkey
@@ -48,7 +54,7 @@ Your passkey has to be reachable from this computer, but it does not have to be 
 app's Chrome starts signed out of Google and without extensions. Pick the option that matches where
 your passkey lives.
 
-- **iCloud Keychain.** On a Mac it is offered automatically. Allow Chrome to use iCloud Keychain
+- **Apple Passwords.** On a Mac it is offered automatically. Allow Chrome to use Apple Passwords
   the first time it asks, then confirm with Touch ID. On any other computer, choose the QR code
   option and scan it with your iPhone. If Touch ID does not open your wallet, see
   [Your Mac's passkey does not open your wallet](/docs/passkeys#mac-wrong-key).
@@ -121,21 +127,56 @@ the built-in address.
 The app also has a settings page with the same fields, plus the contract configuration. Open it in
 one of these ways:
 
-- **Automatically.** If the app finds at startup that it cannot load zk.money's configuration, it
-  opens the settings page instead of the wallet, with a message explaining what failed.
+- **Automatically.** If the wallet cannot start on zk.money's configuration, the app opens the
+  settings page instead of the wallet, with a message explaining what failed. This happens when
+  zk.money's configuration service no longer serves a usable configuration, or when it cannot be
+  reached and this release has no usable copy of its own. If the service is only down, the wallet
+  starts on the copy this release shipped with and shows a notice. The page also opens when a saved
+  setting is invalid.
+- **From the error screen.** If the wallet says "zk.money could not load its configuration", click
+  **Endpoint Settings** in its message.
 - **macOS.** While the app is running, right-click the zk.money Desktop icon in the Dock and choose
-  **Endpoint Settings**.
+  **Endpoint Settings…**.
 - **Windows and Linux.** While the app is running, click the zk.money icon in the system tray, next
-  to the clock. On Windows it may be hidden behind the **^** arrow.
+  to the clock. On Windows it may be hidden behind the **^** arrow. If a menu opens instead of the
+  settings page, choose **Endpoint Settings…**.
 
 The menu item is unavailable for a moment while the app starts or relaunches. On the settings page,
 click **Save & relaunch wallet**.
+
+If zk.money stops serving its configuration for good, the settings page can start the wallet on the
+copy this release shipped with. Check for a newer release first: an out-of-date app sees the same
+thing once zk.money moves to new contracts. If there is none, turn on **Use the shipped copy,
+whatever the live service says** under **Shipped configuration**, and save. On the shipped copy,
+transactions may fail if zk.money has moved since, so confirm through a source you trust before you
+send money.
+
+Leave **Configuration URL** empty unless someone you trust publishes a replacement after zk.money's
+own is gone for good. The configuration at that URL decides which contracts the wallet sends money
+to, so a URL from an attacker points the wallet at the attacker's contracts. Never use one a
+stranger sent you.
 
 If you set addresses in an earlier version of the app, enter them again: they are not carried over.
 
 Only use addresses from a source you trust. Never paste one a stranger sent you. Whoever runs an
 Aztec node you use sees your IP address and can tell which transactions your wallet sends and
 receives, but not what is in them.
+
+## <span id="old-network"></span>Funds on the old network
+
+Refunds and withdrawals from the previous zk.money version, on Aztec v5, read the old network
+through the **Old network node URL** endpoint. If zk.money's old network node stops answering, you
+can serve the old network from your own computer instead.
+
+A copy of the frozen v5 chain is stored permanently and immutably on Arweave, with the software that
+serves it and a guide. Its file list is at
+<https://arweave.ar.io/MVo3KqBjIuJgZYSmvkZU2_atf1PRKoxQ6DOb4R0DnLI/>. If that address does not load,
+replace `arweave.ar.io` with another Arweave gateway, such as `ardrive.net`. Start with the guide,
+`README.md`.
+
+Download every file on the list into one folder, check them with `SHA256SUMS`, and run
+`recover.sh`. When it prints a local address, paste that address into **Old network node URL** and
+save. Keep `recover.sh` running until your refund or withdrawal is done.
 
 ## Troubleshooting the desktop app
 

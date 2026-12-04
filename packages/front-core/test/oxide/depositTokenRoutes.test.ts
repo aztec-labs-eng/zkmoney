@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
+import {
+  MAINNET_DAI,
+  MAINNET_USDC,
+  MAINNET_USDT,
+  MAINNET_WETH,
+} from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   deploymentOfTuples,
   type OxideDeploymentTable,
@@ -8,6 +13,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { depositTokenRoutes } from "../../src/oxide/depositTokenRoutes"
+import { isNativeEth } from "../../src/oxide/sipaFunding"
 
 const DAI = MAINNET_DAI.toString()
 const USDC = MAINNET_USDC.toString()
@@ -111,5 +117,12 @@ describe("depositTokenRoutes", () => {
     expect(listed(depositTokenRoutes(rows, 31337))).toEqual([
       [USDC.toLowerCase(), USDC.toLowerCase(), false],
     ])
+  })
+
+  it("lists ETH on a mainnet WETH row under a marker the wallet reads as native", () => {
+    const routes = depositTokenRoutes(table([[MAINNET_WETH.toString(), ["deposit"]]]), 1)
+    const swapped = routes.filter((route) => route.swapped)
+    expect(swapped).toHaveLength(1)
+    expect(isNativeEth(swapped[0]!.token)).toBe(true)
   })
 })

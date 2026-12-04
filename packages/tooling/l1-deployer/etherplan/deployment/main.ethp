@@ -1,0 +1,286 @@
+# zk.money's Oxide periphery: the root of one deployment. It calls each module and connects the instances. The
+# variables give the values of the environment and the set of instances (variables.ethp). Each field of a record makes
+# one instance of its module, and a record with no field makes none, so the seeds are the only inventory. A reference
+# to an instance that the records do not have is a compile error. Oxide deploys the bridge factory, each Portal and the
+# rest of each bridge, and its bridges file gives this root their addresses. The module calls and their keys are those
+# of Oxide's root before the split, so every logical ID stays the same.
+
+chain_id = var.chainId
+
+# Bridges. Each bridge key has one Portal, which Oxide deploys, and one set of gadgets, which this root deploys. The
+# gadgets of a bridge give the other modules its Portal. The withdrawal executors pay the jar of the fees.
+module "bridge" {
+  source = "../modules/bridge"
+  for_each = var.bridges
+  mixer = each.value.mixer
+  chainId = var.chainId
+  registryAddress = var.registryAddress
+  registryCodeHash = var.registryCodeHash
+  underlyingAddress = each.value.underlyingAddress
+  underlyingCodeHash = each.value.underlyingCodeHash
+  withdrawalPriceFeedAddress = each.value.withdrawalPriceFeedAddress
+  withdrawalPriceFeedCodeHash = each.value.withdrawalPriceFeedCodeHash
+  withdrawalExecutorCodeHash = each.value.withdrawalExecutorCodeHash
+  withdrawalSubsidyCodeHash = each.value.withdrawalSubsidyCodeHash
+  operationExecutorCodeHash = var.operationExecutorCodeHash
+  owner = var.portalOwner
+  portal = each.value.portal
+  portalCodeHash = each.value.portalCodeHash
+  rollupVersion = var.rollupVersion
+  plainWithdrawalExecutorFee = each.value.plainWithdrawalExecutorFee
+  fpcBeneficiary = each.value.fpcBeneficiary
+  fpcInputToken = each.value.fpcInputToken
+  withdrawalFeeBeneficiary = module.fees["main"].jar
+  flowPricing = each.value.flowPricing
+  stablecoinPricing = each.value.stablecoinPricing
+  previousStablecoinPricing = each.value.previousStablecoinPricing
+}
+
+# Channel. A deployment without names can have none.
+module "channel" {
+  source = "../modules/channel"
+  for_each = var.channels
+  mixer = each.value.mixer
+}
+
+# Names. The accounts are permanent. A forwarding table, a name-core and the deposit subsidies of its rows can be
+# replaced.
+module "accounts" {
+  source = "../modules/accounts"
+  for_each = var.accounts
+  mixer = each.value.mixer
+  owner = each.value.owner
+  domainOwner = each.value.domainOwner
+  accountFactoryCodeHash = each.value.accountFactoryCodeHash
+  accountImplementationCodeHash = each.value.accountImplementationCodeHash
+  previousAccountMetadataRegistry = each.value.previousAccountMetadataRegistry
+  existingNameRegistry = each.value.existing.nameRegistry
+  existingNameRegistryCodeHash = each.value.existing.nameRegistryCodeHash
+  existingAccountMetadataRegistry = each.value.existing.accountMetadataRegistry
+  existingAccountMetadataRegistryCodeHash = each.value.existing.accountMetadataRegistryCodeHash
+  existingAccountFactory = each.value.existing.accountFactory
+}
+
+# Fees. The FeePool, its funder and the fee converter, whose jar each forwarding table pays. Every deployment has one.
+module "fees" {
+  source = "../modules/fees"
+  for_each = var.fees
+  mixer = each.value.mixer
+  owner = var.portalOwner
+  registry = var.registryAddress
+  rollupVersion = var.rollupVersion
+  rollup = each.value.rollup
+  fundedFpcBeneficiary = each.value.fundedFpcBeneficiary
+  feeAssetAddress = each.value.feeAssetAddress
+  feeAssetCodeHash = each.value.feeAssetCodeHash
+  minFundableBalance = each.value.minFundableBalance
+  amountPerPeriod = each.value.amountPerPeriod
+  period = each.value.period
+  idleTimeout = each.value.idleTimeout
+  activeUntil = each.value.activeUntil
+  reserve = each.value.reserve
+  feeJarFactoryAddress = each.value.feeJarFactoryAddress
+  feeJarFactoryCodeHash = each.value.feeJarFactoryCodeHash
+  ethUsdFeedAddress = each.value.ethUsdFeedAddress
+  ethUsdFeedCodeHash = each.value.ethUsdFeedCodeHash
+  feeJarTargetUsd = each.value.feeJarTargetUsd
+  feeJarOwner = each.value.feeJarOwner
+  feeJarClosedThreshold = each.value.feeJarClosedThreshold
+  feeJarSalt = each.value.feeJarSalt
+  feeJar = each.value.feeJar
+  feeJarReleaser = each.value.feeJarReleaser
+}
+
+module "forwardingTable" {
+  source = "../modules/forwarding-table"
+  for_each = var.forwardingTables
+  mixer = each.value.mixer
+  owner = each.value.owner
+  rollupVersion = var.rollupVersion
+  initialBeneficiary = each.value.initialBeneficiary
+  beneficiary = module.fees["main"].jar
+  previousBeneficiary = each.value.previousBeneficiary
+}
+
+# The rows that name-core writes on its table, with the fees of its SIPA factories. Each waits for the one before it.
+module "forwardingRow" {
+  source = "../modules/forwarding-table/row"
+  for_each = var.forwardingRows
+  table = module.forwardingTable[each.value.table].forwardingTable
+  beneficiary = module.forwardingTable[each.value.table].beneficiary
+  portal = module.bridge[each.value.bridge].portal
+  previous = each.value.previous == null ? module.forwardingTable[each.value.table].forwardingTable : module.forwardingRow[each.value.previous].ready
+  config = each.value
+}
+
+module "nameCore" {
+  source = "../modules/name-core"
+  for_each = var.nameCores
+  mixer = each.value.mixer
+  nameRegistry = module.accounts[each.value.accounts].nameRegistry
+  nameRegistryWithMetadata = module.accounts[each.value.accounts].nameRegistryWithMetadata
+  accountFactory = module.accounts[each.value.accounts].accountFactory
+  forwardingTable = module.forwardingTable[each.value.forwardingTable].forwardingTable
+  tableReady = each.value.lastForwardingRow == null ? module.forwardingTable[each.value.forwardingTable].forwardingTable : module.forwardingRow[each.value.lastForwardingRow].ready
+  feeTokenAddress = each.value.feeTokenAddress
+  feeTokenCodeHash = each.value.feeTokenCodeHash
+  aztecRegistryAddress = var.registryAddress
+  aztecRegistryCodeHash = var.registryCodeHash
+  depositSIPAFactoryCodeHash = each.value.depositSIPAFactoryCodeHash
+  depositSIPAFactoryImplementationCodeHash = each.value.depositSIPAFactoryImplementationCodeHash
+  registrationSIPAFactoryCodeHash = each.value.registrationSIPAFactoryCodeHash
+  registrationSIPAFactoryImplementationCodeHash = each.value.registrationSIPAFactoryImplementationCodeHash
+  addPasskeySIPAFactoryCodeHash = each.value.addPasskeySIPAFactoryCodeHash
+  addPasskeySIPAFactoryImplementationCodeHash = each.value.addPasskeySIPAFactoryImplementationCodeHash
+  registrationMin = each.value.registrationMin
+  registrationFee = each.value.registrationFee
+  registrationFactories = each.value.registrationFactories
+  lastRegistrationFactory = each.value.lastRegistrationFactory
+  previousRegistrationController = each.value.previousRegistrationController
+  previousResolver = each.value.previousResolver
+}
+
+module "nameRow" {
+  source = "../modules/name-row"
+  for_each = var.nameRows
+  mixer = each.value.mixer
+  owner = each.value.owner
+  portal = module.bridge[each.value.bridge].portal
+  constructorPortal = each.value.constructorPortal
+  operationExecutor = module.channel[each.value.channel].operationExecutor
+  depositSIPAFactory = module.nameCore[each.value.nameCore].depositSIPAFactory
+  registrationSIPAFactory = module.nameCore[each.value.nameCore].registrationSIPAFactory
+  addPasskeySIPAFactory = module.nameCore[each.value.nameCore].addPasskeySIPAFactory
+  token = each.value.token
+  priceFeedAddress = each.value.priceFeedAddress
+  priceFeedCodeHash = each.value.priceFeedCodeHash
+  depositConfig = each.value.depositConfig
+  previousDepositConfig = each.value.previousDepositConfig
+  sweepGasCeilings = each.value.sweepGasCeilings
+}
+
+# Features. The escrow factories of across, cctp and swap take no contract of this root. A migration and Sky take
+# the Portals of the bridges that their records name.
+module "across" {
+  source = "../modules/features/across"
+  for_each = var.acrossFeatures
+  mixer = each.value.mixer
+  daiUnderlying = each.value.daiUnderlying
+  daiCodeHash = each.value.daiCodeHash
+  usdcAddress = each.value.usdcAddress
+  usdcCodeHash = each.value.usdcCodeHash
+  usdtAddress = each.value.usdtAddress
+  usdtCodeHash = each.value.usdtCodeHash
+  curveThreePoolAddress = each.value.curveThreePoolAddress
+  curveThreePoolCodeHash = each.value.curveThreePoolCodeHash
+  acrossSpokePoolAddress = each.value.acrossSpokePoolAddress
+  acrossSpokePoolCodeHash = each.value.acrossSpokePoolCodeHash
+  acrossBridgeEscrowFactoryCodeHash = each.value.acrossBridgeEscrowFactoryCodeHash
+  acrossBridgeEscrowFactoryImplementationCodeHash = each.value.acrossBridgeEscrowFactoryImplementationCodeHash
+}
+
+module "cctp" {
+  source = "../modules/features/cctp"
+  for_each = var.cctpFeatures
+  mixer = each.value.mixer
+  daiUnderlying = each.value.daiUnderlying
+  daiCodeHash = each.value.daiCodeHash
+  usdcAddress = each.value.usdcAddress
+  usdcCodeHash = each.value.usdcCodeHash
+  curveThreePoolAddress = each.value.curveThreePoolAddress
+  curveThreePoolCodeHash = each.value.curveThreePoolCodeHash
+  cctpTokenMessengerAddress = each.value.cctpTokenMessengerAddress
+  cctpTokenMessengerCodeHash = each.value.cctpTokenMessengerCodeHash
+  hyperEvmCctpForwarderAddress = each.value.hyperEvmCctpForwarderAddress
+  cctpBridgeEscrowFactoryCodeHash = each.value.cctpBridgeEscrowFactoryCodeHash
+  cctpBridgeEscrowFactoryImplementationCodeHash = each.value.cctpBridgeEscrowFactoryImplementationCodeHash
+}
+
+module "swap" {
+  source = "../modules/features/swap"
+  for_each = var.swapFeatures
+  mixer = each.value.mixer
+  daiUnderlying = each.value.daiUnderlying
+  daiCodeHash = each.value.daiCodeHash
+  usdcAddress = each.value.usdcAddress
+  usdcCodeHash = each.value.usdcCodeHash
+  usdtAddress = each.value.usdtAddress
+  usdtCodeHash = each.value.usdtCodeHash
+  wethAddress = each.value.wethAddress
+  wethCodeHash = each.value.wethCodeHash
+  uniswapUniversalRouterAddress = each.value.uniswapUniversalRouterAddress
+  uniswapUniversalRouterCodeHash = each.value.uniswapUniversalRouterCodeHash
+  curveThreePoolAddress = each.value.curveThreePoolAddress
+  curveThreePoolCodeHash = each.value.curveThreePoolCodeHash
+  ethUsdFeedAddress = each.value.ethUsdFeedAddress
+  ethUsdFeedCodeHash = each.value.ethUsdFeedCodeHash
+  uniswapV2DaiWethPairAddress = each.value.uniswapV2DaiWethPairAddress
+  uniswapV2DaiWethPairCodeHash = each.value.uniswapV2DaiWethPairCodeHash
+  swapEscrowFactoryCodeHash = each.value.swapEscrowFactoryCodeHash
+  swapEscrowFactoryImplementationCodeHash = each.value.swapEscrowFactoryImplementationCodeHash
+}
+
+module "migration" {
+  source = "../modules/features/migration"
+  for_each = var.migrationFeatures
+  mixer = each.value.mixer
+  owner = var.portalOwner
+  destinationPortal = module.bridge[each.value.destinationBridge].portal
+  destinationUnderlying = each.value.destinationUnderlying
+  sourcePortal = each.value.sourcePortal
+  sourcePortalCodeHash = each.value.sourcePortalCodeHash
+  payoutToken = each.value.payoutToken
+  payoutTokenCodeHash = each.value.payoutTokenCodeHash
+  priceFeed = each.value.priceFeed
+  priceFeedCodeHash = each.value.priceFeedCodeHash
+  operationExecutorCodeHash = var.operationExecutorCodeHash
+  migrationExecutorCodeHash = each.value.migrationExecutorCodeHash
+  migrationExecutorSubsidyCodeHash = each.value.migrationExecutorSubsidyCodeHash
+  subsidyConfig = each.value.subsidyConfig
+  previousConfig = each.value.previousConfig
+}
+
+module "multistep" {
+  source = "../modules/features/multistep"
+  for_each = var.multistepFeatures
+  mixer = each.value.mixer
+  uniswapUniversalRouterAddress = each.value.uniswapUniversalRouterAddress
+  uniswapUniversalRouterCodeHash = each.value.uniswapUniversalRouterCodeHash
+  wethAddress = each.value.wethAddress
+  wethCodeHash = each.value.wethCodeHash
+  acrossSpokePoolAddress = each.value.acrossSpokePoolAddress
+  acrossSpokePoolCodeHash = each.value.acrossSpokePoolCodeHash
+  cctpTokenMessengerAddress = each.value.cctpTokenMessengerAddress
+  cctpTokenMessengerCodeHash = each.value.cctpTokenMessengerCodeHash
+  usdcAddress = each.value.usdcAddress
+  usdcCodeHash = each.value.usdcCodeHash
+  skyDaiUsdsAddress = each.value.skyDaiUsds.address
+  skyDaiUsdsCodeHash = each.value.skyDaiUsds.codeHash
+}
+
+# The DAI Portal of Sky is the Portal of the bridge daiBridge. When daiBridge is null, it is the Portal of another
+# deployment, and the record gives its address and code hash.
+module "sky" {
+  source = "../modules/features/sky"
+  for_each = var.skyFeatures
+  mixer = each.value.mixer
+  owner = var.portalOwner
+  rollupVersion = var.rollupVersion
+  sUsdsPortal = module.bridge[each.value.sUsdsBridge].portal
+  sUsdsUnderlying = each.value.sUsdsUnderlying
+  daiPortal = each.value.daiBridge != null ? module.bridge[each.value.daiBridge].portal : each.value.daiPortal
+  daiPortalCodeHash = each.value.daiPortalCodeHash
+  skyDaiAddress = each.value.skyDaiAddress
+  skyDaiCodeHash = each.value.skyDaiCodeHash
+  skyUsdsAddress = each.value.skyUsdsAddress
+  skyUsdsCodeHash = each.value.skyUsdsCodeHash
+  skySUsdsCodeHash = each.value.skySUsdsCodeHash
+  skyDaiUsdsAddress = each.value.skyDaiUsdsAddress
+  skyDaiUsdsCodeHash = each.value.skyDaiUsdsCodeHash
+  withdrawalPriceFeedAddress = each.value.withdrawalPriceFeedAddress
+  withdrawalPriceFeedCodeHash = each.value.withdrawalPriceFeedCodeHash
+  skyWithdrawalExecutorCodeHash = each.value.skyWithdrawalExecutorCodeHash
+  skyWithdrawalExecutorSubsidyCodeHash = each.value.skyWithdrawalExecutorSubsidyCodeHash
+  skyEscrowFactoryCodeHash = each.value.skyEscrowFactoryCodeHash
+  skyEscrowFactoryImplementationCodeHash = each.value.skyEscrowFactoryImplementationCodeHash
+}

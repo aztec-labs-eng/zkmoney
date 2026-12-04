@@ -1,0 +1,49 @@
+# Forwarding-table module: one ForwardingTable for one rollup version. The table's constructor takes only values
+# fixed for the ID: it lists no rows, and its beneficiary is the first one. So a new row, a new SIPA factory or a
+# beneficiary change never moves the table. Each SIPA factory of name-core pins the table, and checked row calls in
+# the deployment root list the fees of those factories on the row of each token. The table is append-only, so a new
+# Portal for a listed token or a new fee for a listed factory needs a new table ID, and so new SIPA factories. The
+# table pays the jar of the fee converter, which the fees module creates before setBeneficiary names it.
+
+mixer = var.mixer
+
+resource "contract" "forwardingTable" {
+  artifact = "../../../../../l1-contracts/solidity/out/ForwardingTable.sol/ForwardingTable.json"
+  source = "src/periphery/ForwardingTable.sol"
+  name = "ForwardingTable"
+  salt = derive("forwarding-table")
+  args = [[var.owner, var.rollupVersion, var.initialBeneficiary, []]]
+}
+
+resource "check" "forwardingTableState" {
+  target = contracts.forwardingTable
+  owner = var.owner
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+resource "call" "setBeneficiary" {
+  signer_role = "nameOwner"
+  target = contracts.forwardingTable
+  method = "setBeneficiary"
+  args = [var.beneficiary]
+  owner_only = true
+}
+
+resource "check" "setBeneficiaryResult" {
+  target = calls.setBeneficiary
+  getter = "$beneficiary"
+  before = var.previousBeneficiary
+  equals = var.beneficiary
+}
+
+# Outputs
+
+output "forwardingTable" {
+  value = contracts.forwardingTable.address
+}
+
+# Each row checks the beneficiary, so it waits until the table names it.
+output "beneficiary" {
+  value = var.beneficiary
+  after = [calls.setBeneficiary]
+}

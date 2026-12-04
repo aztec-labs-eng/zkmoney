@@ -12,21 +12,21 @@ import type {
   SipaDeposit,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
-import type { DepositStart, FundStart } from "../features/deposit/depositStart"
-import type { DepositFlowStep } from "../features/deposit/DepositFlow/DepositFlow"
-import type { SentDeposit } from "../features/deposit/DepositFromWalletModal/DepositFromWalletModal"
-import { bridgeLanding, tokenAddress } from "../features/deposit/bridgeChains"
-import { acrossBridge } from "../session/walletChains"
-import {
-  loadDepositTokens,
-  settlementDecimals,
-  type DepositTokenOption,
-} from "../features/sipa/loadDepositFacts"
+import type { DepositStart, FundStart } from "@obsidion/wallet-features/deposit/depositStart"
+import { bridgeLanding, tokenAddress } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { DEMO_NETWORK_ID } from "./demoFixtures"
 import { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS, DEMO_TOKEN_DECIMALS } from "./fakeL1Rpc"
 import { demoDepositAddress } from "./demoDeposit"
 import { chainFor, playJourney, savedWallet, seedSavedWallets, type DemoMock } from "./demoMock"
 import type { DepositMockName } from "../app/devRoutes"
+import {
+  loadDepositTokens,
+  settlementDecimals,
+  type DepositTokenOption,
+} from "@obsidion/front-core"
+import type { DepositFlowStep } from "@obsidion/wallet-features/deposit/depositStart"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 
 export const ACCOUNT = DEMO_L1_ACCOUNT
 /** The demo's deposit address: every mocked deposit pays it. */
@@ -77,6 +77,8 @@ interface MockDef {
   entry?: { intent: "wallet" | "address" | "bridge"; saved?: boolean }
   steps?: DepositFlowStep[]
   address?: AddressPhase
+  /** The address waits on its broadcast, as a registration's does for a passkey that stores nothing. */
+  withheld?: boolean
   aboutLimits?: DepositStart["aboutLimits"]
   held?: boolean
   amount?: string
@@ -153,6 +155,7 @@ export const DEPOSIT_MOCKS: Record<DepositMockName, MockDef> = {
   "address-creating": address("creating"),
   "address-capped": address("capped"),
   "address": address("ready"),
+  "address-withheld": { ...address("ready"), withheld: true },
   "address-waiting": address("waiting"),
   "address-read-error": address("read-error"),
   "address-spotted": address("spotted"),
@@ -354,6 +357,7 @@ export function depositMock(
   name: string,
   query: URLSearchParams,
   config: WebWalletConfig,
+  now: () => number,
 ): DemoMock | undefined {
   const def = DEPOSIT_MOCKS[name as DepositMockName]
   if (!def) return undefined
@@ -362,7 +366,10 @@ export function depositMock(
   const onL1 = chainId === config.l1ChainId
   return {
     connected: !!def.connected,
-    bridgeInProvider: mockBridgeIn(config, Date.now),
+    ...(def.withheld && {
+      demoDepositAddress: (tag: string) => ({ ...demoDepositAddress(tag), withheld: true }),
+    }),
+    bridgeInProvider: mockBridgeIn(config, now),
     // One-second slots: the arrival is the fixed pickup, sync and proof time.
     loaders: {
       ...originLoaders(config),

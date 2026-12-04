@@ -26,10 +26,8 @@ vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: claimSponsorship takes n
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { KIND_BY_ANY } from "@obsidion/sdk"
-import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
-import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
+import { KIND_BY_ANY, RAIL_REGISTERED } from "@obsidion/sdk"
+import { claimSponsorContext } from "@obsidion/front-core"
 import { fakeReads } from "../../support/fakeReads"
 import { selfPayingSession } from "../../support/sponsors"
 
@@ -144,9 +142,9 @@ describe("an account the session does not own", () => {
   it("fails as a changed session when no published instance holds its note", async () => {
     const { deps } = setup({ notes: {}, retired: [{ address: RETIRED }] })
 
-    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toBeInstanceOf(
-      SessionChangedError,
-    )
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
     expect(asked()).toEqual([CURRENT, RETIRED])
   })
 
@@ -183,7 +181,7 @@ describe("an account the session does not own", () => {
 
     await expect(
       claimSponsorContext(deps, RAIL_REGISTERED, { tuple: pinned }),
-    ).rejects.toBeInstanceOf(SessionChangedError)
+    ).rejects.toMatchObject({ code: "account.sessionChanged" })
     expect(asked()).toEqual([CURRENT])
     expect(getContractRecord).not.toHaveBeenCalled()
   })

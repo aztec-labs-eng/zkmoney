@@ -10,8 +10,8 @@ import {
   capacityFacts,
   productLimitFacts,
   sponsorshipFacts,
-} from "../../../src/features/limits/aboutLimitsFacts"
-import { CAPACITY_LOW } from "../../../src/features/deposit/fundingCapacity"
+} from "@obsidion/wallet-features/limits/aboutLimitsFacts"
+import { CAPACITY_LOW } from "@obsidion/wallet-features/limits/limitsCopy"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowance => ({
@@ -111,7 +111,6 @@ describe("capacityFacts", () => {
         status: "unavailable",
         key,
         error: new Error("rpc"),
-        failedAt: 1,
         lastSnapshot: snapshot,
         lastFetchedAt: 1,
       },

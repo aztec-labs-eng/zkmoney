@@ -38,9 +38,10 @@ export const BACKUP_CANDIDATES: BackupCandidates = {
   // at creation, user-verified, and a read naming the passkey returned the same value.
   windows_hello: { osFamilies: ["windows"], measured: true },
   // Measured with its browser extension in Chrome 155 on macOS 26.4.1 and its Android app in Chrome
-  // 155 on Android 16 (2026-10-22), admitted everywhere but iOS, where its app returns no PRF.
+  // 155 on Android 16 (2026-10-22). Its iOS app is unmeasured: Proton's release note says it returns
+  // PRF from 1.23.0 (2026-11-02).
   proton_pass: {
-    osFamilies: ["macos", "windows", "linux", "chromeos", "android", "unknown"],
+    osFamilies: ["macos", "windows", "linux", "chromeos", "android", "ios", "unknown"],
     measured: true,
   },
   // Measured in Chrome 155 on Android 17, a Galaxy SM-F971B (2026-10-22): PRF on the read after
@@ -85,6 +86,9 @@ export type BackupAdmissionOptions = {
   candidates?: BackupCandidates
 }
 
+/** The slugs the key set's own ids count under. */
+const KEY_SLUGS: ReadonlySet<PasskeyProvider> = new Set(["yubikey", "ledger", "trezor"])
+
 /** Whether the provider that answered may hold a backup passkey. */
 export function backupProviderAllowed(
   answer: BackupAnswer,
@@ -92,7 +96,7 @@ export function backupProviderAllowed(
 ): boolean {
   const slug = providerSlugFor(answer.aaguid)
   // A security key passes unless its id names a passkey manager; `other` covers some that do.
-  if (answer.securityKey) return slug === "yubikey" || providerNameFor(answer.aaguid) === undefined
+  if (answer.securityKey) return KEY_SLUGS.has(slug) || providerNameFor(answer.aaguid) === undefined
   if (providerAllowed(answer.aaguid, false, options.extraProviders)) return true
   const candidates = options.candidates ?? BACKUP_CANDIDATES
   if (!Object.hasOwn(candidates, slug)) return false
@@ -128,8 +132,9 @@ export function backupPrfFrom(response: {
 const UNNAMED: ReadonlySet<PasskeyProvider> = new Set(["unknown", "not_reported"])
 
 /**
- * Whether a backup was saved by the first passkey's manager, for copy that says so. Undefined when
- * either id says nothing. Never true for a security key: two keys of one model share an id.
+ * Decides the `same-manager` refusal: true when the first passkey's manager saved the backup.
+ * Undefined, which admits the backup, when either id says nothing. Never true for a security key:
+ * two keys of one model share an id.
  */
 export function sameBackupManager(
   rootAaguid: string | undefined,

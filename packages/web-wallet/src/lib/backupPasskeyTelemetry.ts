@@ -1,10 +1,12 @@
-import type { UnreadableRotationRow } from "@obsidion/front-core"
+import type { BackupSignInRoute, UnreadableRotationRow } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
+  ExistingBackupRefusedError,
   type BackupAddChoice,
   type BackupPasskeyFacts,
   BrowserPasskeyCeremony,
+  type CeremonyClock,
   type CeremonyObserver,
   DEFAULT_CEREMONY_TIMING,
   type PasskeyAnswerEvidence,
@@ -12,13 +14,14 @@ import {
   type PasskeyRequestHook,
   backupAnswerFacts,
   backupCreationFacts,
-  currentUserAgentInfoSoon,
+  backupSignInFacts,
   isPasskeyCancelled,
   isPasskeyPolicyError,
   providerSlugFor,
   windowsReleaseFromHints,
 } from "@obsidion/passkey-web"
-import { fireEvent } from "./analytics"
+import { userAgentInfoSoon } from "../platform/userAgent"
+import type { Analytics } from "./analytics"
 
 /**
  * Backup passkey reporters: one `backup_passkey_add` per add attempt, one `backup_passkey_sign_in`
@@ -29,14 +32,16 @@ import { fireEvent } from "./analytics"
 export const BACKUP_PASSKEY_OUTCOMES = ["succeeded", "cancelled", "refused", "failed"] as const
 export type BackupPasskeyOutcome = (typeof BACKUP_PASSKEY_OUTCOMES)[number]
 
-/** Where an add was asked to save the passkey (`none` without a picker), and its try in the sheet. */
+/**
+ * Where an add was asked to save the passkey (`none` without a picker, `existing` for a backup the
+ * account already has, picked again), and its try in the sheet.
+ */
 export interface BackupAddContext {
-  choice: BackupAddChoice | "none"
+  choice: BackupAddChoice | "none" | "existing"
   attempt: "1" | "2+"
 }
 
 /** How a backup sign-in came: signing in, or unlocking a signed-in page. */
-export type BackupSignInRoute = "enter" | "unlock"
 
 /**
  * The ceremony one backup add runs on. It has no passkey tracker, so an add never writes a
@@ -45,22 +50,29 @@ export type BackupSignInRoute = "enter" | "unlock"
  * response is decoded, so an add that fails on the decode still names the provider. Its requests
  * reach a Proton Pass wrapper the page's lock kept aside, where one exists.
  */
-function backupPasskeyCeremony(saved: (evidence: PasskeyAnswerEvidence) => void): PasskeyCeremony {
+function backupPasskeyCeremony(
+  clock: CeremonyClock,
+  saved: (evidence: PasskeyAnswerEvidence) => void,
+): PasskeyCeremony {
   const hook: PasskeyRequestHook = (signal) => {
     if (signal.phase === "answered" && signal.kind === "create") saved(signal.evidence)
   }
-  return new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, hook)
+  return new BrowserPasskeyCeremony(clock, DEFAULT_CEREMONY_TIMING, hook)
 }
 
 export function backupPasskeyOutcomeFor(
   error: unknown,
 ): Exclude<BackupPasskeyOutcome, "succeeded"> {
   // An error whose fields throw when read is still a failure.
-  return bestEffortSync<Exclude<BackupPasskeyOutcome, "succeeded">>(() => {
-    if (isPasskeyCancelled(error)) return "cancelled"
-    if (isPasskeyPolicyError(error)) return "refused"
-    return "failed"
-  }, "failed")
+  return bestEffortSync<Exclude<BackupPasskeyOutcome, "succeeded">>(
+    "unknown",
+    () => {
+      if (isPasskeyCancelled(error)) return "cancelled"
+      if (isPasskeyPolicyError(error)) return "refused"
+      return "failed"
+    },
+    "failed",
+  )
 }
 
 /** The id rides only for an `other` provider whose id is itself unlisted, lowercased. */
@@ -70,6 +82,7 @@ function otherAaguid(facts: BackupPasskeyFacts | undefined): string | undefined 
 }
 
 function reportBackupPasskeyAdd(
+  analytics: Analytics,
   outcome: BackupPasskeyOutcome,
   facts: BackupPasskeyFacts | undefined,
   windowsRelease: "10" | "11" | undefined,
@@ -78,13 +91,17 @@ function reportBackupPasskeyAdd(
 ): void {
   // Telemetry never fails the add.
   bestEffortSync(
+    "unknown",
     () =>
-      fireEvent("backup_passkey_add", {
+      analytics.fireEvent("backup_passkey_add", {
         outcome,
         provider: facts?.provider ?? "unknown",
         device_bound: facts?.deviceBound,
         prf_at_create: facts?.prfAtCreate,
-        reason: error instanceof BackupPasskeyRefusedError ? error.kind : undefined,
+        reason:
+          error instanceof BackupPasskeyRefusedError || error instanceof ExistingBackupRefusedError
+            ? error.kind
+            : undefined,
         aaguid: otherAaguid(facts),
         windows_release: windowsRelease,
         choice: context?.choice,
@@ -101,6 +118,8 @@ function reportBackupPasskeyAdd(
  * whose response failed to decode still names the passkey. `context` rides on the report.
  */
 export async function trackBackupPasskeyAdd<T>(
+  analytics: Analytics,
+  clock: CeremonyClock,
   run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
   context?: BackupAddContext,
 ): Promise<T> {
@@ -108,17 +127,17 @@ export async function trackBackupPasskeyAdd<T>(
   let facts: BackupPasskeyFacts | undefined
   // Read beside the ceremony, so the prompt still opens on the tap. Windows Hello's key material
   // depends on the release; the event keeps the release only, never the build.
-  const windowsRelease = bestEffort(
-    "unknown",
-    currentUserAgentInfoSoon().then(windowsReleaseFromHints),
-  )
-  const ceremony = backupPasskeyCeremony((evidence) => {
+  const windowsRelease = bestEffort("unknown", userAgentInfoSoon().then(windowsReleaseFromHints))
+  const ceremony = backupPasskeyCeremony(clock, (evidence) => {
     saved = evidence
   })
   const observe: CeremonyObserver = (event) => {
-    if (event.phase !== "created") return
-    // Unreadable facts leave the add with what the browser said, if anything.
-    facts = bestEffortSync(() => backupCreationFacts(event.result), facts)
+    // Unreadable facts leave the add with what the browser said, if anything. A backup the account
+    // already has is described by the assertion that picked it.
+    if (event.phase === "created")
+      facts = bestEffortSync("unknown", () => backupCreationFacts(event.result), facts)
+    if (event.phase === "asserted")
+      facts = bestEffortSync("unknown", () => backupSignInFacts(event.result), facts)
   }
   let result: T
   try {
@@ -126,6 +145,7 @@ export async function trackBackupPasskeyAdd<T>(
   } catch (error) {
     const known = facts ?? (saved && backupAnswerFacts(saved))
     reportBackupPasskeyAdd(
+      analytics,
       backupPasskeyOutcomeFor(error),
       known,
       await windowsRelease,
@@ -134,20 +154,22 @@ export async function trackBackupPasskeyAdd<T>(
     )
     throw error
   }
-  reportBackupPasskeyAdd("succeeded", facts, await windowsRelease, context)
+  reportBackupPasskeyAdd(analytics, "succeeded", facts, await windowsRelease, context)
   return result
 }
 
 /** One call per sign-in whose answering key is a backup passkey, once its outcome is known. */
 export function reportBackupPasskeySignIn(
+  analytics: Pick<Analytics, "fireEvent">,
   outcome: BackupPasskeyOutcome,
   facts: BackupPasskeyFacts = { provider: "unknown" },
   route?: BackupSignInRoute,
 ): void {
   // Telemetry never fails a sign-in.
   bestEffortSync(
+    "unknown",
     () =>
-      fireEvent("backup_passkey_sign_in", {
+      analytics.fireEvent("backup_passkey_sign_in", {
         outcome,
         provider: facts.provider,
         device_bound: facts.deviceBound,
@@ -158,8 +180,11 @@ export function reportBackupPasskeySignIn(
   )
 }
 
-export function reportBackupRotationUnreadable(row: UnreadableRotationRow): void {
-  fireEvent("backup_rotation_unreadable", {
+export function reportBackupRotationUnreadable(
+  analytics: Analytics,
+  row: UnreadableRotationRow,
+): void {
+  analytics.fireEvent("backup_rotation_unreadable", {
     phase: row.phase,
     outcome: row.outcome,
     unswept: row.unswept,

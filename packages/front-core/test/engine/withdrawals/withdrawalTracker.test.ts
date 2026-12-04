@@ -18,7 +18,7 @@ import {
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 
-import { predictSkyEscrowAddressLocally, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { predictSkyEscrowAddressLocally, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import { openDatabase } from "../../../src/engine/store/database"
 import { createOperations } from "../../../src/engine/operations/operations"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -515,6 +515,36 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.withdrawalId).toBe(WID_1)
       expect((await store.get("w1"))?.phase).toBe("done")
     })
+
+    it("logs a failed derivation with its withdrawal's L2 hash", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.apply("w1", {
+        type: "mined",
+        l2TxHash: L2TX_1,
+        blockNumber: 100,
+        rawAmount: "1000000",
+      })
+      const missing = new Error("Tx effect not found for hash 0x…")
+      mockFetch.mockRejectedValueOnce(missing)
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader(),
+      })
+
+      await tracker.syncOnce()
+
+      expect((await store.get("w1"))?.withdrawalId).toBeUndefined()
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[withdrawal.stepUnfinished]",
+        expect.objectContaining({
+          code: "withdrawal.stepUnfinished",
+          detail: L2TX_1,
+          cause: missing,
+        }),
+      )
+    })
   })
 
   describe("proven-or-finalized predicate", () => {
@@ -949,6 +979,35 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("done")
+    })
+
+    it("logs a failed step with its withdrawal's L2 hash", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.apply("w1", {
+        type: "mined",
+        l2TxHash: L2TX_1,
+        blockNumber: 100,
+        rawAmount: "1000000",
+      })
+      await store.apply("w1", {
+        type: "patch",
+        fields: { phase: "finalizing_l1", withdrawalId: WID_1 },
+      })
+      const down = new Error("RPC down")
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader({ isSpent: vi.fn().mockRejectedValue(down) }),
+      })
+
+      await tracker.syncOnce()
+
+      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[withdrawal.stepUnfinished]",
+        expect.objectContaining({ detail: L2TX_1, cause: down }),
+      )
     })
 
     it("a getTxReceipt throw keeps the record non-terminal and retries", async () => {

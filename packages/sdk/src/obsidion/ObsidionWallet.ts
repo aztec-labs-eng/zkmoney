@@ -44,6 +44,8 @@ import {
   type AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
+import { nodeRefusal } from "./TxRejectedError.js"
+import { sponsorshipRefusal } from "./sponsorshipRefusal.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -80,14 +82,17 @@ import type {
 } from "@aztec-labs/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
 import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
-import { CLAIM_FPC_MAX_FEES_PER_GAS } from "../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
 } from "@aztec-labs/entrypoints/account"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { Hex } from "viem"
-import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
+import {
+  assertProvenGasWithinLimits,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "./stagedExecution.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import { ProvingStage, type OriginalFlowKind, type TxKind } from "@obsidion/core/types"
 import {
@@ -122,6 +127,8 @@ import {
   type IPendingTxStore,
   type PendingTxRecord,
 } from "./pending/index.js"
+import { registerOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
+import type { OxideTokenImmutablesSource } from "../oxide/token/tokenRegistration.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -150,11 +157,16 @@ export interface ObsidionWalletOptions {
    */
   chainInfo?: WalletChainInfo
   /** The page's: every receipt wait reads on it. Plain timers when absent. */
-  pace?: Pick<Pace, "wait">
+  pace?: Pick<Pace, "wait" | "mark">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
   /** The page's prover: every send waits its turn on it. Turns in call order when absent. */
   prover?: SendTurns
+  /**
+   * Where the wallet reads a token's immutables, which the token's private functions read from the
+   * PXE. Absent, a token is called without storing them.
+   */
+  tokenImmutables?: OxideTokenImmutablesSource
 }
 
 /** `sendTx`'s options beside upstream's. */
@@ -271,9 +283,13 @@ export class ObsidionWallet extends BaseWallet {
   private builtContractService: ContractService | undefined
 
   /** What every receipt wait reads on. */
-  public readonly pace: Pick<Pace, "wait">
+  public readonly pace: Pick<Pace, "wait" | "mark">
   /** Grants the anchor pin to one send at a time. */
   private readonly prover: SendTurns
+  /** Where token calls read a token's name, symbol, decimals and the immutables the PXE stores. */
+  public readonly tokenImmutables: OxideTokenImmutablesSource | undefined
+  /** Each token's immutables store in this PXE, by token address. */
+  private readonly storedTokenImmutables = new Map<string, Promise<void>>()
 
   /** The rollup's L1 address: the network the wallet's records belong to. */
   constructor(
@@ -288,12 +304,43 @@ export class ObsidionWallet extends BaseWallet {
     this.pace = opts?.pace ?? createPace()
     this.prover = opts?.prover ?? serialTurns()
     this.contractServiceFactory = opts?.contractService
+    this.tokenImmutables = opts?.tokenImmutables
   }
 
   /** Where account builds and contract services read artifacts and addresses. */
   get contractService(): ContractService {
     if (!this.contractServiceFactory) throw new Error("This wallet has no contract service")
     return (this.builtContractService ??= this.contractServiceFactory(this.node, this.pxe))
+  }
+
+  /**
+   * Stores `token`'s immutables in this PXE, once per token, from the artifact `contractService` finds
+   * on this wallet's rollup. A failed store is not kept. Without a source, nothing is stored.
+   */
+  async ensureTokenImmutablesStored(
+    contractService: ContractService,
+    token: AztecAddress,
+  ): Promise<void> {
+    const source = this.tokenImmutables
+    if (!source) return
+    const key = token.toString()
+    let stored = this.storedTokenImmutables.get(key)
+    if (!stored) {
+      const pending = (async () => {
+        const artifact = await contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.oxideToken,
+          token,
+          this,
+        )
+        await registerOxideTokenWithArtifact(this, artifact, await source(token), token)
+      })()
+      this.storedTokenImmutables.set(key, pending)
+      pending.catch(() => {
+        if (this.storedTokenImmutables.get(key) === pending) this.storedTokenImmutables.delete(key)
+      })
+      stored = pending
+    }
+    await stored
   }
 
   /** The pin as `Fr`s, else the base class's node snapshot; feeds every tx context and authwit. */
@@ -305,11 +352,14 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  /** Whether network fees are above what the ClaimFPC sponsors, so every sponsored tx would fail now. */
-  async sponsoredFeesAboveCap(): Promise<boolean> {
-    const fees = await this.getMinFees()
-    const cap = CLAIM_FPC_MAX_FEES_PER_GAS
-    return fees.feePerDaGas > cap.feePerDaGas || fees.feePerL2Gas > cap.feePerL2Gas
+  /**
+   * Whether the node would refuse a batch that declares `maxFeePerGas`, the fee-per-gas the current
+   * ClaimFPC sponsors at. The node admits a tx only when its max fees cover the block's, so this
+   * reads the fee a tx must cover now and not a prediction of later slots.
+   */
+  async sponsoredFeesAboveCap(maxFeePerGas: bigint): Promise<boolean> {
+    const fees = await getBlockBaseMaxFees(this.node)
+    return fees.feePerDaGas > maxFeePerGas || fees.feePerL2Gas > maxFeePerGas
   }
 
   /** The pinned identity as numbers, else the node's; for account builds and link stamps. */
@@ -535,7 +585,8 @@ export class ObsidionWallet extends BaseWallet {
    * Two legs in parallel, merged back into call order: leading public-static calls go straight to
    * `node.simulatePublicCalls`; the rest run through the stub-account entrypoint with the sender's
    * class overridden, so PXE skips kernels. Authwits pass through unchecked (the stub's
-   * `verify_private_authwit` always returns valid).
+   * `verify_private_authwit` always returns valid). A batch the ClaimFPC refuses to sponsor fails
+   * with the refusal's code.
    */
   override async simulateTx(
     executionPayload: ExecutionPayload,
@@ -543,7 +594,9 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<TxSimulationResultWithAppOffset> {
     // `sendTx` calls `simulateTxAssumingSynced` directly under its own single sync.
     await this.syncPXEUnlessPinned()
-    return this.simulateTxAssumingSynced(executionPayload, opts)
+    return this.simulateTxAssumingSynced(executionPayload, opts).catch((err: unknown) =>
+      this.refusalOr(executionPayload, err),
+    )
   }
 
   /** `simulateTx` without the entry sync. The caller owns freshness. */
@@ -816,15 +869,25 @@ export class ObsidionWallet extends BaseWallet {
    * Waits its turn on the prover, which holds the anchor pin for the send's whole life. A second
    * send that started inside that window would re-select the notes the first is spending, and the
    * chain would reject it with "Existing nullifier". A send must not start another send.
+   *
+   * A batch the ClaimFPC refuses to sponsor fails with the refusal's code.
    */
   override sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
     opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
-    return this.prover.turn(async (progress) => {
-      await this.lastSendIncluded(progress)
-      return this.sendPinned(executionPayload, opts, progress)
-    })
+    return this.prover
+      .turn(async (progress) => {
+        await this.lastSendIncluded(progress)
+        return this.sendPinned(executionPayload, opts, progress)
+      })
+      .catch((err: unknown) => this.refusalOr(executionPayload, err))
+  }
+
+  /** `err` as the ClaimFPC's refusal to sponsor `payload` when it is one, and as it is otherwise. */
+  private async refusalOr(payload: ExecutionPayload, err: unknown): Promise<never> {
+    const contracts = this.contractServiceFactory && this.contractService
+    throw (await sponsorshipRefusal(payload, err, contracts)) ?? err
   }
 
   /** The tx the last send submitted and when it expires, until a block or the next send sees it. */
@@ -985,6 +1048,7 @@ export class ObsidionWallet extends BaseWallet {
       let effectivePayload = executionPayload
       let declaredDeltaGas = Gas.empty()
       let finalizationRequests: Hex[] | undefined
+      let verifyProven: FinalizedPayload["verifyProven"]
       if (opts.finalize) {
         const finalized = await opts.finalize(simResult)
         // Fee options were derived from the simulated feePayer and are not recomputed.
@@ -1003,6 +1067,7 @@ export class ObsidionWallet extends BaseWallet {
         }
         effectivePayload = finalized.payload
         finalizationRequests = finalized.finalizationRequests
+        verifyProven = finalized.verifyProven
         if (finalized.gasDelta) {
           const { daGas, l2Gas } = finalized.gasDelta
           // Sanity only; the kernel tail and the pre-submit guard enforce correctness.
@@ -1114,6 +1179,7 @@ export class ObsidionWallet extends BaseWallet {
             }
           }
 
+          await verifyProven?.(provenTx)
           // The sequencer would reject an over-limit tx anyway; failing here is free and the
           // message says whether to suspect the finalizer or estimation drift.
           assertProvenGasWithinLimits(
@@ -1171,7 +1237,7 @@ export class ObsidionWallet extends BaseWallet {
           this.log.debug(`Sending transaction ${txHash}`)
 
           await this.aztecNode.sendTx(tx).catch((err) => {
-            throw this.contextualizeError(err, inspect(tx))
+            throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
           })
           this.submitted = { txHash, expiresAtMs }
           this.log.info(`Sent transaction ${txHash}`)

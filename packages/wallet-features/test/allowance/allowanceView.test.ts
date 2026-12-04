@@ -1,0 +1,68 @@
+/**
+ * What the wallet says about the sponsored-transaction allowance, from the existing ClaimFPC reads. A
+ * stored zero that may renew blocks nothing.
+ */
+import { describe, expect, it } from "vitest"
+import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core/headless"
+import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import {
+  allowanceRowValue,
+  formatPeriod,
+  sponsoredActionBlock,
+} from "../../src/allowance/allowanceView"
+import copy from "../../src/allowance/allowanceView.copy"
+
+type Ready = Extract<AllowanceSnapshot, { status: "ready" }>
+
+const ready = (over: Partial<ClaimFpcAllowance>): Ready => {
+  const allowance = { subscribed: true, uses: 0, maxTx: 100, refillPeriod: 86_400, ...over }
+  return {
+    status: "ready",
+    read: { fpcAddress: "0xf9c", railId: 1, payer: "alice", allowance },
+    state: deriveAllowanceState(allowance),
+    refreshing: false,
+  }
+}
+
+/** A snapshot with `count` uses known to be left. */
+const available = (count: number): Ready => ({
+  ...ready({ uses: count }),
+  state: { kind: "available", available: count, renews: true },
+})
+
+describe("sponsoredActionBlock", () => {
+  it("says the allowance does not renew when the allowance proves the block, and nothing otherwise", () => {
+    expect(sponsoredActionBlock(true)).toBe(copy.doesNotRenew)
+    expect(sponsoredActionBlock(false)).toBeUndefined()
+  })
+})
+
+describe("formatPeriod", () => {
+  it("states a refill period plainly", () => {
+    expect(formatPeriod(86_400)).toBe(copy.period.hours(24))
+    expect(formatPeriod(7 * 86_400)).toBe(copy.period.days(7))
+    expect(formatPeriod(3_600)).toBe(copy.period.hours(1))
+    expect(formatPeriod(90)).toBe(copy.period.seconds(90))
+  })
+})
+
+describe("allowanceRowValue", () => {
+  it("gives each allowance state and each read its own value, with the count when known", () => {
+    const values = [
+      allowanceRowValue(ready({ uses: 42 })),
+      allowanceRowValue(ready({ subscribed: false })),
+      allowanceRowValue(ready({})),
+      allowanceRowValue(ready({ refillPeriod: 0 })),
+      allowanceRowValue({ status: "unavailable", error: new Error("x") }),
+      allowanceRowValue({ status: "loading" }),
+    ]
+    expect(new Set(values).size).toBe(values.length)
+    expect(values[0]).toBe(allowanceRowValue(available(42)))
+  })
+
+  it("shows none left only for a rail that never renews, and no count for one that may", () => {
+    expect(allowanceRowValue(ready({ refillPeriod: 0 }))).toBe(allowanceRowValue(available(0)))
+    expect(allowanceRowValue(ready({}))).not.toBe(allowanceRowValue(available(0)))
+    expect(allowanceRowValue(ready({}))).not.toMatch(/\d/)
+  })
+})

@@ -9,10 +9,10 @@ import {
   type SipaDepositFields,
   openSession as buildSession,
 } from "@obsidion/front-core"
-import { slotExecutor } from "../../../src/features/broadcasts/slotExecutor"
+import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { closeSession, namespaceOf } from "../../../src/session/session"
-import { testPage } from "../../support/page"
+import { namespaceOf } from "../../../src/session/session"
+import { testPage, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"
 
@@ -72,7 +72,7 @@ beforeEach(async () => {
   })
 })
 
-afterEach(() => closeSession())
+afterEach(closeTestSession)
 
 describe("a deposit address's broadcast", () => {
   it("lands by its record's recipient, read from the block a republish names", async () => {
@@ -110,7 +110,7 @@ describe("a deposit address's broadcast", () => {
 
   it("reads the deposits of the session it was built with, not the current one", async () => {
     const other = buildSession(
-      pageSessionDeps(testPage(undefined, undefined, primed))(namespaceOf("other")),
+      pageSessionDeps(testPage(undefined, undefined, primed)).open(namespaceOf("other")),
     )
     await other.sipaDeposits.adopt({ sipaAddress: sipa(5), phase: "sweeping", ...recordFor() })
     const session = Object.assign(Object.create(other), {

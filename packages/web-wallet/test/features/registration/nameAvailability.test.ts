@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageChain } from "../../../src/session/pageChain"
+import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
 import {
   drawTag,
   nameCheck,
@@ -13,7 +13,7 @@ import {
   type NameKey,
   type ProbePage,
   type TagField,
-} from "../../../src/features/registration/nameAvailability"
+} from "@obsidion/front-core"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { answered, testQuery } from "../../support/query"
 
@@ -71,7 +71,18 @@ describe("probeNameAvailability", () => {
     expect((await probeNameAvailability(page, "satoshi")).status).toBe("unknown")
   })
 
-  it("answers unknown within one timeout, however many reads the client retries", async () => {
+  it("reads once: a failed read answers unknown, though the next read would answer", async () => {
+    const fetchMock = vi
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "available" })))
+    vi.stubGlobal("fetch", fetchMock)
+
+    expect((await probeNameAvailability(page, "satoshi")).status).toBe("unknown")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("answers unknown within one timeout when the service never replies", async () => {
     vi.useFakeTimers()
     vi.stubGlobal(
       "fetch",
@@ -83,6 +94,19 @@ describe("probeNameAvailability", () => {
     const probe = probeNameAvailability(page, "satoshi")
     await vi.advanceTimersByTimeAsync(2000)
     expect((await probe).status).toBe("unknown")
+  })
+
+  it("answers unknown as soon as its reader leaves, without waiting out the timeout", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("fetch", () => new Promise<Response>(() => {}))
+    const reader = new AbortController()
+    let status: string | undefined
+    void probeNameAvailability(page, "satoshi", undefined, reader.signal).then(
+      (probe) => (status = probe.status),
+    )
+    reader.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(status).toBe("unknown")
   })
 })
 

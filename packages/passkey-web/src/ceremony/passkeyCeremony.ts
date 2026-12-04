@@ -5,11 +5,13 @@
  * fake and Playwright exercises the real one.
  */
 
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import type { BackupKeyCreation } from "@obsidion/core/types"
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../rules/relyingParty.js"
-import { iosBelowFloor, parseUserAgent } from "../browser/userAgentInfo.js"
+import { currentUserAgentInfoSync, iosBelowFloor } from "../browser/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
   type AuthenticatorDataFlags,
@@ -71,31 +73,16 @@ export type PasskeyCreateRequest = {
   onWritten?: (credentialId: string) => void
 }
 
-export type PasskeyCreateResult = {
-  credentialId: string // base64url
-  pubkey: Uint8Array // 64 bytes, x||y
+export type PasskeyCreateResult = BackupKeyCreation["created"] & {
   prfFirst?: Uint8Array
   prfSecond?: Uint8Array
   authenticatorAttachment?: PasskeyAttachment
   /** Undefined when the response carried no readable authenticator data. */
-  backupEligible?: boolean
-  /** Undefined when the response carried no readable authenticator data. */
   userVerified?: boolean
-  /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
-  aaguid?: string
   /** The id as attested, all zeros included; undefined without attested data. */
   attestedAaguid?: string
-  /**
-   * The transports the client believes this authenticator supports, as it reported them. Undefined
-   * when the browser offers no answer; the policy layer decides what a given list means. Always
-   * present as a key, so a result that carries no transports at all (an assertion) is a type error
-   * where the class is decided.
-   */
-  transports: readonly string[] | undefined
   /** Whether the authenticator stored the passkey (`credProps.rk`); undefined when the browser did not say. */
   discoverable?: boolean
-  /** The `user.id` the passkey was created under; the one key that can relabel it later. */
-  userHandle: Uint8Array
 }
 
 export type PasskeyAssertRequest = {
@@ -140,16 +127,33 @@ export interface PasskeyCeremony {
 }
 
 /**
+ * What an answer's PRF extension held: whether the creation says PRF is on, and the length in bytes
+ * of each slot that returned a result. Never the result itself.
+ */
+export type PasskeyPrfShape = {
+  /** Creation only: `prf.enabled` as the browser reported it. */
+  enabled?: boolean
+  first?: number
+  second?: number
+}
+
+/**
  * Coarse facts about an answered credential, read before it is decoded, so a credential that then
  * fails to decode is still described. Never an id, a key, a signature or PRF output.
  */
 export type PasskeyAnswerEvidence = {
   authenticatorAttachment?: PasskeyAttachment
   backupEligible?: boolean
+  /** The authenticator data's flags; absent when it did not parse. */
+  flags?: Omit<AuthenticatorDataFlags, "attestedCredentialData">
+  /** Absent when the extension results could not be read. */
+  prf?: PasskeyPrfShape
   /** Creation only: the AAGUID as attested, all zeros included; absent without attested data. */
   aaguid?: string
   /** Creation only. */
   transports?: readonly string[]
+  /** Creation only: `credProps.rk` as the browser reported it; absent when it reported none. */
+  reportedRk?: boolean
 }
 
 /**
@@ -307,30 +311,21 @@ export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean 
 }
 
 function announce(slot: TabSlot, active: boolean, kept = false): void {
-  for (const listener of slot.listeners ?? []) {
-    try {
-      listener(active, kept)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // A listener never fails a ceremony.
-    }
-  }
+  // A listener never fails a ceremony.
+  for (const listener of slot.listeners ?? [])
+    bestEffortSync("unknown", () => listener(active, kept), undefined)
 }
 
 const PENDING_REQUEST_RE = /request is already pending/i
 
-/** Shown when the browser will not let go of an earlier request; only a reload clears that. */
-const WEDGED_TAB_MESSAGE =
-  "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
-  "reload this page, and try again."
-
-const EVICTED_MESSAGE = "evicted a wedged passkey request"
-const NO_CREATED_CREDENTIAL_MESSAGE = "Passkey creation returned no credential"
-const NO_ASSERTED_CREDENTIAL_MESSAGE = "Passkey assertion returned no credential"
+/**
+ * Marks the abort a later ceremony evicts a wedged holder with. A non-enumerable symbol, since the
+ * reason stays a `DOMException` that every cancel check reads by name. From the registry, because
+ * the evicting ceremony can be a second bundled copy of this file sharing the tab slot.
+ */
+const EVICTED = Symbol.for("zkMoney.passkeyEvicted")
 const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
 const BITWARDEN_NOT_ALLOWED_MESSAGE = "The operation either timed out or was not allowed."
-const NOT_ES256_PREFIX = "Passkey was created with algorithm "
-const NOT_ES256_SUFFIX = ", not ES256; the account contract requires P-256"
 
 /** A thrown value's `name` and `message`, each only when it is a string. */
 function describeError(error: unknown): { name?: string; message?: string } {
@@ -347,25 +342,19 @@ function describeError(error: unknown): { name?: string; message?: string } {
 
 /** The tab's earlier request never let go, through every re-issue. */
 export const isWedgedTabError = (error: unknown): boolean =>
-  describeError(error).message === WEDGED_TAB_MESSAGE
+  error instanceof WalletError && error.code === "passkey.tabWedged"
 
 /** A request aborted by a later ceremony that found it wedged. */
-export function isEvictedRequestError(error: unknown): boolean {
-  const { name, message } = describeError(error)
-  return name === "AbortError" && message === EVICTED_MESSAGE
-}
+export const isEvictedRequestError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && Object.hasOwn(error, EVICTED)
 
 /** The browser resolved a request with no credential. */
-export function isNoCredentialError(error: unknown): boolean {
-  const { message } = describeError(error)
-  return message === NO_CREATED_CREDENTIAL_MESSAGE || message === NO_ASSERTED_CREDENTIAL_MESSAGE
-}
+export const isNoCredentialError = (error: unknown): boolean =>
+  error instanceof WalletError && error.code === "passkey.noCredential"
 
 /** A creation answered with a key other than P-256. */
-export function isUnsupportedAlgorithmError(error: unknown): boolean {
-  const { message } = describeError(error)
-  return Boolean(message?.startsWith(NOT_ES256_PREFIX) && message.endsWith(NOT_ES256_SUFFIX))
-}
+export const isUnsupportedAlgorithmError = (error: unknown): boolean =>
+  error instanceof WalletError && error.code === "passkey.unsupportedAlgorithm"
 
 function isRpRefusal(error: unknown): boolean {
   const { name, message } = describeError(error)
@@ -408,7 +397,14 @@ export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
   requestTimeoutMs: 60_000,
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+/**
+ * The clock a ceremony's waits read, from its caller: `wait` settles true once `ms` have passed, and
+ * false if `signal` aborts first.
+ */
+export type CeremonyClock = {
+  now: () => number
+  wait: (ms: number, signal: AbortSignal) => Promise<boolean>
+}
 
 /** Rejects with `signal`'s reason the moment it aborts; `detach` drops the listener once the race is over. */
 function untilAborted(signal: AbortSignal): { aborted: Promise<never>; detach: () => void } {
@@ -431,19 +427,18 @@ async function awaitWithDeadline(
   onDeadline: () => void,
   graceMs: number,
   signal: AbortSignal,
+  wait: CeremonyClock["wait"],
 ): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const reached = new Promise<"deadline">((resolve) => {
-    timer = setTimeout(() => resolve("deadline"), ms)
-  })
+  const done = new AbortController()
+  const reached = wait(ms, done.signal).then(() => "deadline" as const)
   const { aborted, detach } = untilAborted(signal)
   try {
     const winner = await Promise.race([settled.then(() => "settled" as const), reached, aborted])
     if (winner === "settled") return
     onDeadline()
-    await Promise.race([settled, sleep(graceMs), aborted])
+    await Promise.race([settled, wait(graceMs, done.signal), aborted])
   } finally {
-    clearTimeout(timer)
+    done.abort()
     detach()
   }
 }
@@ -453,13 +448,18 @@ async function awaitWithDeadline(
  * back, occupying the tab slot the whole time — so a ceremony started behind the user's back (a
  * background publish, a poll) waits for the page instead of parking a request nobody can answer.
  */
-async function awaitDocumentReady(waitMs: number, signal: AbortSignal): Promise<void> {
+async function awaitDocumentReady(
+  waitMs: number,
+  signal: AbortSignal,
+  wait: CeremonyClock["wait"],
+): Promise<void> {
   if (typeof document === "undefined" || typeof window === "undefined") return
   const ready = () => document.visibilityState !== "hidden" && document.hasFocus()
   if (ready()) return
+  const capped = new AbortController()
   await new Promise<void>((resolve, reject) => {
     function stop() {
-      clearTimeout(timer)
+      capped.abort()
       document.removeEventListener("visibilitychange", done)
       window.removeEventListener("focus", done)
       signal.removeEventListener("abort", abort)
@@ -473,10 +473,11 @@ async function awaitDocumentReady(waitMs: number, signal: AbortSignal): Promise<
       stop()
       reject(signal.reason)
     }
-    const timer = setTimeout(() => {
+    void wait(waitMs, capped.signal).then((passed) => {
+      if (!passed) return
       stop()
       resolve()
-    }, waitMs)
+    })
     document.addEventListener("visibilitychange", done)
     window.addEventListener("focus", done)
     signal.addEventListener("abort", abort, { once: true })
@@ -487,6 +488,7 @@ async function issueWithRetries<T>(
   request: (signal: AbortSignal) => Promise<T>,
   signal: AbortSignal,
   delaysMs: readonly number[],
+  wait: CeremonyClock["wait"],
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -495,9 +497,9 @@ async function issueWithRetries<T>(
       // DOMException is not `instanceof Error` in every realm — match on the message.
       if (!PENDING_REQUEST_RE.test(String((err as { message?: unknown })?.message ?? err)))
         throw err
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (attempt >= delaysMs.length) throw new Error(WEDGED_TAB_MESSAGE, { cause: err })
-      await sleep(delaysMs[attempt]!)
+      if (attempt >= delaysMs.length)
+        throw new WalletError("passkey.tabWedged", undefined, { cause: err })
+      await wait(delaysMs[attempt]!, signal)
       signal.throwIfAborted()
     }
   }
@@ -506,6 +508,7 @@ async function issueWithRetries<T>(
 async function withTabSlot<T>(
   request: (signal: AbortSignal) => Promise<T>,
   timing: CeremonyTiming,
+  wait: CeremonyClock["wait"],
   signal: AbortSignal | undefined,
   kept: boolean,
 ): Promise<T> {
@@ -525,15 +528,23 @@ async function withTabSlot<T>(
     await awaitWithDeadline(
       turn,
       timing.handoffWaitMs,
-      () => slot.active?.controller.abort(new DOMException(EVICTED_MESSAGE, "AbortError")),
+      () =>
+        slot.active?.controller.abort(
+          Object.defineProperty(
+            new DOMException("evicted a wedged passkey request", "AbortError"),
+            EVICTED,
+            { value: true },
+          ),
+        ),
       timing.teardownWaitMs,
       controller.signal,
+      wait,
     )
-    await awaitDocumentReady(timing.focusWaitMs, controller.signal)
+    await awaitDocumentReady(timing.focusWaitMs, controller.signal, wait)
     slot.active = { controller }
     held = true
     announce(slot, true, kept)
-    return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs)
+    return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs, wait)
   } finally {
     signal?.removeEventListener("abort", forward)
     if (held) {
@@ -661,19 +672,57 @@ function tryRead<T>(read: () => T): T | undefined {
   }
 }
 
+/** The flags and PRF shape of an answer, each read once; a read that throws leaves its field out. */
+function answerFacts(
+  credential: PublicKeyCredential,
+  authData: Uint8Array | undefined,
+): Pick<PasskeyAnswerEvidence, "backupEligible" | "flags" | "prf"> {
+  const parsed = tryRead(() => parseAuthenticatorDataFlags(authData!))
+  const flags = parsed && {
+    userPresent: parsed.userPresent,
+    userVerified: parsed.userVerified,
+    backupEligible: parsed.backupEligible,
+    backupState: parsed.backupState,
+  }
+  const prf = tryRead(() => prfShape(credential.getClientExtensionResults()))
+  return {
+    backupEligible: flags?.backupEligible,
+    ...(flags ? { flags } : {}),
+    ...(prf ? { prf } : {}),
+  }
+}
+
+/** Lengths only: the bytes each slot returned are read for their count and dropped. */
+function prfShape(extensions: unknown): PasskeyPrfShape {
+  const prf = (extensions as { prf?: { enabled?: unknown; results?: unknown } } | null)?.prf
+  const results = prf?.results as Record<string, unknown> | undefined
+  const first = bytesOf(results?.first)?.length
+  const second = bytesOf(results?.second)?.length
+  return {
+    ...(typeof prf?.enabled === "boolean" ? { enabled: prf.enabled } : {}),
+    ...(first === undefined ? {} : { first }),
+    ...(second === undefined ? {} : { second }),
+  }
+}
+
 function creationEvidence(credential: PublicKeyCredential): PasskeyAnswerEvidence {
   const response = tryRead(() => credential.response as AuthenticatorAttestationResponse)
   const authData =
     tryRead(() => new Uint8Array(response!.getAuthenticatorData())) ??
     tryRead(() => authDataFromAttestation(new Uint8Array(response!.attestationObject)))
   const transports = tryRead(() => readTransports(response!))
+  const rk = tryRead(
+    () =>
+      (credential.getClientExtensionResults() as { credProps?: { rk?: unknown } }).credProps?.rk,
+  )
   return {
     authenticatorAttachment: tryRead(() => toAttachment(credential.authenticatorAttachment)),
-    backupEligible: tryRead(() => parseAuthenticatorDataFlags(authData!).backupEligible),
+    ...answerFacts(credential, authData),
     aaguid: tryRead(() => parseAttestedAaguid(authData!)),
     transports: Array.isArray(transports)
       ? transports.filter((t): t is string => typeof t === "string")
       : undefined,
+    ...(typeof rk === "boolean" ? { reportedRk: rk } : {}),
   }
 }
 
@@ -681,8 +730,9 @@ function assertionEvidence(credential: PublicKeyCredential): PasskeyAnswerEviden
   const response = tryRead(() => credential.response as AuthenticatorAssertionResponse)
   return {
     authenticatorAttachment: tryRead(() => toAttachment(credential.authenticatorAttachment)),
-    backupEligible: tryRead(
-      () => parseAuthenticatorDataFlags(new Uint8Array(response!.authenticatorData)).backupEligible,
+    ...answerFacts(
+      credential,
+      tryRead(() => new Uint8Array(response!.authenticatorData)),
     ),
   }
 }
@@ -690,22 +740,20 @@ function assertionEvidence(credential: PublicKeyCredential): PasskeyAnswerEviden
 /** Hands a signal to the hook. Nothing the hook or the evidence read does reaches the ceremony. */
 function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyRequestSignal): void {
   if (!hook) return
-  try {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    void Promise.resolve(hook(signal())).catch(() => {})
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Telemetry never fails a ceremony.
-  }
+  // The hook runs at once: the async wrapper only turns its throw into a logged rejection.
+  void bestEffort("unknown", (async () => hook(signal()))())
 }
 
-/** How long the browser held each rejected request, keyed by the error the ceremony threw for it. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const heldFor = new WeakMap<object, number>()
+/**
+ * How long the browser held the rejected request an error came from: a non-enumerable symbol
+ * property of the error the ceremony threw, which may be the browser's own.
+ */
+const HELD_MS = Symbol("requestHeldMs")
 
 /** Records how long the browser held the request `error` came from; a non-object records nothing. */
 export function recordRequestHeld(error: unknown, heldMs: number): void {
-  if (typeof error === "object" && error !== null) heldFor.set(error, heldMs)
+  if (typeof error === "object" && error !== null)
+    Reflect.defineProperty(error, HELD_MS, { value: heldMs, configurable: true })
 }
 
 /**
@@ -713,7 +761,9 @@ export function recordRequestHeld(error: unknown, heldMs: number): void {
  * error no request threw. Waits before the issue, for the tab or for focus, are not counted.
  */
 export function requestHeldMs(error: unknown): number | undefined {
-  return typeof error === "object" && error !== null ? heldFor.get(error) : undefined
+  return typeof error === "object" && error !== null
+    ? (Reflect.getOwnPropertyDescriptor(error, HELD_MS)?.value as number | undefined)
+    : undefined
 }
 
 /** A refusal held shorter than this came back before any prompt could have opened. */
@@ -730,13 +780,17 @@ export function isBlockedPromptError(error: unknown): boolean {
   return held !== undefined && held < BLOCKED_PROMPT_MS
 }
 
-async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<T> {
-  const issuedAt = Date.now()
+async function withRpError<T>(
+  rpId: string,
+  request: () => Promise<T>,
+  now: () => number,
+): Promise<T> {
+  const issuedAt = now()
   try {
     return await request()
   } catch (error) {
     const thrown = rpErrorFor(rpId, error)
-    recordRequestHeld(thrown, Date.now() - issuedAt)
+    recordRequestHeld(thrown, now() - issuedAt)
     throw thrown
   }
 }
@@ -748,7 +802,7 @@ function rpErrorFor(rpId: string, error: unknown): unknown {
     !isRpDomainSuffix(location.hostname, rpId)
   ) {
     return new RelatedOriginPasskeyError(error, {
-      iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
+      iosBelowFloor: iosBelowFloor(currentUserAgentInfoSync()),
       bitwarden: describeError(error).message === BITWARDEN_RP_REFUSAL_MESSAGE,
     })
   }
@@ -790,6 +844,7 @@ async function issueCredentialCall(
 
 export class BrowserPasskeyCeremony implements PasskeyCeremony {
   constructor(
+    private readonly clock: CeremonyClock,
     private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING,
     private readonly onRequest?: PasskeyRequestHook,
   ) {}
@@ -830,16 +885,19 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     const credential = (await withTabSlot(
       (signal) => {
         notify(this.onRequest, () => ({ phase: "issued", kind: "create", request }))
-        return withRpError(request.rpId, () =>
-          issueCredentialCall("create", kept, { signal, publicKey }),
+        return withRpError(
+          request.rpId,
+          () => issueCredentialCall("create", kept, { signal, publicKey }),
+          this.clock.now,
         )
       },
       this.timing,
+      this.clock.wait,
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
+    if (!credential)
+      throw new WalletError("passkey.noCredential", "Passkey creation returned no credential")
     // The authenticator has saved the passkey: anything thrown from here leaves it behind.
     try {
       request.onWritten?.(credential.id)
@@ -868,8 +926,11 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         // it says which of those it was.
         const alg = readAlgorithm(response)
         const provider = readAaguid(authData) ?? "unknown provider"
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
+        throw new WalletError(
+          "passkey.unsupportedAlgorithm",
+          `Passkey was created with algorithm ${String(alg)} by ${provider}, ` +
+            "not ES256; the account contract requires P-256",
+        )
       }
 
       const extensions = credential.getClientExtensionResults() as {
@@ -922,16 +983,19 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     const credential = (await withTabSlot(
       (signal) => {
         notify(this.onRequest, () => ({ phase: "issued", kind: "assert", request }))
-        return withRpError(request.rpId, () =>
-          issueCredentialCall("get", kept, { signal, publicKey }),
+        return withRpError(
+          request.rpId,
+          () => issueCredentialCall("get", kept, { signal, publicKey }),
+          this.clock.now,
         )
       },
       this.timing,
+      this.clock.wait,
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!credential) throw new Error(NO_ASSERTED_CREDENTIAL_MESSAGE)
+    if (!credential)
+      throw new WalletError("passkey.noCredential", "Passkey assertion returned no credential")
     notify(this.onRequest, () => ({
       phase: "answered",
       kind: "assert",

@@ -6,9 +6,13 @@ import {
   type MigrationHalt,
   type MigrationSendGate,
 } from "@obsidion/sdk"
-import { WalletError } from "../../engine/errors"
+import { toFailure, WalletError, type ErrorCode, type Failure } from "../../engine/errors"
 import { within } from "../../engine/runtime/runtime"
 import { logger } from "../../utils/logger"
+import {
+  migrateMetadataMigrationRecord,
+  type SavedMetadataMigrationRecord,
+} from "../../storageMigrations/metadataMigrations"
 
 /** An observe still running after this has stalled: its pass ends, and the next observes again. */
 const OBSERVE_MS = 5 * 60_000
@@ -46,19 +50,22 @@ export interface MetadataMigrationRecord {
   subscriptionTx?: string
   subscriptionStatus?: MigrationTxState
   allowance: "unspent" | "unknown" | "spent" | "registered"
-  error?: string
+  /** Why the run stopped: a code, and the cause as `detail`. */
+  error?: Failure
   /** The error was a stale plan, so the next run prepares again. */
   stale?: boolean
   /** The error repeats on a retry soon, and why. */
   halt?: MigrationHalt
+  /** The phase the run was in when it first halted, for its report. */
+  haltedIn?: MetadataMigrationPhase
   /** The user closed a passkey prompt, or it timed out. */
   refused?: boolean
   /** Batch approvals given so far in this run's preparation, of how many. */
   approvals?: { approved: number; total: number }
   /** What the run was quoted at its start, kept for a resumed run's sheet. */
   summary?: MetadataMigrationSummary
-  /** While the run is `waiting`: why, in the user's terms. Absent while it waits for registration. */
-  waitReason?: string
+  /** While the run is `waiting`: the subsidy's codes for why. Absent while it waits for registration. */
+  waitReason?: ErrorCode[]
   /** A funds send of this run started, so funds may have left the source. */
   fundsSent?: boolean
 }
@@ -138,6 +145,24 @@ export interface MetadataMigrationSteps {
 
 export function newMetadataMigration(id: string, binding: string): MetadataMigrationRecord {
   return { id, binding, phase: "preparing", allowance: "unknown" }
+}
+
+/**
+ * A saved run. An older build saved `error` and `waitReason` as words: they become codes here, as
+ * the record loads, and the run's next save keeps the codes.
+ */
+export function parseMetadataMigrationRecord(raw: string): MetadataMigrationRecord {
+  return migrateMetadataMigrationRecord(JSON.parse(raw) as SavedMetadataMigrationRecord)
+}
+
+/**
+ * Whether a run can start over for changed deployments. It must have moved no funds, and sent no
+ * setup unless the account already has recurring sponsorship: a sent bootstrap spends the one
+ * sponsored allowance, so a new run could never send its own.
+ */
+export function restartable(record: MetadataMigrationRecord): boolean {
+  if (record.fundsSent) return false
+  return (!record.bootstrapTx && !record.subscriptionTx) || record.allowance === "registered"
 }
 
 /** Matched by name too: the error may come from another copy of the sdk module. */
@@ -237,11 +262,28 @@ export async function advanceMetadataMigration(
   // A replacement for a stale plan is under way: a failed attempt keeps the plan stale.
   let replacing = false
   try {
-    if ((await steps.binding()) !== record.binding) {
-      throw new MigrationHaltedError(
-        "account",
-        "Switch back to the account and deployments used to start this upgrade",
-      )
+    const binding = await steps.binding()
+    if (binding !== record.binding) {
+      // What it sent under the old deployments: only a person can reconcile it.
+      if (!restartable(record))
+        throw new MigrationHaltedError(
+          "account",
+          "The account or deployments changed after this upgrade sent a transaction",
+        )
+      // Nothing binding was sent, so the user's start prepares it again for what is current.
+      if (!start || observeOnly) {
+        await save({
+          phase: "needsApproval",
+          error: undefined,
+          stale: undefined,
+          halt: undefined,
+          haltedIn: undefined,
+          refused: undefined,
+        })
+        return record
+      }
+      record = newMetadataMigration(record.id, binding)
+      await persist(record)
     }
     if (start && !observeOnly && summary) await save({ summary })
     // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
@@ -317,7 +359,7 @@ export async function advanceMetadataMigration(
     } else if (observed.recurringSponsorship && observed.metadataSettled) {
       const phase = observed.sent ? "arriving" : "recovering"
       // A run that waits for the subsidy keeps its reason until a pass gets past it.
-      const held = record.phase === "waiting" && !!record.waitReason
+      const held = record.phase === "waiting" && !!record.waitReason?.length
       if (!held) await save({ phase, error: undefined })
       signal?.throwIfAborted()
       // Each funds send waits its turn through `send`, one transaction at a time.
@@ -366,8 +408,8 @@ export async function advanceMetadataMigration(
       }
     } else {
       if (observed.bootstrapSpent && !observed.recurringSponsorship) {
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(
+        throw new WalletError(
+          "migration.allowanceSpent",
           "This identity has already used its initial sponsored transaction on this FPC. Changing metadata does not renew that allowance",
         )
       }
@@ -417,18 +459,21 @@ export async function advanceMetadataMigration(
   } catch (error) {
     if (signal?.aborted) return record
     if (needsApproval(error)) {
-      await save({ phase: "needsApproval", error: (error as Error).message })
+      await save({ phase: "needsApproval", error: toFailure(error, "migration.stepUnfinished") })
       return record
     }
     if (subsidyNotReady(error)) {
-      await save({ phase: "waiting", error: undefined, waitReason: (error as Error).message })
+      const waitReason = (error as MigrationSubsidyNotReadyError).codes
+      await save({ phase: "waiting", error: undefined, waitReason })
       return record
     }
+    const halt = haltOf(error)
     await save({
       phase: "needsAttention",
-      error: error instanceof Error ? error.message : String(error),
+      error: toFailure(error, "migration.stepUnfinished"),
       stale: isStalePlan(error) || replacing || undefined,
-      halt: haltOf(error),
+      halt,
+      ...(halt ? { haltedIn: record.haltedIn ?? record.phase } : {}),
       refused: refusedPrompt(error) || undefined,
     })
   }

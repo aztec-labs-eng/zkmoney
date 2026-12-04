@@ -10,9 +10,9 @@
 //   - `resolveL1TxHash` — the release tx, once `isSpent` is true: the Etherscan link,
 //                         and where the tracker reads what the release paid. A
 //                         missing tx is fine, a wrong one is not.
-import { OxidePortalAbi } from "@oxide/l1-contracts"
-import { StablecoinWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
-import { MAINNET_WETH } from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
 import {
   erc20Abi,
   isAddressEqual,
@@ -108,7 +108,7 @@ export async function readWithdrawalRelease(
   withdrawalId: Hex,
   fromBlock: bigint,
   toBlock: bigint,
-): Promise<{ txHash: Hex; blockNumber: bigint } | undefined> {
+): Promise<{ txHash: Hex; blockNumber: bigint; logIndex: number } | undefined> {
   const logs = await client.getContractEvents({
     address: portal,
     abi: OxidePortalAbi,
@@ -120,7 +120,9 @@ export async function readWithdrawalRelease(
   })
   // A withdrawalId is spent once, so exactly one release logs it.
   const [log] = logs
-  return log && { txHash: log.transactionHash, blockNumber: log.blockNumber }
+  return (
+    log && { txHash: log.transactionHash, blockNumber: log.blockNumber, logIndex: log.logIndex }
+  )
 }
 
 export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationReader {
@@ -201,10 +203,12 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {
     try {
       const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
-      return parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs, args: { to: recipient } }).reduce(
-        (sum, log) => sum + log.args.value,
-        0n,
-      )
+      return parseEventLogs({
+        abi: erc20Abi,
+        eventName: "Transfer",
+        logs,
+        args: { to: recipient },
+      }).reduce((sum, log) => sum + log.args.value, 0n)
     } catch {
       return undefined
     }

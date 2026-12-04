@@ -1,0 +1,7 @@
+.unreadable {
+  margin: 48px 0 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-secondary);
+  text-align: center;
+}

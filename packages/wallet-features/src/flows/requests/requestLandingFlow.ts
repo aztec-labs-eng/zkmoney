@@ -1,0 +1,277 @@
+/**
+ * The request landing's flows. A signed-in payer's checks the link, then hands it to the contact
+ * send screen. An accountless payer's resolves the payee's address, token and amount for the two
+ * ways to pay. What only the web builds reaches them as deps: the rollup the tab verified, and the
+ * L1 client over the web's transport.
+ */
+import type { Address, PublicClient } from "viem"
+import { bestEffort, WalletError, type ErrorCode } from "@obsidion/core/errors"
+import {
+  decodeRequestInline,
+  loadDepositTokens,
+  memoryStore,
+  normalizeTag,
+  type DepositTokenFacts,
+  type PageChainCore,
+  type ReadonlyStore,
+  type RegistryTagResolution,
+  type RequestInlinePacket,
+} from "@obsidion/front-core/headless"
+import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
+import { MISMATCH_PROBLEM, type PayProblem } from "../../requests/payProblem"
+import { resolveTagForCommit } from "../contacts/registryResolution"
+import type { PageLoaders } from "../pageChain"
+import type { resolveAccountlessRequest } from "./accountlessRequest"
+import { requestAmountDisplay, validateRequestPacket } from "./requestLink"
+import {
+  accountlessPanelTransition,
+  signedInLandingTransition,
+  type AccountlessPanel,
+  type AccountlessPanelEvent,
+  type SignedInLanding,
+  type SignedInLandingEvent,
+} from "./requestLandingTransition"
+
+/** The registry's identity refusals: final, so the payer gets no retry. */
+const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
+
+/** What a landing reads of the page. */
+export type LandingPage = DepositTokenFacts & {
+  chain: Pick<PageChainCore, "resolveTag" | "oxideTuple">
+  now: () => number
+}
+
+interface LandingDeps {
+  page: LandingPage
+  packet: RequestInlinePacket
+  /** The packet was built here for a bare `/pay/<tag>`, so only its payee can be wrong. */
+  standing: boolean
+  /** The rollup the tab verified before the app mounted. */
+  rollupAddress: () => Promise<string>
+}
+
+/** 31 random bytes: a valid field, so it can ride in the transfer's request reference. */
+function standingRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(31))
+  return `0x00${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`
+}
+
+/**
+ * The request a landing opens on: the link's fragment, or for a bare `/pay/<tag>` any amount to the
+ * tag on this wallet's network. Null for a link nothing can be paid to.
+ */
+export function landingPacket(
+  fragment: string,
+  pathTag: string | undefined,
+): RequestInlinePacket | null {
+  // The link is untrusted input and its tag derives the payee's deposit address, which a
+  // different case resolves differently. Fold it once here so every consumer agrees; a tag
+  // that does not survive the fold is a link nothing can be paid to.
+  const payee = pathTag === undefined ? undefined : normalizeTag(pathTag)
+  if (payee === null) return null
+  if (!fragment) {
+    if (!payee) return null
+    return { requestId: standingRequestId(), requesterTag: payee, amountAtomic: 0n, networkId: "" }
+  }
+  try {
+    const decoded = decodeRequestInline(fragment)
+    const requesterTag = normalizeTag(decoded.requesterTag)
+    // A pay page names one payee; a fragment for another is not its request.
+    if (requesterTag === null || (payee && payee !== requesterTag)) return null
+    return { ...decoded, requesterTag }
+  } catch {
+    return null
+  }
+}
+
+/** A standing packet is built here, so only its payee can be wrong. */
+async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<PayProblem | null> {
+  const { status } = await payee
+  if (status === "staleRollup") return "notUpgraded"
+  return status === "resolved" ? null : "unknownPayee"
+}
+
+/** The request the contact send screen opens on, in its router state. */
+export interface LinkRequest {
+  id: string
+  tag: string
+  amount: number
+  source: "link"
+  requesterPin?: string
+  note?: string
+  link: string
+  standing: boolean
+}
+
+export interface SignedInRequestInputs {
+  navigate: (to: string, options: { replace: true; state: { request: LinkRequest } }) => void
+  /** The landing's path and fragment, which the send screen links back to. */
+  link: string
+}
+
+export interface SignedInRequestFlow {
+  state: ReadonlyStore<SignedInLanding>
+  start(signal: AbortSignal): void
+}
+
+/** A signed-in payer's landing: check the link, then hand it to the contact send screen. */
+export function openSignedInRequestFlow(
+  { page, packet, standing, rollupAddress }: LandingDeps,
+  latest: () => SignedInRequestInputs,
+): SignedInRequestFlow {
+  const state = memoryStore<SignedInLanding>({ kind: "checking" })
+  const dispatch = (event: SignedInLandingEvent) =>
+    state.set(signedInLandingTransition(state.get(), event))
+  const check = async (signal: AbortSignal) => {
+    try {
+      const [rollup, tuple, payeeProblem] = await Promise.all([
+        rollupAddress(),
+        page.chain.oxideTuple.read(),
+        standing ? standingProblem(resolveTagForCommit(page, packet.requesterTag)) : null,
+      ])
+      if (signal.aborted) return
+      const found = standing
+        ? payeeProblem
+        : validateRequestPacket(
+            packet,
+            { rollupAddress: rollup, l2Token: tuple.l2Token, requireTokenAddress: false },
+            page.now(),
+          )
+      if (found) return dispatch({ type: "problem", problem: found })
+      const amountDisplay = requestAmountDisplay(packet)
+      const { navigate, link } = latest()
+      navigate(`/contacts/${encodeURIComponent(packet.requesterTag)}/send`, {
+        replace: true,
+        state: {
+          request: {
+            id: packet.requestId,
+            tag: packet.requesterTag,
+            amount: amountDisplay ? Number(amountDisplay) : 0,
+            source: "link",
+            requesterPin: packet.requesterAddress ?? packet.requesterPin,
+            note: packet.note,
+            link,
+            standing,
+          },
+        },
+      })
+    } catch (e) {
+      console.error("Payment request failed to open", e)
+      if (!signal.aborted) dispatch({ type: "failed" })
+    }
+  }
+  return {
+    state: state.readonly,
+    start(signal) {
+      void check(signal)
+    },
+  }
+}
+
+export interface AccountlessRequestDeps extends LandingDeps {
+  page: LandingPage & { loaders: Pick<Partial<PageLoaders>, "accountlessRequest"> }
+  /** The L1 client the resolve reads over. */
+  publicClient: () => PublicClient
+  resolveRequest: typeof resolveAccountlessRequest
+  /** Every token a SIPA of the table accepts: the page's deposit tokens unless a test replaces it. */
+  acceptedTokens?: () => Promise<readonly Address[]>
+}
+
+export interface AccountlessRequestFlow {
+  state: ReadonlyStore<AccountlessPanel>
+  start(signal: AbortSignal): void
+  /** Resolves again: Try again, or a fee that changed under the pay sheet. */
+  retry(): void
+}
+
+/** The packet's payee, token and amount, or why the payer can't pay it. */
+async function resolvePanel({
+  page,
+  packet,
+  standing,
+  rollupAddress,
+  publicClient,
+  resolveRequest,
+  acceptedTokens = async () => (await loadDepositTokens(page)).options.map((t) => t.address),
+}: AccountlessRequestDeps): Promise<AccountlessPanel> {
+  const stub = page.loaders.accountlessRequest
+  if (stub) return { kind: "resolved", result: await stub(packet) }
+  try {
+    const client = publicClient()
+    const tupleRead = page.chain.oxideTuple.read()
+    // A standing packet's one check is its payee, which the resolve pins too, so both start at
+    // once. A link's checks come first: an expired link must not reach the CCIP resolver.
+    const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
+    const resolve = () =>
+      Promise.all([tupleRead, acceptedTokens()]).then(([tuple, accepted]) =>
+        resolveRequest(packet, {
+          tuple,
+          publicClient: client,
+          resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
+          chainId: page.config.l1ChainId,
+          acceptedTokens: accepted,
+        }),
+      )
+    const early = standing ? resolve() : undefined
+    if (early) void bestEffort("unknown", early)
+    const [rollup, tuple, payeeProblem] = await Promise.all([
+      rollupAddress(),
+      tupleRead,
+      payee ? standingProblem(payee) : null,
+    ])
+    const problem = standing
+      ? payeeProblem
+      : validateRequestPacket(
+          packet,
+          { rollupAddress: rollup, l2Token: tuple.l2Token, requireTokenAddress: true },
+          page.now(),
+        )
+    if (problem) return { kind: "problem", problem }
+    return { kind: "resolved", result: await (early ?? resolve()) }
+  } catch (e) {
+    const code = e instanceof WalletError ? e.code : undefined
+    if (code === "request.decimalsMismatch") return { kind: "problem", problem: "wrongToken" }
+    if (code === "contact.notUpgraded") return { kind: "problem", problem: "notUpgraded" }
+    if (e instanceof WalletError && code === "contact.requestMismatch") {
+      const reason = e.data?.reason as RequesterMismatch
+      return { kind: "problem", problem: MISMATCH_PROBLEM[reason] }
+    }
+    // Registry identity failures are final and worded for the payer; anything else retries and
+    // stays in the console.
+    if (e instanceof WalletError && FINAL_CODES.has(e.code)) return { kind: "error", final: e }
+    console.error("Payment address failed to prepare", e)
+    return { kind: "error" }
+  }
+}
+
+/**
+ * An accountless payer's landing. Each attempt resolves once: a replayed start shares the
+ * attempt's resolve, and only the latest attempt's answer reaches the panel.
+ */
+export function openAccountlessRequestFlow(deps: AccountlessRequestDeps): AccountlessRequestFlow {
+  const state = memoryStore<AccountlessPanel>({ kind: "loading" })
+  const dispatch = (event: AccountlessPanelEvent) =>
+    state.set(accountlessPanelTransition(state.get(), event))
+  let attempt: Promise<AccountlessPanel> | undefined
+  let shown: AbortSignal | undefined
+  const follow = () => {
+    const resolving = (attempt ??= resolvePanel(deps))
+    const signal = shown
+    dispatch({ type: "resolving" })
+    void resolving.then((panel) => {
+      if (signal?.aborted || resolving !== attempt) return
+      dispatch({ type: "settled", panel })
+    })
+  }
+  return {
+    state: state.readonly,
+    start(signal) {
+      shown = signal
+      follow()
+    },
+    retry() {
+      attempt = undefined
+      follow()
+    },
+  }
+}

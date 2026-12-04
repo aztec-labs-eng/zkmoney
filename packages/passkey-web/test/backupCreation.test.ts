@@ -164,6 +164,24 @@ describe("runBackupPasskeyCreation", () => {
     expect(unnamed.securityKey).toBe(false)
   })
 
+  it("refuses a backup in the sign-up passkey's manager, forgets it, and admits another manager or a key", async () => {
+    const same = backup(
+      { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
+      { signUpAaguid: APPLE_ICLOUD_AAGUID },
+    )
+    await expect(same.run).rejects.toEqual(refused("same-manager"))
+    expect(same.ceremony.assertRequests).toHaveLength(0)
+    expect(signalled).toHaveLength(1)
+
+    const other = await backup(
+      { route: "local", aaguid: GPM_AAGUID },
+      { signUpAaguid: APPLE_ICLOUD_AAGUID },
+    ).run
+    expect(other.facts.provider).toBe("google_password_manager")
+    const sameKeyModel = await backup(key(), { signUpAaguid: YUBIKEY_5_USB_A_AAGUID }).run
+    expect(sameKeyModel.securityKey).toBe(true)
+  })
+
   it("admits a device-bound local passkey, and a one-salt provider on the slot it filled", async () => {
     const bound = await backup({ route: "local", aaguid: GPM_AAGUID, backupEligible: false }).run
     expect(bound.slot).toBe("second")
@@ -345,21 +363,12 @@ describe("runBackupPasskeyCreation", () => {
       expect(signalled).toEqual([{ rpId: "localhost", credentialId: made }])
     })
 
-    it("Proton Pass on an iPhone in its own words, with no second prompt", async () => {
-      const { ceremony, run } = backup(
-        { route: "local", aaguid: PROTON_PASS, prfAtCreate: false },
+    it("Proton Pass on an iPhone", async () => {
+      const { run } = backup(
+        { route: "local", aaguid: PROTON_PASS },
         { posture: "phone", userAgent: IPHONE },
       )
-      const error = await run.catch((e: unknown) => e)
-      expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toBe(
-        new BackupPasskeyRefusedError("provider", {
-          providerName: providerNameFor(PROTON_PASS),
-          userAgent: IPHONE,
-        }).message,
-      )
-      expect((error as BackupPasskeyRefusedError).removalAdvice).toBe(true)
-      expect(ceremony.assertRequests).toHaveLength(0)
+      expect((await run).slot).toBe("second")
     })
 
     it("Windows Hello that returns no PRF, naming it", async () => {

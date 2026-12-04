@@ -1,17 +1,21 @@
 /**
- * Storage migration: older builds' operations, from the page-wide blob or a version 1 store. Remove
- * when no supported build older than the one that writes `acct/operations` v2 remains.
+ * Storage migration: older builds' operations, from the page-wide blob or a version 1 or 2 store.
+ * Remove when no supported build older than the one that writes `acct/operations` v3 remains.
  */
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import type { OperationRecord } from "../engine/operations/operationTransition"
+import { paylinkWindowRevert } from "../engine/paylinks/claims"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
+
+/** A record as builds before version 3 saved it: a failure's message beside or instead of its code. */
+type SavedOperation = OperationRecord & { error?: string }
 
 /** The page-wide blob older builds kept every namespace's operations in, each with its `scope`. */
 export const OPERATIONS_STORAGE_KEY = "@obsidion/operations"
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const STATES = new Set<unknown>(["local", "sent", "settled", "failed"])
+const STATES: ReadonlySet<unknown> = new Set(["local", "sent", "settled", "failed"])
 
 /** Each field a shipped record holds, and the type it holds it as; `scope` may also be null. */
 const FIELDS: Record<string, { type: string; required?: true }> = {
@@ -45,10 +49,45 @@ const isShipped = (r: Record<string, unknown>) =>
 const unreadable = (detail: string) => new WalletError("unknown", `operations: ${detail}`)
 
 /**
+ * The flows whose batches spent the account's registered allowance. The voucher and
+ * registration-broadcast rails refused with the same "allowance exhausted", but their one-use
+ * allowance was not the account's.
+ */
+const REGISTERED_RAIL_FLOWS: ReadonlySet<string> = new Set([
+  "send",
+  "withdraw",
+  "paylink-create",
+  "deposit",
+  "request-link",
+])
+
+/**
+ * The code the notifications panel read off a failed record's message before failures were codes: a
+ * claim outside its window, then a batch the ClaimFPC refused. Undefined for any other message.
+ */
+function legacyFailureCode(flow: string, error: string): ErrorCode | undefined {
+  const window = flow === "paylink-claim" ? paylinkWindowRevert(error) : undefined
+  if (window) return window === "notOpen" ? "paylink.windowNotOpen" : "paylink.windowClosed"
+  if (/insufficient fee payer balance/i.test(error)) return "sponsorship.paused"
+  // `_assert_fee_within_max` in claim_fpc/src/main.nr.
+  if (/gas settings exceed whitelist max_fee/i.test(error)) return "sponsorship.feesTooHigh"
+  if (REGISTERED_RAIL_FLOWS.has(flow) && /allowance exhausted/i.test(error))
+    return "sponsorship.allowanceExhausted"
+}
+
+/** A record as version 3 keeps it: its message goes, and a message the panel read becomes its code. */
+function coded(record: SavedOperation): OperationRecord {
+  if (record.error === undefined) return record
+  const { error, ...rest } = record
+  const code = legacyFailureCode(rest.flow, error)
+  return code ? { ...rest, failure: { code } } : rest
+}
+
+/**
  * The records one namespace held in the legacy blob, without their scope. A blob or record that
  * does not parse fails the open and keeps its bytes.
  */
-function legacyOperations(raw: string | undefined, scope: string | null): OperationRecord[] {
+function legacyOperations(raw: string | undefined, scope: string | null): SavedOperation[] {
   if (raw === undefined) return []
   let parsed: unknown
   try {
@@ -61,9 +100,9 @@ function legacyOperations(raw: string | undefined, scope: string | null): Operat
   return Object.values(parsed as Record<string, unknown>).flatMap((value) => {
     if (!value || typeof value !== "object" || !isShipped(value as Record<string, unknown>))
       throw unreadable("a saved operation is not one")
-    const r = value as OperationRecord & { scope?: string | null }
+    const r = value as SavedOperation & { scope?: string | null }
     if ((r.scope ?? null) !== scope) return []
-    const record: OperationRecord & { scope?: string | null } = { ...r }
+    const record: SavedOperation & { scope?: string | null } = { ...r }
     delete record.scope
     return [record]
   })
@@ -76,8 +115,8 @@ function legacyOperations(raw: string | undefined, scope: string | null): Operat
 async function carried(
   db: Pick<Database, "range">,
   w: Pick<Write, "get">,
-  records: readonly OperationRecord[],
-): Promise<OperationRecord[]> {
+  records: readonly SavedOperation[],
+): Promise<SavedOperation[]> {
   const burns = new Map(
     (await db.range("acct/withdrawals/")).flatMap(([, raw]) => {
       const burn = decodeRecord(raw) as { operationId?: string; l2TxHash?: string }
@@ -98,7 +137,8 @@ async function carried(
 /**
  * Version 1 carries the namespace's records out of the page-wide blob: the chain cannot say a
  * transaction this page started, nor whether the user read its ending. Version 2 carries the hashes
- * builds of version 1 saved only on a row or burn.
+ * builds of version 1 saved only on a row or burn. Version 3 turns each failure's message into the
+ * code the notifications panel read off it, and drops the message.
  */
 export async function migrateOperations(
   from: number | undefined,
@@ -109,11 +149,11 @@ export async function migrateOperations(
     legacy,
   }: { db: Database; prefix: string; legacy?: { db: Pick<Database, "get">; scope: string | null } },
 ): Promise<void> {
-  if (from === 1) {
+  if (from === 1 || from === 2) {
     const saved = (await db.range(`${prefix}/`)).map(
-      ([, raw]) => decodeRecord(raw) as OperationRecord,
+      ([, raw]) => decodeRecord(raw) as SavedOperation,
     )
-    const next = await carried(db, w, saved)
+    const next = (from === 1 ? await carried(db, w, saved) : saved).map(coded)
     next.forEach((record, i) => {
       if (record !== saved[i]) w.put(`${prefix}/${record.operationId}`, encodeRecord(record))
     })
@@ -123,5 +163,5 @@ export async function migrateOperations(
   if (!legacy) return
   const raw = await legacy.db.get(OPERATIONS_STORAGE_KEY)
   for (const record of await carried(db, w, legacyOperations(raw, legacy.scope)))
-    w.put(`${prefix}/${record.operationId}`, encodeRecord(record))
+    w.put(`${prefix}/${record.operationId}`, encodeRecord(coded(record)))
 }

@@ -1,24 +1,38 @@
 // @vitest-environment node
 /** The detection tick, the broadcast rebuild and the late broadcast, over a real store. */
 
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Address, Hex } from "viem"
 
-import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import {
+  assembleAccountRecords,
+  decodeRecordChunk,
+  openRecoveryPayload,
+  RecoveryEntryKind,
+  recoveryKey,
+} from "@obsidion/sdk"
+import { WalletError } from "../../src/engine/errors"
+import { recoverySecret } from "../../src/engine/recovery/accountRecovery"
 import {
   rebuildRegistrationBroadcast,
   resumeOxideRegistration,
   startOxideRegistrationSession,
 } from "../../src/oxide/oxideRegistration"
 import {
+  BACKUP,
+  BACKUP_CREDENTIAL,
   DERIVATION,
   FACTORY,
+  MSK,
   NO_NAME,
   OTHER_SIPA,
   OWNER,
+  R1KEY,
   RECORD,
   REGISTRY,
   SIPA,
+  TICKET_TERMS,
+  passkeyFactsOf,
   recordAt,
   registrationStore,
   resumeDeps,
@@ -210,6 +224,18 @@ describe("resumeOxideRegistration", () => {
     })
   })
 
+  it("logs a rebuild that must wait under its code on a forced tick, and stays pending", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const sign = signDeps(vi.fn(async () => Promise.reject(new Error("network"))))
+    const { deps } = resumeDeps({ broadcast: false }, { getSignDeps: vi.fn(async () => sign) })
+    expect((await resumeOxideRegistration(deps, { force: true })).outcome).toBe("pending")
+    expect(warn).toHaveBeenCalledWith("[accountService.refused]", {
+      code: "accountService.refused",
+      detail: "network",
+    })
+    warn.mockRestore()
+  })
+
   const spent = { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true }
 
   it("renews a spent-rail record's claim on a forced tick, publishing nothing", async () => {
@@ -233,14 +259,97 @@ describe("resumeOxideRegistration", () => {
 })
 
 describe("rebuildRegistrationBroadcast", () => {
-  it("rebuilds exactly the broadcast the session would have sent, counting the attempt", async () => {
-    const session = sessionDeps()
+  let warn: MockInstance<typeof console.warn>
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  })
+  afterEach(() => warn.mockRestore())
+
+  it.each([
+    ["one passkey", {}, {}],
+    ["a backup passkey", { backup: BACKUP }, {}],
+    [
+      "a backup passkey, from the backup's session",
+      { backup: BACKUP },
+      { r1Key: BACKUP.pubkey, credentialId: BACKUP_CREDENTIAL },
+    ],
+  ])(
+    "rebuilds exactly the broadcast the session would have sent with %s, counting the attempt",
+    async (_, over, signer) => {
+      const session = sessionDeps(over)
+      const out = await startOxideRegistrationSession(session.deps)
+      if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+      const { deps, at, record } = resumeDeps((await session.at(SIPA))!)
+      const result = await rebuildRegistrationBroadcast(deps, record, {
+        ...signDeps(),
+        ...signer,
+      })
+      expect(result).toEqual({ kind: "payload", payload: out.payload })
+      expect((await at(SIPA))?.retries).toBe(1)
+    },
+  )
+
+  it("writes the record's terms to the account record, as the session did", async () => {
+    const session = sessionDeps({ termsOf: () => TICKET_TERMS })
     const out = await startOxideRegistrationSession(session.deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
-    const { deps, at, record } = resumeDeps((await session.at(SIPA))!)
+    const { deps, record } = resumeDeps((await session.at(SIPA))!)
     const result = await rebuildRegistrationBroadcast(deps, record, signDeps())
-    expect(result).toEqual({ kind: "payload", payload: out.payload })
-    expect((await at(SIPA))?.retries).toBe(1)
+    if (result.kind !== "payload") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = result.payload.recovery
+      .filter((entry) => entry.tag.equals(key.tag))
+      .map((entry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.terms).toEqual({
+      deadline: TICKET_TERMS.deadline,
+      signed: { minDeposit: 0n, reduced: true },
+      paylink: { id: TICKET_TERMS.paylinkId, deposit: false },
+    })
+    expect(result.payload.recovery).toEqual(out.payload.recovery)
+  })
+
+  it("writes where each passkey lives to the account record, as the session did", async () => {
+    const session = sessionDeps({ backup: BACKUP, passkeyFacts: passkeyFactsOf })
+    const out = await startOxideRegistrationSession(session.deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { deps, record } = resumeDeps((await session.at(SIPA))!)
+    const result = await rebuildRegistrationBroadcast(
+      deps,
+      record,
+      signDeps(undefined, [], passkeyFactsOf),
+    )
+    if (result.kind !== "payload") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = result.payload.recovery
+      .filter((entry) => entry.tag.equals(key.tag))
+      .map((entry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys.map((k) => k.facts)).toEqual([
+      passkeyFactsOf(R1KEY),
+      passkeyFactsOf(BACKUP.pubkey),
+    ])
+    expect(result.payload.recovery).toEqual(out.payload.recovery)
+  })
+
+  it("lists the passkeys of a record an older build saved without the flag, as the device flags them", async () => {
+    const session = sessionDeps({
+      nonDiscoverable: true,
+      backup: { ...BACKUP, nonDiscoverable: true },
+    })
+    const out = await startOxideRegistrationSession(session.deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { nonDiscoverable: _flag, backup, ...older } = (await session.at(SIPA))!
+    const { deps, record } = resumeDeps({
+      ...older,
+      backup: { ...BACKUP, ...backup, nonDiscoverable: undefined },
+    })
+    const unflagged = await rebuildRegistrationBroadcast(deps, record, signDeps())
+    expect(unflagged).not.toEqual({ kind: "payload", payload: out.payload })
+    const flagged = await rebuildRegistrationBroadcast(
+      deps,
+      record,
+      signDeps(undefined, [R1KEY, BACKUP.pubkey]),
+    )
+    expect(flagged).toEqual({ kind: "payload", payload: out.payload })
   })
 
   it.each([
@@ -255,7 +364,13 @@ describe("rebuildRegistrationBroadcast", () => {
   ])("closes the record when %s", async (_, body, status, outcome, phase) => {
     const { deps, at, record } = resumeDeps({ broadcast: false })
     const sign = signDeps(
-      vi.fn(async () => Promise.reject(new AccountServiceError(status, "no", body))),
+      vi.fn(async () =>
+        Promise.reject(
+          new WalletError("accountService.refused", "no", {
+            data: { status: String(status), ...body },
+          }),
+        ),
+      ),
     )
     expect(await rebuildRegistrationBroadcast(deps, record, sign)).toEqual({
       kind: "closed",
@@ -269,6 +384,7 @@ describe("rebuildRegistrationBroadcast", () => {
     l1.predictAccountAddress.mockResolvedValue(FACTORY)
     const sign = signDeps()
     expect((await rebuildRegistrationBroadcast(deps, record, sign)).kind).toBe("wait")
+    expect(warn).toHaveBeenCalledWith("[account.changed]", { code: "account.changed" })
     expect(sign.accountService.signDomain).not.toHaveBeenCalled()
     expect((await at(SIPA))?.retries).toBe(0)
   })
@@ -276,7 +392,31 @@ describe("rebuildRegistrationBroadcast", () => {
   it("waits when the re-issued quote prices another fee than the address committed", async () => {
     const { deps, deposits, record } = resumeDeps({ broadcast: false })
     deposits.scheduleFee.mockResolvedValue(2n)
+    const detail = `committed ${BigInt(record.fee)}, quoted 2`
     expect((await rebuildRegistrationBroadcast(deps, record, signDeps())).kind).toBe("wait")
+    expect(warn).toHaveBeenCalledWith("[registration.priceCommitted]", {
+      code: "registration.priceCommitted",
+      detail,
+    })
+  })
+
+  it.each([
+    [
+      "a refusal",
+      new WalletError("accountService.refused", "busy", { data: { status: "503" } }),
+      { code: "accountService.refused", detail: "busy" },
+    ],
+    [
+      "a failed request",
+      new Error("network"),
+      { code: "accountService.refused", detail: "network" },
+    ],
+  ])("waits on %s a retry may clear, and logs it as a code", async (_, error, failure) => {
+    const { deps, at, record } = resumeDeps({ broadcast: false })
+    const sign = signDeps(vi.fn(async () => Promise.reject(error)))
+    expect((await rebuildRegistrationBroadcast(deps, record, sign)).kind).toBe("wait")
+    expect(warn).toHaveBeenCalledWith("[accountService.refused]", failure)
+    expect((await at(SIPA))?.phase).toBe(record.phase)
   })
 
   it("renews the claim of a spent-rail record and publishes nothing", async () => {
@@ -304,6 +444,9 @@ describe("rebuildRegistrationBroadcast", () => {
     })
     deposits.readBalance.mockImplementation(balance)
     expect((await rebuildRegistrationBroadcast(deps, record, signDeps())).kind).toBe("wait")
+    expect(warn).toHaveBeenCalledWith("[registration.addressRetired]", {
+      code: "registration.addressRetired",
+    })
     expect(await at(MOVED)).toMatchObject({ phase: record.phase })
   })
 
@@ -334,6 +477,13 @@ describe("rebuildRegistrationBroadcast", () => {
       payload: { sipaAddress: MOVED, sharedSecretSalt: seeded },
     })
     expect(seededSipaSalt).toHaveBeenCalledWith(MOVED)
+  })
+
+  it("refuses to rebuild a record from before #1643, which pins no passkey", async () => {
+    const { deps, record } = resumeDeps({ r1Key: undefined, credentialId: undefined })
+    await expect(rebuildRegistrationBroadcast(deps, record, signDeps())).rejects.toMatchObject({
+      code: "invariant",
+    })
   })
 
   it("has nothing to rebuild for a record that already ended", async () => {

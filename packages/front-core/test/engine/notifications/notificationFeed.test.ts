@@ -2,16 +2,10 @@ import { describe, expect, it } from "vitest"
 import { zeroAddress } from "viem"
 import type { OldVersionWithdrawal } from "../../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { DEPOSIT_PHASE_COPY } from "../../../src/core/services/deposits/depositCopy"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
 import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
-import { WITHDRAWAL_PHASE_COPY } from "../../../src/core/services/bridge/withdrawalCopy"
-import {
-  LIVE_DEPOSIT_PHASES,
-  LIVE_WITHDRAWAL_PHASES,
-} from "../../../src/engine/notifications/notificationBridge"
 import { isNativeEth } from "../../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
@@ -108,6 +102,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  rotations: [],
   bridgeIns: { records: [], hydrated: true },
   deposits: loaded([]),
   withdrawals: loaded([]),
@@ -116,7 +111,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   upgradePricing: { settled: true },
   processing: new Map(),
   registrations: [],
-  operations: { ended: [], running: [] },
+  operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...over,
 })
@@ -326,6 +321,8 @@ describe("registration entries", () => {
       account: "0xACC",
       nameHash: "0xNH",
       l2Address: "0xL2",
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "Y3JlZC1pZC0wMDE",
       sipaAddress: addr("d1"),
       tag: "ada",
       phase: "awaiting_deposit",
@@ -438,7 +435,7 @@ describe("the join", () => {
     })
     const s = sources({
       rows: [receive({ timestamp: NOW - HOUR })],
-      operations: { ended: [op({ endedAt: NOW - 5 })], running: [] },
+      operations: { ended: [op({ endedAt: NOW - 5 })], running: [], records: [] },
     })
     expect(select(s, seenAll(s, events), events).map((e) => e.id)).toEqual([
       "operation:op1",
@@ -457,7 +454,10 @@ describe("the join", () => {
     } as never)
     const s = sources({ withdrawals: loaded([leg]) })
     expect(select(s).map((e) => e.id)).toEqual(["bridge:withdrawal-group:0xg1:inflight"])
-    const running = { ...s, operations: { ended: [], running: [op({ operationId: "op-leg" })] } }
+    const running = {
+      ...s,
+      operations: { ended: [], running: [op({ operationId: "op-leg" })], records: [] },
+    }
     expect(select(running, seenAll(s))).toEqual([])
   })
 })
@@ -498,19 +498,19 @@ describe("reorg notices", () => {
     const events = eventMap(failed)
     const alone = sources()
     expect(select(alone, seenAll(alone, events), events).map((e) => e.id)).toEqual([failed.id])
-    const covered = sources({ operations: { ended: [op()], running: [] } })
+    const covered = sources({ operations: { ended: [op()], running: [], records: [] } })
     expect(select(covered, seenAll(covered, events), events).map((e) => e.id)).toEqual([
       "operation:op1",
     ])
     const sent = op({ state: "settled", cause: undefined })
-    const settled = sources({ operations: { ended: [sent], running: [] } })
+    const settled = sources({ operations: { ended: [sent], running: [], records: [] } })
     expect(select(settled, seenAll(settled, events), events).map((e) => e.id)).toContain(failed.id)
   })
 
   it("keeps a covered reorg notice hidden after its operation is read or cleared", () => {
     const events = eventMap(failed)
     for (const over of [{ readAt: NOW }, { readAt: NOW, dismissedAt: NOW }]) {
-      const s = sources({ operations: { ended: [op(over)], running: [] } })
+      const s = sources({ operations: { ended: [op(over)], running: [], records: [] } })
       expect(select(s, seenAll(s, events), events).map((e) => e.id)).not.toContain(failed.id)
     }
   })
@@ -561,14 +561,5 @@ describe("the bell's list", () => {
       withdrawals: loaded([burn({ endTime: NOW - 2 * NOTIFICATION_WINDOW_MS })]),
     })
     expect(stamped(old, new Map())).toBe(true)
-  })
-})
-
-describe("the live phases", () => {
-  it("are the phases whose copy has a live line", () => {
-    for (const [phase, copy] of Object.entries(WITHDRAWAL_PHASE_COPY))
-      expect(LIVE_WITHDRAWAL_PHASES.has(phase as never)).toBe(copy.live !== undefined)
-    for (const [phase, copy] of Object.entries(DEPOSIT_PHASE_COPY))
-      expect(LIVE_DEPOSIT_PHASES.has(phase as never)).toBe(copy.live !== undefined)
   })
 })

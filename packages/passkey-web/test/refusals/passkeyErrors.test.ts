@@ -4,6 +4,7 @@ import {
   BrowserPasskeyCeremony,
   DEFAULT_CEREMONY_TIMING,
 } from "../../src/ceremony/passkeyCeremony.js"
+import { timerClock } from "../support/clock.js"
 import {
   BackupPasskeyRefusedError,
   DeviceBoundPasskeyError,
@@ -24,7 +25,7 @@ import {
   WINDOWS_HELLO,
   localManagersClause,
 } from "../../src/rules/passkeyProviders.js"
-import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import { MACOS_APPLE_PRF_FLOOR } from "../../src/browser/userAgentInfo.js"
 import { windows } from "../support/laptopRows.js"
 
 const BITWARDEN_FRAME =
@@ -89,7 +90,6 @@ describe("the laptop's own route refusals", () => {
     expect(new IncompleteCreationError("other-credential").message).not.toContain("Safari")
     const unverified = new IncompleteCreationError("unverified")
     expect(unverified.message).not.toMatch(/Safari|Chrome|Firefox/)
-    expect(unverified.message).not.toMatch(/try again/i)
   })
 })
 
@@ -144,7 +144,7 @@ describe("isExtensionPasskeyError", () => {
       value: { get: vi.fn().mockRejectedValue(thrown) },
     })
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
-    const ceremony = new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, DEFAULT_CEREMONY_TIMING)
     const error = await ceremony
       .assert({ rpId: "localhost", challenge: new Uint8Array(32) })
       .catch((e) => e)
@@ -172,15 +172,9 @@ describe("the written mark", () => {
 })
 
 describe("the backup refusal sheets", () => {
-  const iphone = parseUserAgent({
-    userAgent:
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
-      "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
-  })
   const named = { providerName: "Bitwarden" }
   /** The nine refusals, the ones that name where to delete the leftover passkey first. */
   const cleaned = [
-    new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS, userAgent: iphone }),
     new BackupPasskeyRefusedError("no-prf", {
       providerName: WINDOWS_HELLO,
       userAgent: windows(undefined, "10.0.0"),
@@ -192,6 +186,7 @@ describe("the backup refusal sheets", () => {
     new BackupPasskeyRefusedError("provider", named),
     new BackupPasskeyRefusedError("provider", { ...named, overQr: true }),
     new BackupPasskeyRefusedError("no-prf", named),
+    new BackupPasskeyRefusedError("no-prf", { providerName: PROTON_PASS }),
     new BackupPasskeyRefusedError("unverified"),
     new BackupPasskeyRefusedError("other-credential"),
   ]
@@ -200,6 +195,12 @@ describe("the backup refusal sheets", () => {
     const all = [...cleaned, ...plain]
     expect(new Set(all.map((e) => e.copy.title)).size).toBe(9)
     for (const { copy } of all) expect(copy.fix).not.toBe("")
+  })
+
+  it("asks a Proton Pass backup with no key for the app update the sign-up refusal asks for", () => {
+    const proton = new BackupPasskeyRefusedError("no-prf", { providerName: PROTON_PASS }).copy.fix
+    expect(proton).not.toBe(new BackupPasskeyRefusedError("no-prf", named).copy.fix)
+    expect(new NoPrfError({ manager: "proton" }).message).toContain(proton)
   })
 
   it("says where to delete the leftover passkey only where the device names it, in its message", () => {

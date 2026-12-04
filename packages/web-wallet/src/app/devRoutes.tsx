@@ -2,21 +2,25 @@
  * Dev `/dev/mock/<area>/<name>`: a production screen opened where a demo page's mock starts it, on
  * the Page's fake reads and seeded records. `/dev/mock/<area>` links every mock. The demo seed reads
  * the same URL at boot, so a move to another mock builds a new page for it.
+ *
+ * `/dev/mock/onboarding` only links the sign-up mocks, which open on /claim under `?mock=`.
  */
 import { createContext, useContext, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { useLinkClickHandler, useParams } from "react-router-dom"
-import { showReportableError } from "../errors/errorModal"
+import { Link, useLinkClickHandler, useParams } from "react-router-dom"
+import { useDemoMode } from "../dev/demoFlag"
 import { useSession } from "../session/session"
-import { useOpened } from "../ui/useScreenFlow"
-import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
-import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
-import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
-import { claimChosenName } from "../features/onboarding/oxideOnboarding"
+import { useOpened } from "../ui/parts/useScreenFlow"
+import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
+import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
+import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
+import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
+import { onboardingMockLinks } from "./onboardingMockLinks"
 import copy from "./devRoutes.copy"
 
-export type MockArea = "deposit" | "withdraw" | "pay"
+export type MockArea = "deposit" | "withdraw" | "pay" | "home"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -53,6 +57,10 @@ const DEPOSIT_MOCKS = {
     about: "Creating, held by addresses still publishing",
   },
   "address": { group: "Deposit address", about: "Address and QR to copy" },
+  "address-withheld": {
+    group: "Deposit address",
+    about: "Withheld until its broadcast lands: a passkey that stores nothing",
+  },
   "address-waiting": { group: "Deposit address", about: "Copied, waiting for the deposit" },
   "address-read-error": {
     group: "Deposit address",
@@ -213,14 +221,58 @@ const PAY_MOCKS = {
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
 } satisfies Record<string, MockListing>
 
+const LOADING = "Banners with a loader"
+
+const HOME_MOCKS = {
+  "ticket-sent": { group: LOADING, about: "A paylink's ticket is on its way to the address" },
+  "deposit-detected": { group: LOADING, about: "The deposit reached the address" },
+  "claiming": { group: LOADING, about: "Funds are in, the name is being claimed" },
+} satisfies Record<string, MockListing>
+
+const PASSKEY = "Passkey"
+const BACKUP = "Backup passkey"
+const CLAIM = "Claim and deposit"
+
+const ONBOARDING_MOCKS = {
+  "terms": { group: PASSKEY, about: "The card the passkey starts from" },
+  "create": { group: PASSKEY, about: "The same card with the passkey step open" },
+  "creating": { group: PASSKEY, about: "The passkey being made" },
+  "passkey": { group: PASSKEY, about: "Laptop sheet: where the passkey lives" },
+  "refused": { group: PASSKEY, about: "A passkey this computer refused" },
+  "ready": { group: BACKUP, about: "Your passkey is ready, synced" },
+  "ready-poor": { group: BACKUP, about: "Your passkey is ready, on a single device" },
+  "backup": { group: BACKUP, about: "Backup picker" },
+  "backup-adding": { group: BACKUP, about: "Backup picker while the backup is made" },
+  "backup-refused": { group: BACKUP, about: "A backup in the sign-up passkey's own manager" },
+  "backup-too-long": {
+    group: BACKUP,
+    about: "A backup whose credential id no backup key can carry",
+  },
+  "backup-provider": { group: BACKUP, about: "A backup in a manager zk.money doesn't admit" },
+  "account-ready": { group: BACKUP, about: "Your account is ready, with both passkeys" },
+  "draft": { group: BACKUP, about: "Home's drawn tag with the passkey made and Add backup" },
+  "draft-verified": {
+    group: BACKUP,
+    about: "The same Home after a past user's wallet checked out",
+  },
+  "draft-activating": { group: BACKUP, about: "Activate's sheet while the account is made" },
+  "claim": { group: CLAIM, about: "The claim" },
+  "claiming": { group: CLAIM, about: "The claim running" },
+  "funded": { group: CLAIM, about: "The deposit arrived" },
+} satisfies Record<string, MockListing>
+
+export type OnboardingMockName = keyof typeof ONBOARDING_MOCKS
+
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
+export type HomeMockName = keyof typeof HOME_MOCKS
 
 const LISTS: Record<MockArea, Record<string, MockListing>> = {
   deposit: DEPOSIT_MOCKS,
   withdraw: WITHDRAW_MOCKS,
   pay: PAY_MOCKS,
+  home: HOME_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -228,7 +280,7 @@ export function devMockRoute(
   pathname: string,
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
-  const match = /^\/dev\/mock\/(deposit|withdraw|pay)\/([^/]+)\/?$/.exec(pathname)
+  const match = /^\/dev\/mock\/(deposit|withdraw|pay|home)\/([^/]+)\/?$/.exec(pathname)
   if (!match) return undefined
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
@@ -249,34 +301,91 @@ export function DevMock({
   const { name } = useParams()
   const { page } = useSession()
   const error = name ? LISTS[area][name]?.error : undefined
-  useOpened(() => error && showReportableError(new Error(error.text), error.context))
+  useOpened(
+    () =>
+      error && page.platform.errors.report(new WalletError("tx.failed", error.text), error.context),
+  )
   if (!name) return <MockList area={area} />
   const { screens } = page
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
-  if (area === "deposit")
-    return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
+  if (area === "deposit") return <DepositScreen start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
+  if (area === "home") return <HomeScreen />
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }
 
 /** A link to every mock of `area`. */
 function MockList({ area }: { area: MockArea }) {
-  const groups = Object.entries(LISTS[area]).reduce<Record<string, [string, MockListing][]>>(
+  return (
+    <MockGroups
+      title={copy.title[area]}
+      hint={copy.hint[area]}
+      list={LISTS[area]}
+      links={(name) => <MockLink to={`/dev/mock/${area}/${name}`}>{name}</MockLink>}
+    />
+  )
+}
+
+/**
+ * `/dev/mock/onboarding`: a link to every sign-up mock. In the onboarding demo a link moves in-app
+ * and the sign-up screen mounts on the mock its URL names. `draft` and `draft-verified` are seeded at boot, and a page
+ * outside that demo has no seed, so those load afresh.
+ */
+export function OnboardingMockList() {
+  const links = onboardingMockLinks(Object.keys(ONBOARDING_MOCKS) as OnboardingMockName[])
+  const seeded = useDemoMode().scenario() === "onboarding"
+  const style = { color: "var(--accent-gold)", marginRight: 10 }
+  return (
+    <div style={{ padding: 24 }}>
+      <MockGroups
+        title={copy.title.onboarding}
+        hint={copy.onboardingHint}
+        list={ONBOARDING_MOCKS}
+        links={(name) =>
+          links[name as OnboardingMockName].map(({ label, href }) =>
+            seeded && !name.startsWith("draft") ? (
+              <Link key={href} to={href} style={style}>
+                {label}
+              </Link>
+            ) : (
+              <a key={href} href={href} style={style}>
+                {label}
+              </a>
+            ),
+          )
+        }
+      />
+    </div>
+  )
+}
+
+/** A list's mocks under their groups, each with its links. */
+function MockGroups({
+  title,
+  hint,
+  list,
+  links,
+}: {
+  title: string
+  hint: string
+  list: Record<string, MockListing>
+  links: (name: string) => ReactNode
+}) {
+  const groups = Object.entries(list).reduce<Record<string, [string, MockListing][]>>(
     (acc, entry) => ({ ...acc, [entry[1].group]: [...(acc[entry[1].group] ?? []), entry] }),
     {},
   )
   return (
     <div className="ww-move-landing" style={{ gap: 16 }}>
-      <h1>{copy.title[area]}</h1>
-      {copy.hint[area] && <p style={{ color: "var(--text-secondary)" }}>{copy.hint[area]}</p>}
+      <h1>{title}</h1>
+      {hint && <p style={{ color: "var(--text-secondary)" }}>{hint}</p>}
       {Object.entries(groups).map(([group, entries]) => (
         <section key={group}>
           <h2 style={{ fontSize: 16, margin: "8px 0" }}>{group}</h2>
           <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.8 }}>
             {entries.map(([name, def]) => (
               <li key={name}>
-                <MockLink to={`/dev/mock/${area}/${name}`}>{name}</MockLink>{" "}
-                <span style={{ color: "var(--text-secondary)" }}>· {def.about}</span>
+                {links(name)} <span style={{ color: "var(--text-secondary)" }}>· {def.about}</span>
               </li>
             ))}
           </ul>

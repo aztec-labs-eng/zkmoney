@@ -15,20 +15,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   loadTeeSigner: vi.fn(),
   TokenService: {},
 }))
-vi.mock("../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({
-    readContract: ({ functionName }: { functionName: string }) =>
-      functionName === "$frozen" ? h.isFrozen() : undefined,
-  }),
-}))
 vi.mock("../../src/platform/sourceRollupWallet", () => ({ openSourceRollupWallet: h.open }))
 vi.mock("../../src/platform/sourceGeneration", () => ({
   openSourceGenerationSession: h.switchSession,
 }))
 
-const { isReadableSource, sourceChain } = await import(
-  "../../src/features/migration/historicTokenContext"
-)
+const { sourceChain } = await import("../../src/platform/sourceChain")
+const { isReadableSource } = await import("@obsidion/wallet-features/flows/migration/historicTokenContext")
 
 const tuple = (portal: string, rollupVersion: string) =>
   ({ portal, rollupVersion } as OxideEnvTuple)
@@ -36,7 +29,11 @@ const account = {} as never
 const active = { wallet: {}, account } as never
 const auth = {} as never
 const config = { sourceRollupNodes: h.nodes } as never
-const page = { config, chain: { nodeGenerations: { isOther: h.otherGeneration } } } as never
+const l1Client = () => ({
+  readContract: ({ functionName }: { functionName: string }) =>
+    functionName === "$frozen" ? h.isFrozen() : undefined,
+})
+const page = { config, chain: { nodeGenerations: { isOther: h.otherGeneration }, l1Client } } as never
 const current = tuple("0x" + "01".repeat(20), "7")
 const retired = tuple("0x" + "AB".repeat(20), "6")
 

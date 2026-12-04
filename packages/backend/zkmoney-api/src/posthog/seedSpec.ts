@@ -164,6 +164,10 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing of
+  // its QR code, and each control tapped.
+  "onboarding_phone_handoff_shown",
+  "onboarding_phone_handoff_exit",
   // The v5 to v6 upgrade funnel (consented).
   "migration_prompted",
   "migration_started",
@@ -175,10 +179,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "backup_passkey_add",
   "backup_passkey_sign_in",
   "backup_rotation_unreadable",
-  "backup_nudge_shown",
-  "backup_nudge_exit",
   "backup_sheet_opened",
   "backup_add_tapped",
+  "backup_add_checked",
   "backup_intro_answered",
   "backup_place_chosen",
   "backup_pay_submitted",
@@ -269,6 +272,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "provider",
   "credential_created",
   "backup_eligible",
+  "reported_rk",
   "route",
   "prompts",
   "attempt",
@@ -277,6 +281,13 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "device_class",
   "os",
   "os_major",
+  "os_minor",
+  "max_touch_points",
+  "prf_requested",
+  "prf_first",
+  "prf_first_len",
+  "prf_second",
+  "prf_second_len",
   "browser",
   "browser_major",
   "when",
@@ -331,6 +342,8 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "proton_pass",
   "samsung_pass",
   "yubikey",
+  "ledger",
+  "trezor",
   "not_reported",
   "other",
   "unknown",
@@ -348,6 +361,7 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "10_60s",
   "over_60s",
   "backup",
+  "ios",
 ])
 
 /** Wallet usage prop values that seeded HogQL quotes, from zkmoney-api's FORWARDED_PROPS. */
@@ -1821,7 +1835,7 @@ order by active_devices desc, region`,
         name: "Deposits and sends by country",
         formerNames: ["Entries, deposits and sends by country"],
         description:
-          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from browsers that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
+          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from web wallets and app installs that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
         query: hogql(
           `
 select country,
@@ -1844,7 +1858,7 @@ order by swept_deposit_devices desc, country`,
       {
         name: "Wallet events with a country, weekly",
         description:
-          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+          "Share of the web wallet's events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,
@@ -1971,7 +1985,7 @@ order by week`,
   {
     name: "Campaign — waitlist funnel",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only. See docs/analytics/campaign-dashboards.md §6.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only.",
     insights: [
       {
         name: "Waitlist funnel",
@@ -2230,7 +2244,7 @@ group by day order by day desc`,
   {
     name: "Campaign — queue mechanics",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes. See docs/analytics/campaign-dashboards.md §7.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes.",
     insights: [
       {
         name: "Daily campaign signups by source",
@@ -2513,6 +2527,26 @@ order by week desc, front, creations desc`,
         ),
       },
       {
+        name: "iOS passkey results by version",
+        description:
+          "Diagnosis. Passkey actions on iOS by version (os_major.os_minor), touch points (more than 1 behind a Mac user agent is an iPad or an iPhone asking for the desktop site), outcome, reason, provider and PRF shape: which salts were asked for, and whether each returned. Groups under 5 actions are hidden. Rows from builds before these props show them empty. Default: last 30 days.",
+        query: hogql(
+          `
+select properties.os_major as os_major, properties.os_minor as os_minor,
+  properties.max_touch_points as touch_points, properties.outcome as outcome,
+  properties.reason as reason, properties.provider as provider,
+  properties.prf_requested as prf_requested, properties.prf_first as prf_first,
+  properties.prf_second as prf_second, count() as actions
+from events
+where event = 'passkey_ceremony' and properties.os = 'ios' and {filters}
+group by os_major, os_minor, touch_points, outcome, reason, provider, prf_requested, prf_first, prf_second
+having actions >= 5
+order by os_major desc, os_minor desc, actions desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
         name: "Refusals by reason and provider",
         description:
           "Provider policy. Refused passkey actions by reason (rows) and provider (columns), campaign and wallet. Provider is only known on creation, so sign-in, unlock and approval refusals count as unknown.",
@@ -2531,6 +2565,8 @@ select properties.reason as reason,
   countIf(properties.provider = 'proton_pass') as proton_pass,
   countIf(properties.provider = 'samsung_pass') as samsung_pass,
   countIf(properties.provider = 'yubikey') as yubikey,
+  countIf(properties.provider = 'ledger') as ledger,
+  countIf(properties.provider = 'trezor') as trezor,
   countIf(properties.provider = 'not_reported') as not_reported,
   countIf(properties.provider = 'other') as other,
   countIf(properties.provider = 'unknown') as unknown
@@ -2978,6 +3014,22 @@ group by day order by day`,
         }),
       },
       {
+        name: "Wallet phone hand-off shown",
+        description:
+          "The QR code and link that Your phone opens on the sign-up sheet where this computer can't reach a phone, by os. Every showing counts, so Back and Continue again count twice: displays, not people. A paylink's sign-up hands over the paylink itself; any other, the home page with the visit's invite.",
+        query: trends([ev("onboarding_phone_handoff_shown", { label: "Codes shown" })], {
+          breakdown: ["os"],
+        }),
+      },
+      {
+        name: "Wallet phone hand-off taps",
+        description:
+          "Taps on the hand-off's Copy link (copy_link) and Back (back). Every tap counts. Scanning the code sends nothing, so taps over codes shown is not a share of people who moved to the phone.",
+        query: trends([ev("onboarding_phone_handoff_exit", { label: "Taps" })], {
+          breakdown: ["control"],
+        }),
+      },
+      {
         name: "Registration deposit conversion",
         description:
           "Registration deposits in the range: addresses shown, funded, swept, and quotes that lapsed unfunded, with funded as a percent of shown and swept as a percent of funded. A ticket signup asks no deposit.",
@@ -3138,38 +3190,20 @@ from (
   {
     name: "Backup passkey",
     description:
-      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the card, the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
+      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
     insights: [
-      {
-        name: "Backup prompt to protected",
-        description:
-          "From a backup card shown to the account protected, within 30 days, by the card's kind: the card opened, Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
-        query: funnel(
-          [
-            ev("backup_nudge_shown", { label: "Card shown" }),
-            ev("backup_nudge_exit", { label: "Card opened", filters: [where("control", "open")] }),
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
-            ev("backup_passkey_add", {
-              label: "Passkey added",
-              filters: [where("outcome", "succeeded")],
-            }),
-            ev("backup_pay_submitted", { label: "Paid" }),
-            ev("backup_rotation_phase", { label: "Protected", filters: [where("phase", "done")] }),
-          ],
-          { breakdown: "kind", windowDays: 30 },
-        ),
-      },
       {
         name: "Backup sheet to protected",
         description:
-          "The same from the Passkeys sheet opening on its keys screen, card or not, within 30 days: Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
+          "From the Passkeys sheet opening on its keys screen to the account protected, within 30 days: Add tapped, Add found ready (its Continue tapped on Before you start), the passkey added, the payment sent and the change done.",
         query: funnel(
           [
             ev("backup_sheet_opened", {
               label: "Sheet opened",
               filters: [where("screen", "keys")],
             }),
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
+            ev("backup_add_tapped", { label: "Add tapped" }),
+            ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
@@ -3183,14 +3217,10 @@ from (
       {
         name: "Backup add, step by step",
         description:
-          "From Add tapped on a ready sheet to the change done, within 14 days, by where the passkey is saved (the add step's choice): the intro passed, the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
+          "From Add found ready (its Continue tapped on Before you start) to the change done, within 14 days, by where the passkey is saved (the add step's choice): the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
         query: funnel(
           [
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
-            ev("backup_intro_answered", {
-              label: "Intro passed",
-              filters: [where("action", "continue")],
-            }),
+            ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
@@ -3204,39 +3234,27 @@ from (
             }),
             ev("backup_rotation_phase", { label: "Done", filters: [where("phase", "done")] }),
           ],
-          { breakdown: "choice", breakdownStep: 2 },
+          { breakdown: "choice", breakdownStep: 1 },
         ),
       },
       {
         name: "Backup unblocking",
         description:
-          "From Add tapped on a blocked or low-balance sheet to the passkey added, within 7 days, by what blocked it: a way out taken, Add tapped on a ready sheet, the passkey added.",
+          "From an add found blocked or short of balance to the passkey added, within 7 days, by what blocked it: a way out taken, an add found ready (its Continue tapped on Before you start), the passkey added.",
         query: funnel(
           [
-            ev("backup_add_tapped", {
+            ev("backup_add_checked", {
               label: "Blocked add",
               filters: [where("entry", "blocked", "low_balance")],
             }),
             ev("backup_block_action", { label: "Way out taken" }),
-            ev("backup_add_tapped", { label: "Ready add", filters: [where("entry", "ready")] }),
+            ev("backup_add_checked", { label: "Ready add", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
             }),
           ],
           { breakdown: "block", windowDays: 7 },
-        ),
-      },
-      {
-        name: "Backup card performance",
-        description:
-          "Backup cards shown and tapped, by kind (one_key, one_device, resume, adding, finish, move_funds) and the control tapped (open or not_now). Filter surface for Home or Settings.",
-        query: trends(
-          [
-            ev("backup_nudge_shown", { label: "Cards shown" }),
-            ev("backup_nudge_exit", { label: "Card taps" }),
-          ],
-          { breakdown: ["kind", "control"] },
         ),
       },
       {
@@ -3281,8 +3299,8 @@ order by choice`,
       {
         name: "Backup entry blocks",
         description:
-          "Add taps by the screen they were on (entry: ready, blocked, low_balance, unavailable, first_passkey, unreadable) and, on a blocked screen, what held the backup back (block).",
-        query: trends([ev("backup_add_tapped", { label: "Add taps" })], {
+          "What each Add tap found, once (entry: ready when Before you start's Continue is tapped; blocked, low_balance, unavailable, first_passkey or unreadable as that sheet opens) and, on a blocked sheet, what held the backup back (block). A tap that leaves Before you start without Continue, or closes the sheet while it loads, is not counted.",
+        query: trends([ev("backup_add_checked", { label: "Add checks" })], {
           breakdown: ["entry", "block"],
         }),
       },

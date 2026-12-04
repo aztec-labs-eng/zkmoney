@@ -19,7 +19,7 @@
  * Decode is **fail-closed**: malformed base64url / CBOR, an unknown
  * format/chain/kind int, an unknown map key, a wrong-length byte string, a
  * missing required field, or an address that doesn't round-trip to a canonical
- * non-zero value all collapse to a single opaque `HandshakeDecodeError` — no
+ * non-zero value all collapse to a single opaque `connect.invalid` `WalletError` — no
  * partial packet ever escapes. The codec is the single enforcement point so the
  * scan hook, the bot, and any future consumer get the same guarantee.
  *
@@ -34,6 +34,7 @@ import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { normalizeTag } from "../../utils/normalizeTag"
+import { WalletError, type ErrorCode } from "../../engine/errors"
 
 /* -------------------------------------------------------------------------- */
 /*  Packet type                                                               */
@@ -115,8 +116,7 @@ const KEY_TIME = 8
 const KEY_TAG = 9
 
 /** Every key the current wire format knows. An unknown key fails closed. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const KNOWN_KEYS = new Set<number>([
+const KNOWN_KEYS: ReadonlySet<number> = new Set([
   KEY_FORMAT,
   KEY_CHAIN,
   KEY_KIND,
@@ -133,32 +133,15 @@ const UUID_SIZE = 16 // bytes — per-share uuid
 const AZTEC_SIZE = 32 // bytes — Aztec L2 address (field element)
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-/* -------------------------------------------------------------------------- */
-/*  Errors                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/** The single opaque decode reject. No field detail escapes (fail-closed). */
-export class HandshakeDecodeError extends Error {
-  constructor() {
-    super("Invalid handshake packet")
-    this.name = "HandshakeDecodeError"
-  }
-}
-
-/** Thrown by `encodeInline` when handed a packet it cannot represent. */
-export class HandshakeEncodeError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "HandshakeEncodeError"
-  }
-}
+/** The detail of every decode reject. No field detail escapes (fail-closed). */
+const INVALID_PACKET = "Invalid handshake packet"
 
 /* -------------------------------------------------------------------------- */
 /*  Encode                                                                    */
 /* -------------------------------------------------------------------------- */
 
 /**
- * Encode a packet to a base64url(CBOR) string. Throws `HandshakeEncodeError`
+ * Encode a packet to a base64url(CBOR) string. Throws an `invariant` `WalletError`
  * if the packet can't be represented (unknown format/chain/kind, malformed or
  * zero address, malformed UUID) — the mint path is the only caller and a bad
  * mint should fail loudly, not ship a broken QR.
@@ -166,29 +149,29 @@ export class HandshakeEncodeError extends Error {
 export function encodeInline(packet: HandshakeInlinePacket): string {
   const { format, chain } = splitVersion(packet.version)
   const formatUint = FORMAT_TO_CBOR[format]
-  if (formatUint === undefined) throw new HandshakeEncodeError(`Unknown format: ${format}`)
+  if (formatUint === undefined) throw new WalletError("invariant", `Unknown format: ${format}`)
   const chainUint = CHAIN_TO_CBOR[chain]
-  if (chainUint === undefined) throw new HandshakeEncodeError(`Unknown chain: ${chain}`)
+  if (chainUint === undefined) throw new WalletError("invariant", `Unknown chain: ${chain}`)
   const kindUint = KIND_TO_CBOR[packet.kind]
-  if (kindUint === undefined) throw new HandshakeEncodeError(`Unknown kind: ${packet.kind}`)
+  if (kindUint === undefined) throw new WalletError("invariant", `Unknown kind: ${packet.kind}`)
 
   const map = new Map<number, unknown>()
   map.set(KEY_FORMAT, formatUint)
   map.set(KEY_CHAIN, chainUint)
   map.set(KEY_KIND, kindUint)
-  map.set(KEY_XMTP, evmToBytes(packet.xmtpHandle, HandshakeEncodeError))
-  map.set(KEY_UUID, uuidToBytes(packet.uuid, HandshakeEncodeError))
+  map.set(KEY_XMTP, evmToBytes(packet.xmtpHandle, "invariant"))
+  map.set(KEY_UUID, uuidToBytes(packet.uuid, "invariant"))
   if (packet.stealthAddress !== undefined) {
-    map.set(KEY_STEALTH, evmToBytes(packet.stealthAddress, HandshakeEncodeError))
+    map.set(KEY_STEALTH, evmToBytes(packet.stealthAddress, "invariant"))
   }
   if (packet.l2Address !== undefined) {
-    map.set(KEY_L2, aztecToBytes(packet.l2Address, HandshakeEncodeError))
+    map.set(KEY_L2, aztecToBytes(packet.l2Address, "invariant"))
   }
   if (packet.time !== undefined) {
-    if (!isWireTime(packet.time)) throw new HandshakeEncodeError("Invalid time")
+    if (!isWireTime(packet.time)) throw new WalletError("invariant", "Invalid time")
     map.set(KEY_TIME, packet.time)
   }
-  if (packet.tag !== undefined) map.set(KEY_TAG, asTag(packet.tag, HandshakeEncodeError))
+  if (packet.tag !== undefined) map.set(KEY_TAG, asTag(packet.tag, "invariant", "Invalid tag"))
 
   return toBase64Url(cborEncode(map))
 }
@@ -198,7 +181,7 @@ export function encodeInline(packet: HandshakeInlinePacket): string {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Decode a base64url(CBOR) string to a packet, or throw `HandshakeDecodeError`.
+ * Decode a base64url(CBOR) string to a packet, or throw `connect.invalid`.
  * Fail-closed: ANY problem (bad base64url/CBOR, unknown format/chain/kind int,
  * unknown map key, wrong byte length, missing required field, malformed/zero
  * address) yields the SAME opaque reject with no partial packet.
@@ -207,10 +190,10 @@ export function decodeInline(b64url: string): HandshakeInlinePacket {
   try {
     return decodeStrict(b64url)
   } catch (err) {
-    if (err instanceof HandshakeDecodeError) throw err
-    // Any other throw (cbor-x, viem, AztecAddress, our reject) collapses to the
-    // single opaque error so no field-level detail leaks.
-    throw new HandshakeDecodeError()
+    if (err instanceof WalletError && err.code === "connect.invalid") throw err
+    // Any other throw (cbor-x, viem, AztecAddress) collapses to the same opaque
+    // reject, so no field-level detail reaches its message.
+    throw new WalletError("connect.invalid", INVALID_PACKET, { cause: err })
   }
 }
 
@@ -221,19 +204,19 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
   try {
     decoded = cborDecode(bytes)
   } catch {
-    throw new HandshakeDecodeError()
+    throw new WalletError("connect.invalid", INVALID_PACKET)
   }
 
   const keys = allKeys(decoded)
   for (const k of keys) {
-    if (!KNOWN_KEYS.has(k)) throw new HandshakeDecodeError()
+    if (!KNOWN_KEYS.has(k)) throw new WalletError("connect.invalid", INVALID_PACKET)
   }
 
   const format = CBOR_TO_FORMAT[asUint(readRequired(decoded, KEY_FORMAT))]
   const chain = CBOR_TO_CHAIN[asUint(readRequired(decoded, KEY_CHAIN))]
   const kind = CBOR_TO_KIND[asUint(readRequired(decoded, KEY_KIND))]
   if (format === undefined || chain === undefined || kind === undefined) {
-    throw new HandshakeDecodeError()
+    throw new WalletError("connect.invalid", INVALID_PACKET)
   }
 
   const xmtpHandle = bytesToEvm(readRequired(decoded, KEY_XMTP))
@@ -254,12 +237,12 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
 
   const time = readOptional(decoded, KEY_TIME)
   if (time !== undefined) {
-    if (!isWireTime(time)) throw new HandshakeDecodeError()
+    if (!isWireTime(time)) throw new WalletError("connect.invalid", INVALID_PACKET)
     packet.time = time
   }
 
   const tag = readOptional(decoded, KEY_TAG)
-  if (tag !== undefined) packet.tag = asTag(tag, HandshakeDecodeError)
+  if (tag !== undefined) packet.tag = asTag(tag, "connect.invalid", INVALID_PACKET)
 
   return packet
 }
@@ -279,12 +262,12 @@ function allKeys(decoded: unknown): number[] {
   if (decoded !== null && typeof decoded === "object" && !Array.isArray(decoded)) {
     return Object.keys(decoded).map(toKeyNumber)
   }
-  throw new HandshakeDecodeError()
+  throw new WalletError("connect.invalid", INVALID_PACKET)
 }
 
 function toKeyNumber(k: unknown): number {
   const n = Number(k)
-  if (!Number.isInteger(n)) throw new HandshakeDecodeError()
+  if (!Number.isInteger(n)) throw new WalletError("connect.invalid", INVALID_PACKET)
   return n
 }
 
@@ -293,12 +276,13 @@ function readField(decoded: unknown, key: number): unknown {
   if (decoded !== null && typeof decoded === "object") {
     return (decoded as Record<string, unknown>)[String(key)]
   }
-  throw new HandshakeDecodeError()
+  throw new WalletError("connect.invalid", INVALID_PACKET)
 }
 
 function readRequired(decoded: unknown, key: number): unknown {
   const value = readField(decoded, key)
-  if (value === undefined || value === null) throw new HandshakeDecodeError()
+  if (value === undefined || value === null)
+    throw new WalletError("connect.invalid", INVALID_PACKET)
   return value
 }
 
@@ -311,33 +295,34 @@ function readOptional(decoded: unknown, key: number): unknown {
 /*  Byte <-> string conversions (canonical, zero-rejecting)                   */
 /* -------------------------------------------------------------------------- */
 
-function evmToBytes(addr: string, Err: ErrCtor): Uint8Array {
+function evmToBytes(addr: string, code: ErrorCode): Uint8Array {
   let checked: `0x${string}`
   try {
     checked = getAddress(addr)
   } catch {
-    throw new Err("Invalid EVM address")
+    throw new WalletError(code, "Invalid EVM address")
   }
   const bytes = hexToBytes(checked)
-  if (bytes.length !== EVM_SIZE || isAllZero(bytes)) throw new Err("Invalid EVM address")
+  if (bytes.length !== EVM_SIZE || isAllZero(bytes))
+    throw new WalletError(code, "Invalid EVM address")
   return bytes
 }
 
 function bytesToEvm(value: unknown): string {
   const bytes = asBytes(value, EVM_SIZE)
-  if (isAllZero(bytes)) throw new HandshakeDecodeError()
+  if (isAllZero(bytes)) throw new WalletError("connect.invalid", INVALID_PACKET)
   // bytesToHex → lowercase; getAddress → canonical EIP-55 checksum.
   return getAddress(bytesToHex(bytes))
 }
 
-function aztecToBytes(addr: string, Err: ErrCtor): Uint8Array {
+function aztecToBytes(addr: string, code: ErrorCode): Uint8Array {
   let a: AztecAddress
   try {
     a = AztecAddress.fromStringUnsafe(addr)
   } catch {
-    throw new Err("Invalid L2 address")
+    throw new WalletError(code, "Invalid L2 address")
   }
-  if (a.isZero()) throw new Err("Invalid L2 address")
+  if (a.isZero()) throw new WalletError(code, "Invalid L2 address")
   return Uint8Array.from(a.toBuffer())
 }
 
@@ -347,9 +332,9 @@ function bytesToAztec(value: unknown): string {
   try {
     a = AztecAddress.fromBuffer(Buffer.from(bytes))
   } catch {
-    throw new HandshakeDecodeError()
+    throw new WalletError("connect.invalid", INVALID_PACKET)
   }
-  if (a.isZero()) throw new HandshakeDecodeError()
+  if (a.isZero()) throw new WalletError("connect.invalid", INVALID_PACKET)
   return a.toString()
 }
 
@@ -358,16 +343,16 @@ function bytesToAztec(value: unknown): string {
  * tag into "unregistered" (`registryResolution.ts`), which would skip the registry cross-check
  * entirely and store a payment route under a homograph.
  */
-function asTag(value: unknown, Err: ErrCtor): string {
+function asTag(value: unknown, code: ErrorCode, detail: string): string {
   if (typeof value !== "string" || normalizeTag(value) !== value) {
-    throw new Err("Invalid tag")
+    throw new WalletError(code, detail)
   }
   return value
 }
 
-function uuidToBytes(uuid: string, Err: ErrCtor): Uint8Array {
+function uuidToBytes(uuid: string, code: ErrorCode): Uint8Array {
   if (typeof uuid !== "string" || !UUID_V4.test(uuid)) {
-    throw new Err("Invalid uuid (expected UUID v4)")
+    throw new WalletError(code, "Invalid uuid (expected UUID v4)")
   }
   return hexToBytes(`0x${uuid.replaceAll("-", "").toLowerCase()}`)
 }
@@ -378,7 +363,7 @@ function bytesToUuid(value: unknown): string {
     16,
     20,
   )}-${hex.slice(20)}`
-  if (!UUID_V4.test(uuid)) throw new HandshakeDecodeError()
+  if (!UUID_V4.test(uuid)) throw new WalletError("connect.invalid", INVALID_PACKET)
   return uuid
 }
 
@@ -386,18 +371,16 @@ function bytesToUuid(value: unknown): string {
 /*  Primitives                                                                */
 /* -------------------------------------------------------------------------- */
 
-type ErrCtor = new (message: string) => Error
-
 function asBytes(value: unknown, expectedLen: number): Uint8Array {
   // Buffer is a Uint8Array subclass, so this also accepts cbor-x's Node output.
-  if (!(value instanceof Uint8Array)) throw new HandshakeDecodeError()
-  if (value.length !== expectedLen) throw new HandshakeDecodeError()
+  if (!(value instanceof Uint8Array)) throw new WalletError("connect.invalid", INVALID_PACKET)
+  if (value.length !== expectedLen) throw new WalletError("connect.invalid", INVALID_PACKET)
   return value
 }
 
 function asUint(value: unknown): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new HandshakeDecodeError()
+    throw new WalletError("connect.invalid", INVALID_PACKET)
   }
   return value
 }
@@ -412,9 +395,9 @@ function isAllZero(bytes: Uint8Array): boolean {
 }
 
 function splitVersion(version: string): { format: string; chain: string } {
-  if (typeof version !== "string") throw new HandshakeEncodeError("Invalid version")
+  if (typeof version !== "string") throw new WalletError("invariant", "Invalid version")
   const idx = version.indexOf(":")
-  if (idx <= 0 || idx === version.length - 1) throw new HandshakeEncodeError("Invalid version")
+  if (idx <= 0 || idx === version.length - 1) throw new WalletError("invariant", "Invalid version")
   return { format: version.slice(0, idx), chain: version.slice(idx + 1) }
 }
 
@@ -437,10 +420,11 @@ function toBase64Url(bytes: Uint8Array): string {
 }
 
 function fromBase64Url(b64url: string): Uint8Array {
-  if (typeof b64url !== "string" || b64url.length === 0) throw new HandshakeDecodeError()
+  if (typeof b64url !== "string" || b64url.length === 0)
+    throw new WalletError("connect.invalid", INVALID_PACKET)
   // Reject anything outside the base64url alphabet up front — `Buffer.from(…,
   // "base64")` is lenient and would silently drop stray characters.
-  if (!/^[A-Za-z0-9_-]+$/.test(b64url)) throw new HandshakeDecodeError()
+  if (!/^[A-Za-z0-9_-]+$/.test(b64url)) throw new WalletError("connect.invalid", INVALID_PACKET)
   let b64 = b64url.replace(/-/g, "+").replace(/_/g, "/")
   while (b64.length % 4) b64 += "="
   return Uint8Array.from(Buffer.from(b64, "base64"))

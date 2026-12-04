@@ -1,16 +1,23 @@
-/** Guards: a backup bug report names the failure and never carries the error's message. */
-import { RotationFlowError } from "@obsidion/front-core"
+/**
+ * Guards: a backup bug report names the failure, carries the passkey snapshot of the attempt it
+ * ended, and never carries the error's message.
+ */
+import { testErrors } from "../../support/errors"
+import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 // Before the report's endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
-import { backupFailure } from "../../../src/features/backupPasskey/backupFailure"
-import { LeftoverPasskeyError } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import { backupFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import {
   failureId,
   sendFailureReport,
-} from "../../../src/features/backupPasskey/screens/FailedScreen/failureReport"
+} from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
+import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
+import { BACKUP_PASSKEY } from "../../support/backupAdd"
+import { testAnalytics } from "../../support/analytics"
 
 const SECRET = "0xfeedface"
 
@@ -18,17 +25,18 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe("a backup bug report", () => {
   it("names the step, the kind and the error, through the leftover wrapper", () => {
-    const error = new RotationFlowError("not-cancellable", SECRET)
-    expect(failureId(backupFailure(new LeftoverPasskeyError(error), "cancel"))).toBe(
-      failureId(backupFailure(error, "cancel")),
+    const error = new WalletError("backupPasskey.notCancellable", SECRET)
+    const leftover = new WalletError("backupPasskey.passkeyLeftover", undefined, { cause: error })
+    expect(failureId(backupFailure(leftover, "cancel", BACKUP_PASSKEY))).toBe(
+      failureId(backupFailure(error, "cancel", BACKUP_PASSKEY)),
     )
-    expect(failureId(backupFailure(error, "cancel"))).toBe(
-      "cancel/not-cancellable/RotationFlowError:not-cancellable",
+    expect(failureId(backupFailure(error, "cancel", BACKUP_PASSKEY))).toBe(
+      "cancel/not-cancellable/WalletError:backupPasskey.notCancellable",
     )
-    expect(failureId(backupFailure("thrown", "add"))).toBe("add/unknown/string")
+    expect(failureId(backupFailure("thrown", "add", BACKUP_PASSKEY))).toBe("add/unknown/string")
   })
 
-  it("sends the failure's id and none of the error's words", async () => {
+  it("sends the failure's id, the attempt's snapshot and none of the error's words", async () => {
     const bodies: string[] = []
     vi.stubGlobal(
       "fetch",
@@ -37,10 +45,24 @@ describe("a backup bug report", () => {
         return new Response(null, { status: 201 })
       }),
     )
-    const failure = backupFailure(new Error(`approve failed for ${SECRET}`), "approve")
-    expect(await sendFailureReport(failure)).toBe(true)
+    const failure = backupFailure(
+      new Error(`approve failed for ${SECRET}`),
+      "approve",
+      BACKUP_PASSKEY,
+    )
+    expect(
+      await sendFailureReport(
+        browserHost(currentSession(), testAnalytics(), testErrors().report).errors,
+        failure,
+      ),
+    ).toBe(true)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(SECRET)
-    expect(JSON.parse(bodies[0]!)).toMatchObject({ message: failureId(failure) })
+    expect(JSON.parse(bodies[0]!)).toMatchObject({
+      message: failureId(failure),
+      diagnostics: {
+        reference: testAnalytics().passkeys.tracker.diagnostics(failure.error).reference,
+      },
+    })
   })
 })

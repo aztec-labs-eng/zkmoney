@@ -4,14 +4,22 @@
  * and the send's operation, which takes what its row shows before proving and advances in place.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { TxInFlightError } from "@obsidion/core/errors"
-import { operationRows, type Session } from "@obsidion/front-core"
+import { closeTestSession } from "../../support/page"
+import { TxInFlightError, WalletError } from "@obsidion/core/errors"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import {
+  createPageWallet,
+  memoryStore,
+  operationRows,
+  service,
+  type Session,
+} from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
 
 const h = vi.hoisted(() => ({
-  announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
   requestAdd: undefined as unknown as MockInstance,
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   addEntry: vi.fn(async (_entry: object) => {}),
@@ -30,19 +38,6 @@ const contacts = {
   removeEntry: h.removeEntry,
 } as never
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  RequestBroadcaster: class {
-    announce = h.announce
-  },
-  trackSubmission: () => ({
-    get txHash() {
-      return h.survivingHash
-    },
-    survived: async () => h.survivingHash ?? null,
-    stop: () => {},
-  }),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   nextOperationId: () => "op",
@@ -57,30 +52,58 @@ vi.mock("@obsidion/core/constants", async (original) => ({
     CANCELLED: "cancelled",
   },
 }))
-vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
-  AztecAddress: { fromStringUnsafe: (s: string) => s },
-}))
-vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
-  getXmtpSender: () => ({}),
-  getXmtpUiState: () => ({}),
-  xmtpUnavailableCode: () => "messaging.starting",
-}))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ subscribe: false, fpcAddress: "0xfpc" }),
-  noteSubscribed: () => {},
-}))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagForCommit: async (_page: unknown, tag: string) =>
-    tag === "stale"
-      ? { status: "staleRollup" }
-      : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
-  resolveTagViaRegistry: async () => ({ status: "resolved" }),
-}))
-const { runContactPay, RecipientNotUpgradedError } = await import(
-  "../../../src/features/contacts/contactPay"
-)
-const { closeSession } = await import("../../../src/session/session")
+const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
 const { openTestSession } = await import("../../support/session")
+const { assignReads } = await import("../../support/fakeReads")
+
+/** Each request the account's client sent. */
+const sent: { peer: string; content: object }[] = []
+
+/** The account's client: every recipient can be messaged, and each request it sends is kept. */
+const xmtpClient = {
+  canMessage: async (addresses: string[]) => Object.fromEntries(addresses.map((a) => [a, true])),
+  sendRequest: async (peer: string, content: object) => {
+    sent.push({ peer, content })
+    return "m1"
+  },
+}
+
+/** Where the Registry resolves every tag but "stale". */
+const ADDR = "0x" + "1a".repeat(32)
+
+/** The send's submission: `h.survivingHash` stands for a hash the node was handed. */
+const reads = {
+  trackSubmission: () => ({
+    get txHash() {
+      return h.survivingHash
+    },
+    survived: async () => h.survivingHash ?? null,
+    stop: () => {},
+  }),
+}
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+
+/** A contact pay with the wallet token's look, over the test's submission. */
+const runContactPay = (
+  args: DistributiveOmit<Parameters<typeof contactPay.runContactPay>[0], "walletAsset">,
+  onStage: Parameters<typeof contactPay.runContactPay>[1],
+) =>
+  contactPay.runContactPay(
+    args.mode === "send" ? { ...args, walletAsset: { logo: "", price: 1 } } : args,
+    onStage,
+    reads as never,
+  )
+
+/** The Registry's answers: a fresh read finds "stale" on another rollup. */
+const registry = {
+  resolveTag: async (tag: string, { fresh }: { fresh: boolean }) =>
+    !fresh
+      ? { status: "resolved" }
+      : tag === "stale"
+      ? { status: "staleRollup" }
+      : { status: "resolved", l2Address: ADDR, xmtpAddress: "0xxmtp" },
+}
 
 let session: Session
 beforeEach(() => {
@@ -90,19 +113,23 @@ beforeEach(() => {
     wallet: { networkId: "0xnet" },
     contractService: {},
     contacts,
+    sponsors: { context: async () => ({ subscribe: false, fpcAddress: "0xfpc" } as never) },
+    xmtpClient,
   })
+  assignReads(session.page.chain, registry)
   h.requestAdd = vi.spyOn(session.requests, "add")
+  sent.length = 0
 })
 afterEach(() => {
   vi.restoreAllMocks()
-  closeSession()
+  closeTestSession()
 })
 /** The send's operation, its record; `nextOperationId` names every one "op". */
 const sendOp = () => operationRecord("op")
 
 const token = {
   fetchTokenInformation: async () => ({
-    address: "0xtoken",
+    address: `0x${"33".repeat(32)}`,
     name: "DAI",
     symbol: "DAI",
     decimals: 18,
@@ -124,14 +151,14 @@ describe("recipient upgrade check", () => {
         },
         () => {},
       ),
-    ).rejects.toBeInstanceOf(RecipientNotUpgradedError)
+    ).rejects.toMatchObject({ code: "contact.notUpgraded" })
     expect(sendOp()).toBeUndefined()
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
   })
 })
 
 describe("request pin", () => {
-  // The registry resolves every tag here to 0xabc.
+  // The registry resolves every tag here to ADDR.
   const pay = (requesterPin: string) =>
     runContactPay(
       {
@@ -147,14 +174,14 @@ describe("request pin", () => {
 
   it("refuses a send whose @tag no longer names the pinned account, before anything is written", async () => {
     vi.clearAllMocks()
-    await expect(pay("0xabd")).rejects.toMatchObject({ code: "contact.requestMismatch" })
+    await expect(pay("0x1b")).rejects.toMatchObject({ code: "contact.requestMismatch" })
     expect(sendOp()).toBeUndefined()
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
   })
 
   it("pays when the pin is the first bytes of the @tag's address, as a Receive code's is", async () => {
     vi.clearAllMocks()
-    await pay("0xAB")
+    await pay("0x1A")
     expect(h.sendTokenSponsored).toHaveBeenCalledOnce()
   })
 })
@@ -169,11 +196,97 @@ describe("contact pay note", () => {
         senderTag: "bob",
         amountDisplay: "5",
         note: "dinner",
+        signal: new AbortController().signal,
       },
       () => {},
     )
-    expect(h.announce.mock.calls[0][0]).toMatchObject({ note: "dinner" })
+    expect(sent[0]?.content).toMatchObject({ note: "dinner" })
     expect(h.requestAdd.mock.calls[0][0]).toMatchObject({ note: "dinner" })
+  })
+
+  it("stops a request whose screen closes while the client builds: nothing goes and no row is stored", async () => {
+    const building = service(
+      "xmtpClient",
+      { from: [], when: memoryStore(false).readonly, retry: "manual" },
+      async () => xmtpClient,
+    )
+    Object.defineProperty(session, "xmtpClient", { configurable: true, value: building })
+    const screen = new AbortController()
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: screen.signal,
+      },
+      () => {},
+    )
+    screen.abort()
+
+    await expect(requested).rejects.toMatchObject({ code: "aborted" })
+    expect(sent).toEqual([])
+    expect(h.requestAdd).not.toHaveBeenCalled()
+  })
+
+  it("stops a request whose screen closes while the account's services build: nothing goes and no row is stored", async () => {
+    const building = service(
+      "token",
+      { from: [], when: memoryStore(false).readonly, retry: "manual" },
+      async () => token,
+    )
+    const waited = vi.spyOn(building, "ready")
+    Object.defineProperty(session, "token", { configurable: true, value: building })
+    const screen = new AbortController()
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: screen.signal,
+      },
+      () => {},
+    )
+    await vi.waitFor(() => expect(waited).toHaveBeenCalled())
+    screen.abort()
+
+    await expect(requested).rejects.toMatchObject({ code: "aborted" })
+    expect(sent).toEqual([])
+    expect(h.requestAdd).not.toHaveBeenCalled()
+  })
+
+  it("asks for the wallet before it waits for the client, so a request goes on a page that never asked", async () => {
+    const page = createPageWallet({ contractService: {} as never })
+    page.openWallet(async () => ({ networkId: "0xnet", pxe: { stop() {} } } as never))
+    const client = service(
+      "xmtpClient",
+      { from: [page.wallet], retry: "manual" },
+      async () => xmtpClient,
+    )
+    Object.defineProperty(session, "wallet", { configurable: true, value: page.wallet })
+    Object.defineProperty(session, "xmtpClient", { configurable: true, value: client })
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: new AbortController().signal,
+      },
+      () => {},
+    )
+
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    await requested
+    expect(page.walletWanted.get()).toBe(true)
+    expect(h.requestAdd).toHaveBeenCalledOnce()
   })
 
   it("persists a send note in the same write as the transaction row", async () => {
@@ -261,10 +374,33 @@ describe("contact pay note", () => {
       },
       () => {},
     )
-    const contact = { name: "alice", address: "0xabc", verified: true, tag: "alice" }
+    const contact = { name: "alice", address: ADDR, verified: true, tag: "alice" }
     expect(h.addOrMergeContact).toHaveBeenCalledWith({ ...contact, autoAdded: true })
     expect(h.addEntry).toHaveBeenCalledWith(contact)
     expect(order).toEqual(["contact, no row", "send, send", "approval"])
+  })
+})
+
+describe("an undelivered request", () => {
+  it("words it from its code and keeps the transport's text as detail only", async () => {
+    vi.spyOn(xmtpClient, "sendRequest").mockRejectedValueOnce(new Error("closed"))
+    const failure = await runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: new AbortController().signal,
+      },
+      () => {},
+    ).catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: "request.undelivered", detail: "closed" })
+    expect((failure as WalletError).data).toBeUndefined()
+    const words = errorCopy(failure)
+    expect(words).toBe(catalogCopy["request.undelivered"])
+    expect(words).not.toContain("{")
+    expect(h.requestAdd).not.toHaveBeenCalled()
   })
 })
 
@@ -280,7 +416,7 @@ it("makes a payee the wallet added a contact once the send lands", async () => {
     },
     () => {},
   )
-  expect(h.approveAutoAdded).toHaveBeenCalledWith("0xabc")
+  expect(h.approveAutoAdded).toHaveBeenCalledWith(ADDR)
   expect(h.addEntry).not.toHaveBeenCalled()
 })
 
@@ -299,7 +435,7 @@ describe("approving an unsaved requester", () => {
 
   it("does not approve them when the send is cancelled before proving", async () => {
     vi.clearAllMocks()
-    const cancelled = new Error("Cancelled")
+    const cancelled = new WalletError("aborted", "Cancelled")
     await expect(
       runContactPay(send, (stage) => {
         if (stage === "proving") throw cancelled
@@ -336,7 +472,10 @@ describe("approving an unsaved requester", () => {
     try {
       h.addOrMergeContact.mockRejectedValueOnce(new Error("contacts unavailable"))
       h.addEntry.mockRejectedValueOnce(new Error("contacts unavailable"))
-      await expect(runContactPay(send, () => {})).resolves.toEqual({ txHash: "0xhash" })
+      await expect(runContactPay(send, () => {})).resolves.toEqual({
+        txHash: "0xhash",
+        contactUnsaved: true,
+      })
       expect(h.addEntry).toHaveBeenCalledOnce()
     } finally {
       warn.mockRestore()
@@ -387,7 +526,7 @@ describe("the row a failed send added", () => {
     } finally {
       h.survivingHash = undefined
     }
-    if (removed) expect(h.removeEntry).toHaveBeenCalledWith({ address: "0xabc" })
+    if (removed) expect(h.removeEntry).toHaveBeenCalledWith({ address: ADDR })
     else expect(h.removeEntry).not.toHaveBeenCalled()
   })
 
@@ -395,10 +534,10 @@ describe("the row a failed send added", () => {
     vi.clearAllMocks()
     await expect(
       runContactPay(send, (stage) => {
-        if (stage === "proving") throw new Error("Cancelled")
+        if (stage === "proving") throw new WalletError("aborted", "Cancelled")
       }),
     ).rejects.toThrow("Cancelled")
-    expect(h.removeEntry).toHaveBeenCalledWith({ address: "0xabc" })
+    expect(h.removeEntry).toHaveBeenCalledWith({ address: ADDR })
   })
 })
 
@@ -432,7 +571,7 @@ describe("contact send cancellation and failure identity", () => {
     await expect(runContactPay(send, () => {})).rejects.toBe(rejection)
     expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({ operationId: "op" })
     // Failed before its proof: kept as the send's history, with no notification.
-    expect(sendOp()).toMatchObject({ kind: "send", state: "failed", error: rejection.message })
+    expect(sendOp()).toMatchObject({ kind: "send", state: "failed", failure: { code: "unknown" } })
     expect(sendOp()?.readAt).toBeDefined()
     expect(operationRows(testOperations().view.get()).records).toEqual([
       expect.objectContaining({ id: "op", status: "failed", failure: { code: "tx.failed" } }),
