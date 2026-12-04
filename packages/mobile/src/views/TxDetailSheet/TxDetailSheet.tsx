@@ -37,7 +37,8 @@ import { copy } from "./TxDetailSheet.copy"
 /**
  * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
  * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
- * place. A deposit no sweep can move says so, and sends the person to the web wallet's Recover.
+ * place. A deposit no sweep can move says so, and offers Recover through the connected wallet beside
+ * the web wallet's Recover.
  */
 export function TxDetailSheet({
   engine,
