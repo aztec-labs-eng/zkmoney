@@ -318,6 +318,8 @@ export default {
   "card.notFound": "This card isn't on your account.",
   "card.vaultTaken": "This card already has a different vault.",
   "card.vaultsUnavailable": "Card vaults aren't available in this version of zk.money yet.",
+  "card.withdrawalNotReady":
+    "Your card vault holds a withdrawal for 5 minutes before it can move. Try again after that.",
   "card.identityUnavailable":
     "Identity verification isn't available in this version of zk.money yet.",
   "withdraw.notSubmitted":

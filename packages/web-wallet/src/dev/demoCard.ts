@@ -132,6 +132,9 @@ export interface DemoCard {
   decide(approved: boolean): void
 }
 
+/** The card vault's withdrawal delay: 300 seconds. */
+const WITHDRAW_DELAY_MS = 300_000
+
 export function demoCard(state: DemoCardState, { now }: { now: () => number }): DemoCard {
   const approved = !["new", "pending", "declined"].includes(state)
   let application: CardApplicationStatus =
@@ -242,10 +245,25 @@ export function demoCard(state: DemoCardState, { now }: { now: () => number }): 
         if (!vault?.set) throw new WalletError("card.notFound", cardId)
         vaults.set(cardId, { ...vault, available: vault.available + amount })
       },
+      // The vault's two steps: a request, and the move after the delay.
       withdraw: async (cardId, amount) => {
         const vault = vaults.get(cardId)
-        if (!vault?.set || vault.available < amount) throw new WalletError("card.notAllowed")
-        vaults.set(cardId, { ...vault, available: vault.available - amount })
+        if (!vault?.set) throw new WalletError("card.notFound", cardId)
+        const { withdrawal, ...funds } = vault
+        if (withdrawal?.amount !== amount) {
+          vaults.set(cardId, {
+            ...funds,
+            withdrawal: { amount, withdrawableAt: now() + WITHDRAW_DELAY_MS },
+          })
+          return
+        }
+        if (now() < withdrawal.withdrawableAt)
+          throw new WalletError(
+            "card.withdrawalNotReady",
+            new Date(withdrawal.withdrawableAt).toISOString(),
+          )
+        if (funds.available < amount) throw new WalletError("card.notAllowed")
+        vaults.set(cardId, { ...funds, available: funds.available - amount })
       },
     }),
   }
