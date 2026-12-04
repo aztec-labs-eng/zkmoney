@@ -10,6 +10,7 @@ import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
 import { copy } from "./contacts.copy.ts"
 import {
+  bubbleLabel,
   counterpartyOf,
   filterContacts,
   headWords,
@@ -232,6 +233,12 @@ test("a stranger's request lists from their chat, in the page's order, once thei
     ],
   )
   assert.deepEqual(nonContactAsks(undefined), [])
+})
+
+test("an open request someone sent reads Requested, and every other bubble keeps the page's words", () => {
+  assert.equal(bubbleLabel(bubble("line-1", asked("req-1"))), "Requested")
+  assert.equal(bubbleLabel(bubble("line-2", { ...asked("req-2")!, incoming: false })), "You owe")
+  assert.equal(bubbleLabel(bubble("paid")), "You owe")
 })
 
 test("the requesters' line names two senders once each, then counts the rest", () => {

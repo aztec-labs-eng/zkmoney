@@ -4,7 +4,7 @@ import { screenFor, type AppScreen } from "./screen.ts"
 import type { WalletState } from "../engineClient/engineClient.ts"
 
 const page = {
-  protocol: 24,
+  protocol: 25,
   build: "b",
   network: "sandbox",
   threads: true,
@@ -19,7 +19,7 @@ const HOME: AppScreen = { name: "home", account }
 const WAY_IN: AppScreen = { name: "wayIn" }
 /** A page bundled from a build before the app's protocol, which posts no version. */
 const UNVERSIONED = { ...READY, account, protocol: undefined } as unknown as WalletState
-const NEWER = { ...READY, account, protocol: 25 } as unknown as WalletState
+const NEWER = { ...READY, account, protocol: 26 } as unknown as WalletState
 /** A page from before a sign-in asked for the @tag its passkey lacks, which the app answers. */
 const OLDER = { ...READY, account, protocol: 19 } as unknown as WalletState
 
@@ -32,7 +32,7 @@ const cases: [what: string, state: WalletState | undefined, AppScreen][] = [
   ["a signed-in account", { ...READY, account }, HOME],
   ["an account whose wallet is restarting", { ...LOADING, account }, HOME],
   ["a page with no protocol version", UNVERSIONED, { name: "outdated", protocol: undefined }],
-  ["a page of a newer protocol", NEWER, { name: "outdated", protocol: 25 }],
+  ["a page of a newer protocol", NEWER, { name: "outdated", protocol: 26 }],
   ["a page of an older protocol", OLDER, { name: "outdated", protocol: 19 }],
 ]
 

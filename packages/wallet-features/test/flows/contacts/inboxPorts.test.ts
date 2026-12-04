@@ -302,6 +302,26 @@ describe("createRequestStoreWrites", () => {
     await receiver.process({ content, sentAt: now + 60_000 })
     expect(remindedAt()).toBe(now)
   })
+
+  it("records no reminder when the request comes again after the phone's clock caught up", async () => {
+    let now = 1_700_000_000_000
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
+    const content = {
+      kind: "request" as const,
+      requestId: "req-replayed",
+      requesterTag: "alice",
+      amountAtomic: "1",
+      decimals: 6,
+      token: TOKEN,
+      networkId: "aztec-dev",
+    }
+    // The phone's clock runs five minutes behind the requester's when the request arrives.
+    await receiver.process({ content, sentAt: now + 300_000 })
+    now += 600_000
+    await receiver.process({ content, sentAt: now - 300_000 })
+    expect(requests.view.get()[0].remindedAt).toBeUndefined()
+  })
 })
 
 describe("createRequestSenderPolicy", () => {

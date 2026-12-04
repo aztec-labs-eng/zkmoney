@@ -41,17 +41,21 @@ export function notificationItem(entry: NotificationEntry): NotificationItem {
   }
 }
 
-/** `asks`: the open requests the account's contacts sent it, newest first. */
+/**
+ * `asks`: the open requests the account's contacts sent it, newest first. `asked`: the ids of every
+ * open request sent to it, once read.
+ */
 export function openNotifications(
   session: Pick<Session, "bell" | "notifications" | "operations" | "db">,
   clock: Pick<Page, "now" | "seconds">,
   asks: ReadonlyStore<readonly ContactAsk[]>,
+  asked: ReadonlyStore<readonly string[] | undefined>,
 ): AccountNotifications {
   const shown = memoryStore(false)
   const flow = openBellFlow({ session, open: shown.readonly, clock }, () => ({}))
   const stop = new AbortController()
   flow.start(stop.signal)
-  const requests = openRequestNotices(asks, session.db)
+  const requests = openRequestNotices(asks, asked, session.db)
   const list = derived(
     [session.bell, requests.list] as const,
     (bell, requests): EngineNotifications => ({

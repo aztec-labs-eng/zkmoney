@@ -57,6 +57,11 @@ export interface StoredRequest {
    * on an incoming one.
    */
   remindedAt?: number
+  /**
+   * An incoming request's newest message, at its sender's time as XMTP gives it, unclamped. A replay
+   * of a message already seen is no later, so it records no reminder.
+   */
+  sentAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
   /** A Receive code minted without an amount: kept out of the requests the feed lists. */
@@ -94,9 +99,11 @@ export interface Requests {
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   decline(id: string): Promise<{ applied: boolean }>
   cancel(id: string): Promise<{ applied: boolean }>
+  /** Its requester cancelled the incoming request. */
+  markCancelReceived(id: string): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
-  /** Its requester sent the incoming request again at `at`, as a reminder. */
-  markReminderReceived(id: string, at: number): Promise<{ applied: boolean }>
+  /** Its requester, `from`, sent the incoming request again at `sentAt`, as a reminder. */
+  markReminderReceived(id: string, reminder: ReminderReceived): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
@@ -156,21 +163,30 @@ export interface RequestsDeps {
   legacy?: Pick<Reads, "get">
 }
 
+/** A request its sender sent again: who sent it, at their time, and the device's time now. */
+export interface ReminderReceived {
+  from: string
+  sentAt: number
+  now: number
+}
+
 /** What the user, or the payer, does to a request. */
 export type RequestEvent =
   | { type: "decline" }
   | { type: "cancel" }
+  | { type: "cancelReceived" }
   | { type: "remind"; at: number }
-  | { type: "reminderReceived"; at: number }
+  | ({ type: "reminderReceived" } & ReminderReceived)
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
- * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded, and only an incoming one receives a reminder, sent after the request and any earlier
- * reminder.
+ * a request that reads pending moves: a declined or cancelled one stays so. Only its requester's
+ * cancel closes an incoming request. Only an outgoing request is reminded, and only an incoming one
+ * receives a reminder, from its requester, sent after the request and any earlier reminder. A
+ * reminder's time is never later than the device's.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -189,12 +205,21 @@ export function requestTransition(
       return { ...row, status: "declined" }
     case "cancel":
       return { ...row, status: "cancelled" }
+    case "cancelReceived":
+      return row.direction === "incoming" ? { ...row, status: "cancelled" } : undefined
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
-    case "reminderReceived":
-      return row.direction === "incoming" && event.at > (row.remindedAt ?? row.createdAt)
-        ? { ...row, remindedAt: event.at }
+    case "reminderReceived": {
+      const at = Math.min(event.sentAt, event.now)
+      // A row saved without its message's time compares the device's times.
+      const later =
+        row.sentAt === undefined
+          ? at > (row.remindedAt ?? row.createdAt)
+          : event.sentAt > row.sentAt
+      return row.direction === "incoming" && lower(row.contactTag) === lower(event.from) && later
+        ? { ...row, remindedAt: at, sentAt: event.sentAt }
         : undefined
+    }
   }
 }
 
@@ -256,7 +281,8 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id) => apply(id, { type: "cancel" }),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
-    markReminderReceived: (id, at) => apply(id, { type: "reminderReceived", at }),
+    markCancelReceived: (id) => apply(id, { type: "cancelReceived" }),
+    markReminderReceived: (id, reminder) => apply(id, { type: "reminderReceived", ...reminder }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
     remove: store.remove,

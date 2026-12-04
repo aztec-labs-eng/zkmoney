@@ -61,11 +61,28 @@ export function payeesOf<P extends SearchPerson>(
   return [...matches, { tag: registered }]
 }
 
-/** The rows a typed send or request offers. `amount` is the intent's amount as the front shows it. */
-export function offersOf(intent: Intent, payees: readonly Payee[], amount: string): Offer[] {
+/**
+ * The rows a typed send or request offers. `shown` writes an amount as the front shows it. A send
+ * without an amount names only its payee, and the pay sheet asks for the amount.
+ */
+export function offersOf(
+  intent: Intent,
+  payees: readonly Payee[],
+  shown: (amount: string) => string,
+): Offer[] {
+  if (intent.kind === "send") {
+    const { kind, amount } = intent
+    return payees.map((to) => ({
+      ...to,
+      kind,
+      title:
+        amount === undefined
+          ? fmt(copy.sendTo, { tag: to.tag })
+          : fmt(copy.send, { amount: shown(amount), tag: to.tag }),
+    }))
+  }
   const { kind } = intent
-  if (kind === "send")
-    return payees.map((to) => ({ ...to, kind, title: fmt(copy.send, { amount, tag: to.tag }) }))
+  const amount = shown(intent.amount)
   if (payees.length === 0) return [{ tag: "", kind, title: fmt(copy.request, { amount }) }]
   return payees.map((from) => ({
     ...from,
