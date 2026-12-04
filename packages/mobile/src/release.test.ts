@@ -88,6 +88,36 @@ test("each EAS profile opens links on its own variant's apex and wallet host, ov
   }
 })
 
+/** The mandatory update check's settings when app.config.ts loads with `env`. */
+function appUpdate(env: Record<string, string>) {
+  const script =
+    'const { extra } = (await import("./app.config.ts")).default; console.log(JSON.stringify(extra.appUpdate))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  return JSON.parse(out) as { minimumVersionUrl: string; stores: { ios: string; android: string } }
+}
+
+test("each EAS profile checks its own tier's minimum and sends an update to its own app's store page", () => {
+  const expected: Record<string, { api: string; package: string }> = {
+    staging: { api: "https://api.staging.zk.money", package: "money.zk.mobile.staging" },
+    production: { api: "https://api.zk.money", package: "money.zk.mobile" },
+  }
+  for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {
+    const { minimumVersionUrl, stores } = appUpdate(profile.env)
+    assert.equal(minimumVersionUrl, `${expected[name].api}/v1/app/minimum-version`, name)
+    assert.match(stores.ios, /^https:\/\/[a-z.]+\.apple\.com\//, name)
+    assert.ok(stores.ios.endsWith(eas.submit[name].ios.ascAppId), name)
+    assert.equal(
+      stores.android,
+      `https://play.google.com/store/apps/details?id=${expected[name].package}`,
+      name,
+    )
+  }
+})
+
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
   const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
   for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {
