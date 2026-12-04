@@ -1494,6 +1494,9 @@ importers:
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../oxide-build
+      '@oxide/noir-contracts.js':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/noir-contracts.js
       '@oxide/oxide-lib-tee':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib-tee
