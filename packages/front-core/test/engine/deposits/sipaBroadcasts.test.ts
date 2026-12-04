@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   openDatabase,
   type Database,
@@ -10,9 +10,10 @@ import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/mem
 import { fixed } from "../../../src/engine/runtime/service"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import {
-  broadcastDeferredError,
+  broadcastDeferral,
   broadcastJob,
   sipaBroadcasts,
+  type BroadcastDeferral,
   type BroadcastExecutor,
   type BroadcastTxState,
 } from "../../../src/engine/deposits/sipaBroadcasts"
@@ -44,10 +45,15 @@ class FakeProver implements BroadcastExecutor {
   /** Each landing its owner recorded, with the hash the chain included when the task sent it. */
   readonly recorded: (BroadcastJob & { txHash?: string })[] = []
   private count = 0
-  /** An error fails the build, before any hash; `fail-after-hash` fails once the node may hold it. */
-  next?: "hang" | "hang-after-hash" | "fail-after-hash" | Error
+  /**
+   * An error fails the build, before any hash; `fail-after-hash` fails once the node may hold it.
+   * A deferral sends nothing.
+   */
+  next?: "hang" | "hang-after-hash" | "fail-after-hash" | Error | BroadcastDeferral
   /** Owner writes still to fail. */
   failRecords = 0
+  /** Landings whose owner records cannot follow yet. */
+  deferRecords = 0
   /** Whether the saved hash was readable from the database when `onTxHash` resolved, per send. */
   readonly hashDurable: boolean[] = []
   constructor(
@@ -55,7 +61,11 @@ class FakeProver implements BroadcastExecutor {
     private readonly saved: (address: string) => Promise<string | undefined>,
   ) {}
   landed = async (job: BroadcastJob) => this.chain.landed.has(job.address)
-  onLanded = (job: BroadcastJob, txHash: string | undefined) => {
+  onLanded = async (job: BroadcastJob, txHash: string | undefined) => {
+    if (this.deferRecords > 0) {
+      this.deferRecords--
+      return broadcastDeferral(clock + 30_000)
+    }
     if (this.failRecords > 0) {
       this.failRecords--
       throw new Error("storage full")
@@ -69,6 +79,7 @@ class FakeProver implements BroadcastExecutor {
     this.next = undefined
     if (next === "hang") return new Promise<string>(() => {})
     if (next instanceof Error) throw next
+    if (typeof next === "object") return next
     await attempt.onTxHash(txHash)
     this.hashDurable.push((await this.saved(job.address)) === txHash)
     if (next === "hang-after-hash") return new Promise<string>(() => {})
@@ -329,7 +340,7 @@ describe("sipaBroadcasts", () => {
     const p = page()
     await p.owe(1)
     for (let i = 0; i < 3; i++) {
-      p.prover.next = broadcastDeferredError(clock + 60_000, "unlock")
+      p.prover.next = broadcastDeferral(clock + 60_000, "unlock")
       await p.drain()
       expect(p.job(1)).toMatchObject({ state: "queued", failures: 0, wait: "unlock" })
       clock += 60_000
@@ -457,6 +468,24 @@ describe("sipaBroadcasts", () => {
     await p.drain()
     expect(p.job(1)).toMatchObject({ state: "queued", retryAt: clock + 5_000 })
     expect(p.prover.recorded).toEqual([])
+    clock += 5_000
+    await p.drain()
+    expect(p.job(1)?.state).toBe("landed")
+    expect(p.prover.sent).toEqual([])
+  })
+
+  it("keeps a landing open, and logs nothing, while its owner's records cannot follow it yet", async () => {
+    const p = page()
+    await p.owe(1)
+    chain.landed.add(address(1))
+    p.prover.deferRecords = 1
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    warn.mockClear()
+    await p.drain()
+    expect(p.job(1)).toMatchObject({ state: "queued", retryAt: clock + 5_000, failures: 0 })
+    expect(p.prover.recorded).toEqual([])
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
     clock += 5_000
     await p.drain()
     expect(p.job(1)?.state).toBe("landed")

@@ -1,9 +1,6 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { Database } from "@obsidion/front-core"
-import {
-  LaptopPasskeyRefusedError,
-  UnsupportedProviderError,
-  extensionAnswersPasskeys,
-} from "@obsidion/passkey-web"
+import { appleRefusedHere, extensionAnswersPasskeys } from "@obsidion/passkey-web"
 import { updateLocalRefusals } from "../storage/deviceKeys"
 
 /**
@@ -18,8 +15,9 @@ export const LOCAL_REFUSAL_LIMIT = 2
 
 /** A refusal another manager's answer causes. Apple Passwords refused here has its own card. */
 export function countsAsLocalRefusal(err: unknown): boolean {
-  if (err instanceof UnsupportedProviderError) return err.kind === "manager"
-  return err instanceof LaptopPasskeyRefusedError && !err.appleRefusedHere
+  if (!(err instanceof WalletError)) return false
+  if (err.code === "passkey.providerUnsupported") return err.data?.kind === "manager"
+  return err.code === "passkey.laptopRefused" && !appleRefusedHere(err)
 }
 
 /** Whether the sheet stops leading with this computer: past the limit, and an extension still answers. */

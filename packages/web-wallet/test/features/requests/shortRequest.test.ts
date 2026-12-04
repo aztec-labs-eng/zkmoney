@@ -35,6 +35,7 @@ import { closeTestSession } from "../../support/page"
 
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
 const USER = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
+const PAYER = AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)
 const TX = `0x${"0c".repeat(32)}`
 const REQUEST = "0x0a1b"
 const BY_ANY_ROOT = "0x132c3179e1b98a786a84be2824a607a50271804d108870905f64b3e80fb5e141"
@@ -75,7 +76,10 @@ const account = { getAddress: () => USER, getAuthProvider: () => authProvider }
 
 /** A wallet whose PXE holds every contract; `send` stands for its `sendTx`. */
 function fakeWallet(send: (options: WalletSendOptions) => Promise<void> = async () => {}) {
-  const sent: { payload: { calls: { name: string }[] }; options: Record<string, unknown> }[] = []
+  const sent: {
+    payload: { calls: { name: string; args: Fr[] }[] }
+    options: Record<string, unknown>
+  }[] = []
   const wallet = {
     pxe: {
       getContractArtifact: async () => ({}),
@@ -167,6 +171,21 @@ describe("announceCode", () => {
       operationId: "op-1",
       onTxHash: op.sent,
     })
+  })
+
+  it("spends the payer's note when another account of the wallet holds it", async () => {
+    session.subscriptionChecks = checksHolding(true)
+    const payer = { getAddress: () => PAYER }
+    const accounts = async () => ({ payer, acting: account })
+    const page = { ...session.page, sponsors: { ...session.page.sponsors, accounts } }
+    const paying = Object.assign(Object.create(session), { page })
+    const { wallet, sent } = fakeWallet()
+    await announceCode({ ...depsOver(wallet), session: paying }, randomLinkKey(), bytes, handle())
+
+    const [{ payload, options }] = sent
+    // The FPC's `user` is `sponsor`'s last argument.
+    expect(payload.calls[0]!.args.at(-1)).toEqual(PAYER.toField())
+    expect(options).toMatchObject({ sendMessagesAs: USER, additionalScopes: [PAYER, USER] })
   })
 
   it("folds the subscribe into the tx when the account holds none, then reads it as held", async () => {

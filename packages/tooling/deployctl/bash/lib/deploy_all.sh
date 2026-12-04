@@ -16,6 +16,7 @@
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/deploy_common.sh"
+source "${DEPLOYCTL}/bash/lib/log_common.sh"
 source "${DEPLOYCTL}/bash/lib/run_tracks.sh"
 
 target="" services="" slot="" dry_run=false promote=false web=false
@@ -75,16 +76,18 @@ check_aws_account
 commit="$(git rev-parse HEAD)"
 echo "deployctl: deploy of ${TARGET} at ${commit}"
 run_dir="" image_context=""
+DEPLOY_LOG_DIR="$(mktemp -d)"
+export DEPLOY_LOG_DIR
 cleanup() {
   stop_tracks stoppable
+  rm -rf "${DEPLOY_LOG_DIR}"
   [ -z "${run_dir}" ] || rm -rf "${run_dir}"
   [ -z "${image_context}" ] || rm -rf "${image_context}"
 }
 trap cleanup EXIT
 trap 'stop_tracks all; exit 130' INT TERM
 
-# The slices, the contracts envelope and the plan go to a directory of this run's own, so an earlier
-# or concurrent run's files cannot be picked up.
+# Keep the slices, contracts envelope and plan separate from earlier and concurrent runs.
 if [ "${writes_slice}" = true ]; then
   network="$(jq -r .network "${TARGET_FILE}")"
   mkdir -p ".deploy-state/${network}"
@@ -95,8 +98,7 @@ if [ "${writes_slice}" = true ]; then
   export DEPLOY_SOURCE_COMMIT="${commit}"
 fi
 
-# A missing image registry fact stands in for "never applied": the same first apply publishes the
-# deploy-state bucket the contracts deploy needs.
+# The first apply creates the image registry and the contracts deploy-state bucket.
 new_tier=false
 [ "${dry_run}" = true ] ||
   [ "$("${DEPLOYCTL}/bash/shared/read_ssm_facts.sh" -o "${TARGET}" backend/ecr-url)" != NONE ] || new_tier=true
@@ -122,15 +124,14 @@ else
 fi
 if [ ${#prepare[@]} -gt 0 ]; then
   need pnpm
-  phase "prepare — ${prepare[*]}"
   # Install scripts never hold the deploy role.
-  env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN ${wallet_env[@]+"${wallet_env[@]}"} \
+  run_logged prepare env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN ${wallet_env[@]+"${wallet_env[@]}"} \
     scripts/bootstrap-worktree.sh "${prepare[@]}"
 fi
 check_tracks
 
 if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${dry_run}" = false ]; then
-  iac/scripts/seed-secrets.sh "${TARGET}"
+  run_logged seed-playground-secrets iac/scripts/seed-secrets.sh "${TARGET}"
   load_playground_env "${TARGET}"
 fi
 
@@ -139,19 +140,19 @@ phase "gates — publish env, deploy params, /obsidion/${TARGET}/*"
 config_profile="${DEPLOYCTL}/bash/config_profile"
 expected_current_etag=""
 if [ "${full_config_profile}" = true ]; then
-  "${config_profile}/check_config_profile_env.sh" "${TARGET}" infra contracts
+  run_logged check-publish-config "${config_profile}/check_config_profile_env.sh" "${TARGET}" infra contracts
   phase "snapshot — config-service current (${TARGET})"
   snapshot="$("${config_profile}/snapshot_config_profile.sh" "${TARGET}")"
   expected_current_etag="$(jq -er .currentEtag <<< "${snapshot}")"
   PREVIOUS_GENERATION_PROFILE="$(jq -r '.previousGenerationProfile // empty' <<< "${snapshot}")"
   export PREVIOUS_GENERATION_PROFILE
-  "${DEPLOYCTL}/bash/config_profile/check_class_release_base.sh" "${TARGET}"
+  run_logged check-class-release "${config_profile}/check_class_release_base.sh" "${TARGET}"
 fi
 [ "${do_contracts}" = false ] || [ "${dry_run}" = true ] ||
-  "${DEPLOYCTL}/bash/contracts/seed_contracts_envelope.sh" "${TARGET}"
-[ "${skip_contracts}${skip_backend}" = truetrue ] || TIER="${TARGET_ENVIRONMENT}" iac/scripts/validate-secrets.sh
+  run_logged seed-contracts "${DEPLOYCTL}/bash/contracts/seed_contracts_envelope.sh" "${TARGET}"
+[ "${skip_contracts}${skip_backend}" = truetrue ] || TIER="${TARGET_ENVIRONMENT}" run_logged validate-secrets iac/scripts/validate-secrets.sh
 [ "${do_contracts}" = false ] || [ "$(jq -r .network "${TARGET_FILE}")" = sandbox ] ||
-  "${DEPLOYCTL}/bash/contracts/check_manifest_factory.sh"
+  run_logged check-factory "${DEPLOYCTL}/bash/contracts/check_manifest_factory.sh"
 check_tracks
 
 # iac/zkmoney-app publishes the facts bus the other layers resolve names from. An applied tier
@@ -162,12 +163,11 @@ check_tracks
 
 # The contract deploy's SSM material, before it sends anything.
 if [ "${do_contracts}" = true ] && { [ -z "${TARGET_DEPLOYMENT}" ] || [ "${do_infra}" = false ]; }; then
-  "${DEPLOYCTL}/bash/contracts/run_contract_deployer.sh" "${TARGET}" --preflight \
+  run_logged contracts-preflight "${DEPLOYCTL}/bash/contracts/run_contract_deployer.sh" "${TARGET}" --preflight \
     ${slot:+--slot "${slot}"} ${dry_flag[@]+"${dry_flag[@]}"}
 fi
 if [ "${full_config_profile}" = true ]; then
-  phase "plan — the profile this deploy must compose (${TARGET})"
-  PLAN_DIR="${plan_dir}" "${DEPLOYCTL}/bash/lib/plan_config_profile.sh" --target "${TARGET}" ${slot:+--slot "${slot}"}
+  PLAN_DIR="${plan_dir}" run_logged plan "${DEPLOYCTL}/bash/lib/plan_config_profile.sh" --target "${TARGET}" ${slot:+--slot "${slot}"}
 fi
 check_tracks
 

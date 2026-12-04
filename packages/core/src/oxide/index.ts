@@ -325,7 +325,6 @@ export function parseDeployment(entry: Record<string, unknown>): {
     feeToken: optionalString(entry.feeToken),
     depositSubsidy: optionalString(entry.depositSubsidy),
     withdrawalSubsidy: optionalString(entry.withdrawalSubsidy),
-    proverSubsidy: optionalString(entry.proverSubsidy),
     plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
     stablecoinWithdrawalExecutor: optionalString(entry.stablecoinWithdrawalExecutor),
     stablecoinWithdrawalSubsidy: optionalString(entry.stablecoinWithdrawalSubsidy),

@@ -1,3 +1,5 @@
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { OxideManifestValidationError } from "@obsidion/core/oxide"
 import {
   ContractService,
   type ContractServiceFactory,
@@ -62,29 +64,30 @@ export function openContractService(deps: OpenContractServiceDeps): Service<Cont
 }
 
 /**
- * Fails once the contract service's manifest client refuses a mainnet manifest (wrong schema,
- * missing field or gitSha mismatch), so the wallet never runs on empty registry rows. A failed
- * fetch is not fatal: the client retries it.
+ * Fails once the pinned policy refuses a mainnet manifest (wrong schema or missing field), so the
+ * wallet never runs on empty registry rows. A failed fetch is not fatal: the tuple's next reader
+ * reads it again.
  */
-export function manifestGate(contractService: Service<ContractService>): Service<true> {
-  return service(
-    "manifestGate",
-    { from: [contractService], retry: "manual" },
-    async ([cs]): Promise<true> => {
-      const client = cs.getOxideClient()
-      if (!client) return true
-      await client.initialize()
-      if (
-        cs.getNetwork() === Network.MAINNET &&
-        !client.getCurrentTuple() &&
-        client.getResolutionState().failureMode === "manifest-incompatible"
+export function manifestGate(
+  network: Network,
+  tuple: { read(): Promise<OxideEnvTuple> },
+): Service<true> {
+  return service("manifestGate", { from: [], retry: "manual" }, async (): Promise<true> => {
+    if (network !== Network.MAINNET) return true
+    const refused = await bestEffort(
+      "config.unread",
+      tuple.read().then(
+        () => undefined,
+        (error: unknown) =>
+          error instanceof OxideManifestValidationError ? error : Promise.reject(error),
+      ),
+    )
+    if (refused)
+      throw new WalletError(
+        "config.invalid",
+        "Mainnet oxide manifest is incompatible (wrong schema or missing required field). " +
+          `Refusing to boot against empty registry rows: ${refused.message}`,
       )
-        throw new WalletError(
-          "config.invalid",
-          "Mainnet oxide manifest is incompatible (wrong schema, missing required field, or " +
-            "gitSha mismatch). Refusing to boot against empty registry rows.",
-        )
-      return true
-    },
-  )
+    return true
+  })
 }
