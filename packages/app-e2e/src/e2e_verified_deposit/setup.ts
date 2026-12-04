@@ -24,17 +24,20 @@ import { VerifiedDepositSIPAFactoryAbi, VerifiedDepositSIPAFactoryBytecode } fro
 import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
 import { DEPOSIT_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { type BroadcastL1Operation, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+import { sipaERC20RecoveryDigest } from '@obsidion/l1-contracts/sipa_recovery.js';
+import { isContractDeployed } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
 import {
   type HeldWitness,
   type SentAuthorization,
   type VerifiedSipa,
+  buildSipaRecoverCall,
   buildVerifiedAuthorization,
   buildVerifiedSweepBroadcast,
   buildVerifiedSweepOperation,
   prepareVerifiedSipa,
   readVerifiedWitness,
-  recoverVerifiedSipa,
 } from '@obsidion/sdk';
 import {
   type Address,
@@ -44,6 +47,7 @@ import {
   createPublicClient,
   decodeFunctionData,
   http,
+  keccak256,
 } from 'viem';
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
@@ -284,17 +288,37 @@ export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
       });
     },
     fund: async (sipa, amount) => waitForL1(l1Client, await plain.token.write.transfer([sipa, amount])),
+    // As the wallet's recovery builds it: the sdk's call, deploying a clone that has no code first.
     recover: async (sipa, target) => {
       const chainId = await l1PublicClient.getChainId();
-      const call = await recoverVerifiedSipa({
-        client: l1PublicClient,
-        sipa,
-        salt: sipa.salt,
-        recoveryAccount: EthAddress.fromString(recovery.owner),
-        token,
-        target,
-        nonce: Fr.random().toString() as Hex,
-        sign: digest => recovery.bootstrap.sign({ hash: accountPersonalSignHash(recovery.owner, chainId, digest) }),
+      const nonce = Fr.random().toString() as Hex;
+      const digest = sipaERC20RecoveryDigest(sipa.sipa, BigInt(chainId), target, token, nonce);
+      const call = buildSipaRecoverCall({
+        deployed: await isContractDeployed(l1PublicClient, sipa.sipa),
+        deployment: {
+          protocol: 'account',
+          sipaFactory: sipa.factory,
+          args: {
+            implementation: await readSIPAImplementation(l1PublicClient, sipa.factory),
+            intentHash: keccak256(sipa.intentData),
+            recoveryCommitment: sipa.recoveryCommitment,
+            resweepable: true,
+          },
+        },
+        recoveries: [
+          {
+            protocol: 'account',
+            sipa: sipa.sipa,
+            token,
+            target,
+            nonce,
+            account: recovery.owner,
+            sharedSecretSalt: sipa.salt.toString() as Hex,
+            signature: await recovery.bootstrap.sign({
+              hash: accountPersonalSignHash(recovery.owner, chainId, digest),
+            }),
+          },
+        ],
       });
       await waitForL1(l1Client, await l1Client.sendTransaction(call));
     },
