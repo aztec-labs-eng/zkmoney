@@ -50,7 +50,9 @@ final class ScrollEdgeEffectView: ExpoView {
     guard let scrollView = host as? UIScrollView ?? host.subviews.lazy.compactMap({ $0 as? UIScrollView }).first else {
       return
     }
-    scrollView.topEdgeEffect.style = .automatic
+    // Soft, not automatic: from the iOS 27 SDK, automatic draws the hard style, an opaque band with a
+    // line along its lower edge, so the bar would stand apart from the page.
+    scrollView.topEdgeEffect.style = .soft
     // Under the band, UIKit draws the effect even at rest, where its own bars draw none.
     offset = scrollView.observe(\.contentOffset, options: .initial) { scrollView, _ in
       let hidden = scrollView.contentOffset.y + scrollView.adjustedContentInset.top <= 0

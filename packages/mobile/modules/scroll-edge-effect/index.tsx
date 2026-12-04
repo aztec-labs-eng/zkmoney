@@ -17,10 +17,11 @@ interface NativeProps {
 let Native: ComponentType<NativeProps> | undefined
 
 /**
- * A band over the top edge of `scrollView` where UIKit draws its scroll edge effect, in the automatic
- * style: the content that scrolls under the band blurs and fades, as it does under a navigation bar,
- * so the controls floating over the band stay clear of it. Before the page scrolls, it shows nothing, as
- * under a navigation bar. `style` places the band. It draws nothing itself and takes no touches.
+ * A band over the top edge of `scrollView` where UIKit draws its scroll edge effect, in the soft
+ * style: the content that scrolls under the band blurs and fades, with no fill and no line, so the
+ * controls floating over the band stay clear of it and the band reads as the page. Before the page
+ * scrolls, it shows nothing, as under a navigation bar. `style` places the band. It draws nothing
+ * itself and takes no touches.
  *
  * The effect is iOS 26's (`UIScrollEdgeElementContainerInteraction`), so render this only there. The
  * native view exists on no other platform, and it loads on the first render.
