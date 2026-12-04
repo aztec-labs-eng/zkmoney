@@ -24,6 +24,8 @@ export const copy = {
     lead: "This {amount} couldn't be added to your balance.",
     body: "It's still at its deposit address, and only you can recover it.",
     next: "Recover it to an Ethereum wallet from zk.money on the web.",
+    /** Instead of `next`, while this phone lacks the details that recovering the deposit needs. */
+    pending: "Recovering it needs details this phone hasn't found yet. Check back later.",
     open: "Recover on web",
     copyAddress: "Copy address",
     copied: "Copied",

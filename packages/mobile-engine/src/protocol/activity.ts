@@ -64,8 +64,10 @@ export type ActivityItem = {
       /**
        * A deposit no sweep can move, marked Needs recovery: the address it sits at, and the web
        * wallet, whose Recover sends it to an Ethereum wallet. The app has no recovery of its own.
+       * `pending` while the page lacks the deposit's message secret, half the recovery key, without
+       * which the web can't recover it either.
        */
-      recovery?: { address: string; url: string }
+      recovery?: { address: string; url: string } | { pending: true }
     }
   | {
       /**

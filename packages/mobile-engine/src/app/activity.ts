@@ -237,8 +237,11 @@ export function activityItems(
             // secret is half the recovery key, so without it the web can't recover the deposit yet.
             ...(record.phase === "recoverable" &&
               !record.direct &&
-              record.messageSecret &&
-              webWallet && { recovery: { address: record.sipaAddress, url: webWallet } }),
+              webWallet && {
+                recovery: record.messageSecret
+                  ? { address: record.sipaAddress, url: webWallet }
+                  : ({ pending: true } as const),
+              }),
           },
         ]
       }

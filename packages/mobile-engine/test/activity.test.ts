@@ -243,7 +243,7 @@ describe("activityItems", () => {
     expect(unfunded).not.toHaveProperty("from")
   })
 
-  it("sends a deposit no sweep can move to the web wallet, with the address it sits at", () => {
+  it("sends a deposit no sweep can move to the web wallet, with the address it sits at, once it can be recovered", () => {
     const sipaAddress = `0x${"87".repeat(20)}` as const
     const web = "https://wallet.test"
     const messageSecret = "0x5ec"
@@ -271,7 +271,7 @@ describe("activityItems", () => {
     })
     expect(swept).not.toHaveProperty("recovery")
     expect(direct).not.toHaveProperty("recovery")
-    expect(undiscovered).not.toHaveProperty("recovery")
+    expect(undiscovered).toMatchObject({ recovery: { pending: true } })
   })
 
   it("links a deposit to the L1 transfer that funded it, where the chain has an explorer", () => {

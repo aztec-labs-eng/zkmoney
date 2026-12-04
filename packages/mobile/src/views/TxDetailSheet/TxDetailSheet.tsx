@@ -166,17 +166,24 @@ export function TxDetailSheet({
               <Text variant="bodyBold">{fill(copy.recovery.lead, { amount })}</Text>{" "}
               {copy.recovery.body}
             </Text>
-            <Text tone="secondary">{copy.recovery.next}</Text>
+            <Text tone="secondary">
+              {"address" in recovery ? copy.recovery.next : copy.recovery.pending}
+            </Text>
           </View>
-          <View style={styles.stack}>
-            <Button title={copy.recovery.open} onPress={() => void Linking.openURL(recovery.url)} />
-            <Button
-              buttonStyle="secondary"
-              icon={copied ? "check" : "copy"}
-              title={copied ? copy.recovery.copied : copy.recovery.copyAddress}
-              onPress={() => void copyAddress(recovery.address)}
-            />
-          </View>
+          {"address" in recovery && (
+            <View style={styles.stack}>
+              <Button
+                title={copy.recovery.open}
+                onPress={() => void Linking.openURL(recovery.url)}
+              />
+              <Button
+                buttonStyle="secondary"
+                icon={copied ? "check" : "copy"}
+                title={copied ? copy.recovery.copied : copy.recovery.copyAddress}
+                onPress={() => void copyAddress(recovery.address)}
+              />
+            </View>
+          )}
         </>
       )}
     </Sheet>
