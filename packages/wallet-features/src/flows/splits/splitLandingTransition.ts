@@ -28,7 +28,7 @@ export type SplitLanding =
 
 export type SplitLandingEvent =
   | { type: "pick"; share: number }
-  | { type: "continue" }
+  | { type: "continue"; share: number }
   | { type: "back" }
   /** Attempt `attempt` starts. A requote keeps the last address on the open sheet. */
   | { type: "crypto"; attempt: number }
@@ -46,7 +46,7 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
     case "pick":
       return s.step === "pick" ? { step: "pick", picked: e.share } : s
     case "continue":
-      return s.step === "pick" && s.picked !== undefined ? { step: "route", share: s.picked } : s
+      return s.step === "pick" ? { step: "route", share: e.share } : s
     case "back":
       if (s.step === "route") return { step: "pick", picked: s.share }
       if (s.step === "account") return { step: "route", share: s.share }

@@ -1,8 +1,9 @@
 /**
  * `/split#<fragment>` (the apex's `/s`): a split bill as a payer opens it. The payer picks their
- * share, or the open place when they are not on the list, then a way to pay it. With an account the
- * share hands off to the contact send screen. Without one they pay by crypto wallet, at an address
- * the requester hears of before it shows, or by one of the requester's own ways, and say so.
+ * share, or the open place when they are not on the list, then a way to pay it. Where the split
+ * names nobody, they take its next open place without a pick. With an account the share hands off
+ * to the contact send screen. Without one they pay by crypto wallet, at an address the requester
+ * hears of before it shows, or by one of the requester's own ways, and say so.
  *
  * The split and the requester's pay details are read from the chain by the link's seed, so a
  * visitor with no account reads them before any PXE boots.
@@ -311,7 +312,7 @@ function SplitLanding({
   )
 }
 
-/** S4: who is splitting, the owed shares to pick from, and who has paid. */
+/** S4: who is splitting, who has paid, and the shares to pick unless the split names nobody. */
 function Picker({
   split,
   picked,
@@ -366,39 +367,41 @@ function Picker({
           count: picker.people,
         })}
       />
-      <div className="ww-choose-name__routes" role="radiogroup" aria-labelledby="ww-split-pick">
-        <p id="ww-split-pick" className="ww-choose-name__label">
-          {copy.whichOne}
-        </p>
-        {picker.choices.map((choice) => (
-          <button
-            key={choice.share}
-            type="button"
-            role="radio"
-            aria-checked={picked === choice.share}
-            className="zkm-btn-reset ww-choose-name__route"
-            onClick={() => flow.pick(choice.share)}
-          >
-            <span className="ww-choose-name__dot" />
-            {"open" in choice ? (
-              <>
-                <IconCircle name="person" size={28} glyphSize={14} />
-                <span>{copy.notOnList}</span>
-              </>
-            ) : (
-              <>
-                <GradientInitialAvatar name={choice.name} size={28} />
-                <span>{choice.name}</span>
-                <b>{choice.amount}</b>
-              </>
-            )}
-          </button>
-        ))}
-      </div>
+      {picker.place === undefined && (
+        <div className="ww-choose-name__routes" role="radiogroup" aria-labelledby="ww-split-pick">
+          <p id="ww-split-pick" className="ww-choose-name__label">
+            {copy.whichOne}
+          </p>
+          {picker.choices.map((choice) => (
+            <button
+              key={choice.share}
+              type="button"
+              role="radio"
+              aria-checked={picked === choice.share}
+              className="zkm-btn-reset ww-choose-name__route"
+              onClick={() => flow.pick(choice.share)}
+            >
+              <span className="ww-choose-name__dot" />
+              {"open" in choice ? (
+                <>
+                  <IconCircle name="person" size={28} glyphSize={14} />
+                  <span>{copy.notOnList}</span>
+                </>
+              ) : (
+                <>
+                  <GradientInitialAvatar name={choice.name} size={28} />
+                  <span>{choice.name}</span>
+                  <b>{choice.amount}</b>
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
       {picker.foot && <p className="ww-invite-modal-foot">{picker.foot}</p>}
       <PrimaryGradientButton
         title={copy.continue}
-        isDisabled={picked === undefined}
+        isDisabled={picked === undefined && picker.place === undefined}
         onClick={flow.next}
       />
     </>

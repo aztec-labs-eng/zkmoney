@@ -224,6 +224,7 @@ const PAY_MOCKS = {
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
   "split": { group: SPLIT, about: "Same amounts, an open place, two paid (try ?tag=)" },
   "split-own": { group: SPLIT, about: "Own amounts, no open place: ask to be added" },
+  "split-nameless": { group: SPLIT, about: "Nobody named: three open places, one paid" },
   "split-settled": { group: SPLIT, about: "Everyone has paid their share" },
 } satisfies Record<string, MockListing>
 

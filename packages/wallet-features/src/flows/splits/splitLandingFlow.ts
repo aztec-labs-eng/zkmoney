@@ -1,9 +1,10 @@
 /**
  * A split's link, as a payer opens it. They pick their share, or the open place when they are not on
- * the list, then a way to pay it. A payer with an account hands the share to the contact send
- * screen. A payer with none pays by crypto wallet at a deposit address the requester was told of,
- * or by one of the requester's own ways and says so. What only the web builds reaches the flow as
- * deps: the rollup the tab verified, and the L1 client over the web's transport.
+ * the list, then a way to pay it. Where the split names nobody, they take its next open place
+ * without a pick. A payer with an account hands the share to the contact send screen. A payer with
+ * none pays by crypto wallet at a deposit address the requester was told of, or by one of the
+ * requester's own ways and says so. What only the web builds reaches the flow as deps: the rollup
+ * the tab verified, and the L1 client over the web's transport.
  */
 import type { PublicClient } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
@@ -16,7 +17,7 @@ import {
   type Split,
 } from "@obsidion/front-core/headless"
 import { decodeLinkFragment, LinkKind } from "@obsidion/sdk"
-import { shareTokens } from "./splitLanding"
+import { shareTokens, splitPicker } from "./splitLanding"
 import type { resolveAccountlessRequest } from "../requests/accountlessRequest"
 import {
   resolvePanel,
@@ -71,7 +72,10 @@ export interface SplitLandingFlow {
   state: ReadonlyStore<SplitLanding>
   start(signal: AbortSignal): void
   pick(share: number): void
-  /** On to the ways to pay the picked share, or with an account, to the send screen. */
+  /**
+   * On with the picked share, or, where the split names nobody, its next open place: to its ways
+   * to pay, or with an account, to the send screen.
+   */
   next(): void
   back(): void
   /** Opens the crypto wallet's pay sheet once its address reached the requester. */
@@ -185,16 +189,18 @@ export function openSplitLandingFlow(
     pick: (share) => dispatch({ type: "pick", share }),
     next() {
       const now = state.get()
-      if (now.step !== "pick" || now.picked === undefined) return
+      if (now.step !== "pick") return
       const { split, signedIn, navigate, link } = latest()
-      if (!signedIn) return dispatch({ type: "continue" })
+      const share = splitPicker(split).place ?? now.picked
+      if (share === undefined) return
+      if (!signedIn) return dispatch({ type: "continue", share })
       const tag = split.requester.tag
       navigate(`/contacts/${encodeURIComponent(tag)}/send`, {
         state: {
           request: {
-            id: splitShareRequestId(seed, now.picked),
+            id: splitShareRequestId(seed, share),
             tag,
-            amount: shareTokens(split, now.picked),
+            amount: shareTokens(split, share),
             source: "link",
             ...(split.requester.address && { requesterPin: split.requester.address }),
             ...(split.note && { note: split.note }),

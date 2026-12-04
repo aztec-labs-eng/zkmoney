@@ -53,6 +53,8 @@ export interface SplitPicker {
   even: boolean
   /** The owed shares on the list, then the open place when one is owed. */
   choices: readonly ShareChoice[]
+  /** The open place a payer takes without being asked who they are: the split names nobody. */
+  place?: number
   /** Who has paid, and where nobody can take an open place, who to ask. */
   foot?: string
 }
@@ -91,6 +93,7 @@ export function splitPicker(split: Split): SplitPicker {
   })
   const open = owed.find(({ s }) => "open" in s.payer)
   const choices: ShareChoice[] = open ? [...listed, { share: open.share, open: true }] : listed
+  const nobodyNamed = split.shares.every(({ payer }) => "open" in payer)
   const total = split.shares.reduce((sum, s) => sum + s.amountAtomic, split.mineAtomic)
   const people = split.shares.length + 1
   const each = evenShare(total, people, split.token.decimals)
@@ -107,6 +110,7 @@ export function splitPicker(split: Split): SplitPicker {
     people,
     even: split.shares.every((s) => s.amountAtomic === each),
     choices,
+    ...(open && nobodyNamed && { place: open.share }),
     ...(foot && { foot }),
   }
 }

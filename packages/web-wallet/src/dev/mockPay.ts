@@ -31,7 +31,7 @@ const REQUEST_ID = `0x00${"5a".repeat(31)}` as Hex
 
 interface MockDef {
   /** A split's link in place of the request: its shares as the list shows them. */
-  split?: "open" | "own" | "settled"
+  split?: "open" | "own" | "nameless" | "settled"
   bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
   /** A payment from this browser may still land. */
   unresolved?: boolean
@@ -71,6 +71,7 @@ export const PAY_MOCKS: Record<PayMockName, MockDef> = {
   },
   "split": { split: "open" },
   "split-own": { split: "own" },
+  "split-nameless": { split: "nameless" },
   "split-settled": { split: "settled" },
 }
 
@@ -78,8 +79,17 @@ const SPLIT_SEED = `0x${"5b".repeat(16)}` as Hex
 const PAY_DETAILS_SEED = `0x${"5c".repeat(16)}` as Hex
 const SHARE = parseUnits("31", 18)
 
-/** The split's shares: Ada and someone off the list have paid, Bo and Sam owe, one place is open. */
+/**
+ * The split's shares: Ada and someone off the list have paid, Bo and Sam owe, one place is open.
+ * A nameless split's three places are all open, and one is paid.
+ */
 function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
+  if (kind === "nameless")
+    return [
+      { payer: { open: true }, amountAtomic: SHARE, state: "paid" },
+      { payer: { open: true }, amountAtomic: SHARE, state: "owed" },
+      { payer: { open: true }, amountAtomic: SHARE, state: "owed" },
+    ]
   if (kind === "own")
     return [
       { payer: { name: "Ada" }, amountAtomic: parseUnits("24", 18), state: "paid" },
