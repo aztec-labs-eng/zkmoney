@@ -9,11 +9,14 @@ import { createContext, useContext } from "react"
 import { sinceLoad } from "../platform/wallClock"
 import { afterAnimations } from "../ui/parts/afterAnimations"
 
+/** One wait the boot screen stands for. `label` replaces the line index.html paints. */
+export type BootHold = { inShell: boolean; covers: boolean; label?: string }
+
 export interface BootScreen {
   /** The app has drawn its first screen, so a screen standing in for it must go. */
   readonly firstScreen: ReadonlyStore<boolean>
   /** Keeps the boot screen up for `copy` until the returned call. */
-  hold(copy: { inShell: boolean; covers: boolean }): () => void
+  hold(copy: BootHold): () => void
 }
 
 const rootShowsText = () => {
@@ -25,7 +28,9 @@ const rootShowsText = () => {
 const SPLASH_MAX_WAIT_MS = 3_000
 
 export function createBootScreen(): BootScreen {
-  const mounted: { inShell: boolean; covers: boolean }[] = []
+  const mounted: BootHold[] = []
+  const label = document.getElementById("boot-splash-label")
+  const painted = label?.textContent ?? ""
   let shown = false
   const firstScreen = memoryStore(false)
   let watch: number | undefined
@@ -41,6 +46,8 @@ export function createBootScreen(): BootScreen {
     document.body.dataset.booting = full ? "full" : "shell"
     if (mounted.some((copy) => copy.covers)) document.body.dataset.bootCovers = ""
     else delete document.body.dataset.bootCovers
+    if (label)
+      label.textContent = [...mounted].reverse().find((copy) => copy.label)?.label ?? painted
   }
 
   /**

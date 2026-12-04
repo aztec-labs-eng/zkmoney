@@ -180,7 +180,7 @@ export function TagSearchBar({
           ))}
           {panel.kind === "looking-up" && (
             <div className="ww-search__row ww-search__row--static">
-              <GradientSpinner size={48} />
+              <GradientSpinner size={44} />
               <span className="ww-search__status">{copy.lookingUp}</span>
             </div>
           )}

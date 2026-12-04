@@ -73,4 +73,20 @@ describe("createBootScreen", () => {
     expect(body.dataset.booting).toBe("full")
     expect(body.dataset.bootLeaving).toBeUndefined()
   })
+
+  it("shows the newest held label, and the painted line once no hold names one", () => {
+    const line = document.createElement("span")
+    line.id = "boot-splash-label"
+    line.textContent = "painted"
+    splash.append(line)
+    const screen = createBootScreen()
+    screen.hold(COPY)
+    const first = screen.hold({ ...COPY, label: "first" })
+    const second = screen.hold({ ...COPY, label: "second" })
+    expect(line.textContent).toBe("second")
+    second()
+    expect(line.textContent).toBe("first")
+    first()
+    expect(line.textContent).toBe("painted")
+  })
 })

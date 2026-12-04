@@ -99,7 +99,7 @@ function LeaveHold() {
   const { leaving } = useSession()
   const state = useStore(leaving)
   if (state === "no") return <Outlet />
-  if (state !== "stuck") return <BootSplash />
+  if (state !== "stuck") return <BootSplash label={logoutCopy.loggingOut} />
   return (
     <div role="alert" data-testid="leave-stuck" style={BOOT_ERROR_LAYOUT}>
       <span className="zkm-type-body" style={{ color: "var(--text-secondary)" }}>
