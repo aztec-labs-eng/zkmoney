@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 25,
+  protocol: 26,
   build: "b",
   network: "sandbox",
   wallet: "ready",
