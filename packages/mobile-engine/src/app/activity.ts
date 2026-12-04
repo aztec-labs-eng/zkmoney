@@ -1,6 +1,5 @@
 // The account's activity: the Session's feed, in the web wallet's words for each row.
-import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
-import { formatUnits } from "viem"
+import type { Network } from "@obsidion/core/constants"
 import {
   chainSeconds,
   derived,
@@ -37,6 +36,7 @@ import {
   depositRow,
   linkRow,
   requestRow,
+  tagPurchaseAmount,
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
@@ -238,7 +238,7 @@ export function activityItems(
           {
             ...base,
             title: copy.counterparty.tagPurchase,
-            amount: `-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`,
+            amount: tagPurchaseAmount(item),
             ...fundingTx(item.record),
             kind: "tagPurchase",
             tag: item.tag,

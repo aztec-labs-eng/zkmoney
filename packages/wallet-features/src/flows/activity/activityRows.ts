@@ -152,6 +152,12 @@ export function depositRow(item: DepositItem, decimals?: number) {
   }
 }
 
+type TagPurchaseItem = Extract<FeedItem, { kind: "tagPurchase" }>
+
+/** A tag purchase row's figure: the tag's price, paid out of the deposit whose row adds it back. */
+export const tagPurchaseAmount = (item: TagPurchaseItem): string =>
+  `-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`
+
 type TxItem = Extract<FeedItem, { kind: "tx" }>
 
 function sendLabel(tx: TokenTransaction, contact: ContactRow | undefined): string {
