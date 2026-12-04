@@ -21,6 +21,7 @@ import {
   nonContactAsks,
   personOf,
   recentOf,
+  requestParty,
   requestersLine,
   rowWords,
   type Person,
@@ -103,6 +104,18 @@ test("a person is saved once the user adds them, not when a transfer filed them"
     saved: false,
     address: "0xc1",
   })
+})
+
+test("a request's sheet names its party as the book does, whatever the case of the tag", () => {
+  const ada = { tag: "ada", who: { title: "Ada", initial: "Ada" }, canPay: true }
+  assert.deepEqual(requestParty(book, { tag: "ada" }), ada)
+  assert.deepEqual(requestParty(book, { tag: "Ada" }), ada)
+  assert.deepEqual(requestParty(book, { tag: "cleo" }), {
+    tag: "cleo",
+    who: { title: "@cleo", initial: "cleo" },
+    canPay: false,
+  })
+  assert.equal(requestParty(book, { tag: "cleo", address: "0xc1" }).canPay, true)
 })
 
 const DEPOSIT = {

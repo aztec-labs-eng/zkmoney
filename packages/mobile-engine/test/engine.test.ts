@@ -96,6 +96,8 @@ const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: t
 const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
   list,
   chats: memoryStore({ byTag: {}, nonContact: [], complete: true }).readonly,
+  asks: memoryStore([]).readonly,
+  asked: memoryStore<string[] | undefined>(undefined).readonly,
   madeLink: () => undefined,
 })
 
@@ -134,7 +136,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   notifications: {
-    list: memoryStore({ items: [] }).readonly,
+    list: memoryStore({ items: [], requests: [] }).readonly,
     action: () => null,
     close: () => {},
   },
@@ -223,7 +225,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 22, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 23, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

@@ -27,6 +27,7 @@ import {
   DECIMALS,
   demoAsks,
   demoChats,
+  demoNotices,
   demoLink,
   demoState,
   type DemoAsk,
@@ -136,6 +137,10 @@ export function createDemoEngineClient(
   let state: WalletState = demoState(start)
   /** The requests in the chats, which the page would read from its store. */
   let asks: DemoAsk[] = demoAsks(start)
+  /** The requests seen in Notifications, and the ones cleared there. */
+  const marks = { read: new Set<string>(), cleared: new Set<string>() }
+  /** Notifications is open: leaving it marks the requests it listed read. */
+  let notificationsShown = false
   /** A payment runs until it lands or fails: the page takes one at a time. */
   let paying = false
   /** Payments begun and links made so far, which number the next. */
@@ -148,12 +153,16 @@ export function createDemoEngineClient(
     for (const listener of listeners) listener()
   }
   const account = () => state.account as Required<WalletAccount>
-  /** Changes the account, and draws the chats again from its activity and the requests. */
+  /** Changes the account, and draws the chats and the requests in Notifications again. */
   const setAccount = (change: (current: Required<WalletAccount>) => WalletAccount) => {
     const next = change(account())
     set({
       ...state,
-      account: { ...next, chats: demoChats(next.activity?.items ?? [], asks, clock.now()) },
+      account: {
+        ...next,
+        chats: demoChats(next.activity?.items ?? [], asks, clock.now()),
+        notifications: { items: [], requests: demoNotices(asks, marks) },
+      },
     })
   }
   /** Changes an open request, or removes it: false when no open one has that id and direction. */
@@ -517,8 +526,19 @@ export function createDemoEngineClient(
       max: "$5,000",
       minutes: 7,
     }),
-    // The demo lists no notifications.
-    notificationsAction: async () => null,
+    // The demo's bell lists no entry of its own, only the requests contacts sent.
+    async notificationsAction(params) {
+      const listed = demoNotices(asks, marks).map(({ id }) => id)
+      if (params.action === "show" || params.action === "hide") {
+        if (notificationsShown && params.action === "hide")
+          for (const id of listed) marks.read.add(id)
+        notificationsShown = params.action === "show"
+      } else if (params.action === "openRequest") marks.read.add(params.id)
+      else if (params.action === "dismissRequest") marks.cleared.add(params.id)
+      else if (params.action === "clear") for (const id of listed) marks.cleared.add(id)
+      setAccount((current) => current)
+      return null
+    },
     storeSubscribe: async () => null,
     storeUnsubscribe: async () => null,
     // The demo's failures are no faults to report: it sends nothing, and Report reads Sent, as the

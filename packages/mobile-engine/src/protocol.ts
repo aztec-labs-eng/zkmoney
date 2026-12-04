@@ -79,8 +79,10 @@ export type * from "./protocol/withdraw"
  * Version 21 adds `chats.nonContact`, the open requests from people outside the contact book.
  * Version 22 adds a deposit's `recovery`: the address a deposit no sweep can move sits at, and the
  * web wallet that recovers it, or `pending` while the page lacks the deposit's recovery details.
+ * Version 23 adds `notifications.requests`, the open requests the account's contacts sent it,
+ * which `notificationsAction` marks read with `openRequest` and clears with `dismissRequest`.
  */
-export type ProtocolVersion = 22
+export type ProtocolVersion = 23
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

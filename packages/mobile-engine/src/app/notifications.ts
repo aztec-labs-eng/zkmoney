@@ -1,4 +1,5 @@
-// The account's bell: the web's bell flow over the Session, with each entry worded on the page.
+// The account's bell: the web's bell flow over the Session, with each entry worded on the page, and
+// beside it the open requests the account's contacts sent it.
 import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
@@ -14,6 +15,7 @@ import {
 } from "@obsidion/wallet-features/flows/notifications/bellFlow"
 import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import type { EngineNotifications, NotificationItem, NotificationsAction } from "../protocol"
+import { openRequestNotices, type ContactAsk } from "./requestNotices"
 
 export interface AccountNotifications {
   list: ReadonlyStore<EngineNotifications>
@@ -54,17 +56,27 @@ export function notificationItem(entry: NotificationEntry): NotificationItem {
   }
 }
 
+/**
+ * `asks`: the open requests the account's contacts sent it, newest first. `asked`: the ids of every
+ * open request sent to it, once read.
+ */
 export function openNotifications(
-  session: Pick<Session, "bell" | "notifications" | "operations">,
+  session: Pick<Session, "bell" | "notifications" | "operations" | "db">,
   clock: Pick<Page, "now" | "seconds">,
+  asks: ReadonlyStore<readonly ContactAsk[]>,
+  asked: ReadonlyStore<readonly string[] | undefined>,
 ): AccountNotifications {
   const shown = memoryStore(false)
   const flow = openBellFlow({ session, open: shown.readonly, clock }, () => ({}))
   const stop = new AbortController()
   flow.start(stop.signal)
+  const requests = openRequestNotices(asks, asked, session.db)
   const list = derived(
-    [session.bell],
-    (bell): EngineNotifications => ({ items: selectBellList(bell).entries.map(notificationItem) }),
+    [session.bell, requests.list] as const,
+    (bell, requests): EngineNotifications => ({
+      items: selectBellList(bell).entries.map(notificationItem),
+      requests,
+    }),
     (a, b) => JSON.stringify(a) === JSON.stringify(b),
   )
   return {
@@ -72,14 +84,25 @@ export function openNotifications(
     action(params) {
       switch (params.action) {
         case "show":
+          shown.set(true)
+          return null
         case "hide":
-          shown.set(params.action === "show")
+          // As the bell's entries, leaving the list marks the requests it showed read.
+          if (shown.get()) requests.read()
+          shown.set(false)
           return null
         case "dismiss":
           flow.dismiss(params.id)
           return null
         case "clear":
           flow.clearAll()
+          requests.clear()
+          return null
+        case "openRequest":
+          requests.read([params.id])
+          return null
+        case "dismissRequest":
+          requests.clear([params.id])
           return null
         case "open": {
           const entry = selectBellList(session.bell.get()).entries.find((e) => e.id === params.id)

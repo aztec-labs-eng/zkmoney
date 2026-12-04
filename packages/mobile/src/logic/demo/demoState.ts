@@ -3,6 +3,7 @@ import type {
   ChatLine,
   EngineChats,
   EngineContact,
+  RequestNotice,
   SignedInAccount,
   TxState,
 } from "@obsidion/mobile-engine/protocol"
@@ -29,9 +30,11 @@ export function atomicOf(amount: string): bigint | undefined {
   return BigInt(`${parts[1]}${fraction.padEnd(DECIMALS, "0")}`)
 }
 
+/** Decimal text such as "12.50" in dollars and cents: "$12.50". */
+const dollarsOf = (text: string) => exactDollars(String(atomicOf(text)), DECIMALS)
+
 /** A row's figure for decimal text such as "12.50", signed as the page signs it: "-$12.50". */
-export const figureOf = (text: string, sign: "+" | "-") =>
-  `${sign}${exactDollars(String(atomicOf(text)), DECIMALS)}`
+export const figureOf = (text: string, sign: "+" | "-") => `${sign}${dollarsOf(text)}`
 
 /** Whom a row names, as the web wallet names a saved contact: their rename, else their @tag. */
 export const titleOf = (tag: string | undefined) =>
@@ -217,6 +220,30 @@ export function demoAsks(now: number): DemoAsk[] {
   ]
 }
 
+/** The demo's requests the person has seen in Notifications, and the ones they cleared there. */
+export interface DemoMarks {
+  read: ReadonlySet<string>
+  cleared: ReadonlySet<string>
+}
+
+/** The open requests contacts sent the user, newest first, as the page's bell lists them. */
+export function demoNotices(
+  asks: readonly DemoAsk[],
+  marks: DemoMarks = { read: new Set(), cleared: new Set() },
+): RequestNotice[] {
+  return asks
+    .filter((ask) => ask.incoming && ask.status === "open" && !marks.cleared.has(ask.id))
+    .sort((a, b) => b.ts - a.ts)
+    .map(({ id, tag, amount, note, ts }) => ({
+      id,
+      tag,
+      amount: dollarsOf(amount),
+      ...(note && { note }),
+      ts,
+      read: marks.read.has(id),
+    }))
+}
+
 /**
  * The demo's chats, which the page builds with the web's contact chat: each person's transfers and
  * requests, oldest first. The demo has no page, so it draws its own sample bubbles.
@@ -268,7 +295,7 @@ export function demoChats(
         id: ask.id,
         day: dayLabel(ask.ts, now),
         time: clock(ask.ts),
-        amount: exactDollars(String(atomicOf(ask.amount)), DECIMALS),
+        amount: dollarsOf(ask.amount),
         ...(ask.note && { memo: ask.note }),
         side: open && !ask.incoming ? "right" : "left",
         label: open
@@ -331,7 +358,7 @@ export function demoState(now: number): WalletState {
         complete: true,
       },
       activity: { items, complete: true },
-      notifications: { items: [] },
+      notifications: { items: [], requests: demoNotices(demoAsks(now)) },
       contacts: { all, l1Wallets: [], recent: recentTags(items, all), complete: true },
       chats: demoChats(items, demoAsks(now), now),
     },
