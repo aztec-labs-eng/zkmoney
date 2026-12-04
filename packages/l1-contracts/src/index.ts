@@ -259,6 +259,7 @@ export * from './swap_on_withdraw.js';
 export * from './cctp_bridge_on_withdraw.js';
 export * from './across_bridge_on_withdraw.js';
 export * from './add_passkey_intent.js';
+export * from './link_sipa.js';
 export { AccountMetadataControllerAbi } from './artifacts.js';
 export { AddPasskeySIPAAbi, AddPasskeySIPABytecode } from './artifacts.js';
 export {

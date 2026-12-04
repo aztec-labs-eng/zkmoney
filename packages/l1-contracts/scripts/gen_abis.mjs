@@ -113,6 +113,9 @@ const TARGETS = {
   MockCurve3Pool: { root: FOUNDRY_OUT, rel: 'MockCurve3Pool.sol/MockCurve3Pool.json' },
   MockUniswapV2Pair: { root: FOUNDRY_OUT, rel: 'MockUniswapV2Pair.sol/MockUniswapV2Pair.json' },
   MockWETH9: { root: FOUNDRY_OUT, rel: 'MockWETH9.sol/MockWETH9.json' },
+  // The link SIPA: an address that pays whoever holds a link's key.
+  LinkSIPA: { root: FOUNDRY_OUT, rel: 'LinkSIPA.sol/LinkSIPA.json' },
+  LinkSIPAFactory: { root: FOUNDRY_OUT, rel: 'LinkSIPAFactory.sol/LinkSIPAFactory.json' },
   // CCTP bridge-on-withdraw feature (disposable — purge these with `src/cctp_bridge_on_withdraw.ts`).
   CCTPBridgeEscrow: { root: FOUNDRY_OUT, rel: 'CCTPBridgeEscrow.sol/CCTPBridgeEscrow.json' },
   CCTPBridgeEscrowFactory: { root: FOUNDRY_OUT, rel: 'CCTPBridgeEscrowFactory.sol/CCTPBridgeEscrowFactory.json' },

@@ -70,6 +70,9 @@ export { MockUniversalRouterAbi, MockUniversalRouterBytecode } from './abis/Mock
 export { MockCurve3PoolAbi, MockCurve3PoolBytecode } from './abis/MockCurve3Pool.js';
 export { MockUniswapV2PairAbi, MockUniswapV2PairBytecode } from './abis/MockUniswapV2Pair.js';
 export { MockWETH9Abi, MockWETH9Bytecode } from './abis/MockWETH9.js';
+// The link SIPA: an address that pays whoever holds a link's key.
+export { LinkSIPAAbi, LinkSIPABytecode } from './abis/LinkSIPA.js';
+export { LinkSIPAFactoryAbi, LinkSIPAFactoryBytecode } from './abis/LinkSIPAFactory.js';
 // CCTP bridge-on-withdraw feature (disposable — purge these with `src/cctp_bridge_on_withdraw.ts`).
 export { CCTPBridgeEscrowAbi, CCTPBridgeEscrowBytecode } from './abis/CCTPBridgeEscrow.js';
 export { CCTPBridgeEscrowFactoryAbi, CCTPBridgeEscrowFactoryBytecode } from './abis/CCTPBridgeEscrowFactory.js';
