@@ -17,6 +17,8 @@ final class AppLifecycle {
   /// Hears that the work the app described ended, and whether it was sent, as the continued
   /// processing task ends, so the app's own Live Activity ends with it.
   var onEnded: (Bool) -> Void = { _ in }
+  /// Hears each proof step the native prover takes, so the app learns how many each kind streams.
+  var onProvedPart: () -> Void = {}
   /// Hears whether iOS holds the work the app described as a continued processing task, which iOS
   /// shows in a Live Activity of its own, so the app's own Live Activity steps aside while it does.
   /// It hears false too once iOS ends the task first or the person stops it, and iOS's card with it.
@@ -119,6 +121,12 @@ final class AppLifecycle {
     if away { watchPage() }
   }
 
+  /// The native prover took one of the proof's steps, which moves iOS's Live Activity bar on.
+  func provedPart() {
+    backgroundTask?.provedPart()
+    onProvedPart()
+  }
+
   /// The native proof ended. A page iOS suspended hears it only once the app returns, so while the
   /// app is away, a step that doesn't follow within `proofSilence` has the Live Activities say to
   /// open the app, which then sends.
@@ -166,7 +174,8 @@ final class AppLifecycle {
     BackgroundTask.log.notice("\(log, privacy: .public)")
     backgroundTask?.show(
       BackgroundTask.Words(
-        title: running.title, subtitle: stalled, done: running.done, total: running.total))
+        title: running.title, subtitle: stalled, done: running.done, total: running.total,
+        bar: running.bar, waiting: running.waiting))
     onStalled()
   }
 

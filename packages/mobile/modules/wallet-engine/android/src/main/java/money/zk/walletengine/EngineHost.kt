@@ -130,6 +130,8 @@ internal class EngineHost(activity: Activity) {
   var onState: (String?) -> Unit = {}
   /** Hears each batch of Store values the app subscribed to, as JSON text. */
   var onStores: (String) -> Unit = {}
+  /** Hears each proof step the native prover took in a streamed proof. */
+  var onProvedPart: () -> Unit = {}
   /** The last state the page posted, for an app that starts listening after it. */
   var state: String? = null
     private set
@@ -367,6 +369,8 @@ internal class EngineHost(activity: Activity) {
     val step = decode(body.optString("step")) ?: return answer(null, "the step is not base64")
     respondHeld(answer) {
       ChonkProver.step(context, step, body.optBoolean("first"))
+      WorkService.provedPart()
+      onProvedPart()
       null
     }
   }

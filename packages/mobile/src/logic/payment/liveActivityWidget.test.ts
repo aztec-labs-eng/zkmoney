@@ -19,6 +19,7 @@ const words = (
 ): LiveNotificationCopy => ({
   title: "Sending $25.00 to @leo",
   subtitle,
+  kind: "send",
   done,
   total: 2,
   stalled: "Open zk.money to finish",
@@ -90,6 +91,7 @@ test("the Live Activity starts with the payment's first words and says each step
         title: "Sending $25.00 to @leo",
         subtitle: "Proving privately…",
         stalled: "Open zk.money to finish",
+        kind: "send",
         done: 0,
         total: 2,
         since,
@@ -102,6 +104,7 @@ test("the Live Activity starts with the payment's first words and says each step
         title: "Sending $25.00 to @leo",
         subtitle: "Sending to the network…",
         stalled: "Open zk.money to finish",
+        kind: "send",
         done: 1,
         total: 2,
         since,

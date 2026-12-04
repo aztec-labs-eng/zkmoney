@@ -13,9 +13,17 @@ import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { followSends } from "./src/logic/payment/sends"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
-import { followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
+import { AWAY, followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
 import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
 import { followShowingWork } from "./src/logic/payment/showingWork"
+import { reached, type EnginePayment } from "./src/logic/payment/payment"
+import {
+  createWorkPace,
+  followWorkPace,
+  progressOf,
+  PROGRESS,
+  workBar,
+} from "./src/logic/payment/workPace"
 import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
 import { Root } from "./src/views/Root/Root"
 
@@ -42,11 +50,37 @@ if (liveActivityWidget) {
   WalletEngine.addListener("onWorkEnded", ({ sent }) => liveActivityWidget.ended(sent))
   WalletEngine.addListener("onWorkHeld", ({ held }) => liveActivityWidget.held(held))
 }
-if (WalletEngine.describeWork)
+// How long each step of each kind of payment takes on this phone, learned from the payments it
+// makes, which the bar of iOS's Live Activity and Android's notification is sized and paced by
+// (src/logic/payment/workPace.ts).
+const workPace = createWorkPace(WalletEngine)
+const timing = followWorkPace(workPace, AppState)
+if (WalletEngine.describeWork) {
+  WalletEngine.addListener("onProvedPart", () => timing.provedPart())
   followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {
-    WalletEngine.describeWork?.(words)
+    const payment = engine.payment.get()
+    const step = payment && reached(payment)
+    timing.saw(words, payment?.since)
+    WalletEngine.describeWork?.(
+      words && {
+        ...words,
+        bar: workBar(workPace.estimate(words.kind, words.total)),
+        // Preparing and the passkey wait on the network and the person, before proving's time.
+        waiting: step === "preparing" || step === "passkey",
+      },
+    )
     liveActivityWidget?.describe(words)
   })
+}
+
+// Wallet's ring on a proving payment, at this phone's pace in front, until the person leaves the
+// app during the step, when that pace no longer says how far it has come.
+const paymentProgress = PROGRESS
+  ? (payment: EnginePayment, now: number) =>
+      timing.leftDuring(payment.since)
+        ? undefined
+        : progressOf(workPace.estimate(payment.kind, AWAY.length), payment.since, now)
+  : undefined
 
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
 // only the phone's settings change (src/logic/payment/showingWork.ts).
@@ -94,6 +128,7 @@ function App() {
         testPasskey={testPasskey}
         askEarly={!left}
         showingWork={showingWork}
+        paymentProgress={paymentProgress}
         demo={{
           open: () => {
             // The demo serves no link: one the phone opens the app with waits for the wallet.

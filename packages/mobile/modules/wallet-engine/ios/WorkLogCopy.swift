@@ -1,3 +1,5 @@
+import Foundation
+
 /// What the `work` log says, in Release too: what the app told the Live Activity, the background
 /// task's start and end, and the page's work while the app is away (docs/mobile/README.md, "Leaving
 /// the app"). Steps and outcomes only, never the words, so each line logs as public.
@@ -21,6 +23,10 @@ enum WorkLogCopy {
 
   static func proofEnded(away: Bool) -> String {
     "the native proof ended, in the background: \(away)"
+  }
+
+  static func stepTook(_ step: Int64, of total: Int64, seconds: Double, parts: Int) -> String {
+    "step \(step) of \(total) took \(String(format: "%.1f", seconds)) s, with \(parts) proof steps"
   }
 
   static func refused(_ reason: String) -> String {

@@ -14,6 +14,8 @@ type Events = {
    * (`AppLifecycle.describedWorkEnded`).
    */
   onWorkEnded(event: { sent: boolean }): void
+  /** The native prover took one of a proof's streamed steps (`AppLifecycle.provedPart`). */
+  onProvedPart(event: Record<string, never>): void
   /**
    * On iOS, whether iOS holds the work the app described as a continued processing task, which it
    * shows in a Live Activity of its own. False before iOS 26, and when iOS refused the task
@@ -115,8 +117,22 @@ declare class WalletEngineModule extends NativeModule<Events> {
       total: number
       outcome?: "sent" | "failed"
       stalled?: string
+      /** The payment's kind, and the bar its steps' usual times draw (`workBar` in `workPace.ts`). */
+      kind: string
+      bar?: {
+        marks: number[]
+        steps: { front: number; away: number; parts?: number }[]
+        waitingEnd: number
+        tail: number
+      }
+      /** The first step waits on the network or the passkey, before its work starts. */
+      waiting?: boolean
     } | null,
   ): void
+  /** How long each payment step took on this phone, as JSON, kept for the next launch. */
+  workPace?(): string | null
+  /** Keeps how long each payment step took on this phone. */
+  setWorkPace?(json: string): void
   /**
    * Whether the phone lets the app show a payment while the person is away from it, read at once:
    * Live Activities on iOS, notifications on Android.

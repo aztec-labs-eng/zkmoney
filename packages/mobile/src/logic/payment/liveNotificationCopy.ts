@@ -1,4 +1,5 @@
 import type {
+  BusyWork,
   EngineContacts,
   EngineL1Wallet,
   PaymentRunningStep,
@@ -18,6 +19,8 @@ import { payeeOf, paymentFigure, reached, sheetBeat, type EnginePayment } from "
 export interface LiveNotificationCopy {
   title: string
   subtitle: string
+  /** The payment's kind, whose steps the app times (`workPace.ts`). */
+  kind: BusyWork
   done: number
   total: number
   outcome?: "sent" | "failed"
@@ -29,7 +32,7 @@ export interface LiveNotificationCopy {
  * The steps the bar counts while the person is away. Preparing and the passkey run with the app in
  * front, so they count as the start of proving (Niall, 2026-12-02).
  */
-const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
+export const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
 
 /**
  * The Live Activity's words for the payment, with its outcome once the node has it or it failed:
@@ -54,6 +57,7 @@ export function liveNotificationCopy(
         ? fill(copy.creating, { amount })
         : copy.liveNotification.title[payment.kind],
     subtitle: copy.beat[sheetBeat(payment)],
+    kind: payment.kind,
     done: sent ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
     total: AWAY.length,
     stalled: copy.liveNotification.stalled,
