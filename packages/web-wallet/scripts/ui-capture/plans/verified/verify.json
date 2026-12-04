@@ -1,0 +1,241 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=requesting",
+  "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=requesting",
+  "ready": {
+    "testId": "credential-row"
+  },
+  "steps": [
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"requesting\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-requesting.png",
+      "state": "Verify sheet: requesting"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=scan"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"scan\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-scan.png",
+      "state": "Verify sheet: scan"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=received"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"phone\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-received.png",
+      "state": "Verify sheet: received"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=proving"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"phone\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-proving.png",
+      "state": "Verify sheet: proving"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=proved"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"phone\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-proved.png",
+      "state": "Verify sheet: proved"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=issuing"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"issuing\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-issuing.png",
+      "state": "Verify sheet: issuing"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=sent"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"issuing\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-tabline--safe"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-sent.png",
+      "state": "Verify sheet: sent"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=done"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"done\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-done.png",
+      "state": "Verify sheet: done"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=declined"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"failed\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-declined.png",
+      "state": "Verify sheet: declined"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none&verifyFixture=failed"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Verify",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"verify-sheet\"][data-step=\"failed\"]"
+    },
+    {
+      "action": "screenshot",
+      "file": "verify-failed.png",
+      "state": "Verify sheet: failed"
+    }
+  ],
+  "finalScreenshot": false
+}

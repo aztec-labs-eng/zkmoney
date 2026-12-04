@@ -1,4 +1,8 @@
-import type { HeldCredential, readCredential as readFromChain } from "@obsidion/sdk"
+import type {
+  HeldCredential,
+  readCredential as readFromChain,
+  readExcludedNationalities as readExcludedFromChain,
+} from "@obsidion/sdk"
 import { WalletError } from "@obsidion/front-core"
 import { fixtureState } from "./control"
 export * from "@obsidion/sdk"
@@ -29,3 +33,6 @@ export const readCredential: typeof readFromChain = async () => {
     left === null ? null : { validUntil: Math.floor(Date.now() / 1000) + left }
   return held
 }
+
+/** The countries the credential's policy excludes, as the verify flow's request reads them. */
+export const readExcludedNationalities: typeof readExcludedFromChain = async () => ["IRN", "PRK"]
