@@ -91,6 +91,7 @@ paylink-refunds.json
 CLAUDE.md
 .mcp.json
 .claude/settings.local.json
+.claude/worktrees/
 res
 .context/
 
