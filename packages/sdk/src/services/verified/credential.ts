@@ -66,22 +66,22 @@ export interface CredentialIssueCall {
  * The `issue` call that gives `account` a credential for `policyId`, for the wallet to send in a
  * transaction of its own. Sent `from: NO_FROM`, the transaction needs `account` in
  * `additionalScopes`, under which the contract reads the capsules and claims the passport. Registers
- * zkPassport's registry at `registry` first, as `issue` checks the proof against it.
+ * zkPassport's registry on the wallet's network first, as `issue` checks the proof against it.
  */
 export async function buildCredentialIssue(
   wallet: ObsidionWallet,
-  contracts: { credentials: AztecAddress; registry: AztecAddress },
+  credentials: AztecAddress,
   account: AztecAddress,
   policyId: number,
   proof: CredentialProof,
 ): Promise<CredentialIssueCall> {
-  const [{ registerZKPassportRegistry, toAztecCapsules }, registryArtifact, contract] =
+  const [{ registerDefaultZKPassportRegistry, toAztecCapsules }, registryArtifact, contract] =
     await Promise.all([
       import("@zkpassport/aztec"),
       getZkPassportRegistryArtifact(),
-      credentialsContract(wallet, contracts.credentials),
+      credentialsContract(wallet, credentials),
     ])
-  await registerZKPassportRegistry(wallet, wallet.node, contracts.registry, registryArtifact)
+  await registerDefaultZKPassportRegistry(wallet, wallet.node, registryArtifact)
   const { calls } = await contract.methods.issue!(account, policyId).request()
-  return { innerCalls: calls, capsules: toAztecCapsules(proof, contracts.credentials, account) }
+  return { innerCalls: calls, capsules: toAztecCapsules(proof, credentials, account) }
 }

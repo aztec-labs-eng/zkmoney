@@ -28,11 +28,10 @@ import copy from "../../verified/verified.copy"
 import type { VerifyPorts } from "./verifiedParts"
 import { CREDENTIAL_FLOW } from "./verifyFlow"
 
-/** Where `issue` goes: the verified bridge's credentials contract and policy, and zkPassport's registry. */
+/** Where `issue` goes: the verified bridge's credentials contract and policy. */
 export interface IssueTarget {
   credentials: string
   policyId: number
-  registry: string
 }
 
 /** What `issue` takes of the session: its signer, its Operations, its page and its sponsors. */
@@ -52,10 +51,7 @@ async function sendIssue(
     await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const { innerCalls, capsules } = await buildCredentialIssue(
     wallet,
-    {
-      credentials: AztecAddress.fromStringUnsafe(target.credentials),
-      registry: AztecAddress.fromStringUnsafe(target.registry),
-    },
+    AztecAddress.fromStringUnsafe(target.credentials),
     user,
     target.policyId,
     proof,

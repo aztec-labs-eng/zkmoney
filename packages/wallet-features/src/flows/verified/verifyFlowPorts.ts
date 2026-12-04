@@ -1,0 +1,62 @@
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { WalletError } from "@obsidion/core/errors"
+import {
+  selectVerifiedRoutes,
+  signerKitOf,
+  type Page,
+  type Session,
+  type VerifiedPage,
+} from "@obsidion/front-core/headless"
+import { readExcludedNationalities, type CredentialProof } from "@obsidion/sdk"
+import copy from "../../verified/verified.copy"
+import { credentialIssue, type IssueSession } from "./credentialIssue"
+import type { VerifyPorts } from "./verifiedParts"
+
+/** What the verify flow takes of a Session. */
+export type VerifySession = IssueSession &
+  Pick<Session, "accountRecord"> & { page: VerifiedPage & Pick<Page, "platform"> }
+
+/**
+ * The verify flow's ports for the session's account. Null for a visitor, and where the features
+ * document has no verified portal, so a view opens the flow only where it is on.
+ */
+export function verifyFlowPorts(session: VerifySession): VerifyPorts<CredentialProof> | null {
+  const portal = session.page.config.features.verifiedPortal
+  if (!portal || !session.accountRecord) return null
+  const verification = async (signal?: AbortSignal) => {
+    const { deployment } = await session.page.chain.oxideDeployment.read(signal)
+    const routes = selectVerifiedRoutes(deployment, portal)
+    if (!routes) throw new WalletError("config.invalid", "the deployment has no verified bridge")
+    return routes.bridge.verification
+  }
+  return {
+    async open(resume, signal) {
+      const [{ credentials, policyId }, { wallet, account }] = await Promise.all([
+        verification(signal),
+        signerKitOf(session, signal),
+      ])
+      const excluded = await readExcludedNationalities(
+        wallet,
+        AztecAddress.fromStringUnsafe(credentials),
+        policyId,
+      )
+      return session.page.platform.zkPassport.open(
+        {
+          account: account.getAddress().toString(),
+          excluded,
+          domain: portal.domain,
+          devMode: portal.devMode ?? false,
+          ...copy.request,
+          ...(resume !== undefined && { resume }),
+        },
+        signal,
+      )
+    },
+    async issue(proof, operationId) {
+      const { credentials, policyId } = await verification()
+      return credentialIssue(session, { credentials, policyId })(proof, operationId)
+    },
+    operations: session.operations,
+    stash: session.page.platform.storage.tabStash,
+  }
+}
