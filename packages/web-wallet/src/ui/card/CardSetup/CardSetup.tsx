@@ -9,6 +9,7 @@ import copy from "@obsidion/wallet-features/card/card.copy"
 import { errorMessage } from "../../../errors/catalog"
 import { CardVaultFailed } from "../CardStatus/CardStatus"
 import styles from "../card.module.css"
+import { PendingWithdrawal } from "../PendingWithdrawal/PendingWithdrawal"
 
 function Failure({ flow, tasks }: { flow: CardFlow; tasks: readonly CardTask[] }) {
   const failure = useStore(flow.state, (s) => s.failure)
@@ -76,7 +77,9 @@ export function ReplaceProgress({
   vaultSet: boolean
 }) {
   const s = useStore(flow.state)
-  const old = oldVaultView(useCardVault(card, from.cardId))
+  const oldRead = useCardVault(card, from.cardId)
+  const old = oldVaultView(oldRead)
+  const oldValue = oldRead.status === "ready" ? oldRead.value : undefined
   const free = old.kind === "funds" ? old.available : 0n
   const figure = vaultFigures({ available: free, held: 0n }).available
   return (
@@ -124,6 +127,8 @@ export function ReplaceProgress({
         <PrimaryGradientButton title={copy.replace.move} isLoading />
       ) : old.kind === "failed" ? (
         <CardVaultFailed card={card} cardId={from.cardId} error={old.error} />
+      ) : oldValue?.set && oldValue.withdrawal ? (
+        <PendingWithdrawal flow={flow} cardId={from.cardId} vault={oldValue} />
       ) : free > 0n ? (
         <PrimaryGradientButton
           title={fmt(copy.replace.moveAction, { amount: figure })}
