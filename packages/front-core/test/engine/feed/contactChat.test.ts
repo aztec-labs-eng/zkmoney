@@ -211,6 +211,22 @@ describe("selectContactChat", () => {
     ])
   })
 
+  it("shows an Ethereum wallet's deposit to the Verified account beside its deposit to Main", () => {
+    const sent = (sipaAddress: string, startTime: number) =>
+      ({
+        sipaAddress,
+        walletAddress: WALLET,
+        phase: "claimed",
+        amount: "20",
+        startTime,
+      } as SipaDeposit)
+    const deposits = [sent("0x1", 2), { ...sent("0x2", 3), verified: { authorizations: [] } }]
+    const ids = chat({ deposits }, [], { address: WALLET, addressKind: "ethereum-l1" }).map(
+      ([id]) => id,
+    )
+    expect(ids).toEqual(["0x1", "0x2"])
+  })
+
   it("shows a deposit credit in its own token's decimals", () => {
     const USDC = "0x0000000000000000000000000000000000000c0c"
     const deposits = [

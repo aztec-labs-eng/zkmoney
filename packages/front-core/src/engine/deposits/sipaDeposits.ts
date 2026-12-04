@@ -303,6 +303,8 @@ export interface SipaDeposit {
   slot?: SipaSlot
   /** The address's broadcast, owed by this wallet until it lands. */
   broadcast?: SipaBroadcast
+  /** Set when the address is created on the verified rail, which publishes no plain broadcast. */
+  verified?: VerifiedRail
 }
 
 /**
@@ -367,6 +369,63 @@ export type BroadcastJob = SipaBroadcast & { address: string }
  */
 export type OwedBroadcast = Pick<SipaBroadcast, "kind" | "source"> &
   Partial<Pick<SipaBroadcast, "shownAt" | "fundedAt" | "operationId" | "republishSince">>
+
+/** A verified address's authorizations, newest last. */
+export interface VerifiedRail {
+  authorizations: VerifiedAuthorization[]
+}
+
+/**
+ * One `DepositAuth.authorize` for the address, and the sweep broadcasts that carry it. The
+ * authorization and each broadcast run as Operations of their own; a step is done once its
+ * Operation settles.
+ */
+export interface VerifiedAuthorization {
+  operationId: string
+  /** Unix seconds, as the portal checks it. */
+  deadline: number
+  /** The largest deposit it admits, raw units of the portal's token. */
+  maxAmount: string
+  authorized?: true
+  /** Carries a checkpoint log witness, which the portal takes until the checkpoint is proven. */
+  log?: VerifiedBroadcast
+  /** Carries an Outbox witness, which the portal takes until the deadline. */
+  outbox?: VerifiedBroadcast
+}
+
+export interface VerifiedBroadcast {
+  operationId: string
+  landed?: true
+}
+
+/** Which witness a verified broadcast carries. */
+export type VerifiedWitness = "log" | "outbox"
+
+/**
+ * Whether a verified address takes deposits at `now`, ms. `ready` once a broadcast of an
+ * authorization still before its deadline has landed; until then the newest such authorization is
+ * `authorizing`, then `publishing`.
+ */
+export type VerifiedReadiness =
+  | { status: "none" }
+  | { status: "authorizing" }
+  | { status: "publishing" }
+  | { status: "ready"; address: Address; /** Unix seconds. */ deadline: number }
+
+export function verifiedReadiness(
+  record: Pick<SipaDeposit, "sipaAddress" | "verified">,
+  now: number,
+): VerifiedReadiness {
+  const live = (record.verified?.authorizations ?? []).filter((a) => a.deadline * 1000 > now)
+  for (let i = live.length - 1; i >= 0; i--) {
+    const { log, outbox, deadline } = live[i]!
+    if (log?.landed || outbox?.landed)
+      return { status: "ready", address: record.sipaAddress, deadline }
+  }
+  const newest = live.at(-1)
+  if (!newest) return { status: "none" }
+  return { status: newest.authorized ? "publishing" : "authorizing" }
+}
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
 export interface SipaSweepRow {

@@ -559,7 +559,7 @@ export function ActivityDetailHost({
           registration: registrationFor(regs, record.sipaAddress),
           now,
         })
-        const bridgeIn = feed.items.flatMap((i) =>
+        const bridgeIn = [...feed.items, ...feed.verified.items].flatMap((i) =>
           i.kind === "deposit" && i.record.sipaAddress === record.sipaAddress && i.bridgeIn
             ? [i.bridgeIn]
             : [],

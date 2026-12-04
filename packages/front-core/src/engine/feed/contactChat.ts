@@ -118,8 +118,9 @@ function depositBubble(record: SipaDeposit): Pick<ChatItem, "role" | "status" | 
   return { role: `received-${role}`, status, amount }
 }
 
+/** What the wallet at `address` sent to Main or the Verified account, and what Main sent it. */
 function l1Items(feed: Feed, address: string): ChatItem[] {
-  return feed.items.flatMap((item): ChatItem[] => {
+  return [...feed.items, ...feed.verified.items].flatMap((item): ChatItem[] => {
     if (item.kind === "deposit") {
       const { record } = item
       // A minted address nothing has funded yet.
