@@ -10,6 +10,9 @@ import type {
   SipaBroadcastWait,
   SipaDeposit,
   SipaSweepRow,
+  VerifiedAuthorization,
+  VerifiedRail,
+  VerifiedWitness,
 } from "./sipaDeposits"
 
 /** The record schema the transition writes: version 2 stamps each sweep with the row it settled on. */
@@ -21,9 +24,12 @@ export const sipaDepositId = (address: string) => address.toLowerCase()
 /** A new record, whole: `phase` is the one it starts in. */
 export type SipaDepositFields = OnNetwork<SipaDeposit>
 
-/** What an observation may set: everything but the claim ledger, which only `claimed` writes. */
+/**
+ * What an observation may set: everything but the claim ledger, which only `claimed` writes, and
+ * the broadcasts.
+ */
 export type SipaObservation = Partial<
-  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "broadcast">
+  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "broadcast" | "verified">
 >
 
 /**
@@ -108,6 +114,20 @@ export type SipaDepositEvent =
   | { type: "broadcastAbandoned" }
   /** Paid again or overdue: the broadcast is owed again, landing only at or after `sinceBlock`. */
   | { type: "broadcastRepublish"; sinceBlock: number; at: number }
+  /** A verified address is authorized again, under a new Operation. */
+  | {
+      type: "verifiedAuthorizing"
+      authorization: Pick<VerifiedAuthorization, "operationId" | "deadline" | "maxAmount">
+    }
+  /** The sweep of the authorization sent by `authorization` is broadcast under a new Operation. */
+  | {
+      type: "verifiedBroadcasting"
+      authorization: string
+      witness: VerifiedWitness
+      operationId: string
+    }
+  /** A verified step's Operation settled. */
+  | { type: "verifiedSettled"; operationId: string }
 
 /**
  * Phases with nothing left to observe: the deposit is credited (`claimed`), abandoned (`failed`), or
@@ -203,7 +223,7 @@ function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaD
       ...fields,
       networkId: fields.networkId.toLowerCase(),
       ...(record.slot ? { slot: record.slot } : {}),
-      broadcast: record.broadcast,
+      ...(fields.verified ? {} : { broadcast: record.broadcast }),
     }
   const filled: Partial<SipaDeposit> = {}
   if (!record.messageSecret && fields.messageSecret) filled.messageSecret = fields.messageSecret
@@ -410,6 +430,71 @@ function broadcastTransition(
   }
 }
 
+type VerifiedEvent = Extract<SipaDepositEvent, { type: `verified${string}` }>
+
+/**
+ * A verified address's next authorizations, `undefined` when the event does not apply. Only the
+ * newest authorization moves, and a step never reopens. A new authorization drops those past their
+ * deadline; an earlier deadline than the newest's is a stale one.
+ */
+function verifiedTransition(
+  rail: VerifiedRail,
+  event: VerifiedEvent,
+  now: number,
+): VerifiedRail | undefined {
+  const { authorizations } = rail
+  const newest = authorizations.at(-1)
+  const replaced = (next: VerifiedAuthorization) => ({
+    ...rail,
+    authorizations: [...authorizations.slice(0, -1), next],
+  })
+  switch (event.type) {
+    case "verifiedAuthorizing": {
+      const { operationId, deadline, maxAmount } = event.authorization
+      if (
+        deadline * 1000 <= now ||
+        (newest && deadline < newest.deadline) ||
+        authorizations.some((a) => a.operationId === operationId)
+      )
+        return undefined
+      return {
+        ...rail,
+        authorizations: [
+          ...authorizations.filter((a) => a.deadline * 1000 > now),
+          { operationId, deadline, maxAmount },
+        ],
+      }
+    }
+    case "verifiedBroadcasting": {
+      const { witness, operationId } = event
+      const job = newest?.[witness]
+      if (
+        !newest?.authorized ||
+        newest.operationId !== event.authorization ||
+        job?.landed ||
+        job?.operationId === operationId ||
+        // A log witness is stale once an Outbox one exists.
+        (witness === "log" && newest.outbox)
+      )
+        return undefined
+      return replaced({ ...newest, [witness]: { operationId } })
+    }
+    case "verifiedSettled": {
+      if (!newest) return undefined
+      if (newest.operationId === event.operationId)
+        return newest.authorized ? undefined : replaced({ ...newest, authorized: true })
+      for (const witness of ["log", "outbox"] as const) {
+        const job = newest[witness]
+        if (job?.operationId === event.operationId)
+          return job.landed
+            ? undefined
+            : replaced({ ...newest, [witness]: { ...job, landed: true } })
+      }
+      return undefined
+    }
+  }
+}
+
 /**
  * A record that holds only `job`: the broadcast of an address with no deposit record yet. Nothing
  * observes it until a creation event fills it in.
@@ -600,8 +685,14 @@ export function sipaDepositTransition(
             endTime: undefined,
           }
         : undefined
+    case "verifiedAuthorizing":
+    case "verifiedBroadcasting":
+    case "verifiedSettled": {
+      const verified = record.verified && verifiedTransition(record.verified, event, now)
+      return verified ? { ...record, verified } : undefined
+    }
     default:
-      return withBroadcast(record, broadcastTransition(record, event))
+      return record.verified ? undefined : withBroadcast(record, broadcastTransition(record, event))
   }
 }
 
