@@ -63,6 +63,7 @@ import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { BridgedPayment, BridgedSession } from "./bridged"
 import { openLinkClaims, type ClaimAccount } from "./linkClaim"
+import { openLinkRequests } from "./linkRequest"
 import { createLinkInbox } from "./links"
 import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
@@ -209,7 +210,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 19
+const PROTOCOL: ProtocolVersion = 20
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -321,16 +322,21 @@ export function createEngine(deps: EngineDeps): Engine {
   const unregistered = memoryStore(false)
   /** When this page began: an Operation begun before it is an earlier page's. */
   const pageStart = deps.now()
-  /** The links the app handed the page, which hold a paylink's fragment for the page's life. */
+  /** The links the app handed the page, which hold a link's fragment for the page's life. */
   const inbox = createLinkInbox()
   const links = openLinkClaims({
-    shown: inbox.shown,
+    shown: derived([inbox.shown], (held) => (held?.kind === "paylink" ? held : undefined)),
     page: derived([wallet], (booted) =>
       booted.status === "ready" ? booted.value.page : undefined,
     ),
     account: derived([opened], (held) => held?.claim),
     now: deps.now,
     failed: (e) => failed(e, "claimPaylink"),
+  })
+  const requests = openLinkRequests({
+    shown: derived([inbox.shown], (held) => (held?.kind === "request" ? held : undefined)),
+    booted: derived([wallet], (booted) => (booted.status === "ready" ? booted.value : undefined)),
+    account: opened,
   })
 
   const state = derived(
@@ -538,7 +544,7 @@ export function createEngine(deps: EngineDeps): Engine {
       if (paying || (!ready && othersRunning(held))) throw new WalletError("operation.running")
       type Paid = { amount: string; tag?: unknown; address?: unknown }
       const { amount, tag: typed, address }: Paid = about?.(params) ?? (params as Paid)
-      const { requestId } = params as { requestId?: unknown }
+      const { requestId, requesterPin } = params as { requestId?: unknown; requesterPin?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
         kind: "begin",
@@ -547,6 +553,7 @@ export function createEngine(deps: EngineDeps): Engine {
         amount,
         ...(tag && { tag }),
         ...(typeof requestId === "string" && requestId && { requestId }),
+        ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
         ...(ready && { startedAt: ready.at }),
       })
@@ -614,7 +621,7 @@ export function createEngine(deps: EngineDeps): Engine {
       )
     },
     (values) => deps.postStores?.(values),
-    { linkClaim: links.view },
+    { linkClaim: links.view, linkRequest: requests.view },
   )
   /** When an Operation ends, the figure and the activity move. */
   const followEndings = (held: OpenedAccount) => {
@@ -950,18 +957,23 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     async readScan({ text }) {
       const reading = await signedIn().readScan(text)
-      // A paylink's fragment stays here, as a link the phone opened does.
-      return reading.kind === "paylink"
-        ? { kind: "paylink", id: inbox.hold(reading.fragment) }
+      // A paylink's or a request's fragment stays here, as a link the phone opened does.
+      return reading.kind === "paylink" || reading.kind === "request"
+        ? { kind: reading.kind, id: inbox.hold(reading) }
         : reading
     },
     openLink: async ({ url }) => (typeof url === "string" ? inbox.open(url) : { kind: "unknown" }),
+    async showLink({ id }) {
+      inbox.show(id)
+      return null
+    },
     async closeLink({ id }) {
       inbox.close(id)
       return null
     },
     async readLinkAgain({ id }) {
-      links.readAgain(id)
+      if (requests.view.get()?.id === id) requests.readAgain(id)
+      else links.readAgain(id)
       return null
     },
     async sendReport({ failure, title }) {
@@ -1000,6 +1012,7 @@ export function createEngine(deps: EngineDeps): Engine {
     close() {
       bridge.close()
       links.close()
+      requests.close()
       stopEndings()
       stopDraft()
       stopBalance()

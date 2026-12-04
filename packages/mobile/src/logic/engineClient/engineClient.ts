@@ -21,7 +21,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 19
+export const PROTOCOL: ProtocolVersion = 20
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -42,7 +42,10 @@ export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccou
 const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats", "notifications"]
 
 /** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
-const PAGE_STORES: readonly string[] = ["linkClaim"] satisfies readonly PageStoreName[]
+const PAGE_STORES: readonly string[] = [
+  "linkClaim",
+  "linkRequest",
+] satisfies readonly PageStoreName[]
 
 /**
  * An account the phone remembers, by its @tag and its passkey's id (base64url). The native module

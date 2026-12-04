@@ -73,8 +73,11 @@ export type * from "./protocol/withdraw"
  * Version 19 gives a request link its short form, as the web's Receive does: Copy and Share call
  * `shareRequestLink`, whose first hand-out publishes it, and the `requestLink` Store says what the
  * code holds and how the publish stands.
+ * Version 20 opens a request link in the page: `openLink` and `readScan` hold it and answer its id,
+ * which a `pay` reading no longer carries as a fragment, and the `linkRequest` Store holds what the
+ * web's checks of it found. `send` and the `paymentRun` carry the link's `requesterPin`.
  */
-export type ProtocolVersion = 19
+export type ProtocolVersion = 20
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
