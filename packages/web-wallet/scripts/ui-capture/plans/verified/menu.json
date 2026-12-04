@@ -1,0 +1,37 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/verified?demo=fresh&flowFixture=success&verifiedFixture=funded",
+  "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=funded",
+  "ready": {
+    "testId": "verified-balance"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open menu",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-sidebar--open"
+    },
+    {
+      "action": "screenshot",
+      "file": "menu-verified.png",
+      "state": "Primary menu open on the Verified account"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close menu",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-sidebar--open",
+      "state": "detached"
+    }
+  ],
+  "finalScreenshot": false
+}

@@ -43,6 +43,12 @@ const FEATURE: OxideFeature = {
   variables: {},
 }
 
+/** The features document's `verifiedPortal`, which binds the feature. */
+export const VERIFIED_PORTAL = {
+  domain: "verified.capture.invalid",
+  oxide: { verified: FEATURE.id },
+}
+
 const TUPLE: OxideEnvTuple = {
   ...DEMO_OXIDE_TUPLE,
   bridgeId: BRIDGE,

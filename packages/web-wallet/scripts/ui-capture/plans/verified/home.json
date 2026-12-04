@@ -1,0 +1,90 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/verified?demo=fresh&flowFixture=success&verifiedFixture=funded",
+  "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=funded",
+  "ready": {
+    "testId": "verified-balance"
+  },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "verified-funded.png",
+      "state": "Verified home with 250 held"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Select account",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "accounts-funded.png",
+      "state": "Account menu listing the Verified account"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty"
+    },
+    {
+      "action": "waitFor",
+      "testId": "verified-balance"
+    },
+    {
+      "action": "screenshot",
+      "file": "verified-empty.png",
+      "state": "Verified home with nothing held"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Select account",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "accounts-empty.png",
+      "state": "Account menu with the Verified account empty"
+    },
+    {
+      "action": "goto",
+      "path": "/?demo=fresh&flowFixture=success&verifiedFixture=empty"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet-balance"
+    },
+    {
+      "action": "screenshot",
+      "file": "main-verified-on.png",
+      "state": "Main with the Verified account on"
+    },
+    {
+      "action": "goto",
+      "path": "/?demo=fresh&flowFixture=success&verifiedFixture=funded"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet-balance"
+    },
+    {
+      "action": "screenshot",
+      "file": "main-verified-funded.png",
+      "state": "Main with the Verified account on and funded"
+    },
+    {
+      "action": "goto",
+      "path": "/?demo=fresh&flowFixture=success"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet-balance"
+    },
+    {
+      "action": "screenshot",
+      "file": "main-verified-off.png",
+      "state": "Main with no Verified account"
+    }
+  ],
+  "finalScreenshot": false
+}
