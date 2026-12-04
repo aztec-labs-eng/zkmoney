@@ -169,6 +169,23 @@ export interface OxideTokenImmutablesData {
   maxNoteAmount: string
 }
 
+/**
+ * What a verified bridge's portal asks of a deposit: an authorization from `depositAuth` for a
+ * holder of a `credentials` credential of `policyId`, up to the limit of `tier`.
+ */
+export interface OxideVerification {
+  /** The L1 VerifiedPortalFactory that deployed the portal. */
+  portalFactory: string
+  /** The L2 ZkPassportCredentials contract. */
+  credentials: string
+  /** The L2 DepositAuth contract. */
+  depositAuth: string
+  policyId: number
+  tier: number
+  /** The tier's limit at the portal, in the portal's base units, as a decimal string. */
+  depositLimit: string
+}
+
 export interface OxideEnvTuple {
   /** The deployment's `label` (its SSM scope and fleet name). */
   version: string
@@ -204,6 +221,8 @@ export interface OxideEnvTuple {
   l2Token: string
   /** The published L2 token values; its name and symbol may differ from the underlying ERC-20. */
   l2TokenImmutables?: Readonly<OxideTokenImmutablesData>
+  /** Present only on a verified bridge. No profile pins one, and no plain bridge list holds one. */
+  verification?: Readonly<OxideVerification>
   /** Public TEE proxy /rpc endpoint for this version's enclave. */
   enclaveUrl: string
   pcr0: string

@@ -4,10 +4,15 @@
 // The manifest names the bridges. The terms (each intent's sweep tip and beneficiary fee, the portal's cap) live on
 // L1; sdk's `readDeploymentTable` reads them into an {@link OxideDeploymentTable}.
 
-import type { OxideEnvTuple, OxideFeature, SipaGeneration } from "../types/index.js"
+import type {
+  OxideEnvTuple,
+  OxideFeature,
+  OxideVerification,
+  SipaGeneration,
+} from "../types/index.js"
 import { sipaGenerations } from "./sipaGenerations.js"
 
-export type { OxideFeature }
+export type { OxideFeature, OxideVerification }
 
 /** The intents a forwarding-table row prices, by the name a SIPA record carries. */
 export type SipaIntentName = "deposit" | "registration" | "add-passkey"
@@ -34,6 +39,11 @@ export interface OxideBridge {
   tuple: OxideEnvTuple
 }
 
+/** A bridge whose portal takes a deposit only with an authorization. */
+export interface OxideVerifiedBridge extends OxideBridge {
+  verification: Readonly<OxideVerification>
+}
+
 /** One deployment: the bridges that share its fleet, its rollup and, for an app, its forwarding table. */
 export interface OxideDeployment {
   label: string
@@ -45,8 +55,10 @@ export interface OxideDeployment {
   sipaGeneration?: SipaGeneration
   /** The token registrations, metadata updates and passkey additions settle in. */
   feeToken?: string
-  /** In manifest order. */
+  /** The plain bridges, in manifest order. */
   bridges: readonly OxideBridge[]
+  /** In manifest order; absent when the deployment lists none. No lookup here reads them. */
+  verifiedBridges?: readonly OxideVerifiedBridge[]
   /** Contracts that serve the bridges beside their portals, in manifest order. */
   features?: readonly OxideFeature[]
 }
@@ -96,11 +108,18 @@ export function bridgeOfTuple(tuple: OxideEnvTuple): OxideBridge {
   }
 }
 
-/** The deployment of parsed bridge entries that share one manifest deployment. */
+/**
+ * The deployment of parsed bridge entries that share one manifest deployment. Its SIPA set is a
+ * plain bridge's: a bridge's own deposit subsidy is part of it.
+ */
 export function deploymentOfTuples(
   tuples: readonly [OxideEnvTuple, ...OxideEnvTuple[]],
 ): OxideDeployment {
-  const [first] = tuples
+  const plain = tuples.filter((tuple) => !tuple.verification)
+  const verified = tuples.flatMap((tuple) =>
+    tuple.verification ? [{ ...bridgeOfTuple(tuple), verification: tuple.verification }] : [],
+  )
+  const first = plain[0] ?? tuples[0]
   const [sipaGeneration] = sipaGenerations(first)
   return {
     label: first.version,
@@ -109,7 +128,8 @@ export function deploymentOfTuples(
     ...(first.forwardingTable ? { forwardingTable: first.forwardingTable } : {}),
     ...(sipaGeneration ? { sipaGeneration } : {}),
     ...(first.feeToken ? { feeToken: first.feeToken } : {}),
-    bridges: tuples.map(bridgeOfTuple),
+    bridges: plain.map(bridgeOfTuple),
+    ...(verified.length ? { verifiedBridges: verified } : {}),
     ...(first.features?.length ? { features: first.features } : {}),
   }
 }
@@ -126,7 +146,10 @@ export function bridgeByPortal(
   return deployment.bridges.find((bridge) => sameAddress(bridge.portal, portal))
 }
 
-/** The bridge `feature` binds in `role`. Absent when the feature binds no bridge in that role, or one of another deployment. */
+/**
+ * The plain bridge `feature` binds in `role`. Absent when the feature binds no bridge in that
+ * role, one of another deployment, or a verified one.
+ */
 export function featureBridge(
   deployment: OxideDeployment,
   feature: Pick<OxideFeature, "bridges">,

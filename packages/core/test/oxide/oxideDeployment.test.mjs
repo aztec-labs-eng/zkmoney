@@ -11,13 +11,16 @@ import {
   feeTokenRow,
   featureBridge,
   loadOxideDeployment,
+  migrationSources,
   oxideManifestDeployments,
   pinnedEntryPolicy,
   pinnedOxideDeployment,
+  retiredRollupSources,
   rowSweepFee,
   sipaIntentBridge,
   sipaIntentRow,
   tableRowByPortal,
+  verifiedRoutes,
 } from "../../dist/oxide/index.js"
 
 const GIT_SHA = "c92f24e54e11222d5255e653d673851122cbbf04"
@@ -446,4 +449,134 @@ test("the mainnet gate holds a deployment with a forwarding table to a non-zero 
     pinned({ forwardingTable: undefined, resolverOperator: undefined }).resolverOperator,
     undefined,
   )
+})
+
+const VDAI_PORTAL = "0x3E6142c98D83c8D14b09668d90583E940A646458"
+const VERIFICATION = {
+  portalFactory: `0x${"f6".repeat(20)}`,
+  credentials: l2("c1"),
+  depositAuth: l2("d1"),
+  policyId: 0,
+  tier: 0,
+  depositLimit: "20000000000000000000000",
+}
+const VERIFIED_SET = {
+  depositSIPAFactory: `0x${"5f".repeat(20)}`,
+  forwardingTable: `0x${"fc".repeat(20)}`,
+  depositSIPAImplementation: `0x${"5e".repeat(20)}`,
+}
+
+const verifiedFeature = (bridges = { verified: "brg-vdai-v6" }, contracts = VERIFIED_SET) => ({
+  project: "verified",
+  bridges,
+  contracts,
+})
+
+/** `twoBridges` with a verified DAI bridge listed first, and the feature that binds it. */
+const withVerified = (verification = VERIFICATION) => {
+  const manifest = twoBridges()
+  manifest.deployments[0].bridges.unshift({
+    ...bridge("vdai", DAI, VDAI_PORTAL, "c3"),
+    verification,
+  })
+  manifest.deployments[0].features = { "fea-verified-v6": verifiedFeature() }
+  return manifest
+}
+
+test("a verified bridge parses beside the plain ones, and no plain reader lists it", async () => {
+  const mainnet = await loadOxideDeployment({
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: DAI_PORTAL,
+    network: Network.MAINNET,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => withVerified() }),
+  })
+
+  for (const deployment of [
+    pinnedOxideDeployment(withVerified(), { portal: DAI_PORTAL }).deployment,
+    oxideManifestDeployments(withVerified())[0],
+    mainnet.deployment,
+  ]) {
+    assert.deepEqual(
+      deployment.verifiedBridges.map((b) => [b.portal, b.verification]),
+      [[VDAI_PORTAL, VERIFICATION]],
+    )
+    assert.deepEqual(
+      deployment.bridges.map((b) => b.portal),
+      [DAI_PORTAL, USDC_PORTAL],
+    )
+    assert.equal(bridgeByToken(deployment, DAI)?.portal, DAI_PORTAL)
+    assert.equal(bridgeByPortal(deployment, VDAI_PORTAL), undefined)
+    assert.equal(featureBridge(deployment, deployment.features[0], "verified"), undefined)
+  }
+})
+
+test("a verified bridge is no migration or retired-rollup source", () => {
+  const EUR_PORTAL = `0x${"3e".repeat(20)}`
+  const VEUR_PORTAL = `0x${"4f".repeat(20)}`
+  const manifest = withVerified()
+  manifest.deployments.push({
+    ...shared,
+    label: "v5.0.0",
+    rollupVersion: "1",
+    accountFactory: `0x${"af".repeat(20)}`,
+    namePortal: `0x${"9a".repeat(20)}`,
+    bridges: [
+      bridge("eur", USDC, EUR_PORTAL, "e5"),
+      { ...bridge("veur", USDC, VEUR_PORTAL, "f6"), verification: VERIFICATION },
+    ],
+  })
+  const { pinned } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+  const selected = new Set([VDAI_PORTAL, EUR_PORTAL, VEUR_PORTAL].map((p) => p.toLowerCase()))
+
+  assert.deepEqual(
+    retiredRollupSources(manifest, pinned.tuple).map((t) => t.portal),
+    [EUR_PORTAL],
+  )
+  assert.deepEqual(
+    migrationSources(manifest, pinned.tuple, selected).map((t) => t.portal),
+    [EUR_PORTAL],
+  )
+})
+
+test("a malformed verification fails its deployment rather than read as plain", () => {
+  for (const verification of [
+    null,
+    { ...VERIFICATION, depositAuth: l2("00") },
+    { ...VERIFICATION, depositLimit: "0" },
+  ]) {
+    assert.throws(
+      () => pinnedOxideDeployment(withVerified(verification), { portal: DAI_PORTAL }),
+      OxideManifestValidationError,
+    )
+    assert.deepEqual(oxideManifestDeployments(withVerified(verification)), [])
+  }
+})
+
+test("verifiedRoutes reads the verified bridge its feature binds and the SIPA set it names", () => {
+  const { deployment } = pinnedOxideDeployment(withVerified(), { portal: DAI_PORTAL })
+  const routes = verifiedRoutes(deployment, deployment.features[0])
+
+  assert.equal(routes.id, "fea-verified-v6")
+  assert.equal(routes.bridge.portal, VDAI_PORTAL)
+  assert.deepEqual(routes.bridge.verification, VERIFICATION)
+  assert.deepEqual(routes.sipaGeneration, VERIFIED_SET)
+})
+
+test("verifiedRoutes refuses a feature that binds no verified bridge of its deployment", () => {
+  const { deployment } = pinnedOxideDeployment(withVerified(), { portal: DAI_PORTAL })
+  const cases = [
+    [verifiedFeature({ verified: "brg-dai-v6" }), /binds plain bridge brg-dai-v6/],
+    [verifiedFeature({ verified: "brg-gone-v6" }), /binds brg-gone-v6, which v6.0.0 does not/],
+    [verifiedFeature({}), /binds no verified bridge/],
+    [{ ...verifiedFeature(), project: "swap" }, /is a swap feature/],
+    [verifiedFeature(undefined, { ...VERIFIED_SET, forwardingTable: TABLE }), /plain forwarding/],
+    [verifiedFeature(undefined, { ...VERIFIED_SET, depositSIPAFactory: undefined }), /SIPAFactory/],
+  ]
+
+  for (const [feature, error] of cases) {
+    assert.throws(
+      () => verifiedRoutes(deployment, { id: "fea-verified-v6", variables: {}, ...feature }),
+      (err) => err instanceof OxideManifestValidationError && error.test(err.message),
+    )
+  }
 })
