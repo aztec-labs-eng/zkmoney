@@ -33,6 +33,7 @@ We want to broadcast on Aztec L2 because we commonly send a private log with inf
 
 Other than this, the relayer behaves just like an ERC4337 relayer: it is not trusted and it is profit-motivated.
 It simulates an operation and submits it on L1 only if it is profitable to do so.
+Until the new relayer model goes live, the prod relayers run with `--allow-unprofitable`: they submit every operation that simulates without a revert, whatever it pays.
 
 There will be multiple relayers in competition with each other.
 Hence we do not need to worry about relaying liveness, and a relayer can treat each operation as an ephemeral piece of data: if the operation is dropped from its db/memory for whatever reason, a different relayer will relay it.

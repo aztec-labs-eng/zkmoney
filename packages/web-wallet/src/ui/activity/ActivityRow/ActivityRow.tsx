@@ -510,12 +510,7 @@ function DepositRow({ item, now }: { item: Of<"deposit">; now: number }) {
           ? arriving.net !== undefined
             ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
             : ""
-          : depositRowAmount(
-              record,
-              !!offer,
-              host.depositDecimals(record.tokenAddress),
-              item.tagPrice,
-            )
+          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress))
       }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
       avatar={
@@ -675,18 +670,6 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
       )
     case "deposit":
       return <DepositRow item={item} now={today} />
-    case "tagPurchase":
-      return (
-        <ActivityListRow
-          counterparty={copy.counterparty.tagPurchase}
-          counterpartyBadge={fmt(copy.counterparty.tag, { tag: item.tag })}
-          timestamp={rowTimestamp(item.ts + 1, today)}
-          amount={`-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`}
-          avatarIcon="at"
-          onClick={() => host.open({ kind: "tag", address: depositDetailId(item) })}
-          ariaLabel={copy.aria.tagPurchase}
-        />
-      )
     case "registration": {
       const entry = host.registration
       return entry ? (

@@ -60,10 +60,7 @@ import {
   type PreparedBackupRotation,
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
-import {
-  RevertingSweepError,
-  UnprofitableSweepError,
-} from "../../src/oxide/tip/l1OperationQuote.js"
+import { RevertingSweepError } from "../../src/oxide/tip/l1OperationQuote.js"
 import { sameAddress } from "../../src/oxide/address.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
@@ -1018,10 +1015,9 @@ describe("buildBackupSweep", () => {
 })
 
 describe("backupSweepRefused", () => {
-  it("counts a dead route and a sweep that reverts or underpays, not a read that failed", () => {
+  it("counts a dead route and a sweep that reverts, not a read that failed", () => {
     expect(backupSweepRefused(new RotationRouteNotLiveError("no row"))).toBe(true)
     expect(backupSweepRefused(new RevertingSweepError("reverts", new Error("revert")))).toBe(true)
-    expect(backupSweepRefused(new UnprofitableSweepError(1n, 2n))).toBe(true)
     expect(backupSweepRefused(new Error("fetch failed"))).toBe(false)
   })
 })
