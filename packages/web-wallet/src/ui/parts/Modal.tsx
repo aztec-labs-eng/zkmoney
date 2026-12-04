@@ -19,6 +19,7 @@ import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 import { useDialogLayers, type DialogLayers } from "../../app/dialogLayers"
+import { useSheetAttention } from "./AttentionProvider/AttentionProvider"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -296,6 +297,7 @@ export function ModalFrame({
 }) {
   const { overlay, closing, opened, paused, cleanupCloseEvents, suspended, layers } =
     useDialogFocus()
+  useSheetAttention()
   const setOverlay = useCallback(
     (node: HTMLDialogElement | null) => {
       overlay.current = node

@@ -24,18 +24,17 @@ import { useOpenSession, useSession, useSessionKey } from "../../../session/sess
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
+import { useAttention } from "../../parts/AttentionProvider/AttentionProvider"
 import styles from "./NotificationsBell.module.css"
 
 function BellButton({
   label,
   expanded,
-  ring,
   unread,
   onClick,
 }: {
   label: string
   expanded: boolean
-  ring?: "is-tab-bound" | "is-safe"
   unread: boolean
   onClick: () => void
 }) {
@@ -46,7 +45,6 @@ function BellButton({
       ariaLabel={label}
       expanded={expanded}
       onClick={onClick}
-      overlay={ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
       badge={unread && <span className={styles.notificationsBellDot} />}
     />
   )
@@ -77,7 +75,10 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, unreadCount } = useNotificationList(scope)
-  const flow = useScreenFlow({ scope }, (latest) =>
+  const { sheetOpen, noticeShown } = useAttention()
+  // One thing asks at a time: an open sheet, then the keep-open notice, then the toasts.
+  const held = sheetOpen || noticeShown
+  const flow = useScreenFlow({ scope, held }, (latest) =>
     openBellFlow({ session, open: session.page.notificationsOpen, clock: session.page }, latest),
   )
   const inScope = (op: { operationId: string } | undefined) =>
@@ -85,13 +86,13 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
   // Every unfinished operation, including a sent one this page no longer runs.
   const running = useOperationsInProgress(useOpenSession()).some(inScope)
   const tabBound = inScope(useTabBoundOperation(useOpenSession()))
-  // A live notification (a registration sweeping, a deposit in flight) spins the bell too, so its
-  // progress reads off the icon the same way a running operation does.
+  // A live notification (a registration sweeping, a deposit in flight) labels the bell too, the same
+  // way a running operation does. The bell shows nothing else for them: only its unread dot.
   const hasPending = entries.some((e) => e.pending)
   const spinning = running || hasPending
   const close = useCallback(() => setOpen(false), [setOpen])
 
-  const toast = useStore(flow.state, (t) => t.queue[0] ?? null)
+  const toast = useStore(flow.state, (t) => (t.held ? null : t.queue[0] ?? null))
   const openToast = () => {
     if (!toast) return
     flow.opened(toast)
@@ -144,7 +145,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
 
   return (
     <div className={styles.notificationsAnchor} ref={anchorRef}>
-      <Opened key={scope?.key} fire={flow.relist} />
+      <Opened key={`${scope?.key ?? ""}:${held}`} fire={flow.relist} />
       <BellButton
         label={
           spinning
@@ -156,7 +157,6 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
             : copy.bell.label
         }
         expanded={open}
-        ring={spinning ? (tabBound ? "is-tab-bound" : "is-safe") : undefined}
         unread={unreadCount > 0}
         onClick={() => (open ? close() : setOpen(true))}
       />

@@ -10,6 +10,7 @@ import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { useKeepOpenNotice } from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { TabPlace } from "../TabLine"
 import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
+import { useAttention, useNoticeAttention } from "../../parts/AttentionProvider/AttentionProvider"
 import styles from "./KeepOpenNotice.module.css"
 
 const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
@@ -18,20 +19,23 @@ const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
  * Says at the top of every page that closing it now would stop a transaction, then that it is sent.
  * Under the shell it sits in `slot`, the room its top bar leaves; elsewhere a phone gets a
  * notification card over the top and a desktop a tab hanging from the window's top edge. A tap
- * shrinks the phone card to a strip on the top edge; the browser tab's title says it too.
+ * shrinks the phone card to a strip on the top edge; the browser tab's title says it too. An open
+ * sheet hides it, since the sheet says the same; the tab's title still does.
  */
 export function KeepOpenNotice({ slot = null }: { slot?: HTMLElement | null }) {
   return useOpenSession() ? <Notice slot={slot} /> : null
 }
 
 function Notice({ slot }: { slot: HTMLElement | null }) {
-  const notice = useKeepOpenNotice(useSession())
+  const current = useKeepOpenNotice(useSession())
+  const notice = useAttention().sheetOpen ? undefined : current
+  useNoticeAttention(notice !== undefined)
   const phone = usePhoneLayout()
   const [shrunk, shrink] = useState<string>()
   const place: TabPlace = useSession().account ? "tab" : "page"
-  const keep = notice?.line === "keep"
-  const live = notice ? flowCopy(notice.operation.flow).live : ""
-  const title = notice && (keep ? fmt(copy.tabTitle.keep, { live }) : copy.tabTitle.safe)
+  const keep = current?.line === "keep"
+  const live = current ? flowCopy(current.operation.flow).live : ""
+  const title = current && (keep ? fmt(copy.tabTitle.keep, { live }) : copy.tabTitle.safe)
   useDomEffect(() => {
     if (!title) return
     const was = document.title

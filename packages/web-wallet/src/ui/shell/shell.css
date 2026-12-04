@@ -5858,32 +5858,10 @@ details[open] .ww-withdraw__warning-chevron {
 .zkm-btn-reset.ww-txd__all {
   line-height: 20px;
 }
-/* The bell while a transaction is in progress: gold while the tab must stay open, green after. */
-:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {
-  position: absolute;
-  inset: 4px;
-  border-radius: 9999px;
-  border: 2px solid transparent;
-  pointer-events: none;
-  animation: ww-bell-ring-spin 1.2s linear infinite;
-  will-change: transform;
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring.is-tab-bound {
-  border-top-color: var(--accent-gold);
-  border-right-color: var(--accent-gold);
-}
-:is(.ww-shell, .ww-invite) .ww-notifications__bell-ring.is-safe {
-  border-top-color: var(--accent-green);
-  border-right-color: var(--accent-green);
-}
+/* The deposit address sheet's coin ring spins on this. */
 @keyframes ww-bell-ring-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(.ww-shell, .ww-invite) .ww-notifications__bell-ring {
-    animation: none;
   }
 }
 /* Hangs from the bell's right edge (frame 2621:44017), 8px below it, and opens leftward. The bell
