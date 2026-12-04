@@ -288,6 +288,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
+    // A restarted signup's pick of the backup passkey its first run added.
+    "use_existing_backup",
     // Opening the upgrade dialog.
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
@@ -392,7 +394,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit_below_minimum",
     "note_sync_failed",
     "admission_unreachable",
-    // Passkey policy refusals on sign-in (analytics.ts POLICY_REFUSAL_CODES).
+    // Passkey policy refusals on sign-in (their report labels in wallet-features' errorCatalog.ts).
     "passkey_wrong_device",
     "passkey_device_bound",
     "passkey_no_wallet",
@@ -457,7 +459,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "account",
     "ethereum",
     // backup_place_chosen / backup_passkey_add: where the backup passkey is saved; `none` is an
-    // add with no picker.
+    // add with no picker, `existing` a backup the account already has, picked again.
     "phone",
     "phone-or-key",
     "key",
@@ -465,6 +467,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "proton",
     "computer",
     "none",
+    "existing",
   ),
   // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
   // is the Play Store link on the in-app card's update line. `try_anyway` is accepted for cached old
@@ -697,6 +700,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unverified",
     "other-credential",
     "same-manager",
+    // A refused pick of a backup passkey the account already has also carries
+    // EXISTING_BACKUP_REFUSAL_KINDS: no-prf and unverified above, and these.
+    "sign-up",
+    "other-account",
   ),
   // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
   registration: BOOL,
@@ -1051,6 +1058,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     provider: PASSKEY_PROVIDERS,
     credential_created: ["yes", "no"],
     backup_eligible: ["yes", "no", "unknown"],
+    reported_rk: ["yes", "no", "absent"],
     route: ["same_device", "phone_qr", "security_key", "unknown"],
     prompts: ["0", "1", "2+"],
     attempt: ["1", "2", "3+"],
@@ -1105,14 +1113,25 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "backup",
       "other",
     ],
+    prf_requested: ["none", "first", "both"],
+    prf_first: ["yes", "no"],
+    prf_second: ["yes", "no"],
   }).map(([key, values]) => [key, new Set(values)] as const),
 )
 
-/** `passkey_ceremony` props that carry a whole major version in 1–999. */
-export const PASSKEY_CEREMONY_MAJOR_PROPS: ReadonlySet<string> = new Set([
-  "os_major",
-  "browser_major",
-])
+/**
+ * `passkey_ceremony` props that carry a whole number, with its inclusive range: a major or minor
+ * version, the page's touch points, or a PRF result's length in bytes.
+ */
+export const PASSKEY_CEREMONY_INTEGER_PROPS: ReadonlyMap<string, readonly [number, number]> =
+  new Map([
+    ["os_major", [1, 999]],
+    ["os_minor", [0, 999]],
+    ["browser_major", [1, 999]],
+    ["max_touch_points", [0, 255]],
+    ["prf_first_len", [0, 255]],
+    ["prf_second_len", [0, 255]],
+  ])
 
 const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(["web", "web-signup", "campaign-web"])
 /** The wallet front that carries no identifier: its build version is stored and never exported. */
@@ -1151,14 +1170,9 @@ export function projectPasskeyProps(
     if (key === "flow" && platform !== "web") continue
     if (typeof value === "string" && PASSKEY_CEREMONY_ENUM_PROPS.get(key)?.has(value)) {
       payload[key] = value
-    } else if (
-      PASSKEY_CEREMONY_MAJOR_PROPS.has(key) &&
-      typeof value === "number" &&
-      Number.isInteger(value) &&
-      value >= 1 &&
-      value <= 999
-    ) {
-      payload[key] = value
+    } else if (typeof value === "number" && Number.isInteger(value)) {
+      const range = PASSKEY_CEREMONY_INTEGER_PROPS.get(key)
+      if (range && value >= range[0] && value <= range[1]) payload[key] = value
     }
   }
   return payload

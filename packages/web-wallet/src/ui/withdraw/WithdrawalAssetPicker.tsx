@@ -24,7 +24,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
   inline,
 }: {
   value: A
-  options: readonly (WithdrawalReceiveAssetOption & { id: A })[]
+  options: readonly (WithdrawalReceiveAssetOption & { id: A; label?: string })[]
   onChange: (asset: A) => void
   label?: string
   /** Sits inside another field: the label names the button without showing. */
@@ -33,6 +33,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
   const [open, setOpen] = useState(false)
   const listboxId = useId()
   const selected = withdrawalReceiveAsset(value)
+  const shown = options.find((o) => o.id === value)?.label ?? selected.symbol
   const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
@@ -52,7 +53,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
         onClick={() => setOpen((current) => !current)}
       >
         <img src={receiveAssetIcon(selected.id)} alt="" width={16} height={16} />
-        {selected.symbol}
+        {shown}
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
       {open && (
@@ -79,7 +80,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
             >
               <img src={receiveAssetIcon(option.id)} alt="" width={30} height={30} />
               <span>
-                <b>{option.symbol}</b>
+                <b>{option.label ?? option.symbol}</b>
                 <small>{PICKER_NAMES[option.id] ?? option.name}</small>
               </span>
             </button>

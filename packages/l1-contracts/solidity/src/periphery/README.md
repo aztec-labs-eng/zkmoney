@@ -2,13 +2,13 @@
 
 ## Subsidies
 
-[DepositSubsidy.sol](./DepositSubsidy.sol) and [StablecoinWithdrawalSubsidy.sol](./StablecoinWithdrawalSubsidy.sol) implement the [subsidies](../../../engineering-design-docs/subsidy.md). This section tells where their gas figures come from and how the tests measure them. In this README, the withdrawal subsidy is the subsidy of the stablecoin withdrawal executor. The plain withdrawal executor and the Sky withdrawal executor use [PlainWithdrawalSubsidy.sol](./PlainWithdrawalSubsidy.sol), which prices a fixed gas for each flow.
+[DepositSubsidy.sol](./DepositSubsidy.sol) and [StablecoinWithdrawalSubsidy.sol](./StablecoinWithdrawalSubsidy.sol) implement the [subsidies](../../../../../docs/oxide-periphery/subsidy.md). This section tells where their gas figures come from and how the tests measure them. In this README, the withdrawal subsidy is the subsidy of the stablecoin withdrawal executor. The plain withdrawal executor and the Sky withdrawal executor use [PlainWithdrawalSubsidy.sol](./PlainWithdrawalSubsidy.sol), which prices a fixed gas for each flow.
 
 ### Measurement
 
 Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/periphery/RelayerTransaction.sol) calculates `gasUsed` of a relayer transaction from `vm.lastCallGas`, with the base gas, the calldata gas and the refund, as the EVM does.
 
-[DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) calibrates `EXECUTOR_PATH_GAS` and the refund constants. It relays each mainnet deposit flow through the real executor, subsidy, SIPA and portal, checks that `subsidyGas` is at most `gasUsed`, and pins the gas that the subsidy does not price to within 500 gas. That gas is part of `profitCoveredGas` in [When liveness holds](../../../engineering-design-docs/subsidy.md#when-liveness-holds). [DepositSubsidy.executorPath.t.sol](../../test/subsidy-check/subsidies/DepositSubsidy.executorPath.t.sol) relays a sweep with 1 KiB of zero proofs, and checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it.
+[DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) calibrates `EXECUTOR_PATH_GAS` and the refund constants. It relays each mainnet deposit flow through the real executor, subsidy, SIPA and portal, checks that `subsidyGas` is at most `gasUsed`, and pins the gas that the subsidy does not price to within 500 gas. That gas is part of `profitCoveredGas` in [When liveness holds](../../../../../docs/oxide-periphery/subsidy.md#when-liveness-holds). [DepositSubsidy.executorPath.t.sol](../../test/subsidy-check/subsidies/DepositSubsidy.executorPath.t.sol) relays a sweep with 1 KiB of zero proofs, and checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it.
 
 [StablecoinWithdrawalSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/StablecoinWithdrawalSubsidy.gasRows.fork.t.sol) calibrates `EXIT_PATH_GAS` and the refunds of each payout route in the same way, for each withdrawal row. [StablecoinWithdrawalSubsidy.relays.t.sol](../../test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.relays.t.sol) relays a withdrawal from an `OperationExecutor` that holds the token, and checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas below it.
 
@@ -40,7 +40,7 @@ The withdrawal subsidy does not pay a withdrawal whose recipient changes the ref
 - On the USDC route, the PSM pocket as the recipient. The pocket's USDC balance goes back to its start value, which refunds 2,800 gas more.
 - On the USDT route, the 3pool as the recipient. The pool's USDT balance goes back to its start value, which refunds 2,800 gas more.
 
-The subsidies do not subtract a refund of 4,800 gas in two cases. In these cases, `subsidyGas` can be more than `gasUsed`, which [Why farming is prevented](../../../engineering-design-docs/subsidy.md#why-farming-is-prevented) does not allow:
+The subsidies do not subtract a refund of 4,800 gas in two cases. In these cases, `subsidyGas` can be more than `gasUsed`, which [Why farming is prevented](../../../../../docs/oxide-periphery/subsidy.md#why-farming-is-prevented) does not allow:
 - The payment that empties a subsidy's balance. This occurs once for each top-up.
 - The withdrawal that empties the portal's balance. This occurs once until deposits fill the portal again.
 

@@ -49,11 +49,11 @@ A merge to `main` that changes the wallet's sources or the svc proxy Lambda code
 
 ## Static-site publishing
 
-**Deploy Static Sites** (`deploy-static-sites.yml`) uses one job to build and publish all hosted sites for a tier from a `main` commit. The job's `sites-production` or `sites-staging` environment requires human approval before any steps run. `sites-dev` is reserved and dormant; dev is not a dispatch target. Infrastructure remains one locally applied `iac/static-sites` root per environment; this workflow never runs Terraform.
+**Deploy Websites** (`deploy-websites.yml`) uses one job to build and publish every website for a tier from a `main` commit: marketing at the apex, download and docs, and auth (prod only). A push to `main` publishes staging through `sites-staging`; prod is a dispatch through `sites-production`, whose one approval gates the whole job. `sites-dev` is reserved and dormant; dev is not a dispatch target. The workflow never runs Terraform; hosting is the locally applied `iac/websites` root per environment.
 
-The job passes package paths directly to the build and publish scripts, starting with `packages/auth-web`. It builds each declared dependency closure, then requests AWS credentials using the dedicated environment's `AWS_ROLE_ARN` variable and publishes the built `dist/` in the same workspace. The publisher reads existing hosting facts, validates the index and association JSON, preserves hashed assets, removes obsolete non-asset files, writes the index last, and invalidates the distribution. Auth is production-only and currently the only hosted site.
+The job builds every site before it requests AWS credentials with the environment's `AWS_ROLE_ARN` variable, then publishes each built `dist/` in turn. `marketing-web-publish.sh` publishes the apex site and keeps staging out of search. `static-sites-publish.sh` publishes the other sites: it reads their hosting facts, validates the index and association JSON, preserves hashed assets, removes obsolete non-asset files, writes the index last, and invalidates the distribution.
 
-Runs are serialized per tier. The dedicated publisher roles are defined in the account roots, trust only their matching sites environment, and are applied locally. Before first dispatch, configure required reviewers, a main-only branch rule, and the role variable in each environment. See [Static sites](../../iac/static-sites/README.md#environment-setup) for setup and the one-time DNS cutover.
+Runs are serialized per tier. The dedicated publisher roles are defined in the account roots, trust only their matching sites environment, and are applied locally. Both environments allow only `main` and hold the role variable and the `WEB_WALLET_L1_RPC_URL` secret; only `sites-production` requires reviewers. See [Websites](../../iac/websites/README.md) for the hosting root.
 
 ## Deploy zkMoney
 
@@ -175,10 +175,8 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-admin-prod` | prod | Administrator | `environment:production` | secret `AWS_DEPLOY_ROLE_PROD` |
 | `github-actions-plan-staging` | staging | Read-only, for the app plan | `pull_request` | repo secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN` |
 | `github-actions-preview-staging` | staging | Publish and clean up wallet and marketing previews (`previews/*`), read hosting facts, invalidate staging distributions | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN` in `preview-deployments` |
-| `github-actions-marketing-web-staging` | staging | Publish the canonical apex site, read two apex facts, invalidate staging distributions (defined in `iac/accounts/staging`) | `environment:marketing-staging` | var `AWS_MARKETING_ROLE_ARN` in `marketing-staging` |
-| `github-actions-marketing-web-prod` | prod | Publish the apex site, invalidate prod distributions, read apex facts (defined in `iac/accounts/prod`) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
-| `github-actions-static-sites-prod` | prod | Publish auth objects, read static-site facts, invalidate account distributions | `environment:sites-production` | var `AWS_ROLE_ARN` in `sites-production` |
-| `github-actions-static-sites-staging` | staging | Publish auth objects, read static-site facts, invalidate account distributions | `environment:sites-staging` | var `AWS_ROLE_ARN` in `sites-staging` |
+| `github-actions-static-sites-prod` | prod | Publish the apex, download and docs, and auth sites, read their facts, invalidate account distributions | `environment:sites-production` | var `AWS_ROLE_ARN` in `sites-production` |
+| `github-actions-static-sites-staging` | staging | Publish the apex and download and docs sites, read their facts, invalidate account distributions | `environment:sites-staging` | var `AWS_ROLE_ARN` in `sites-staging` |
 | `github-actions-maintenance-staging` | staging | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-staging` |
 | `github-actions-maintenance-prod` | prod | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-production` |
 | `github-actions-feature-config-dev` | dev | Publish v6 feature config, read two store facts, invalidate dev distributions | `environment:cdn-dev` | secret `AWS_ROLE_ARN` in `cdn-dev` |
@@ -188,8 +186,7 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 Rules that keep this safe:
 
 - A pull request can assume only the read-only plan role.
-- The admin, plan, preview, feature-config, marketing and maintenance roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
-- Canonical marketing publication uses `marketing-staging` or `marketing-production`, each with its own `AWS_MARKETING_ROLE_ARN` variable. Both environments allow only `main`; production also requires reviewers.
+- The admin, plan, preview, feature-config, static-sites and maintenance roles are defined in `iac/accounts/*`, which CI never applies, so no job can change its own permissions.
 - Wallet maintenance uses `maintenance-staging` or `maintenance-production` and its environment variable `AWS_MAINTENANCE_ROLE_ARN`. The workflow requires `main` before obtaining credentials. Existing environment protections are preserved; this migration adds none. Its roles are provisioned through the [maintenance role cutover](../../iac/docs/operations.md#maintenance-role-cutover).
 - Preview builds run without credentials. The publish job runs the `main` copy of the workflow.
 - Wallet and marketing preview publication and cleanup share the narrow staging preview role through the main-only `preview-deployments` environment. Build configuration stays in `Preview` and `preview-prod`.
@@ -202,7 +199,7 @@ Preview-role provisioning and legacy-role retirement follow the [shared preview 
 | --- | --- | --- |
 | Deploy zkMoney | `target`, layer toggles, `services`, `bootstrap_*` | Deploy dev or staging end to end or one layer at a time, or production code layers from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
-| Deploy Static Sites | `target` | Approve the whole job, then build and publish all hosted sites |
+| Deploy Websites | `target` | Build and publish every website for a tier; prod needs one approval |
 | Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
 | Web Wallet Maintenance | `target`, `mode`, `page`, `until` | Show a static notice or restore the wallet; shares the target wallet deploy lock |
 | Cleanup Expired Previews | none | Run the preview sweep now |

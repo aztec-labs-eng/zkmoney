@@ -134,8 +134,6 @@ export interface BackupScreenInput {
   offer?: FasterWithdrawal
   /** The offer has yet to answer, so the intro's figures may still change. */
   offerLoading?: true
-  /** A new add may start from this build. */
-  addable: boolean
   laptop: boolean
   /** How far into the start screens the user went. */
   start?: "intro" | "place"
@@ -498,17 +496,11 @@ export const keyName = (key?: Pick<BackupKey, "name" | "provider">): string | un
   key?.name || key?.provider
 
 /**
- * Whether a new add can show: the flag is on, the account has one key or is not registered yet,
- * and the saved records read none. The add's own reads run only then.
+ * Whether a new add can show: the account has one key or is not registered yet, and the saved
+ * records read none. The add's own reads run only then.
  */
-export const entryShows = ({
-  addable,
-  keys,
-  saved,
-}: Pick<BackupScreenInput, "addable" | "keys" | "saved">): boolean =>
-  addable &&
-  (keys === "unverified" || (typeof keys === "object" && keys.count === 1)) &&
-  saved === null
+export const entryShows = ({ keys, saved }: Pick<BackupScreenInput, "keys" | "saved">): boolean =>
+  (keys === "unverified" || (typeof keys === "object" && keys.count === 1)) && saved === null
 
 /** The phases whose screens show the add's time: the pay step and the wait after paying. */
 const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
@@ -522,9 +514,7 @@ const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
  * Whether the add's time is read: once Add is tapped, ahead of the start screen that shows it, and
  * on the pay step or the wait after paying.
  */
-export const timeShows = (
-  input: Pick<BackupScreenInput, "addable" | "keys" | "saved" | "start">,
-): boolean => {
+export const timeShows = (input: Pick<BackupScreenInput, "keys" | "saved" | "start">): boolean => {
   const record = pendingRecord(input.keys, input.saved)
   if (!record) return entryShows(input) && input.start !== undefined
   return record.phase === "attention" ? record.attention === "route" : TIMED.has(record.phase)

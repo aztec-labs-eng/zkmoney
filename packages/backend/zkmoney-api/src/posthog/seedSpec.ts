@@ -272,6 +272,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "provider",
   "credential_created",
   "backup_eligible",
+  "reported_rk",
   "route",
   "prompts",
   "attempt",
@@ -280,6 +281,13 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "device_class",
   "os",
   "os_major",
+  "os_minor",
+  "max_touch_points",
+  "prf_requested",
+  "prf_first",
+  "prf_first_len",
+  "prf_second",
+  "prf_second_len",
   "browser",
   "browser_major",
   "when",
@@ -353,6 +361,7 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "10_60s",
   "over_60s",
   "backup",
+  "ios",
 ])
 
 /** Wallet usage prop values that seeded HogQL quotes, from zkmoney-api's FORWARDED_PROPS. */
@@ -1976,7 +1985,7 @@ order by week`,
   {
     name: "Campaign — waitlist funnel",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only. See docs/analytics/campaign-dashboards.md §6.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only.",
     insights: [
       {
         name: "Waitlist funnel",
@@ -2235,7 +2244,7 @@ group by day order by day desc`,
   {
     name: "Campaign — queue mechanics",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes. See docs/analytics/campaign-dashboards.md §7.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes.",
     insights: [
       {
         name: "Daily campaign signups by source",
@@ -2514,6 +2523,26 @@ from (
 where week_front_creations >= 5
 order by week desc, front, creations desc`,
           "-90d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "iOS passkey results by version",
+        description:
+          "Diagnosis. Passkey actions on iOS by version (os_major.os_minor), touch points (more than 1 behind a Mac user agent is an iPad or an iPhone asking for the desktop site), outcome, reason, provider and PRF shape: which salts were asked for, and whether each returned. Groups under 5 actions are hidden. Rows from builds before these props show them empty. Default: last 30 days.",
+        query: hogql(
+          `
+select properties.os_major as os_major, properties.os_minor as os_minor,
+  properties.max_touch_points as touch_points, properties.outcome as outcome,
+  properties.reason as reason, properties.provider as provider,
+  properties.prf_requested as prf_requested, properties.prf_first as prf_first,
+  properties.prf_second as prf_second, count() as actions
+from events
+where event = 'passkey_ceremony' and properties.os = 'ios' and {filters}
+group by os_major, os_minor, touch_points, outcome, reason, provider, prf_requested, prf_first, prf_second
+having actions >= 5
+order by os_major desc, os_minor desc, actions desc`,
+          "-30d",
           { display: "table" },
         ),
       },

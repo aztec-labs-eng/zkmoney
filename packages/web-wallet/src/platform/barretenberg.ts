@@ -2,6 +2,7 @@ import { Barretenberg, BarretenbergSync } from "@aztec-foundation/bb.js"
 import type { BackendOptions } from "@aztec-foundation/bb.js"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { bestEffort } from "@obsidion/core/errors"
+import { iosBehindMacUserAgent } from "@obsidion/passkey-web/device"
 
 /** Baked by `bbWasmAsset.ts`; undefined outside a build. */
 declare const __BB_WASM_PATH__: string | undefined
@@ -14,7 +15,12 @@ const IOS_SETTINGS = { memory: { maximum: 2 ** 14 }, srsSize: 2 ** 18 }
 export type IosSettings = Pick<BackendOptions, "memory" | "srsSize">
 
 export const iosSettings = (): IosSettings =>
-  /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? IOS_SETTINGS : {}
+  iosBehindMacUserAgent({
+    userAgent: navigator.userAgent,
+    maxTouchPoints: navigator.maxTouchPoints,
+  })
+    ? IOS_SETTINGS
+    : {}
 
 /**
  * The options for each bb.js start: `ios`, and the threads wasm from the build's own asset. The

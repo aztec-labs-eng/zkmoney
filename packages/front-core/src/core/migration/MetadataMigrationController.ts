@@ -12,6 +12,7 @@ import type { ApprovalGate } from "./savedApprovals"
 /** Durable migration driver. The host supplies storage and the SDK contract adapter. */
 export class MetadataMigrationController {
   private running?: Promise<MetadataMigrationRecord | null>
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   private listeners = new Set<() => void>()
   private record: MetadataMigrationRecord | null = null
 
@@ -25,6 +26,7 @@ export class MetadataMigrationController {
   ) {}
 
   getSnapshot = () => this.record
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => {
