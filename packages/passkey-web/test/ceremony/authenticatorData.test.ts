@@ -41,19 +41,24 @@ describe("parseAttestedAaguid", () => {
 describe("parseAuthenticatorDataFlags", () => {
   // Bits: UP 0x01, UV 0x04, BE 0x08, BS 0x10, AT 0x40.
   it.each([
-    [0x1d, true, true, true, false],
-    [0x05, true, false, false, false],
-    [0x09, false, true, false, false],
-    [0x0d, true, true, false, false],
-    [0x5d, true, true, true, true],
-  ])("reads flags byte %i", (flags, userVerified, backupEligible, backupState, attested) => {
-    expect(parseAuthenticatorDataFlags(authData(flags))).toEqual({
-      userVerified,
-      backupEligible,
-      backupState,
-      attestedCredentialData: attested,
-    })
-  })
+    [0x1d, true, true, true, true, false],
+    [0x05, true, true, false, false, false],
+    [0x09, true, false, true, false, false],
+    [0x0d, true, true, true, false, false],
+    [0x5d, true, true, true, true, true],
+    [0x04, false, true, false, false, false],
+  ])(
+    "reads flags byte %i",
+    (flags, userPresent, userVerified, backupEligible, backupState, attested) => {
+      expect(parseAuthenticatorDataFlags(authData(flags))).toEqual({
+        userPresent,
+        userVerified,
+        backupEligible,
+        backupState,
+        attestedCredentialData: attested,
+      })
+    },
+  )
 
   it("throws on a buffer that cannot carry the flags", () => {
     expect(() => parseAuthenticatorDataFlags(new Uint8Array(36))).toThrow()

@@ -25,8 +25,6 @@ import {
 } from "@obsidion/sdk"
 import {
   balanceMovingNow,
-  BROADCAST_WAIT_MS,
-  broadcastDeferredError,
   getOxideToken,
   noteSubscribed,
   requireTupleField,
@@ -81,7 +79,7 @@ export const verifiedSends =
     ) => {
       // The send pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.recipient.toString()))
-        throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
+        throw new WalletError("backupPasskey.balanceMoving")
       const contractService = await session.contractService.ready()
       const deps = { session, wallet, account: keys.account, contractService }
       const sponsor = await session.page.sponsors.context(deps, RAIL_REGISTERED)

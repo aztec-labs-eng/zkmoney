@@ -1,32 +1,28 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { Network, type ContractService } from "@obsidion/sdk"
+import { Network } from "@obsidion/sdk"
+import { OxideManifestValidationError } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { manifestGate } from "../../../src/engine/runtime/contractService"
-import { fixed } from "../../../src/engine/runtime/service"
 
-const service = (network: Network, failureMode: string | null, tuple: object | null = null) =>
-  fixed("contractService", {
-    getNetwork: () => network,
-    getOxideClient: () => ({
-      initialize: async () => {},
-      getCurrentTuple: () => tuple,
-      getResolutionState: () => ({ failureMode }),
-    }),
-  } as unknown as ContractService)
+/** The page's tuple Query, failing its read with `error`, or answering. */
+const tuple = (error?: Error) => ({
+  read: () => (error ? Promise.reject(error) : Promise.resolve({} as OxideEnvTuple)),
+})
+const refused = new OxideManifestValidationError("oxide env registry: portal is not a string")
 
 describe("the manifest gate", () => {
-  it("fails on a mainnet manifest the client refused", async () => {
-    const gate = manifestGate(service(Network.MAINNET, "manifest-incompatible"))
+  it("fails on a mainnet manifest the pinned policy refuses", async () => {
+    const gate = manifestGate(Network.MAINNET, tuple(refused))
     await expect(gate.ready()).rejects.toMatchObject({ code: "config.invalid" })
   })
 
-  it("passes a failed fetch, an applied tuple, and every other network", async () => {
-    for (const cs of [
-      service(Network.MAINNET, "fetch-failed"),
-      service(Network.MAINNET, "manifest-incompatible", {}),
-      service(Network.TESTNET, "manifest-incompatible"),
-      fixed("contractService", { getOxideClient: () => null } as unknown as ContractService),
+  it("passes a failed fetch, a read tuple, and every other network", async () => {
+    for (const gate of [
+      manifestGate(Network.MAINNET, tuple(new Error("HTTP 503"))),
+      manifestGate(Network.MAINNET, tuple()),
+      manifestGate(Network.TESTNET, tuple(refused)),
     ])
-      await expect(manifestGate(cs).ready()).resolves.toBe(true)
+      await expect(gate.ready()).resolves.toBe(true)
   })
 })

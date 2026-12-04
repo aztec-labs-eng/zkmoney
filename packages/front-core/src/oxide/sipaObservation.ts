@@ -1,7 +1,7 @@
 /**
  * One L1 observation of every tracked SIPA, whatever its flavor: the portal deposits its sweeps made,
  * what left it and what funded it, and what it holds now. A fixed number of requests per window,
- * however many SIPAs. See docs/bridge/sipa-pipeline.md.
+ * however many SIPAs.
  */
 
 import type { Address, Hex, PublicClient } from "viem"

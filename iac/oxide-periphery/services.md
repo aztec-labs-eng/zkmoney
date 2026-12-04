@@ -31,7 +31,7 @@ Every difference is in [`services.tf`](services.tf).
 | Gateway API rate and burst | 5/s, 10 | 5/s, 10 | 5/s, 10 | 5/s, 50 |
 | Relayers execute unprofitable operations | yes | yes | yes | no relayer |
 | Observer token alarms | TST, sUSDS | all tokens | all tokens | all tokens |
-| Metrics forwarded to the global Aztec collector | yes | no | yes | no |
+| Metrics forwarded to the global Aztec collector | yes | no | yes | yes |
 
 The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The relayer and observer values are `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` in each target's `oxidePeriphery`, and the forwarding is its `globalMetricsEnabled`. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
 

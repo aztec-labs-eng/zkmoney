@@ -1,12 +1,11 @@
 /** The sign-in's pure readings: which card a failure or a miss shows, and the code it reports. */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
 import {
-  PasskeyEnvelopeError,
-  StoredAddressMismatchError,
   type ExtensionAdvice,
   type MismatchVerdict,
   type Observation,
   type PasskeyAttemptReading,
+  type RefusalExtras,
   type RouteRefusal,
   type WalletPlatform,
   DIFFERENT_PASSKEY,
@@ -18,8 +17,6 @@ import {
   PASSKEY_NOT_ON_DEVICE,
   REGISTRY_UNANCHORED,
   RESERVED_REGISTRATION,
-  SET_UNREAD,
-  STORED_ADDRESS_MISMATCH,
 } from "@obsidion/front-core/headless"
 import { failureCode, type FailureCode } from "../../failureCode"
 import { fmt } from "../../fmt"
@@ -42,7 +39,10 @@ export type SettlePlatform = Pick<WalletPlatform, "passkey" | "errors" | "teleme
  * arrival probe committed a registered account and a later write failed, whose only ways on are
  * re-probing and the cancel. `resumeTag` names the reservation whose card's way on picks it back up.
  */
-export type Refusal = RouteRefusal & {
+export type Refusal = RouteRefusal & SignInExtras
+
+/** What a sign-in card adds beside a refusal. */
+type SignInExtras = RefusalExtras & {
   committed?: boolean
   probeCommitted?: boolean
   resumeTag?: string
@@ -58,16 +58,16 @@ type Unknown = Extract<EnterResult, { reason: "unknown" }>
  * the row, the tag, or Show passkeys — so these offer Back and the cancel instead.
  */
 export const NO_RETRY: ReadonlySet<string> = new Set([
-  "NoWalletForPasskeyError",
+  "passkey.noWallet",
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
-  "PasskeyMismatchError",
+  "passkey.claimMismatch",
   PASSKEY_KEY_MISMATCH,
   DIFFERENT_PASSKEY,
   NOT_REPRODUCED_HERE,
   INCONCLUSIVE,
   NO_PASSKEY_RECORDED,
-  SET_UNREAD,
+  "passkey.setUnread",
 ])
 
 /**
@@ -76,24 +76,23 @@ export const NO_RETRY: ReadonlySet<string> = new Set([
  * name what answered, so the line is advice beside the refusal; its wording follows whether the
  * script answering the page's passkey creation is 1Password's.
  */
-function extensionAdviceFor(
-  platform: SettlePlatform,
-  e: { name: string; observed?: Observation },
-): ExtensionAdvice | undefined {
-  if (e.name !== "NoPrfError" || e.observed?.attachment !== "platform") return undefined
+function extensionAdviceFor(platform: SettlePlatform, e: WalletError): ExtensionAdvice | undefined {
+  if (e.code !== "passkey.noPrf") return undefined
+  if (e.data?.attachment !== "platform") return undefined
   if (!platform.passkey.onWindows()) return undefined
   return platform.passkey.extension() === "1password" ? "use" : "install"
 }
 
-/** The card for an error the wallet names itself, with `extra` beside it. */
+/** The card for an error the wallet names by code, with `extra` beside it. */
 export const refusalOf = (
   platform: SettlePlatform,
-  e: Error,
-  extra?: Partial<Refusal>,
+  e: WalletError,
+  extra?: SignInExtras,
 ): Refusal => ({
-  name: e.name,
-  message: platform.errors.message(e),
+  code: e.code,
+  data: e.data,
   extensionAdvice: extensionAdviceFor(platform, e),
+  cause: e,
   ...extra,
 })
 
@@ -103,9 +102,9 @@ export const refusalOf = (
  */
 export const macHelpFor = (
   platform: SettlePlatform,
-  observed: Observation | undefined,
+  observed: Pick<Observation, "attachment" | "recordAaguid"> | undefined,
   lead = false,
-): Partial<Refusal> =>
+): RefusalExtras =>
   platform.passkey.macCopyMayBeWrong(observed)
     ? { macUpdate: true, ...(lead ? { macPhone: true } : {}) }
     : {}
@@ -114,11 +113,10 @@ export const macHelpFor = (
 const mismatchCard = (
   platform: SettlePlatform,
   verdict: MismatchVerdict | undefined,
-  observed?: Observation,
+  observed?: Pick<Observation, "attachment" | "recordAaguid">,
 ): Refusal => ({
-  name: STORED_ADDRESS_MISMATCH,
-  message: "",
-  verdict,
+  code: "passkey.storedAddressMismatch",
+  ...(verdict && { data: { verdict } }),
   ...macHelpFor(platform, observed, verdict === "wrong-key"),
 })
 
@@ -126,20 +124,20 @@ const mismatchCard = (
 export function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | undefined {
   switch (diagnosis) {
     case "REGISTRY_UNANCHORED":
-      return { name: REGISTRY_UNANCHORED, message: fmt(copy.diagnosis.unanchored, { tag }) }
+      return { name: REGISTRY_UNANCHORED, words: fmt(copy.diagnosis.unanchored, { tag }) }
     case "NOT_REPRODUCED_HERE":
-      return { name: NOT_REPRODUCED_HERE, message: fmt(copy.diagnosis.notReproducedHere, { tag }) }
+      return { name: NOT_REPRODUCED_HERE, words: fmt(copy.diagnosis.notReproducedHere, { tag }) }
     case "DIFFERENT_PASSKEY":
-      return { name: DIFFERENT_PASSKEY, message: fmt(copy.diagnosis.differentPasskey, { tag }) }
+      return { name: DIFFERENT_PASSKEY, words: fmt(copy.diagnosis.differentPasskey, { tag }) }
     case "INCONCLUSIVE":
-      return { name: INCONCLUSIVE, message: fmt(copy.diagnosis.inconclusive, { tag }) }
+      return { name: INCONCLUSIVE, words: fmt(copy.diagnosis.inconclusive, { tag }) }
     // notFound / staleRollup / noKeyInstalled / unreadable: the screen's inline notices handle these.
     default:
       return undefined
   }
 }
 
-/** The refusal row (by error name) each reading of a pinned `unknown` shows. */
+/** The card (by its name) each reading of a pinned `unknown` shows. */
 const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, string> = {
   REGISTRY_UNANCHORED,
   PASSKEY_KEY_MISMATCH,
@@ -148,7 +146,7 @@ const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, 
 /** The card a matched reservation shows before the signup picks it back up. */
 export const reservedCard = (tag: string): Refusal => ({
   name: RESERVED_REGISTRATION,
-  message: fmt(copy.reserved, { tag }),
+  words: fmt(copy.reserved, { tag }),
   resumeTag: tag,
 })
 
@@ -212,7 +210,7 @@ export function pinnedMiss(
     code,
     refusal: {
       name: DIAGNOSIS_ROWS[diagnosis],
-      message: fmt(unanchored ? copy.unanchored : copy.keyMismatch, { tag }),
+      words: fmt(unanchored ? copy.unanchored : copy.keyMismatch, { tag }),
       ...(unanchored ? {} : macHelpFor(platform, result.observed)),
     },
   }
@@ -239,39 +237,40 @@ export function classifyEntryFailure(
       refusal: unusable
         ? { ...unusable, cause: e }
         : pinned
-        ? { name: PASSKEY_NOT_ON_DEVICE, message: fmt(copy.notOnDevice, { tag }) }
-        : { name: PASSKEY_NOT_OFFERED, message: copy.notOffered },
+        ? { name: PASSKEY_NOT_ON_DEVICE, words: fmt(copy.notOnDevice, { tag }), cause: e }
+        : { name: PASSKEY_NOT_OFFERED, words: copy.notOffered, cause: e },
     }
   // A record this browser holds no longer reproduces from this passkey: its verdict picks the copy.
-  if (e instanceof StoredAddressMismatchError)
+  if (e instanceof WalletError && e.code === "passkey.storedAddressMismatch")
     return {
       code: failureCode(e),
-      refusal: mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
+      refusal: {
+        ...mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
+        cause: e,
+      },
     }
-  if (e instanceof Error && e.name === "PasskeyMismatchError")
+  if (e instanceof WalletError && e.code === "passkey.claimMismatch")
     return {
       code: BY_TAG_FAILURE_CODES.wrongCredential,
-      refusal: { name: e.name, message: platform.errors.message(e) },
+      refusal: { code: e.code, cause: e },
     }
   // A backup record's envelope did not open, or the account holds more keys than the sign-in
   // could read: the wallet's own cards, as the policy's are.
-  const setUnread = e instanceof WalletError && e.code === "passkey.setUnread"
   if (
-    passkey.isRefusal(e) ||
-    (kind !== "probe" && (e instanceof PasskeyEnvelopeError || setUnread))
+    e instanceof WalletError &&
+    (isPasskeyRefusal(e.code) ||
+      (kind !== "probe" &&
+        (e.code === "passkey.envelopeUnopened" || e.code === "passkey.setUnread")))
   )
-    return {
-      code: failureCode(e),
-      refusal: refusalOf(platform, e, setUnread ? { name: SET_UNREAD } : undefined),
-    }
+    return { code: failureCode(e), refusal: refusalOf(platform, e) }
   // Committed, then a write failed: Retry re-probes the committed key, with no prompt.
   if (isCommittedFailure(e))
     return {
       reported: true,
-      refusal: { name: "error", message: copy.network, probeCommitted: true },
+      refusal: { name: "error", words: copy.network, probeCommitted: true, cause: e },
     }
   if (kind === "probe") return { code: failureCode(e) }
   if (unusable) return { code: failureCode(e), refusal: { ...unusable, cause: e } }
   // Reported, but the user stays: /claim would mint a second account for someone who has one.
-  return { reported: true, refusal: { name: "error", message: copy.network } }
+  return { reported: true, refusal: { name: "error", words: copy.network, cause: e } }
 }
