@@ -1,4 +1,4 @@
-/** Proposed: Add money's words on a test build, so nobody sends real money to a test address. */
+/** Add money's words on a test build, so nobody sends real money to a test address. */
 export const copy = {
   /** The test network a test build's page runs on, named where Ethereum would be. */
   testNetworks: { testnet: "Sepolia", sandbox: "Local test network" },
