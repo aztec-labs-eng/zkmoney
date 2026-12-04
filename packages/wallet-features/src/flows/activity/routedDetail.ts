@@ -27,8 +27,6 @@ export type DetailTarget =
   | { kind: "upgradeRun"; id: string }
   /** `address:index` picks that payment's row, an address alone the address's own. */
   | { kind: "deposit"; address: string }
-  /** The payment that bought the tag, keyed as a deposit is. */
-  | { kind: "tag"; address: string }
   | { kind: "savings"; id: string }
   | { kind: "requestLink"; id: string }
   | { kind: "cancelLink"; id: string }

@@ -14,7 +14,7 @@ Electron here is a packager and process manager only — there is no BrowserWind
 
 1. Generates a per-install self-signed TLS certificate for the local hostnames. The launcher stores it in the app's user data directory and computes its SPKI SHA-256 fingerprint.
 2. Serves the bundled wallet build (`web/`) from an HTTPS server bound to `127.0.0.1` on a random
-   port, with the same headers/rewrites the Vercel deployment applies: COOP+COEP on every response
+   port, with the wallet hosting headers and routes: COOP+COEP on every response
    (`crossOriginIsolated` → SharedArrayBuffer → threaded bb.js proving), the `/svc/enclave` reverse
    proxy (the oxide TEE origin is bare-IP `http://`, which an HTTPS page can't fetch directly), and
    the SPA fallback — with `/assets/*` and extensioned paths excluded, because index.html served
@@ -79,7 +79,7 @@ different one would present an empty wallet. Shipped tier builds are immune: the
 sets `localPort: 0` (any free port), which is why this failure is absent from the user guide. Any
 real hostname gets the MAP rule so the production origin resolves to the local server (the port
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
-target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
+target is the Oxide TEE load balancer.
 
 Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET` (the sandbox `/svc/enclave` proxy target), `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
 
@@ -238,8 +238,8 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
   origin. `--host-resolver-rules` / `--ignore-certificate-errors-spki-list` / `--test-type` are
   Chrome testing mechanisms; this needs a dedicated security review before consumer distribution.
-- **The basic-auth gate does not apply locally** — it's Vercel edge middleware, intentionally absent
-  from the static bundle.
+- **Basic auth on web deployments** runs at the CloudFront edge. The desktop bundle uses its
+  local HTTPS server.
 - **Signing**: unsigned builds need right-click → Open past Gatekeeper (macOS) or a SmartScreen
   click-through (Windows). Release builds sign + notarize macOS automatically when the signing
   secrets are configured — see Releasing below. A local `dist:mac` signs only if the keychain holds
@@ -319,12 +319,8 @@ downloadable).
    releases still ship.
 2. **Cut a release in `obsidion-wallet`**: run **Release Prod** for a normal `vX.Y.Z` release, wait for the production deployment and desktop draft release, check the installers, then publish the draft.
 
-**The download page is optional and can come later.** Users can be pointed straight at the GitHub
-releases page from day one. When the page is wanted, its Vercel project + `download.zk.money` domain
-are a separate one-time setup documented in `packages/desktop-download-web/README.md` ("Deploy" →
-one-time setup); until then its deploy workflow skips PR previews with a notice and nothing blocks.
-A `dl.zk.money`-style redirect subdomain to the GitHub release is likewise optional (a redirect rule
-on the Vercel project — no AWS) and not set up yet.
+Users can get installers from the GitHub releases page or [download.zk.money](https://download.zk.money).
+See the [website deployment runbook](../../iac/websites/README.md#download-and-docs) for hosting details.
 
 One maintenance note: the download-verification commands live in two places —
 `packages/desktop-download-web/content/desktop.md` ("Verifying your download", the canonical copy)

@@ -51,7 +51,6 @@ function resolveRequestPath(webRoot, pathname) {
 }
 
 // crossOriginIsolated (COOP+COEP) is required: SharedArrayBuffer → threaded bb.js proving.
-// Same pair the deployment serves via vercel.json.
 function baseHeaders(filePath, contentSecurityPolicy) {
   const headers = {
     "Content-Type": MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream",
@@ -443,7 +442,7 @@ function createLocalHttpsServer({
     }
 
     // Proxied prefixes accept any method and must win over the SPA fallback
-    // (same ordering as the vercel.json rewrites).
+    // so service requests reach their upstream.
     const proxyMatch = matchProxy(requestUrl.pathname, proxies)
     if (proxyMatch) {
       proxyRequest(request, response, proxyMatch)

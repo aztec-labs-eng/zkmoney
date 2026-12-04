@@ -38,13 +38,7 @@ export * from "./oxide/portal/sipaPortalTerms.js"
 export * from "./oxide/portal/deploymentTable.js"
 export * from "./oxide/tip/proverTipQuote.js"
 export * from "./oxide/tip/tipQuote.js"
-export {
-  assertBackupSweepProfitable,
-  quoteBackupSweep,
-  RevertingSweepError,
-  UnprofitableSweepError,
-  type BackupSweepQuote,
-} from "./oxide/tip/l1OperationQuote.js"
+export { simulateBackupSweep, RevertingSweepError } from "./oxide/tip/l1OperationQuote.js"
 export type { PlainWithdrawalContext } from "./oxide/withdrawal/plainWithdrawal.js"
 export { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 export { Fr } from "@aztec-labs/aztec.js/fields"

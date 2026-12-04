@@ -154,15 +154,13 @@ export function depositRowAmount(
   exitable: boolean,
   /** The row token's, which the record's amounts are in. */
   decimals?: number,
-  /** The price a tag purchase row lists for this deposit, which the figure adds to its net. */
-  tagPrice = 0n,
 ): string {
   const amounts = depositAmounts(record, decimals)
   const gross = depositGrossFigure(record, "row", decimals)
   if (neverCreditsL2(record.phase)) return gross
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
-    return `+${usdFigure(formatUnits(amounts.netAtomic + tagPrice, decimals ?? DEFAULT_DECIMALS))}`
+    return `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
   // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }

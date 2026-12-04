@@ -32,8 +32,9 @@ Every difference is in [`services.tf`](services.tf).
 | Relayers execute unprofitable operations | yes | yes | yes | no relayer |
 | Observer token alarms | TST, sUSDS | all tokens | all tokens | all tokens |
 | Metrics forwarded to the global Aztec collector | yes | no | yes | yes |
+| Permissions boundary on the services' IAM roles | none | none | none | the prod deploy role's |
 
-The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The relayer and observer values are `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` in each target's `oxidePeriphery`, and the forwarding is its `globalMetricsEnabled`. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
+The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The relayer and observer values are `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` in each target's `oxidePeriphery`, and the forwarding is its `globalMetricsEnabled`. In prod, the deploy role can only create roles that carry its own boundary ([`iac/accounts/prod`](../accounts/prod/README.md)), so the root gives each prod role that boundary. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
 
 At a switch-over, check the gateway host against the gateway URL that the target's app manifest and the on-chain resolver entry carry before you stop oxide's gateway.
 

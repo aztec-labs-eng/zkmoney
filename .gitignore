@@ -114,7 +114,6 @@ res
 
 # obsidian
 docs/.obsidian/
-.vercel
 .env*
 !**/.env.example
 !**/.env.mainnet.example

@@ -3,7 +3,6 @@ export default {
   counterparty: {
     upgrade: "Upgrade",
     deposit: "Deposit",
-    tagPurchase: "Tag purchase",
     requestLink: "Requested via paylink",
     faucetDrip: "Faucet drip",
     faucet: "Faucet",
@@ -81,7 +80,6 @@ export default {
     request: "Open request details",
     requestLink: "Open request link details",
     transaction: "Open transaction details",
-    tagPurchase: "Open tag purchase details",
     oldVersionWithdrawal: "Open the withdrawal on Ethereum",
     bridgeIn: "Open bridge details",
     registration: "Open registration deposit details",
