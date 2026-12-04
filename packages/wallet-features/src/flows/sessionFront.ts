@@ -71,10 +71,8 @@ import {
   type SavingsLine,
   type UpgradePricing,
   valueOf,
-  loadDepositDisplayFacts,
   tokenMetadata,
   refundedMoves,
-  readL1DepositTokenBalance,
   resolverDeployments,
   openSipaDiscovery,
   openSipaKeys,
@@ -86,7 +84,6 @@ import {
   loadFasterWithdrawal,
   rotationView,
   savedRotations,
-  l1PublicClient,
   NO_SAVINGS,
   savingsLine,
   type Page,
@@ -132,7 +129,7 @@ import { slotExecutor } from "./broadcasts/slotExecutor"
 import { broadcastGate } from "./broadcasts/broadcastGate"
 import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
-import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
+import { pageFundDeposit } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
@@ -1116,22 +1113,7 @@ export function sessionFront(
       /** Receive's code: its visits, Task and writes; null for a visitor. */
       receiveCode: receive,
       /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
-      fundDeposit(params: FundDepositParams) {
-        const { config } = page
-        return fundDeposit(params, {
-          deposits: sipaDeposits,
-          wakeBroadcasts,
-          tuple: () => page.chain.oxideTuple.read(),
-          config,
-          publicClient: l1PublicClient(config),
-          pace: page.pace,
-          tokenMetadata: (token) => tokenMetadata(page, token),
-          displayFacts: (token) => loadDepositDisplayFacts(page, token),
-          balance: (account, token) => readL1DepositTokenBalance(account, token, page),
-          l1Clients: (chainId, from) => page.platform.l1Wallet.clients(chainId, from),
-          desktop: page.platform.l1,
-        })
-      },
+      fundDeposit: pageFundDeposit(page, sipaDeposits, wakeBroadcasts),
       /** The faster withdrawal's tip. */
       fasterOffer,
       /** When a backup add's funding is released, by its landing. */

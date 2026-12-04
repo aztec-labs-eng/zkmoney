@@ -909,7 +909,8 @@ export function Root({
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
-                  wallet={wallet?.address}
+                  wallet={wallet}
+                  to={account.tag}
                   onConnectWallet={() => connectWallet()}
                   onBack={() => open("wallet")}
                   testNetwork={testNetworkName(state?.network)}

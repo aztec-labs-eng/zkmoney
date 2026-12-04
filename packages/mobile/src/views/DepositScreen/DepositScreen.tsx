@@ -20,19 +20,23 @@ import {
 import { useCopy } from "../../hooks/useCopy"
 import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { Connected } from "../../logic/l1Wallet/walletConnect"
 import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
 import { DepositExit } from "../DepositExit/DepositExit"
 import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { WalletDeposit, type FundingStep } from "../WalletDeposit/WalletDeposit"
 import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { copy } from "./DepositScreen.copy"
 
 interface Props {
   engine: EngineClient
   token: DepositToken
-  /** The Ethereum wallet the app connected, which a stuck deposit recovers to. */
-  wallet?: string
+  /** The Ethereum wallet the app connected: it funds the address, and a stuck deposit recovers to it. */
+  wallet?: Connected
+  /** The account's name, where a deposit lands. */
+  to?: string
   onConnectWallet(): void
   /** Back, and Back to wallet: the page sits over Wallet. */
   onBack(): void
@@ -45,6 +49,7 @@ export function DepositScreen({
   engine,
   token,
   wallet,
+  to,
   onConnectWallet,
   onBack,
   testNetwork,
@@ -53,6 +58,9 @@ export function DepositScreen({
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [step, setStep] = useState<FundingStep>("amount")
+  const [amount, setAmount] = useState("")
+  const [sendFailure, setSendFailure] = useState<EngineFailure>()
   const { copied: justCopied, copyText } = useCopy()
   const { color } = usePalette()
   // Subscribing makes the page watch L1 for the address's funds.
@@ -91,40 +99,48 @@ export function DepositScreen({
   }
 
   const showsAddress = view === "copy" || view === "waiting"
+  const funding = !!wallet && !!offer?.send && showsAddress
   const exiting = view === "stuck" || view === "recovering" || view === "recovered"
-  const details: DetailItem[] = !offer
-    ? []
-    : showsAddress
-    ? [
-        [copy.arrivesIn, fill(copy.minutes, { minutes })],
-        [copy.fee, signed(offer.fee, "out")],
-        [copy.limits, fill(copy.limitsValue, { min: offer.min, max: offer.max })],
-      ]
-    : [
-        ...(deposit?.sent ? [[copy.sent, deposit.sent] as const] : []),
-        ...(deposit?.fee ? [[copy.fee, signed(deposit.fee, "out")] as const] : []),
-        ...(deposit?.credited
-          ? [
-              [
-                view === "added" ? copy.youGot : copy.youGet,
-                signed(deposit.credited, "in"),
-              ] as const,
-            ]
-          : []),
-      ]
+  const details: DetailItem[] =
+    !offer || funding
+      ? []
+      : showsAddress
+      ? [
+          [copy.arrivesIn, fill(copy.minutes, { minutes })],
+          [copy.fee, signed(offer.fee, "out")],
+          [copy.limits, fill(copy.limitsValue, { min: offer.min, max: offer.max })],
+        ]
+      : [
+          ...(deposit?.sent ? [[copy.sent, deposit.sent] as const] : []),
+          ...(deposit?.fee ? [[copy.fee, signed(deposit.fee, "out")] as const] : []),
+          ...(deposit?.credited
+            ? [
+                [
+                  view === "added" ? copy.youGot : copy.youGet,
+                  signed(deposit.credited, "in"),
+                ] as const,
+              ]
+            : []),
+        ]
 
   return (
     <>
-      <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
-      <View style={styles.hero}>
-        <CoinIcon symbol={token.symbol} chain="ethereum" size={size.sheetAvatar} />
-        <Text variant="heading" align="center">
-          {title}
-        </Text>
-        <Text tone="secondary" align="center">
-          {lead}
-        </Text>
-      </View>
+      <ScreenHeader
+        title={copy.title}
+        backLabel={copy.back}
+        onBack={funding && step === "review" ? () => setStep("amount") : onBack}
+      />
+      {offer && !funding && (
+        <View style={styles.hero}>
+          <CoinIcon symbol={token.symbol} chain="ethereum" size={size.sheetAvatar} />
+          <Text variant="heading" align="center">
+            {title}
+          </Text>
+          <Text tone="secondary" align="center">
+            {lead}
+          </Text>
+        </View>
+      )}
       {failure && (
         <FailureMessage
           failure={failure}
@@ -140,6 +156,22 @@ export function DepositScreen({
           <GradientSpinner />
         </View>
       )}
+      {offer?.send && wallet && funding && (
+        <WalletDeposit
+          engine={engine}
+          token={token}
+          offer={{ ...offer, send: offer.send }}
+          wallet={wallet}
+          to={to}
+          step={step}
+          onStep={setStep}
+          amount={amount}
+          onAmount={setAmount}
+          failure={sendFailure}
+          onFailure={setSendFailure}
+          onChangeWallet={onConnectWallet}
+        />
+      )}
       {offer && showsAddress && testNetwork && (
         <Notice
           icon="info"
@@ -148,7 +180,7 @@ export function DepositScreen({
           body={fill(receiveCopy.testWarning.body, { network: testNetwork })}
         />
       )}
-      {offer && showsAddress && (
+      {offer && showsAddress && !funding && (
         <Card padding={space[24]} style={styles.card}>
           <View style={[styles.qr, { backgroundColor: color.white }]}>
             <Qr value={offer.address} size={size.qr} label={copy.code} />
@@ -168,7 +200,7 @@ export function DepositScreen({
         <DepositExit
           engine={engine}
           deposit={deposit}
-          wallet={wallet}
+          wallet={wallet?.address}
           onConnectWallet={onConnectWallet}
           onBack={onBack}
         />

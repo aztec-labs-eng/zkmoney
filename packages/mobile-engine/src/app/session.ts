@@ -1,5 +1,5 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
-import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
+import { CLAIM_FPC_FUNDING, Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   createChainReads,
@@ -15,6 +15,7 @@ import {
   claimReversalReports,
   createClaims,
   createXmtpCatchUp,
+  depositCapacityRegistry,
   derived,
   fixed,
   highFees,
@@ -80,6 +81,7 @@ import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broad
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+import { pageFundDeposit } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import { backupChainReads } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { readOneKeyAccount } from "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
@@ -249,6 +251,17 @@ export function mobilePage(
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),
+    capacity: depositCapacityRegistry(
+      {
+        l1Client: page.chain.l1Client,
+        // The page funds deposits from a booted Session only.
+        preBootNode: refuse("pre-boot node"),
+        sandbox: config.network === Network.SANDBOX,
+        now,
+      },
+      wallet,
+      query,
+    ),
     // The app redeems no paylink ticket at sign-up.
     preparedTicket: absent<PreparedTicket>("paylink ticket"),
     /** The chain's seconds, which place a paylink's claim window. */
@@ -623,8 +636,7 @@ const mobileFront =
         sipaDiscovery,
         sipaPipeline: deposits,
         sipaAddresses,
-        // The page funds no deposit from a connected wallet.
-        fundDeposit: refuse("deposit funding"),
+        fundDeposit: pageFundDeposit(page, core.sipaDeposits, wakeBroadcasts),
         accountSync: {
           transactions,
           balance: derived(

@@ -3,7 +3,14 @@ import type { SipaDeposit } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { STUCK_SWEEP_MS } from "@obsidion/front-core/headless"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
-import { engineDeposit, onPinnedRoute, shownUnfunded } from "../src/app/deposits"
+import { parseUnits } from "viem"
+import {
+  admitSend,
+  engineDeposit,
+  onPinnedRoute,
+  sendLimits,
+  shownUnfunded,
+} from "../src/app/deposits"
 
 const DAI = 10n ** 18n
 const NOW = 10 * STUCK_SWEEP_MS
@@ -21,6 +28,13 @@ describe("engineDeposit", () => {
       stage: "arriving",
       sent: "$500",
     })
+  })
+
+  it("shows a wallet send as arriving from its hash, before L1 shows the funds", () => {
+    expect(engineDeposit(record({ phase: "resolved" }), NOW, true).stage).toBe("arriving")
+    expect(engineDeposit(record({ phase: "resolved", fundingTxHash: "0x1" }), NOW).stage).toBe(
+      "arriving",
+    )
   })
 
   it("credits the sent figure less the fee once the sweep names it", () => {
@@ -166,5 +180,27 @@ describe("onPinnedRoute", () => {
       tokenAddress: "0xDa1",
     })
     expect(onPinnedRoute(deposit, perType, "0xUsdc")).toBe(onRoute)
+  })
+})
+
+describe("sendLimits", () => {
+  const usdc = {
+    address: "0x00000000000000000000000000000000000000a1",
+    symbol: "USDC",
+    decimals: 6,
+    settlesIn: "0x00000000000000000000000000000000000000d1",
+    swapped: true,
+  } as const
+  const tokens = { offered: [usdc] }
+  const facts = { fee: "0.5", txAmountCap: 1_000n * DAI }
+
+  it("names the least and most the portal admits", () => {
+    const { min, max } = sendLimits(usdc, tokens, facts)
+    const at = (atomic: bigint) => admitSend(usdc, tokens, facts, atomic).problem
+    expect(at(parseUnits(min, 6))).toBeUndefined()
+    expect(at(parseUnits(min, 6) - 1n)).toBe("minimum")
+    expect(max).toBeDefined()
+    expect(at(parseUnits(max!, 6))).toBeUndefined()
+    expect(at(parseUnits(max!, 6) + 1n)).toBeDefined()
   })
 })
