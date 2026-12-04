@@ -150,9 +150,9 @@ function BannerLoader({ testId }: { testId?: string }) {
 }
 
 /**
- * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
- * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
- * long the reservation holds. The caller's `ask` renders the plain deposit ask with its hold and
+ * The standing reminder for a name entered before its deposit (free names enter at once, and a
+ * waived reload may enter early): that a deposit is owed and how long the reservation holds. The
+ * caller's `ask` renders the plain deposit ask with its hold and
  * waiver note. Paused registrations are a banner that opens the deposit sheet, which shows them
  * paused; an unpublished address is a banner that leads to the pending step. A ticket-funded name reads as claiming while Home claims its link, which
  * also publishes its address. Once funds are in it reads as claiming until the name registers.

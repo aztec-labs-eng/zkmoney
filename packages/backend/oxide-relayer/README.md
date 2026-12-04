@@ -84,7 +84,7 @@ The caller of `broadcast` chooses the `payoutToken` of each operation. Thus the 
 
 The read RPC must answer `eth_simulateV1` with validation on; the mode probes `eth_simulateV1` at startup. Without validation, the simulated block can run at a base fee of 0, and the subsidies, which price the base fee and the gas price, then quote less than they pay on chain. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
-See [Relayer](../../engineering-design-docs/relayer.md).
+See [Relayer](../../../docs/oxide-periphery/relayer.md).
 
 ### Priority fee
 
@@ -102,7 +102,7 @@ The relayer pays for gas in ETH and gets paid in tokens, for example DAI or sUSD
 
 ### L1 Operations
 
-The payout model and its formulas are in [the relayer design doc](../../engineering-design-docs/relayer.md#payout-and-profit).
+The payout model and its formulas are in [the relayer design doc](../../../docs/oxide-periphery/relayer.md#payout-and-profit).
 
 The gas limit is 3/2 of the gas that an `eth_simulateV1` run uses, and a second run at that limit confirms it. If that run fails, the relayer doubles the gas limit until a run passes, up to 15M gas, and then requires a payout that covers at least 2/3 of the gas limit. The relayer does not use `eth_estimateGas`, because it runs on a different block than `eth_simulateV1`, because it starts above the gas cap of a transaction (2^24, EIP-7825), where a subsidy can pay a different amount, and because the target controls the limit that it returns.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).
