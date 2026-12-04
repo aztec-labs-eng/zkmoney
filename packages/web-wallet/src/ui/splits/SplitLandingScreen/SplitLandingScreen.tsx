@@ -1,7 +1,7 @@
 /**
  * `/split#<fragment>` (the apex's `/s`): a split bill as a payer opens it. The payer picks their
- * share, or the open place when they are not on the list, then a way to pay it. Where the split
- * names nobody, they take its next open place without a pick. With an account the share hands off
+ * share, or the open place when they are not on the list, then a way to pay it. Where the list
+ * names nobody, they take the split's next open place without a pick. With an account the share hands off
  * to the contact send screen. Without one they pay by crypto wallet, at an address the requester
  * hears of before it shows, or by one of the requester's own ways, and say so.
  *

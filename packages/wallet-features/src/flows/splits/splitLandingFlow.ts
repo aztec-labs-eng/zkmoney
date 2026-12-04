@@ -1,6 +1,6 @@
 /**
  * A split's link, as a payer opens it. They pick their share, or the open place when they are not on
- * the list, then a way to pay it. Where the split names nobody, they take its next open place
+ * the list, then a way to pay it. Where the list names nobody, they take the split's next open place
  * without a pick. A payer with an account hands the share to the contact send screen. A payer with
  * none pays by crypto wallet at a deposit address the requester was told of, or by one of the
  * requester's own ways and says so. What only the web builds reaches the flow as deps: the rollup

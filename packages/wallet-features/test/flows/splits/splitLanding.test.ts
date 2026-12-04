@@ -99,7 +99,7 @@ describe("the list a payer picks from", () => {
     expect(splitPicker(splitOf({ shares })).foot).toBeUndefined()
   })
 
-  it("asks nobody who they are when the split names nobody, but always when it names someone", () => {
+  it("asks nobody who they are when the list names nobody, but always when it names someone who owes", () => {
     const open = (state: "owed" | "paid") => ({
       payer: { open: true } as const,
       amountAtomic: 31n * DOLLAR,
@@ -108,10 +108,13 @@ describe("the list a payer picks from", () => {
     expect(splitPicker(splitOf({ shares: [open("paid"), open("owed"), open("owed")] })).place).toBe(
       1,
     )
-    const named = splitOf().shares.map((s) =>
+    const allPaid = splitOf().shares.map((s) =>
       "open" in s.payer ? s : { ...s, state: "paid" as const },
     )
-    expect(splitPicker(splitOf({ shares: named })).place).toBeUndefined()
+    const picker = splitPicker(splitOf({ shares: allPaid }))
+    expect(picker).toMatchObject({ place: 4, chosen: 4 })
+    expect(picker.foot).toBeDefined()
+    expect(splitPicker(splitOf()).place).toBeUndefined()
   })
 
   it("offers a signed-in payer the split lists their own owed share alone, and no open place", () => {
