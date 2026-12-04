@@ -17,6 +17,7 @@
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
     "graph:check": "node packages/tooling/package-graph/check-package-graph.mjs",
     "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
+    "build:card": "packages/tooling/sandbox-env/scripts/dev-env/card-build.sh",
     "build:contracts": "pnpm --filter '@obsidion/contracts...' --filter '!@oxide/*' -r --if-present run build",
     "build:service-runtime": "pnpm --filter '@obsidion/service-runtime...' --filter '!@oxide/*' -r --if-present run build",
     "build:config-client": "pnpm --filter '@obsidion/config-client...' --filter '!@oxide/*' -r --if-present run build",
