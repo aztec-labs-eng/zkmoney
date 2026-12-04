@@ -106,15 +106,8 @@ export function createRequestStoreWrites(store: Requests, now: () => number): Re
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input, now())),
     decline: (requestId) => store.decline(requestId),
-    cancel: async (requestId) => {
-      const row = await store.get(requestId)
-      if (row?.direction !== "incoming") return { applied: false }
-      return store.cancel(requestId)
-    },
-    remind: async (requestId, requesterTag, at) => {
-      const row = await store.get(requestId)
-      if (row?.contactTag.toLowerCase() !== requesterTag.toLowerCase()) return { applied: false }
-      return store.markReminderReceived(requestId, Math.min(at, now()))
-    },
+    cancel: (requestId) => store.markCancelReceived(requestId),
+    remind: (requestId, requesterTag, sentAt) =>
+      store.markReminderReceived(requestId, { from: requesterTag, sentAt, now: now() }),
   }
 }
