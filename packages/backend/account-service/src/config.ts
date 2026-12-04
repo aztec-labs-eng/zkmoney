@@ -20,6 +20,7 @@ import type { RegistrationKind } from "@obsidion/core/types"
 import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
 import type { Address, Hex } from "viem"
 import type { GoldenTicketConfig } from "./goldenTicket/verifier.js"
+import type { LinkTicketConfig } from "./linkTicket/linkTicket.js"
 
 export type SubService = "domain"
 
@@ -125,6 +126,8 @@ export interface AccountServiceConfig {
   acceptedCredentials: AcceptedCredential[]
   /** Paylink golden ticket waiver; unset leaves POST /domain/golden-ticket unmounted. */
   goldenTicket?: GoldenTicketConfig
+  /** Link SIPA ticket waiver; unset leaves POST /domain/link-ticket unmounted. */
+  linkTicket?: LinkTicketConfig
 }
 
 function requireEnv(name: string): string {
@@ -302,7 +305,7 @@ export interface ProfileSuppliedConfig {
  * RegistrationController reverts with FeeBelowRelayerFee. Checked whenever tickets are accepted.
  */
 function assertTicketScheduleRegistrable(config: AccountServiceConfig): void {
-  if (!config.goldenTicket || !config.registrationController) return
+  if (!(config.goldenTicket || config.linkTicket) || !config.registrationController) return
   if (config.ticketFee <= 0n || config.ticketFee < config.registrationSweepFee) {
     throw new Error(
       `ACCOUNT_GOLDEN_TICKET_FEE=${config.ticketFee} must be above 0 and at least the ` +
@@ -453,9 +456,11 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     l1RpcSource: envL1RpcUrl ? "env" : "profile",
     acceptedCredentials,
     goldenTicket: parseGoldenTicket(profile),
+    linkTicket: parseLinkTicket(),
   }
   assertTicketScheduleRegistrable(config)
   assertGoldenTicketFundable(config)
+  assertLinkTicketFundable(config)
   return config
 }
 
@@ -466,6 +471,63 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
  * Aztec node.
  * ACCOUNT_GOLDEN_TICKET_PAUSED=1 keeps the config (and its boot guards) but stops issuing tickets.
  */
+/**
+ * A link ticket must buy something, as a golden ticket must: terms issuance and a reduced cap on,
+ * the account factory known, an L1 client to read the link with, and a threshold above what the
+ * registration SIPA must hold.
+ */
+function assertLinkTicketFundable(config: AccountServiceConfig): void {
+  const ticket = config.linkTicket
+  if (!ticket) return
+  if (!config.registrationController || config.earnedTagMax <= 0) {
+    throw new Error(
+      "link tickets need terms issuance (a RegistrationController in the profile) and " +
+        "ACCOUNT_FREE_WAIVER_MAX above 0, or a redeemed ticket buys nothing",
+    )
+  }
+  if (!config.accountFactory) {
+    throw new Error("link tickets need an accountFactory in the oxide manifest")
+  }
+  if (!config.l1RpcUrl) {
+    throw new Error("link tickets need an L1 RPC: the service reads each link SIPA on L1")
+  }
+  const floor = config.ticketFee + config.ticketMin
+  if (ticket.threshold <= floor) {
+    throw new Error(
+      `ACCOUNT_LINK_TICKET_THRESHOLD=${ticket.threshold} must be above the ${floor} a ticket ` +
+        "registration needs at its registration SIPA",
+    )
+  }
+}
+
+function parseAddressEnv(name: string): Address {
+  const raw = process.env[name]?.trim() ?? ""
+  if (!/^0x[0-9a-fA-F]{40}$/.test(raw)) throw new Error(`${name} must be a 0x 20-byte address`)
+  return raw as Address
+}
+
+/** Link tickets are on when ACCOUNT_LINK_TICKET_THRESHOLD is set. */
+function parseLinkTicket(): LinkTicketConfig | undefined {
+  if (!process.env.ACCOUNT_LINK_TICKET_THRESHOLD?.trim()) return undefined
+  const funders = (process.env.ACCOUNT_LINK_TICKET_FUNDERS ?? "")
+    .split(",")
+    .map((funder) => funder.trim())
+    .filter(Boolean)
+  if (funders.length === 0 || funders.some((funder) => !/^0x[0-9a-fA-F]{40}$/.test(funder))) {
+    throw new Error(
+      "ACCOUNT_LINK_TICKET_FUNDERS must list the 0x 20-byte addresses whose links buy a ticket",
+    )
+  }
+  return {
+    factory: parseAddressEnv("ACCOUNT_LINK_SIPA_FACTORY"),
+    token: parseAddressEnv("ACCOUNT_LINK_TICKET_TOKEN"),
+    threshold: parseBigIntEnv("ACCOUNT_LINK_TICKET_THRESHOLD"),
+    funders: funders as Address[],
+    expiryMarginSeconds: parseCountEnv("ACCOUNT_LINK_TICKET_EXPIRY_MARGIN", 3600),
+    paused: ["1", "true"].includes(process.env.ACCOUNT_LINK_TICKET_PAUSED?.trim() ?? ""),
+  }
+}
+
 function parseGoldenTicket(profile: ProfileSuppliedConfig): GoldenTicketConfig | undefined {
   if (!process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD?.trim()) return undefined
   const field = /^0x[0-9a-fA-F]{64}$/

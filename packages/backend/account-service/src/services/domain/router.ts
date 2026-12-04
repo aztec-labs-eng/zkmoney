@@ -13,6 +13,9 @@
  *   POST /domain/golden-ticket - gated; burns a paylink ticket for the subject's entitlement. On the
  *                             request ceiling only: it names no name, so it spends no name budget.
  *                             503 ticket_paused while ACCOUNT_GOLDEN_TICKET_PAUSED is set
+ *   POST /domain/link-ticket - gated; burns the ticket of a link SIPA we funded for the subject's
+ *                             entitlement, on the request ceiling as the golden ticket is. 503
+ *                             ticket_paused while ACCOUNT_LINK_TICKET_PAUSED is set
  *   POST /domain/reservation - gated, read-only; the name hashes the subject has claimed, so
  *                             sign-in can tell which of a passkey's keys holds a signup, and the
  *                             live holds its claim was signed for, each with its end, which the
@@ -46,6 +49,11 @@ import {
   type ReviewedClassIds,
   verifyGoldenTicketProof,
 } from "../../goldenTicket/verifier.js"
+import {
+  type LinkTicketChain,
+  type LinkTicketConfig,
+  verifyLinkTicket,
+} from "../../linkTicket/linkTicket.js"
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
@@ -121,6 +129,26 @@ export interface GoldenTicketDeps {
   reviewedClassIds: ReviewedClassIds
 }
 
+export const LINK_TICKET_PREIMAGE = (linkKey: string, funder: string, expiry: string, owner: string) =>
+  `OBSIDION_ACCT_AUTH_V1:LINK_TICKET:${linkKey.toLowerCase()}:${funder.toLowerCase()}:${expiry}:${owner.toLowerCase()}`
+
+const LinkTicketSchema = z.object({
+  keyId: KEY_ID,
+  owner: z.string().regex(ADDRESS, "owner must be a 0x 20-byte address"),
+  linkKey: z.string().regex(ADDRESS, "linkKey must be a 0x 20-byte address"),
+  funder: z.string().regex(ADDRESS, "funder must be a 0x 20-byte address"),
+  /** Unix seconds, as a decimal string: the link SIPA's expiry is a uint64. */
+  expiry: z.string().regex(/^(0|[1-9]\d{0,19})$/, "expiry must be a base-10 integer"),
+  signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/, "signature must be a 65-byte hex string"),
+})
+
+/** What the link ticket route needs beyond the domain service; absent, the route is unmounted. */
+export interface LinkTicketDeps {
+  config: LinkTicketConfig
+  store: Pick<PgGoldenTicketStore, "redeem">
+  chain: LinkTicketChain
+}
+
 export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
 
@@ -136,8 +164,49 @@ export function createDomainRouter(
     "onboardingGated" | "onboardingRequests" | "availability" | "draw"
   >,
   goldenTicket?: GoldenTicketDeps,
+  linkTicket?: LinkTicketDeps,
 ): Router {
   const router = Router()
+
+  if (linkTicket) {
+    router.post(
+      "/link-ticket",
+      limiters.onboardingRequests,
+      validateRequest(LinkTicketSchema),
+      requireCredential({
+        ...gateDeps,
+        preimage: (req) =>
+          LINK_TICKET_PREIMAGE(req.body.linkKey, req.body.funder, req.body.expiry, req.body.owner),
+      }),
+      async (req, res) => {
+        try {
+          const ctx = req as Request & CredentialContext
+          if (!ctx.credentialKind && !gateDeps.testMode) {
+            throw new Error("gated request reached the handler with no verified credential kind")
+          }
+          const { config, chain, store } = linkTicket
+          // Refused before anything is read or spent: the ticket stays unredeemed for a later resume.
+          if (config.paused) throw new HttpError(503, "ticket_paused")
+          const subject = String(ctx.credentialSubject ?? req.body.keyId).toLowerCase()
+          const owner = String(req.body.owner).toLowerCase()
+          if (owner !== subject) throw new HttpError(403, "ticket_owner_mismatch")
+          const nullifier = await verifyLinkTicket(config, chain, service.chainId, {
+            args: {
+              linkKey: req.body.linkKey as Address,
+              funder: req.body.funder as Address,
+              expiry: BigInt(req.body.expiry),
+            },
+            subject,
+            signature: req.body.signature as Hex,
+          })
+          const status = await store.redeem({ nullifier, subject, owner })
+          res.json({ status })
+        } catch (err) {
+          respondHttpError(res, err, "domain/link-ticket")
+        }
+      },
+    )
+  }
 
   if (goldenTicket) {
     router.post(
@@ -206,6 +275,21 @@ export function createDomainRouter(
         goldenTicket && !goldenTicket.config.paused
           ? {
               threshold: goldenTicket.config.threshold.toString(),
+              schedule: {
+                fee: service.ticketSchedule.fee.toString(),
+                minDeposit: service.ticketSchedule.minDeposit.toString(),
+              },
+            }
+          : null,
+      // The links that buy the same schedule: which factory makes them, what they must hold and
+      // who funds them; null when link tickets are not accepted or are paused.
+      linkTicket:
+        linkTicket && !linkTicket.config.paused
+          ? {
+              factory: linkTicket.config.factory,
+              token: linkTicket.config.token,
+              threshold: linkTicket.config.threshold.toString(),
+              funders: linkTicket.config.funders,
               schedule: {
                 fee: service.ticketSchedule.fee.toString(),
                 minDeposit: service.ticketSchedule.minDeposit.toString(),

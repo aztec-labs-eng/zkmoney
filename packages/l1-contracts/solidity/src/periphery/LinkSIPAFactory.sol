@@ -30,6 +30,14 @@ contract LinkSIPAFactory {
     LinkSIPA(sipa).claim(_claim, _signature, msg.sender);
   }
 
+  function deployAndReclaim(LinkSIPA.Args calldata _args, LinkSIPA.Claim calldata _claim, bytes calldata _signature)
+    external
+    returns (address sipa)
+  {
+    sipa = _deploy(_args);
+    LinkSIPA(sipa).reclaim(_claim, _signature, msg.sender);
+  }
+
   function deployAndRefund(LinkSIPA.Args calldata _args, address _token) external returns (address sipa) {
     sipa = _deploy(_args);
     LinkSIPA(sipa).refund(_token);

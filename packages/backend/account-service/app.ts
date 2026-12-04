@@ -40,6 +40,7 @@ import { PgClaimStore } from "./src/stores/PgClaimStore.js"
 import { PgNamePolicyStore } from "./src/stores/PgNamePolicyStore.js"
 import { PgGoldenTicketStore } from "./src/stores/PgGoldenTicketStore.js"
 import { aztecNodeChain } from "./src/goldenTicket/verifier.js"
+import { l1LinkTicketChain } from "./src/linkTicket/linkTicket.js"
 import { IdentityHasher, INSECURE_TEST_PEPPER } from "./src/stores/identityHash.js"
 import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
@@ -285,6 +286,13 @@ export async function createApp(
             ? createArtifactCatalog(config.goldenTicket.artifactManifest).classIds
             : async () => [],
         },
+        config.linkTicket && publicClient
+          ? {
+              config: config.linkTicket,
+              store: goldenTicketStore,
+              chain: l1LinkTicketChain(publicClient, config.linkTicket),
+            }
+          : undefined,
       ),
     )
     const service = domainService

@@ -5,8 +5,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 
 // solhint-disable-next-line oxide/no-comments
 /**
@@ -15,7 +14,9 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
  * claim: to an address, such as their registration SIPA, or to a portal as a deposit. A relayer runs the signed claim
  * and takes the tip that the claim names.
  *
- * One claim runs. After it, or once the expiry has passed, anyone can send what the address holds back to the funder.
+ * At the expiry the link key loses the balance to the funder. From then on the funder signs a claim of the same
+ * shape, so the balance can go back to an L1 address or to an L2 account. A funder that never signs still gets it:
+ * anyone can send what the address holds to the funder's own address, after the expiry or after the one claim ran.
  */
 contract LinkSIPA {
   using SafeERC20 for IERC20;
@@ -88,11 +89,19 @@ contract LinkSIPA {
   function claim(Claim calldata _claim, bytes calldata _signature, address _tipRecipient) external {
     Args memory args = _args();
     require(block.timestamp < args.expiry, LinkSIPA__Expired(args.expiry));
+    _run(args.linkKey, _claim, _signature, _tipRecipient);
+  }
+
+  function reclaim(Claim calldata _claim, bytes calldata _signature, address _tipRecipient) external {
+    Args memory args = _args();
+    require(block.timestamp >= args.expiry, LinkSIPA__NotExpired(args.expiry));
+    _run(args.funder, _claim, _signature, _tipRecipient);
+  }
+
+  function _run(address _signer, Claim calldata _claim, bytes calldata _signature, address _tipRecipient) private {
     require(!claimed, LinkSIPA__AlreadyClaimed());
     require(_claim.target != address(0), LinkSIPA__ZeroTarget());
-    (address signer, ECDSA.RecoverError err,) =
-      ECDSA.tryRecoverCalldata(MessageHashUtils.toEthSignedMessageHash(claimDigest(_claim)), _signature);
-    require(err == ECDSA.RecoverError.NoError && signer == args.linkKey, LinkSIPA__InvalidSignature());
+    require(RecoveryAuthLib.isValidSignature(_signer, claimDigest(_claim), _signature), LinkSIPA__InvalidSignature());
 
     claimed = true;
 

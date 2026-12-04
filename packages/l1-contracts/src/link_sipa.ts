@@ -85,7 +85,17 @@ export function encodeLinkSipaDeployAndClaim(args: LinkSipaArgs, claim: LinkSipa
   return encodeFunctionData({ abi: LinkSIPAFactoryAbi, functionName: 'deployAndClaim', args: [args, claim, signature] });
 }
 
-/** The call that sends the link SIPA's balance of `token` back to the funder, after the expiry or the claim. */
+/** The call that runs a claim the funder signed, after the expiry: the balance goes where the funder says, on L1 or
+ *  to an L2 account. */
+export function encodeLinkSipaDeployAndReclaim(args: LinkSipaArgs, claim: LinkSipaClaim, signature: Hex): Hex {
+  return encodeFunctionData({
+    abi: LinkSIPAFactoryAbi,
+    functionName: 'deployAndReclaim',
+    args: [args, claim, signature],
+  });
+}
+
+/** The call that sends the link SIPA's balance of `token` to the funder's own address, after the expiry or the claim. */
 export function encodeLinkSipaDeployAndRefund(args: LinkSipaArgs, token: Address): Hex {
   return encodeFunctionData({ abi: LinkSIPAFactoryAbi, functionName: 'deployAndRefund', args: [args, token] });
 }

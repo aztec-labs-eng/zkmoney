@@ -9,6 +9,7 @@ import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
 contract LinkSIPATest is RegistrationTestBase {
   uint256 internal constant LINK_AMOUNT = 10 ether;
@@ -223,6 +224,65 @@ contract LinkSIPATest is RegistrationTestBase {
 
     assertEq(underlying.balanceOf(funder), LINK_AMOUNT);
     assertEq(underlying.balanceOf(link), 0);
+  }
+
+  function test_funderReclaimsAnExpiredLinkToTheirL2Account() external {
+    uint256 funderPk;
+    (funder, funderPk) = makeAddrAndKey("funderKey");
+    address link = _fundedLink();
+    LinkSIPA.Claim memory reclaim = LinkSIPA.Claim({
+      token: address(underlying),
+      action: LinkSIPA.Action.PortalDeposit,
+      target: address(portal),
+      recipientCommitment: RECIPIENT_COMMITMENT,
+      relayerTip: CLAIM_TIP
+    });
+    bytes memory signature = _sign(funderPk, link, reclaim);
+
+    vm.expectRevert(abi.encodeWithSelector(LinkSIPA.LinkSIPA__NotExpired.selector, expiry));
+    linkFactory.deployAndReclaim(_linkArgs(), reclaim, signature);
+
+    vm.warp(expiry);
+    uint256 portalBefore = underlying.balanceOf(address(portal));
+    vm.prank(relayer);
+    linkFactory.deployAndReclaim(_linkArgs(), reclaim, signature);
+
+    assertEq(underlying.balanceOf(address(portal)) - portalBefore, LINK_AMOUNT - CLAIM_TIP);
+    assertEq(underlying.balanceOf(relayer), CLAIM_TIP);
+    assertEq(underlying.balanceOf(link), 0);
+  }
+
+  function test_contractFunderReclaimsWithItsOwnSignature() external {
+    funder = defaultOwner;
+    accountFactory.deploy(bootstrap);
+    address link = _fundedLink();
+    address target = makeAddr("treasury");
+    LinkSIPA.Claim memory reclaim = _transferClaim(target);
+    bytes32 digest = keccak256(abi.encode(link, block.chainid, reclaim));
+    bytes memory signature =
+      AccountSignatures.k1(bootstrapKey, AccountSignatures.personalSignDigest(defaultOwner, digest));
+
+    vm.warp(expiry);
+    vm.prank(relayer);
+    linkFactory.deployAndReclaim(_linkArgs(), reclaim, signature);
+
+    assertEq(underlying.balanceOf(target), LINK_AMOUNT - CLAIM_TIP);
+  }
+
+  function test_funderCannotClaimBeforeExpiryAndLinkKeyCannotReclaimAfterIt() external {
+    uint256 funderPk;
+    (funder, funderPk) = makeAddrAndKey("funderKey");
+    address link = _fundedLink();
+    LinkSIPA.Claim memory linkClaim = _transferClaim(makeAddr("target"));
+
+    bytes memory funderSignature = _sign(funderPk, link, linkClaim);
+    vm.expectRevert(LinkSIPA.LinkSIPA__InvalidSignature.selector);
+    linkFactory.deployAndClaim(_linkArgs(), linkClaim, funderSignature);
+
+    bytes memory linkSignature = _sign(linkKeyPk, link, linkClaim);
+    vm.warp(expiry);
+    vm.expectRevert(LinkSIPA.LinkSIPA__InvalidSignature.selector);
+    linkFactory.deployAndReclaim(_linkArgs(), linkClaim, linkSignature);
   }
 
   function test_fundsSentAfterTheClaimGoBackToTheFunder() external {
