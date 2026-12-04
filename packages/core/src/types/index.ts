@@ -71,6 +71,11 @@ export interface ContractServiceOptions {
    * `oxide` pointer in profile mode, else no overlay.
    */
   oxideEnvProfile?: OxideEnvProfile | null
+  /**
+   * Reads the pinned Oxide tuple. When set, the service reads the tuple here and builds no manifest
+   * client of its own, so the caller's one fetch serves every reader.
+   */
+  oxideTuple?: () => Promise<OxideEnvTuple>
   resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
   /** Every class id the reviewed artifact manifest holds under an artifact name, e.g. "PaylinkDirect". */
   listClassIds?: (artifactName: string) => Promise<string[]>

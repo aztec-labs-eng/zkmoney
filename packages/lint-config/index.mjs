@@ -219,6 +219,16 @@ const OUTPUT = [
 ].map((dir) => `${dir}/**`)
 const CURRENT = "Pass in the session this code runs in, instead of reading the page's current one through current.open."
 const STORE = "Move the records kept in {{channel}} into a persistent store on the Database."
+const LISTENERS =
+  "Write what happened to a Store that readers subscribe to, or build a live Store with liveStore: no listener sets or hand-written subscribe."
+// The Store primitive keeps the engine's listeners and `subscribe`, the Database keeps its commit
+// listeners, and the Query, whose entries are live Stores, keeps the readers waiting on a load.
+const STORE_PRIMITIVES = [
+  "src/engine/store/store.ts",
+  "src/engine/store/liveStore.ts",
+  "src/engine/store/database.ts",
+  "src/engine/runtime/query.ts",
+]
 const HEADER = 'Start the file with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
@@ -609,6 +619,57 @@ const local = {
         },
       }),
     },
+    // Each listener set, and each `subscribe` built by hand: a `Set` of functions or of `…Listener`s,
+    // or one held under a `…listeners` name, and a `subscribe` member that takes one listener. A
+    // `subscribe` with other parameters, such as a sponsorship step, is no listener.
+    "listener-set": {
+      meta: { type: "problem", schema: [], messages: { listeners: LISTENERS } },
+      create: (context) => {
+        const LISTENER_NAME = /[lL]isteners$/
+        // A quoted key holds its name in `value`.
+        const keyName = (key) => (key.type === "Literal" ? key.value : key.name)
+        const heldAs = (parent) => {
+          if (parent.type === "PropertyDefinition" || parent.type === "Property") return keyName(parent.key)
+          if (parent.type === "VariableDeclarator") return parent.id.name
+          if (parent.type !== "AssignmentExpression") return undefined
+          return parent.left.type === "MemberExpression" ? memberKey(parent.left) : parent.left.name
+        }
+        const listenerItem = (item) => item?.type === "TSFunctionType" || /Listener$/.test(item?.typeName?.name ?? "")
+        // The item type of the `Set<…>` annotation on the variable or field that holds the set.
+        const annotatedItem = (parent) => {
+          const holder = parent.type === "VariableDeclarator" ? parent.id : parent
+          const type = parent.type === "VariableDeclarator" || parent.type === "PropertyDefinition" ? holder.typeAnnotation?.typeAnnotation : undefined
+          if (type?.type !== "TSTypeReference" || type.typeName.name !== "Set") return undefined
+          return (type.typeArguments ?? type.typeParameters)?.params[0]
+        }
+        const report = (node) => context.report({ node, messageId: "listeners" })
+        // The function a `subscribe` member names, when this file defines it: `return { get, subscribe }`.
+        const localFunction = (id) => {
+          let scope = context.sourceCode.getScope(id)
+          while (scope && !scope.set.has(id.name)) scope = scope.upper
+          const def = scope?.set.get(id.name).defs[0]
+          if (def?.type === "FunctionName") return def.node
+          return def?.type === "Variable" ? def.node.init : undefined
+        }
+        return {
+          NewExpression(node) {
+            if (node.callee.type !== "Identifier" || node.callee.name !== "Set") return
+            const item = (node.typeArguments ?? node.typeParameters)?.params[0]
+            if (
+              listenerItem(item) ||
+              listenerItem(annotatedItem(node.parent)) ||
+              LISTENER_NAME.test(heldAs(node.parent) ?? "")
+            )
+              report(node)
+          },
+          ":matches(Property, MethodDefinition, PropertyDefinition):matches([key.name='subscribe'], [key.value='subscribe'])"(node) {
+            const fn = node.value?.type === "Identifier" ? localFunction(node.value) : node.value
+            if (!/^(ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(fn?.type ?? "")) return
+            if (fn.params.length === 1 && fn.params[0].type === "Identifier") report(node)
+          },
+        }
+      },
+    },
     // Each legacy channel a wallet source file persists state through, at its first use.
     "legacy-store": {
       meta: { type: "problem", schema: [], messages: { store: STORE } },
@@ -945,6 +1006,7 @@ export function migrated({
     },
     debt && { files: MIGRATIONS, rules: { "local/storage-migration-header": "error" } },
     debt && { files: SOURCE, rules: { "local/legacy-store": "error" } },
+    debt && { files: SOURCE, ignores: STORE_PRIMITIVES, rules: { "local/listener-set": "error" } },
     // Guidelines "Repository structure" and "Component structure", and the preamble's rules.
     debt && {
       files: SOURCE,

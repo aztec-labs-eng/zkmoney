@@ -539,3 +539,46 @@ test("page-time code reads no wall clock: no Date.now or performance.now call, d
   assert.equal(await clock("src/engine/store.ts", "export const day = (at: number) => new Date(at)\n"), 0)
   assert.equal(await clock("src/app/page.ts", "export const now = Date.now\n"), 0)
 })
+
+const listeners = async (file, code) => {
+  const [result] = await eslint.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+  return count(result.messages, "local/listener-set")
+}
+test("a listener set or a hand-written subscribe outside the Store primitive is debt", async () => {
+  for (const code of [
+    "export class A { private listeners = new Set<() => void>() }\n",
+    "type Listener = (n: number) => void\nexport const make = () => new Set<Listener>()\n",
+    "export const make = () => { const commitListeners = new Set(); return commitListeners }\n",
+    "export const add = (slot: { listeners?: Set<unknown> }) => (slot.listeners ??= new Set())\n",
+    "export const s = { get: () => 1, subscribe(listener: () => void) { return () => listener() } }\n",
+    "export const s = { get: () => 1, subscribe: (listener: () => void) => () => listener() }\n",
+    "export class S { subscribe(listener: () => void) { return () => listener() } }\n",
+    "export class S { subscribe = (listener: () => void) => () => listener() }\n",
+    "export const s = () => { const subscribe = (listener: () => void) => () => listener(); return { get: () => 1, subscribe } }\n",
+    "export const s = () => { function subscribe(listener: () => void) { return () => listener() } return { subscribe } }\n",
+    "export const make = () => { const callbacks: Set<() => void> = new Set(); return callbacks }\n",
+    "export class A { private callbacks: Set<() => void> = new Set() }\n",
+    'export const s = { "get": () => 1, "subscribe": (listener: () => void) => () => listener() }\n',
+    'export const s = { "listeners": new Set() }\n',
+  ])
+    assert.equal(await listeners("src/probe.ts", code), 1, code)
+  // Only the primitive's own files are exempt, not the whole Store folder.
+  const legacy = "export const s = { subscribe(listener: () => void) { return () => listener() } }\n"
+  assert.equal(await listeners("src/engine/store/legacyStore.ts", legacy), 1)
+})
+
+test("the Store and Query primitives, a set of values and a subscribe that takes no lone listener are no listener debt", async () => {
+  const store = "export const s = { subscribe(listener: () => void) { return () => listener() } }\n"
+  assert.equal(await listeners("src/engine/store/store.ts", `const l = new Set<() => void>()\n${store}`), 0)
+  assert.equal(await listeners("src/engine/runtime/query.ts", "export const w = () => new Set<(ok: boolean) => void>()\n"), 0)
+  for (const code of [
+    "export const ids = () => new Set<string>()\n",
+    "export const ids: Set<string> = new Set()\n",
+    "export const flow = { subscribe(plan: string, onTxHash: (h: string) => void) { onTxHash(plan) } }\n",
+    "export const forward = (f: (...a: unknown[]) => void) => ({ subscribe: (...args: unknown[]) => f(...args) })\n",
+    "export const read = (s: { subscribe(l: () => void): () => void }) => s.subscribe(() => {})\n",
+    "export class S { declare subscribe: (l: () => void) => () => void }\n",
+    "export const wrap = (subscribe: (l: () => void) => () => void) => ({ subscribe })\n",
+  ])
+    assert.equal(await listeners("src/probe.ts", code), 0, code)
+})

@@ -77,6 +77,7 @@ Lint checks every source file in web-wallet, front-core and passkey-web: each pa
 | Tests never mock the wallet's own modules, the design system or the router (`vi.mock`) | lint + `debt-check` |
 | Components never run their own timers or loops, a pace's polls included | lint on every file but tests in web-wallet, front-core and passkey-web: each `setTimeout`, `setInterval` or pace `every`/`after`/`wait` in a component, a `use*.ts` file or a file that defines a hook (`local/timer-in-view`). Each existing case carries a disable that names its owning issue |
 | The engine has no React and no event emitters, and it floats no promise | lint |
+| No listener sets or custom `subscribe` functions | lint debt rule on all of `src/` in web-wallet, front-core, wallet-features and passkey-web: each `Set` of functions or of `…Listener`s, each `Set` held under a `…listeners` name, and each `subscribe` member that takes one listener (`local/listener-set`). The Store primitive (`store.ts` and `liveStore.ts`), the Database (`database.ts`) and the Query (`query.ts`) are exempt. Each existing site carries a disable that names its owning issue |
 | Hooks rules | lint |
 | Prettier format | lint |
 | The strict TypeScript config every package extends | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |

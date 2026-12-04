@@ -6,33 +6,23 @@
  * non-modal so the prompt mounts on the body. The wallet's entry builds one per page.
  */
 import { WalletError } from "@obsidion/core/errors"
-import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
+import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import { extensionAnswersPasskeys, type TabRequestSink } from "@obsidion/passkey-web"
 import { createContext, useContext } from "react"
 
 export interface DialogLayers {
-  /** Reopens `layer` in the new mode whenever the mode changes, until the returned call. */
-  add(layer: DialogLayer): () => void
-  nonModal(): boolean
+  /** Whether open sheets show non-modal. A sheet reopens in the new mode when it changes. */
+  nonModal: ReadonlyStore<boolean>
+  /** The tab's passkey request, which every passkey ceremony on the page reports here. */
+  passkeyRequest: TabRequestSink
 }
 
-export type DialogLayer = { reopen: () => void }
-
 export function createDialogLayers(): DialogLayers {
-  const layers = new Set<DialogLayer>()
-  let nonModal = false
-  onPasskeyRequest((active, kept) => {
-    const next = active && (kept || extensionAnswersPasskeys())
-    if (next === nonModal) return
-    nonModal = next
-    // In show order, so reopened modals stack as they did.
-    for (const layer of [...layers]) layer.reopen()
-  })
+  const nonModal = memoryStore(false)
   return {
-    add(layer) {
-      layers.add(layer)
-      return () => void layers.delete(layer)
-    },
-    nonModal: () => nonModal,
+    nonModal: nonModal.readonly,
+    passkeyRequest: (request) =>
+      nonModal.set(request !== undefined && (request.kept || extensionAnswersPasskeys())),
   }
 }
 

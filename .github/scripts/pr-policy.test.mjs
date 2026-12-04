@@ -197,13 +197,16 @@ test("without GitHub's file list the size rule counts every line", () => {
   assert.deepEqual(failing(evaluate(facts({ pr, files: null }))), ["size"])
 })
 
-test("prose words skip code, images, tags and URLs", () => {
+test("prose words skip code, images, tags, URLs and issue links", () => {
   const body = [
     "## Motivation",
     "One two `three four` five.",
     "```ts\nconst a = b\n```",
     "![alt words](https://x/a.png) <!-- hidden words --> [six](https://x/y) https://x/z",
     DIAGRAM,
+    "Closes https://linear.app/x/issue/ZKM-1",
+    "Part of ZKM-2",
+    "Part of the boot path reads.",
   ].join("\n")
-  assert.equal(proseWords(body), 5)
+  assert.equal(proseWords(body), 11)
 })

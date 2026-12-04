@@ -869,6 +869,8 @@ export interface PageIdentityConfig extends PageChainConfig {
 export interface PageConfig extends PageIdentityConfig {
   /** What the page's contract service is built from. */
   contractServiceOptions: ContractServiceOptions
+  /** The portal the live profile pins now. */
+  liveProfilePortal: () => Promise<string>
 }
 
 /**
@@ -904,7 +906,7 @@ export interface Page extends PageWallet {
   /** The one prover every proof of the page goes through: user flows go before background proofs. */
   prover: Prover
   contractService: Service<ContractService>
-  /** Fails on a mainnet manifest the contract service refused. */
+  /** Fails on a mainnet manifest the pinned policy refuses. */
   manifestGate: Service<true>
   /** Every registration session and tick of the page's sessions, one at a time. */
   registrationTurn: Turn
@@ -941,23 +943,29 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
   const { pace, visible, now } = platform
   const database = openDatabase(platform.databaseBackend)
   const query = queries({ pace, visible, now })
+  const chain = openPageChain(
+    config,
+    {
+      query,
+      database,
+      client: () => l1PublicClient(config),
+      liveProfilePortal: config.liveProfilePortal,
+    },
+    config.contractServiceOptions.resolveClassArtifact,
+    primed,
+  )
   const wallet = createPageWallet({
     contractService: contractServiceFactory({
       network: config.network,
       storage: platform.contractStorage,
-      options: config.contractServiceOptions,
+      // The page's tuple Query is the contract service's only source of the tuple.
+      options: { ...config.contractServiceOptions, oxideTuple: () => chain.oxideTuple.read() },
     }),
   })
   const contractService = openContractService({
     wallet: wallet.wallet,
     options: config.contractServiceOptions,
   })
-  const chain = openPageChain(
-    config,
-    { query, database, client: () => l1PublicClient(config) },
-    config.contractServiceOptions.resolveClassArtifact,
-    primed,
-  )
   const leaving = memoryStore<Leaving>("no")
   return {
     platform,
@@ -983,7 +991,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     prover: createProver({ now }),
     ...wallet,
     contractService,
-    manifestGate: manifestGate(contractService),
+    manifestGate: manifestGate(config.network, chain.oxideTuple),
     registrationTurn: createTurn(),
     config,
     chain,
