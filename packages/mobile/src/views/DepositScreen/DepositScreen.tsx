@@ -9,6 +9,7 @@ import {
   DetailRows,
   GradientSpinner,
   haptic,
+  Notice,
   Qr,
   radius,
   ScreenHeader,
@@ -21,6 +22,7 @@ import {
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
+import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { copy } from "./DepositScreen.copy"
@@ -30,12 +32,14 @@ interface Props {
   token: DepositToken
   /** Back, and Back to wallet: the page sits over Wallet. */
   onBack(): void
+  /** The test network a test build takes deposits on, named where Ethereum would be. */
+  testNetwork?: string
 }
 
 const COPIED_MS = 2000
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
-export function DepositScreen({ engine, token, onBack }: Props) {
+export function DepositScreen({ engine, token, onBack, testNetwork }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -68,10 +72,12 @@ export function DepositScreen({ engine, token, onBack }: Props) {
   const view = depositView(copied, deposit)
   const minutes = offer ? String(offer.minutes) : ""
   const words = copy.view[view]
+  const network = testNetwork ?? copy.ethereum
+  const symbol = testNetwork ? fill(receiveCopy.testToken, { symbol: token.symbol }) : token.symbol
   const title =
     view === "added" && !deposit?.credited
       ? copy.addedNoFigure
-      : fill(words.title, { symbol: token.symbol, credited: deposit?.credited ?? "" })
+      : fill(words.title, { symbol, network, credited: deposit?.credited ?? "" })
   const onCopy = async () => {
     if (!offer) return
     await Clipboard.setStringAsync(offer.address)
@@ -124,6 +130,14 @@ export function DepositScreen({ engine, token, onBack }: Props) {
           <GradientSpinner />
         </View>
       )}
+      {offer && showsAddress && testNetwork && (
+        <Notice
+          icon="info"
+          tone="warn"
+          title={receiveCopy.testWarning.title}
+          body={fill(receiveCopy.testWarning.body, { network: testNetwork })}
+        />
+      )}
       {offer && showsAddress && (
         <Card padding={space[24]} style={styles.card}>
           <View style={[styles.qr, { backgroundColor: color.white }]}>
@@ -143,7 +157,7 @@ export function DepositScreen({ engine, token, onBack }: Props) {
       {offer && !showsAddress && (
         <Card padding={space[24]} style={styles.card}>
           <View>
-            <ProgressStep state="done" title={copy.steps.received} />
+            <ProgressStep state="done" title={fill(copy.steps.received, { network })} />
             <ProgressStep
               state={view === "arriving" ? "now" : view === "added" ? "done" : "next"}
               title={view === "added" ? copy.steps.moved : copy.steps.moving}

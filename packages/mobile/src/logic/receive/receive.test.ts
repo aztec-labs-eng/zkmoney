@@ -9,6 +9,7 @@ import {
   onItsWay,
   paidRequest,
   searchTokens,
+  testNetworkName,
   unfunded,
 } from "./receive.ts"
 
@@ -128,4 +129,13 @@ test("a request link is paid once its paying transfer succeeds, or its request i
   assert.equal(paidRequest([transfer], undefined), undefined)
   assert.equal(paidRequest([{ ...transfer, state: "pending" }], "r1"), undefined)
   assert.equal(paidRequest([{ ...transfer, state: "failed" }], "r1"), undefined)
+})
+
+test("Add money names the test network on a test build, and Ethereum's on mainnet and in the demo", () => {
+  assert.equal(testNetworkName("testnet"), "Sepolia")
+  assert.equal(testNetworkName("sandbox"), "Local test network")
+  assert.equal(testNetworkName("mainnet"), undefined)
+  assert.equal(testNetworkName("Demo"), undefined)
+  assert.equal(testNetworkName(undefined), undefined)
+  assert.equal(testNetworkName("constructor"), undefined)
 })
