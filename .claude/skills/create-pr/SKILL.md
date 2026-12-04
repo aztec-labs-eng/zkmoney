@@ -27,15 +27,14 @@ Done when you know the sub-issue, its umbrella, the base branch and every commit
 
 ## 2. Check the local review
 
-`start-review` records the commit it reviewed:
+The hook on `gh pr create` refuses a PR unless a `start-review` on this branch reviewed its head or a commit below it. `start-review` records `<commit> <branch>`:
 
 ```bash
-REVIEWED=$(cat "$(git rev-parse --git-path local-review-head)" 2>/dev/null)
+cat "$(git rev-parse --git-path local-review-head)" 2>/dev/null
 ```
 
-- `REVIEWED` is empty, or `git merge-base --is-ancestor "$REVIEWED" HEAD` fails: run the `start-review` skill, and wait for the engineer to triage its threads and for `address-review` to act on them.
-- `REVIEWED` is `HEAD`: go on.
-- Commits follow `REVIEWED`: list them with `git log --oneline "$REVIEWED"..HEAD` and ask the engineer whether they need another review. Commits that `address-review` made need none.
+- No record, another branch, or a commit that `git merge-base --is-ancestor <commit> HEAD` rejects: run the `start-review` skill. Wait for the engineer to triage its threads and for `address-review` to act on them.
+- Commits follow the reviewed one: list them with `git log --oneline <commit>..HEAD`, and ask the engineer whether they need another review. Commits that apply review threads need none.
 
 Done when a review covers the branch's head or the engineer says it needs none.
 

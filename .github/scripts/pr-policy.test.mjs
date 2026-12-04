@@ -127,7 +127,6 @@ test("each allowed shape passes", () => {
           ".claude/skills/a/SKILL.md",
           ".claude/agents/a.md",
           ".claude/review/team-rules.md",
-          ".claude/scripts/monitor/prompts/a.md",
         ].map((filename) => ({ filename, status: "added", additions: 1, deletions: 0 })),
       },
     ],

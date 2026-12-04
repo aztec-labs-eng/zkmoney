@@ -27,7 +27,7 @@ fi
 case "$1" in
   graph-check)
     pnpm graph:check
-    exec node --test '.github/scripts/*.test.mjs' 'iac/**/*.test.mjs' '.claude/scripts/monitor/test/*.test.mjs'
+    exec node --test '.github/scripts/*.test.mjs' 'iac/**/*.test.mjs'
     ;;
   tf-check)
     # terraform init's working data in a directory of this run's own, not in each root under iac/.
