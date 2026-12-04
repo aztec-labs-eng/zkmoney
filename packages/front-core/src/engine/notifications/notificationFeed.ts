@@ -279,7 +279,7 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
     const target = { type: "backup.add" } as const
     const end = backupAddEnd(record)
     if (end) return backupAddEnding(id, step, end, record.updatedAt)
-    // A sweep route not paying is a delay the add waits out, as the sheet shows it.
+    // A sweep the route check refuses is a delay the add waits out, as the sheet shows it.
     if (record.phase === "attention" && record.attention !== "route") {
       // One id per hold, which a save in the same hold, such as a poll's, keeps. A record held
       // before holds were stamped keeps its attempt's time.

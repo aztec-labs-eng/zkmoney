@@ -17,7 +17,7 @@ const HOP_BY_HOP = new Set([
 
 const UPSTREAM_TIMEOUT_MS = 120_000
 
-// Mirrors the vite/vercel rewrite: strip the prefix, keep the remainder — an empty
+// Matches the wallet proxy path handling: strip the prefix, keep the remainder — an empty
 // remainder must become "/" (the enclave RPC lives at the target's root).
 function upstreamPathFor(requestUrl, prefix, targetUrl) {
   const suffix = requestUrl.slice(prefix.length) || "/"
