@@ -33,6 +33,8 @@ export * from "./token/transferMeta.js"
 export * from "./token/transferEventSource.js"
 export * from "./withdrawal/withdrawalMemo.js"
 export * from "./withdrawal/withdrawEventSource.js"
+export * from "./verified/verifiedContracts.js"
+export * from "./verified/credential.js"
 
 export {
   plainUserPayload,
