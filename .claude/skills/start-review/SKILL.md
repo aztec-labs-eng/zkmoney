@@ -16,7 +16,7 @@ what happens to each, and `/address-review` carries it out:
    SessionStart digest). Skipped when that file is missing or empty.
 2. **team** — teammate review patterns (the `review-as-team` skill), from
    `<repo_root>/.claude/review/team-rules.md`. Skipped when that file holds no
-   rules (`grep -c '^- \*\*'` prints `0`).
+   rules outside code blocks (`awk '/^```/{f=!f; next} !f && /^- \*\*/' <file> | wc -l` prints `0`).
 3. **guidelines** — the diff checked against
    `<repo_root>/internal-docs/conventions/wallet-architecture.md`, and on a refactor
    branch also `<repo_root>/internal-docs/proposals/web-wallet-refactor-preamble.md`.

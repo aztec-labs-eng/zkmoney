@@ -23,8 +23,8 @@ The reviewer agent reads them itself.
 
 ### 1. Team rules file
 
-If the team rules file holds no rules (`grep -c '^- \*\*' <file>` prints `0`),
-tell the user it is empty and stop. Under `/start-review`, skip the team pass.
+If the team rules file holds no rules (`awk '/^```/{f=!f; next} !f && /^- \*\*/' <file> | wc -l` prints `0`, so the
+example in a code block does not count), tell the user it is empty and stop. Under `/start-review`, skip the team pass.
 
 ### 2. Scope + model
 
