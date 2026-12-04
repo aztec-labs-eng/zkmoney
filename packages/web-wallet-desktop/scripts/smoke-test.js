@@ -113,7 +113,7 @@ function makeFixtureWebRoot(baseDirectory) {
 
 async function main() {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "web-wallet-desktop-smoke-"))
-  const hostname = "zkmoney-web-wallet.vercel.app"
+  const hostname = "wallet.example.test"
 
   try {
     // config

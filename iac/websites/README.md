@@ -29,43 +29,20 @@ Auth is production-only; a staging plan proposes no auth resources. It serves th
 
 `desktop-download-web.tf` hosts `packages/desktop-download-web` on both tiers through `static-site`: `download.<domain>` and `docs.<domain>` share one bucket and distribution, under the tier's existing wildcard certificate. `function/desktop-download-web.js` maps the docs host's `/` to `/docs/index.html`, a path ending in `/` to its `index.html`, and a last segment without a `.` to its `/index.html`. Any missing key, a hashed asset included, serves `/not-found.html` with HTTP 404. This root owns the `download` and `docs` CNAMEs, which point at the distribution.
 
-Run the state migration below from the consolidation commit, before these resources exist in code; its no-change acceptance plans do not hold here. Then apply the hosting from the ENG2-16 commit, before the records exist in code: its first plan on each tier adds only the download and docs hosting. From the commit that adds the records, every apply of this root on a tier that still points at Vercel is that tier's DNS cutover below.
+### Verify the live sites
 
-## Download and docs DNS cutover
+Check the download and docs hosts after `Deploy Websites` publishes the site. Use `Z=zk.money` for production or `Z=staging.zk.money` for staging. The [cutover PR](https://github.com/aztec-labs-eng/zkmoney/pull/4859) records the historical DNS and state migration. Remove the one-time DNS import block once both tiers have imported their records.
 
-The `download` and `docs` CNAMEs point at Vercel and are owned by the account roots (staging: both; prod: `docs`, while prod `download` was created by hand and is in no state). The import block in `desktop-download-web.tf` adopts all of them into this root and repoints them at the distribution. A record is never deleted, so there is no downtime. Do staging first, then prod. Until a tier's step 2 is done, do not apply that tier's account root: it would delete the records.
-
-Before starting a tier: the hosting exists on it (applied from the ENG2-16 commit, as above), and `Deploy Websites` has published the site to its bucket.
-
-1. Check the distribution before DNS moves. Read `distribution_domain` from `terraform output desktop_download_web`, then:
-
-   ```sh
-   D=<distribution_domain> Z=<domain>   # staging.zk.money or zk.money
-   check() { curl -sS -D - --connect-to "$1.$Z:443:$D:443" "https://$1.$Z$2" | grep -a -i -E '^HTTP/|^cache-control:|<title>'; }
-   check download /                # 200, must-revalidate, the download page's title
-   check docs /                    # 200, the docs index's title
-   check docs /docs/deposit        # 200, that doc's title
-   check download /no-such-page    # 404, the not-found page's title
-   check download /assets/x.js     # 404
-   check download /assets/<file>   # a real hashed file from the page's HTML: 200, immutable
-   ```
-
-2. Release the records from the account root (`AWS_PROFILE=zkmoney-<env>`, initialized as in its README):
-
-   ```sh
-   # staging
-   terraform -chdir=iac/accounts/staging state rm 'aws_route53_record.cname["download"]' 'aws_route53_record.cname["docs"]'
-   # prod
-   terraform -chdir=iac/accounts/prod state rm 'aws_route53_record.cname["docs"]'
-   ```
-
-3. Plan this root for the tier ([Apply](#apply)). Expect two imports and two in-place updates of the CNAME target (and TTL, if the hand-made record differs), nothing else. Apply.
-4. Re-run the checks through DNS, with `--connect-to` dropped from `check`, once the old records' 300 s TTL has passed.
-5. Plan the account root: expect only the marketing publisher role to be destroyed (`module.marketing`), then apply. Afterwards delete the `marketing-staging` or `marketing-production` GitHub environment.
-
-Rollback: point the tier's CNAMEs back at the recorded Vercel target `1390e39e9fac466c.vercel-dns-016.com.`, which serves until the Vercel project is deleted.
-
-After the importing apply has landed on both tiers, delete the `import` block.
+```sh
+Z=zk.money
+check() { curl -sS -D - "https://$1.$Z$2" | grep -a -i -E '^HTTP/|^cache-control:|<title>'; }
+check download /                # 200, must-revalidate, the download page's title
+check docs /                    # 200, the docs index's title
+check docs /docs/deposit        # 200, that doc's title
+check download /no-such-page    # 404, the not-found page's title
+check download /assets/x.js     # 404
+# For a real hashed asset from the page HTML, expect 200 and immutable cache headers.
+```
 
 ## State migration
 

@@ -9,7 +9,6 @@ import {
 import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   depositDetailItem,
   depositDetailOffer,
@@ -21,7 +20,6 @@ import {
   findMoveItem,
   moveExitOffer,
   selectMoveRecoverable,
-  tagPriceOf,
   withdrawalExit,
   worstWithdrawalPhase,
   type CreatorLinkAction,
@@ -91,10 +89,7 @@ import { usdFigure } from "../../parts/format"
 import { payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
-import {
-  DepositDetailModal,
-  TagPurchaseModal,
-} from "../../parts/DepositDetailModal/DepositDetailModal"
+import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../withdraw/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal"
@@ -614,19 +609,6 @@ export function ActivityDetailHost({
             onClose={close}
           />
         )
-      }
-      case "tag": {
-        const record = depositItem(detail.address)?.record
-        const tag = record && registrationTagForDeposit(regs, record)
-        return record && tag ? (
-          <TagPurchaseModal
-            record={record}
-            now={now}
-            tag={tag}
-            price={formatUnits(tagPriceOf(record), DEFAULT_DECIMALS)}
-            onClose={close}
-          />
-        ) : null
       }
       case "savings": {
         const item = moveItem(detail.id)

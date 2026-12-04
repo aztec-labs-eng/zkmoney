@@ -2,7 +2,7 @@
 
 This check tests, with forge only, that each relayer subsidy meets its two goals: liveness and no farming. [subsidy.md](../../../../docs/oxide-periphery/subsidy.md) defines the goals and the terms, and shows why the deposit subsidy meets them. This README tells you where the tests are, and what they show that the code does not.
 
-It runs [Oxide's subsidy check](../../../../vendor/oxide/l1-contracts/subsidy-check/README.md) on this forge project with zk.money's registry, `subsidies.py`. Oxide's README tells how the registry finds each subsidy, where the subsidy tests go and how to write a property test. Run the check from the repository root:
+`subsidies.py` lists the subsidies and the tests that each one needs. `registry.py` checks them. Run the check from the repository root:
 
 ```sh
 ./packages/l1-contracts/solidity/subsidy-check/check.sh
@@ -120,7 +120,13 @@ The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositS
 
 ## Every subsidy is tested or exempt
 
-`subsidies.py` lists each subsidy with the tests that it needs and its known gaps, or with the reason that it is exempt, and Oxide's registry checks it as [its README](../../../../vendor/oxide/l1-contracts/subsidy-check/README.md#every-subsidy-is-tested-or-exempt) tells. `subsidies.py` adds two rules. A tested subsidy names the farm-safety property, or is in `NO_FARM_SAFETY` with a reason. A tested subsidy names the fork pin of at least one of its gas rows, or is in `NO_GAS_ROWS` with a reason and its Linear issue. Do not write a relay-pricing or ceiling-calibration test by hand: add a gas row.
+`subsidies.py` lists each subsidy with the tests that it needs and its known gaps, or with the reason that it is exempt. `registry.py` finds each subsidy in the source: a contract whose name ends in `Subsidy`, a contract that reads the gas price, inherits a contract that does, or calls a library that does. A contract that only calls a subsidy contract is not a subsidy. The check fails when a subsidy has no entry, when another contract or library has the name of a subsidy, or when a test that an entry names did not pass. A tested subsidy that reads a price feed names the price-feed tests, or is in `NO_PRICE_FEED_TESTS` with a reason and its Linear issue. `subsidies.py` adds two rules. A tested subsidy names the farm-safety property, or is in `NO_FARM_SAFETY` with a reason. A tested subsidy names the fork pin of at least one of its gas rows, or is in `NO_GAS_ROWS` with a reason and its Linear issue. Do not write a relay-pricing or ceiling-calibration test by hand: add a gas row.
+
+An exemption has a reason and a hash of the contract's source: the imports of its file, its declaration, its body and each contract under `src` that it inherits. A change to any of them fails the check until a reviewer accepts the exemption again. The hash does not cover the libraries that the contract calls.
+
+Each subsidy test is in `test/subsidy-check/`, and the registry names it. A test file outside that folder is allowed only by name in `ALLOWED_OUTSIDE`, with a reason. The check fails on a subsidy test elsewhere and on a test in `test/subsidy-check/` that the registry does not name.
+
+The check reads the source, so it does not find every subsidy. A reviewer must ask for an entry for a free function that reads the gas price, a contract that gets the gas price as an argument, and a contract that prices through an external call.
 
 ## Config report
 
@@ -129,3 +135,15 @@ The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositS
 ```sh
 python3 -I packages/l1-contracts/solidity/subsidy-check/report.py
 ```
+
+## Write a property test
+
+- Make each input inside the premise of the property with `bound()`. Do not call `vm.assume`, and do not return early. Then each fuzz run tests the property. `registry.py` fails a fuzz test that does either. It also fails a fuzz test that calls `vm.assume` through a helper or a modifier in its file or in a test file that it imports, or through an assume helper of forge-std.
+- For each property, add a test with fixed inputs at which the subsidy pays more than 0. A subsidy that pays nothing never overpays, so without this test a broken subsidy can pass the no-farming test.
+- Add fixed tests at the boundaries, for example where the cap or the balance limits the payment. The fuzzer seldom finds an exact boundary.
+- Test the exact quote for all the values that the code accepts, not only the values of real transactions, and test a token that does not have 18 decimals. A cast that cuts a value, or a wrong unit, can give the correct result at the values of real transactions.
+- Put the test in `test/subsidy-check/`, in a file whose name contains `Subsidy` and a test contract whose name starts with the subsidy's name. Then add the test to the subsidy's entry in `subsidies.py`.
+
+## Limits
+
+Forge tests fixed inputs and samples, not every input. A change that is wrong only at inputs that no fixed test uses and the fuzzer does not sample can pass.

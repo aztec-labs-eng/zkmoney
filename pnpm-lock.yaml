@@ -51,8 +51,6 @@ overrides:
   '@aztec-labs/end-to-end>viem': 2.57.1
   '@oxide/deployer>typescript': 5.7.3
 
-packageExtensionsChecksum: 9ad9c02fb8e71929100e8bca8fe22a89
-
 patchedDependencies:
   '@aztec-labs/aztec@6.0.0':
     hash: jxi4vapylpdxvb4k55opswmlra

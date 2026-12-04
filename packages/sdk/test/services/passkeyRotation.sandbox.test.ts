@@ -57,7 +57,6 @@ import {
 } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import { buildAddPasskeyUserOp } from "@obsidion/app-client/add_passkey.js"
 import { encodeOperationExecute } from "@obsidion/app-client/l1_operation_quote.js"
-import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
 import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
@@ -76,7 +75,6 @@ import {
   hexToBytes,
   http,
   keccak256,
-  numberToHex,
   parseAbiParameters,
   parseGwei,
   slice,
@@ -85,13 +83,12 @@ import {
   type Address,
   type Hex,
   type PublicClient,
-  type StateOverride,
   type TransactionReceipt,
   type WalletClient,
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { quoteBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
+import { simulateBackupSweep } from "../../src/oxide/tip/l1OperationQuote.js"
 import {
   BackupSetConflictError,
   MAX_BACKUP_CREDENTIAL_ID_BYTES,
@@ -158,11 +155,6 @@ let depositSubsidy: Address
 let operationExecutor: Address
 let tuple: BackupRotationTuple
 let deployBlock: bigint
-/**
- * The chain's ETH/USD feed, which the quote prices with, as a copy of the subsidy's feed. A state override, since
- * other sandbox files read the chain's feed.
- */
-let chainFeedOverride: StateOverride
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -484,15 +476,10 @@ function portalDeposits(receipt: TransactionReceipt) {
     })
 }
 
-/**
- * The chain as a quote sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE, and ETH at the
- * subsidy's price.
- */
-const quoteClient = () =>
+/** The chain as the sweep simulation sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
+const sweepClient = () =>
   ({
     ...publicClient,
-    multicall: (args: Parameters<PublicClient["multicall"]>[0]) =>
-      publicClient.multicall({ ...args, stateOverride: chainFeedOverride } as never),
     getBlock: async (args?: Parameters<PublicClient["getBlock"]>[0]) => ({
       ...(await publicClient.getBlock(args)),
       baseFeePerGas: QUOTE_GAS_PRICE,
@@ -507,8 +494,8 @@ const quoteClient = () =>
       } as never),
   } as unknown as PublicClient)
 
-const quote = (rotation: Rotation) =>
-  quoteBackupSweep(quoteClient(), {
+const simulate = (rotation: Rotation) =>
+  simulateBackupSweep(sweepClient(), {
     operation: rotation.operation,
     executor: operationExecutor,
     sender: relayer,
@@ -595,17 +582,6 @@ beforeAll(async () => {
     8,
     ETH_USD,
   ])
-  // MockV3Aggregator's slots: 0 its decimals, 1 its answer.
-  chainFeedOverride = [
-    {
-      address: priceFeedForChainId(BigInt(foundry.id)).toString() as Address,
-      code: await publicClient.getCode({ address: feed.address.toString() as Address }),
-      state: [
-        { slot: numberToHex(0n, { size: 32 }), value: numberToHex(8n, { size: 32 }) },
-        { slot: numberToHex(1n, { size: 32 }), value: numberToHex(ETH_USD, { size: 32 }) },
-      ],
-    },
-  ]
   operationExecutor = (await deployOperationExecutor(extended)).toString() as Address
   depositSubsidy = (
     await deployDepositSubsidy(
@@ -703,7 +679,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "quotes the sweep unprofitable on the tip alone: an empty subsidy pays nothing",
+    "runs the sweep paying the tip alone: an empty subsidy pays nothing",
     async () => {
       await mintTestTokens(
         relayerWallet,
@@ -713,12 +689,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         one.held,
       )
 
-      const tipOnly = await quote(one)
-      console.log(
-        `[rotation] tip only: payout=${tipOnly.payout} floor=${tipOnly.floor} gasToCover=${tipOnly.gasToCover} base=${tipOnly.baseFeePerGas}`,
-      )
-      expect(tipOnly.payout).toBe(TIP)
-      expect(tipOnly.payout).toBeLessThan(tipOnly.floor)
+      expect(await simulate(one)).toBe(TIP)
     },
     TIMEOUT,
   )
@@ -775,7 +746,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "a funded subsidy quotes the sweep profitable and pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
+    "a funded subsidy pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
     async () => {
       const rotation = await rotationFor(await namedAccount())
       const { sipa } = rotation.prepared.rotation
@@ -801,12 +772,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         expect(await reimbursement()).toBe(0n)
         await configureSubsidy({ ...LIVE_SUBSIDY, minCredited: rotation.credited })
         expect(await reimbursement()).toBeGreaterThan(0n)
-        const subsidized = await quote(rotation)
-        console.log(
-          `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
-        )
-        expect(subsidized.payout).toBeGreaterThan(TIP)
-        expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
+        expect(await simulate(rotation)).toBeGreaterThan(TIP)
 
         const subsidyBefore = await tokenBalance(depositSubsidy)
         const receipt = await executeSweep(rotation.operation, QUOTE_GAS_PRICE)
