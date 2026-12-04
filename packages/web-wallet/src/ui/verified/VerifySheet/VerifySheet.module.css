@@ -1,0 +1,38 @@
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  color: var(--text-primary);
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+.body > button {
+  width: 100%;
+}
+.intro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.line {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+/* On white in either theme, so any camera reads the code. */
+.qr {
+  display: block;
+  padding: var(--space-8);
+  border-radius: var(--radius-12);
+  background: #fff;
+}
+.qr svg {
+  display: block;
+}

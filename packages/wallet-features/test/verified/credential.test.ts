@@ -4,6 +4,7 @@ import { formatDateLabel } from "../../src/dateLabels"
 import {
   REAUTHORIZE_SECONDS,
   selectCredential,
+  selectCredentialAction,
   selectCredentialDetail,
 } from "../../src/verified/credential"
 
@@ -27,5 +28,16 @@ describe("selectCredentialDetail", () => {
     expect(selectCredentialDetail({ kind, validUntil }, NOW * 1000)).toContain(
       formatDateLabel(validUntil * 1000, NOW * 1000),
     )
+  })
+})
+
+describe("selectCredentialAction", () => {
+  it.each([
+    ["none held", null, true],
+    ["one due for a new scan", NOW + REAUTHORIZE_SECONDS - 1, true],
+    ["one that covers an authorization", NOW + REAUTHORIZE_SECONDS, false],
+  ])("offers a scan only when one is due: %s", (_, validUntil, offered) => {
+    const standing = selectCredential(validUntil === null ? null : { validUntil }, NOW)
+    expect(selectCredentialAction(standing) !== undefined).toBe(offered)
   })
 })

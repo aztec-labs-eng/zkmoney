@@ -37,3 +37,8 @@ export function selectCredentialDetail(standing: CredentialStanding, today: numb
   const date = formatDateLabel(standing.validUntil * 1000, today)
   return fmt(copy.credential[standing.kind], { date })
 }
+
+/** The label of the credential row's action: the account is asked for a scan unless it is valid. */
+export function selectCredentialAction(standing: CredentialStanding): string | undefined {
+  return standing.kind === "valid" ? undefined : copy.credential.action[standing.kind]
+}
