@@ -123,11 +123,8 @@ describe("chainFacts", () => {
 })
 
 describe("withdrawalInFlight", () => {
-  const sent = (phase: WithdrawalRecord["phase"], over: Partial<WithdrawalRecord> = {}) => ({
-    localId: "w2",
-    phase,
-    ...over,
-  })
+  const sent = (phase: WithdrawalRecord["phase"], over: Partial<WithdrawalRecord> = {}) =>
+    ({ localId: "w2", phase, startTime: 0, ...over } as WithdrawalRecord)
 
   it("counts a withdrawal in any phase but the settled ones", () => {
     expect(withdrawalInFlight([], [sent("done"), sent("failed"), sent("recovered")])).toBe(false)
@@ -150,6 +147,20 @@ describe("withdrawalInFlight", () => {
     ["vault", { vaultMove: { holdingId: "fea-vault", nonce: "0x01" as const } }],
   ])("leaves a %s move's burn to the move", (_rail, marker) => {
     expect(withdrawalInFlight([], [sent("l2_mined", marker)])).toBe(false)
+  })
+
+  it("counts a legacy group by its latest legs, as its row does", () => {
+    const leg = (
+      localId: string,
+      groupLeg: "gas" | "funds",
+      phase: WithdrawalRecord["phase"],
+      startTime: number,
+    ) => sent(phase, { localId, groupId: "0x0a", groupLeg, startTime })
+    const funds = leg("f", "funds", "done", 3)
+    // A gas leg sent again replaces its first try, which never finished.
+    const replaced = [leg("g1", "gas", "finalizing_l1", 1), leg("g2", "gas", "done", 2), funds]
+    expect(withdrawalInFlight([], replaced)).toBe(false)
+    expect(withdrawalInFlight([], [leg("g1", "gas", "finalizing_l1", 1), funds])).toBe(true)
   })
 })
 
