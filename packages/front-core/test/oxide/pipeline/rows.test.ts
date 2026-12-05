@@ -347,7 +347,7 @@ describe("a recovered wallet's arriving deposits", () => {
       ...(savingsUnknown
         ? { savingsUnknown }
         : {
-            savingsPortals: new Map([[SAVINGS_PORTAL.toLowerCase(), "fea-sky"]]),
+            savingsTokens: new Map([[SUSDS.toLowerCase(), "fea-sky"]]),
             holdingPrices: new Map([["fea-sky", SKY_PRICE]]),
           }),
     })

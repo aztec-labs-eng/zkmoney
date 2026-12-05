@@ -371,9 +371,9 @@ describe("sipaDepositTransition: a verified address", () => {
   it.each<[string, SipaDeposit, SipaDepositEvent]>([
     ["a repeated settle of the authorization", both, settled("auth-2")],
     ["a repeated settle of a broadcast", both, settled("log-2")],
-    ["a late settle for an authorization that is no longer newest", both, settled("outbox-1")],
+    ["a late settle for an authorization older than the newest", both, settled("outbox-1")],
     [
-      "a broadcast of an authorization that is no longer newest",
+      "a broadcast of an authorization older than the newest",
       both,
       broadcasting("auth-1", "outbox", "x"),
     ],

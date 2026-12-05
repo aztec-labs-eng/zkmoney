@@ -270,21 +270,21 @@ export const moveInLine = (savings: SavingsLine): SavingsLineFigures | undefined
 }
 
 /**
- * The holding a deposit swept through each portal lands in, by that portal in lowercase: every
- * holding Savings prices, in the profile's order. Undefined until the deployment is read.
+ * The holding a deposit swept on each L1 token lands in, by that token in lowercase: every holding
+ * Savings prices, in the profile's order. Undefined until the deployment is read.
  */
-export function selectSavingsPortals(
+export function selectSavingsTokens(
   holdings: QueryState<DeploymentHoldings>,
   listed: readonly string[] | undefined,
 ): ReadonlyMap<string, string> | undefined {
   const deployment = ready(holdings)
   if (!deployment) return undefined
-  const portals = new Map<string, string>()
+  const tokens = new Map<string, string>()
   for (const holding of savingsHoldings(deployment, listed)) {
-    const portal = holding.held.portal.toLowerCase()
-    if (!portals.has(portal)) portals.set(portal, holding.id)
+    const token = holding.held.underlying.toLowerCase()
+    if (!tokens.has(token)) tokens.set(token, holding.id)
   }
-  return portals
+  return tokens
 }
 
 /**
