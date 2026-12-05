@@ -430,6 +430,18 @@ export function verifiedReadiness(
 }
 
 /**
+ * The most a verified address's deposit may credit, raw units of its portal's token: what its newest
+ * authorization admits, else `tierLimit`, the limit of the bridge's verification tier.
+ */
+export function verifiedDepositLimit(
+  verified: VerifiedRail,
+  tierLimit: bigint | undefined,
+): bigint | undefined {
+  const newest = verified.authorizations.at(-1)
+  return newest ? BigInt(newest.maxAmount) : tierLimit
+}
+
+/**
  * Whether a hand-out at `at` may take the record: a plain address while its broadcast is still the
  * pool's, a verified one while nobody was shown it and it takes deposits.
  */

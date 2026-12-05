@@ -5,10 +5,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { Logger } from '@aztec-labs/foundation/log';
 
 import { PortalFactory as BridgePortalFactory } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
-import {
-  type VerifiedPortal,
-  deployVerifiedPortal as deployBridgeVerifiedPortal,
-} from '@oxide/end-to-end/dest/src/test_utils/portal/verified_portal.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
 import { PlainWithdrawalSubsidyAbi, StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/artifacts.js';
@@ -238,10 +234,5 @@ export class PortalFactory {
     });
     this._portals.push(portalInstance);
     return portalInstance;
-  }
-
-  /** Oxide's verified portal next to `base`, a portal of this factory, with its `DepositAuth` and stub credentials. */
-  deployVerifiedPortal(base: Portal, args: Parameters<typeof deployBridgeVerifiedPortal>[2]): Promise<VerifiedPortal> {
-    return deployBridgeVerifiedPortal(this.bridges, bridgeOf(base), args);
   }
 }

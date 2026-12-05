@@ -1,6 +1,6 @@
 /**
- * The verified portal's L2 contracts that Oxide deploys, registered in the wallet's PXE from
- * Oxide's pins so the wallet can read and call them.
+ * The L2 contracts of the bridge's `verification` that Oxide deploys, registered in the wallet's
+ * PXE from Oxide's pins so the wallet can read and call them.
  */
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"

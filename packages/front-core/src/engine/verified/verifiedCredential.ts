@@ -5,13 +5,20 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { selectVerifiedRoutes, type VerifiedPage } from "../balances/verifiedLine"
+import type { ChainFacts } from "../../oxide/chainFacts"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 import type { Service } from "../runtime/service"
+import { selectVerifiedRoutes, type VerifiedDepositsProfile } from "./verifiedRoutes"
+
+/** What a verified read takes of its page: the features document's `verifiedDeposits`. */
+export interface VerifiedPage {
+  config: { features: { verifiedDeposits?: VerifiedDepositsProfile } }
+  chain: Pick<ChainFacts, "oxideDeployment">
+}
 
 /**
- * The account's zkPassport credential for the verified bridge's policy: null without one, or
- * without a verified bridge. Read once; a caller refreshes it once an `issue` settles.
+ * The account's zkPassport credential for the policy of the route's `verification`: null without
+ * one, or without a route. Read once; a caller refreshes it once an `issue` settles.
  */
 export function verifiedCredential(
   page: VerifiedPage & { query: QueryFactory },
@@ -20,7 +27,7 @@ export function verifiedCredential(
   return page.query<[], HeldCredential | null>("verifiedCredential", {
     async load(signal) {
       const { deployment } = await page.chain.oxideDeployment.read(signal)
-      const routes = selectVerifiedRoutes(deployment, page.config.features.verifiedPortal)
+      const routes = selectVerifiedRoutes(deployment, page.config.features.verifiedDeposits)
       if (!routes) return null
       const [wallet, account] = await Promise.all([
         needs.wallet.ready(signal),

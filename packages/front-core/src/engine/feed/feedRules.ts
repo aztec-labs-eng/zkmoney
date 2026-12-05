@@ -284,7 +284,8 @@ export interface DepositContext {
  * healthy rotation, and its panel recovers the funding once the flow finds it stranded. A
  * registration-backed deposit follows the registration's own gate on the stuck clock, and one whose
  * address the current deployment no longer derives is recovered at once. A confirmed capacity
- * blocker withholds the sweep, never the recovery.
+ * blocker withholds the sweep, never the recovery. A verified address offers Recover alone: its
+ * sweep is its authorization's broadcast.
  */
 export function depositExitOffer(
   record: SipaDeposit,
@@ -294,9 +295,11 @@ export function depositExitOffer(
   const retired =
     registration?.retiredAt !== undefined && !!record.messageSecret && isAwaitingSweep(record)
   const reason = retired ? "unsweepable" : recoveryReasonFor(record, now)
-  const sweepable = registration
-    ? isStuckSweep(record, now) && canManualRegistrationSweep(registration)
-    : canSelfSweep(record, now)
+  const sweepable =
+    !record.verified &&
+    (registration
+      ? isStuckSweep(record, now) && canManualRegistrationSweep(registration)
+      : canSelfSweep(record, now))
   const canSweep = sweepable && sipaSweepAllowed(processing)
   if (!reason && !canSweep) return null
   const waiting = reason === "stuck" || sweepable
@@ -314,7 +317,7 @@ export function depositDetailOffer(
 ): DepositOffer | null {
   const clocked = depositExitOffer(record, context)
   if (clocked) return clocked
-  if (!isAwaitingSweep(record) || isAccountMoveSipa(record)) return null
+  if (!isAwaitingSweep(record) || isAccountMoveSipa(record) || record.verified) return null
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) return null
   if (context.registration && !canManualRegistrationSweep(context.registration)) return null
   if (!sipaSweepAllowed(context.processing)) return null

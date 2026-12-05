@@ -40,13 +40,10 @@ export const DEPOSIT_IMPL = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Addr
 export const REGISTRATION_IMPL = "0x0000000000000000000000000000000000000c02" as Address
 export const ADD_PASSKEY_IMPL = "0x0000000000000000000000000000000000000c03" as Address
 export const FUNDER = "0x00000000000000000000000000000000000000f1" as Address
+export const VERIFIED_FACTORY = "0x00000000000000000000000000000000000000f5" as Address
+export const VERIFIED_DEPOSIT_IMPL = "0x0000000000000000000000000000000000000c05" as Address
 export const L2_TOKEN = `0x0${"12".repeat(31)}2`
 export const SAVINGS_L2_TOKEN = `0x0${"34".repeat(31)}4`
-export const VERIFIED_PORTAL = "0x92308ce04e2416f20b03e941a14f9238c3603336" as Address
-export const VERIFIED_FACTORY = "0x00000000000000000000000000000000000000f5" as Address
-export const VERIFIED_TABLE = "0x00000000000000000000000000000000000000d2" as Address
-export const VERIFIED_DEPOSIT_IMPL = "0x0000000000000000000000000000000000000c05" as Address
-export const VERIFIED_L2_TOKEN = `0x0${"56".repeat(31)}6`
 export const NETWORK = "0x00000000000000000000000000000000000000e1"
 /** The deposit fee every row charges and the cap on one sweep, raw DAI. */
 export const FEE = 10n ** 17n
@@ -86,39 +83,21 @@ export const SAVINGS_ROW: SipaRow = {
   swapped: [],
   intents: ["deposit"],
 }
-/** The verified table's row: the same L1 token into the verified portal. */
-export const VERIFIED_ROW: SipaRow = {
-  table: VERIFIED_TABLE,
-  portal: VERIFIED_PORTAL,
-  l2Token: VERIFIED_L2_TOKEN,
-  token: token(DAI, "DAI"),
-  swapped: [],
-  intents: ["deposit"],
-}
-/** The verified set, from a verified bridge whose entry also carries the plain SIPA set. */
+
+/** The verified set: its factory's row on the deployment's table routes DAI into the one portal. */
 export const VERIFIED: SipaSetRows = {
-  tuple: verifiedSipaSet({
-    id: "fea-verified",
-    bridge: {
-      underlying: DAI,
-      portal: VERIFIED_PORTAL,
-      l2Token: VERIFIED_L2_TOKEN,
-      tuple: { ...TUPLE, portal: VERIFIED_PORTAL, l2Token: VERIFIED_L2_TOKEN },
-    } as never,
-    sipaGeneration: {
-      depositSIPAFactory: VERIFIED_FACTORY,
-      forwardingTable: VERIFIED_TABLE,
-      depositSIPAImplementation: VERIFIED_DEPOSIT_IMPL,
-    },
+  tuple: verifiedSipaSet(TUPLE, {
+    sipaFactory: VERIFIED_FACTORY,
+    depositImplementation: VERIFIED_DEPOSIT_IMPL,
+    forwardingTable: TABLE,
   }),
-  rows: [VERIFIED_ROW],
+  rows: [{ ...DAI_ROW, swapped: [], intents: ["deposit"] }],
+  depositLimit: 10n * 10n ** 18n,
 }
-/** How a verified address derives and announces itself. */
+/** How a verified address derives. */
 export const VERIFIED_SIPA = {
   perTypeFactory: VERIFIED_FACTORY,
   implementation: VERIFIED_DEPOSIT_IMPL,
-  forwardingTable: VERIFIED_TABLE,
-  l2Token: VERIFIED_L2_TOKEN,
 }
 
 /** A salt as a test names it. */
@@ -135,7 +114,7 @@ export const deriveSipa = async (
     /** An earlier SIPA set's factory and table. */
     sipaFactory?: Address
     forwardingTable?: Address
-    /** A per-type set's deposit factory, such as the verified one. */
+    /** A per-type deposit factory, such as the verified one. */
     perTypeFactory?: Address
   } = {},
 ) => {
@@ -179,11 +158,7 @@ export const deriveSipa = async (
 
 /** The world over `rows`, and over the verified set's while `verified` is on. */
 export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW], verified?: SipaSetRows) {
-  const l1 = new FakeL1({
-    factory: FACTORY,
-    table: TABLE,
-    portals: [PORTAL, SAVINGS_PORTAL, VERIFIED_PORTAL],
-  })
+  const l1 = new FakeL1({ factory: FACTORY, table: TABLE, portals: [PORTAL, SAVINGS_PORTAL] })
   const l2 = new FakeL2()
   for (const t of [DAI_ROW.token, SAVINGS_ROW.token, ...DAI_ROW.swapped])
     l1.token(t.address, t.symbol, t.decimals)
@@ -192,12 +167,8 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW], verifi
   l1.bless(4, ADD_PASSKEY_IMPL, 1n)
   const verifiedFactory = l1.contract(VERIFIED_FACTORY, "typed-factory")
   verifiedFactory.implementation = VERIFIED_DEPOSIT_IMPL
-  verifiedFactory.table = VERIFIED_TABLE
-  l1.contract(VERIFIED_TABLE, "typed-table").row(DAI, VERIFIED_FACTORY, {
-    portal: VERIFIED_PORTAL,
-    sweepTip: FEE,
-  })
-  l1.caps.set(VERIFIED_PORTAL.toLowerCase(), CAP)
+  verifiedFactory.table = TABLE
+  l1.row(DAI, VERIFIED_FACTORY, { portal: PORTAL, sweepTip: FEE })
   for (const row of rows) {
     l1.caps.set(row.portal.toLowerCase(), CAP)
     for (const t of [row.token, ...row.swapped])
@@ -310,7 +281,6 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW], verifi
         recipient: RECIPIENT,
         tuple: TUPLE,
         rows,
-        verified,
         tokenServiceFor: async (l2Token) => l2.tokenService(l2Token),
         ...over,
       }),

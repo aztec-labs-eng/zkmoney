@@ -13,6 +13,7 @@ import {
   type SipaBroadcast,
   type SipaDeposit,
   type VerifiedAuthorization,
+  verifiedSipaSet,
 } from "@obsidion/front-core"
 import {
   createSipaAddresses,
@@ -29,11 +30,12 @@ const TUPLE = {
   forwardingTable: "0x00000000000000000000000000000000000000fb",
 } as OxideEnvTuple
 
-const VERIFIED_SET = {
-  rollupVersion: "7",
-  portal: "0x00000000000000000000000000000000000000a9",
-  forwardingTable: "0x00000000000000000000000000000000000000f9",
-} as OxideEnvTuple
+/** The verified factory on the same portal and table. */
+const VERIFIED_SET = verifiedSipaSet(TUPLE, {
+  sipaFactory: "0x00000000000000000000000000000000000000f5",
+  depositImplementation: "0x00000000000000000000000000000000000000c5",
+  forwardingTable: TUPLE.forwardingTable!,
+})
 
 const record = (address: string, broadcast?: SipaBroadcast): SipaDeposit => ({
   sipaAddress: address as Address,
@@ -183,6 +185,20 @@ describe("depositAddress", () => {
     expect(handed?.address.toLowerCase()).toBe(ready)
     expect(await addresses.depositAddress("alice", { rail: "verified" })).toBeNull()
     expect(getBlock).not.toHaveBeenCalled()
+  })
+
+  it("hands neither rail's pooled address out on the other", async () => {
+    const onVerified = await addressesOver([
+      verified("0x00000000000000000000000000000000000000f1", "ready"),
+    ])
+    // The main rail finds no pooled address, so it derives, and the node is down.
+    await expect(onVerified.addresses.depositAddress("alice")).rejects.toBe(NODE_DOWN)
+    expect(onVerified.getBlock).toHaveBeenCalledOnce()
+
+    const onMain = await addressesOver([
+      pooled("0x00000000000000000000000000000000000000f2", "landed"),
+    ])
+    expect(await onMain.addresses.depositAddress("alice", { rail: "verified" })).toBeNull()
   })
 
   it("derives a fresh address below the limit, and reports the derivation's failure", async () => {

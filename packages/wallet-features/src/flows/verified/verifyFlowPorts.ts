@@ -10,7 +10,7 @@ import {
 import { readExcludedNationalities, type CredentialProof } from "@obsidion/sdk"
 import copy from "../../verified/verified.copy"
 import { credentialIssue, type IssueSession } from "./credentialIssue"
-import type { VerifyPorts } from "./verifiedParts"
+import type { VerifyPorts } from "./verifyTypes"
 
 /** What the verify flow takes of a Session. */
 export type VerifySession = IssueSession &
@@ -18,15 +18,16 @@ export type VerifySession = IssueSession &
 
 /**
  * The verify flow's ports for the session's account. Null for a visitor, and where the features
- * document has no verified portal, so a view opens the flow only where it is on.
+ * document has no `verifiedDeposits`, so a view opens the flow only where it is on.
  */
 export function verifyFlowPorts(session: VerifySession): VerifyPorts<CredentialProof> | null {
-  const portal = session.page.config.features.verifiedPortal
-  if (!portal || !session.accountRecord) return null
+  const feature = session.page.config.features.verifiedDeposits
+  if (!feature || !session.accountRecord) return null
   const verification = async (signal?: AbortSignal) => {
     const { deployment } = await session.page.chain.oxideDeployment.read(signal)
-    const routes = selectVerifiedRoutes(deployment, portal)
-    if (!routes) throw new WalletError("config.invalid", "the deployment has no verified bridge")
+    const routes = selectVerifiedRoutes(deployment, feature)
+    if (!routes)
+      throw new WalletError("config.invalid", "no bridge of the deployment takes verified deposits")
     return routes.bridge.verification
   }
   return {
@@ -44,8 +45,8 @@ export function verifyFlowPorts(session: VerifySession): VerifyPorts<CredentialP
         {
           account: account.getAddress().toString(),
           excluded,
-          domain: portal.domain,
-          devMode: portal.devMode ?? false,
+          domain: feature.domain,
+          devMode: feature.devMode ?? false,
           ...copy.request,
           ...(resume !== undefined && { resume }),
         },

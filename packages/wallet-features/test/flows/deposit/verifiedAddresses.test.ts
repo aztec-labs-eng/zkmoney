@@ -7,8 +7,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createPace } from "@obsidion/core/cadence"
-import type { VerifiedRoutes } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOperations,
   createProver,
@@ -22,6 +21,7 @@ import {
   verifiedSipaSet,
   type MemoryBackend,
   type Runtime,
+  type VerifiedRoutes,
 } from "@obsidion/front-core/headless"
 import type { AuthorizationWitness, HeldCredential, HeldWitness } from "@obsidion/sdk"
 import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
@@ -36,16 +36,17 @@ const SIPA = "0x00000000000000000000000000000000000000c1"
 const PORTAL = "0x00000000000000000000000000000000000000a9"
 const LIMIT = 1_000n
 
-const ROUTES = {
-  id: "verified",
+const TABLE = "0x00000000000000000000000000000000000000f9"
+
+/** The deployment's DAI bridge, which takes verified deposits, and the verified factory's row. */
+const ROUTES: VerifiedRoutes = {
   bridge: {
     portal: PORTAL,
     l2Token: `0x${"0d".repeat(32)}`,
     underlying: "0x00000000000000000000000000000000000000d1",
     token: "0x00000000000000000000000000000000000000d1",
-    tuple: { rollupVersion: "7", portal: PORTAL } as OxideEnvTuple,
+    tuple: { rollupVersion: "7", portal: PORTAL, forwardingTable: TABLE } as OxideEnvTuple,
     verification: {
-      portalFactory: "0x00000000000000000000000000000000000000f0",
       credentials: `0x${"cc".repeat(32)}`,
       depositAuth: `0x${"1d".repeat(32)}`,
       policyId: 1,
@@ -53,10 +54,10 @@ const ROUTES = {
       depositLimit: LIMIT.toString(),
     },
   },
-  sipaGeneration: {
-    forwardingTable: "0x00000000000000000000000000000000000000f9",
-  } as SipaGeneration,
-} as VerifiedRoutes
+  sipaFactory: "0x00000000000000000000000000000000000000f5",
+  depositImplementation: "0x00000000000000000000000000000000000000c5",
+  forwardingTable: TABLE,
+}
 
 const LOG: HeldWitness = { kind: "log", witness: {} as AuthorizationWitness }
 const OUTBOX: HeldWitness = { kind: "outbox", witness: {} as AuthorizationWitness }
@@ -174,7 +175,7 @@ async function pooled(): Promise<MemoryBackend> {
       slot: {
         day: Math.floor(NOW / DAY_MS),
         nonce: 1,
-        deployment: sipaPoolDeployment(verifiedSipaSet(ROUTES)),
+        deployment: sipaPoolDeployment(verifiedSipaSet(ROUTES.bridge.tuple, ROUTES)),
       },
       verified: { authorizations: [] },
     },

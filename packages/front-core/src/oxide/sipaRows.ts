@@ -1,23 +1,19 @@
 import {
   bridgeUnderlying,
-  requireNonZeroL1Address,
   SIPA_INTENT_NAMES,
-  sipaGenerations,
   type OxideDeploymentTable,
   type SipaIntentName,
-  type VerifiedRoutes,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { SipaDeposit, SIPASweep } from "../engine/deposits/sipaDeposits"
+import type { VerifiedRoutes } from "../engine/verified/verifiedRoutes"
 import { depositTokenRoutes } from "./depositTokenRoutes"
 import type { SipaFundingToken } from "./sipaFunding"
 import { sipaIntentName, sipaRecordIntent } from "./sipaRoute"
 
 /** A forwarding-table row as the deposit sync reads it: where its sweeps land and what they credit. */
 export interface SipaRow {
-  /** The forwarding table the row is in, which names the SIPA set its addresses are of. */
-  table: Address
   portal: Address
   l2Token: string
   /** The row's own token: what its sweeps credit on L2, and the units of its fees and cap. */
@@ -61,10 +57,6 @@ export async function sipaRows(
         ),
       ]
       return {
-        table: requireNonZeroL1Address(
-          table.deployment.forwardingTable,
-          "forwardingTable",
-        ) as Address,
         portal: row.bridge.portal as Address,
         l2Token: row.bridge.l2Token,
         token: await meta(row.bridge.underlying as Address),
@@ -83,47 +75,39 @@ export function sipaRowByPortal(rows: readonly SipaRow[], portal: string): SipaR
   return rows.find((row) => sameAddress(row.portal, portal))
 }
 
-/** A SIPA set's tuple and the rows of its table. */
+/** A SIPA set's tuple and the rows its sweeps settle on. */
 export interface SipaSetRows {
   tuple: OxideEnvTuple
   rows: readonly SipaRow[]
+  /** The verified set's: its tier's limit on one deposit, raw units of the portal's token. */
+  depositLimit?: bigint
 }
 
 /**
- * The verified SIPA set as a tuple: the verified bridge's entry with the feature's SIPA contracts in
- * place of the deployment's, so a verified address derives under those alone.
+ * The verified SIPA set: the pinned tuple with the verified factory as its only factory, on the
+ * deployment's own table, so a verified address derives under that factory alone.
  */
-export function verifiedSipaSet({ bridge, sipaGeneration }: VerifiedRoutes): OxideEnvTuple {
+export function verifiedSipaSet(
+  tuple: OxideEnvTuple,
+  route: Pick<VerifiedRoutes, "sipaFactory" | "depositImplementation" | "forwardingTable">,
+): OxideEnvTuple {
   return {
-    ...bridge.tuple,
+    ...tuple,
     sipaFactory: undefined,
     registrationSIPAFactory: undefined,
     addPasskeySIPAFactory: undefined,
     registrationSIPAImplementation: undefined,
     addPasskeySIPAImplementation: undefined,
     priorSipaGenerations: undefined,
-    ...sipaGeneration,
+    depositSIPAFactory: route.sipaFactory,
+    depositSIPAImplementation: route.depositImplementation,
+    forwardingTable: route.forwardingTable,
   }
 }
 
 /** The row of the bridge whose L2 token is `l2Token`. */
 export function sipaRowByL2Token(rows: readonly SipaRow[], l2Token: string): SipaRow | undefined {
   return rows.find((row) => sameAddress(row.l2Token, l2Token))
-}
-
-/**
- * Of `sets`, the pinned deployment's first, the tuple whose SIPA sets list `table`: an address of
- * that table derives, publishes and is read under it. A table none lists, and no table, as on a
- * record from before tables, are the pinned deployment's.
- */
-export function sipaSetTuple(
-  sets: readonly [OxideEnvTuple, ...OxideEnvTuple[]],
-  table: string | undefined,
-): OxideEnvTuple {
-  if (!table) return sets[0]
-  const lists = (set: OxideEnvTuple) =>
-    sipaGenerations(set).some((g) => !!g.forwardingTable && sameAddress(g.forwardingTable, table))
-  return sets.find(lists) ?? sets[0]
 }
 
 /** The row a SIPA funded in `token` settles on: the row of `token`, or of the token it swaps into. */

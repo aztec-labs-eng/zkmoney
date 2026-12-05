@@ -1,0 +1,102 @@
+/** The verified route a features document binds in the pinned deployment, from its manifest. */
+import { describe, expect, it } from "vitest"
+import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  selectVerifiedRoutes,
+  type VerifiedDepositsProfile,
+} from "../../../src/engine/verified/verifiedRoutes"
+
+const l1 = (byte: string) => `0x${byte.repeat(20)}`
+const l2 = (byte: string) => `0x${byte.repeat(32)}`
+const DAI_PORTAL = l1("a1")
+const TABLE = l1("fb")
+const FACTORY = l1("5f")
+const IMPLEMENTATION = l1("5e")
+const FEATURE = "fea-verified-sandbox"
+const PROFILE: VerifiedDepositsProfile = { oxide: { verified: FEATURE }, domain: "zk.money" }
+const VERIFICATION = {
+  depositAuth: l2("d1"),
+  credentials: l2("c1"),
+  policyId: 0,
+  tier: 1,
+  depositLimit: "20000000000000000000000",
+}
+
+const bridge = (key: string, portal: string, byte: string) => ({
+  key,
+  bridgeId: `brg-${key}-sandbox`,
+  token: l1(byte),
+  portal,
+  l2Token: l2(byte),
+})
+
+/** A deployment whose DAI bridge has `verification` when `verified`, and the feature binding it. */
+function deployment({
+  verified = true,
+  feature = {},
+}: { verified?: boolean; feature?: object } = {}) {
+  const manifest = {
+    schemaVersion: "5",
+    deployments: [
+      {
+        label: "sandbox",
+        deployedAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        chainId: "31337",
+        rollupVersion: "1",
+        enclaveUrl: "http://localhost:5071/rpc",
+        forwardingTable: TABLE,
+        bridges: [
+          { ...bridge("dai", DAI_PORTAL, "d0"), ...(verified && { verification: VERIFICATION }) },
+          bridge("usdc", l1("b1"), "e0"),
+        ],
+        features: {
+          [FEATURE]: {
+            project: "verified",
+            bridges: { dai: "brg-dai-sandbox" },
+            contracts: {
+              depositSIPAFactory: FACTORY,
+              depositSIPAFactoryImplementation: IMPLEMENTATION,
+            },
+            ...feature,
+          },
+        },
+      },
+    ],
+  }
+  return pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }).deployment
+}
+
+describe("selectVerifiedRoutes", () => {
+  it("routes to the bound bridge and its verification, on the deployment's own table", () => {
+    const route = selectVerifiedRoutes(deployment(), PROFILE)
+    expect(route).toMatchObject({
+      bridge: { portal: DAI_PORTAL, verification: VERIFICATION },
+      sipaFactory: FACTORY,
+      depositImplementation: IMPLEMENTATION,
+      forwardingTable: TABLE,
+    })
+  })
+
+  it.each<[string, ReturnType<typeof deployment>, VerifiedDepositsProfile | undefined]>([
+    ["the feature is off", deployment(), undefined],
+    [
+      "the deployment lists no such Oxide feature",
+      deployment(),
+      { ...PROFILE, oxide: { verified: "gone" } },
+    ],
+    ["the bound bridge has no verification", deployment({ verified: false }), PROFILE],
+    [
+      "the Oxide feature is another project's",
+      deployment({ feature: { project: "swap" } }),
+      PROFILE,
+    ],
+    [
+      "the Oxide feature names no implementation",
+      deployment({ feature: { contracts: { depositSIPAFactory: FACTORY } } }),
+      PROFILE,
+    ],
+  ])("is null when %s", (_, pinned, profile) => {
+    expect(selectVerifiedRoutes(pinned, profile)).toBeNull()
+  })
+})

@@ -1,5 +1,5 @@
 import { verifiedReadiness, type RecordSet, type SipaDeposit } from "@obsidion/front-core/headless"
-import type { VerifiedReady } from "./verifiedParts"
+import type { VerifiedReady } from "./verifyTypes"
 
 const RANK: Record<VerifiedReady["kind"], number> = {
   none: 0,

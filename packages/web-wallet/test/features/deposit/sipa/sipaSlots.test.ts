@@ -19,6 +19,7 @@ import {
   type IdentityView,
   type SipaDeposit,
   type SipaKeys,
+  verifiedSipaSet,
 } from "@obsidion/front-core"
 import { deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
 import {
@@ -182,19 +183,26 @@ describe("the slot floor after local data loss", () => {
     stealthKey: { scalar: 1n },
     recoveryAccount: "0x4444444444444444444444444444444444444444",
   } as unknown as SipaKeys
-  const set = (n: string) =>
-    ({
-      rollupVersion: "7",
-      portal: `0x${n.repeat(20)}`,
-      depositSIPAFactory: `0x${"f1".repeat(19)}${n}`,
-      forwardingTable: `0x${"fb".repeat(19)}${n}`,
-      accountFactory: "0x00000000000000000000000000000000000000ac",
-      sipaRecoveryProtocol: "account",
-      token: "0x00000000000000000000000000000000000000d1",
-      l2Token: `0x${n.repeat(32)}`,
-      deployedAt: new Date((today - 30) * DAY_MS).toISOString(),
-    } as OxideEnvTuple)
-  const SETS = { plain: set("0c"), verified: set("0d") }
+  const PLAIN = {
+    rollupVersion: "7",
+    portal: `0x${"0c".repeat(20)}`,
+    depositSIPAFactory: `0x${"f1".repeat(20)}`,
+    forwardingTable: `0x${"fb".repeat(20)}`,
+    accountFactory: "0x00000000000000000000000000000000000000ac",
+    sipaRecoveryProtocol: "account",
+    token: "0x00000000000000000000000000000000000000d1",
+    l2Token: `0x${"0c".repeat(32)}`,
+    deployedAt: new Date((today - 30) * DAY_MS).toISOString(),
+  } as OxideEnvTuple
+  // The verified factory sits on the same portal, table and token.
+  const SETS = {
+    plain: PLAIN,
+    verified: verifiedSipaSet(PLAIN, {
+      sipaFactory: `0x${"f2".repeat(20)}`,
+      depositImplementation: IMPLEMENTATION,
+      forwardingTable: PLAIN.forwardingTable!,
+    }),
+  }
 
   afterEach(() => vi.unstubAllGlobals())
 
@@ -202,7 +210,7 @@ describe("the slot floor after local data loss", () => {
     ["verified", "plain"],
     ["plain", "verified"],
   ] as const)(
-    "a new %s address takes no slot the %s set's events show used",
+    "a new %s address takes no slot the token's events show used, beside a full %s pool",
     async (fills, used) => {
       fakeSipaFactoryL1(
         [SETS.plain.depositSIPAFactory!, SETS.verified.depositSIPAFactory!] as Address[],
@@ -218,15 +226,15 @@ describe("the slot floor after local data loss", () => {
           intent_hash_lo: 0n,
         },
       })
-      // Only the chain remembers today's first two slots, and only on the other set's token.
+      // Only the chain remembers today's first two slots, on the one token.
       const getPrivateEvents = async (_: unknown, filter: { contractAddress: AztecAddress }) =>
-        filter.contractAddress.toString() === SETS[used].l2Token ? [event(0), event(1)] : []
+        filter.contractAddress.toString() === PLAIN.l2Token ? [event(0), event(1)] : []
       const store = createSipaDeposits({
         db: openDatabase(memoryBackend()),
         account: true,
         now: () => Date.now(),
       })
-      // The other set's pool is full, so only `fills` derives.
+      // The other rail's pool is full, so only `fills` derives.
       const full = {
         ...record({ sipaAddress: "0x00000000000000000000000000000000000000b1" }),
         recipientL2Address: KEYS.recipient.toString(),

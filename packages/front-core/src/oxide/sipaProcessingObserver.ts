@@ -61,6 +61,7 @@ export type SipaSweepSubject = Pick<
   | "tokenDecimals"
   | "intent"
   | "registrationFee"
+  | "verified"
 >
 
 /**
@@ -224,6 +225,9 @@ export function createSipaProcessingObserver(
     record: SipaSweepSubject,
   ): { state: SipaProcessingState; key?: PortalCapacityKey } | undefined => {
     const id = record.sipaAddress.toLowerCase()
+    // The portal meters no capacity for an authorized deposit, and the scan holds a verified
+    // deposit to its own limit.
+    if (record.verified) return undefined
     if (!isAwaitingSweep(record)) {
       // An unfunded record keeps what a sweep's live read confirmed.
       if (!isUnfundedSipaDeposit(record as SipaDeposit)) {
@@ -344,7 +348,7 @@ export function createSipaProcessingObserver(
       await bestEffort("unknown", entry.read())
       if (entry.get() !== before) lookups += 1
       const portal = portalOf(record)
-      if (typeof portal === "object" && isAwaitingSweep(record)) {
+      if (typeof portal === "object" && isAwaitingSweep(record) && !record.verified) {
         await read(options.capacity(portal.key))
       }
     }

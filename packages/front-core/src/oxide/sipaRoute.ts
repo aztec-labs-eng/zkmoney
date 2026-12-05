@@ -81,19 +81,11 @@ export function sipaRecordRoute(
   record: Pick<SipaDeposit, "origin" | "intent">,
 ): SipaRecordRoute | undefined {
   const origin = record.origin
-  const forwardingTable = sipaRecordTable(record)
-  if (!origin || !forwardingTable) return undefined
+  if (!origin || origin.protocol === "legacy-eoa" || !origin.forwardingTable) return undefined
   const intent = sipaRecordIntent(record.intent)
   return {
-    forwardingTable,
+    forwardingTable: origin.forwardingTable,
     intent,
     rowKey: origin.protocol === "factory" ? origin.sipaFactory : intent,
   }
-}
-
-/** The forwarding table a recorded SIPA commits to, which names its set. None from before tables. */
-export function sipaRecordTable(record: Pick<SipaDeposit, "origin">): Address | undefined {
-  const origin = record.origin
-  if (!origin || origin.protocol === "legacy-eoa") return undefined
-  return origin.forwardingTable || undefined
 }

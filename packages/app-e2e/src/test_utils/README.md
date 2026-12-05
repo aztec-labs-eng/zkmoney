@@ -9,7 +9,7 @@ Three modules here build on oxide's module of the same path, and add what the pe
 | Module                     | Adds to oxide's module                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `rollup/rollup_setup.ts`   | The name registry stack, the ETH/USD feed stub (`l1/price_feed_stub.ts`), and `proverId`                        |
-| `portal/portal_factory.ts` | The subsidies and executors of each portal, and their pricing, and oxide's verified portal next to a portal     |
+| `portal/portal_factory.ts` | The subsidies and executors of each portal, and their pricing                                                   |
 | `portal/portal.ts`         | Withdrawals and refunds through the plain and stablecoin withdrawal executors, with oxide c6806ecc's signatures |
 
 Oxide's withdrawals and refunds pay the recipient as its own executor. The withdrawals and refunds here pay through the periphery's executors, so their relayer tips reach the tip recipient.

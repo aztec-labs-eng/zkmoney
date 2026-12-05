@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import type { SipaDeposit, SIPAPendingSweep } from "../../../src/engine/deposits/sipaDeposits"
+import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { MoveQuote, MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { Transaction } from "../../../src/types/transactions"
@@ -13,17 +13,11 @@ import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFi
 
 const E18 = 10n ** 18n
 const SIPA = `0x${"5a".repeat(20)}` as const
-const SKY_PORTAL = `0x${"5b".repeat(20)}`
+const SUSDS = "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd"
 const none = { deposits: [], burns: [], moves: [], rows: [] }
 
 const deposit = (patch: Partial<SipaDeposit>): SipaDeposit =>
   ({ sipaAddress: SIPA, phase: "broadcast", amount: "800", ...patch } as SipaDeposit)
-
-/** The pending sweep at inbox index 26, through `portal`, crediting `amount`. */
-const through = (portal: string, amount: bigint) =>
-  [
-    { inboxIndex: "26", sweepTxHash: `0x${"7e".repeat(32)}`, portal, amount: amount.toString() },
-  ] as SIPAPendingSweep[]
 
 /** 85 gross, 0.1 tip, 0.3 arrival fee: 84.6 reaches the new balance. */
 const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
@@ -125,7 +119,7 @@ describe("arrivingFunds", () => {
     const shares = 5n * E18
     const landed = deposit({
       phase: "pendingClaim",
-      pendingSweeps: through(SKY_PORTAL, shares),
+      tokenAddress: SUSDS,
       inboxIndex: "26",
       netAmount: shares.toString(),
       claimLanded: { inboxIndex: "26", at: 500 },
@@ -134,7 +128,7 @@ describe("arrivingFunds", () => {
       arrivingFunds({
         ...none,
         deposits: [landed],
-        savingsPortals: new Map([[SKY_PORTAL, "fea-sky"]]),
+        savingsTokens: new Map([[SUSDS, "fea-sky"]]),
         holdingPrices: pricedAt({ "fea-sky": 2n * E18 }),
         balanceReadAt,
       })
@@ -143,23 +137,21 @@ describe("arrivingFunds", () => {
       savings: 2n * shares,
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-sky", 2n * shares]]),
-      verified: 0n,
     })
     expect(at({ holdings: new Map([["fea-sky", 500]]) })).toEqual({
       main: 0n,
       savings: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
-      verified: 0n,
     })
   })
 
-  it("matches a share deposit to its holding by its sweep's portal, whatever the holdings' rails", () => {
+  it("matches a share deposit to its holding by its token, whatever the holdings' rails", () => {
     const OTHER = `0x${"b7".repeat(20)}`
     const shares = 5n * E18
     const landed = deposit({
       phase: "pendingClaim",
-      pendingSweeps: through(OTHER.toUpperCase().replace("0X", "0x"), shares),
+      tokenAddress: OTHER.toUpperCase().replace("0X", "0x"),
       inboxIndex: "26",
       netAmount: shares.toString(),
       claimLanded: { inboxIndex: "26", at: 500 },
@@ -168,8 +160,8 @@ describe("arrivingFunds", () => {
       arrivingFunds({
         ...none,
         deposits: [landed],
-        savingsPortals: new Map([
-          [SKY_PORTAL, "fea-first"],
+        savingsTokens: new Map([
+          [SUSDS, "fea-first"],
           [OTHER, "fea-second"],
         ]),
         holdingPrices: pricedAt(prices),
@@ -182,7 +174,6 @@ describe("arrivingFunds", () => {
       savings: 3n * shares,
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-second", 3n * shares]]),
-      verified: 0n,
     })
     expect(at({ "fea-first": 900 }, prices).savings).toBe(3n * shares)
     expect(at({ "fea-second": 500 }, prices).savings).toBe(0n)
@@ -192,50 +183,7 @@ describe("arrivingFunds", () => {
       savings: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
-      verified: 0n,
     })
-  })
-
-  it("counts a plain and a verified deposit of one token in their own accounts until each is read after its claim", () => {
-    const DAI = `0x${"da".repeat(20)}`
-    const swept = (sipaAddress: string, inboxIndex: string, portal: string, net: bigint) =>
-      deposit({
-        sipaAddress: sipaAddress as SipaDeposit["sipaAddress"],
-        tokenAddress: DAI as SipaDeposit["tokenAddress"],
-        phase: "pendingClaim",
-        inboxIndex,
-        netAmount: net.toString(),
-        pendingSweeps: [
-          {
-            inboxIndex,
-            sweepTxHash: `0x${inboxIndex.repeat(32)}`,
-            portal,
-            amount: net.toString(),
-          } as SIPAPendingSweep,
-        ],
-        claimLanded: { inboxIndex, at: 500 },
-      })
-    const plain = swept(SIPA, "26", `0x${"5c".repeat(20)}`, 5n * E18)
-    const verified = {
-      ...swept(`0x${"5d".repeat(20)}`, "27", `0x${"5e".repeat(20)}`, 3n * E18),
-      verified: { authorizations: [] },
-    }
-    const at = (balanceReadAt: { main?: number; verified?: number }, savingsUnknown?: boolean) => {
-      const { main, verified: owed } = arrivingFunds({
-        ...none,
-        deposits: [plain, verified],
-        balanceReadAt,
-        savingsUnknown,
-      })
-      return { main, verified: owed }
-    }
-    expect(at({})).toEqual({ main: 5n * E18, verified: 3n * E18 })
-    // Placing a verified deposit needs no holding.
-    expect(at({}, true)).toEqual({ main: 0n, verified: 3n * E18 })
-    expect(at({ main: 500 })).toEqual({ main: 0n, verified: 3n * E18 })
-    expect(at({ main: 500, verified: 500 })).toEqual({ main: 0n, verified: 0n })
-    const claimed = { ...verified, phase: "claimed" as const }
-    expect(arrivingFunds({ ...none, deposits: [claimed] }).verified).toBe(0n)
   })
 
   it("counts a migration from its burn, then from its deposit's own net, never both", () => {
@@ -257,7 +205,6 @@ describe("arrivingFunds", () => {
       savings: quoted,
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-sky", quoted]]),
-      verified: 0n,
     })
     const landed = move({ phase: "depositSeen", deposit: deposited(760n * E18) })
     expect(arrivingFunds({ ...none, burns: mined, moves: [landed], holdingPrices }).savings).toBe(
@@ -285,7 +232,6 @@ describe("arrivingFunds", () => {
       savings: quoted,
       vaultSwapping: new Map([["fea-a", quoted]]),
       savingsInto: new Map([["fea-b", quoted]]),
-      verified: 0n,
     })
     expect(arrivingFunds({ ...none, burns: mined, moves: [landed], holdingPrices })).toMatchObject({
       savings: 798n * E18,
@@ -294,13 +240,7 @@ describe("arrivingFunds", () => {
     const source = pricedAt({ "fea-a": E18 })
     expect(
       arrivingFunds({ ...none, burns: mined, moves: [vaultSwapped], holdingPrices: source }),
-    ).toEqual({
-      main: 0n,
-      savings: 0n,
-      vaultSwapping: new Map(),
-      savingsInto: new Map(),
-      verified: 0n,
-    })
+    ).toEqual({ main: 0n, savings: 0n, vaultSwapping: new Map(), savingsInto: new Map() })
   })
 
   it("counts a move into a vault of a 6-decimal asset at dollars, at DEFAULT_DECIMALS", () => {
@@ -327,7 +267,6 @@ describe("arrivingFunds", () => {
       savings: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
-      verified: 0n,
     })
     const landed = { ...out, phase: "depositSeen" as const, deposit: deposited(499n * E18) }
     expect(arrivingFunds({ ...none, burns: mined, moves: [landed] }).main).toBe(499n * E18)
@@ -454,7 +393,6 @@ describe("arrivingFunds beside an upgrade", () => {
       savings: 40n * E18,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
-      verified: 0n,
     })
   })
 })
@@ -479,7 +417,6 @@ describe("arrivingFunds during a backup passkey add", () => {
         ["fea-sky", 2n * E18],
         ["fea-vault", 11n * E18],
       ]),
-      verified: 0n,
     })
     // A holding's shares count once it is priced.
     expect(

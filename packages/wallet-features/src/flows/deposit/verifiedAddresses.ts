@@ -8,7 +8,6 @@
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
-import type { VerifiedRoutes } from "@obsidion/core/oxide"
 import {
   loadRecords,
   task,
@@ -24,6 +23,7 @@ import {
   type SipaKeys,
   type Task,
   type VerifiedAuthorization,
+  type VerifiedRoutes,
 } from "@obsidion/front-core/headless"
 import type { HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
@@ -72,7 +72,7 @@ export interface VerifiedAddressesDeps {
   keys: Service<SipaKeys>
   /** The deadline an authorization made at `now` gets; undefined while no credential covers it. */
   authorizedUntil(now: number, signal: AbortSignal): Promise<number | undefined>
-  /** The verified rail's routes; undefined while the portal is off. */
+  /** The verified rail's routes; undefined while no bridge takes verified deposits. */
   routes(signal: AbortSignal): Promise<VerifiedRoutes | undefined>
   witness(authorization: string): Pick<QueryEntry<HeldWitness>, "read">
   sends(wallet: ObsidionWallet, keys: SipaKeys): VerifiedSends
@@ -81,7 +81,7 @@ export interface VerifiedAddressesDeps {
 
 type OperationState = OperationRecord["state"] | undefined
 
-/** A step that can no longer land: its Operation failed, or is gone. */
+/** A step that will never land: its Operation failed, or is gone. */
 const ended = (state: OperationState) => state === undefined || state === "failed"
 
 /** What `record`'s newest live authorization needs this Task to do at `now`, if anything. */
@@ -207,7 +207,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
     async run({ wallet, keys, signal }) {
       const routes = await deps.routes(signal)
       if (!routes) return
-      const set = verifiedSipaSet(routes)
+      const set = verifiedSipaSet(routes.bridge.tuple, routes)
       const account = keys.recipient.toString()
       const sends = deps.sends(wallet, keys)
       let reads = VERIFIED_WITNESS_READS
@@ -218,8 +218,8 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         await settle(await loadRecords(store.view), state)
         const now = page.now()
         const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
-        const pooled = (await loadRecords(store.view)).filter(
-          (r) => r.verified && inSipaPool(r, account, set, oldestDay),
+        const pooled = (await loadRecords(store.view)).filter((r) =>
+          inSipaPool(r, account, set, oldestDay, "verified"),
         )
         for (const record of pooled) {
           const next = nextStep(record, state, now)

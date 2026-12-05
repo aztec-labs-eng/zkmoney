@@ -199,7 +199,7 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
 
 /**
  * Loads Oxide's pinned ZkPassportCredentials artifact. Cached once per process. Like the
- * Broadcaster, Oxide deploys it, at its verified bridge's `verification.credentials`.
+ * Broadcaster, Oxide deploys it, at a bridge's `verification.credentials`.
  */
 let _cachedZkPassportCredentialsArtifact: Promise<ContractArtifact> | null = null
 
@@ -225,7 +225,7 @@ export const getZkPassportRegistryArtifact = (): Promise<ContractArtifact> => {
 
 /**
  * Loads Oxide's pinned DepositAuth artifact, which sends a verified SIPA's authorization. Cached
- * once per process. Oxide deploys it, at its verified bridge's `verification.depositAuth`.
+ * once per process. Oxide deploys it, at the bridge's `verification.depositAuth`.
  */
 let _cachedDepositAuthArtifact: Promise<ContractArtifact> | null = null
 
