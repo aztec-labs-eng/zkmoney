@@ -13,7 +13,7 @@ import {
   type RecordSet,
 } from "@obsidion/front-core/headless"
 import { failureCodeOf, type OperationFlow } from "../../operations/operations"
-import type { VerifyFlow, VerifyPorts, VerifyStep } from "./verifiedParts"
+import type { VerifyFlow, VerifyPorts, VerifyStep } from "./verifyTypes"
 import { verifyTransition, type VerifyEvent } from "./verifyTransition"
 
 /** The `issue` Operation's flow. */

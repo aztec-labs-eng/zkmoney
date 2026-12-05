@@ -14,7 +14,14 @@ const deposit = (over: Partial<SipaDeposit>) => ({ sipaAddress: SIPA, ...over } 
 /** A claimed sweep of `usdc` six-decimal units onto the 18-decimal row the floor is priced on. */
 const usdcSweep = (usdc: bigint) =>
   [
-    { grossAmount: usdc.toString(), fundingTokenDecimals: 6, tokenDecimals: 18, netAmount: "0" },
+    {
+      inboxIndex: "7",
+      sweepTxHash: "0x07",
+      grossAmount: usdc.toString(),
+      fundingTokenDecimals: 6,
+      tokenDecimals: 18,
+      netAmount: "0",
+    },
   ] as never
 const toUsdc = (rowUnits: bigint) => rowUnits / 10n ** 12n
 
@@ -33,7 +40,12 @@ describe("a registration's deposit admits", () => {
     ],
     [
       "a sweep not yet claimed, its credit and fee in the row's units",
-      (f: bigint) => deposit({ pendingSweeps: [{ amount: String(f - 1n), fee: "1" }] as never }),
+      (f: bigint) =>
+        deposit({
+          pendingSweeps: [
+            { inboxIndex: "7", sweepTxHash: "0x07", amount: String(f - 1n), fee: "1" },
+          ] as never,
+        }),
       true,
     ],
   ])("%s: %s", (_, held, admitted) => {

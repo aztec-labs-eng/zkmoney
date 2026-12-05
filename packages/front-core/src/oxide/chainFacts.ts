@@ -252,7 +252,7 @@ export function createChainFacts(
       )
       const pinnedPortals = new Set(current.bridges.map(({ portal }) => lower(portal)))
       const others = (await bridges.read(signal))
-        .filter(({ portal, verification }) => !verification && !pinnedPortals.has(lower(portal)))
+        .filter(({ portal }) => !pinnedPortals.has(lower(portal)))
         .map(bridgeOfTuple)
       return readDeploymentTable(client(), {
         ...rest,
@@ -307,7 +307,7 @@ export function createChainFacts(
     /**
      * The pinned table's rows, or after a repoint those of the earlier table an address committed
      * to. That table may route a token to a bridge the pinned deployment has since replaced or
-     * dropped, so every plain bridge the manifests list is a candidate.
+     * dropped, so every bridge the manifests list is a candidate.
      */
     sipaDeploymentTable,
     /**

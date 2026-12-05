@@ -120,4 +120,23 @@ describe("ethereumPayment", () => {
     expect(ethereumPayment(code, undefined)).toBeUndefined()
     expect(ethereumPayment(code, record("12.5"))).toEqual({ via: "ethereum", amount: 12.5 })
   })
+
+  it("pays a code by all a sweep credited in parts", () => {
+    const code = { requestId: REQ, address: `0x${"5a".repeat(20)}` } as ReceiveCode
+    const part = (inboxIndex: string, netAmount: string) => ({
+      inboxIndex,
+      sweepTxHash: TX as `0x${string}`,
+      netAmount,
+    })
+    const swept = {
+      sipaAddress: code.address,
+      phase: "claimed",
+      amount: "2.5",
+      netAmount: "2500000",
+      tokenDecimals: 6,
+      inboxIndex: "8",
+      sweeps: [part("7", "10000000"), part("8", "2500000")],
+    } as SipaDeposit
+    expect(ethereumPayment(code, swept)).toEqual({ via: "ethereum", amount: 12.5 })
+  })
 })

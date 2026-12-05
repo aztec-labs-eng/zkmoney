@@ -7,6 +7,7 @@ export type RoleProblemCode =
   | "role.wrongProject"
   | "role.missingContract"
   | "role.missingBridge"
+  | "role.missingVerification"
 
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
@@ -25,8 +26,15 @@ export function resolveOxideRole(
     if (!address || !L1_ADDRESS.test(address) || isAllZeroHex(address))
       return { code: "role.missingContract", detail: `${id} has no usable ${name}` }
   }
-  for (const name of role.bridges ?? [])
-    if (!featureBridge(deployment, feature, name))
+  for (const name of role.bridges ?? []) {
+    const bridge = featureBridge(deployment, feature, name)
+    if (!bridge)
       return { code: "role.missingBridge", detail: `${id} binds no deployment bridge as ${name}` }
+    if (role.verification && !bridge.tuple.verification)
+      return {
+        code: "role.missingVerification",
+        detail: `${id} binds ${feature.bridges[name]} as ${name}, which has no verification`,
+      }
+  }
   return feature
 }

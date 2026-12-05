@@ -181,9 +181,9 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
 type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString(): string } } }
 
 /**
- * The holdings' share tokens and the verified account's token, looked up after the first balance;
- * from then on their balances are read beside Main's. Each is read as soon as it opens, so one
- * that is slow or cannot open never holds back the others; a failed one is retried.
+ * The holdings' share tokens, looked up after the first balance; from then on their shares are read
+ * beside Main's. Each is read as soon as it opens, so one that is slow or cannot open never holds
+ * back the others; a failed one is retried.
  */
 export function savingsLookup<W, A>(deps: {
   wallet: Service<W>
