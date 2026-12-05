@@ -1,6 +1,6 @@
 /**
- * A verified SIPA: derived on the verified factory, swept by the broadcast of its authorization,
- * and recovered through its recovery account when it cannot be swept.
+ * A verified SIPA: derived on the verified factory and swept by the broadcast of its authorization.
+ * One that cannot be swept is recovered as a plain one is, with `buildSipaRecoverCall`.
  */
 
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -15,13 +15,12 @@ import { buildSipaBroadcast, type SipaOperationBroadcaster } from "../sipa/sipaI
 export {
   buildVerifiedSweepOperation,
   prepareVerifiedSipa,
-  recoverVerifiedSipa,
   type VerifiedSipa,
 } from "@obsidion/app-client/verified_sipa.js"
 
 /**
  * The calls that broadcast the sweep `operation` in one L2 tx. With `notify`, on the SIPA's first
- * broadcast, they also send its account the `SIPA` event on the verified token, as a publish does.
+ * broadcast, they also send its account the `SIPA` event on the bridge's L2 token, as a publish does.
  *
  * An executed operation does not sweep a later funding. The same operation broadcast again from a
  * later L2 block reopens it; one broadcast while it is waiting or pending changes nothing.

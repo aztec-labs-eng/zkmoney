@@ -225,7 +225,8 @@ export function createSipaProcessingObserver(
     record: SipaSweepSubject,
   ): { state: SipaProcessingState; key?: PortalCapacityKey } | undefined => {
     const id = record.sipaAddress.toLowerCase()
-    // A verified portal meters no capacity, and the scan holds a verified deposit to its own limit.
+    // The portal meters no capacity for an authorized deposit, and the scan holds a verified
+    // deposit to its own limit.
     if (record.verified) return undefined
     if (!isAwaitingSweep(record)) {
       // An unfunded record keeps what a sweep's live read confirmed.

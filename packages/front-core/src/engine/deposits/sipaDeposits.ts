@@ -428,9 +428,8 @@ export function verifiedReadiness(
 }
 
 /**
- * The most one sweep of a verified address may credit, raw units of its portal's token: what its
- * newest authorization admits, else `tierLimit`, what an authorization of its tier carries. The
- * portal takes it in parts, so no single portal cap applies.
+ * The most a verified address's deposit may credit, raw units of its portal's token: what its newest
+ * authorization admits, else `tierLimit`, the limit of the bridge's verification tier.
  */
 export function verifiedDepositLimit(
   verified: VerifiedRail,
