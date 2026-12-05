@@ -109,6 +109,18 @@
     "phase": "ordinary"
   },
   {
+    "id": "link-sipa-signup",
+    "runner": "playwright",
+    "path": "link-sipa/signup.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "link-sipa-receive",
+    "runner": "playwright",
+    "path": "link-sipa/receive.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-send",
     "runner": "playwright",
     "path": "payments/send.spec.ts",
@@ -228,6 +240,13 @@
     "path": "paylink-swap/ticket-backup-signup.spec.ts",
     "phase": "expiry",
     "order": 6
+  },
+  {
+    "id": "sdk-link-sipa",
+    "runner": "vitest",
+    "path": "test/sandbox/linkSipa.relayer.test.ts",
+    "phase": "expiry",
+    "order": 7
   },
   {
     "id": "migration",
