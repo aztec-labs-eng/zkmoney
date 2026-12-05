@@ -201,6 +201,7 @@ export async function deployDepositL1(
       txAmountCap: TX_AMOUNT_CAP,
       rate: 0n,
       globalLimit: MAX_UINT256,
+      depositAuth: AztecAddress.ZERO,
     },
     AztecAddress.fromFieldUnsafe(args.broadcaster),
     { waitForReceipt: true },
