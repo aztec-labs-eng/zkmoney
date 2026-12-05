@@ -70,7 +70,7 @@ import {
   swapQuotes,
   type FasterWithdrawalQuote,
   trackerRails,
-  type VerifiedPortalProfile,
+  type VerifiedDepositsProfile,
   withdrawalReads,
 } from "@obsidion/front-core/headless"
 import {
@@ -118,7 +118,7 @@ export type PageReadsConfig = Pick<
      * old-network node replaces the node of every rollup a cutover left.
      */
     sourceRollupNodes?: ReadonlyMap<string, string>
-    features: { across?: AcrossProfile; verifiedPortal?: VerifiedPortalProfile }
+    features: { across?: AcrossProfile; verifiedDeposits?: VerifiedDepositsProfile }
   }
 
 /**

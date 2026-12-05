@@ -53,7 +53,6 @@ import {
   l1PublicClient,
   requireTupleField,
   sipaOriginOf,
-  sipaRecordTable,
   type Page,
 } from "@obsidion/front-core/headless"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
@@ -101,7 +100,8 @@ export function inSipaPool(
   tuple: OxideEnvTuple,
   oldestDay: number,
 ): boolean {
-  const table = sipaRecordTable(record)
+  const origin = record.origin
+  const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
   return (
     record.broadcast?.kind === "pool" &&
     record.slot?.deployment === sipaPoolDeployment(tuple) &&
@@ -156,9 +156,8 @@ export type SipaPage = Pick<Page, "config" | "chain" | "now">
 
 /**
  * Everything the address depends on: the salt hashed from this wallet's self-SIPA key, and the
- * Registry's CREATE2 prediction over the resulting recipient hash, under `tuple`'s SIPA set.
- * Deterministic in `(day, nonce)`, so the broadcast re-derives it rather than threading state
- * through.
+ * Registry's CREATE2 prediction over the resulting recipient hash. Deterministic in `(day, nonce)`,
+ * so the broadcast re-derives it rather than threading state through.
  */
 export async function deriveSipa(
   page: SipaPage,
@@ -207,7 +206,7 @@ export async function deriveSipa(
     tokenSymbol: meta.symbol,
     startTime: page.now(),
   }
-  return { address, fields, resolution, user, intent, sipaArgs, sipaFactory }
+  return { address, fields, resolution, user, intent, sipaArgs }
 }
 
 export interface SipaAddressesDeps {

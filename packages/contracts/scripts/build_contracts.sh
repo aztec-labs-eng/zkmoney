@@ -171,12 +171,13 @@ mkdir -p "$COMPILED_TARGET_DIR"
 echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
 
 # 1) Find each folder that has Nargo.toml under contracts/ and circuits/.
-# Also include the vendored oxide contract the wallet bundles artifacts for:
-# oxide_token_contract (the canonical L2 bridge).
+# Also include the vendored oxide contracts the wallet bundles artifacts for:
+# oxide_token_contract (the canonical L2 bridge) and zkpassport_credentials_contract.
 SEARCH_ROOTS=()
 [[ -d "packages/contracts/contracts" ]] && SEARCH_ROOTS+=("packages/contracts/contracts")
 [[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")
 [[ -d "vendor/oxide/noir-projects/oxide_token_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/oxide_token_contract")
+[[ -d "vendor/oxide/noir-projects/zkpassport_credentials_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/zkpassport_credentials_contract")
 
 # `aztec compile` arguments for a contract package.
 #

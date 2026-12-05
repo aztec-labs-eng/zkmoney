@@ -12,7 +12,7 @@ import { useMemo, useState } from "react"
 import {
   selectHoldingPrices,
   selectSavingsListed,
-  selectSavingsPortals,
+  selectSavingsTokens,
   type SavingsLine,
 } from "@obsidion/front-core/headless"
 import { selectSavingsShown } from "../../savings/savingsShown"
@@ -38,17 +38,17 @@ const noHoldings = () =>
   memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly
 
 /**
- * The holding a deposit swept through each portal lands in, once the deployment is read; pending
- * for a visitor.
+ * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for
+ * a visitor.
  */
-export function useSavingsPortals({
+export function useSavingsTokens({
   moveCommands,
   page,
 }: Pick<Session, "moveCommands" | "page">): ReadonlyMap<string, string> | undefined {
   const [none] = useState(noHoldings)
   const holdings = useStore(moveCommands ? page.chain.holdings : none)
   const listed = page.config.holdings
-  return useMemo(() => selectSavingsPortals(holdings, listed), [holdings, listed])
+  return useMemo(() => selectSavingsTokens(holdings, listed), [holdings, listed])
 }
 
 /** Whether the nav offers Savings: the wallet lists a holding, or the account has a line. */

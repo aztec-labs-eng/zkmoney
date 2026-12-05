@@ -137,7 +137,12 @@ export class FakeL1 {
 
   constructor(readonly contracts: { factory?: Address; table?: Address; portals: Address[] }) {
     if (contracts.factory) this.abis.set(lower(contracts.factory), IntentSIPAFactoryAbi as Abi)
-    if (contracts.table) this.abis.set(lower(contracts.table), IntentForwardingTableAbi as Abi)
+    // The deployment's table keys a row by intent, and by factory for a per-type factory beside it.
+    if (contracts.table)
+      this.abis.set(lower(contracts.table), [
+        ...IntentForwardingTableAbi,
+        ...ForwardingTableAbi,
+      ] as Abi)
     for (const portal of contracts.portals) this.abis.set(lower(portal), OxidePortalAbi as Abi)
     this.client = createPublicClient({
       chain: mainnet,
@@ -187,8 +192,8 @@ export class FakeL1 {
     this.vaultAssets.set(lower(address), asset)
   }
 
-  row(token: Address, intent: number, row: TableRow): void {
-    this.rows.set(rowId(token, intent), row)
+  row(token: Address, key: RowKey, row: TableRow): void {
+    this.rows.set(rowId(token, key), row)
   }
 
   /** `sipa` has a clone's code, cloned with `args`. */

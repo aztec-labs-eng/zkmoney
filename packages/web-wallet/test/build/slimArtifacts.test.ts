@@ -32,7 +32,15 @@ const jsonIn = (dir: string) =>
         .map((f) => join(dir, f))
     : []
 
-/** Every file the plugin would slim, from every copy of those packages the bundler could import. */
+/** Whether an artifact holds debug data; an upstream pin can ship without any. */
+const hasDebug = (json: { functions: Record<string, unknown>[] } & Record<string, unknown>) =>
+  Object.keys((json.file_map ?? json.fileMap ?? {}) as object).length > 0 ||
+  json.functions.some((fn) => Boolean(fn.debug_symbols ?? fn.debugSymbols))
+
+/**
+ * Every file with debug data the plugin would slim, from every copy of those packages the bundler
+ * could import.
+ */
 function slimmedFiles(): { aztec: string[]; ours: string[] } {
   const store = join(REPO, "node_modules/.pnpm")
   const aztec = dirs(store).flatMap((entry) =>
@@ -55,7 +63,8 @@ function slimmedFiles(): { aztec: string[]; ours: string[] } {
         if (!isSlimSource(file)) return false
         const body = readFileSync(file)
         const digest = createHash("sha256").update(body).digest("hex")
-        if (seen.has(digest) || !isCompiledContract(JSON.parse(body.toString("utf8")))) return false
+        const json: unknown = JSON.parse(body.toString("utf8"))
+        if (seen.has(digest) || !isCompiledContract(json) || !hasDebug(json)) return false
         seen.add(digest)
         return true
       })
