@@ -1,6 +1,6 @@
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { PhoneStage } from "@obsidion/front-core/headless"
-import type { VerifyStep } from "./verifiedParts"
+import type { VerifyStep } from "./verifyTypes"
 
 export type VerifyEvent =
   | { type: "requested" }

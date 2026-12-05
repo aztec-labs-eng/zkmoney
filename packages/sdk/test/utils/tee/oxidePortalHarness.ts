@@ -1,4 +1,4 @@
-import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -351,6 +351,7 @@ export async function deploySandboxOxidePortalStack(
     txAmountCap: options.caps?.txAmountCap ?? HARNESS_TX_AMOUNT_CAP,
     rate: options.caps?.rate ?? CAPS_RATE,
     globalLimit: options.caps?.globalLimit ?? CAPS_GLOBAL_LIMIT,
+    depositAuth: AztecAddress.ZERO,
   }
   // The token's metadata is the underlying's: a wallet reads the immutables back off the portal.
   const underlying = { address: testToken, abi: erc20Abi } as const

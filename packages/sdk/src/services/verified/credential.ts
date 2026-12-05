@@ -1,6 +1,6 @@
 /**
- * An account's zkPassport credential for a verified bridge's policy, read from and issued by
- * Oxide's ZkPassportCredentials.
+ * An account's zkPassport credential for the policy of the bridge's `verification`, read from and
+ * issued by Oxide's ZkPassportCredentials.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
