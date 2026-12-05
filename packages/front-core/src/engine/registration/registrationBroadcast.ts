@@ -31,6 +31,7 @@ import {
   noticeboardPostInteractions,
   sipaFactoryOf,
   type ContractService,
+  type LinkSipaLink,
   ensureContractRegisteredInPXE,
   RAIL_REGISTRATION_BROADCAST,
   type ObsidionAccount,
@@ -47,6 +48,7 @@ import type { ClaimSponsorDeps } from "../sponsorship/claimSponsorship"
 import { readSipaDeployed } from "../deposits/sipaSweep"
 import { getSipaSweepRoutes } from "../deposits/sipaSweepRoutes"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { linkFundingCalls, linkSipaDeployment } from "../paylinks/linkSipa"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface RegistrationBroadcasterDeps {
@@ -57,6 +59,8 @@ export interface RegistrationBroadcasterDeps {
   handle: string
   /** The session whose NameClaims cache the fresh claim. */
   session: ClaimSponsorDeps["session"]
+  /** The link SIPA that pays this registration's address, when the signup came from one. */
+  link?: LinkSipaLink
 }
 
 /**
@@ -179,7 +183,15 @@ export async function registrationBroadcastCalls(
     chainId: BigInt(config.l1ChainId),
     routes: sweepRoutes,
   })
-  return [...sweeps, ...recovery]
+  const funding = deps.link
+    ? await linkFundingCalls(l1, broadcaster, {
+        ...linkSipaDeployment(tuple),
+        chainId: BigInt(config.l1ChainId),
+        link: deps.link,
+        target: payload.sipaAddress,
+      })
+    : []
+  return [...sweeps, ...recovery, ...funding]
 }
 
 /**

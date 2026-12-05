@@ -26,6 +26,29 @@ export interface DomainInfoResponse {
    * not accepted.
    */
   goldenTicket?: { threshold: string; schedule?: { fee: string; minDeposit: string } } | null
+  /**
+   * What a link SIPA must hold to buy the ticket schedule, the funders whose links buy it and the
+   * schedule (base units). Null when link tickets are not accepted.
+   */
+  linkTicket?: {
+    factory: Hex
+    token: Hex
+    threshold: string
+    funders: Hex[]
+    schedule: { fee: string; minDeposit: string }
+  } | null
+}
+
+/** A link SIPA's ticket: the link, and its key's signature naming the bootstrap subject. */
+export interface LinkTicketRedeemRequest {
+  linkKey: Hex
+  funder: Hex
+  /** Unix seconds, decimal. */
+  expiry: string
+  /** The link key's signature over {@link LINK_TICKET_KEY_MESSAGE}. */
+  signature: Hex
+  /** testMode only: the bootstrap address the signature names. Ignored when a bootstrap provider is set. */
+  owner?: Hex
 }
 
 /** A golden ticket proof and its public claim; the server supplies threshold and token. */
@@ -88,6 +111,19 @@ export interface InviteStatus {
   pending: number
   credited: number
 }
+
+/** Request-auth preimage of `POST /domain/link-ticket`; mirrors the service's. */
+export const LINK_TICKET_PREIMAGE = (
+  linkKey: string,
+  funder: string,
+  expiry: string,
+  owner: string,
+): string =>
+  `OBSIDION_ACCT_AUTH_V1:LINK_TICKET:${linkKey.toLowerCase()}:${funder.toLowerCase()}:${expiry}:${owner.toLowerCase()}`
+
+/** What a link's key signs to hand its ticket to `subject`, for the link SIPA at `sipa`; mirrors the service's. */
+export const LINK_TICKET_KEY_MESSAGE = (sipa: string, subject: string): string =>
+  `OBSIDION_ACCT_AUTH_V1:LINK_TICKET_KEY:${sipa.toLowerCase()}:${subject.toLowerCase()}`
 
 export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string): string =>
   `OBSIDION_ACCT_AUTH_V1:GOLDEN_TICKET:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
@@ -347,6 +383,30 @@ export class AccountServiceClient {
     }
     const preimage = GOLDEN_TICKET_PREIMAGE(req.nullifier, owner)
     return this.postBootstrapSigned("/domain/golden-ticket", preimage, body)
+  }
+
+  /**
+   * POST /domain/link-ticket — spend a link SIPA's ticket for the reduced schedule. The link key's
+   * signature names this client's bootstrap subject, which also signs the request.
+   */
+  async redeemLinkTicket(req: LinkTicketRedeemRequest): Promise<GoldenTicketRedeemResponse> {
+    if (this.readOnly) throw readOnlyCall("/domain/link-ticket")
+    const owner = (this.bootstrapProvider?.subject ?? req.owner)?.toLowerCase()
+    if (!owner)
+      throw new WalletError(
+        "invariant",
+        "redeemLinkTicket: no bootstrap subject to bind the ticket to",
+      )
+    const body = {
+      keyId: owner,
+      owner,
+      linkKey: req.linkKey,
+      funder: req.funder,
+      expiry: req.expiry,
+      signature: req.signature,
+    }
+    const preimage = LINK_TICKET_PREIMAGE(req.linkKey, req.funder, req.expiry, owner)
+    return this.postBootstrapSigned("/domain/link-ticket", preimage, body)
   }
 
   /**
