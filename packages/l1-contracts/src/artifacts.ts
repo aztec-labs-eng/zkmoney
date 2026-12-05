@@ -46,11 +46,16 @@ export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { DepositSIPAAbi, DepositSIPABytecode } from './abis/DepositSIPA.js';
 export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/RegistrationSIPA.js';
 export { AddPasskeySIPAAbi, AddPasskeySIPABytecode } from './abis/AddPasskeySIPA.js';
+export { VerifiedDepositSIPAAbi, VerifiedDepositSIPABytecode } from './abis/VerifiedDepositSIPA.js';
 export { AccountMetadataControllerAbi } from './abis/AccountMetadataController.js';
 export { ISIPAFactoryAbi } from './abis/ISIPAFactory.js';
 export { DepositSIPAFactoryAbi, DepositSIPAFactoryBytecode } from './abis/DepositSIPAFactory.js';
 export { RegistrationSIPAFactoryAbi, RegistrationSIPAFactoryBytecode } from './abis/RegistrationSIPAFactory.js';
 export { AddPasskeySIPAFactoryAbi, AddPasskeySIPAFactoryBytecode } from './abis/AddPasskeySIPAFactory.js';
+export {
+  VerifiedDepositSIPAFactoryAbi,
+  VerifiedDepositSIPAFactoryBytecode,
+} from './abis/VerifiedDepositSIPAFactory.js';
 export { ForwardingTableAbi, ForwardingTableBytecode } from './abis/ForwardingTable.js';
 export { SIPAResolverAbi, SIPAResolverBytecode } from './abis/SIPAResolver.js';
 export { OperationExecutorAbi, OperationExecutorBytecode } from './abis/OperationExecutor.js';

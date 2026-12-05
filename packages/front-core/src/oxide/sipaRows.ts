@@ -1,8 +1,6 @@
 import {
   bridgeUnderlying,
-  requireNonZeroL1Address,
   SIPA_INTENT_NAMES,
-  sipaGenerations,
   type OxideDeploymentTable,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
@@ -15,8 +13,6 @@ import { sipaIntentName, sipaRecordIntent } from "./sipaRoute"
 
 /** A forwarding-table row as the deposit sync reads it: where its sweeps land and what they credit. */
 export interface SipaRow {
-  /** The forwarding table the row is in, which names the SIPA set its addresses are of. */
-  table: Address
   portal: Address
   l2Token: string
   /** The row's own token: what its sweeps credit on L2, and the units of its fees and cap. */
@@ -60,10 +56,6 @@ export async function sipaRows(
         ),
       ]
       return {
-        table: requireNonZeroL1Address(
-          table.deployment.forwardingTable,
-          "forwardingTable",
-        ) as Address,
         portal: row.bridge.portal as Address,
         l2Token: row.bridge.l2Token,
         token: await meta(row.bridge.underlying as Address),
@@ -85,21 +77,6 @@ export function sipaRowByPortal(rows: readonly SipaRow[], portal: string): SipaR
 /** The row of the bridge whose L2 token is `l2Token`. */
 export function sipaRowByL2Token(rows: readonly SipaRow[], l2Token: string): SipaRow | undefined {
   return rows.find((row) => sameAddress(row.l2Token, l2Token))
-}
-
-/**
- * Of `sets`, the pinned deployment's first, the tuple whose SIPA sets list `table`: an address of
- * that table derives, publishes and is read under it. A table none lists, and no table, as on a
- * record from before tables, are the pinned deployment's.
- */
-export function sipaSetTuple(
-  sets: readonly [OxideEnvTuple, ...OxideEnvTuple[]],
-  table: string | undefined,
-): OxideEnvTuple {
-  if (!table) return sets[0]
-  const lists = (set: OxideEnvTuple) =>
-    sipaGenerations(set).some((g) => !!g.forwardingTable && sameAddress(g.forwardingTable, table))
-  return sets.find(lists) ?? sets[0]
 }
 
 /** The row a SIPA funded in `token` settles on: the row of `token`, or of the token it swaps into. */
