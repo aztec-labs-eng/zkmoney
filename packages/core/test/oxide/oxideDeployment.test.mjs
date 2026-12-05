@@ -447,3 +447,60 @@ test("the mainnet gate holds a deployment with a forwarding table to a non-zero 
     undefined,
   )
 })
+
+const VERIFICATION = {
+  depositAuth: l2("d1"),
+  credentials: l2("c1"),
+  policyId: 0,
+  tier: 0,
+  depositLimit: "20000000000000000000000",
+}
+
+/** `twoBridges` with `verification` on the DAI bridge. */
+const withVerification = (verification = VERIFICATION) => {
+  const manifest = twoBridges()
+  manifest.deployments[0].bridges[0].verification = verification
+  return manifest
+}
+
+test("a bridge with verification parses and is found like any bridge", async () => {
+  const mainnet = await loadOxideDeployment({
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: DAI_PORTAL,
+    network: Network.MAINNET,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => withVerification() }),
+  })
+
+  for (const deployment of [
+    pinnedOxideDeployment(withVerification(), { portal: DAI_PORTAL }).deployment,
+    oxideManifestDeployments(withVerification())[0],
+    mainnet.deployment,
+  ]) {
+    assert.deepEqual(
+      deployment.bridges.map((b) => [b.portal, b.tuple.verification]),
+      [
+        [DAI_PORTAL, VERIFICATION],
+        [USDC_PORTAL, undefined],
+      ],
+    )
+    assert.equal(bridgeByToken(deployment, DAI)?.portal, DAI_PORTAL)
+    assert.equal(bridgeByPortal(deployment, DAI_PORTAL)?.key, "dai")
+  }
+  assert.deepEqual(mainnet.pinned.tuple.verification, VERIFICATION)
+})
+
+test("a malformed verification fails its deployment", () => {
+  for (const verification of [
+    null,
+    { ...VERIFICATION, depositAuth: l2("00") },
+    { ...VERIFICATION, credentials: `0x${"c1".repeat(20)}` },
+    { ...VERIFICATION, tier: -1 },
+    { ...VERIFICATION, depositLimit: "0" },
+  ]) {
+    assert.throws(
+      () => pinnedOxideDeployment(withVerification(verification), { portal: USDC_PORTAL }),
+      OxideManifestValidationError,
+    )
+    assert.deepEqual(oxideManifestDeployments(withVerification(verification)), [])
+  }
+})

@@ -199,7 +199,7 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
 
 /**
  * Loads Oxide's pinned ZkPassportCredentials artifact. Cached once per process. Like the
- * Broadcaster, Oxide deploys it, at its verified bridge's `verification.credentials`.
+ * Broadcaster, Oxide deploys it, at a bridge's `verification.credentials`.
  */
 let _cachedZkPassportCredentialsArtifact: Promise<ContractArtifact> | null = null
 

@@ -34,6 +34,7 @@ type TupleNonAddress =
   | "bridgeId"
   | "features"
   | "l2TokenImmutables"
+  | "verification"
   | "priorSipaGenerations"
 
 const OXIDE_CHAIN = {

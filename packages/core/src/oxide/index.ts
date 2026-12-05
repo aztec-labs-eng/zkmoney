@@ -19,6 +19,7 @@ import type {
   OxideEnvTuple,
   OxideFeature,
   OxideTokenImmutablesData,
+  OxideVerification,
 } from "../types/index.js"
 import {
   bridgeByToken,
@@ -357,7 +358,34 @@ export function parseDeployment(entry: Record<string, unknown>): {
   }
   const prior = parsePriorSipaGenerations(entry, timestampMs)
   if (prior.length) tuple.priorSipaGenerations = prior
+  const verification = parseVerification(entry.verification)
+  if (verification) tuple.verification = verification
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+/** A bridge's `verification`, as Oxide's deployer writes it. A malformed one fails the bridge. */
+function parseVerification(value: unknown): Readonly<OxideVerification> | undefined {
+  if (value === undefined) return undefined
+  const field = "verification"
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
+  }
+  const index = (key: "policyId" | "tier"): number => {
+    const n = value[key]
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: ${field}.${key} must be a non-negative integer`,
+      )
+    }
+    return n
+  }
+  return Object.freeze({
+    depositAuth: requireNonZeroL2Address(value.depositAuth, `${field}.depositAuth`),
+    credentials: requireNonZeroL2Address(value.credentials, `${field}.credentials`),
+    policyId: index("policyId"),
+    tier: index("tier"),
+    depositLimit: requirePattern(value.depositLimit, /^[1-9]\d*$/, `${field}.depositLimit`),
+  })
 }
 
 function parseTokenImmutables(
