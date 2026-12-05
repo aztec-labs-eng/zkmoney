@@ -7,12 +7,11 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { collectNested, type ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import { DepositAuthContract } from "@oxide/noir-contracts.js/DepositAuth"
+import { StubCredentialsContract } from "@oxide/noir-contracts.js/StubCredentials"
 import { authorizationLeaf } from "@oxide/oxide-lib/authorization.js"
 import type { Hex } from "viem"
 import { buildVerifiedAuthorization } from "../../src/index.js"
@@ -45,7 +44,7 @@ import {
 const TIER = 0
 const LIMIT = 10n ** 21n
 const DAY = 86_400n
-/** The verified portal the authorization is sent to. Only its address enters the L2 message. */
+/** The portal the authorization is sent to. Only its address enters the L2 message. */
 const PORTAL = EthAddress.random()
 const SETUP_TIMEOUT = 900_000
 
@@ -58,20 +57,12 @@ class CountingAuthProvider extends EcdsaK256AlphaAuthProvider {
   }
 }
 
-/** Oxide's pinned artifact of `name`. */
-async function oxideArtifact(name: string) {
-  const json = await import(`@oxide/noir-contracts.js/artifacts/${name}`, {
-    with: { type: "json" },
-  })
-  return loadContractArtifact(json.default as NoirCompiledContract)
-}
-
 describe("ClaimFPC: a verified SIPA's authorization on the registered rail (e2e)", () => {
   let wallet: ObsidionWalletTest
   let node: AztecNode
   let auth: CountingAuthProvider
   let user: ObsidionAccount
-  let depositAuth: Contract
+  let depositAuth: DepositAuthContract
   let fpc: ClaimFPCFixture
   let rail: ClaimFpcRailPolicy
   let deadline: bigint
@@ -94,16 +85,16 @@ describe("ClaimFPC: a verified SIPA's authorization on the registered rail (e2e)
     auth = new CountingAuthProvider(new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer())
     user = await wallet.createObsidionAccount(Fr.random(), auth)
 
-    const { contract: credentials } = await Contract.deploy(
-      wallet,
-      await oxideArtifact("stub_credentials_contract-StubCredentials"),
-      [],
-    ).send({ from: admin.getAddress(), fee })
-    ;({ contract: depositAuth } = await Contract.deploy(
-      wallet,
-      await oxideArtifact("deposit_auth_contract-DepositAuth"),
-      [admin.getAddress()],
-    ).send({ from: admin.getAddress(), fee }))
+    const { contract: credentials } = await StubCredentialsContract.deploy(wallet).send({
+      from: admin.getAddress(),
+      fee,
+    })
+    ;({ contract: depositAuth } = await DepositAuthContract.deploy(wallet, admin.getAddress()).send(
+      {
+        from: admin.getAddress(),
+        fee,
+      },
+    ))
     await depositAuth.methods
       .add_tier({ credentials: credentials.address, policy_id: TIER })
       .send({ from: admin.getAddress(), fee })

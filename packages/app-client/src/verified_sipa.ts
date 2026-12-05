@@ -1,11 +1,11 @@
-// A deposit SIPA of a verified portal. The account authorizes the SIPA as its depositor on Aztec, and the SIPA presents
-// that authorization to the portal on L1 when it is swept.
+// A verified deposit SIPA. The account authorizes the SIPA as its depositor on Aztec, and the SIPA presents that
+// authorization to the token's portal on L1 when it is swept.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 import type { TxHash } from '@aztec-labs/aztec.js/tx';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { VerifiedOxidePortalAbi } from '@oxide/l1-contracts/abis/VerifiedOxidePortal.js';
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import { RollupCheckpointLog } from '@oxide/l1-contracts/rollup_checkpoint_log.js';
 import { type AuthorizationWitness, computeAuthorizationWitness } from '@oxide/oxide-client/authorization_witness.js';
 import { authorizationWitnessToAbi } from '@oxide/oxide-client/verified_deposit.js';
@@ -58,7 +58,7 @@ export interface SentAuthorization {
  */
 export type HeldWitness = { kind: 'none' } | { kind: 'log' | 'outbox'; witness: AuthorizationWitness };
 
-const WITNESS_PARAM = getAbiItem({ abi: VerifiedOxidePortalAbi, name: 'authorizeDeposit' }).inputs[3];
+const WITNESS_PARAM = getAbiItem({ abi: OxidePortalAbi, name: 'authorizeDeposit' }).inputs[3];
 
 /** The verified SIPA of `user` for `salt` on `factory`. `recoveryAccount` can recover its funds. */
 export async function prepareVerifiedSipa(
