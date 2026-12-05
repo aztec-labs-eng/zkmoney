@@ -56,7 +56,7 @@ import {
 import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
-import { pageTicketOffer } from "@obsidion/front-core"
+import { pageLinkSipa, pageTicketOffer } from "@obsidion/front-core"
 import {
   createPageReads,
   depositTokenReads,
@@ -341,6 +341,7 @@ export function testPage(
     noirWasm,
     preparedTicket: createPreparedTicket(provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
+    linkSipa: pageLinkSipa(query, { chain, accountServiceUrl: config.accountServiceUrl }),
     theme,
     platform: lazy(() => ({
       ...browserHost(testCore().current, testCore().analytics, testErrors().report),

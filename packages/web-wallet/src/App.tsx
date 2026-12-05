@@ -35,6 +35,8 @@ import { EnterAppScreen } from "./ui/onboarding/EnterAppScreen/EnterAppScreen"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { OnboardingScreen } from "./ui/onboarding/OnboardingScreen/OnboardingScreen"
 import { LinkViewScreen } from "./ui/paylink/LinkViewScreen/LinkViewScreen"
+import { LinkSipaScreen } from "./ui/linkSipa/LinkSipaScreen/LinkSipaScreen"
+import { LinkSipaReceiveScreen } from "./ui/linkSipa/LinkSipaReceiveScreen/LinkSipaReceiveScreen"
 import { ClaimRoute } from "./ui/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./ui/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen/RequestLandingScreen"
@@ -549,6 +551,13 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       <Route element={<ActionGate action="link" />}>
                                         <Route path="links/new" element={<NewLinkScreen />} />
                                       </Route>
+                                      {/* An account receives a link SIPA on its sponsored rail, as it sends. */}
+                                      <Route element={<ActionGate action="send" />}>
+                                        <Route
+                                          path="gift/receive"
+                                          element={<LinkSipaReceiveScreen />}
+                                        />
+                                      </Route>
                                       <Route element={<ActionGate action="withdraw" />}>
                                         <Route path="withdraw" element={<WithdrawMethodScreen />}>
                                           <Route index element={null} />
@@ -589,6 +598,8 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                 <Route path="link" element={<LinkViewScreen />} />
                                 {/* The zk.money apex's short paylink path. */}
                                 <Route path="p" element={<LinkViewScreen />} />
+                                {/* A link SIPA: money a funder left on L1 for whoever opens the link. */}
+                                <Route path="gift" element={<LinkSipaScreen />} />
                               </Route>
                             </Route>
                           </Route>

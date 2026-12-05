@@ -46,6 +46,8 @@ import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"
+import { useLinkSipaSplit } from "@obsidion/wallet-features/flows/linkSipa/useLinkSipaSplit"
+import { usdAtomic } from "../../parts/format"
 import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
@@ -579,6 +581,8 @@ export function OnboardingScreen({
   // The terms frame quotes the stored expectation; the claim after the passkey is what decides.
   const termsFree = expectedEarned
   const termsBusy = step === "create" && s.modalBusy
+  // A link SIPA stashed on this tab pays for the tag: the terms name its split, not a deposit.
+  const linkSplit = useLinkSipaSplit(rendered, !fromPaylink)
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   // `termsFree` steers copy only; the kind the total is quoted at comes from the signature.
@@ -884,6 +888,8 @@ export function OnboardingScreen({
                     tokenDecimalsForNetwork(config.network),
                     WALLET_TOKEN_SYMBOL,
                   ) ?? copy.cta.createAccount
+              : linkSplit
+              ? copy.cta.createAccount
               : fmt(copy.cta.deposit, { total: termsTotalLabel })
           }
           buttonStyle={ctaStyle}
@@ -949,9 +955,17 @@ export function OnboardingScreen({
                 ? undefined
                 : draftTag
                 ? copy.draftTitle
-                : termsFree
+                : termsFree || linkSplit
                 ? copy.activate
                 : copy.instantAccess
+            }
+            note={
+              linkSplit && step === "terms" && !registrationsPaused && !inAppCard
+                ? fmt(copy.linkPays, {
+                    fee: usdAtomic(linkSplit.fee),
+                    kept: usdAtomic(linkSplit.kept),
+                  })
+                : undefined
             }
             onClose={termsDismissible ? flow.closeToInvite : termsBusy ? closeBusySheet : undefined}
             onBack={
@@ -964,7 +978,7 @@ export function OnboardingScreen({
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.
             payment={
-              step === "create" || registrationsPaused || inAppCard
+              step === "create" || registrationsPaused || inAppCard || linkSplit
                 ? undefined
                 : {
                     chainLabel,

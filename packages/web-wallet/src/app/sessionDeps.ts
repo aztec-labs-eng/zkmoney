@@ -69,7 +69,12 @@ import {
   createPreparedTicket,
   type PreparedTicket,
 } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
-import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
+import {
+  pageLinkSipa,
+  pageTicketOffer,
+  type PageLinkSipa,
+  type PageTicketOffer,
+} from "@obsidion/front-core"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
@@ -247,6 +252,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
   ticketOffer: PageTicketOffer
+  /** Each link SIPA's read on L1 and at the claim server, by its link's fragment. */
+  linkSipa: PageLinkSipa
   theme: PageTheme
   platform: BrowserPlatform
 }
@@ -398,6 +405,7 @@ export function openPage(
     noirWasm,
     preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
+    linkSipa: pageLinkSipa(query, { chain, accountServiceUrl: config.accountServiceUrl }),
     theme: platform.theme,
     platform,
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),

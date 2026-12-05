@@ -6,7 +6,9 @@ import {
   BROADCAST_WAIT_MS,
   broadcastDeferral,
   WalletError,
+  clearLinkSipa,
   isTerminalRegistrationPhase,
+  peekLinkSipa,
   rebuildRegistrationBroadcast,
   registrationAt,
   type AccountRecord,
@@ -175,6 +177,9 @@ export function registrationExecutor(
       const built = await registrationBroadcastPayload(wallet, front, record, session)
       if ("deferred" in built) return built
       const { payload, account } = built
+      // A signup that came from a link SIPA: the link pays the address in this same batch.
+      const { tabStash } = session.page.platform.storage
+      const stashed = peekLinkSipa(tabStash)
       const broadcast = createRegistrationBroadcaster({
         wallet,
         account,
@@ -182,8 +187,11 @@ export function registrationExecutor(
         contractService: await contractService.ready(),
         handle: record.tag,
         session,
+        link: stashed?.link,
       })
       const txHash = await broadcast(payload, attempt)
+      // Mined: the relayer has the link's claim, and the tab is done with the link.
+      if (stashed) clearLinkSipa(tabStash, stashed.fragment)
       session.registrationPayloads.delete(job.address)
       await session.registrations.broadcastSent(job.address)
       return txHash

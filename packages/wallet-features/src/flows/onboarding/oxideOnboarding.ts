@@ -97,6 +97,7 @@ import {
 } from "../identity/passkeyAccount"
 import { attributeInboundInvite } from "../invite/inboundInvite"
 import type { PreparedTicket } from "./goldenTicket"
+import { redeemStashedLinkTicket } from "./linkTicket"
 import type { LinkDeposit } from "../../paylink/linkDeposit"
 import {
   claimWith,
@@ -644,8 +645,22 @@ export function claimTag(
       )
       return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
     },
-    redeemTicket: (onProving) =>
-      redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
+    redeemTicket: async (onProving) => {
+      const golden = await redeemLinkedGoldenTicket(
+        session,
+        keys,
+        config,
+        wallet,
+        ticket,
+        onProving,
+      )
+      if (golden !== "none") return golden
+      return redeemStashedLinkTicket(
+        session.page.platform.storage.tabStash,
+        accountServiceFor(config, keys, session.page.now),
+        keys,
+      )
+    },
     withdrawalFee: () => activeWithdrawalFee(session.page.chain),
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }

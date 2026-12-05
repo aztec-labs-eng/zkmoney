@@ -86,6 +86,8 @@ export default {
     createAccount: "Create account with passkey",
     deposit: "Deposit {total}",
   },
+  /** The terms of a signup a link SIPA pays for. */
+  linkPays: "Your paylink pays {fee} for your tag. The other {kept} goes to your balance.",
   later: "I'll do this later",
   sheetLabel: "Account setup",
   draftTitle: "Create account for",

@@ -34,6 +34,7 @@ import {
   type PastUserClaimRequest,
   peekClaimStash,
   type PlatformErrors,
+  peekLinkSipa,
   peekTicketSignup,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -403,6 +404,10 @@ export function openSignupFlow<P extends CreateTypes>(
   const ticketFragment = fromPaylink
     ? peekTicketSignup(platform.storage.tabStash)?.fragment
     : undefined
+  // A signup a link SIPA pays for settles its tag at the claim, like a paylink's ticket: its
+  // address is broadcast at once, and that broadcast carries the link's payment.
+  const claimRouteOf = (route: RegistrationRoute | undefined): RegistrationRoute | undefined =>
+    fromPaylink || peekLinkSipa(platform.storage.tabStash) ? "ticket" : route
   const readTicketAttempt = () =>
     ticketFragment
       ? loadTicketSignupAttempt(session, config.rpId, linkIdentity(ticketFragment))
@@ -438,6 +443,8 @@ export function openSignupFlow<P extends CreateTypes>(
     !mock &&
     !inputs.embedded &&
     !fromPaylink &&
+    // A link SIPA pays for a tag the visitor picks: its signup opens on the tag field.
+    !peekLinkSipa(platform.storage.tabStash) &&
     !routeHandle &&
     !openRecord &&
     !resuming &&
@@ -962,7 +969,7 @@ export function openSignupFlow<P extends CreateTypes>(
       if (ran !== op) return
       fastRefusals = 0
       const { handle, route } = s()
-      const claimRoute = handle ? (fromPaylink ? "ticket" : route) : undefined
+      const claimRoute = handle ? claimRouteOf(route) : undefined
       // Sent before a ticket resume or session reload can leave the page: the request outlives it.
       // A restarted signup's account was created by its first run, and its sign-in was reported.
       if (!restarted)
@@ -1492,7 +1499,7 @@ export function openSignupFlow<P extends CreateTypes>(
       const keys = await withBackup(held)
       if ((await resumeTicketWithKeys(keys)) || ran !== op || ran.signal.aborted) return
       const { handle, route } = s()
-      await claimAndApply(keys, handle ? (fromPaylink ? "ticket" : route) : undefined)
+      await claimAndApply(keys, handle ? claimRouteOf(route) : undefined)
       await settleClaim(route)
       // The passkey may have been made under a tag that was then refused.
       if (handle) await labelSessionPasskey(session, handle)
