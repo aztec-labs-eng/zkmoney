@@ -20,7 +20,7 @@ export {
 
 /**
  * The calls that broadcast the sweep `operation` in one L2 tx. With `notify`, on the SIPA's first
- * broadcast, they also send its account the `SIPA` event on the verified token, as a publish does.
+ * broadcast, they also send its account the `SIPA` event on the bridge's L2 token, as a publish does.
  *
  * An executed operation does not sweep a later funding. The same operation broadcast again from a
  * later L2 block reopens it; one broadcast while it is waiting or pending changes nothing.
