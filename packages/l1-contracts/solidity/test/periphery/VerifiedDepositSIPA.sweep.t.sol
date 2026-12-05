@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Vm} from "forge-std/Vm.sol";
-import {VerifiedOxidePortal} from "@core/VerifiedOxidePortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {AuthorizationLib} from "@core/lib/AuthorizationLib.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
@@ -12,6 +12,7 @@ import {Errors as AztecErrors} from "@aztec/core/libraries/Errors.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
@@ -24,8 +25,9 @@ import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
 import {OutTree} from "@test/helpers/OutTree.sol";
 
-// The verified portal sits at the address, rollup version and DepositAuth of Oxide's authorization vector, so the
-// vector's leaf authorizes a SIPA placed at the vector's depositor.
+// The portal sits at the address, rollup version and DepositAuth of Oxide's authorization vector, so the vector's
+// leaf authorizes a SIPA placed at the vector's depositor. The table lists the deposit and verified factories on the
+// portal's one row.
 contract VerifiedDepositSIPASweepTest is OxidePortalBase {
   struct Vector {
     address depositor;
@@ -56,12 +58,15 @@ contract VerifiedDepositSIPASweepTest is OxidePortalBase {
     _readVector();
     vm.chainId(vector.chainId);
     registry.setRollup(vector.rollupVersion, IHaveVersion(address(rollup)));
-    vm.etch(vector.portal, address(_newVerifiedPortal()).code);
+    vm.etch(vector.portal, address(_newPortal()).code);
 
     ForwardingTable table = ForwardingTableFixture.deployWithoutRows(vector.rollupVersion, TABLE_BENEFICIARY);
     factory = new VerifiedDepositSIPAFactory(table);
-    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
+    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](2);
     fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(new DepositSIPAFactory(table)), beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP
+    });
+    fees[1] = IForwardingTable.FactoryFees({
       sipaFactory: address(factory), beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP
     });
     ForwardingTableFixture.listAndHandOver(table, IOxidePortal(vector.portal), fees, OWNER);
@@ -165,8 +170,22 @@ contract VerifiedDepositSIPASweepTest is OxidePortalBase {
     underlying.mint(address(sipa), funded);
     bytes memory proofs = _vectorProofs();
 
-    vm.expectRevert(CoreErrors.VerifiedPortal__AmountAboveCap.selector);
+    vm.expectRevert(CoreErrors.OxidePortal__AmountAboveAuthorizedCap.selector);
     sipa.sweep(address(underlying), executor, _intent(vector.recipient), proofs);
+
+    _assertRecovers(sipa, funded);
+  }
+
+  function test_aBalanceAboveTheLargestAuthorizedDepositRevertsUnderAHigherCapAndIsRecovered() external {
+    bytes32 recipient = keccak256("recipient");
+    uint256 largest = OxidePortal(vector.portal).MAX_PARTS() * TX_AMOUNT_CAP;
+    SIPABase sipa = SIPABase(factory.deploySIPA(keccak256(_intent(recipient)), _recoveryCommitment(), true));
+    uint256 funded = largest + CHARGES + 1;
+    underlying.mint(address(sipa), funded);
+    bytes memory proofs = _proofs(address(sipa), recipient, largest + 1);
+
+    vm.expectRevert(CoreErrors.OxidePortal__AmountTooLarge.selector);
+    sipa.sweep(address(underlying), executor, _intent(recipient), proofs);
 
     _assertRecovers(sipa, funded);
   }
@@ -201,7 +220,7 @@ contract VerifiedDepositSIPASweepTest is OxidePortalBase {
     bytes memory proofs = _proofs(sipa, recipient);
     vm.warp(vector.deadline + 1);
 
-    vm.expectRevert(CoreErrors.VerifiedPortal__AuthorizationExpired.selector);
+    vm.expectRevert(CoreErrors.OxidePortal__AuthorizationExpired.selector);
     factory.deployAndSweep(_recoveryCommitment(), address(underlying), executor, _intent(recipient), proofs);
 
     assertEq(sipa.code.length, 0, "the reverted sweep leaves no clone");
@@ -225,18 +244,20 @@ contract VerifiedDepositSIPASweepTest is OxidePortalBase {
     });
   }
 
-  function _newVerifiedPortal() internal returns (VerifiedOxidePortal) {
-    return new VerifiedOxidePortal(
+  function _newPortal() internal returns (OxidePortal) {
+    return new OxidePortal(
       teeRegistry,
       IERC20(address(underlying)),
       IRegistry(address(registry)),
       vector.rollupVersion,
-      VerifiedOxidePortal.RefundVerifiers({
+      OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
         frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       TX_AMOUNT_CAP,
+      RATE,
+      GLOBAL_LIMIT,
       vector.depositAuth
     );
   }
@@ -261,19 +282,24 @@ contract VerifiedDepositSIPASweepTest is OxidePortalBase {
   }
 
   function _vectorProofs() internal returns (bytes memory) {
-    return _proofsForLeaf(vector.leaf);
+    return _proofsForLeaf(vector.leaf, vector.maxAmount);
   }
 
   function _proofs(address depositor, bytes32 recipient) internal returns (bytes memory) {
+    return _proofs(depositor, recipient, vector.maxAmount);
+  }
+
+  function _proofs(address depositor, bytes32 recipient, uint256 maxAmount) internal returns (bytes memory) {
     return _proofsForLeaf(
       AuthorizationLib.leaf(
-        vector.depositAuth, vector.rollupVersion, vector.portal, depositor, recipient, vector.maxAmount, vector.deadline
-      )
+        vector.depositAuth, vector.rollupVersion, vector.portal, depositor, recipient, maxAmount, vector.deadline
+      ),
+      maxAmount
     );
   }
 
   // An authorization in a proven epoch of one checkpoint, presented with an Outbox witness.
-  function _proofsForLeaf(bytes32 leaf) internal returns (bytes memory) {
+  function _proofsForLeaf(bytes32 leaf, uint256 maxAmount) internal returns (bytes memory) {
     bytes32[] memory leaves = new bytes32[](1);
     leaves[0] = leaf;
     MessageRootLib.Witness memory witness;
@@ -282,7 +308,7 @@ contract VerifiedDepositSIPASweepTest is OxidePortalBase {
     witness.numCheckpointsInEpoch = 1;
     witness.path = OutTree.epochPath(leaves, 0);
     outbox.setRoot(witness.epoch, 1, OutTree.epochRoot(leaves));
-    return abi.encode(vector.maxAmount, vector.deadline, witness);
+    return abi.encode(maxAmount, vector.deadline, witness);
   }
 
   function _depositedTo(bytes32 recipient, Vm.Log[] memory logs) internal view returns (uint256 total) {
