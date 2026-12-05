@@ -415,6 +415,28 @@ describe("fees come from chain amounts only", () => {
     expect(row?.fee).toBeUndefined()
   })
 
+  it("a sweep credited in parts is one row: it receives its gross, and what its parts did not credit is the fee", () => {
+    const part = { sweepTxHash: "0xsplit" as SIPASweep["sweepTxHash"] }
+    const row = only({
+      items: [
+        deposit({
+          inboxIndex: "9",
+          claimedInboxIndexes: ["7", "8", "9"],
+          sweeps: [
+            sweep("7", undefined, "9", part),
+            sweep("8", undefined, "5", part),
+            sweep("9", "20", "5", part),
+          ],
+        }),
+      ],
+    })
+    expect(row).toMatchObject({
+      received: { amount: "20", currency: "DAI" },
+      fee: { amount: "1", currency: "DAI" },
+      ethereumTxHash: "0xfund",
+    })
+  })
+
   it("a sweep whose gross was never read receives the net, with no fee", () => {
     const row = only({ items: [deposit({ sweeps: [sweep("7", undefined, "19")] })] })
     expect(row?.received).toEqual({ amount: "19", currency: "DAI" })

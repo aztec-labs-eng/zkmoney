@@ -83,7 +83,8 @@
       "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "txAmountCap": "1000",
       "rate": "1",
-      "globalLimit": "10"
+      "globalLimit": "10",
+      "depositAuth": "0x0000000000000000000000000000000000000000000000000000000000000000"
     },
     "steakusdc": {
       "mixer": "oxide/v6-prod/brg-steakusdc-v6",
@@ -153,7 +154,8 @@
       "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "txAmountCap": "1000",
       "rate": "1",
-      "globalLimit": "10"
+      "globalLimit": "10",
+      "depositAuth": "0x0000000000000000000000000000000000000000000000000000000000000000"
     },
     "susds": {
       "mixer": "oxide/v6-prod/brg-susds-v6",
@@ -223,7 +225,8 @@
       "l2Token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "txAmountCap": "1000",
       "rate": "1",
-      "globalLimit": "10"
+      "globalLimit": "10",
+      "depositAuth": "0x0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
   "channels": {

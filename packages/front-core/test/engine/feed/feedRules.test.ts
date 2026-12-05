@@ -426,6 +426,14 @@ describe("backupFee", () => {
     expect(backupFee(funding, [attempt({ phase: "swept", sweep })], unclaimed)).toEqual(held)
   })
 
+  it("splits a funding whose sweep was credited in parts by all the parts returned", () => {
+    const parts = [
+      { ...sweep, netAmount: cents(25n), fee: "0" },
+      { ...sweep, inboxIndex: "2", netAmount: cents(35n) },
+    ]
+    expect(backupFee(funding, [], { ...credit, sweeps: parts })).toEqual(returned)
+  })
+
   it("prices a funding rebuilt from chain, which names no intent, by the address it paid", () => {
     expect(backupFee({ ...funding, intent: undefined }, [], credit)).toEqual(returned)
   })
