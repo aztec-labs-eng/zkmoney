@@ -197,6 +197,32 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
   return _cachedBroadcasterArtifact
 }
 
+/**
+ * Loads Oxide's pinned ZkPassportCredentials artifact. Cached once per process. Like the
+ * Broadcaster, Oxide deploys it, at a bridge's `verification.credentials`.
+ */
+let _cachedZkPassportCredentialsArtifact: Promise<ContractArtifact> | null = null
+
+export const getZkPassportCredentialsArtifact = (): Promise<ContractArtifact> => {
+  _cachedZkPassportCredentialsArtifact ??= import(
+    "../artifacts/lazy/zkpassport_credentials_contract.js"
+  ).then((m) => loadContractArtifact(m.default as unknown as NoirCompiledContract))
+  return _cachedZkPassportCredentialsArtifact
+}
+
+/**
+ * Loads Oxide's pinned ZKPassportRegistry artifact, the registry ZkPassportCredentials verifies
+ * proofs against. Cached once per process. zkPassport deploys it.
+ */
+let _cachedZkPassportRegistryArtifact: Promise<ContractArtifact> | null = null
+
+export const getZkPassportRegistryArtifact = (): Promise<ContractArtifact> => {
+  _cachedZkPassportRegistryArtifact ??= import(
+    "../artifacts/lazy/zkpassport_registry_contract.js"
+  ).then((m) => loadContractArtifact(m.default as unknown as NoirCompiledContract))
+  return _cachedZkPassportRegistryArtifact
+}
+
 /** Loads the pinned name-notification test contract artifact, for the app e2e suites. Cached once per process. */
 let _cachedNameNotificationTestArtifact: Promise<ContractArtifact> | null = null
 

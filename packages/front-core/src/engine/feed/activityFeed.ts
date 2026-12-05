@@ -180,8 +180,8 @@ export interface FeedContext {
   balanceReadAt?: BalanceReadAt
   /** Each holding's price by holding id. */
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
-  /** The holding a deposit swept through a portal lands in, by that portal in lowercase. */
-  savingsPortals?: ReadonlyMap<string, string>
+  /** The holding a deposit swept on an L1 token lands in, by that token in lowercase. */
+  savingsTokens?: ReadonlyMap<string, string>
   /** The holdings are not known yet, so no swept deposit can be placed. */
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
@@ -328,17 +328,12 @@ export interface ArrivingFunds {
   savings: bigint
 }
 
-/**
- * `ArrivingFunds`, the part of `savings` each holding has in a swap out of it, and the Verified
- * account's.
- */
+/** `ArrivingFunds`, and the part of `savings` each holding has in a swap out of it. */
 export interface Arriving extends ArrivingFunds {
   /** In dollars, by the holding the swap leaves. */
   vaultSwapping: ReadonlyMap<string, bigint>
   /** `savings` by the holding the funds land in. Older versions' funds name no holding. */
   savingsInto: ReadonlyMap<string, bigint>
-  /** Atomic units of the verified bridge's token. */
-  verified: bigint
 }
 
 /** Main's atomic units, and each holding's shares by holding id. */
@@ -347,14 +342,10 @@ export interface BackupMove {
   shares: ReadonlyMap<string, bigint>
 }
 
-/**
- * When each stored balance's read resolved, ms: Main's, each holding's shares by holding id, and the
- * Verified account's.
- */
+/** When each stored balance's read resolved, ms: Main's, and each holding's shares by holding id. */
 export interface BalanceReadAt {
   main?: number
   holdings?: ReadonlyMap<string, number>
-  verified?: number
 }
 
 export interface Feed {
@@ -377,13 +368,9 @@ export interface Feed {
    * moves until the replay ran, so history never shows empty while it rebuilds.
    */
   savings: { items: MoveItem[]; hydrated: boolean }
-  /** The Verified account's rows: the deposits of verified addresses, which `items` leaves out. */
-  verified: { items: FeedItem[]; hydrated: boolean }
   /** The exports' records; the view adds the Main token's metadata once it is read. */
   csv: Omit<ActivityCsvSources, "walletToken" | "chainName" | "readsFills">
   savingsCsv: Omit<SavingsCsvSources, "walletToken">
-  /** The Verified account's export, which `csv` leaves out. */
-  verifiedCsv: Omit<ActivityCsvSources, "walletToken" | "chainName" | "readsFills">
 }
 
 const lower = (value: string) => value.toLowerCase()
@@ -912,21 +899,20 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
  * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net:
- * the Verified account's for a verified address's, Savings' for a deposit through a holding's
- * portal, at that holding's price. A migration or a holding move counts once its burn has left the
- * source, at its quote, then at its deposit once the route has run, until its destination's
- * balance, a move in's own holding's, is read after the claim. A replayed move never counts:
- * another device may have claimed its deposit into the balance already. An upgrade's own deposits
- * never count: the upgrade lock holds Home's figure until the balance holds them. A backup passkey
- * add's move counts until the balance holds each chunk, each holding's shares at its own price.
- * Shares of a holding with no price yet count as nothing: no other holding's price stands in.
+ * Savings' for a deposit on a holding's token, at that holding's price. A migration or a holding
+ * move counts once its burn has left the source, at its quote, then at its deposit once the route
+ * has run, until its destination's balance, a move in's own holding's, is read after the claim. A replayed move never counts: another device may have claimed
+ * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
+ * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
+ * balance holds each chunk, each holding's shares at its own price. Shares of a holding with no
+ * price yet count as nothing: no other holding's price stands in.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
   moves: readonly MoveRecord[]
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
-  savingsPortals?: ReadonlyMap<string, string>
+  savingsTokens?: ReadonlyMap<string, string>
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
   rows: readonly Transaction[]
@@ -941,7 +927,6 @@ export function arrivingFunds(input: {
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = (input.oldVersions?.main ?? 0n) + (backupMove?.main ?? 0n)
   let savings = input.oldVersions?.savings ?? 0n
-  let verified = 0n
   const vaultSwapping = new Map<string, bigint>()
   const savingsInto = new Map<string, bigint>()
   const into = (holdingId: string, usd: bigint) => {
@@ -959,14 +944,7 @@ export function arrivingFunds(input: {
   // When the balance funds land in was read: a holding's shares, else Main.
   const readAt = (holdingId: string | undefined) =>
     (holdingId === undefined ? balanceReadAt.main : balanceReadAt.holdings?.get(holdingId)) ?? 0
-  // When the balance a deposit lands in was read.
-  const depositReadAt = (record: SipaDeposit, holdingId: string | undefined) =>
-    record.verified ? balanceReadAt.verified ?? 0 : readAt(holdingId)
   const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
-  // The part of its sweep the record reads as.
-  const current = (record: SipaDeposit) =>
-    record.pendingSweeps?.find((s) => s.inboxIndex === record.inboxIndex) ??
-    record.sweeps?.find((s) => s.inboxIndex === record.inboxIndex)
   // A part claimed or spent is history the balance already holds or spent. A read resolved after
   // its claim landed holds it too, though the record still awaits `claimed`.
   const waiting = (record: SipaDeposit, index: string | undefined, holdingId: string | undefined) =>
@@ -975,7 +953,7 @@ export function arrivingFunds(input: {
     !(
       !!record.claimLanded &&
       record.claimLanded.inboxIndex === index &&
-      depositReadAt(record, holdingId) >= record.claimLanded.at
+      readAt(holdingId) >= record.claimLanded.at
     )
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
   // A burn still proving has not left its source yet.
@@ -986,14 +964,9 @@ export function arrivingFunds(input: {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
-    if (!swept(record) || upgrade || toPrevious || (input.savingsUnknown && !record.verified))
-      continue
-    // A verified address's record lands in the Verified account. Any other lands where its sweep's
-    // portal does: a holding's shares, else Main's. A sweep saved before rows names no portal: it is
-    // claimed into Main.
-    const holdingId = record.verified
-      ? undefined
-      : input.savingsPortals?.get(lower(current(record)?.portal ?? ""))
+    if (!swept(record) || upgrade || toPrevious || input.savingsUnknown) continue
+    // A swept record reads as its row's token: a holding's shares, else Main's.
+    const holdingId = input.savingsTokens?.get(lower(record.tokenAddress ?? ""))
     // A sweep credited in several parts arrives as the sum of the parts still to land.
     const own = record.inboxIndex
     const parts = sipaSweepParts(record, own)
@@ -1005,8 +978,7 @@ export function arrivingFunds(input: {
         waiting(record, s.inboxIndex, holdingId)
       )
         net += BigInt(s.amount)
-    if (record.verified) verified += net
-    else if (holdingId === undefined) main += net
+    if (holdingId === undefined) main += net
     else into(holdingId, worth(holdingId, net))
   }
   for (const burn of burns) {
@@ -1052,7 +1024,7 @@ export function arrivingFunds(input: {
     const scale = DEFAULT_DECIMALS - decimals
     main += scale >= 0 ? tx.amountAtomic * 10n ** BigInt(scale) : tx.amountAtomic
   }
-  return { main, savings, vaultSwapping, savingsInto, verified }
+  return { main, savings, vaultSwapping, savingsInto }
 }
 
 const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])
@@ -1128,7 +1100,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   // A listed link's funding transfer shows as the link.
   const funded = fundingKeys(links)
   const clockSec = ctx.chainNowSec ?? Math.floor(now / 1000)
-  const all: FeedItem[] = [
+  const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now, paidBy),
     ...linkItems(links, ops, statusByHash, { now }, ctx),
     ...txItems(rows, sources.requests, directory, funded, clockSec, ctx),
@@ -1180,10 +1152,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   ]
     .filter((item) => sources.cutoff === undefined || item.ts >= sources.cutoff)
     .sort((a, b) => b.ts - a.ts)
-  const verifiedAddresses = new Set(
-    deposits.flatMap((record) => (record.verified ? [lower(record.sipaAddress)] : [])),
-  )
-  const items = all.filter((item) => !ofVerified(item, verifiedAddresses))
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const movesRead = sources.moves.loaded && !sources.moves.failed
@@ -1216,7 +1184,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       burns: withdrawals,
       moves,
       holdingPrices: ctx.holdingPrices,
-      savingsPortals: ctx.savingsPortals,
+      savingsTokens: ctx.savingsTokens,
       savingsUnknown: ctx.savingsUnknown,
       rows,
       balanceReadAt: ctx.balanceReadAt,
@@ -1238,37 +1206,12 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
         link,
         status: FUNDING_STATUS[withOperation(link, ops).funding],
       })),
-      items: bridge.filter((item) => !verifiedDeposit(item)),
+      items: bridge,
       requests: sources.requests,
       bridgeIns: sources.bridgeIns.records,
     },
     savingsCsv: { moves, burns, prices: ctx.holdingPrices ?? new Map() },
-    verified: {
-      items: all.filter((item) => ofVerified(item, verifiedAddresses)),
-      hydrated:
-        sources.deposits.loaded &&
-        !sources.deposits.failed &&
-        sources.bridgeIns.hydrated &&
-        !sources.catchingUp,
-    },
-    verifiedCsv: {
-      transactions: [],
-      items: bridge.filter(verifiedDeposit),
-      requests: [],
-      bridgeIns: sources.bridgeIns.records,
-    },
   }
-}
-
-const verifiedDeposit = (item: ActivityItem) =>
-  item.kind === "bridge.sipaDeposit" && !!item.record.verified
-
-/** A verified address's deposit, or a bridge-in that funds one: the Verified account's row. */
-function ofVerified(item: FeedItem, verifiedAddresses: ReadonlySet<string>): boolean {
-  if (item.kind === "deposit" || item.kind === "tagPurchase") return !!item.record.verified
-  return (
-    item.kind === "bridgeIn" && !item.pays && verifiedAddresses.has(lower(item.record.recipient))
-  )
 }
 
 /** A request nobody has paid: it files under Pending, never Sent or Received. */
