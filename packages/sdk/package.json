@@ -106,6 +106,7 @@
     "@obsidion/l1-sim": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
+    "@oxide/noir-contracts.js": "workspace:*",
     "@oxide/oxide-lib-tee": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",

@@ -347,7 +347,7 @@ describe("a recovered wallet's arriving deposits", () => {
       ...(savingsUnknown
         ? { savingsUnknown }
         : {
-            savingsPortals: new Map([[SAVINGS_PORTAL.toLowerCase(), "fea-sky"]]),
+            savingsTokens: new Map([[SUSDS.toLowerCase(), "fea-sky"]]),
             holdingPrices: new Map([["fea-sky", SKY_PRICE]]),
           }),
     })
@@ -378,7 +378,6 @@ describe("a recovered wallet's arriving deposits", () => {
       savings: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
-      verified: 0n,
     })
     const known = await figures(w)
     expect(known.arriving).toEqual({
@@ -386,7 +385,6 @@ describe("a recovered wallet's arriving deposits", () => {
       savings: savingsValue(shares, PRICE),
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-sky", savingsValue(shares, PRICE)]]),
-      verified: 0n,
     })
     expect(known.main).toBe(unknown.main)
 
@@ -415,7 +413,6 @@ describe("a recovered wallet's arriving deposits", () => {
       savings: savingsValue(shares, PRICE),
       vaultSwapping: new Map(),
       savingsInto: new Map([["fea-sky", savingsValue(shares, PRICE)]]),
-      verified: 0n,
     })
 
     for (const r of await w.records())
@@ -428,7 +425,6 @@ describe("a recovered wallet's arriving deposits", () => {
       savings: 0n,
       vaultSwapping: new Map(),
       savingsInto: new Map(),
-      verified: 0n,
     })
     expect({ main: after.main, savings: after.savings }).toEqual({
       main: before.main,

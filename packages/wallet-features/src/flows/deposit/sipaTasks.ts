@@ -35,7 +35,6 @@ import {
   type SipaDeposits,
   type SipaScanResult,
   type SipaRow,
-  type SipaSetRows,
   type Task,
   type Service,
   type Page,
@@ -46,7 +45,7 @@ import {
   railRows,
   verifiedRail,
   windowKeys,
-  type VerifiedPortalProfile,
+  type VerifiedDepositsProfile,
   type ResolverDeployments,
   type SipaDiscovery,
   type SipaKeys,
@@ -136,7 +135,7 @@ export interface SipaPipelineDeps {
   upgrades: Pick<UpgradeActivity, "directBatches">
   /** The page's config, chain and clock, the account's token services, and where passes report. */
   page: Pick<Page, "config" | "chain" | "now" | "platform"> & {
-    config: { features: { verifiedPortal?: VerifiedPortalProfile } }
+    config: { features: { verifiedDeposits?: VerifiedDepositsProfile } }
     tokenServices: TokenServices
   }
 }
@@ -148,7 +147,7 @@ async function railInputs(page: SipaPipelineDeps["page"], store: SipaDeposits, n
   const [meta, rows, verified] = await Promise.all([
     pinnedToken(page, tuple),
     railRows(page),
-    verifiedRail(page),
+    verifiedRail(page, tuple),
   ])
   // Every sweep recorded before rows was claimed through the pinned bridge.
   await store.stampSweepRows(networkId, {
@@ -218,7 +217,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const claimDeps = (
     wallet: ObsidionWallet,
     recipient: AztecAddress,
-    inputs: { tuple: OxideEnvTuple; rows: readonly SipaRow[]; verified?: SipaSetRows },
+    inputs: { tuple: OxideEnvTuple; rows: readonly SipaRow[] },
     tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
   ) => ({
     store,
@@ -226,7 +225,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     recipient,
     tuple: inputs.tuple,
     rows: inputs.rows,
-    verified: inputs.verified,
     tokenServiceFor,
     now: deps.page.now,
   })

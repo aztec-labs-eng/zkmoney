@@ -7,7 +7,6 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address } from "viem"
-import type { VerifiedRoutes } from "@obsidion/core/oxide"
 import {
   RAIL_REGISTERED,
   buildClaimSponsorPayload,
@@ -17,9 +16,7 @@ import {
   buildVerifiedSweepOperation,
   claimFpcSponsoredFee,
   depositAuthContract,
-  OxideSipaIntent,
   prepareVerifiedSipa,
-  sipaFactoryOf,
   type ObsidionWallet,
   type VerifiedAuthorizeCall,
 } from "@obsidion/sdk"
@@ -30,7 +27,6 @@ import {
   requireTupleField,
   trackSubmission,
   TxInFlightError,
-  verifiedSipaSet,
   WalletError,
   type Page,
   type Service,
@@ -39,6 +35,7 @@ import {
   type SipaDiscovery,
   type SipaKeys,
   type SponsorParts,
+  type VerifiedRoutes,
 } from "@obsidion/front-core/headless"
 import type { VerifiedAttempt, VerifiedSends } from "./verifiedAddresses"
 
@@ -59,7 +56,7 @@ export const verifiedSends =
      */
     const verifiedSipa = async (record: SipaDeposit, routes: VerifiedRoutes) => {
       const sipa = await prepareVerifiedSipa(session.page.chain.l1Client(), {
-        factory: sipaFactoryOf(verifiedSipaSet(routes), OxideSipaIntent.Deposit),
+        factory: routes.sipaFactory as Address,
         user: AztecAddress.fromStringUnsafe(record.recipientL2Address),
         salt: Fr.fromHexString(record.messageSecret),
         recoveryAccount: EthAddress.fromString(keys.recoveryAccount),
@@ -148,20 +145,19 @@ export const verifiedSends =
         })
       },
       async broadcast(record, routes, { sent, witness, notify }, attempt) {
-        const set = verifiedSipaSet(routes)
         const sipa = await verifiedSipa(record, routes)
         const operation = buildVerifiedSweepOperation({
           sipa,
           sent,
           witness: witness.witness,
           token: routes.bridge.underlying as Address,
-          operationExecutor: requireTupleField(set, "operationExecutor") as Address,
+          operationExecutor: requireTupleField(routes.bridge.tuple, "operationExecutor") as Address,
         })
         const [{ broadcaster }, contractService] = await Promise.all([
           session.sipaDiscovery().ready(),
           session.contractService.ready(),
         ])
-        // The event rides the verified token, where this wallet reads the address's `SIPA` events.
+        // The event rides the bridge's L2 token, where this wallet reads the address's `SIPA` events.
         const token =
           notify && (await getOxideToken(wallet, contractService, routes.bridge.l2Token))
         const interactions = buildVerifiedSweepBroadcast({

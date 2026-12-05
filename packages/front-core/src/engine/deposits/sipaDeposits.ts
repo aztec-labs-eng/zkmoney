@@ -436,15 +436,6 @@ export function verifiedReadiness(
 }
 
 /**
- * Whether a hand-out at `at` may take the record: a plain address while its broadcast is still the
- * pool's, a verified one while nobody was shown it and it takes deposits.
- */
-function pooledAt(record: SipaDeposit, at: number): boolean {
-  if (!record.verified) return record.broadcast?.kind === "pool"
-  return record.verified.shownAt === undefined && verifiedReadiness(record, at).status === "ready"
-}
-
-/**
  * The most one sweep of a verified address may credit, raw units of its portal's token:
  * `tierLimit`, what an authorization of its tier admits, since the wallet authorizes the address
  * again for a balance its own authorizations do not cover; else its newest authorization's. The
@@ -456,6 +447,15 @@ export function verifiedDepositLimit(
 ): bigint | undefined {
   const newest = verified.authorizations.at(-1)
   return tierLimit ?? (newest && BigInt(newest.maxAmount))
+}
+
+/**
+ * Whether a hand-out at `at` may take the record: a plain address while its broadcast is still the
+ * pool's, a verified one while nobody was shown it and it takes deposits.
+ */
+function pooledAt(record: SipaDeposit, at: number): boolean {
+  if (!record.verified) return record.broadcast?.kind === "pool"
+  return record.verified.shownAt === undefined && verifiedReadiness(record, at).status === "ready"
 }
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */

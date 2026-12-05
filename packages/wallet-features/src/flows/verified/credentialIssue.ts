@@ -25,10 +25,10 @@ import {
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runOperation, type OperationHandle, type RunSession } from "../../operations/operations"
 import copy from "../../verified/verified.copy"
-import type { VerifyPorts } from "./verifiedParts"
+import type { VerifyPorts } from "./verifyTypes"
 import { CREDENTIAL_FLOW } from "./verifyFlow"
 
-/** Where `issue` goes: the verified bridge's credentials contract and policy. */
+/** Where `issue` goes: the credentials contract and policy of the bridge's `verification`. */
 export interface IssueTarget {
   credentials: string
   policyId: number

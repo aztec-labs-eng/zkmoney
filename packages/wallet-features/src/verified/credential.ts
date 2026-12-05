@@ -8,7 +8,7 @@ export const REAUTHORIZE_SECONDS = 2 * DAY_SECONDS
 
 /** What the account's credential is good for at a moment. */
 export type CredentialStanding =
-  /** None, or it expired: the Verified account needs a scan. */
+  /** None, or it expired: a verified deposit needs a scan first. */
   | { kind: "none" }
   /**
    * An authorization never outlasts the credential, so one made now would already be due again:

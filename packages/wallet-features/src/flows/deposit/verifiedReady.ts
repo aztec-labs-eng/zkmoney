@@ -32,7 +32,7 @@ export function selectVerifiedReady(
   let best: VerifiedReady = { kind: "none" }
   const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
   for (const record of records) {
-    if (!set || !record.verified || !inSipaPool(record, account, set, oldestDay)) continue
+    if (!set || !inSipaPool(record, account, set, oldestDay, "verified")) continue
     const readiness = verifiedReadiness(record, now)
     const ready: VerifiedReady =
       readiness.status === "ready"

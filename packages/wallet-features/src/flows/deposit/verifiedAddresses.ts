@@ -11,12 +11,10 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { parseUnits } from "viem"
-import type { VerifiedRoutes } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   isAwaitingSweep,
   loadRecords,
-  sipaRecordTable,
   sweptSince,
   task,
   verifiedSipaSet,
@@ -31,6 +29,7 @@ import {
   type SipaKeys,
   type Task,
   type VerifiedAuthorization,
+  type VerifiedRoutes,
 } from "@obsidion/front-core/headless"
 import type { HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
@@ -81,7 +80,7 @@ export interface VerifiedAddressesDeps {
   authorizedUntil(now: number, signal: AbortSignal): Promise<number | undefined>
   /** Under this many seconds from its deadline, a kept address is authorized again. */
   renewWithin: number
-  /** The verified rail's routes; undefined while the portal is off. */
+  /** The verified rail's routes; undefined while no bridge takes verified deposits. */
   routes(signal: AbortSignal): Promise<VerifiedRoutes | undefined>
   witness(authorization: string): Pick<QueryEntry<HeldWitness>, "read">
   sends(wallet: ObsidionWallet, keys: SipaKeys): VerifiedSends
@@ -90,16 +89,19 @@ export interface VerifiedAddressesDeps {
 
 type OperationState = OperationRecord["state"] | undefined
 
-/** A step that can no longer land: its Operation failed, or is gone. */
+/** A step that will never land: its Operation failed, or is gone. */
 const ended = (state: OperationState) => state === undefined || state === "failed"
 
-/** Whether `record` is one of `account`'s verified addresses under `set`. */
+/**
+ * Whether `record` is one of `account`'s verified addresses under `set`: the verified factory
+ * derived it. Both rails share the table, so its factory is what names the set.
+ */
 function onVerifiedSet(record: SipaDeposit, account: string, set: OxideEnvTuple): boolean {
-  const table = sipaRecordTable(record)
+  const factory = record.origin?.sipaFactory
   return (
     !!record.verified &&
     record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
-    (!table || table.toLowerCase() === set.forwardingTable?.toLowerCase())
+    (!factory || factory.toLowerCase() === set.depositSIPAFactory?.toLowerCase())
   )
 }
 
@@ -120,7 +122,7 @@ export function selectVerifiedKept(
     const at = r.verified!.shownAt
     return at !== undefined && at > (newest?.verified!.shownAt ?? -1) ? r : newest
   }, undefined)
-  const pooled = mine.filter((r) => inSipaPool(r, account, set, oldestDay))
+  const pooled = mine.filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
   return newestShown ? [...pooled, newestShown] : pooled
 }
 
@@ -289,7 +291,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
     async run({ wallet, keys, signal }) {
       const routes = await deps.routes(signal)
       if (!routes) return
-      const set = verifiedSipaSet(routes)
+      const set = verifiedSipaSet(routes.bridge.tuple, routes)
       const limit = BigInt(routes.bridge.verification.depositLimit)
       const account = keys.recipient.toString()
       const sends = deps.sends(wallet, keys)

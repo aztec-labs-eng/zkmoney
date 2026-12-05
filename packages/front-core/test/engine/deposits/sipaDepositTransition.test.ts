@@ -339,7 +339,7 @@ describe("sipaDepositTransition: a verified address", () => {
       [settled("auth-1"), "publishing"],
       [broadcasting("auth-1", "log", "log-1"), "publishing"],
       [settled("log-1"), "ready"],
-      // The Outbox witness is sent once the proof is in, which a log witness no longer passes.
+      // The Outbox witness is sent once the proof is in, and the portal then refuses a log witness.
       [broadcasting("auth-1", "outbox", "outbox-1"), "publishing"],
       [settled("outbox-1"), "ready"],
     ]
@@ -372,9 +372,9 @@ describe("sipaDepositTransition: a verified address", () => {
   it.each<[string, SipaDeposit, SipaDepositEvent]>([
     ["a repeated settle of the authorization", both, settled("auth-2")],
     ["a repeated settle of a broadcast", both, settled("log-2")],
-    ["a late settle for an authorization that is no longer newest", both, settled("outbox-1")],
+    ["a late settle for an authorization older than the newest", both, settled("outbox-1")],
     [
-      "a broadcast of an authorization that is no longer newest",
+      "a broadcast of an authorization older than the newest",
       both,
       broadcasting("auth-1", "outbox", "x"),
     ],

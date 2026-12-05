@@ -4,12 +4,11 @@
  * broadcast per witness, again ahead of the deadline or for a balance no authorization admits. Over
  * real stores, with the sends, the witness and the credential faked at their ports.
  */
-import { formatUnits } from "viem"
+import { formatUnits, type Address } from "viem"
 import { afterEach, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createPace } from "@obsidion/core/cadence"
-import type { VerifiedRoutes } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOperations,
   createProver,
@@ -23,8 +22,10 @@ import {
   verifiedSipaSet,
   type MemoryBackend,
   type Runtime,
+  type VerifiedRoutes,
   type SipaDepositFields,
   type SipaDeposits,
+  type SipaOrigin,
 } from "@obsidion/front-core/headless"
 import type { AuthorizationWitness, HeldCredential, HeldWitness } from "@obsidion/sdk"
 import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
@@ -44,16 +45,17 @@ const NEWER = "0x00000000000000000000000000000000000000c2"
 const PORTAL = "0x00000000000000000000000000000000000000a9"
 const LIMIT = 1_000n
 
-const ROUTES = {
-  id: "verified",
+const TABLE = "0x00000000000000000000000000000000000000f9"
+
+/** The deployment's DAI bridge, which takes verified deposits, and the verified factory's row. */
+const ROUTES: VerifiedRoutes = {
   bridge: {
     portal: PORTAL,
     l2Token: `0x${"0d".repeat(32)}`,
     underlying: "0x00000000000000000000000000000000000000d1",
     token: "0x00000000000000000000000000000000000000d1",
-    tuple: { rollupVersion: "7", portal: PORTAL } as OxideEnvTuple,
+    tuple: { rollupVersion: "7", portal: PORTAL, forwardingTable: TABLE } as OxideEnvTuple,
     verification: {
-      portalFactory: "0x00000000000000000000000000000000000000f0",
       credentials: `0x${"cc".repeat(32)}`,
       depositAuth: `0x${"1d".repeat(32)}`,
       policyId: 1,
@@ -61,10 +63,10 @@ const ROUTES = {
       depositLimit: LIMIT.toString(),
     },
   },
-  sipaGeneration: {
-    forwardingTable: "0x00000000000000000000000000000000000000f9",
-  } as SipaGeneration,
-} as VerifiedRoutes
+  sipaFactory: "0x00000000000000000000000000000000000000f5",
+  depositImplementation: "0x00000000000000000000000000000000000000c5",
+  forwardingTable: TABLE,
+}
 
 const LOG: HeldWitness = { kind: "log", witness: {} as AuthorizationWitness }
 const OUTBOX: HeldWitness = { kind: "outbox", witness: {} as AuthorizationWitness }
@@ -164,12 +166,35 @@ function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>) {
   })
   runtimes.push(runtime)
   const ready = async () =>
-    selectVerifiedReady(store.view.get(), ACCOUNT, verifiedSipaSet(ROUTES), now())
+    selectVerifiedReady(
+      store.view.get(),
+      ACCOUNT,
+      verifiedSipaSet(ROUTES.bridge.tuple, ROUTES),
+      now(),
+    )
   return { store, operations, run: () => runtime.wake(task), runtime, ready }
 }
 
-const fields = (sipaAddress: string, nonce: number): SipaDepositFields => ({
+/** What an address `sipaFactory` derived on the deployment's table commits to. */
+const originBy = (sipaFactory: string): SipaOrigin => ({
+  protocol: "factory",
+  sipaFactory: sipaFactory as Address,
+  implementation: ROUTES.depositImplementation as Address,
+  intentHash: `0x${"11".repeat(32)}`,
+  resweepable: true,
+  recoveryAccount: "0x00000000000000000000000000000000000000ee",
+  recoveryCommitment: `0x${"22".repeat(32)}`,
+  accountFactory: "0x00000000000000000000000000000000000000ac",
+  forwardingTable: TABLE,
+})
+
+const fields = (
+  sipaAddress: string,
+  nonce: number,
+  sipaFactory = ROUTES.sipaFactory,
+): SipaDepositFields => ({
   sipaAddress: sipaAddress as never,
+  origin: originBy(sipaFactory),
   recipientL2Address: ACCOUNT,
   messageSecret: `0x0${nonce}`,
   recipientHash: "0x02",
@@ -183,7 +208,7 @@ const fields = (sipaAddress: string, nonce: number): SipaDepositFields => ({
   slot: {
     day: Math.floor(NOW / DAY_MS),
     nonce,
-    deployment: sipaPoolDeployment(verifiedSipaSet(ROUTES)),
+    deployment: sipaPoolDeployment(verifiedSipaSet(ROUTES.bridge.tuple, ROUTES)),
   },
   verified: { authorizations: [] },
 })
@@ -222,16 +247,17 @@ async function pooled(): Promise<MemoryBackend> {
 
 /**
  * A backend holding a verified address outside the pool that the scan found holding `credit` raw
- * units, with `authorization` made at `at` if given.
+ * units, with `authorization` made at `at` if given, derived by `sipaFactory`.
  */
 async function funded(
   credit: bigint,
   authorization?: { at: number; maxAmount: bigint },
+  sipaFactory?: string,
 ): Promise<MemoryBackend> {
   const backend = memoryBackend()
   let now = authorization?.at ?? NOW
   const store = createSipaDeposits({ db: openDatabase(backend), account: true, now: () => now })
-  const { slot: _, ...restored } = fields(SIPA, 1)
+  const { slot: _, ...restored } = fields(SIPA, 1, sipaFactory)
   await store.apply(SIPA, {
     type: "discovered",
     fields: { ...restored, phase: "broadcast", replayed: true },
@@ -399,6 +425,19 @@ describe("verifiedAddresses", () => {
       expect(await page.ready()).toEqual({ kind: "none" })
     },
   )
+
+  it("authorizes no funded address that another factory derived on the same table", async () => {
+    const world = chain()
+    world.state.held = LOG
+    const page = openPage(
+      await funded(500n, undefined, "0x00000000000000000000000000000000000000f6"),
+      world,
+    )
+
+    await page.run()
+
+    expect(world.sent).toEqual([])
+  })
 
   it("broadcasts again after each sweep, with the Outbox witness once it holds and the log one before", async () => {
     const world = chain()

@@ -73,7 +73,6 @@ import {
   type SponsorParts,
   type FasterOffer,
   type SavingsLine,
-  type VerifiedLine,
   type UpgradePricing,
   valueOf,
   loadDepositDisplayFacts,
@@ -93,11 +92,9 @@ import {
   savedRotations,
   l1PublicClient,
   NO_SAVINGS,
-  NO_VERIFIED,
   savingsLine,
   selectVerifiedRoutes,
   verifiedCredential,
-  verifiedLine,
   verifiedSipaSet,
   verifiedWitness,
   type Page,
@@ -431,7 +428,6 @@ interface ReadParts extends RegistrationParts {
   fasterOffer: FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
-  verifiedLine: ReadonlyStore<VerifiedLine | null>
   credential: QueryEntry<HeldCredential | null> | null
 }
 
@@ -683,7 +679,6 @@ export function sessionFront(
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
-    const verified = verifiedLine(page, account, balanceStore)
     const credential = verifiedCredential(page, { wallet, account })
     stops.push(readCredentialOnIssue(credential, session.operations.view))
     const bound = boundRails(ports)
@@ -727,16 +722,9 @@ export function sessionFront(
           scan,
           lookup: async (_wallet, account) => {
             const { holdings } = await page.chain.holdings.read()
-            const { deployment } = await page.chain.oxideDeployment.read()
-            const routes = selectVerifiedRoutes(deployment, page.config.features.verifiedPortal)
-            const tokens = new Map(
-              [
-                ...holdings.map((h) => h.held.l2Token),
-                ...(routes ? [routes.bridge.l2Token] : []),
-              ].map((l2Token) => [l2Token.toLowerCase(), l2Token] as const),
-            )
-            return [...tokens.values()].map((l2Token) => async () => ({
-              tokenService: await l2TokenService(page, account, l2Token),
+            const tokens = new Map(holdings.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
+            return [...tokens.values()].map((held) => async () => ({
+              tokenService: await l2TokenService(page, account, held.l2Token),
             }))
           },
         }),
@@ -875,7 +863,7 @@ export function sessionFront(
         ]),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, verified, credential, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, credential, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -927,7 +915,7 @@ export function sessionFront(
     : UNREAD_RAIL
   const verifiedRoutes = async (signal?: AbortSignal) => {
     const { deployment } = await page.chain.oxideDeployment.read(signal)
-    return selectVerifiedRoutes(deployment, page.config.features.verifiedPortal)
+    return selectVerifiedRoutes(deployment, page.config.features.verifiedDeposits) ?? undefined
   }
   const credential = work?.credential
   const authorizedUntil =
@@ -977,7 +965,7 @@ export function sessionFront(
           verified: {
             set: async () => {
               const routes = await verifiedRoutes()
-              return routes && verifiedSipaSet(routes)
+              return routes && verifiedSipaSet(routes.bridge.tuple, routes)
             },
             authorizable: async () => (await authorizedUntil(page.now())) !== undefined,
             wake: () => void wake(verifiedTask),
@@ -1268,8 +1256,6 @@ export function sessionFront(
       runnableRails: work?.rails.runnable ?? NO_RAILS,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
-      /** The Verified account's balance line; a visitor holds none. */
-      verifiedLine: work?.verified ?? NO_VERIFIED,
       /** The account's zkPassport credential; null for a visitor. */
       credential: work?.credential ?? null,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
