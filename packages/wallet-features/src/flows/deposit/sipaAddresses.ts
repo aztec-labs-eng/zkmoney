@@ -53,7 +53,6 @@ import {
   l1PublicClient,
   requireTupleField,
   sipaOriginOf,
-  sipaRecordTable,
   type Page,
 } from "@obsidion/front-core/headless"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
@@ -91,20 +90,26 @@ export function sipaPoolDeployment(tuple: OxideEnvTuple): string {
   return `${tuple.rollupVersion}:${requireTupleField(tuple, "portal").toLowerCase()}`
 }
 
+/** A deposit pool: the main rail's addresses, or the verified rail's. */
+export type SipaPoolRail = "main" | "verified"
+
 /**
- * Whether `record` is in `account`'s pool for `tuple`: made ready ahead of need on its deployment,
- * under its forwarding table, shown to nobody, and derived after `oldestDay`.
+ * Whether `record` is in `account`'s pool of `rail` for `tuple`: made ready ahead of need on its
+ * deployment, under its forwarding table, shown to nobody, and derived after `oldestDay`. Both
+ * rails share the deployment and the table, so a verified address is the verified rail's alone.
  */
 export function inSipaPool(
   record: SipaDeposit,
   account: string,
   tuple: OxideEnvTuple,
   oldestDay: number,
+  rail: SipaPoolRail = "main",
 ): boolean {
-  const table = sipaRecordTable(record)
+  const origin = record.origin
+  const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
   const unshown = record.verified
-    ? record.verified.shownAt === undefined
-    : record.broadcast?.kind === "pool"
+    ? rail === "verified" && record.verified.shownAt === undefined
+    : rail === "main" && record.broadcast?.kind === "pool"
   return (
     unshown &&
     record.slot?.deployment === sipaPoolDeployment(tuple) &&
@@ -165,9 +170,8 @@ export type SipaPage = Pick<Page, "config" | "chain" | "now">
 
 /**
  * Everything the address depends on: the salt hashed from this wallet's self-SIPA key, and the
- * Registry's CREATE2 prediction over the resulting recipient hash, under `tuple`'s SIPA set.
- * Deterministic in `(day, nonce)`, so the broadcast re-derives it rather than threading state
- * through.
+ * Registry's CREATE2 prediction over the resulting recipient hash. Deterministic in `(day, nonce)`,
+ * so the broadcast re-derives it rather than threading state through.
  */
 export async function deriveSipa(
   page: SipaPage,
@@ -216,7 +220,7 @@ export async function deriveSipa(
     tokenSymbol: meta.symbol,
     startTime: page.now(),
   }
-  return { address, fields, resolution, user, intent, sipaArgs, sipaFactory }
+  return { address, fields, resolution, user, intent, sipaArgs }
 }
 
 export interface SipaAddressesDeps {
@@ -246,7 +250,7 @@ export interface MainRailOptions {
 
 /** What the pool reads of the verified rail. */
 export interface VerifiedPool {
-  /** Its SIPA set; undefined while the deployment names no verified bridge. */
+  /** Its SIPA set; undefined while no bridge of the deployment takes verified deposits. */
   set(): Promise<OxideEnvTuple | undefined>
   /** Whether a new address could be authorized now: the account's credential covers it. */
   authorizable(): Promise<boolean>
@@ -271,17 +275,14 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    */
   const eventSalts = async (wallet: ObsidionWallet, keys: SipaKeys) => {
     await deps.discovery().ready()
-    // Both sets take their salts from the same slots, so each reads the other's too.
-    const sets = await Promise.all([deps.page.chain.oxideTuple.read(), deps.verified?.set()])
-    const tokens = new Set(
-      sets.flatMap((t) => (t ? [requireTupleField(t, "l2Token").toLowerCase()] : [])),
+    // Both rails take their salts from the same slots and announce on the one token.
+    const tuple = await deps.page.chain.oxideTuple.read()
+    const events = await fetchSipaEvents(
+      wallet,
+      AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
+      keys.recipient,
     )
-    const events = await Promise.all(
-      [...tokens].map((token) =>
-        fetchSipaEvents(wallet, AztecAddress.fromStringUnsafe(token), keys.recipient),
-      ),
-    )
-    return new Set(events.flat().map((event) => event.sharedSecretSalt.toString()))
+    return new Set(events.map((event) => event.sharedSecretSalt.toString()))
   }
   const nextNonce = async (wallet: ObsidionWallet, keys: SipaKeys, day: number) => {
     const salts = await eventSalts(wallet, keys)
@@ -358,13 +359,14 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     tuple: OxideEnvTuple,
     maxAgeMs: number,
     filling: boolean,
+    rail: SipaPoolRail = "main",
   ) => {
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     // The store hands a verified address out only once it takes deposits.
     const proving = (r: SipaDeposit) => (r.verified || r.broadcast?.state === "landed" ? 0 : 1)
     const age = (r: SipaDeposit) => r.broadcast?.createdAt ?? r.startTime
     const pool = (await loadRecords(store.view))
-      .filter((r) => inSipaPool(r, account, tuple, oldestDay) && (filling || !proving(r)))
+      .filter((r) => inSipaPool(r, account, tuple, oldestDay, rail) && (filling || !proving(r)))
       .sort((a, b) => proving(a) - proving(b) || age(a) - age(b))
     return store.handOut(
       pool.map((r) => r.sipaAddress),
@@ -387,7 +389,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     const account = keys.recipient.toString()
     const fill = async (tuple: OxideEnvTuple, kind: "pool" | "verified") => {
       const pooled = (await loadRecords(store.view)).filter((r) =>
-        inSipaPool(r, account, tuple, oldestDay),
+        inSipaPool(r, account, tuple, oldestDay, kind === "verified" ? "verified" : "main"),
       ).length
       if (pooled >= SIPA_POOL_TARGET) return
       await deriveSlot(wallet, tuple, keys, { kind, deployment: sipaPoolDeployment(tuple) })
@@ -457,7 +459,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     if (opts?.rail === "verified") {
       const set = await deps.verified?.set()
       const pooled =
-        account && set && (await handOutPooled(account, set, SIPA_POOL_MAX_AGE_MS, false))
+        account &&
+        set &&
+        (await handOutPooled(account, set, SIPA_POOL_MAX_AGE_MS, false, "verified"))
       if (!pooled) return null
       void deps.wake(pool)
       return { address: getAddress(pooled.sipaAddress), name, source: "pool" }

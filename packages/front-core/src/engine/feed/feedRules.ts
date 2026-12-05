@@ -283,9 +283,9 @@ export interface DepositContext {
  * backup passkey's: its sweep can wait far past the stuck clock, so a Recover here could cancel a
  * healthy rotation, and its panel recovers the funding once the flow finds it stranded. A
  * registration-backed deposit follows the registration's own gate on the stuck clock, and one whose
- * address the current deployment no longer derives is recovered at once. A verified address offers
- * Recover alone: its sweep is its authorization's broadcast. A confirmed capacity blocker withholds
- * the sweep, never the recovery.
+ * address the current deployment no longer derives is recovered at once. A confirmed capacity
+ * blocker withholds the sweep, never the recovery. A verified address offers Recover alone: its
+ * sweep is its authorization's broadcast.
  */
 export function depositExitOffer(
   record: SipaDeposit,

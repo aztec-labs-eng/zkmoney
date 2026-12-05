@@ -201,6 +201,7 @@ export async function deployDepositL1(
       txAmountCap: TX_AMOUNT_CAP,
       rate: 0n,
       globalLimit: MAX_UINT256,
+      depositAuth: AztecAddress.ZERO,
     },
     AztecAddress.fromFieldUnsafe(args.broadcaster),
     { waitForReceipt: true },
@@ -330,13 +331,14 @@ export async function deployIdentityL1(
 /**
  * Derives the L1 address a SIPA will have from the parameters it will be broadcast with, so a test can fund it
  * first, the way a real sender does: a wallet broadcasts the sweep of a SIPA once it holds a deposit. A received
- * deposit's intent is the recipient commitment alone, with no proofs; the SIPA address commits to its keccak.
+ * deposit's intent is the recipient commitment alone, with no proofs; the SIPA address commits to its keccak. The
+ * recipient stores the deposit on L2 with `sharedSecretSalt`.
  */
 export async function prepareSipa(
   publicClient: PublicClient,
   l1: Pick<DeployedDepositL1, 'depositSIPAFactory'>,
   args: { recipient: AztecAddress; recoveryCommitment: Fr },
-): Promise<{ intentData: Hex; intentHash: Hex; sipa: Address }> {
+): Promise<{ intentData: Hex; intentHash: Hex; sipa: Address; sharedSecretSalt: Fr }> {
   const sharedSecretSalt = Fr.random();
   const recipientCommitment = await computeRecipientCommitment(sharedSecretSalt, args.recipient);
   const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()));
@@ -347,7 +349,7 @@ export async function prepareSipa(
     recoveryCommitment: args.recoveryCommitment.toString() as Hex,
     resweepable: true,
   });
-  return { intentData, intentHash, sipa };
+  return { intentData, intentHash, sipa, sharedSecretSalt };
 }
 
 /**
