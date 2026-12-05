@@ -22,7 +22,7 @@ describe('e2e_verified_deposit/recovery', () => {
 
   afterAll(() => setup?.teardown());
 
-  const balanceOf = (address: Address) => setup.plain.token.read.balanceOf([address]);
+  const balanceOf = (address: Address) => setup.portal.token.read.balanceOf([address]);
   const newTarget = () => EthAddress.random().toString() as Address;
 
   it('the recovery account deploys a clone that has no code and takes its funds back', async () => {
@@ -46,12 +46,12 @@ describe('e2e_verified_deposit/recovery', () => {
     const operationId = await setup.broadcast(operation);
     await setup.fund(sipa.sipa, TX_AMOUNT_CAP);
     const swept = await relayer.waitForOperation(operationId, row => row.status === 'executed');
-    const [sweep] = await findSweepReceipts(setup.l1Client, setup.plain.token.address, sipa.sipa);
+    const [sweep] = await findSweepReceipts(setup.l1Client, setup.portal.token.address, sipa.sipa);
 
     const funding = sent.authorization.maxAmount + TX_AMOUNT_CAP;
     await setup.broadcast(operation);
     await setup.fund(sipa.sipa, funding);
-    await expect(setup.simulateSweep(operation)).rejects.toThrow(/VerifiedPortal__AmountAboveCap/);
+    await expect(setup.simulateSweep(operation)).rejects.toThrow(/OxidePortal__AmountAboveAuthorizedCap/);
     await relayer.waitForOperation(
       operationId,
       ({ status, lastReason, attempts, l2BlockNumber }) =>
@@ -61,7 +61,7 @@ describe('e2e_verified_deposit/recovery', () => {
         attempts >= 2,
     );
     expect(await balanceOf(sipa.sipa)).toBe(funding);
-    expect(await findSweepReceipts(setup.l1Client, setup.plain.token.address, sipa.sipa)).toEqual([sweep]);
+    expect(await findSweepReceipts(setup.l1Client, setup.portal.token.address, sipa.sipa)).toEqual([sweep]);
 
     const target = newTarget();
     await setup.recover(sipa, target);
