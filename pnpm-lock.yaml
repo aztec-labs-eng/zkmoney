@@ -204,6 +204,9 @@ importers:
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
+      '@oxide/noir-contracts.js':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/noir-contracts.js
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client

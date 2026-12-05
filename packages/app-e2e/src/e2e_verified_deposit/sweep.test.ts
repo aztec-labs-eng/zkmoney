@@ -1,8 +1,7 @@
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
-import { OxidePortalContract } from '@oxide/l1-contracts';
-import { VerifiedOxidePortalAbi } from '@oxide/l1-contracts/abis/VerifiedOxidePortal.js';
+import { OxidePortalAbi, OxidePortalContract } from '@oxide/l1-contracts';
 
 import { VerifiedDepositSIPAFactoryAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { bytesToHex, decodeFunctionData } from 'viem';
@@ -18,7 +17,7 @@ const TIMEOUT = 1_200_000;
 const DEPOSIT_AMOUNT = 2n * TX_AMOUNT_CAP;
 
 /** The factory's errors and the portal's, which pass through the SIPA, so a revert is named. */
-const FACTORY_ABI = [...VerifiedDepositSIPAFactoryAbi, ...VerifiedOxidePortalAbi.filter(item => item.type === 'error')];
+const FACTORY_ABI = [...VerifiedDepositSIPAFactoryAbi, ...OxidePortalAbi.filter(item => item.type === 'error')];
 
 // The cases share one chain and run in declaration order. The first sweeps with a checkpoint log witness before the
 // epoch is proven. The second proves the epoch.
@@ -34,12 +33,12 @@ describe('e2e_verified_deposit/sweep', () => {
 
   afterAll(() => setup?.teardown());
 
-  const token = () => setup.plain.token;
-  const provenCheckpoint = () => setup.verified.checkpointLog.getProvenCheckpointNumber();
+  const token = () => setup.portal.token;
+  const provenCheckpoint = () => setup.checkpointLog.getProvenCheckpointNumber();
 
   it('the relayer sweeps a verified SIPA from its checkpoint log witness broadcast, before the epoch is proven', async () => {
-    const { l1Client, plain, verified, relayer, relayerAddress, rollupSetup } = setup;
-    const executor = plain.operationExecutorAddress;
+    const { l1Client, portal, relayer, relayerAddress, rollupSetup } = setup;
+    const executor = portal.operationExecutorAddress;
     const sipa = await setup.prepareSipa();
     const fromBlock = await l1Client.getBlockNumber();
 
@@ -50,7 +49,7 @@ describe('e2e_verified_deposit/sweep', () => {
     const operationId = await setup.broadcast(operation);
     await setup.fund(sipa.sipa, DEPOSIT_AMOUNT);
 
-    // The worker of the plain portal, whose token pays out, sends the operation through its OperationExecutor.
+    // The relayer sends the operation through the portal's OperationExecutor, and the token pays out.
     await relayer.waitForOperation(operationId, row => row.status === 'executed');
     const sweptAt = Date.now();
     const [hash] = await findRelayerTransactionHashes(l1Client, {
@@ -67,12 +66,12 @@ describe('e2e_verified_deposit/sweep', () => {
     expect(relayerTx.receipt.to?.toLowerCase()).toBe(executor.toString().toLowerCase());
     expect(relayerTx.payout).toBe(setup.sweepTip);
 
-    // The verified portal credits the rest to the account, in parts.
+    // The portal credits the rest to the account, in parts.
     const credited = DEPOSIT_AMOUNT - setup.sweepTip;
-    const parts = OxidePortalContract.parseDepositEvents(relayerTx.receipt, verified.portal.portal.address);
+    const parts = OxidePortalContract.parseDepositEvents(relayerTx.receipt, portal.portal.address);
     expect(parts.map(part => part.amount)).toEqual([TX_AMOUNT_CAP, credited - TX_AMOUNT_CAP]);
     expect(parts.every(part => part.recipientCommitment.equals(sipa.recipientCommitment))).toBe(true);
-    expect(await verified.portal.getPortalBalance()).toBe(credited);
+    expect(await portal.getPortalBalance()).toBe(credited);
     expect(await token().read.balanceOf([sipa.sipa])).toBe(0n);
     expect(await token().read.balanceOf([executor.toString()])).toBe(0n);
 
