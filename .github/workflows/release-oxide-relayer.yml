@@ -150,9 +150,8 @@ jobs:
           PRERELEASE: ${{ needs.image.outputs.prerelease }}
           PREVIOUS: ${{ needs.image.outputs.previous }}
         run: |
-          args=(--verify-tag --title "oxide-relayer $VERSION" --generate-notes)
+          args=(--verify-tag --latest=false --title "oxide-relayer $VERSION" --generate-notes)
           [[ -n "$PREVIOUS" ]] && args+=(--notes-start-tag "$PREVIOUS")
-          [[ "$PRERELEASE" == true ]] && args+=(--prerelease --latest=false)
-          [[ "$PRERELEASE" == false ]] && [[ " $TAGS " != *" latest "* ]] && args+=(--latest=false)
+          [[ "$PRERELEASE" == true ]] && args+=(--prerelease)
           notes="$(printf 'Image: %s\n\nTags: %s\n' "\`$IMAGE@$DIGEST\`" "\`$TAGS\`")"
           gh release create "$GITHUB_REF_NAME" "${args[@]}" --notes "$notes"

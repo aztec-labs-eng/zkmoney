@@ -202,7 +202,7 @@ describe("self-initiated records", () => {
     expect(await w.records()).toHaveLength(1)
   })
 
-  // Another device of the wallet seeded the fee; this one lists the tag purchase all the same.
+  // Another device of the wallet seeded the fee; this one lists the tag price all the same.
   it("takes an unseeded registration's fee from what its first sweep took", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1, {

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { reviewRoot, relativeToRoot, setReviewRoot } from "./reviewRoot";
 import { GitService } from "./git/gitService";
 import { GitFileContentProvider } from "./git/gitFileContentProvider";
 import { LocalPrManager } from "./services/localPrManager";
@@ -17,21 +18,142 @@ import { ReviewCommentController } from "./comments/commentController";
 import { runStepThrough } from "./triage/triageController";
 import { ApplyRequest, ThreadStage } from "./types";
 import * as os from "os";
+import * as cp from "child_process";
+import * as fs from "fs";
+import * as path from "path";
 import { LocalReviewTool } from "./tools/localReviewTool";
 import { ReviewFileDecorationProvider } from "./decorations/fileDecorationProvider";
 import { SuggestChangePanel } from "./views/suggestChangePanel";
 
+// workspaceState key of the worktree under review. Absent means the window's folder.
+const REVIEW_ROOT_KEY = "localPrReview.reviewRoot";
+
 export async function activate(context: vscode.ExtensionContext) {
-  const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (!workspaceRoot) {
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+  if (!folder) {
     vscode.window.showInformationMessage(
       "Local PR Review: Open a Git repository folder to use this extension.",
     );
     return;
   }
 
+  // Everything that reads the review root lives in one session. Switching the
+  // worktree disposes the session and starts a new one on the new root. Starts run
+  // one at a time, so a session registers its commands only after the last one ended.
+  let session: vscode.Disposable[] = [];
+  const endSession = () => {
+    vscode.Disposable.from(...session).dispose();
+    session = [];
+  };
+  let starting: Promise<void> = Promise.resolve();
+  const start = () => {
+    starting = starting.then(async () => {
+      endSession();
+      const saved = context.workspaceState.get<string>(REVIEW_ROOT_KEY);
+      const root = saved && fs.existsSync(saved) ? vscode.Uri.file(saved) : folder;
+      setReviewRoot(root);
+      const label = root.fsPath === folder.fsPath ? undefined : path.basename(root.fsPath);
+      await startSession(context, session, root.fsPath, label);
+    });
+    return starting;
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("localPrReview.setReviewWorktree", async () => {
+      const current = reviewRoot()?.fsPath;
+      const worktrees = listWorktrees(folder.fsPath);
+      const items: (vscode.QuickPickItem & { root: string })[] = [
+        {
+          label: "$(window) This window",
+          description: folder.fsPath === current ? "current" : undefined,
+          detail: folder.fsPath,
+          root: folder.fsPath,
+        },
+        ...worktrees
+          .filter((w) => w.path !== folder.fsPath)
+          .map((w) => ({
+            label: path.basename(w.path),
+            description: [w.branch, w.path === current ? "current" : undefined]
+              .filter(Boolean)
+              .join(" · "),
+            detail: w.path,
+            root: w.path,
+          })),
+      ];
+      const picked = await vscode.window.showQuickPick(items, {
+        placeHolder: "Worktree to review",
+        matchOnDetail: true,
+      });
+      if (!picked || picked.root === current) {
+        return;
+      }
+      await context.workspaceState.update(
+        REVIEW_ROOT_KEY,
+        picked.root === folder.fsPath ? undefined : picked.root,
+      );
+      await closeReviewEditors();
+      await start();
+    }),
+    { dispose: endSession },
+  );
+
+  await start();
+}
+
+/** Closes the editors on `git-local-review` documents. Their URIs name no worktree, so after a switch they would show the old worktree's file against the new one's snapshot. */
+async function closeReviewEditors(): Promise<void> {
+  const isReview = (uri: unknown) =>
+    uri instanceof vscode.Uri && uri.scheme === "git-local-review";
+  const tabs = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter((tab) => {
+      const input = tab.input;
+      if (input instanceof vscode.TabInputTextDiff) {
+        return isReview(input.original) || isReview(input.modified);
+      }
+      return input instanceof vscode.TabInputText && isReview(input.uri);
+    });
+  await vscode.window.tabGroups.close(tabs);
+}
+
+/** The worktrees of the repository at `cwd`, from `git worktree list --porcelain`. A bare or prunable entry has no working tree to review. */
+function listWorktrees(cwd: string): { path: string; branch: string | undefined }[] {
+  let out: string;
+  try {
+    out = cp.execFileSync("git", ["worktree", "list", "--porcelain"], {
+      cwd,
+      encoding: "utf8",
+    });
+  } catch {
+    return [];
+  }
+  return out
+    .split("\n\n")
+    .map((block) => {
+      const lines = block.split("\n");
+      if (lines.includes("bare") || lines.some((l) => l.startsWith("prunable"))) {
+        return undefined;
+      }
+      const wt = lines.find((l) => l.startsWith("worktree "))?.slice(9);
+      const branch = lines
+        .find((l) => l.startsWith("branch "))
+        ?.slice(7)
+        .replace(/^refs\/heads\//, "");
+      return wt ? { path: wt, branch } : undefined;
+    })
+    .filter((w) => w !== undefined);
+}
+
+async function startSession(
+  context: vscode.ExtensionContext,
+  subs: vscode.Disposable[],
+  workspaceRoot: string,
+  worktreeLabel: string | undefined,
+) {
+
   // Initialize git service
   const gitService = new GitService(context);
+  subs.push(gitService);
 
   // Initialize services (will work once git is ready)
   const localPrManager = new LocalPrManager(gitService, workspaceRoot);
@@ -39,7 +161,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Register custom URI scheme for git file content
   const gitFileContentProvider = new GitFileContentProvider(gitService);
-  context.subscriptions.push(
+  subs.push(
     vscode.workspace.registerFileSystemProvider(
       "git-local-review",
       gitFileContentProvider,
@@ -63,14 +185,14 @@ export async function activate(context: vscode.ExtensionContext) {
   const reviewScm = vscode.scm.createSourceControl(
     "localPrReview",
     "Local Review",
-    vscode.workspace.workspaceFolders?.[0]?.uri,
+    reviewRoot(),
   );
   reviewScm.quickDiffProvider = {
     provideOriginalResource(uri) {
       if (uri.scheme !== "file") {
         return undefined;
       }
-      const filePath = vscode.workspace.asRelativePath(uri, false);
+      const filePath = relativeToRoot(uri);
       if (!changedFilesProvider.getAllFilePaths().includes(filePath)) {
         return undefined;
       }
@@ -82,7 +204,7 @@ export async function activate(context: vscode.ExtensionContext) {
       );
     },
   };
-  context.subscriptions.push(reviewScm);
+  subs.push(reviewScm);
   gitFileContentProvider.setSnapshotResolver((p) =>
     changedFilesProvider.getReviewedSnapshotContent(p),
   );
@@ -111,7 +233,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const fileDecorationProvider = new ReviewFileDecorationProvider(
     storageService,
   );
-  context.subscriptions.push(
+  subs.push(
     vscode.window.registerFileDecorationProvider(fileDecorationProvider),
   );
 
@@ -122,7 +244,7 @@ export async function activate(context: vscode.ExtensionContext) {
       localPrManager,
       storageService,
     );
-    context.subscriptions.push(
+    subs.push(
       vscode.lm.registerTool("localPrReview_getComments", localReviewTool),
     );
   } catch {
@@ -166,14 +288,19 @@ export async function activate(context: vscode.ExtensionContext) {
         : undefined;
     // Show a non-default base in the view header so it's never a mystery why the
     // file list looks the way it does (auto-detect shows nothing).
+    // The worktree shows too when it is not the window's folder.
     const override = localPrManager.getBaseOverride();
-    changedFilesTreeView.description = override
-      ? `base: ${override}`
-      : undefined;
+    changedFilesTreeView.description =
+      [
+        worktreeLabel && `worktree: ${worktreeLabel}`,
+        override && `base: ${override}`,
+      ]
+        .filter(Boolean)
+        .join(" · ") || undefined;
   };
   changedFilesProvider.onDidChangeTreeData(() => updateBadge());
 
-  context.subscriptions.push(
+  subs.push(
     changedFilesTreeView,
     vscode.window.createTreeView("localPrReview.localComments", {
       treeDataProvider: localCommentsProvider,
@@ -206,7 +333,7 @@ export async function activate(context: vscode.ExtensionContext) {
       if (uri.scheme === "file") {
         ok = changedFilesProvider
           .getAllFilePaths()
-          .includes(vscode.workspace.asRelativePath(uri, false));
+          .includes(relativeToRoot(uri));
       } else if (
         uri.scheme === "git-local-review" &&
         new URLSearchParams(uri.query).get("snapshot")
@@ -296,7 +423,7 @@ export async function activate(context: vscode.ExtensionContext) {
   //   Reviewed copy:   base ↔ reviewed snapshot     — what you've already blessed.
   const computeDiffUris = (item: FileChangeItem) => {
     const filePath = item.fileChange.filePath;
-    const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const workspaceUri = reviewRoot();
     const workingUri = workspaceUri
       ? vscode.Uri.joinPath(workspaceUri, filePath)
       : undefined;
@@ -443,7 +570,7 @@ export async function activate(context: vscode.ExtensionContext) {
       await refreshOutdated();
     }, 300);
   };
-  context.subscriptions.push(
+  subs.push(
     vscode.workspace.onDidSaveTextDocument(() => scheduleRefresh()),
     gitService.onDidChangeState(() => scheduleRefresh()),
     vscode.window.onDidChangeActiveTextEditor(() => updateMarkContext()),
@@ -509,6 +636,12 @@ export async function activate(context: vscode.ExtensionContext) {
     gitFileContentProvider.refresh();
   };
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  subs.push({
+    dispose: () => {
+      clearTimeout(refreshTimer);
+      clearTimeout(reloadTimer);
+    },
+  });
   const reloadFromStorage = () => {
     if (reloadTimer) {
       clearTimeout(reloadTimer);
@@ -526,7 +659,7 @@ export async function activate(context: vscode.ExtensionContext) {
       ".vscode/local-reviews/**/comments.json",
     ),
   );
-  context.subscriptions.push(
+  subs.push(
     commentsWatcher,
     commentsWatcher.onDidChange(reloadFromStorage),
     commentsWatcher.onDidCreate(reloadFromStorage),
@@ -534,7 +667,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Re-key the active review to the new branch when the user switches branches
-  context.subscriptions.push(
+  subs.push(
     gitService.onDidChangeBranch(async () => {
       const active = localPrManager.getActiveReview();
       if (!active) {
@@ -547,14 +680,14 @@ export async function activate(context: vscode.ExtensionContext) {
   // --- Register commands ---
 
   // Create review for the current branch
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand("localPrReview.createReview", async () => {
       await refreshActiveReview();
     }),
   );
 
   // Activate review (click on Local PR)
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.activateReview",
       async (item: LocalPrItem) => {
@@ -574,7 +707,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Delete review
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.deleteReview",
       async (item: LocalPrItem) => {
@@ -596,12 +729,12 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // A manual reload does what an external write to the comments store does, for
   // the changes no event reports, such as code that a tool outside VS Code edited.
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand("localPrReview.refresh", reloadFromStorageNow),
   );
 
   // Expand all in changed files tree
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand("localPrReview.expandAll", async () => {
       const items = changedFilesProvider.getAllExpandableItems();
       for (const item of items) {
@@ -618,7 +751,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
   );
 
-  context.subscriptions.push(
+  subs.push(
     // "Mark reviewed" in the quick-diff gutter change peek (scm/change/title). VS
     // Code passes the document uri, the change list, and the focused index; we
     // fold the hunk at that change's line into the file's reviewed snapshot. We
@@ -630,7 +763,7 @@ export async function activate(context: vscode.ExtensionContext) {
         if (!uri || !changes?.[index]) {
           return;
         }
-        const filePath = vscode.workspace.asRelativePath(uri, false);
+        const filePath = relativeToRoot(uri);
         const line =
           changes[index].modifiedStartLineNumber ??
           changes[index].originalStartLineNumber ??
@@ -656,7 +789,7 @@ export async function activate(context: vscode.ExtensionContext) {
         let filePath: string;
         let side: "new" | "old";
         if (uri.scheme === "file") {
-          filePath = vscode.workspace.asRelativePath(uri, false);
+          filePath = relativeToRoot(uri);
           if (!changedFilesProvider.getAllFilePaths().includes(filePath)) {
             return;
           }
@@ -778,7 +911,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // Pick the base this branch is diffed against. Defaults to auto-detect (merge-base
   // vs the train); pointing it at a parent branch fixes the stacked-branch case where
   // the train base would surface the parent's files as "to review".
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand("localPrReview.setReviewBase", async () => {
       if (!localPrManager.getActiveReview()) {
         vscode.window.showInformationMessage(
@@ -833,11 +966,11 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Open file (working copy)
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.openFile",
       async (item: FileChangeItem) => {
-        const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri;
+        const workspaceRoot = reviewRoot();
         if (workspaceRoot) {
           const fileUri = vscode.Uri.joinPath(
             workspaceRoot,
@@ -850,7 +983,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Open diff
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.openDiff",
       async (item: FileChangeItem) => {
@@ -871,7 +1004,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Jump to a comment from the Comments navigator: open the file's diff for the
   // current mode and scroll to the comment, rather than the bare working file.
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.openCommentInDiff",
       async (arg: {
@@ -898,7 +1031,7 @@ export async function activate(context: vscode.ExtensionContext) {
         }
         // Not in the current change set (e.g. committed while in the
         // uncommitted view) — fall back to the working file at the line.
-        const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+        const workspaceUri = reviewRoot();
         if (workspaceUri) {
           const fileUri = vscode.Uri.joinPath(workspaceUri, arg.filePath);
           const pos = new vscode.Position(arg.startLine, 0);
@@ -911,7 +1044,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Comment commands
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.addComment",
       (reply: vscode.CommentReply) => {
@@ -942,7 +1075,7 @@ export async function activate(context: vscode.ExtensionContext) {
     ),
   );
 
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.saveComment",
       (reply: vscode.CommentReply) => {
@@ -973,7 +1106,7 @@ export async function activate(context: vscode.ExtensionContext) {
     ),
   );
 
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.cancelComment",
       (reply: vscode.CommentReply) => {
@@ -1003,7 +1136,7 @@ export async function activate(context: vscode.ExtensionContext) {
     ["localPrReview.reopen", "todo"],
   ];
   for (const [command, stage, request] of stageActions) {
-    context.subscriptions.push(
+    subs.push(
       vscode.commands.registerCommand(
         command,
         (arg: vscode.CommentThread | CommentNavItem) => {
@@ -1020,7 +1153,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Reply from a navigator row, which has no reply box of its own. It reaches a
   // thread with no inline widget (its code was committed/rebased away).
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.replyComment",
       async (item: CommentNavItem) => {
@@ -1041,7 +1174,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Walk the To do threads one at a time.
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand("localPrReview.stepThrough", async () => {
       await runStepThrough(
         storageService,
@@ -1052,7 +1185,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
   );
 
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.editComment",
       (comment: vscode.Comment) => {
@@ -1076,7 +1209,7 @@ export async function activate(context: vscode.ExtensionContext) {
     ),
   );
 
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.deleteComment",
       (comment: vscode.Comment & { thread?: vscode.CommentThread }) => {
@@ -1103,14 +1236,14 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Refresh command for Local PRs
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand("localPrReview.refreshPrs", () => {
       localPrsProvider.refresh();
     }),
   );
 
   // Open all changed files in a multi-diff editor
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand("localPrReview.openAllDiffs", async () => {
       const allFiles = changedFilesProvider.getAllFileItems();
       if (allFiles.length === 0) {
@@ -1139,7 +1272,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Suggest a Change — compose a diff suggestion as an inline comment
-  context.subscriptions.push(
+  subs.push(
     vscode.commands.registerCommand(
       "localPrReview.suggestChange",
       async (reply: vscode.CommentReply) => {
@@ -1202,7 +1335,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Disposables
-  context.subscriptions.push(
+  subs.push(
     changedFilesProvider,
     localPrsProvider,
     localCommentsProvider,
@@ -1215,12 +1348,12 @@ export async function activate(context: vscode.ExtensionContext) {
 
 function extractFilePath(uri: vscode.Uri): string {
   if (uri.scheme === "file") {
-    return vscode.workspace.asRelativePath(uri, false);
+    return relativeToRoot(uri);
   }
   // VS Code's `git:` document (native diff index/HEAD pane): its path is the
   // absolute fs path, so resolve it relative to the workspace.
   if (uri.scheme === "git") {
-    return vscode.workspace.asRelativePath(vscode.Uri.file(uri.path), false);
+    return relativeToRoot(vscode.Uri.file(uri.path));
   }
   const path = uri.path;
   return path.startsWith("/") ? path.slice(1) : path;

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { reviewRoot, relativeToRoot } from '../reviewRoot';
 import { StorageService } from '../storage/storageService';
 import { ApplyRequest, ReviewThread, ReviewComment, ThreadStage } from '../types';
 import { GitService } from '../git/gitService';
@@ -60,7 +61,7 @@ export class ReviewCommentController {
                 }
                 // Allow comments on working-tree files that are part of the active review
                 if (document.uri.scheme === 'file') {
-                    const relativePath = vscode.workspace.asRelativePath(document.uri, false);
+                    const relativePath = relativeToRoot(document.uri);
                     // Check both the explicit set and whether this file has existing threads
                     if (self.reviewableFiles.has(relativePath) || self.hasThreadsForFile(relativePath)) {
                         const lastLine = Math.max(document.lineCount - 1, 0);
@@ -242,7 +243,7 @@ export class ReviewCommentController {
             this.styleThread(thread, stored);
         }
 
-        const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+        const workspaceUri = reviewRoot();
         for (const t of comments?.threads ?? []) {
             // Skip detached threads (anchor code gone from the working tree): they have
             // no working-file home, so re-creating one here would float them on an
@@ -267,7 +268,7 @@ export class ReviewCommentController {
      */
     async recomputeOutdated(): Promise<void> {
         const comments = this.storageService.loadComments();
-        const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+        const workspaceUri = reviewRoot();
         if (!comments || !workspaceUri) {
             this.storageService.outdatedThreadIds = new Set();
             this.detachedIds = new Set();
@@ -447,7 +448,7 @@ export class ReviewCommentController {
             fileThreads.get(thread.filePath)!.push(thread);
         }
 
-        const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+        const workspaceUri = reviewRoot();
         if (!workspaceUri) { return; }
 
         // Workspace file:// instances (Comments panel + working/right pane) for
@@ -498,7 +499,7 @@ export class ReviewCommentController {
                 this.createVscodeThread(uri, savedThread, `${savedThread.id}::${uri.toString()}`);
             }
             // Also create a file:// thread so it appears in the Comments panel
-            const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+            const workspaceUri = reviewRoot();
             if (workspaceUri) {
                 const fileUri = vscode.Uri.joinPath(workspaceUri, filePath);
                 this.createVscodeThread(fileUri, savedThread, savedThread.id);
@@ -764,7 +765,7 @@ export class ReviewCommentController {
  */
 function gitUriToRelPath(uri: vscode.Uri): string | undefined {
     try {
-        return vscode.workspace.asRelativePath(vscode.Uri.file(uri.path), false);
+        return relativeToRoot(vscode.Uri.file(uri.path));
     } catch {
         return undefined;
     }

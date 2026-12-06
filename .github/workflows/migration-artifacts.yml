@@ -132,7 +132,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --title "Migration source artifacts" \
+            gh release create "$RELEASE_TAG" --latest=false --title "Migration source artifacts" \
               --notes "Self-contained source runners for the inter-rollup migration tests. Never replace an asset."
           fi
           if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -qxF "$FILE"; then

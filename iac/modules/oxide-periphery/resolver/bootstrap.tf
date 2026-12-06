@@ -12,9 +12,10 @@ data "aws_iam_policy_document" "bootstrap_assume" {
   }
 }
 resource "aws_iam_role" "bootstrap" {
-  count              = var.bootstrap_enabled ? 1 : 0
-  name               = "${local.short}-bootstrap"
-  assume_role_policy = data.aws_iam_policy_document.bootstrap_assume.json
+  count                = var.bootstrap_enabled ? 1 : 0
+  name                 = "${local.short}-bootstrap"
+  assume_role_policy   = data.aws_iam_policy_document.bootstrap_assume.json
+  permissions_boundary = var.permissions_boundary_arn
 }
 resource "aws_iam_role_policy_attachment" "bootstrap_ssm" {
   count      = var.bootstrap_enabled ? 1 : 0

@@ -51,7 +51,6 @@ function resolveRequestPath(webRoot, pathname) {
 }
 
 // crossOriginIsolated (COOP+COEP) is required: SharedArrayBuffer → threaded bb.js proving.
-// Same pair the deployment serves via vercel.json.
 function baseHeaders(filePath, contentSecurityPolicy) {
   const headers = {
     "Content-Type": MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream",
@@ -362,6 +361,7 @@ function sendFile(request, response, filePath, contentSecurityPolicy) {
 
 function createLocalHttpsServer({
   hostname,
+  passkeyHostname,
   webRoot,
   certPem,
   keyPem,
@@ -406,6 +406,15 @@ function createLocalHttpsServer({
       response.end("Bad request")
       return
     }
+    if (passkeyHostname && hostMatches(request, passkeyHostname)) {
+      if (request.method === "GET" && request.url === "/.well-known/webauthn") {
+        sendJson(response, 200, { origins: [`https://${hostname}`] })
+      } else {
+        response.writeHead(404)
+        response.end("Not found")
+      }
+      return
+    }
     if (!hostMatches(request, hostname)) {
       response.writeHead(421, { "Content-Type": "text/plain; charset=utf-8" })
       response.end("Misdirected request")
@@ -433,7 +442,7 @@ function createLocalHttpsServer({
     }
 
     // Proxied prefixes accept any method and must win over the SPA fallback
-    // (same ordering as the vercel.json rewrites).
+    // so service requests reach their upstream.
     const proxyMatch = matchProxy(requestUrl.pathname, proxies)
     if (proxyMatch) {
       proxyRequest(request, response, proxyMatch)

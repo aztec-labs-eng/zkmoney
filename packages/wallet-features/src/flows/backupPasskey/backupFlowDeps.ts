@@ -54,7 +54,6 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
-  assertBackupSweepProfitable,
   backupSweepRefused,
   buildBackupSweep,
   chainInfoFields,
@@ -63,7 +62,7 @@ import {
   OxideSipaIntent,
   predictAccountAddressLocally,
   prepareBackupRotation,
-  quoteBackupSweep,
+  simulateBackupSweep,
   readBridgeDestination,
   readRotationFundability,
   readSpendShape,
@@ -268,7 +267,7 @@ export interface BackupFlowReads {
   readBridgeDestination: typeof readBridgeDestination
   fundingAmount: typeof fundingAmount
   buildBackupSweep: typeof buildBackupSweep
-  quoteBackupSweep: typeof quoteBackupSweep
+  simulateBackupSweep: typeof simulateBackupSweep
   prepareBackupRotation: typeof prepareBackupRotation
   readSpendShape: typeof readSpendShape
   seedRotationDeposit: typeof seedRotationDeposit
@@ -286,7 +285,7 @@ const flowReads = (): BackupFlowReads => ({
   readBridgeDestination,
   fundingAmount,
   buildBackupSweep,
-  quoteBackupSweep,
+  simulateBackupSweep,
   prepareBackupRotation,
   readSpendShape,
   seedRotationDeposit,
@@ -671,8 +670,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         sipaFactory: sipaFactoryOf(tuple.generation, OxideSipaIntent.AddPasskey),
         metadataRegistry: tuple.metadataRegistry,
       }),
-    // The sweep is quoted over what the deposit address holds once the saved funding is released,
-    // against the route's charges read live, with the tip the funding carried.
+    // The sweep runs over what the deposit address holds once the saved funding is released, less
+    // the route's charges read live, with the tip the funding carried.
     route: async (rotation) => {
       try {
         const plan = (await store.get(owner))?.plan
@@ -685,13 +684,12 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           rotation.signature,
           tuple,
         )
-        const quote = await quoteSweep(reads, client, tuple, {
+        await simulateSweep(reads, client, tuple, {
           operation,
           owner,
           sipa: rotation.sipa,
           funding,
         })
-        assertBackupSweepProfitable(quote)
         return "ok"
       } catch (err) {
         if (backupSweepRefused(err)) return "route"
@@ -1107,8 +1105,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
   }
 }
 
-function quoteSweep(
-  reads: Pick<BackupFlowReads, "quoteBackupSweep">,
+function simulateSweep(
+  reads: Pick<BackupFlowReads, "simulateBackupSweep">,
   client: PublicClient,
   tuple: BackupRotationTuple,
   args: {
@@ -1118,7 +1116,7 @@ function quoteSweep(
     funding: bigint
   },
 ) {
-  return reads.quoteBackupSweep(client, {
+  return reads.simulateBackupSweep(client, {
     operation: args.operation,
     executor: tuple.operationExecutor,
     sender: args.owner,

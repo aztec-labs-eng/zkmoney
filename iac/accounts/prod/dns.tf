@@ -19,7 +19,8 @@ resource "aws_kms_key" "dnssec" {
   deletion_window_in_days  = 30
 
   # While a DS for this key is published at the parent registry, deleting it breaks all resolution
-  # for the domain — treat any pending-deletion alert as a sev-1.
+  # for the domain — treat any pending-deletion alert as a sev-1. The Oxide periphery deploy role and the roles its
+  # boundary lets it create can't sign with the key, disable it, schedule its deletion, change its policy or grant it.
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -43,6 +44,16 @@ resource "aws_kms_key" "dnssec" {
         Condition = {
           Bool         = { "kms:GrantIsForAWSResource" = true }
           StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      },
+      {
+        Sid       = "DenyOxidePeripheryRoles"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["kms:Sign", "kms:DisableKey", "kms:ScheduleKeyDeletion", "kms:PutKeyPolicy", "kms:CreateGrant"]
+        Resource  = "*"
+        Condition = {
+          ArnLike = { "aws:PrincipalArn" = concat([for role in module.oxide_periphery_deploy : role.role_arn], local.oxide_periphery_role_arn_patterns) }
         }
       },
       {
