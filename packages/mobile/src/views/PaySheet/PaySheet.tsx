@@ -290,13 +290,7 @@ export function PaySheet({
         {held ? (
           <Held what={what} onSend={sends.sendAnyway} onCancel={cancel} />
         ) : (
-          <Wait
-            beat="landing"
-            since={waitingSince}
-            what={what}
-            paused={false}
-            demo={demo}
-          />
+          <Wait beat="landing" since={waitingSince} what={what} paused={false} demo={demo} />
         )}
       </Sheet>
     )
