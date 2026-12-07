@@ -11,7 +11,7 @@ import { useRef, type ReactNode } from "react"
 import { Animated, StyleSheet, useWindowDimensions } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { copy } from "./Sheet.copy"
-import { useSheetContentHeight } from "./sheetHeight"
+import { SHEET_TOP, useSheetContentHeight } from "./sheetHeight"
 import { SheetScroll } from "./sheetScroll"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
@@ -92,5 +92,5 @@ const HANDLE_ABOVE = 22
 const DRAG_HANDLE = HANDLE_ABOVE + 4
 
 const styles = StyleSheet.create({
-  body: { gap: space[24], padding: space[16], paddingTop: space[24] },
+  body: { gap: space[24], padding: space[16], paddingTop: SHEET_TOP },
 })

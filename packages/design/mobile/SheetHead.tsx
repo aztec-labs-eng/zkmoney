@@ -5,6 +5,7 @@ import { liquidGlass } from "./Glass"
 import { pressable } from "./pressable"
 import { RoundButton } from "./RoundButton"
 import { copy } from "./SheetHead.copy"
+import { SHEET_TOP } from "./sheetHeight"
 import { SheetScroll } from "./sheetScroll"
 import { Text } from "./Text"
 import { usePalette } from "./theme"
@@ -126,8 +127,8 @@ const styles = StyleSheet.create({
   head: { gap: space[24], zIndex: layer.raised },
   row: { flexDirection: "row", zIndex: layer.raised },
   pinned: {
-    marginTop: -space[24],
-    paddingTop: space[24],
+    marginTop: -SHEET_TOP,
+    paddingTop: SHEET_TOP,
     marginBottom: -space[8],
     paddingBottom: space[8],
   },

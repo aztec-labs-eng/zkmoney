@@ -25,7 +25,7 @@ import {
   useWindowDimensions,
   type ScrollViewInstance,
 } from "react-native"
-import { useSheetContentHeight } from "./sheetHeight"
+import { SHEET_TOP, useSheetContentHeight } from "./sheetHeight"
 import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
 import { SheetScroll } from "./sheetScroll"
 import { usePalette } from "./theme"
@@ -151,5 +151,5 @@ Sheet.Presence = Presence
 
 const styles = StyleSheet.create({
   host: { position: "absolute" },
-  body: { gap: space[24], padding: space[16], paddingTop: space[24] },
+  body: { gap: space[24], padding: space[16], paddingTop: SHEET_TOP },
 })
