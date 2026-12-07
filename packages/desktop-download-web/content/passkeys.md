@@ -2,21 +2,23 @@
 
 Your passkey is your zk.money account. This page has six parts:
 
-- [Your two keys](#two-keys): what your passkey does.
+- [Signing key and secret key](#signing-and-secret-keys): what each key does.
 - [Which passkeys work](#which-passkeys-work).
 - [Backup passkeys](#backup-passkeys): a second passkey that also opens your wallet.
 - [Reaching your passkey](#reaching-your-passkey) on each device.
 - [Problems at sign-up](#sign-up-problems).
 - [Problems at sign-in](#sign-in-problems).
 
-## <span id="two-keys"></span>Your two keys
+## <span id="signing-and-secret-keys"></span>Signing key and secret key
 
-Your passkey gives zk.money two keys: one for your funds and one for your privacy.
+Your passkey unlocks the keys to your wallet. Each does a different job:
 
 - **Signing key.** Approves every payment. It is the passkey's own key, and it never leaves your passkey. Your account accepts only its own passkeys: your first passkey and, if you add one, your [backup passkey](#backup-passkeys). They are built into your account's address.
 - **Secret key.** Reads your balance and your payment history. Your passkey makes it with the
   [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension), which gives a secret
   value that only this passkey can produce. A backup passkey opens a copy of the same key, encrypted to the backup and kept on Ethereum. zk.money keeps it in your browser until you sign out; see [Trust model](/docs/trust) for what that means.
+
+Your [backup passkey](#backup-passkeys) has its own signing key and opens the same secret key.
 
 ## <span id="which-passkeys-work"></span>Which passkeys work
 
@@ -44,7 +46,7 @@ changes would lock you out of your wallet.
 
 ## <span id="backup-passkeys"></span>Backup passkeys
 
-Your account can have two passkeys: the one you signed up with and a backup passkey. Either one opens your wallet, on any device. If you lose one, sign in with the other.
+Your account can have a backup passkey as well as the one you signed up with. Either one opens your wallet, on any device. If you lose one, sign in with the other.
 
 Keep the backup somewhere other than your sign-up passkey, so one loss can't take both. If your sign-up passkey is in Apple Passwords, for example, save the backup in 1Password, in Google Password Manager or on a security key. zk.money refuses a backup saved in the same place as your sign-up passkey.
 

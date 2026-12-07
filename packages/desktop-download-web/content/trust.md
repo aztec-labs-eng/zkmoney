@@ -17,7 +17,7 @@ What each party in the system can and cannot do to your funds. For who can see w
 
 ## What zk.money protects against
 
-No zk.money or Oxide service holds your [signing key](/docs/passkeys#two-keys). Every service in the system can refuse to
+No zk.money or Oxide service holds your [signing key](/docs/passkeys#signing-and-secret-keys). Every service in the system can refuse to
 participate in your transaction, but no service can move your funds for you.
 
 The contracts on Ethereum cannot be changed once they are deployed. There is no upgrade function.
@@ -114,7 +114,7 @@ soundness fault in the Aztec Network *and* a compromised enclave at the same tim
 
 ## Losing your passkey
 
-**If you lose every passkey on your account, you lose the wallet.** Your [keys](/docs/passkeys#two-keys) come from your first passkey, and from your [backup passkey](/docs/passkeys#backup-passkeys) if you add one, and from nothing else. zk.money holds no copy, there is no escrow, and no one can restore your account.
+**If you lose every passkey on your account, you lose the wallet.** Your [keys](/docs/passkeys#signing-and-secret-keys) come from your first passkey, and from your [backup passkey](/docs/passkeys#backup-passkeys) if you add one, and from nothing else. zk.money holds no copy, there is no escrow, and no one can restore your account.
 
 zk.money works out your secret key from your passkey each time you sign in, and holds it in your
 browser, unencrypted, until you sign out. Someone who gets it, for example through a harmful browser

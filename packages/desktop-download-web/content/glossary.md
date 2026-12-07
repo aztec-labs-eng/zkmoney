@@ -60,8 +60,9 @@ withdrawal on Ethereum. Both jobs are open to anyone.
 **Oxide resolver.** Derives a deposit address for someone who pays your tag from outside zk.money.
 
 <span id="passkey"></span>
-**Passkey.** Your zk.money account. It gives you two keys: a signing key that moves your funds and
-a secret key that reads your balance and history. See [Your two keys](/docs/passkeys#two-keys).
+**Passkey.** Your zk.money account. It unlocks your signing key, which moves your money, and your
+secret key, which reads your balance and activity. See
+[Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
 
 <span id="payment-link"></span>
 <span id="paylink"></span>
@@ -78,11 +79,11 @@ runs offchain.
 
 <span id="secret-key"></span>
 **Secret key.** The key your passkey makes to read your balance and payment history. It cannot
-move funds. See [Your two keys](/docs/passkeys#two-keys).
+move funds. See [Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
 
 <span id="signing-key"></span>
 **Signing key.** Your passkey's own key. It approves every payment and never leaves your passkey.
-See [Your two keys](/docs/passkeys#two-keys).
+See [Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
 
 <span id="sweep"></span>
 **Sweep.** Moving a deposit from its arrival address into the shared pool.
