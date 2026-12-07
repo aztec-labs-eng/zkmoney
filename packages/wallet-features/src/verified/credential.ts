@@ -3,16 +3,13 @@ import type { HeldCredential } from "@obsidion/sdk"
 const DAY_MS = 24 * 60 * 60_000
 const DAY_SECONDS = 24 * 60 * 60
 
-/** Under this much time left, in seconds, an authorization is made again. */
-export const REAUTHORIZE_SECONDS = 2 * DAY_SECONDS
-
 /** What the account's credential is good for at a moment. */
 export type CredentialStanding =
   /** None, or it expired: a verified deposit needs a scan first. */
   | { kind: "none" }
   /**
-   * An authorization never outlasts the credential, so one made now would already be due again:
-   * the wallet asks for a new scan.
+   * It ends before the deadline an authorization made now gets, and an authorization never
+   * outlasts the credential: the wallet makes none, and asks for a new scan.
    */
   | { kind: "renew"; validUntil: number }
   | { kind: "valid"; validUntil: number }
@@ -24,7 +21,7 @@ export function selectCredential(
 ): CredentialStanding {
   if (!credential || credential.validUntil <= now) return { kind: "none" }
   const { validUntil } = credential
-  return validUntil - now < REAUTHORIZE_SECONDS
+  return validUntil < verifiedDeadline(now * 1000)
     ? { kind: "renew", validUntil }
     : { kind: "valid", validUntil }
 }
@@ -45,7 +42,7 @@ export function coveredDeadline(
   credential: HeldCredential | null,
   now: number,
 ): number | undefined {
-  const standing = selectCredential(credential, Math.floor(now / 1000))
-  const deadline = verifiedDeadline(now)
-  return standing.kind === "valid" && standing.validUntil >= deadline ? deadline : undefined
+  return selectCredential(credential, Math.floor(now / 1000)).kind === "valid"
+    ? verifiedDeadline(now)
+    : undefined
 }
