@@ -7,7 +7,7 @@ work, how to reach yours from each device, and what to do when something goes wr
 
 Your passkey gives zk.money two keys: one for your funds and one for your privacy.
 
-- **Signing key.** Approves every payment. It is the passkey's own key, and it never leaves your passkey. Your account accepts only its own passkeys: your sign-up passkey, and your [backup passkey](/docs/backup-passkeys) if you add one. They are built into your account's address.
+- **Signing key.** Approves every payment. It is the passkey's own key, and it never leaves your passkey. Your account accepts only its own passkeys: your first passkey and, if you add one, your [backup passkey](/docs/backup-passkeys). They are built into your account's address.
 - **Secret key.** Reads your balance and your payment history. Your passkey makes it with the
   [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension), which gives a secret
   value that only this passkey can produce. A backup passkey opens a copy of the same key, encrypted to the backup and kept on Ethereum. zk.money keeps it in your browser until you sign out; see [Trust model](/docs/trust) for what that means.
