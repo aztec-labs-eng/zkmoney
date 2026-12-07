@@ -1940,11 +1940,14 @@
 }
 
 /* ---- PageHeader ---- */
+/* Every page's title row is as tall as a subpage's back button, with or without one, so content
+   starts the same distance under every title. */
 .zkm-page-header {
   display: flex;
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
+  min-height: 40px;
 }
 .zkm-page-header__heading {
   display: flex;
