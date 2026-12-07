@@ -5,7 +5,7 @@ import { liquidGlass } from "./Glass"
 import { pressable } from "./pressable"
 import { RoundButton } from "./RoundButton"
 import { copy } from "./SheetHead.copy"
-import { SheetScroll, SheetTop } from "./sheetScroll"
+import { SheetScroll } from "./sheetScroll"
 import { Text } from "./Text"
 import { usePalette } from "./theme"
 import { layer, radius, size, space } from "./tokens"
@@ -25,26 +25,22 @@ export interface SheetHeadProps {
  * A sheet's head: back and close on a row of their own, then a mark, the title and the line under it.
  * In a `Sheet` that scrolls, the row rises toward the sheet's top and stays there, so back and close
  * stay in view while the rest scrolls under them, as when the keyboard scrolls the sheet to its end.
- * In a full sheet the row stands below the status bar from the start and stays there.
  * From iOS 26 they are Liquid Glass over what scrolls. Earlier iOS and Android set them on a strip of
  * the sheet's color that fades out below it with rounded corners.
  */
 export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
   const { color } = usePalette()
   const scroll = useContext(SheetScroll)
-  const { room, lift } = useContext(SheetTop)
   const pinned = useMemo(
     () =>
       scroll && [
         styles.pinned,
         {
-          marginTop: -room,
-          paddingTop: room,
           backgroundColor: liquidGlass ? undefined : color.sheet,
           transform: [
             {
               translateY: scroll.interpolate({
-                inputRange: [lift, lift + 1],
+                inputRange: [LIFT, LIFT + 1],
                 outputRange: [0, 1],
                 extrapolateLeft: "clamp",
               }),
@@ -52,7 +48,7 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
           ],
         },
       ],
-    [scroll, room, lift, color.sheet],
+    [scroll, color.sheet],
   )
   return (
     <View style={styles.head}>
@@ -135,13 +131,21 @@ function Fade({ color }: { color: string }) {
   )
 }
 
+/** How far a scrolled sheet's back and close rise into its top padding before they stay put. */
+const LIFT = space[12]
+
 /** A fade's corner: the square outside a card's rounded corner. */
 const CORNER = `M0 0H${radius[16]}A${radius[16]} ${radius[16]} 0 0 0 0 ${radius[16]}Z`
 
 const styles = StyleSheet.create({
   head: { gap: space[24], zIndex: layer.raised },
   corners: { flexDirection: "row", justifyContent: "space-between", zIndex: layer.raised },
-  pinned: { marginBottom: -space[8], paddingBottom: space[8] },
+  pinned: {
+    marginTop: -space[24],
+    paddingTop: space[24],
+    marginBottom: -space[8],
+    paddingBottom: space[8],
+  },
   fade: { position: "absolute", left: 0, right: 0, bottom: -space[16], height: space[16] },
   cornerStart: { position: "absolute", left: 0, top: 0 },
   cornerEnd: { position: "absolute", right: 0, top: 0, transform: [{ scaleX: -1 }] },

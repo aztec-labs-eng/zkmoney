@@ -16,6 +16,8 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
     ["Activity", at({ tab: "activity" }), ["wallet", "activity"]],
     ["Receive", at({ tab: "request" }), ["wallet", "request"]],
     ["Send", at({ tab: "send" }), ["wallet", "send"]],
+    ["Add money", at({ tab: "addFunds" }), ["wallet", "addFunds"]],
+    ["a deposit address", at({ tab: "deposit" }), ["wallet", "addFunds", "deposit"]],
     ["Settings", at({ tab: "settings" }), ["wallet", "settings"]],
     ["Contacts from Wallet", at({ tab: "contacts" }), ["wallet", "contacts"]],
     [
@@ -49,6 +51,8 @@ test("back leads to the page under the open one, and nowhere from a tab's own pa
     ["Activity", at({ tab: "activity" }), at({})],
     ["Receive", at({ tab: "request" }), at({})],
     ["Send", at({ tab: "send" }), at({})],
+    ["Add money", at({ tab: "addFunds" }), at({})],
+    ["a deposit address", at({ tab: "deposit" }), at({ tab: "addFunds" })],
     ["Settings", at({ tab: "settings" }), at({})],
     [
       "Contacts from Send",

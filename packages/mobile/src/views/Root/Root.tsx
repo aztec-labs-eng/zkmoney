@@ -62,10 +62,10 @@ import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
-import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { AskSheet } from "../AskSheet/AskSheet"
 import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
+import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
@@ -116,15 +116,14 @@ interface Props {
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
- * A sheet a press on a page opened: Send's and Receive's first asks, Add money, an activity item's
- * detail, a request to a contact from their page, a contact's or saved wallet's rename, an open
- * request's from its bubble, or the pay sheet with the account it opened on, since it outlives a
- * page that loses the account.
+ * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
+ * request to a contact from their page, a contact's or saved wallet's rename, an open request's from
+ * its bubble, or the pay sheet with the account it opened on, since it outlives a page that loses
+ * the account.
  */
 type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
-  | { kind: "addFunds" }
   | { kind: "detail"; item: ActivityItem }
   | { kind: "ask"; tag: string }
   | { kind: "rename"; renamed: Renamed }
@@ -247,7 +246,9 @@ export function Root({
   const onReceive = () =>
     page.guest
       ? setSignUp(OFFERED)
-      : openSheet(unfunded(state?.account) ? { kind: "addFunds" } : { kind: "receive" })
+      : unfunded(state?.account)
+      ? open("addFunds")
+      : openSheet({ kind: "receive" })
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -645,7 +646,10 @@ export function Root({
     ) : account && pageSheet?.kind === "receive" ? (
       <ReceiveSheet
         key={opens}
-        onYourself={() => openSheet({ kind: "addFunds" })}
+        onYourself={() => {
+          closeSheet(pageSheet)
+          open("addFunds")
+        }}
         onSomeoneElse={() => {
           closeSheet(pageSheet)
           openRequest()
@@ -664,19 +668,6 @@ export function Root({
           openSend()
         }}
         onClose={() => closeSheet(pageSheet)}
-      />
-    ) : account && pageSheet?.kind === "addFunds" ? (
-      <AddFundsSheet
-        key={opens}
-        engine={engine}
-        onPick={(token) => {
-          closeSheet(pageSheet)
-          setDepositToken(token)
-          open("deposit")
-        }}
-        onBack={unfunded(state?.account) ? undefined : () => openSheet({ kind: "receive" })}
-        onClose={() => closeSheet(pageSheet)}
-        testNetwork={testNetworkName(state?.network)}
       />
     ) : !account && signUp ? (
       <SignUpSheet
@@ -800,7 +791,7 @@ export function Root({
                           <SetupCard
                             engine={engine}
                             tag={tag}
-                            onAddMoney={() => openSheet({ kind: "addFunds" })}
+                            onAddMoney={() => open("addFunds")}
                           />
                         ) : null}
                         {tag && tagReady ? (
@@ -876,12 +867,24 @@ export function Root({
                   onBack={() => open("wallet")}
                 />
               )}
+              {holds === "addFunds" && account && (
+                <AddFundsScreen
+                  engine={engine}
+                  onPick={(token) => {
+                    setDepositToken(token)
+                    open("deposit")
+                  }}
+                  onBack={() => open("wallet")}
+                  testNetwork={testNetworkName(state?.network)}
+                />
+              )}
               {holds === "deposit" && account && depositToken && (
                 <DepositScreen
                   key={depositToken.address}
                   engine={engine}
                   token={depositToken}
-                  onBack={() => open("wallet")}
+                  onBack={() => open("addFunds")}
+                  onWallet={() => open("wallet")}
                   testNetwork={testNetworkName(state?.network)}
                 />
               )}

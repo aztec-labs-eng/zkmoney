@@ -19,13 +19,12 @@ import { space } from "./tokens"
 /**
  * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A sheet
  * without `onClose` takes no swipe, back press or tap outside. Its head's back and close stay at its
- * top while the rest scrolls. A `full` sheet holds content as tall as the screen allows, so the
- * sheet rises to just below the status bar.
+ * top while the rest scrolls.
  */
-export function Sheet({ children, onClose, full }: SheetProps) {
+export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
   const closable = !!onClose
-  const maxHeight = useSheetContentHeight(full) - (closable ? DRAG_HANDLE : 0)
+  const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
   // Yoga lays the content out once before Compose reports the sheet's width. Laid out with no width,
   // a row's `flex: 1` words, such as a Notice's line, keep the width of one line of them, since Yoga
   // keeps the flex basis it measured then. A sheet spans the window, up to Material's widest sheet.
@@ -57,7 +56,7 @@ export function Sheet({ children, onClose, full }: SheetProps) {
         )}
         <RNHostView matchContents={{ vertical: true }}>
           <Animated.ScrollView
-            style={full ? { height: maxHeight - FULL_GAP, width } : { maxHeight, width }}
+            style={{ maxHeight, width }}
             keyboardShouldPersistTaps="handled"
             onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
               useNativeDriver: true,
@@ -91,14 +90,6 @@ const HANDLE_ABOVE = 22
  * Material's room below it, back and close can rise as close to it as they do on iOS.
  */
 const DRAG_HANDLE = HANDLE_ABOVE + 4
-
-/**
- * How far below the status bar a full sheet stops. Material's sheet opens on a spring that overshoots
- * where it rests, by about 13 points on a phone. An overshoot under the status bar makes Material pad
- * the sheet's head down, which moves where the sheet rests, so the sheet keeps settling and takes no
- * drag for seconds. This gap keeps the overshoot below the status bar.
- */
-const FULL_GAP = space[24]
 
 const styles = StyleSheet.create({
   body: { gap: space[24], padding: space[16], paddingTop: space[24] },

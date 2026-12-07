@@ -1,6 +1,7 @@
 /** `{network}` is a network's name, `{count}` how many tokens it lists. */
 export const copy = {
   title: "Add money",
+  back: "Back",
   connectWallet: "Connect wallet",
   network: "Network",
   change: "Change",

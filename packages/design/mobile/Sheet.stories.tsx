@@ -5,23 +5,10 @@ import { AmountField } from "./AmountField"
 import { Button } from "./Button"
 import { DetailRows } from "./DetailRows"
 import { Disc } from "./Disc"
-import { ListRow } from "./ListRow"
 import { Sheet } from "./Sheet"
 import { SheetHead } from "./SheetHead"
 
-const TOKENS = [
-  "USD Coin USDC",
-  "Tether USD USDT",
-  "Dai DAI",
-  "Wrapped Ether WETH",
-  "Liquity BOLD",
-  "Ethena USDe",
-  "PayPal USD PYUSD",
-  "First Digital USD FDUSD",
-  "Frax USD FRXUSD",
-]
-
-function Review({ onClose, typing, full }: { onClose(): void; typing?: boolean; full?: boolean }) {
+function Review({ onClose, typing }: { onClose(): void; typing?: boolean }) {
   const [open, setOpen] = useState(false)
   const [amount, setAmount] = useState("")
   const close = () => {
@@ -33,18 +20,14 @@ function Review({ onClose, typing, full }: { onClose(): void; typing?: boolean; 
       <Button title="Open the sheet" onPress={() => setOpen(true)} />
       <Sheet.Presence>
         {open && (
-          <Sheet onClose={close} full={full}>
+          <Sheet onClose={close}>
             <SheetHead
-              title={full ? "Add money" : "Send via paylink"}
-              mark={full ? undefined : <Disc icon="link" />}
+              title="Send via paylink"
+              mark={<Disc icon="link" />}
               onBack={close}
               onClose={close}
             />
-            {full ? (
-              TOKENS.map((token) => (
-                <ListRow key={token} title={token} subtitle="Ethereum" onPress={close} />
-              ))
-            ) : typing ? (
+            {typing ? (
               <AmountField
                 label="Amount"
                 value={amount}
@@ -61,7 +44,7 @@ function Review({ onClose, typing, full }: { onClose(): void; typing?: boolean; 
                 ]}
               />
             )}
-            {!full && <Button title="Create paylink" onPress={close} />}
+            <Button title="Create paylink" onPress={close} />
           </Sheet>
         )}
       </Sheet.Presence>
@@ -82,5 +65,3 @@ type Story = StoryObj<typeof meta>
 export const PaylinkReview: Story = {}
 
 export const PaylinkAmount: Story = { args: { typing: true } }
-
-export const AddMoneyTokens: Story = { args: { full: true } }
