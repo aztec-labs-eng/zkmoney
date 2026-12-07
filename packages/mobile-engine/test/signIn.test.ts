@@ -220,22 +220,25 @@ describe("signIn with an account still on the previous version", () => {
     rollupVersion: V5,
   })
 
-  it("sends a v5 account made on this deployment's account factory to the web wallet", async () => {
+  it.each([
+    {
+      name: "this deployment's account factory",
+      factory: FACTORY,
+      retired: [{ rollupVersion: V5 }],
+    },
+    {
+      name: "that rollup's own account factory",
+      factory: V5_FACTORY,
+      retired: [{ rollupVersion: V5, accountFactory: V5_FACTORY }],
+    },
+  ])("sends a v5 account made on $name to the web wallet", async ({ factory, retired }) => {
     const key = passkey()
-    const refused = signIn(leftBehind(chain(await onV5(key))), key.assert())
+    const refused = signIn(leftBehind(chain(await onV5(key, factory)), retired), key.assert())
     await expect(refused).rejects.toBeInstanceOf(AccountNotUpgradedError)
     await expect(refused).rejects.toMatchObject({
       code: "identity.unverified",
       webWallet: WEB_WALLET,
     })
-  })
-
-  it("finds a v5 account made on that rollup's own account factory", async () => {
-    const key = passkey()
-    const read = leftBehind(chain(await onV5(key, V5_FACTORY)), [
-      { rollupVersion: V5, accountFactory: V5_FACTORY },
-    ])
-    await expect(signIn(read, key.assert())).rejects.toBeInstanceOf(AccountNotUpgradedError)
   })
 
   it("reads no retired rollup when this rollup opens the account", async () => {
@@ -269,17 +272,13 @@ describe("signIn with an account still on the previous version", () => {
       name: "this deployment lists no retired rollup",
       read: async (key: Passkey) => chain(await onV5(key)),
     },
+    {
+      name: "the passkey's account is on no rollup",
+      read: async () => leftBehind(chain(await onV5(passkey()))),
+    },
   ])("keeps this rollup's refusal when $name", async ({ read }) => {
     const key = passkey()
-    // This rollup's Registry names the account, but its record names no address this rollup derives.
     const refused = signIn(await read(key), key.assert())
-    await expect(refused).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
-  })
-
-  it("keeps the refusal for a passkey whose account is on no rollup", async () => {
-    const key = passkey()
-    const read = leftBehind(chain(await onV5(passkey())))
-    const refused = signIn(read, key.assert())
     await expect(refused).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
   })
 })

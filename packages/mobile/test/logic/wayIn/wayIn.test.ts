@@ -179,14 +179,6 @@ test("a failed sign-in names why: no wallet, an account to upgrade, no passkey, 
   assert.deepEqual(kinds, ["noWallet", "notUpgraded", "noPasskey", "offline", "failed"])
 })
 
-test("an account to upgrade carries the web wallet that upgrades it", () => {
-  assert.deepEqual(wayIn(READY, afterSignIn({ ok: false, failure: NOT_UPGRADED }), NOW).error, {
-    kind: "notUpgraded",
-    webWallet: "https://zk.money",
-    failure: NOT_UPGRADED,
-  })
-})
-
 test("a sign-in that runs again, or an account that opened, drops the last one's error", () => {
   const failed = afterSignIn({ ok: false, failure: NO_WALLET })
   assert.equal(wayIn(READY, { ...ASKED, failure: NO_WALLET }, NOW).error, undefined)

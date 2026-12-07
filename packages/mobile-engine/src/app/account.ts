@@ -4,8 +4,8 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { isRetiredRollupSource, loadOxideManifestTuple } from "@obsidion/core/oxide"
+import { WalletError } from "@obsidion/core/errors"
+import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOxideL1Reader,
@@ -51,6 +51,7 @@ import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import type { ClaimAccount } from "./linkClaim"
+import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
 import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
@@ -74,14 +75,8 @@ export interface WalletContext {
   rollupVersion: string
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
-  /**
-   * The rollups of the profile's earlier generations: each one's manifest and the portals it pins.
-   * Their manifests alone list a rollup an account may not have upgraded from.
-   */
-  sourceRollups: readonly {
-    manifestUrl: string
-    pins: readonly { portal: string; expectedGitSha?: string }[]
-  }[]
+  /** The config profile's earlier generations, whose rollups an account may not have left. */
+  sourceRollups: readonly SourceRollup[]
   /** The XMTP network the config profile names, which each account's client joins. */
   xmtpEnv: WebXmtpEnv
   /** What each account's Session reads of the page. */
@@ -173,24 +168,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ensDomain: required(tuple, "ensDomain"),
       held,
       byTag: (tag) => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
-      retiredRollups: async () => {
-        const earlier = await Promise.all(
-          ctx.sourceRollups.flatMap(({ manifestUrl, pins }) =>
-            pins.map((pin) =>
-              bestEffort(
-                "config.unread",
-                loadOxideManifestTuple({ ...pin, manifestUrl, network: ctx.network }),
-              ),
-            ),
-          ),
-        )
-        return [
-          ...(await chain.retiredRollupSources.read()),
-          ...earlier.flatMap((source) =>
-            source && isRetiredRollupSource(source, tuple) ? [source] : [],
-          ),
-        ]
-      },
+      retiredRollups: () =>
+        retiredRollupsOf(tuple, ctx.sourceRollups, {
+          listed: () => chain.retiredRollupSources.read(),
+          load: (pin) => loadOxideManifestTuple({ ...pin, network: ctx.network }),
+        }),
       webWallet: ctx.linkOrigin,
     }
   }
