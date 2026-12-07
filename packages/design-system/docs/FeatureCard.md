@@ -4,7 +4,8 @@ category: Banners
 
 A page's lead card on `--surface-faint` with a `--border-card` outline: a 20px `title` over a 14px
 `body`, then an `art` slot (such as a stack of network icons) or an `action` capsule ("Create link"
-with a chevron). Without an `action`, `onClick` makes the whole card a button.
+with a chevron). The whole card is the action's button, and the capsule only marks it; without an
+`action`, `onClick` makes the whole card a button.
 
 With an `icon`, the card lays out in one row on `--surface-card`: a 40px brand tile, a 16px gradient
 `title` over a 12px `body`, and a chevron when `onClick` makes it a button. Settings' "Help us

@@ -14,6 +14,7 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { errorMessage } from "../../../errors/catalog"
 import { useContactDirectory } from "../../../session/contacts"
@@ -40,6 +41,8 @@ import {
   openContactSearchFlow,
 } from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import { shouldResolveInline } from "@obsidion/wallet-features/contacts/contactsView"
+import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/RecipientSearch.copy"
 import copy from "./AddContactSheet.copy"
 
 type Added =
@@ -116,6 +119,12 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
       )
     : undefined
   const panel = inline.panel
+  const ownTag = useStore(session.identity, (s) => s.value?.handle)
+  // Nothing else answers a typed @tag: the user's own, one the registry can't hold, or one whose
+  // lookup waits out its delay.
+  const unanswered = !!query.trim() && !saved && panel.kind === "none"
+  const own = unanswered && !!ownTag && !!tag && tag === normalizeTag(ownTag)
+  const waiting = unanswered && !own && shouldResolveInline(contacts, query, ownTag)
   const add = async (found: string) => {
     const result = await inline.save(found)
     if (result) onAdded({ kind: "friend", tag: found })
@@ -127,7 +136,15 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
       subtitle={copy.friend.saved}
       onClick={() => navigate(`/contacts/${encodeURIComponent(saved.id)}`)}
     />
-  ) : panel.kind === "looking-up" ? (
+  ) : own ? (
+    <MenuListRow icon="person" title={searchCopy.own} subtitle={searchCopy.ownHint} />
+  ) : unanswered && !waiting ? (
+    <MenuListRow
+      icon="user-unfollow"
+      title={copy.friend.notFound}
+      subtitle={copy.friend.notFoundHint}
+    />
+  ) : panel.kind === "looking-up" || waiting ? (
     <MenuListRow leading={<GradientSpinner size={28} />} title={copy.friend.lookingUp} />
   ) : panel.kind === "add-offer" ? (
     <MenuListRow

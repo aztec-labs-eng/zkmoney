@@ -1,6 +1,5 @@
 import type { ReactNode } from "react"
 import { Icon } from "./Icon"
-import { PillButton } from "./PillButton"
 
 export interface FeatureCardProps {
   title: string
@@ -9,7 +8,7 @@ export interface FeatureCardProps {
   icon?: string
   /** Under the text, such as a stack of network icons. */
   art?: ReactNode
-  /** A small capsule under the text, such as "Create link". */
+  /** A small capsule under the text, such as "Create link". The whole card is its button. */
   action?: { label: string; onClick: () => void }
   /** Makes the whole card a button; ignored when `action` is set. */
   onClick?: () => void
@@ -26,7 +25,7 @@ export function FeatureCard({
   onClick,
   ariaLabel,
 }: FeatureCardProps) {
-  const button = !action && !!onClick
+  const press = action?.onClick ?? onClick
   const content = (
     <>
       {icon && (
@@ -40,19 +39,18 @@ export function FeatureCard({
       </span>
       {art !== undefined && <span className="zkm-feature-card__art">{art}</span>}
       {action && (
-        <PillButton
-          label={action.label}
-          trailingIcon="arrow-right-s-line"
-          onClick={action.onClick}
-        />
+        <span className="zkm-shell-pill">
+          {action.label}
+          <Icon name="arrow-right-s-line" size={12} />
+        </span>
       )}
-      {icon && button && (
+      {icon && press && (
         <Icon name="arrow-right-s-line" size={16} className="zkm-feature-card__chevron" />
       )}
     </>
   )
   const className = ["zkm-feature-card", icon && "zkm-feature-card--icon"].filter(Boolean).join(" ")
-  if (!button) {
+  if (!press) {
     return <div className={className}>{content}</div>
   }
   return (
@@ -60,7 +58,7 @@ export function FeatureCard({
       type="button"
       className={`zkm-btn-reset zkm-pressable ${className} zkm-feature-card--button`}
       aria-label={ariaLabel}
-      onClick={onClick}
+      onClick={press}
     >
       {content}
     </button>
