@@ -1,12 +1,11 @@
 # @obsidion/desktop-download-web
 
-The download page for the desktop wallet, served at **download.zk.money**, and the product docs,
-served by the same deploy at **docs.zk.money** (on staging, `download.staging.zk.money` and
-`docs.staging.zk.money`). React + Vite, static, styled from `@obsidion/web-ds` tokens (dark, Sen).
+The download page for the desktop wallet, served at **download.zk.money**, and the product docs, served by the same deploy at **docs.zk.money** (on staging, `download.staging.zk.money` and `docs.staging.zk.money`). A static [Docusaurus](https://docusaurus.io/) site, dark only, themed from `@obsidion/web-ds` tokens and the Sen font.
 
 ```shell
-pnpm dev        # Vite dev server
+pnpm dev        # Docusaurus dev server, with draft FAQ entries
 pnpm build      # Production build to dist/
+pnpm serve      # Serve dist/
 pnpm test       # vitest run
 pnpm typecheck  # tsc --noEmit
 ```
@@ -42,92 +41,35 @@ offers every build with equal weight rather than guessing.
 
 ## Local development
 
-`pnpm dev` renders the real page — there is nothing to mock. The download and SHA256SUMS links point
-at the GitHub release permalinks (and the version label reads the real GitHub API), which 404 / stay
-blank until the first public full release exists. Note the Verify section only renders on Linux and
-unrecognised platforms — on a macOS/Windows dev machine it is hidden by design (those installers are
-code-signed).
+`pnpm dev` renders the real pages; there is nothing to mock. The download and SHA256SUMS links point at the GitHub release permalinks, and the version label reads the real GitHub API. The Verify section renders only on Linux and unrecognized platforms, so on a macOS or Windows machine it is hidden by design: those installers are code-signed.
 
 ## Deploy
 
-`Deploy Websites` (`.github/workflows/deploy-websites.yml`) builds the site with `DOWNLOAD_WEB_TARGET` set to the tier (`staging` or `production`) and publishes `dist/` to the tier's bucket. A push to `main` publishes staging; production is a manual dispatch with one approval. Hosting, the edge function and the `download` and `docs` CNAMEs live in `iac/websites` (`desktop-download-web.tf`). There are no PR previews.
+`Deploy Websites` (`.github/workflows/deploy-websites.yml`) builds the site with `DOWNLOAD_WEB_TARGET` set to the tier (`staging` or `production`) and publishes `dist/` to the tier's bucket. A push to `main` publishes staging; production is a manual dispatch with one approval. Hosting, the edge function and the `download` and `docs` CNAMEs live in `iac/websites` (`desktop-download-web.tf`). There are no PR previews. Docusaurus hashes everything under `assets/`, which the publish step caches as immutable.
 
 ## Routing and the sidebar
 
-`src/docs.ts` holds the whole route table. `resolveRoute` maps a pathname and a hostname to one of
-three outcomes: the download page at `/`, a bundled doc at its own path, or not-found. One deploy
-serves an environment's two hosts: on a `docs.` host the root is the docs index, and the sidebar's
-download link leaves for the `download.` host beside it (`docs.zk.money` for `download.zk.money`,
-`docs.staging.zk.money` for `download.staging.zk.money`); everywhere else (the download hosts,
-localhost) the root is the download page. The build writes one HTML file per entry in that table
-(see Prerendering below), so the bucket answers every real route. CloudFront's viewer-request
-function maps a page path to its file and the docs host's root to the docs index; any other missing
-key, a hashed asset included, gets `not-found.html` with HTTP 404. The CDN decides nothing else about
-routes: the files come from the same table, so it cannot drift out of step with the deployment. The
-prerender has no hostname, so its snapshot of a docs host's root is the download page and its
-download link is `/`; React replaces both on mount with the host-aware route and link.
+`content/` holds prose only. `docPages()` in `src/docs.ts` is the one list of pages: each entry names a file in `content/`, its route, its tab title and its sidebar group and label. `docusaurus.config.ts` hands each file its route, title and sidebar label through `markdown.parseFrontMatter`, so the markdown carries no front matter, and a file that is not in the list fails the build. `sidebars.ts` builds the sidebar from the same list, with the "Download the desktop app" link first in its group. Adding a page is one markdown file and one entry. `test/routes.test.ts` pins the route list and the sidebar shape literally, so adding or removing a page is a deliberate edit rather than a silent one.
 
-The sidebar comes from the same table. Every entry carries a required `nav` field with its group and
-its label, and `docNav()` derives the sidebar from those fields. A page therefore cannot exist
-unlisted, and the sidebar cannot list a page that does not resolve. Adding a page is one entry in
-`DOC_PAGES`. `test/routes.test.ts` pins the route list and the sidebar shape literally, so adding or
-removing a page is a deliberate edit rather than a silent one.
+The docs live under `/docs`, and the Privacy Policy and Terms of Use at `/privacy-policy` and `/terms`, because the Privacy Policy's own text sends readers to `docs.zk.money/terms`. The download page is `src/pages/index.tsx`, at `/`.
 
-`not-found.html` carries `robots: noindex` in its markup rather than adding it from JavaScript, so a
-crawler that never runs the app still sees it.
+One deploy serves an environment's two hosts. Docusaurus writes one `index.html` per route, and CloudFront's viewer-request function maps a page path to its file and the docs host's root to `/docs/index.html`. Any other missing key, a hashed asset included, gets `not-found.html` with HTTP 404. The router in the browser renders the route the address bar names, so on a docs host `src/docsHostRoot.ts` changes `/` to `/docs` before the app hydrates. The navbar's brand opens `/docs` for the same reason. The download links leave for the build's own download host: `download.zk.money` on production, `download.staging.zk.money` on staging and `/` on a preview.
 
-## Prerendering
+## What the build writes
 
-The docs are static markdown behind a client-rendered app, which for a long time meant every URL
-served the same empty shell titled "Download zk.money Desktop". Anything that does not run
-JavaScript — most LLM crawlers, link unfurlers, a share of search indexing — saw no documentation at
-all. `prerender()` in `vite.config.ts` fixes that after the client build: it loads
-`src/prerenderEntry.tsx` through Vite's SSR loader (so `?raw` imports resolve exactly as they do in
-the browser build), renders each route with `renderToStaticMarkup`, and writes it into the built
-shell with its own `<title>`, description and canonical link. React replaces `#root` on mount, so
-this changes nothing for people with JavaScript.
+Docusaurus renders every page to static HTML, so crawlers and link unfurlers that run no JavaScript read the full docs. Each doc's meta description is its opening paragraph (`describe()` in `src/llms.ts`), so adding a page needs no second piece of copy. `src/sitePlugin.ts` adds what Docusaurus does not write: `not-found.html` (a copy of its `404.html`, which carries `robots: noindex` in its markup), `robots.txt`, `llms.txt` (an index, grouped as the sidebar is) and `llms-full.txt` (every page's markdown). The sitemap is Docusaurus's, with the root listed at the download host.
 
-Everything it emits comes from `DOC_PAGES`, so there is still only one list: `robots.txt`,
-`sitemap.xml`, `llms.txt` (an index) and `llms-full.txt` (the same prose the markdown already is).
-The FAQ's conditional route is respected without special-casing — a build with no rendered entries
-simply has no FAQ line in the sitemap.
-
-Descriptions are derived from each page's opening paragraph rather than authored, so adding a page
-still needs no second piece of copy and a description cannot drift from its page. The trade is that
-a page whose first paragraph does not stand alone gets a weak description; `describe()` in
-`src/prerenderEntry.tsx` is where to change that if it becomes worth authoring them.
-
-The not-found fallback and the prerender are coupled: serving `not-found.html` for a missing key is
-only safe because the real routes exist as files. So the plugin throws when the route table renders nothing,
-which fails the build rather than shipping a site where every path falls through to not-found.
+The build fails on a broken link or anchor. The pages name their link targets with `<span id="...">`, which `src/theme/MDXComponents.tsx` registers with the anchor check. Search is `@easyops-cn/docusaurus-search-local`, built at build time, with no third-party service. It leaves out the Privacy Policy and the Terms of Use.
 
 ## Docs content
 
-Product documentation lives in `content/` as plain markdown and is bundled at build time (`?raw`).
-`marked` runs with no sanitizer because every source document is committed to this repository.
-Anything bundled here must stay repository-committed for that to hold.
+Product documentation lives in `content/` as plain CommonMark (`markdown.format: "detect"`), so raw HTML anchors and autolinks work as written. Docusaurus renders raw HTML with no sanitizer, which is safe only because every source document is committed to this repository.
 
-Review notes live in the content as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`, and
-so on). They do not show on the page but they ship in its source, so the production build refuses
-while any remain: the `docs-review-comment-guard` plugin in `vite.config.ts` fails `vite build` when
-the build target is `production` and any file under `content/` contains `<!--`, listing every site.
-`DOWNLOAD_WEB_TARGET` sets the target: `production`, `staging` or `preview`. Unset builds as
-`preview`; any other value fails the build. Only a `production` build runs the guard and reads
-mainnet enclave images. `src/buildTarget.ts` reads the target and `src/reviewComments.ts` finds the
-comments.
+Review notes live in the content as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`, and so on). They do not show on the page but they ship in its source, so a production build refuses while any remain: `docusaurus.config.ts` throws when the build target is `production` and any committed file under `content/` contains `<!--`, listing every site. `DOWNLOAD_WEB_TARGET` sets the target: `production`, `staging` or `preview`. Unset builds as `preview`; any other value fails the build. Only a `production` build runs the guard and reads mainnet enclave images. `src/buildTarget.ts` reads the target and `src/reviewComments.ts` finds the comments.
 
-The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of
-`{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case
-unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
-through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
-a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
-comments, as in the other pages. A build renders `published` entries only, unless it is `vite dev`
-or sets `VITE_DOCS_SHOW_DRAFTS=true`; then it renders drafts too, each heading labelled "Draft" and
-the page opening with a note. `Deploy Websites` never sets the flag, so a missing flag hides drafts
-(`src/env.ts`).
-The `/docs/faq` route and its sidebar link exist only while at least one entry renders; with none, the
-path is not-found, which keeps the rule that no page exists unlisted. `test/faq.test.ts` and
-`test/routes.test.ts` pin the shape check and both sides of the gate.
+The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of `{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document. The build writes it to `content/faq.md`, which git ignores, so the page goes through the same pipeline, sidebar and link check as every other doc. Answers are markdown, and review flags live in them as HTML comments, as in the other pages. A build renders `published` entries only, unless it is `pnpm dev` or sets `DOCS_SHOW_DRAFTS=true`; then it renders drafts too, each heading labelled "Draft" and the page opening with a note. `Deploy Websites` never sets the flag, so a missing flag hides drafts (`src/env.ts`). The `/docs/faq` route and its sidebar link exist only while at least one entry renders. `test/faq.test.ts` and `test/routes.test.ts` pin the shape check and both sides of the gate.
+
+`content/run-an-enclave.md` asks for the live enclave-images table with an empty `<div data-enclave-images>`. `src/theme/MDXComponents.tsx` renders `src/EnclaveImagesTable.tsx` there, which reads its sources in the browser.
 
 ## The desktop app pages
 

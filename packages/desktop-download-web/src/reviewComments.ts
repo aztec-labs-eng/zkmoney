@@ -1,7 +1,7 @@
 /**
  * The docs carry their review notes as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`,
  * and so on). Invisible on the page, but bundled into the HTML source, so they must be gone before
- * a production build. The Vite plugin in vite.config.ts runs these on production builds.
+ * a production build. docusaurus.config.ts runs these on production builds (src/content.ts).
  */
 
 export type ContentFile = { path: string; text: string }

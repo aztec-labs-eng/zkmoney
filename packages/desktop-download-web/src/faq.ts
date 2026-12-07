@@ -69,7 +69,7 @@ export function visibleFaq(entries: FaqEntry[], { showDrafts }: FaqRenderOptions
   return showDrafts ? entries : publishedFaq(entries)
 }
 
-/** Inline HTML: marked passes it through, and `.dlw-doc-draft` in app.css styles it. */
+/** Inline HTML: Docusaurus renders it, and `.dlw-doc-draft` in src/css/custom.css styles it. */
 const DRAFT_LABEL = '<span class="dlw-doc-draft">Draft</span>'
 const DRAFT_NOTE =
   '_Entries marked "Draft" are not yet published and do not appear on the live site._'

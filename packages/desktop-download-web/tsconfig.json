@@ -12,8 +12,8 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
-    "types": ["node"]
+    "types": ["node", "vite/client", "@docusaurus/module-type-aliases", "@docusaurus/theme-classic"]
   },
-  "include": ["src", "test", "vite.config.ts"],
-  "exclude": ["node_modules", "dist"]
+  "include": ["src", "test", "docusaurus.config.ts", "sidebars.ts", "vitest.config.ts"],
+  "exclude": ["node_modules", "dist", ".docusaurus"]
 }

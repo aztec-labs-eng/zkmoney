@@ -1,38 +1,109 @@
-/* download.zk.money — one static page. Tokens and typography come from the design system
-   (styles.css); only layout lives here. */
+/* docs.zk.money and download.zk.money. Tokens and the Sen font come from the design system
+   (styles.css); Docusaurus's Infima theme reads them here. The site is dark only. */
 
-* {
-  box-sizing: border-box;
+html[data-theme="dark"] {
+  --ifm-color-primary: #ad33ff;
+  --ifm-color-primary-dark: #a01aff;
+  --ifm-color-primary-darker: #9a0dff;
+  --ifm-color-primary-darkest: #7f00d6;
+  --ifm-color-primary-light: #ba4dff;
+  --ifm-color-primary-lighter: #c05aff;
+  --ifm-color-primary-lightest: #d080ff;
+  --ifm-background-color: var(--surface-dark, #070707);
+  --ifm-background-surface-color: var(--surface-dark, #070707);
+  --ifm-font-color-base: var(--text-secondary, #bfc2d7);
+  --ifm-heading-color: var(--text-primary, #fdfdfd);
+  --ifm-font-family-base: var(--font-body);
+  --ifm-heading-font-family: var(--font-display);
+  --ifm-font-family-monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ifm-link-color: var(--text-primary, #fdfdfd);
+  --ifm-link-hover-color: var(--text-primary, #fdfdfd);
+  --ifm-toc-border-color: var(--border-hairline, rgba(255, 255, 255, 0.08));
+  --ifm-hr-background-color: rgba(255, 255, 255, 0.12);
+  --ifm-table-border-color: rgba(255, 255, 255, 0.1);
+  --ifm-table-stripe-background: transparent;
+  --ifm-code-background: rgba(255, 255, 255, 0.08);
+  --ifm-code-font-size: 90%;
+  --ifm-navbar-background-color: rgba(7, 7, 7, 0.85);
+  --ifm-navbar-shadow: 0 1px 0 var(--border-hairline, rgba(255, 255, 255, 0.08));
+  --ifm-navbar-link-color: var(--text-secondary, #bfc2d7);
+  --ifm-navbar-link-hover-color: var(--text-primary, #fdfdfd);
+  --ifm-menu-color: var(--text-secondary, #bfc2d7);
+  --ifm-menu-color-active: var(--text-primary, #fdfdfd);
+  --ifm-menu-color-background-active: rgba(255, 255, 255, 0.09);
+  --ifm-menu-color-background-hover: rgba(255, 255, 255, 0.06);
+  --ifm-pagination-nav-color-hover: var(--text-primary, #fdfdfd);
+  --docusaurus-highlighted-code-line-bg: rgba(255, 255, 255, 0.08);
+  --search-local-modal-background: var(--surface-sheet, #212121);
+  --search-local-hit-background: var(--surface-raised, #2c2c2c);
 }
+
+.navbar {
+  backdrop-filter: blur(12px);
+}
+
+.navbar__title {
+  color: var(--text-primary, #fdfdfd);
+}
+
+/* Article links read as the old pages did: white, underlined, with room under the line. */
+.markdown a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.markdown strong {
+  color: var(--text-primary, #fdfdfd);
+}
+
+/* The sidebar's group titles: labels, not links, as every group stays open. */
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible,
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible:hover {
+  background: none;
+}
+
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
+  background: none;
+  color: var(--text-muted, #8b8fa8);
+  cursor: default;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.theme-doc-sidebar-item-category-level-1 > .menu__list {
+  padding-left: 0;
+}
+
+.theme-doc-sidebar-item-category-level-1 + .theme-doc-sidebar-item-category-level-1 {
+  margin-top: 12px;
+}
+
+/* A docs table reads like the enclave images table: left-aligned, one hairline a row. */
+.markdown th {
+  text-align: left;
+}
+
+/* A flag or a mode is one token: it wraps the cell, never itself. */
+.markdown td code {
+  white-space: nowrap;
+}
+
+/* ---- Download page ----------------------------------------------------- */
 
 .dlw-page .zkm-type-caption,
 .dlw-page .zkm-type-caption-med {
   font-size: 14px;
 }
 
-html,
-body {
-  margin: 0;
-  background: var(--surface-dark, #070707);
-  color: var(--text-primary, #fdfdfd);
-  font-family: var(--font-body, "Sen", sans-serif);
-  -webkit-font-smoothing: antialiased;
-}
-
-html {
-  color-scheme: dark;
-  -webkit-text-size-adjust: 100%;
-}
-
-body {
-  touch-action: manipulation;
-}
-
 .dlw-page {
   position: relative;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--ifm-navbar-height));
   overflow: clip;
 }
 
@@ -69,6 +140,8 @@ body {
 
 .dlw-main {
   position: relative;
+  width: 100%;
+  min-width: 0;
   max-width: 780px;
   margin: 0 auto;
   padding: 96px var(--space-24, 24px) 64px;
@@ -139,6 +212,8 @@ body {
 
 .dlw-primary:hover {
   filter: brightness(1.08);
+  color: var(--text-primary, #fdfdfd);
+  text-decoration: none;
 }
 
 .dlw-primary:active {
@@ -196,6 +271,7 @@ body {
 /* ---- Verify ------------------------------------------------------------ */
 
 .dlw-verify {
+  min-width: 0;
   padding: var(--space-24, 24px);
   border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
   border-radius: var(--radius-16, 16px);
@@ -280,194 +356,7 @@ body {
   }
 }
 
-/* ---- Doc pages ---------------------------------------------------------- */
-
-.dlw-main--doc {
-  max-width: 1000px;
-  padding-top: 56px;
-  gap: var(--space-16, 16px);
-}
-
-.dlw-doc-layout {
-  display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
-  gap: var(--space-40, 40px);
-  align-items: start;
-}
-
-.dlw-doc-nav {
-  position: sticky;
-  top: 56px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-24, 24px);
-  max-height: calc(100vh - 56px - var(--space-24, 24px));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  /* Room for the links' hover background, which sits 10px left of the text. */
-  margin-left: -10px;
-  padding-left: 10px;
-}
-
-/* ---- Docs search -------------------------------------------------------- */
-
-.dlw-doc-search {
-  width: 100%;
-  box-sizing: border-box;
-  padding: var(--space-8, 8px) var(--space-12, 12px);
-  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.12));
-  border-radius: var(--radius-8, 8px);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-primary, #fdfdfd);
-  font-family: inherit;
-}
-
-.dlw-doc-search::placeholder {
-  color: var(--text-tertiary, #8a8a8a);
-}
-
-.dlw-doc-search:focus {
-  outline: none;
-  border-color: rgba(255, 255, 255, 0.28);
-}
-
-.dlw-doc-search__empty {
-  margin: 0;
-  color: var(--text-tertiary, #8a8a8a);
-}
-
-.dlw-doc-search__hits {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12, 12px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dlw-doc-search__hit {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-8, 8px) var(--space-12, 12px);
-  border-radius: var(--radius-8, 8px);
-  color: var(--text-secondary, #bfc2d7);
-  text-decoration: none;
-}
-
-.dlw-doc-search__hit:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.dlw-doc-search__label {
-  color: var(--text-primary, #fdfdfd);
-}
-
-/* A URL or an environment variable in a snippet wraps rather than running into the page. */
-.dlw-doc-search__snippet {
-  overflow-wrap: anywhere;
-  color: var(--text-tertiary, #8a8a8a);
-}
-
-.dlw-doc-nav__group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8, 8px);
-}
-
-.dlw-doc-nav__title {
-  margin: 0;
-  color: var(--text-tertiary, #8a8a8a);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.dlw-doc-nav__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dlw-doc-nav__link {
-  display: block;
-  padding: 6px 10px;
-  margin-left: -10px;
-  border-radius: 6px;
-  color: var(--text-secondary, #c9c9c9);
-  text-decoration: none;
-  font-size: 14px;
-  line-height: 1.4;
-}
-
-.dlw-doc-nav__link:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-primary, #fdfdfd);
-}
-
-.dlw-doc-nav__link[aria-current="page"] {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--text-primary, #fdfdfd);
-}
-
-/* The one sidebar link that leaves the docs says so. */
-.dlw-doc-nav__out {
-  color: var(--text-tertiary, #8a8a8a);
-}
-
-@media (max-width: 860px) {
-  .dlw-doc-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-24, 24px);
-  }
-
-  .dlw-doc-nav {
-    position: static;
-    max-height: none;
-    overflow-y: visible;
-  }
-}
-
-.dlw-doc {
-  line-height: 1.65;
-  color: var(--text-secondary, #c9c9c9);
-  font-size: 15px;
-}
-
-.dlw-doc h1,
-.dlw-doc h2,
-.dlw-doc h3 {
-  color: var(--text-primary, #fdfdfd);
-  line-height: 1.25;
-  margin: 1.8em 0 0.6em;
-}
-
-.dlw-doc h1 {
-  font-size: 32px;
-  margin-top: 0;
-}
-
-.dlw-doc h2 {
-  font-size: 22px;
-}
-
-.dlw-doc h3 {
-  font-size: 17px;
-}
-
-.dlw-doc p,
-.dlw-doc ul,
-.dlw-doc ol {
-  margin: 0 0 1em;
-}
-
-.dlw-doc li {
-  margin-bottom: 0.4em;
-}
+/* ---- Doc pages --------------------------------------------------------- */
 
 .dlw-doc-draft {
   display: inline-block;
@@ -481,83 +370,6 @@ body {
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-
-.dlw-doc strong {
-  color: var(--text-primary, #fdfdfd);
-}
-
-.dlw-doc a {
-  color: var(--text-primary, #fdfdfd);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.dlw-doc code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9em;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
-  padding: 1px 5px;
-}
-
-.dlw-doc pre {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  padding: var(--space-12, 12px) var(--space-16, 16px);
-  overflow-x: auto;
-  margin: 0 0 1em;
-}
-
-.dlw-doc pre code {
-  background: none;
-  padding: 0;
-  font-size: 13px;
-}
-
-.dlw-doc hr {
-  border: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
-  margin: var(--space-32, 32px) 0;
-}
-
-.dlw-doc blockquote {
-  border-left: 3px solid rgba(255, 255, 255, 0.2);
-  margin: 0 0 1em;
-  padding-left: var(--space-16, 16px);
-}
-
-/* A wide table scrolls in place rather than dragging the column out of shape. */
-.dlw-table-scroll {
-  overflow-x: auto;
-  margin: var(--space-16, 16px) 0 var(--space-32, 32px);
-}
-
-/* A docs table reads like the enclave images table below it: left-aligned, one hairline a row. */
-.dlw-doc table {
-  width: auto;
-  min-width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.dlw-doc th,
-.dlw-doc td {
-  text-align: left;
-  vertical-align: top;
-  padding: var(--space-8, 8px) var(--space-16, 16px) var(--space-8, 8px) 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.dlw-doc th {
-  color: var(--text-primary, #fdfdfd);
-  font-weight: 500;
-}
-
-/* A flag or a mode is one token: it wraps the cell, never itself. */
-.dlw-doc td code {
-  white-space: nowrap;
 }
 
 .dlw-images {
