@@ -30,7 +30,8 @@ const VAULT_READ_MS = 12_000
 const PROVE = { timeout: 480_000 }
 
 const step = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true })
-const logged = (page: Page, text: string | RegExp) => page.getByRole("listitem").filter({ hasText: text })
+const logged = (page: Page, text: string | RegExp) =>
+  page.getByRole("listitem").filter({ hasText: text })
 
 /** Presses a step and waits for the line it logs. */
 async function run(page: Page, name: string, line: string | RegExp, timeout = 60_000) {
@@ -43,9 +44,9 @@ async function vaultShows(page: Page, text: string) {
   await expect
     .poll(async () => {
       await mineBlocks(1)
-      await step(page, "Read the vault balances").click()
-      await expect(step(page, "Read the vault balances")).toBeEnabled({ timeout: 60_000 })
-      return page.getByText(/^Vault: 0x/).innerText()
+      await step(page, "Refresh balances").click()
+      await expect(step(page, "Refresh balances")).toBeEnabled({ timeout: 60_000 })
+      return page.getByRole("group", { name: /^Available/ }).getAttribute("aria-label")
     }, CHAIN_POLL)
     .toContain(text)
 }
@@ -76,11 +77,11 @@ test("card: the account applies, gets a card, funds its vault and pays a purchas
   await run(page, "Read the application status", "Application: approved")
   await run(page, "Issue or read the card", /Card .+, last 4 \d{4}, active/)
 
-  await run(page, "Deploy the vault", "The vault is deployed in transaction 0x", PROVE.timeout)
-  await run(page, "Register the vault with the card service", "The card service answered: added")
+  await run(page, "Deploy", "The vault is deployed in transaction 0x", PROVE.timeout)
+  await run(page, "Register with the card service", "The card service answered: added")
 
   await page.getByLabel("Deposit, in dollars").fill(String(DEPOSIT_DOLLARS))
-  await run(page, "Deposit from the primary balance", "The deposit is in transaction 0x", PROVE.timeout)
+  await run(page, "Deposit", "The deposit is in transaction 0x", PROVE.timeout)
   await vaultShows(page, "Available $200.00 · held $0.00")
 
   await page.waitForTimeout(VAULT_READ_MS)

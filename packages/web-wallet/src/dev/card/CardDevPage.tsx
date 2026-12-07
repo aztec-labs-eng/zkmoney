@@ -3,7 +3,7 @@
  * one step of `cardSandbox.ts` and writes its answer to the log. The page keeps nothing: the cards come from the
  * cardholder API, and the vault of a card comes from the account secret and the card ID.
  */
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import { usdAtomicFloor, usdFromCents } from "@obsidion/wallet-features/format"
@@ -17,6 +17,7 @@ import {
   SANDBOX_COUNTRY,
   type CardSandbox,
   type CardSandboxEnv,
+  type WithdrawalRequest,
 } from "./cardSandbox"
 import copy from "./CardDevPage.copy"
 import styles from "./CardDevPage.module.css"
@@ -57,7 +58,12 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
   const [account, setAccount] = useState<string>()
   const [cards, setCards] = useState<Card[]>([])
   const [cardId, setCardId] = useState<string>()
-  const [vault, setVault] = useState<{ address: string; balances?: VaultBalances }>()
+  const [vault, setVault] = useState<{
+    address: string
+    balances?: VaultBalances
+    request?: WithdrawalRequest
+  }>()
+  const [withdrawDollars, setWithdrawDollars] = useState("100")
   const [rows, setRows] = useState<CardTransactionRow[]>()
   const [depositDollars, setDepositDollars] = useState("200")
   const [purchaseDollars, setPurchaseDollars] = useState("40")
@@ -119,19 +125,45 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
       {label}
     </button>
   )
-  /** A step that needs the selected card. */
+  /** A step that needs the selected card: disabled until a card is in use. */
   const cardStep = (
     label: string,
     work: (sandbox: CardSandbox, selected: Card) => Promise<string | void>,
-  ) => card && step(label, (sandbox) => work(sandbox, card))
+  ) =>
+    card ? (
+      step(label, (sandbox) => work(sandbox, card))
+    ) : (
+      <button type="button" className={styles.button} disabled>
+        {label}
+      </button>
+    )
 
   const readBalances = async (sandbox: CardSandbox, selected: Card) => {
     setVault({
       address: await sandbox.vaultAddress(selected),
       balances: await sandbox.balances(selected),
+      request: await sandbox.withdrawalRequest(selected),
     })
   }
   const usd = (cents: number) => usdFromCents(BigInt(cents))
+
+  // On load: the cards, then the transactions and the vault of the card in use. A failure shows in the log.
+  const load = useRef(() =>
+    run(copy.load, async (sandbox) => {
+      const listed = await sandbox.listCards()
+      keep(listed)
+      const selected = listed.find((entry) => entry.status === "active") ?? listed[0]
+      if (!selected) return
+      setRows(await sandbox.transactions(selected))
+      await readBalances(sandbox, selected)
+    }),
+  )
+  const loaded = useRef(false)
+  useEffect(() => {
+    if (loaded.current) return
+    loaded.current = true
+    load.current()
+  }, [])
 
   return (
     <>
@@ -194,7 +226,7 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
             return fmt(copy.done.card, issued)
           })}
         </div>
-        {cards.length === 0 && <p className={styles.note}>{copy.noCard}</p>}
+        {cards.length === 0 && <p className={styles.note}>{busy ? copy.working : copy.noCard}</p>}
         {cards.length > 0 && (
           <ul className={styles.list}>
             {cards.map((entry) => (
@@ -218,43 +250,101 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
       </Section>
 
       <Section title={copy.section.vault}>
-        <div className={styles.row}>
-          {cardStep(copy.deploy, async (sandbox, selected) =>
-            fmt(copy.done.deployed, { txHash: await sandbox.deployVault(selected) }),
-          )}
-          {cardStep(copy.register, async (sandbox, selected) =>
-            fmt(copy.done.registered, { result: await sandbox.registerVault(selected) }),
-          )}
-          <label className={styles.amount}>
-            {copy.depositLabel}
-            <input
-              aria-label={copy.depositAmount}
-              inputMode="decimal"
-              value={depositDollars}
-              onChange={(event) => setDepositDollars(event.target.value)}
-            />
-          </label>
-          {cardStep(copy.deposit, async (sandbox, selected) => {
-            const cents = centsOf(depositDollars)
-            const txHash = await sandbox.deposit(selected, centsToUnits(cents))
-            await readBalances(sandbox, selected)
-            return fmt(copy.done.deposited, { txHash })
-          })}
-          {cardStep(copy.balances, readBalances)}
-        </div>
+        {!vault && <p className={styles.note}>{card ? copy.noVault : copy.needCard}</p>}
         {vault && (
-          <p className={styles.note}>
-            {fmt(copy.vault, { address: vault.address })}
-            <br />
+          <>
             {vault.balances && (
-              <strong>
-                {fmt(copy.vaultBalances, {
+              <div
+                role="group"
+                className={styles.balances}
+                aria-label={fmt(copy.vaultBalances, {
                   available: usdAtomicFloor(vault.balances.available),
                   held: usdAtomicFloor(vault.balances.held),
                   refunds: usdAtomicFloor(vault.balances.unusedRefunds),
                 })}
-              </strong>
+              >
+                {(
+                  [
+                    [copy.available, vault.balances.available],
+                    [copy.held, vault.balances.held],
+                    [copy.unusedRefunds, vault.balances.unusedRefunds],
+                  ] as const
+                ).map(([label, amount]) => (
+                  <div key={label} className={styles.balance}>
+                    <span className={styles.factLabel}>{label}</span>
+                    <span className={styles.factValue}>{usdAtomicFloor(amount)}</span>
+                  </div>
+                ))}
+              </div>
             )}
+            <span className={styles.mono}>{fmt(copy.vault, { address: vault.address })}</span>
+          </>
+        )}
+        <div className={styles.lines}>
+          <span className={styles.lineLabel}>{copy.line.setUp}</span>
+          <div className={styles.row}>
+            {cardStep(copy.deploy, async (sandbox, selected) =>
+              fmt(copy.done.deployed, { txHash: await sandbox.deployVault(selected) }),
+            )}
+            {cardStep(copy.register, async (sandbox, selected) =>
+              fmt(copy.done.registered, { result: await sandbox.registerVault(selected) }),
+            )}
+            {cardStep(copy.balances, readBalances)}
+          </div>
+
+          <span className={styles.lineLabel}>{copy.line.deposit}</span>
+          <div className={styles.row}>
+            <label className={styles.amount}>
+              $
+              <input
+                aria-label={copy.depositAmount}
+                inputMode="decimal"
+                value={depositDollars}
+                onChange={(event) => setDepositDollars(event.target.value)}
+              />
+            </label>
+            {cardStep(copy.deposit, async (sandbox, selected) => {
+              const cents = centsOf(depositDollars)
+              const txHash = await sandbox.deposit(selected, centsToUnits(cents))
+              await readBalances(sandbox, selected)
+              return fmt(copy.done.deposited, { txHash })
+            })}
+          </div>
+
+          <span className={styles.lineLabel}>{copy.line.withdraw}</span>
+          <div className={styles.row}>
+            <label className={styles.amount}>
+              $
+              <input
+                aria-label={copy.withdrawAmount}
+                inputMode="decimal"
+                value={withdrawDollars}
+                onChange={(event) => setWithdrawDollars(event.target.value)}
+              />
+            </label>
+            {cardStep(copy.requestWithdrawal, async (sandbox, selected) => {
+              const cents = centsOf(withdrawDollars)
+              const sent = await sandbox.requestWithdrawal(selected, centsToUnits(cents))
+              await readBalances(sandbox, selected)
+              return fmt(copy.done.withdrawalRequested, { ...sent, amount: usd(cents) })
+            })}
+            {step(copy.skipDelay, async (sandbox) => {
+              await sandbox.skipWithdrawDelay()
+              return copy.done.delaySkipped
+            })}
+            {cardStep(copy.withdraw, async (sandbox, selected) => {
+              const txHash = await sandbox.withdraw(selected)
+              await readBalances(sandbox, selected)
+              return fmt(copy.done.withdrawn, { txHash })
+            })}
+          </div>
+        </div>
+        {vault?.request && (
+          <p className={styles.note}>
+            {fmt(copy.withdrawalRequest, {
+              amount: usdAtomicFloor(BigInt(vault.request.amount)),
+              blockNumber: vault.request.blockNumber,
+            })}
           </p>
         )}
       </Section>

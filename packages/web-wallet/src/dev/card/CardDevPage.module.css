@@ -144,6 +144,34 @@
   opacity: 0.45;
 }
 
+/* The three amounts of the vault. */
+.balances {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-8);
+}
+.balance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 10px 12px;
+  border-radius: var(--radius-12);
+  background: rgba(var(--ink-rgb), 0.05);
+}
+
+/* Lines of steps, each with its name in the first column. */
+.lines {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-12) var(--space-16);
+  align-items: center;
+}
+.lineLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 /* A dollar amount with its label in front. */
 .amount {
   display: inline-flex;
@@ -239,7 +267,8 @@
 }
 
 @media (max-width: 560px) {
-  .facts {
+  .facts,
+  .lines {
     grid-template-columns: 1fr;
   }
 }

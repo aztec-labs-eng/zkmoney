@@ -10,6 +10,7 @@
  *   its direct caller, so the ClaimFPC, which dispatches a sponsored send's calls itself, cannot send them.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { BlockNumber } from "@aztec-labs/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { WalletError } from "@obsidion/core/errors"
 import { accountKitOf, type Session } from "@obsidion/front-core"
@@ -33,7 +34,12 @@ import {
   vaultCommitment,
   vaultKeysOf,
   vaultRegistration,
+  vaultSpendData,
+  withdrawalCall,
+  withdrawalRequestCall,
+  WITHDRAW_DELAY,
   type Card,
+  type VaultCall,
 } from "@zkmoney-card/wallet"
 
 /** The proof of `@zkmoney-card/cardholder-api/testing`, which the false KYC verifier of the sandbox accepts. */
@@ -52,6 +58,18 @@ export function cardSandboxEnv(): CardSandboxEnv | undefined {
   const registry = import.meta.env.VITE_CARD_REGISTRY as string | undefined
   const cardService = import.meta.env.VITE_CARD_SERVICE_ACCOUNT as string | undefined
   return registry && cardService ? { registry, cardService } : undefined
+}
+
+/** The node of the sandbox, which also serves the debug calls that move the chain time. */
+const NODE_URL = (import.meta.env.VITE_NODE_URL as string | undefined) ?? "http://localhost:8080"
+
+/**
+ * The withdrawal request of a vault: `withdraw` needs the block of the request. The page keeps it in memory, so a
+ * reload loses it, and a new request then replaces the lost one.
+ */
+export interface WithdrawalRequest {
+  blockNumber: number
+  amount: string
 }
 
 export const centsToUnits = (cents: number) => BigInt(cents) * TOKEN_UNITS_PER_CENT
@@ -129,6 +147,43 @@ export async function openCardSandbox(session: Session, env: CardSandboxEnv) {
     return vault
   }
 
+  /** The open withdrawal request of each vault, by vault address. */
+  const requests = new Map<string, WithdrawalRequest>()
+
+  type Resolver = Awaited<ReturnType<typeof account.makeSpendMetadataResolver>>
+  /**
+   * Sends a vault call that moves tokens. The token call is nested in the vault call, so it is an `outerCall`
+   * operation, and the enclave signs its effects as for any token transaction.
+   */
+  const sendTokenCall = async (call: VaultCall, resolveSpendMetadata: Resolver) => {
+    const { paymentMethod } = await sponsoredFee()
+    const { batchCall, sendOpts } = await buildTeeOperation(
+      { wallet, node: wallet.node, paymentMethod },
+      call.from,
+      {
+        tokenContract: token,
+        signer: await session.teeSigner.ready(),
+        operations: [
+          {
+            kind: "outerCall",
+            interaction: call.interaction,
+            authwits: call.authWitnesses,
+            additionalScopes: call.additionalScopes,
+          },
+        ],
+        buildOperationCall: (op, capsules) => {
+          if (op.kind !== "outerCall") throw new WalletError("invariant", `operation ${op.kind}`)
+          return op.interaction.with({ capsules, authWitnesses: op.authwits ?? [] })
+        },
+        resolveSpendMetadata,
+        // A balance that came in as a deposit is spent from its deposit claims.
+        resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
+      },
+    )
+    const { receipt } = await batchCall.send({ from: call.from, ...sendOpts })
+    return receipt.txHash.toString()
+  }
+
   return {
     cardholder: cardholder.toString(),
     isEligible: () => client.isEligible(SANDBOX_COUNTRY),
@@ -191,32 +246,68 @@ export async function openCardSandbox(session: Session, env: CardSandboxEnv) {
     deposit: async (card: Card, amount: bigint) => {
       const vault = await vaultOf(card.cardId)
       const call = await depositCall(wallet, vault, token, amount)
-      const { paymentMethod } = await sponsoredFee()
-      const { batchCall, sendOpts } = await buildTeeOperation(
-        { wallet, node: wallet.node, paymentMethod },
-        call.from,
-        {
-          tokenContract: token,
-          signer: await session.teeSigner.ready(),
-          operations: [
-            {
-              kind: "outerCall",
-              interaction: call.interaction,
-              authwits: call.authWitnesses,
-              additionalScopes: call.additionalScopes,
-            },
-          ],
-          buildOperationCall: (op, capsules) => {
-            if (op.kind !== "outerCall") throw new WalletError("invariant", `operation ${op.kind}`)
-            return op.interaction.with({ capsules, authWitnesses: op.authwits ?? [] })
-          },
-          resolveSpendMetadata: await account.makeSpendMetadataResolver(),
-          // A balance that came in as a deposit is spent from its deposit claims.
-          resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
-        },
+      return sendTokenCall(call, await account.makeSpendMetadataResolver())
+    },
+
+    /** The withdrawal request that the page sent for the vault and has not finished. */
+    withdrawalRequest: async (card: Card) =>
+      requests.get((await vaultOf(card.cardId)).instance.address.toString()),
+
+    /** Asks the vault for a withdrawal of `amount` token units. A new request replaces the one before. */
+    requestWithdrawal: async (card: Card, amount: bigint) => {
+      const vault = await vaultOf(card.cardId)
+      const call = withdrawalRequestCall(vault, amount)
+      const { receipt } = await call.interaction.send({
+        from: call.from,
+        additionalScopes: call.additionalScopes,
+        fee: await sponsoredFee(),
+      })
+      if (receipt.blockNumber === undefined) {
+        throw new WalletError("unknown", `the request ${receipt.txHash.toString()} is in no block`)
+      }
+      const request = { blockNumber: Number(receipt.blockNumber), amount: amount.toString() }
+      requests.set(vault.instance.address.toString(), request)
+      return { txHash: receipt.txHash.toString(), ...request }
+    },
+
+    /** Moves the chain time past the withdraw delay, which only a local network's node does. */
+    skipWithdrawDelay: async () => {
+      const response = await fetch(NODE_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "nodeDebug_warpL2TimeAtLeastBy",
+          params: [Number(WITHDRAW_DELAY) + 1],
+        }),
+      })
+      const text = await response.text()
+      const error = (JSON.parse(text) as { error?: { message?: string } }).error
+      if (!response.ok || error) throw new WalletError("unknown", error?.message ?? text)
+    },
+
+    /**
+     * Finishes the requested withdrawal: the vault sends the amount to the primary balance. The spent note is the
+     * vault's, so the enclave gets the vault's spend data for it.
+     */
+    withdraw: async (card: Card) => {
+      const vault = await vaultOf(card.cardId)
+      const address = vault.instance.address
+      const request = requests.get(address.toString())
+      if (!request)
+        throw new WalletError("unknown", "the page has no withdrawal request of the vault")
+      const ofAccount = await account.makeSpendMetadataResolver()
+      const ofVault = await vaultSpendData(vault)
+      const txHash = await sendTokenCall(
+        withdrawalCall(vault, BlockNumber(request.blockNumber)),
+        async (nullified) =>
+          nullified.owner.equals(address)
+            ? { creationTxHash: nullified.creationTxHash, ...ofVault }
+            : ofAccount(nullified),
       )
-      const { receipt } = await batchCall.send({ from: call.from, ...sendOpts })
-      return receipt.txHash.toString()
+      requests.delete(address.toString())
+      return txHash
     },
 
     balances: async (card: Card) => readVaultBalances(await vaultOf(card.cardId)),
