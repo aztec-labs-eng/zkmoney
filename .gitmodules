@@ -7,3 +7,6 @@
 	url = https://github.com/aztec-labs-eng/ci3.git
 	branch = main
 	shallow = true
+[submodule "vendor/aztec-relay"]
+	path = vendor/aztec-relay
+	url = git@github.com:aztec-labs-eng/aztec-relay.git
