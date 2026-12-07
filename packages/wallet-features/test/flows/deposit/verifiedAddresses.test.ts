@@ -477,19 +477,20 @@ describe("verifiedAddresses", () => {
     expect(world.sent).toEqual([])
   })
 
-  it("authorizes nothing ahead of a deadline or for a balance while no credential covers the new deadline", async () => {
+  it("authorizes nothing ahead of a deadline or for a balance while no credential covers the new deadline, yet broadcasts under the live one", async () => {
     const backend = await pooled()
     const world = chain()
-    world.state.held = OUTBOX
+    world.state.held = LOG
     await openPage(backend, world).run()
     const later = verifiedDeadline(NOW) * 1000 - DAY_MS
     world.state.credential = { validUntil: verifiedDeadline(later) - 1 }
     world.state.now = later
+    world.state.held = OUTBOX
     const restored = openPage(await funded(500n), world)
 
     await openPage(backend, world).run()
     await restored.run()
 
-    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "outbox"])
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "log", "outbox"])
   })
 })

@@ -170,26 +170,31 @@ function authorizationDue(
   return admits < limit && credit !== undefined && admits < credit
 }
 
-/** What `record` needs this Task to do at `now`, if anything. */
+/**
+ * What `record` needs this Task to do at `now`: a new authorization, a witness read for its newest,
+ * or both, in that order. The witness read stands whether or not the authorization can be made.
+ */
 function nextStep(
   record: SipaDeposit,
   state: (operationId: string) => OperationState,
   now: number,
   rule: StepRule,
-):
-  | { kind: "authorize"; /** The newest authorized deadline, Unix seconds. */ until?: number }
-  | { kind: "witness"; authorization: VerifiedAuthorization }
-  | undefined {
+): {
+  /** Set when one is due; `until` is the newest authorized deadline, Unix seconds. */
+  authorize?: { until?: number }
+  witness?: VerifiedAuthorization
+} {
   const live = record.verified!.authorizations.filter((a) => a.deadline * 1000 > now)
   const newest = live.at(-1)
-  if (newest && !newest.authorized && !ended(state(newest.operationId))) return undefined
+  if (newest && !newest.authorized && !ended(state(newest.operationId))) return {}
   const authorized = live.filter((a) => a.authorized).at(-1)
-  if (authorizationDue(record, authorized, now, rule))
-    return { kind: "authorize", until: authorized?.deadline }
-  if (!authorized || authorized !== newest) return undefined
+  const authorize = authorizationDue(record, authorized, now, rule)
+    ? { until: authorized?.deadline }
+    : undefined
+  if (!authorized || authorized !== newest) return { authorize }
   const jobs = [authorized.log, authorized.outbox]
-  if (jobs.some((job) => job && !job.landed && !ended(state(job.operationId)))) return undefined
-  return authorized.outbox?.landed ? undefined : { kind: "witness", authorization: authorized }
+  if (jobs.some((job) => job && !job.landed && !ended(state(job.operationId)))) return { authorize }
+  return { authorize, witness: authorized.outbox?.landed ? undefined : authorized }
 }
 
 /**
@@ -338,27 +343,28 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
           })
         // A read serves an address with no broadcast landed before one that waits for its Outbox
         // witness, which can take an epoch's proof or never come.
-        const waits = ({ next }: (typeof steps)[number]) =>
-          next?.kind === "witness" && next.authorization.log?.landed ? 1 : 0
+        const waits = ({ next }: (typeof steps)[number]) => (next.witness?.log?.landed ? 1 : 0)
         for (const { record, next } of steps.sort((a, b) => waits(a) - waits(b))) {
-          if (next?.kind === "authorize") {
+          if (next.authorize) {
             const deadline = await deps.authorizedUntil(now, signal)
-            // One under the same deadline would admit no more than the newest.
-            if (deadline === undefined || (next.until ?? 0) >= deadline) continue
-            await send(
-              record,
-              { prefix: "authorize", flow: "authorize" },
-              (operationId, maxAmount: bigint) => ({
-                type: "verifiedAuthorizing",
-                authorization: { operationId, deadline, maxAmount: maxAmount.toString() },
-              }),
-              (attempt) => sends.authorize(record, routes, deadline, attempt),
-            )
-            return true
+            // One under the same deadline would admit no more than the newest; with none, the
+            // witness read below still goes on.
+            if (deadline !== undefined && (next.authorize.until ?? 0) < deadline) {
+              await send(
+                record,
+                { prefix: "authorize", flow: "authorize" },
+                (operationId, maxAmount: bigint) => ({
+                  type: "verifiedAuthorizing",
+                  authorization: { operationId, deadline, maxAmount: maxAmount.toString() },
+                }),
+                (attempt) => sends.authorize(record, routes, deadline, attempt),
+              )
+              return true
+            }
           }
-          if (next?.kind !== "witness" || reads === 0) continue
+          const authorization = next.witness
+          if (!authorization || reads === 0) continue
           reads--
-          const { authorization } = next
           const held = await deps.witness(authorization.operationId).read(signal)
           if (held.kind === "none") continue
           const job = authorization[held.kind]
