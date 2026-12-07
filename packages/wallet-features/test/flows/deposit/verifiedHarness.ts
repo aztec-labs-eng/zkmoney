@@ -290,7 +290,8 @@ export async function funded(
 ): Promise<MemoryBackend> {
   const backend = memoryBackend()
   let now = authorization?.at ?? NOW
-  const store = createSipaDeposits({ db: openDatabase(backend), account: true, now: () => now })
+  const db = openDatabase(backend)
+  const store = createSipaDeposits({ db, account: true, now: () => now })
   const { slot: _, ...restored } = fields(SIPA, 1, sipaFactory)
   await store.apply(SIPA, {
     type: "discovered",
@@ -305,6 +306,10 @@ export async function funded(
       authorization: { operationId, deadline, maxAmount },
     })
     await store.apply(SIPA, { type: "verifiedSettled", operationId })
+    const operations = createOperations({ db, now: () => now })
+    await operations.begin({ operationId, flow: "authorize", summary: "authorize" })
+    await operations.apply(operationId, { type: "sent", txHash: `0x${"0e".repeat(32)}` })
+    await operations.apply(operationId, { type: "settled", at: now })
   }
   now = NOW
   await store.apply(SIPA, {

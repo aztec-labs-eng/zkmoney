@@ -232,6 +232,16 @@ describe("verifiedAddresses", () => {
     },
   )
 
+  it("sends no authorization under the deadline the newest already has, yet broadcasts its witness", async () => {
+    const world = chain()
+    world.state.held = LOG
+    const page = openPage(await funded(500n, { at: NOW - 60_000, maxAmount: 100n }), world)
+
+    await page.run()
+
+    expect(world.sent).toEqual([{ step: "log", notify: true }])
+  })
+
   it("authorizes no funded address that another factory derived on the same table", async () => {
     const world = chain()
     world.state.held = LOG
