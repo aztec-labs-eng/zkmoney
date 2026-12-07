@@ -234,34 +234,34 @@ describe("verifiedAddresses", () => {
     expect(world.to.slice(4)).toEqual([NEXT, NEXT])
   })
 
-  it.each<[string, Parameters<typeof funded>[1]]>([
-    ["restored from the chain", undefined],
-    ["whose authorization expired", { at: NOW - 10 * DAY_MS, maxAmount: LIMIT }],
-    ["above its authorization's amount", { at: NOW - DAY_MS, maxAmount: 100n }],
+  it.each<[string, Parameters<typeof funded>[1], string[]]>([
+    ["restored from the chain", undefined, ["authorize", "log"]],
+    [
+      "whose authorization expired",
+      { at: NOW - 10 * DAY_MS, maxAmount: LIMIT },
+      ["authorize", "log"],
+    ],
+    [
+      "authorized a day ago for less than it holds",
+      { at: NOW - DAY_MS, maxAmount: 100n },
+      ["authorize", "log"],
+    ],
+    // An authorization under the deadline its newest already has would admit no more.
+    ["authorized today for less than it holds", { at: NOW - 60_000, maxAmount: 100n }, ["log"]],
   ])(
-    "authorizes and broadcasts an address outside the pool %s once it holds a balance",
-    async (_, authorization) => {
+    "takes the due steps of a funded address outside the pool %s",
+    async (_, authorization, steps) => {
       const world = chain()
       world.state.held = LOG
       const page = openPage(await funded(500n, authorization), world)
 
       await page.run()
 
-      expect(world.sent.map((s) => s.step)).toEqual(["authorize", "log"])
-      expect(world.to).toEqual([SIPA, SIPA])
+      expect(world.sent.map((s) => s.step)).toEqual(steps)
+      expect(world.to).toEqual(steps.map(() => SIPA))
       expect(await page.ready()).toEqual({ kind: "none" })
     },
   )
-
-  it("sends no authorization under the deadline the newest already has, yet broadcasts its witness", async () => {
-    const world = chain()
-    world.state.held = LOG
-    const page = openPage(await funded(500n, { at: NOW - 60_000, maxAmount: 100n }), world)
-
-    await page.run()
-
-    expect(world.sent).toEqual([{ step: "log", notify: true }])
-  })
 
   it("authorizes no funded address that another factory derived on the same table", async () => {
     const world = chain()
