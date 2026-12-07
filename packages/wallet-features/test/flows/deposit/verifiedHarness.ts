@@ -21,7 +21,6 @@ import {
   verifiedSipaSet,
   type MemoryBackend,
   type Operations,
-  type Runtime,
   type SipaDeposits,
   type VerifiedRoutes,
 } from "@obsidion/front-core/headless"
@@ -33,7 +32,11 @@ import {
   type VerifiedSends,
 } from "../../../src/flows/deposit/verifiedAddresses"
 import { selectVerifiedReady } from "../../../src/flows/verified/verifiedReady"
-import { CREDENTIAL_FLOW, issuedSince } from "../../../src/flows/verified/verifyFlow"
+import {
+  CREDENTIAL_FLOW,
+  issuedSince,
+  readCredentialOnIssue,
+} from "../../../src/flows/verified/verifyFlow"
 import { credentialDeadline } from "../../../src/verified/credential"
 
 const DAY_MS = 86_400_000
@@ -134,13 +137,13 @@ export function chain() {
   return { sent, sends, state, read }
 }
 
-let runtimes: Runtime[] = []
+/** What stops each page the test opened. */
+const stops: (() => void)[] = []
 
 /** Stops each test's pages, and the fake timers it set. */
 export function stopPages() {
   afterEach(() => {
-    for (const runtime of runtimes) runtime.stop()
-    runtimes = []
+    for (const stop of stops.splice(0)) stop()
     vi.useRealTimers()
   })
 }
@@ -156,6 +159,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
   const credential = queries({ pace, visible, now })<[], HeldCredential | null>("credential", {
     load: async () => world.read("credential", () => world.state.credential),
   })()
+  const readOnIssue = readCredentialOnIssue(credential, operations.view)
   const deps = {
     session: {
       operations,
@@ -199,7 +203,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     now,
     sinceLoad: () => performance.now(),
   })
-  runtimes.push(runtime)
+  stops.push(() => runtime.stop(), readOnIssue)
   const ready = async () => selectVerifiedReady(store.view.get(), ACCOUNT, now())
   return {
     store,

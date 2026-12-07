@@ -50,14 +50,9 @@ export function coveredDeadline(
 
 /**
  * The deadline an authorization made at `now` gets, read from the credential Query; undefined while
- * no credential covers it. `fresh` reads the credential again first, so a value cached before an
- * `issue` settled is not taken for the one it wrote.
+ * no credential covers it.
  */
-export function credentialDeadline(
-  credential: Pick<QueryEntry<HeldCredential | null>, "read" | "refresh">,
-) {
-  return async (now: number, signal?: AbortSignal, fresh?: boolean) => {
-    if (fresh) credential.refresh()
-    return coveredDeadline(await credential.read(signal), now)
-  }
+export function credentialDeadline(credential: Pick<QueryEntry<HeldCredential | null>, "read">) {
+  return async (now: number, signal?: AbortSignal) =>
+    coveredDeadline(await credential.read(signal), now)
 }

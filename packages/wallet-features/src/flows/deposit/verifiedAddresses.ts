@@ -77,11 +77,8 @@ export interface VerifiedAddressesDeps {
   store: Pick<SipaDeposits, "view" | "apply">
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
-  /**
-   * The deadline an authorization made at `now` gets; undefined while no credential covers it.
-   * `fresh` reads the credential again first: `credentialDeadline`.
-   */
-  authorizedUntil(now: number, signal: AbortSignal, fresh?: boolean): Promise<number | undefined>
+  /** The deadline an authorization made at `now` gets; undefined while no credential covers it. */
+  authorizedUntil(now: number, signal: AbortSignal): Promise<number | undefined>
   /** The verified rail's routes; undefined while no bridge takes verified deposits. */
   routes(signal: AbortSignal): Promise<VerifiedRoutes | undefined>
   witness(authorization: string): Pick<QueryEntry<HeldWitness>, "read">
@@ -346,9 +343,9 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
 /**
  * The Task that derives the verified pool's fresh addresses and sends each its first
  * authorization. It runs when the Session opens and again as soon as an `issue` settles, never on a
- * hand-out, so no authorization tells when a deposit follows. It reads the credential again first,
- * so a run after an issue sees what the issue wrote. A failed run retries on its backoff;
- * `verifiedAddresses` takes every later step.
+ * hand-out, so no authorization tells when a deposit follows. Its run after an issue reads the
+ * credential the issue wrote, which `readCredentialOnIssue` loads as the issue settles. A failed run
+ * retries on its backoff; `verifiedAddresses` takes every later step.
  */
 export function verifiedFill(deps: VerifiedFillDeps): Task {
   const { session, store } = deps
@@ -362,7 +359,7 @@ export function verifiedFill(deps: VerifiedFillDeps): Task {
     async run({ wallet, keys, since, signal }) {
       const routes = await deps.routes(signal)
       if (!routes) return
-      const deadline = await deps.authorizedUntil(page.now(), signal, true)
+      const deadline = await deps.authorizedUntil(page.now(), signal)
       if (deadline === undefined) return
       // An address handed out since holds its place in the pool.
       await deps.fill(wallet, keys, since)
