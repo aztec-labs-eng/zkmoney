@@ -17,7 +17,7 @@ import {
   type Split,
 } from "@obsidion/front-core/headless"
 import { decodeLinkFragment, LinkKind } from "@obsidion/sdk"
-import { splitPicker } from "./splitLanding"
+import { splitPicker, type SentShare } from "./splitLanding"
 import type { resolveAccountlessRequest } from "../requests/accountlessRequest"
 import { resolvePanel, type AccountlessRequestDeps } from "../requests/requestLandingFlow"
 import { reportPaidAnotherWay } from "../requests/requestReports"
@@ -62,8 +62,8 @@ export interface SplitLandingInputs {
   signedIn: boolean
   /** The signed-in payer's tag, which picks their own share where the split lists it. */
   payer?: string
-  /** The share of this split a send of the signed-in payer's already pays. */
-  sent?: number
+  /** The share of this split the signed-in payer's sends already pay, or whether that is known. */
+  sent: SentShare
   /** With an account: on to pay share `share` from the balance, in Home's pay sheet. */
   payShare(share: number): void
 }
@@ -124,10 +124,11 @@ export function openSplitLandingFlow(
   // Each command and event starts from the step as the split now reads.
   const current = () => {
     const { split, signedIn, payer, sent } = latest()
-    const account = signedIn
-      ? { ...(payer && { payer }), ...(sent !== undefined && { sent }) }
-      : undefined
-    return splitLandingStep(state.get(), split, account)
+    return splitLandingStep(
+      state.get(),
+      split,
+      signedIn ? { ...(payer && { payer }), sent } : undefined,
+    )
   }
   const dispatch = (event: SplitLandingEvent) => state.set(splitLandingTransition(current(), event))
   let shown: AbortSignal | undefined
@@ -196,7 +197,7 @@ export function openSplitLandingFlow(
     pick: (share) => dispatch({ type: "pick", share }),
     next() {
       const now = current()
-      if (now.step !== "pick") return
+      if (now.step !== "pick" || now.checking) return
       const { split, signedIn, payer, payShare } = latest()
       const share = splitPicker(split, payer, now.picked).chosen
       if (share === undefined) return

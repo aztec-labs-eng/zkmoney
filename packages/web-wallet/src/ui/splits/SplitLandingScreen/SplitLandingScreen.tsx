@@ -13,13 +13,7 @@ import { useMemo, useState, type ReactNode } from "react"
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom"
 import { bytesToHex, createPublicClient, hexToBytes, type Hex, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import {
-  normalizeTag,
-  type PayMethod,
-  type RecordSet,
-  type Split,
-  type Transaction,
-} from "@obsidion/front-core"
+import { normalizeTag, type PayMethod, type Split } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -54,7 +48,7 @@ import { payMethodPage } from "@obsidion/wallet-features/flows/requests/payMetho
 import {
   linkShare,
   paidTitle,
-  sentShare,
+  splitSentShare,
   type LinkShareRoute,
   settledAmount,
   shareAsk,
@@ -214,22 +208,12 @@ function SplitLanding({
   const signedIn = !!entered && !own && !visitor
   // With an account, a payer pays only for themselves: their tag picks their own share.
   const payer = signedIn && entry !== null ? entry : undefined
-  // The share of this split the account already sent: unknown until its sends have loaded.
-  const sentIn = useMemo(() => {
-    const bytes = hexToBytes(seed)
-    return (rows: RecordSet<Transaction>) => sentShare(rows.records, split, bytes)
-  }, [seed, split])
-  const sentKnown = useMemo(
-    () => (rows: RecordSet<Transaction>) =>
-      rows.loaded || rows.failed ? sentIn(rows) ?? null : undefined,
-    [sentIn],
+  const sending = useStore(reads.transfers)
+  const paying = useStore(reads.paying)
+  const sent = useMemo(
+    () => splitSentShare([sending, paying], split, hexToBytes(seed)),
+    [sending, paying, split, seed],
   )
-  const sending = useStore(reads.transfers, sentIn)
-  const sentPaid = useStore(reads.paying, sentKnown)
-  const sent = sending ?? sentPaid
-  const account = signedIn
-    ? { ...(payer && { payer }), ...(typeof sent === "number" && { sent }) }
-    : undefined
   useOpened(() => {
     if (entered === null && !visitor) analytics.reportLanding("split_link")
   })
@@ -239,24 +223,30 @@ function SplitLanding({
   })
   // A share the payer picked stays behind Home, so Back returns to the list.
   const payShare = (share: number) => navigate("/", { state: toSheet(share) })
-  const flow = useScreenFlow({ split, signedIn, ...account, payShare }, (latest) =>
-    openSplitLandingFlow(
-      {
-        page,
-        seed: hexToBytes(seed),
-        rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
-        publicClient: () =>
-          createPublicClient({
-            chain: page.config.l1Chain,
-            transport: l1Transport(page.config),
-          }) as PublicClient,
-        resolveRequest,
-        ...(reports && { reports }),
-      },
-      latest,
-    ),
+  const flow = useScreenFlow(
+    { split, signedIn, ...(payer && { payer }), sent, payShare },
+    (latest) =>
+      openSplitLandingFlow(
+        {
+          page,
+          seed: hexToBytes(seed),
+          rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
+          publicClient: () =>
+            createPublicClient({
+              chain: page.config.l1Chain,
+              transport: l1Transport(page.config),
+            }) as PublicClient,
+          resolveRequest,
+          ...(reports && { reports }),
+        },
+        latest,
+      ),
   )
-  const state = splitLandingStep(useStore(flow.state), split, account)
+  const state = splitLandingStep(
+    useStore(flow.state),
+    split,
+    signedIn ? { ...(payer && { payer }), sent } : undefined,
+  )
   const tag = split.requester.tag
   const signIn = () => navigate("/enter", { state: { next: here } })
   // Signup comes back here, and the new account goes on to pay its share.
@@ -281,7 +271,6 @@ function SplitLanding({
     </>
   )
 
-  if (signedIn && sent === undefined) return <BootSplash />
   if (signup)
     return (
       <InvitationChrome page={page}>
@@ -300,6 +289,7 @@ function SplitLanding({
             split={split}
             payer={payer}
             picked={state.picked}
+            checking={!!state.checking}
             flow={flow}
             foot={accountFoot}
           />
@@ -396,12 +386,15 @@ function Picker({
   split,
   payer,
   picked,
+  checking,
   flow,
   foot,
 }: {
   split: Split
   payer: string | undefined
   picked?: number
+  /** The payer's sends are still unknown, so nothing goes on to be paid. */
+  checking: boolean
   flow: SplitLandingFlow
   foot: ReactNode
 }) {
@@ -438,7 +431,15 @@ function Picker({
       </>
     )
   if (picker.place !== undefined)
-    return <OpenShare split={split} share={picker.place} signedIn={!!payer} flow={flow} />
+    return (
+      <OpenShare
+        split={split}
+        share={picker.place}
+        signedIn={!!payer}
+        checking={checking}
+        flow={flow}
+      />
+    )
   return (
     <>
       <Hero
@@ -482,7 +483,7 @@ function Picker({
       {picker.foot && <p className="ww-invite-modal-foot">{picker.foot}</p>}
       <PrimaryGradientButton
         title={copy.continue}
-        isDisabled={picker.chosen === undefined}
+        isDisabled={picker.chosen === undefined || checking}
         onClick={flow.next}
       />
     </>
@@ -497,11 +498,13 @@ function OpenShare({
   split,
   share,
   signedIn,
+  checking,
   flow,
 }: {
   split: Split
   share: number
   signedIn: boolean
+  checking: boolean
   flow: SplitLandingFlow
 }) {
   const session = useSession()
@@ -522,7 +525,7 @@ function OpenShare({
           </span>
         )}
       </div>
-      <PrimaryGradientButton title={copy.pay} onClick={flow.next} />
+      <PrimaryGradientButton title={copy.pay} isDisabled={checking} onClick={flow.next} />
     </>
   )
 }

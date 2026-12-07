@@ -6,7 +6,7 @@ import type { RequestInlinePacket, Split } from "@obsidion/front-core/headless"
 import type { PayProblem } from "../../requests/payProblem"
 import type { AccountlessResolveResult } from "../requests/accountlessRequest"
 import type { Report } from "../requests/requestLandingTransition"
-import { splitPicker } from "./splitLanding"
+import { splitPicker, type SentShare } from "./splitLanding"
 
 /**
  * Paying by crypto wallet. Each attempt resolves an address and tells the requester of it before
@@ -21,7 +21,8 @@ export type CryptoPay = { attempt: number } & (
 )
 
 export type SplitLanding =
-  | { step: "pick"; picked?: number }
+  /** `checking` while a signed-in payer's sends are unknown: nothing goes on to be paid yet. */
+  | { step: "pick"; picked?: number; checking?: true }
   /** The ways to pay share `share`, with the crypto wallet's pay sheet when `crypto` is set. */
   | { step: "route"; share: number; crypto?: CryptoPay }
   /** Paying with zk.money: an account first. */
@@ -110,17 +111,19 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
  * crypto payment confirmed keeps its sheet, and the paid page stays. With `account`, the signed-in
  * payer goes straight on to pay a share the list takes without asking: their own, or the open place
  * where the list names nobody and never named them. A payer who already `sent` a share of the split
- * goes back to that share, whose sheet shows it paid.
+ * goes back to that share, whose sheet shows it paid. While their sends are unknown, the list stays,
+ * `checking`, and nothing goes on to be paid.
  */
 export function splitLandingStep(
   s: SplitLanding,
   split: Split,
-  account?: { payer?: string; sent?: number },
+  account?: { payer?: string; sent: SentShare },
 ): SplitLanding {
   if (s.step === "paid") return s
   if (s.step === "pick") {
     if (!account) return s
-    if (account.sent !== undefined && !split.cancelled) return { step: "pay", share: account.sent }
+    if (account.sent === undefined) return { ...s, checking: true }
+    if (account.sent !== null && !split.cancelled) return { step: "pay", share: account.sent }
     const { own, place, chosen } = splitPicker(split, account.payer, s.picked)
     // A payer whose own share reads paid is asked before paying anyone else's place.
     const named = split.shares.some((sh) => "tag" in sh.payer && sh.payer.tag === account.payer)

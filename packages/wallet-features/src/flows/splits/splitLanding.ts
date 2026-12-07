@@ -9,7 +9,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
 import copy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
-import { shareSent, type SentRow } from "../../splits/sharePay"
+import { shareSentIn, type SentRows } from "../../splits/sharePay"
 import { payAmount, type PayAsk } from "../requests/payMethods"
 import type { PayableShare, ShareLink } from "./sharePayFlow"
 import { evenShare } from "./splitForm"
@@ -203,12 +203,23 @@ export function linkShare(split: Split, seed: Uint8Array, share: number): LinkSh
   }
 }
 
-/** The share of the split `seed` names that a send of the account's pays, if any. */
-export function sentShare(
-  rows: readonly SentRow[],
+/**
+ * The share of a split a signed-in payer's sends already pay: `null` for none, `undefined` while
+ * their sends are unknown.
+ */
+export type SentShare = number | null | undefined
+
+/**
+ * The share of the split `seed` names that the account's sends pay, from each source of its rows.
+ * A source still loading or that failed to read leaves it unknown, unless another shows the send.
+ */
+export function splitSentShare(
+  sources: readonly SentRows[],
   split: Split,
   seed: Uint8Array,
-): number | undefined {
-  const share = split.shares.findIndex((_, i) => shareSent(rows, splitShareRequestId(seed, i)))
-  return share === -1 ? undefined : share
+): SentShare {
+  const sent = split.shares.map((_, i) => shareSentIn(sources, splitShareRequestId(seed, i)))
+  const share = sent.indexOf(true)
+  if (share !== -1) return share
+  return sent.includes(undefined) ? undefined : null
 }

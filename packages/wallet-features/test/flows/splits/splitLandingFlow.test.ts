@@ -16,7 +16,7 @@ import type {
   AccountlessResolveResult,
   resolveAccountlessRequest,
 } from "../../../src/flows/requests/accountlessRequest"
-import { linkShare, sentShare } from "../../../src/flows/splits/splitLanding"
+import { linkShare, splitSentShare } from "../../../src/flows/splits/splitLanding"
 import {
   openSplitLandingFlow,
   splitSeed,
@@ -78,13 +78,14 @@ interface Held<T> {
 function landing({
   signedIn = false,
   payer,
-  alreadySent,
+  sentShare = null,
   reports,
   split = () => SPLIT,
 }: {
   signedIn?: boolean
   payer?: string
-  alreadySent?: number
+  /** The share the payer's sends pay, `null` for none, or "unknown" while they load. */
+  sentShare?: number | null | "unknown"
   reports?: ShareReports
   split?: () => Split
 } = {}) {
@@ -115,7 +116,7 @@ function landing({
       split: split(),
       signedIn,
       ...(payer && { payer }),
-      ...(alreadySent !== undefined && { sent: alreadySent }),
+      sent: sentShare === "unknown" ? undefined : sentShare,
       payShare: (share) => paying.push(share),
     }),
   )
@@ -170,7 +171,10 @@ describe("picking a share", () => {
     expect(flow.state.get()).toEqual({ step: "route", share: 2 })
     const { flow: withAccount } = landing({ split: () => split, signedIn: true })
     withAccount.next()
-    expect(splitLandingStep(withAccount.state.get(), split, {})).toEqual({ step: "pay", share: 2 })
+    expect(splitLandingStep(withAccount.state.get(), split, { sent: null })).toEqual({
+      step: "pay",
+      share: 2,
+    })
   })
 
   it("sends a signed-in payer the split lists on to pay their own share, whatever they tapped or others paid", () => {
@@ -181,7 +185,7 @@ describe("picking a share", () => {
       shares: [owed("cy", 31_000_000n), owed("sam", 24_500_000n), SPLIT.shares[1]!],
     }
     const { flow } = landing({ split: () => split, signedIn: true, payer: "sam" })
-    const step = () => splitLandingStep(flow.state.get(), split, { payer: "sam" })
+    const step = () => splitLandingStep(flow.state.get(), split, { payer: "sam", sent: null })
     flow.pick(2)
     split = {
       ...split,
@@ -200,7 +204,7 @@ describe("picking a share", () => {
       ],
     }
     const { flow, paying } = landing({ split: () => split, signedIn: true, payer: "sam" })
-    const step = () => splitLandingStep(flow.state.get(), split, { payer: "sam" })
+    const step = () => splitLandingStep(flow.state.get(), split, { payer: "sam", sent: null })
     expect(step()).toEqual({ step: "pick" })
     flow.next()
     expect(paying).toEqual([1])
@@ -215,19 +219,41 @@ describe("picking a share", () => {
       ...split,
       shares: split.shares.map((s, i) => (i === 0 ? { ...s, state: "paid" } : s)),
     }
-    const rows = [{ action: "send", status: "success", requestId: splitShareRequestId(SEED, 0) }]
-    expect(sentShare(rows, paid, SEED)).toBe(0)
-    expect(sentShare([{ ...rows[0]!, status: "failed" }], paid, SEED)).toBeUndefined()
-    const { flow, paying } = landing({ split: () => paid, signedIn: true, alreadySent: 0 })
+    const send = { action: "send", status: "success", requestId: splitShareRequestId(SEED, 0) }
+    const rows = (records: (typeof send)[], read: "loaded" | "loading" | "failed" = "loaded") => ({
+      records,
+      loaded: read === "loaded",
+      failed: read === "failed",
+    })
+    expect(splitSentShare([rows([send]), rows([], "failed")], paid, SEED)).toBe(0)
+    expect(splitSentShare([rows([{ ...send, status: "failed" }]), rows([])], paid, SEED)).toBeNull()
+    expect(splitSentShare([rows([]), rows([], "loading")], paid, SEED)).toBeUndefined()
+    expect(splitSentShare([rows([]), rows([], "failed")], paid, SEED)).toBeUndefined()
+    const { flow, paying } = landing({ split: () => paid, signedIn: true, sentShare: 0 })
     expect(splitLandingStep(flow.state.get(), paid, { sent: 0 })).toEqual({ step: "pay", share: 0 })
     flow.next()
     expect(paying).toEqual([])
-    expect(splitLandingStep(flow.state.get(), paid, {})).toEqual({ step: "pay", share: 1 })
+    expect(splitLandingStep(flow.state.get(), paid, { sent: null })).toEqual({
+      step: "pay",
+      share: 1,
+    })
+  })
+
+  it("keeps a signed-in payer on the list, paying nothing, while their sends are unknown", () => {
+    const { flow, paying } = landing({ signedIn: true, sentShare: "unknown" })
+    flow.pick(0)
+    flow.next()
+    expect(paying).toEqual([])
+    expect(splitLandingStep(flow.state.get(), SPLIT, { sent: undefined })).toEqual({
+      step: "pick",
+      picked: 0,
+      checking: true,
+    })
   })
 
   it("sends a payer with an account on to pay the share they picked from their balance", () => {
     const { flow, paying } = landing({ signedIn: true })
-    const step = () => splitLandingStep(flow.state.get(), SPLIT, {})
+    const step = () => splitLandingStep(flow.state.get(), SPLIT, { sent: null })
     expect(step()).toEqual({ step: "pick" })
     flow.pick(0)
     flow.next()
@@ -426,7 +452,7 @@ describe("paying another way", () => {
         publicClient: () => ({} as PublicClient),
         resolveRequest: (async () => quote(FRESH)) as unknown as typeof resolveAccountlessRequest,
       },
-      () => ({ split: SPLIT, signedIn: false, payShare: () => {} }),
+      () => ({ split: SPLIT, signedIn: false, sent: null, payShare: () => {} }),
     )
     opened.start(new AbortController().signal)
     opened.pick(0)

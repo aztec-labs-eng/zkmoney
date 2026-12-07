@@ -17,7 +17,7 @@ import {
 import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { usdAtomicFloor } from "@obsidion/wallet-features/format"
-import { sharePayWords, shareSent } from "@obsidion/wallet-features/splits/sharePay"
+import { linkSharePaid, sharePayWords } from "@obsidion/wallet-features/splits/sharePay"
 import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
@@ -44,11 +44,8 @@ export function SharePaySheet(
   const { requests, reads } = useSession()
   const id = "linkShare" in props ? props.linkShare.share.id : props.requestId
   const tagged = useStore(requests.view, (all) => all.find((r) => r.id === id))
-  // Unknown until the account's sends have loaded or failed to.
-  const sent = useStore(reads.paying, (rows) =>
-    rows.loaded || rows.failed ? shareSent(rows.records, id) : undefined,
-  )
-  const sending = useStore(reads.transfers, (rows) => shareSent(rows.records, id))
+  const sending = useStore(reads.transfers)
+  const paying = useStore(reads.paying)
   if (!("linkShare" in props))
     return tagged ? (
       <ShareSheet
@@ -62,7 +59,7 @@ export function SharePaySheet(
     <ShareSheet
       share={share}
       link={link}
-      fulfilled={tagged?.status === "fulfilled" || sending || sent}
+      fulfilled={linkSharePaid(tagged, [sending, paying], id)}
       onClose={props.onClose}
     />
   )
