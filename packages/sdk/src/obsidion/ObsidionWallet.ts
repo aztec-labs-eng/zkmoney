@@ -157,7 +157,10 @@ export interface ObsidionWalletOptions {
    * taken.
    */
   chainInfo?: WalletChainInfo
-  /** The page's: every receipt wait reads on it. Plain timers when absent. */
+  /**
+   * The page's: every receipt wait reads on it, and the early sync's anchor ages on it. Plain timers
+   * when absent.
+   */
   pace?: Pick<Pace, "wait" | "mark">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
@@ -285,7 +288,7 @@ export class ObsidionWallet extends BaseWallet {
   private readonly contractServiceFactory: ContractServiceFactory | undefined
   private builtContractService: ContractService | undefined
 
-  /** What every receipt wait reads on. */
+  /** What every receipt wait reads on, and what the early sync's anchor ages on. */
   public readonly pace: Pick<Pace, "wait" | "mark">
   /** Grants the anchor pin to one send at a time. */
   private readonly prover: SendTurns
@@ -747,7 +750,8 @@ export class ObsidionWallet extends BaseWallet {
   //   - `simulateTx` and the read paths below: one sync on entry, unless a send is in flight.
   //   - proves outside `sendTx` (test wallets): `proveTxWithProgress`'s `sync` flag.
   //   - boot: one early sync (`syncAhead`), whose anchor the boot's reads run at while it is
-  //     fresh, so the block sync runs while the rest of the boot does.
+  //     fresh, so the block sync runs while the rest of the boot does. It ages on the wallet's
+  //     pace, as a poll of the chain does: a read that a wake starts syncs for itself.
   //
   // ANCHOR PIN: adopting a newer anchor block wipes the PXE's contract-sync cache and forces the
   // next execution to re-run full note discovery (tens of seconds on a populated account). It
@@ -762,24 +766,33 @@ export class ObsidionWallet extends BaseWallet {
   /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
   private snapshotHeld = false
   private snapshots: Promise<unknown> = Promise.resolve()
-  /** When the early sync landed, or undefined if it failed. */
-  private earlySync?: Promise<number | undefined>
+  /** The early sync, settled with whether its anchor still serves reads. */
+  private earlySync?: Promise<() => boolean>
 
   /**
-   * Starts a PXE sync now. Until {@link EARLY_SYNC_FRESH_MS} after it lands, reads run at its anchor
-   * instead of syncing again; a failed one leaves each read its own sync.
+   * Starts a PXE sync now. Once it lands, reads run at its anchor instead of syncing again, until
+   * one {@link Pace.wait} of {@link EARLY_SYNC_FRESH_MS} ends: that long on timers, and at a wake,
+   * one that came while it synced included, since the chain may have moved past its anchor. A
+   * failed one leaves each read its own sync.
    */
   syncAhead(): void {
+    const since = this.pace.mark()
     this.earlySync = this.pxe.sync().then(
-      () => Date.now(),
-      () => undefined,
+      () => {
+        let fresh = true
+        void this.pace.wait(EARLY_SYNC_FRESH_MS, undefined, since).then(() => {
+          fresh = false
+        })
+        return () => fresh
+      },
+      () => () => false,
     )
   }
 
   /** A read's entry sync: none while the early sync runs or is fresh. */
   private async syncForRead(): Promise<void> {
-    const landedAt = await this.earlySync
-    if (landedAt !== undefined && Date.now() - landedAt <= EARLY_SYNC_FRESH_MS) return
+    const fresh = await this.earlySync
+    if (fresh?.()) return
     await this.pxe.sync()
   }
 
