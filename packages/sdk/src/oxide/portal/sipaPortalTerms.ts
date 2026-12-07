@@ -32,6 +32,20 @@ export async function readSipaPortalTerms(
   client: PublicClient,
   route: SipaRoute,
 ): Promise<SipaPortalTerms> {
+  const { portal, depositFee } = await readSipaRouteFee(client, route)
+  const txAmountCap = await client.readContract({
+    address: portal,
+    abi: OxidePortalAbi,
+    functionName: "TX_AMOUNT_CAP",
+  })
+  return { portal, token: route.token, depositFee, txAmountCap }
+}
+
+/** The row's portal and the fee every sweep on it pays: the row alone, without the portal's cap. */
+export async function readSipaRouteFee(
+  client: PublicClient,
+  route: SipaRoute,
+): Promise<Pick<SipaPortalTerms, "portal" | "depositFee">> {
   const row = await readForwardingTableRow(
     client as never,
     route.forwardingTable,
@@ -43,15 +57,5 @@ export async function readSipaPortalTerms(
       `Forwarding table ${route.forwardingTable} routes no sweep of ${route.token} for this intent`,
     )
   }
-  const txAmountCap = await client.readContract({
-    address: row.portal,
-    abi: OxidePortalAbi,
-    functionName: "TX_AMOUNT_CAP",
-  })
-  return {
-    portal: row.portal,
-    token: route.token,
-    depositFee: row.sweepTip + row.beneficiaryFee,
-    txAmountCap,
-  }
+  return { portal: row.portal, depositFee: row.sweepTip + row.beneficiaryFee }
 }

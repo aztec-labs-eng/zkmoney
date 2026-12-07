@@ -266,8 +266,8 @@ describe("the request budget", () => {
 
     expect(w.l1.count({ method: "eth_blockNumber" })).toBe(1)
     expect(w.l1.count({ fn: "rowFor" })).toBe(1)
-    // One for the window, one inside the fee read.
-    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(2)
+    // One for the window; the fee read reads only the row.
+    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(1)
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
     expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
   })

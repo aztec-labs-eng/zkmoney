@@ -319,9 +319,9 @@ describe("across two rows", () => {
       amount: "2",
       fee: SAVINGS_FEE.toString(),
     })
-    // Per row: one fee read, which reads its portal's cap, and one cap read for the window.
+    // Per row: one fee read, which reads only the row, and one cap read for the window.
     expect(w.l1.count({ fn: "rowFor" })).toBe(2)
-    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(4)
+    expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(2)
   })
 })
 

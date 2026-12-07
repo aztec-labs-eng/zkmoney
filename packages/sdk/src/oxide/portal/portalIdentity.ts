@@ -1,5 +1,5 @@
 // The rollup identity as L1 states it: `OxidePortal.ROLLUP_VERSION()`, `ROLLUP()` and `INBOX()`
-// on the profile's portal, read only after `eth_chainId` has confirmed the RPC is on the expected
+// on the profile's portal, taken only once `eth_chainId` has confirmed the RPC is on the expected
 // chain. The wallet checks the node against this and pins it; the node is never the source.
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { Hex, PublicClient } from "viem"
@@ -48,16 +48,29 @@ async function guard<T>(call: PortalIdentityCall, read: () => Promise<T>): Promi
 }
 
 /**
- * Read the rollup identity through the portal. Throws `PortalIdentityMismatchError` when the RPC's
- * chain is not `expectedL1ChainId` (the getters are never invoked) and `L1IdentityUnavailableError`
- * when any call fails.
+ * Read the rollup identity through the portal, the getters in the same round trip as
+ * `eth_chainId` on a batching client. Throws `PortalIdentityMismatchError` when the RPC's chain is
+ * not `expectedL1ChainId`, whatever the getters answered, and `L1IdentityUnavailableError` when any
+ * call fails.
  */
 export async function readPortalChainIdentity(
   client: PublicClient,
   portal: Hex,
   expectedL1ChainId: number,
 ): Promise<ChainIdentity> {
-  const l1ChainId = await guard("eth_chainId", () => client.getChainId())
+  const contract = { address: portal, abi: OxidePortalAbi } as const
+  const [chain, getters] = await Promise.allSettled([
+    guard("eth_chainId", () => client.getChainId()),
+    Promise.all([
+      guard("ROLLUP_VERSION", () =>
+        client.readContract({ ...contract, functionName: "ROLLUP_VERSION" }),
+      ),
+      guard("ROLLUP", () => client.readContract({ ...contract, functionName: "ROLLUP" })),
+      guard("INBOX", () => client.readContract({ ...contract, functionName: "INBOX" })),
+    ]),
+  ])
+  if (chain.status === "rejected") throw chain.reason
+  const l1ChainId = chain.value
   if (l1ChainId !== expectedL1ChainId) {
     throw new PortalIdentityMismatchError({
       field: "l1RpcChainId",
@@ -65,15 +78,8 @@ export async function readPortalChainIdentity(
       got: l1ChainId,
     })
   }
-
-  const contract = { address: portal, abi: OxidePortalAbi } as const
-  const [rollupVersion, rollupAddress, inboxAddress] = await Promise.all([
-    guard("ROLLUP_VERSION", () =>
-      client.readContract({ ...contract, functionName: "ROLLUP_VERSION" }),
-    ),
-    guard("ROLLUP", () => client.readContract({ ...contract, functionName: "ROLLUP" })),
-    guard("INBOX", () => client.readContract({ ...contract, functionName: "INBOX" })),
-  ])
+  if (getters.status === "rejected") throw getters.reason
+  const [rollupVersion, rollupAddress, inboxAddress] = getters.value
   return {
     l1ChainId,
     rollupVersion: rollupVersion.toString(),
