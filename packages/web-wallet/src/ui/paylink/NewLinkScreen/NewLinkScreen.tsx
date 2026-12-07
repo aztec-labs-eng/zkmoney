@@ -217,6 +217,7 @@ export function NewLinkScreen() {
         {phase === "working" ? (
           <OperationHandOff
             onLeave={leave}
+            title={copy.creating}
             note={copy.passkey}
             onCancel={
               stage === "building"

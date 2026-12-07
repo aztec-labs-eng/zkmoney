@@ -46,7 +46,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
 
   const subject = keep ? fmt(copy.doing, { live, summary }).trim() : copy.done[flow] ?? copy.sent
   const hint = keep
-    ? fmt(phone ? copy.keepPhone : copy.keep, { place })
+    ? fmt(phone ? copy.keepPhone : copy.keep, { place, until: copy.until[flow] ?? copy.untilSent })
     : fmt(copy.safe, { summary, place })
   // Over a sheet it joins the top layer, raised again whenever another sheet opens on top.
   const over = sheets > 0
