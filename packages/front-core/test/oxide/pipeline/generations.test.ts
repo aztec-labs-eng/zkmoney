@@ -110,6 +110,22 @@ describe("earlier SIPA sets", () => {
     })
   })
 
+  it("records a new set only on a pass that read every row token's events", async () => {
+    const w = await pipelineWorld()
+    earlierSet(w)
+    const unread = {
+      getPrivateEvents: async () => {
+        throw new Error("pxe busy")
+      },
+    }
+
+    expect(await w.scan({ ...scan, wallet: unread as never })).toMatchObject({ complete: false })
+    expect(await w.db.get(sipaSetsKey(RECIPIENT.toString()))).toBeUndefined()
+
+    await w.scan(scan)
+    expect(await w.db.get(sipaSetsKey(RECIPIENT.toString()))).toBeDefined()
+  })
+
   it("backfills an earlier set the cursor was not read with, once", async () => {
     const w = await pipelineWorld()
     earlierSet(w)

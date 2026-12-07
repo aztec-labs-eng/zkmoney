@@ -316,13 +316,13 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   // would ever walk back over them.
   const [implementation, read, head] = await Promise.all([
     readDepositSIPAImplementation(deps.publicClient, tuple),
-    deps.discover ? readRowEvents(deps) : Promise.resolve([]),
+    deps.discover ? readRowEvents(deps) : Promise.resolve({ events: [], whole: true }),
     deps.publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   live()
   const depositImplementation = EthAddress.fromString(implementation)
   // A direct deposit's announcement names no SIPA: it only gives its record, before any derivation.
-  const events = await recordDirectAnnouncements(deps, read)
+  const events = await recordDirectAnnouncements(deps, read.events)
 
   const seen = new Set<string>()
   const kinds = await Promise.all(events.map((event) => eventKind(event, deps.recipient)))
@@ -391,8 +391,8 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       if (!read) historyFailed = true
       return read?.block
     }))
-  // Cleared by any step that leaves work to a later pass.
-  let complete = true
+  // Cleared by any step that leaves work to a later pass, such as a row token whose events went unread.
+  let complete = read.whole
   // A pass that did not save, or whose history start failed, is counted here.
   const finish = () => {
     result.complete = complete && !historyFailed && result.failed === 0
@@ -653,7 +653,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
           await deps.saved.applyAll(deps.store.events, w)
           live()
           for (const portal of advanced) w.put(sipaCursorKey(portal, recipient), head.toString())
-          if (newSets && !historyFailed) w.put(sipaSetsKey(recipient), sets)
+          if (newSets && !historyFailed && read.whole) w.put(sipaSetsKey(recipient), sets)
         })
         .then(() => true),
     )
@@ -1101,20 +1101,28 @@ interface RowEvent {
 /**
  * The recipient's `SIPA` events on every row's L2 token, each SIPA once. The wallet's own broadcast
  * notifies the pinned bridge's token and the resolver's each portal's, so a fresh device finds a SIPA
- * either way.
+ * either way. A token whose read fails costs only its own events: `whole` is false, and the next
+ * pass reads it again.
  */
-async function readRowEvents(deps: PassDeps): Promise<RowEvent[]> {
+async function readRowEvents(deps: PassDeps): Promise<{ events: RowEvent[]; whole: boolean }> {
   const l2Tokens = [...new Set(deps.rows.map((row) => row.l2Token.toLowerCase()))]
   const perToken = await Promise.all(
     l2Tokens.map((l2Token) =>
-      fetchSipaEvents(deps.wallet, AztecAddress.fromStringUnsafe(l2Token), deps.recipient),
+      bestEffort(
+        "scan.incomplete",
+        fetchSipaEvents(deps.wallet, AztecAddress.fromStringUnsafe(l2Token), deps.recipient).catch(
+          (error: unknown) => {
+            throw new WalletError("scan.incomplete", l2Token, { cause: error })
+          },
+        ),
+      ),
     ),
   )
   const seen = new Set<string>()
   const tagged = perToken.flatMap((events, i) =>
-    events.map((event) => ({ event, l2Token: l2Tokens[i]! })),
+    (events ?? []).map((event) => ({ event, l2Token: l2Tokens[i]! })),
   )
-  return tagged.filter(({ event }) => {
+  const events = tagged.filter(({ event }) => {
     const key = `${event.sharedSecretSalt
       .toString()
       .toLowerCase()}:${event.intentHash.toLowerCase()}`
@@ -1122,6 +1130,7 @@ async function readRowEvents(deps: PassDeps): Promise<RowEvent[]> {
     seen.add(key)
     return true
   })
+  return { events, whole: perToken.every((events) => events !== undefined) }
 }
 
 /**

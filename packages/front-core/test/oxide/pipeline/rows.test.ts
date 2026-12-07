@@ -7,6 +7,7 @@ import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
 import { savingsValue } from "../../../src/core/services/savings/savingsMath"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import { selectHomeMain, type BalanceView } from "../../../src/engine/balances/balances"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
@@ -57,6 +58,30 @@ describe("across two rows", () => {
 
     expect(claimed).toMatchObject({ claimed: 1, reconciled: 1, failed: 0 })
     expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n])
+  })
+
+  it("claims one row's deposit while the other row's token fails its event read, and reads it again next pass", async () => {
+    const w = await twoRows()
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, ONE)
+    w.sweep(sipa, 7n)
+    const savings = AztecAddress.fromStringUnsafe(SAVINGS_L2_TOKEN)
+    const failing = {
+      getPrivateEvents: async (
+        metadata: unknown,
+        filter: { contractAddress: AztecAddress; scopes: AztecAddress[] },
+      ) => {
+        if (filter.contractAddress.equals(savings)) throw new Error("immutables not stored")
+        return w.l2.wallet.getPrivateEvents(metadata, filter)
+      },
+    }
+
+    const { scanned, claimed } = await w.pass({ scan: { wallet: failing as never } })
+
+    expect(scanned).toMatchObject({ failed: 0, complete: false })
+    expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
+    expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n])
+    expect(await w.scan()).toMatchObject({ complete: true })
   })
 
   it("reads a row's history afresh while its portal has no cursor, and then moves every row's", async () => {
