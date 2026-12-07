@@ -52,9 +52,9 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
  * A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. It is the
  * system's own sheet, which keeps what it holds above the keyboard. Where the keyboard leaves too
  * little room for all of it, as on iPhone Duo's folded display, it scrolls to its end, where its main
- * button is, as the keyboard comes up, and its head's back stays at its top. A swipe down, a tap on
- * the dimmed page and VoiceOver's escape close it. Show it inside `Sheet.Presence`, which keeps it on
- * screen until iOS has dismissed it.
+ * button is, as the keyboard comes up, and its head's back stays at its top. With `onClose`, a swipe
+ * down, a tap on the dimmed page and VoiceOver's escape close it. Show it inside `Sheet.Presence`,
+ * which keeps it on screen until iOS has dismissed it.
  */
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()

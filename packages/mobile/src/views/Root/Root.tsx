@@ -174,7 +174,7 @@ export function Root({
   const [signUp, setSignUp] = useState<SignUp>()
   /** The person closed the first-run sheet, and looks at Wallet with no account. */
   const [guest, setGuest] = useState(false)
-  /** Counts the way in's sheets: Welcome back comes up as a new one after its first run closed. */
+  /** Bumped as the first run chosen from Welcome back closes, so Welcome back gets a new sheet. */
   const [wayIns, setWayIns] = useState(0)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact or saved wallet page open over the tab, if any. */

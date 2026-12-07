@@ -21,12 +21,11 @@ export interface SheetHeadProps {
 }
 
 /**
- * A sheet's head: back on a row of its own, then a mark, the title and the line under it. It has no
- * close button, since a swipe down, a tap on the dimmed page, Android's back and VoiceOver's escape
- * close the sheet. In a `Sheet` that scrolls, the row rises toward the sheet's top and stays there,
- * so back stays in view while the rest scrolls under it, as when the keyboard scrolls the sheet to its
- * end. From iOS 26 back is Liquid Glass over what scrolls. Earlier iOS and Android set it on a strip
- * of the sheet's color that fades out below it with rounded corners.
+ * A sheet's head: back on a row of its own, then a mark, the title and the line under it. In a `Sheet`
+ * that scrolls, the row rises toward the sheet's top and stays there, so back stays in view while the
+ * rest scrolls under it, as when the keyboard scrolls the sheet to its end. From iOS 26 back is Liquid
+ * Glass over what scrolls. Earlier iOS and Android set it on a strip of the sheet's color that fades
+ * out below it with rounded corners.
  */
 export function SheetHead({ title, subtitle, mark, markAction, onBack }: SheetHeadProps) {
   const { color } = usePalette()

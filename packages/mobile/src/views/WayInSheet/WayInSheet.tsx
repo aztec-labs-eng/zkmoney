@@ -276,6 +276,7 @@ export function WayInSheet({
           mark={<BrandTile size={size.sheetAvatar} />}
           title={copy.title}
           subtitle={copy.lead}
+          onBack={left ? () => setElsewhere(false) : undefined}
         />
       )
       actions = (
