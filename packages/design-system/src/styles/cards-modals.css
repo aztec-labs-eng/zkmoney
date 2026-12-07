@@ -1819,6 +1819,12 @@
   background: var(--surface-menu);
   box-shadow: var(--shadow-menu);
 }
+/* The surface is opaque, so a glass circle's backdrop blur shows nothing; Chrome also paints that blur
+   as a pale band where a spinning loader sits in the row above. */
+.zkm-menu-surface .zkm-glass-circle {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .zkm-dropdown__menu {
   position: absolute;
   top: calc(100% + var(--space-8));
