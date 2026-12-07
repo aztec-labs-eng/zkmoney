@@ -103,6 +103,28 @@ describe("RequestBroadcaster.announce", () => {
     expect(result.status).toBe("failed")
   })
 
+  it.each([
+    { fires: "before the announce", check: "is never made", early: true, throws: false, checks: 0 },
+    { fires: "during the check", check: "answers", early: false, throws: false, checks: 1 },
+    { fires: "during the check", check: "throws", early: false, throws: true, checks: 1 },
+  ])(
+    "sends nothing and fails aborted when the signal fires $fires and the recipient check $check",
+    async ({ early, throws, checks }) => {
+      const fake = new FakeXmtpSender()
+      const screen = new AbortController()
+      if (early) screen.abort()
+      fake.canMessageImpl = async (addresses) => {
+        screen.abort()
+        if (throws) throw new Error("network down")
+        return Object.fromEntries(addresses.map((a) => [a.toLowerCase(), true]))
+      }
+      const result = await new RequestBroadcaster(fake).announce(announceInput(), screen.signal)
+      expect(result).toEqual({ status: "failed", failure: { code: "aborted" } })
+      expect(fake.sendRequestCalls).toHaveLength(0)
+      expect(fake.canMessageCalls).toHaveLength(checks)
+    },
+  )
+
   it("answers a send that threw with its code, and keeps the error's text as detail only", async () => {
     const fake = new FakeXmtpSender()
     const closed = new Error("closed")
