@@ -37,7 +37,8 @@ const config: Config = {
     hooks: { onBrokenMarkdownLinks: "throw" },
     // content/ holds prose only. Each page's route, tab title and sidebar label come from the page
     // table in src/docs.ts, and a page that is not in the table fails the build. The meta
-    // description is the page's opening paragraph, as in llms.txt.
+    // description is the page's opening paragraph, as in llms.txt. src/theme/DocItem/Metadata
+    // shows tab_title as is, without the site's suffix.
     async parseFrontMatter(params) {
       const result = await params.defaultParseFrontMatter(params)
       const file = relative(CONTENT_DIR, params.filePath)
@@ -49,8 +50,9 @@ const config: Config = {
         frontMatter: {
           ...result.frontMatter,
           slug: page.path,
-          title: page.title,
+          title: page.nav.label,
           sidebar_label: page.nav.label,
+          tab_title: page.title,
           description: describe(params.fileContent),
         },
       }
@@ -137,7 +139,17 @@ const config: Config = {
     },
     docs: { sidebar: { hideable: false } },
     tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
-    prism: { additionalLanguages: ["bash", "powershell", "json"] },
+    // Monochrome code on a faint panel, as the pages always had: no syntax colors.
+    prism: {
+      theme: {
+        plain: { color: "#bfc2d7", backgroundColor: "rgba(255, 255, 255, 0.06)" },
+        styles: [],
+      },
+      darkTheme: {
+        plain: { color: "#bfc2d7", backgroundColor: "rgba(255, 255, 255, 0.06)" },
+        styles: [],
+      },
+    },
   } satisfies Preset.ThemeConfig,
 }
 

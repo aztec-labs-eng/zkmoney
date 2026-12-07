@@ -2,13 +2,15 @@
    (styles.css); Docusaurus's Infima theme reads them here. The site is dark only. */
 
 html[data-theme="dark"] {
-  --ifm-color-primary: #ad33ff;
-  --ifm-color-primary-dark: #a01aff;
-  --ifm-color-primary-darker: #9a0dff;
-  --ifm-color-primary-darkest: #7f00d6;
-  --ifm-color-primary-light: #ba4dff;
-  --ifm-color-primary-lighter: #c05aff;
-  --ifm-color-primary-lightest: #d080ff;
+  /* The docs' accent is the design system's primary text color, as it always was: white active
+     states and links, secondary gray prose. The brand gradient stays on the download page. */
+  --ifm-color-primary: var(--text-primary, #fdfdfd);
+  --ifm-color-primary-dark: #e4e4e4;
+  --ifm-color-primary-darker: #d7d7d7;
+  --ifm-color-primary-darkest: #b1b1b1;
+  --ifm-color-primary-light: #ffffff;
+  --ifm-color-primary-lighter: #ffffff;
+  --ifm-color-primary-lightest: #ffffff;
   --ifm-background-color: var(--surface-dark, #070707);
   --ifm-background-surface-color: var(--surface-dark, #070707);
   --ifm-font-color-base: var(--text-secondary, #bfc2d7);
@@ -24,7 +26,14 @@ html[data-theme="dark"] {
   --ifm-table-stripe-background: transparent;
   --ifm-code-background: rgba(255, 255, 255, 0.08);
   --ifm-code-font-size: 90%;
+  --ifm-code-border-radius: 4px;
+  --ifm-code-padding-horizontal: 5px;
+  --ifm-code-padding-vertical: 1px;
+  --ifm-pre-line-height: 1.65;
   --ifm-navbar-background-color: rgba(7, 7, 7, 0.85);
+  --ifm-navbar-search-input-background-color: rgba(255, 255, 255, 0.04);
+  --ifm-navbar-search-input-color: var(--text-primary, #fdfdfd);
+  --ifm-navbar-search-input-placeholder-color: #8a8a8a;
   --ifm-navbar-shadow: 0 1px 0 var(--border-hairline, rgba(255, 255, 255, 0.08));
   --ifm-navbar-link-color: var(--text-secondary, #bfc2d7);
   --ifm-navbar-link-hover-color: var(--text-primary, #fdfdfd);
@@ -36,6 +45,8 @@ html[data-theme="dark"] {
   --docusaurus-highlighted-code-line-bg: rgba(255, 255, 255, 0.08);
   --search-local-modal-background: var(--surface-sheet, #212121);
   --search-local-hit-background: var(--surface-raised, #2c2c2c);
+  --search-local-hit-active-color: var(--surface-dark, #070707);
+  --search-local-input-active-border-color: rgba(255, 255, 255, 0.28);
 }
 
 .navbar {
@@ -44,6 +55,70 @@ html[data-theme="dark"] {
 
 .navbar__title {
   color: var(--text-primary, #fdfdfd);
+}
+
+.navbar__search-input {
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+  font-family: inherit;
+  font-size: 13px;
+}
+
+/* The article reads at the old pages' size and rhythm. */
+.theme-doc-markdown {
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.markdown h1:first-child,
+.markdown > h1 {
+  --ifm-h1-font-size: 32px;
+}
+
+.markdown > h2 {
+  --ifm-h2-font-size: 22px;
+}
+
+.markdown > h3 {
+  --ifm-h3-font-size: 17px;
+}
+
+.markdown :not(pre) > code {
+  border: 0;
+}
+
+.markdown pre {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+}
+
+.markdown pre code {
+  font-size: 13px;
+}
+
+/* A docs table reads like the enclave images table: left-aligned, one hairline a row. */
+.markdown table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.markdown table thead tr,
+.markdown table tr {
+  border: 0;
+  background: none;
+}
+
+.markdown th,
+.markdown td {
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 8px 16px 8px 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown th {
+  color: var(--text-primary, #fdfdfd);
+  font-weight: 500;
 }
 
 /* Article links read as the old pages did: white, underlined, with room under the line. */
@@ -62,12 +137,18 @@ html[data-theme="dark"] {
   background: none;
 }
 
+.theme-doc-sidebar-menu .menu__link {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
 .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
   background: none;
-  color: var(--text-muted, #8b8fa8);
+  color: #8a8a8a;
   cursor: default;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 400;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -78,11 +159,6 @@ html[data-theme="dark"] {
 
 .theme-doc-sidebar-item-category-level-1 + .theme-doc-sidebar-item-category-level-1 {
   margin-top: 12px;
-}
-
-/* A docs table reads like the enclave images table: left-aligned, one hairline a row. */
-.markdown th {
-  text-align: left;
 }
 
 /* A flag or a mode is one token: it wraps the cell, never itself. */
@@ -99,6 +175,8 @@ html[data-theme="dark"] {
 
 .dlw-page {
   position: relative;
+  color: var(--text-primary, #fdfdfd);
+  line-height: normal;
   width: 100%;
   min-width: 0;
   display: flex;

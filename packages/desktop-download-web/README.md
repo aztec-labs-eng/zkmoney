@@ -59,7 +59,7 @@ One deploy serves an environment's two hosts. Docusaurus writes one `index.html`
 
 Docusaurus renders every page to static HTML, so crawlers and link unfurlers that run no JavaScript read the full docs. Each doc's meta description is its opening paragraph (`describe()` in `src/llms.ts`), so adding a page needs no second piece of copy. `src/sitePlugin.ts` adds what Docusaurus does not write: `not-found.html` (a copy of its `404.html`, which carries `robots: noindex` in its markup), `robots.txt`, `llms.txt` (an index, grouped as the sidebar is) and `llms-full.txt` (every page's markdown). The sitemap is Docusaurus's, with the root listed at the download host.
 
-The build fails on a broken link or anchor. The pages name their link targets with `<span id="...">`, which `src/theme/MDXComponents.tsx` registers with the anchor check. Search is `@easyops-cn/docusaurus-search-local`, built at build time, with no third-party service. It leaves out the Privacy Policy and the Terms of Use.
+`browserslist` in package.json names modern browsers. Without it Docusaurus compiles for very old ones in Babel's loose mode, which turns `[...iterator]` into a one-element array and emptied the enclave-images table. The build fails on a broken link or anchor. The pages name their link targets with `<span id="...">`, which `src/theme/MDXComponents.tsx` registers with the anchor check. Search is `@easyops-cn/docusaurus-search-local`, built at build time, with no third-party service. It leaves out the Privacy Policy and the Terms of Use.
 
 ## Docs content
 

@@ -6,7 +6,7 @@ export type DocPage = {
   id: string
   /** The route the page is served at. */
   path: string
-  /** Browser-tab title, before the site's " — zk.money" suffix. */
+  /** Browser-tab title, in full. */
   title: string
   /** Where the page sits in the sidebar. Required, so no page can exist unlisted. */
   nav: { group: string; label: string }
@@ -32,7 +32,7 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
     {
       id: "index",
       path: "/docs",
-      title: "Documentation",
+      title: "zk.money documentation",
       nav: { group: "Overview", label: "Overview" },
     },
     ...(faq
@@ -40,7 +40,7 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
           {
             id: FAQ_DOC_ID,
             path: "/docs/faq",
-            title: "FAQ",
+            title: "FAQ — zk.money",
             nav: { group: "Overview", label: "FAQ" },
           },
         ]
@@ -55,7 +55,7 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
     page("trust", "Trust model", "About the system"),
     page("passkeys", "Passkeys", "About the system"),
     page("privacy", "Privacy", "About the system"),
-    page("exit", "Exiting zk.money", "About the system"),
+    page("exit", "Exiting zk.money", "About the system", "Exiting zk.money"),
     page("glossary", "Glossary", "About the system"),
     page("desktop", "How to run the desktop app", DOWNLOAD_NAV_GROUP),
     page("how-it-works", "How the desktop app works", DOWNLOAD_NAV_GROUP),
@@ -66,20 +66,20 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
     {
       id: "privacy-policy",
       path: "/privacy-policy",
-      title: "Privacy Policy",
+      title: "Privacy Policy — zk.money",
       nav: { group: "Legal", label: "Privacy Policy" },
     },
     {
       id: "terms",
       path: "/terms",
-      title: "Terms of Use",
+      title: "Terms of Use — zk.money",
       nav: { group: "Legal", label: "Terms of Use" },
     },
   ]
 }
 
-function page(id: string, label: string, group: string): DocPage {
-  return { id, path: `/docs/${id}`, title: label, nav: { group, label } }
+function page(id: string, label: string, group: string, title = `${label} — zk.money`): DocPage {
+  return { id, path: `/docs/${id}`, title, nav: { group, label } }
 }
 
 /** A sidebar entry: a page by its doc id, or the link that leaves for the download host. */
