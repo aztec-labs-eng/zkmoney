@@ -101,6 +101,8 @@ export function chain() {
     credential: A_MONTH as HeldCredential | null,
     /** The addresses the pool's next fills derive, one each. */
     fills: [] as string[],
+    /** How long a fill takes, ms: the clock moves on by it. */
+    fillTakes: 0,
     /** Every read of this fails until it is cleared. */
     down: undefined as "credential" | "fill" | undefined,
     hangOn: undefined as string | undefined,
@@ -191,6 +193,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     ...deps,
     fill: async () => {
       const next = world.read("fill", () => world.state.fills.shift())
+      world.state.now += world.state.fillTakes
       if (next) await derive(store, next)
     },
     since: issuedSince(operations.view, now()),
