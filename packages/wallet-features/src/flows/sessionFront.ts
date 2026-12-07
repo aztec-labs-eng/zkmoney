@@ -203,6 +203,8 @@ const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = me
   ReadonlyMap<string, readonly string[]>
 >(new Map()).readonly
 
+const NOT_REPLAYED: ReadonlyStore<boolean> = memoryStore(false).readonly
+
 /** Settings → Account history: a visitor has no event. */
 function accountHistory(
   session: SessionCore,
@@ -674,13 +676,18 @@ export function sessionFront(
       strict: true,
     })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
+    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, (account) =>
+      shareRescanTokens(page, account),
+    )
+    // A move into a vault the profile does not list binds its rail only once the rescan sights
+    // its burn, so the replay counts only after the rescan.
+    const savingsReplayed = derived(
+      [rebuild.rescanned, replay.replayed],
+      (rescanned, replayed) => rescanned && replayed,
+    )
     const tasks: Listed[] = [
       ...tagged("scan", [scan.task]),
-      ...tagged("withdrawals", [
-        withdrawalRescan({ wallet, account, token }, rescan, (account) =>
-          shareRescanTokens(page, account),
-        ),
-      ]),
+      ...tagged("withdrawals", [rebuild.task]),
       ...tagged("savings", [
         savingsLookup({
           wallet,
@@ -695,7 +702,7 @@ export function sessionFront(
           },
         }),
         settle,
-        replay,
+        replay.task,
       ]),
       ...tagged("withdrawals", [
         oldVersionWithdrawalTask({
@@ -829,7 +836,7 @@ export function sessionFront(
         ]),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, claim, savingsReplayed, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -1186,6 +1193,8 @@ export function sessionFront(
       recoverableRails: work?.rails.recoverable ?? NO_RAILS,
       /** The rails whose stalled moves the account can run itself. */
       runnableRails: work?.rails.runnable ?? NO_RAILS,
+      /** The rescan finished and the replay read every rail bound now; never for a visitor. */
+      savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
       /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
@@ -1259,6 +1268,7 @@ declare module "@obsidion/front-core/headless" {
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
     recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
     runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    savingsReplayed: ReadonlyStore<boolean>
     owedRegistration: ReadonlyStore<OwedRegistration | null>
     previousAccount: PreviousAccountWatcher | null
   }

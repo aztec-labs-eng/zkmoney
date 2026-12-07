@@ -51,6 +51,7 @@ import {
   type BurnTx,
   withdrawalRecipients,
   bestEffort,
+  memoryStore,
   task,
   within,
   WalletError,
@@ -67,6 +68,7 @@ import {
   type WithdrawalPayout,
 } from "@obsidion/front-core/headless"
 import type {
+  ReadonlyStore,
   Task,
   WithdrawalDeployment,
   WithdrawalRescanDeps,
@@ -189,6 +191,12 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
   }
 }
 
+export interface WithdrawalRescan {
+  task: Task
+  /** A pass read the burns of Main and of each token `shares` named. */
+  rescanned: ReadonlyStore<boolean>
+}
+
 /**
  * Rebuilds the withdrawals of Main and of each token `shares` names, once per session. A fresh
  * device gets a move out's burn from its share token, which the move's finalize by hand needs. A
@@ -202,8 +210,9 @@ export function withdrawalRescan(
   },
   rescan: ReturnType<typeof rescanWithdrawals>,
   shares: (account: ObsidionAccount) => Promise<RescanToken[]>,
-): Task {
-  return task("withdrawalRescan", {
+): WithdrawalRescan {
+  const rescanned = memoryStore(false)
+  const rebuild = task("withdrawalRescan", {
     needs,
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
@@ -212,8 +221,10 @@ export function withdrawalRescan(
       const owner = account.getAddress().toString()
       const tokens = [{ tokenService: token }, ...(await shares(account))]
       await within(rescan(wallet, owner, tokens), "withdrawalRescan", { signal })
+      if (!signal.aborted) rescanned.set(true)
     },
   })
+  return { task: rebuild, rescanned: rescanned.readonly }
 }
 
 async function rescanToken(

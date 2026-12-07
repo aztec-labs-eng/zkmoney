@@ -46,7 +46,7 @@ function run(world: MoveWorld, marked: Milestone[]) {
   const milestones = { mark: (m: Milestone) => void marked.push(m) }
   const settle = settleTask(world)
   const replay = replayMoves({ ...world.deps, ports, milestones, settle })
-  return { runtime: start([replay, settle]), settle }
+  return { runtime: start([replay.task, settle]), settle, replayed: replay.replayed }
 }
 
 describe("the moves' tasks", () => {
@@ -76,11 +76,14 @@ describe("the moves' tasks", () => {
     })
     const marked: Milestone[] = []
 
-    run(fresh, marked)
+    const { replayed } = run(fresh, marked)
     await vi.waitFor(() => expect(marked).toEqual(["movesReplayed"]))
     expect((await fresh.moves.view.get()).records).toEqual([])
+    expect(replayed.get()).toBe(true)
     fresh.bind()
+    expect(replayed.get()).toBe(false)
     await vi.waitFor(() => expect(marked).toEqual(["movesReplayed", "movesReplayed"]))
+    expect(replayed.get()).toBe(true)
     const [move] = (await fresh.moves.view.get()).records
     if (!move) throw new Error("the move is not rebuilt")
     expect(move).toMatchObject({ nonce: made.nonce, phase: "burned" })
@@ -100,13 +103,15 @@ describe("the moves' tasks", () => {
       const fresh = await moveWorld({ l1: first.l1, account: first.account })
       const marked: Milestone[] = []
 
-      run(fresh, marked)
+      const { replayed } = run(fresh, marked)
       await vi.waitFor(() => expect(marked).toEqual(["movesReplayed"]))
       expect((await fresh.moves.view.get()).records).toEqual([])
+      expect(replayed.get()).toBe(false)
       first.l1.unread.delete(hash)
       await vi.advanceTimersByTimeAsync(10 * 60_000)
       const [move] = (await fresh.moves.view.get()).records
       expect(move?.nonce).toBe(made.nonce)
+      expect(replayed.get()).toBe(true)
     } finally {
       vi.useRealTimers()
     }
