@@ -70,6 +70,7 @@ import {
   type TicketDeviceKeys,
   type Transaction,
   type UpgradePricing,
+  type ChainReadsConfig,
   type MoveQuotes,
   type openMoves,
   type SavingsLine,
@@ -192,8 +193,11 @@ export interface AccountSyncDeps {
   linkFor(params: RecoveredPaylinkParams): string
 }
 
-/** The holdings Savings lists, in order, and each one's words; the deployment's default where unlisted. */
-export interface SavingsProfile {
+/**
+ * The profile's Savings portals, the holdings Savings lists in order, and each one's words; the
+ * deployment's default where unlisted.
+ */
+export interface SavingsProfile extends ChainReadsConfig {
   holdings: readonly string[] | undefined
   holdingCopy: Readonly<Record<string, HoldingWords>>
 }
@@ -203,9 +207,9 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 
 /**
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
- * `profile` names and orders the tokens a deposit address takes and the holdings Savings lists, with
- * each holding's words, as the profile has them. `profileRollupVersion` is the profile's rollup,
- * which tells a paylink made on a retired one.
+ * `profile` names and orders the tokens a deposit address takes, the vaults its Savings portals
+ * define, and the holdings Savings lists, with each holding's words, as the profile has them.
+ * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
  */
@@ -218,7 +222,7 @@ export function mobilePage(
 ) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
-    {},
+    profile,
     {
       query,
       client: page.chain.l1Client,
