@@ -199,10 +199,10 @@ export function RecipientSearch({
           })}
           {target && found.length === 0 && verdict.kind === "checking" && (
             <div className="ww-search__row ww-search__row--static">
-              <span className={styles.spinner}>
+              <span className="ww-search__spinner">
                 <GradientSpinner size={30} />
               </span>
-              <span className={styles.status}>{copy.checking}</span>
+              <span className="ww-search__status">{copy.checking}</span>
             </div>
           )}
           {target &&
@@ -264,10 +264,10 @@ export function RecipientSearch({
           )}
           {(panel.kind === "looking-up" || waiting) && (
             <div className="ww-search__row ww-search__row--static">
-              <span className={styles.spinner}>
+              <span className="ww-search__spinner">
                 <GradientSpinner size={30} />
               </span>
-              <span className={styles.status}>{tagCopy.lookingUp}</span>
+              <span className="ww-search__status">{tagCopy.lookingUp}</span>
             </div>
           )}
           {panel.kind === "add-offer" &&
@@ -318,7 +318,7 @@ export function RecipientSearch({
           {panel.kind === "failed" && (
             <div className="ww-search__row ww-search__row--static">
               <IconCircle name="user-unfollow" glyphSize={24} />
-              <span className={styles.status}>{errorMessage(new WalletError(panel.code))}</span>
+              <span className="ww-search__status">{errorMessage(new WalletError(panel.code))}</span>
             </div>
           )}
           {onLink &&

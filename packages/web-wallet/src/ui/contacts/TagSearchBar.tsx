@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type InputHTMLAttributes } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { WalletError } from "@obsidion/core/errors"
 import { useContactDirectory } from "../../session/contacts"
 import { useSession } from "../../session/session"
@@ -19,6 +20,7 @@ import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import {
   filterContacts,
+  shouldResolveInline,
   shownContactName,
   shownContactTag,
 } from "@obsidion/wallet-features/contacts/contactsView"
@@ -32,6 +34,7 @@ import { useScreenFlow } from "../parts/useScreenFlow"
 import { fmt } from "../../lib/fmt"
 import { errorMessage } from "../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
+import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/RecipientSearch.copy"
 
 /**
  * Top-bar @tag search: the Contacts search (local filter + inline registry resolution) in a pill
@@ -111,7 +114,14 @@ export function TagSearchBar({
 
   const filtered = query.trim() ? filterContacts(contacts, query) : []
   const panel = inline.panel
-  const open = focused && (filtered.length > 0 || panel.kind !== "none")
+  const ownTag = useStore(session.identity, (s) => s.value?.handle)
+  // As Send's search: nothing else answers a typed @tag when it is the user's own, one the
+  // registry can't hold, or one whose lookup waits out its delay.
+  const unanswered = !!query.trim() && filtered.length === 0 && panel.kind === "none"
+  const typedTag = normalizeTag(query)
+  const own = unanswered && !!ownTag && !!typedTag && typedTag === normalizeTag(ownTag)
+  const waiting = unanswered && !own && shouldResolveInline(contacts, query, ownTag)
+  const open = focused && (filtered.length > 0 || panel.kind !== "none" || unanswered)
 
   const inputProps = {
     "type": "search",
@@ -187,9 +197,27 @@ export function TagSearchBar({
               onClick={() => go(c.id)}
             />
           ))}
-          {panel.kind === "looking-up" && (
+          {own && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={searchCopy.own}
+              subtitle={searchCopy.ownHint}
+              leading={<IconCircle name="person" glyphSize={24} />}
+            />
+          )}
+          {unanswered && !own && !waiting && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={copy.notFound}
+              subtitle={copy.notFoundHint}
+              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+            />
+          )}
+          {(panel.kind === "looking-up" || waiting) && (
             <div className="ww-search__row ww-search__row--static">
-              <GradientSpinner size={44} />
+              <span className="ww-search__spinner">
+                <GradientSpinner size={30} />
+              </span>
               <span className="ww-search__status">{copy.lookingUp}</span>
             </div>
           )}

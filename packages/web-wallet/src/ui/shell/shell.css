@@ -403,9 +403,18 @@
   background: rgba(var(--ink-rgb), 0.05);
 }
 .ww-shell .ww-search__status {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+/* The 30px loader centered where a row's 44px avatar sits. */
+.ww-shell .ww-search__spinner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
 }
 .ww-shell .ww-search__trailing {
   display: flex;
