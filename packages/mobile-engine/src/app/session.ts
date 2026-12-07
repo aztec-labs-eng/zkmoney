@@ -1,5 +1,4 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -54,20 +53,15 @@ import {
   type Claims,
   type DepositTokensConfig,
   type FeePayerEntry,
-  type KeyedService,
-  type Milestones,
   type Page,
   type QueryEntry,
   type ReadonlyStore,
   type Requests,
   type RecordSet,
   type RegistryTagResolution,
-  type Service,
   type Session,
   type SignupStash,
-  type SipaDiscovery,
   type SipaProcessingState,
-  type SipaRow,
   type SponsorSession,
   type SubscriptionChecks,
   type TeeSignerSource,
@@ -126,7 +120,6 @@ import type {
 import {
   normalizePubkeyHex,
   type AlphaAuthProvider,
-  type ContractService,
   type createNode,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -138,6 +131,7 @@ import {
 import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { EngineBalance } from "../protocol"
 import { pageMessaging } from "./messaging"
+import { scanDiscovery } from "./scanDiscovery"
 
 /** Front-core's page, with what a Session reads of it beside. */
 export type MobilePage = ReturnType<typeof mobilePage>
@@ -314,54 +308,17 @@ export function shownBalance(
 }
 
 /**
- * From when a balance read holds every swept deposit: once the claim replayed them all and none
- * waits on L2, after the claim's last balance read.
+ * From when a balance read counts as complete: once the claim replayed every swept deposit, or the
+ * wait for that replay ran out, and none waits on L2; after `readsFrom`.
  */
 export function depositsSettled(
-  replayed: boolean,
+  replayedOrWaited: boolean,
   deposits: { records: readonly { phase: string }[] },
-  claimReadAt: number | undefined,
+  readsFrom: number | undefined,
 ): number | undefined {
-  if (!replayed || deposits.records.some((d) => d.phase === "pendingClaim")) return undefined
-  return claimReadAt ?? 0
-}
-
-/**
- * True once the deposits' replay ran, or once its wait after the first balance ran out, as the
- * web's balance stops waiting for it. A deposit scan that keeps failing then cannot hold the balance.
- */
-export const depositsReplayedOrWaited = (
-  milestones: Pick<Milestones, "after">,
-  signal: AbortSignal,
-): Promise<boolean> => milestones.after({ firstBalance: true, depositsReplayed: true }, signal)
-
-/**
- * The SIPA discovery a deposit pass waits for before it reads the account's events, ready only once
- * every table row's token has its immutables stored. A pass reads events on each row's token, and
- * once the account holds a note of one, such as a Savings share, that token's sync fails without
- * them. The web stores them for the Savings tokens in its Savings lookup, which the page does not
- * run. A failed store is tried again when the next pass asks.
- */
-export function scanDiscovery(deps: {
-  wallet: Service<ObsidionWallet>
-  contractService: Service<ContractService>
-  /** The table's rows, whose tokens a pass reads events on. */
-  rows(): Promise<readonly Pick<SipaRow, "l2Token">[]>
-  discovery(): Service<SipaDiscovery>
-}): KeyedService<[], SipaDiscovery> {
-  return keyedService(
-    "scanDiscovery",
-    { from: [deps.wallet, deps.contractService], retry: "manual" },
-    async (_, [wallet, contractService], signal) => {
-      const tokens = new Set((await deps.rows()).map((row) => row.l2Token.toLowerCase()))
-      await Promise.all(
-        [...tokens].map((token) =>
-          wallet.ensureTokenImmutablesStored(contractService, AztecAddress.fromStringUnsafe(token)),
-        ),
-      )
-      return deps.discovery().ready(signal)
-    },
-  )
+  if (!replayedOrWaited || deposits.records.some((d) => d.phase === "pendingClaim"))
+    return undefined
+  return readsFrom ?? 0
 }
 
 /** The app adds no backup passkey, so it owes no rotation broadcast. */
@@ -458,10 +415,10 @@ const mobileFront =
       lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: sync.linkFor,
     })
-    // What the deposit Tasks tell the shown balance: their replay or its wait ended, and a read
-    // after a claim.
+    // What the deposit Tasks tell the shown balance: their replay ran or its wait ran out, and the
+    // time a read must follow, the Session's start until a claim reads the balance again.
     const replayed = memoryStore(false)
-    const claimReadAt = memoryStore<number | undefined>(undefined)
+    const readsFrom = memoryStore(page.now())
     const sipaKeys = openSipaKeys(page, core.wallet, account, () => auth.getSecretKey())
     const sipaDiscovery = openSipaDiscovery(page, core.wallet, core.contractService)
     const sipaScanDiscovery = scanDiscovery({
@@ -500,7 +457,7 @@ const mobileFront =
       ),
       upgrades: core.rollup.upgrades,
       refreshBalance: () => {
-        claimReadAt.set(page.now())
+        readsFrom.set(page.now())
         return scan.refreshBalance()
       },
       wakeBroadcasts,
@@ -675,7 +632,7 @@ const mobileFront =
         accountSync: {
           transactions,
           balance: derived(
-            [balanceStore.view, core.sipaDeposits.view, replayed.readonly, claimReadAt.readonly],
+            [balanceStore.view, core.sipaDeposits.view, replayed.readonly, readsFrom.readonly],
             (records, deposits, done, readAt) =>
               shownBalance(
                 selectEntry(records, main.scope, main.token.metadata.address),
@@ -698,9 +655,13 @@ const mobileFront =
         void milestones.after({ firstBalance: true }, closed.signal).then((read) => {
           if (read) balanceRead.set(true)
         })
-        void depositsReplayedOrWaited(milestones, closed.signal).then((over) => {
-          if (over) replayed.set(true)
-        })
+        // The balance stops waiting on the deposits' replay once front-core's wait for it runs
+        // out, so a deposit scan that keeps failing cannot hold it.
+        void milestones
+          .after({ firstBalance: true, depositsReplayed: true }, closed.signal)
+          .then((over) => {
+            if (over) replayed.set(true)
+          })
         // A fresh PXE misses the notes of the senders discovery registers until it has them.
         void bestEffort("scan.incomplete", sipaDiscovery().ready())
         // A broadcast waits out the user's own proof, then runs.
