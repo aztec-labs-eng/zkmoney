@@ -1,3 +1,4 @@
+import type { QueryEntry } from "@obsidion/front-core/headless"
 import type { HeldCredential } from "@obsidion/sdk"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -48,4 +49,18 @@ export function coveredDeadline(
   return selectCredential(credential, Math.floor(now / 1000)).kind === "valid"
     ? verifiedDeadline(now)
     : undefined
+}
+
+/**
+ * The deadline an authorization made at `now` gets, read from the credential Query; undefined while
+ * no credential covers it. `fresh` reads the credential again first, so a value cached before an
+ * `issue` settled is not taken for the one it wrote.
+ */
+export function credentialDeadline(
+  credential: Pick<QueryEntry<HeldCredential | null>, "read" | "refresh">,
+) {
+  return async (now: number, signal?: AbortSignal, fresh?: boolean) => {
+    if (fresh) credential.refresh()
+    return coveredDeadline(await credential.read(signal), now)
+  }
 }

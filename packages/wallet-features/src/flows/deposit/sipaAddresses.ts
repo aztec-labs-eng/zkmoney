@@ -291,7 +291,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   /**
    * Derives the account's next address and saves it with its slot and its owed broadcast, in one
    * write: from then on it is never handed out again, and its broadcast lands whatever the page does.
-   * A verified address owes none: the verified Task authorizes and broadcasts it. A new slot is
+   * A verified address owes none: the verified Tasks authorize and broadcast it. A new slot is
    * refused while `SELF_SLOTS.lookahead` are unpublished; a `shown` one never is.
    */
   const deriveSlot = (
@@ -482,7 +482,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     /**
      * Derives a verified address while the verified pool, as it stood at `since`, ms, holds fewer
      * than SIPA_POOL_TARGET: one handed out after `since` still holds its place, so no derivation
-     * follows a hand-out. The verified Task fills, and authorizes what it derives, in one run.
+     * follows a hand-out. `verifiedFill` fills, and authorizes what it derives, in one run.
      */
     async fillVerified(wallet: ObsidionWallet, keys: SipaKeys, since: number): Promise<void> {
       const set = await deps.verified?.set()

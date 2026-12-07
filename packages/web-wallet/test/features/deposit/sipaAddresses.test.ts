@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * A deposit address hand-out: a pooled address first, else a fresh derivation within its limit.
- * And the verified pool's fill, which only the verified Task runs.
+ * And the verified pool's fill, which only `verifiedFill` runs.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
