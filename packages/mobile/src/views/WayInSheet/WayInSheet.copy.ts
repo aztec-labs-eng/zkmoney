@@ -51,7 +51,7 @@ export const copy = {
    */
   notUpgraded: {
     title: "Upgrade your account",
-    line: "Your account is on an old version of zk.money. Log in on the web to upgrade it, then log in here again.",
+    line: "Your account is on an old version of zk.money. Log in on the web to upgrade it. Once complete, log in here again.",
     open: "Open zk.money",
   },
   tryAgain: "Try again",
