@@ -37,6 +37,7 @@ const NOW = Date.UTC(2026, 11, 3, 12)
 const ACCOUNT = `0x${"0a".repeat(32)}`
 const SIPA = "0x00000000000000000000000000000000000000c1"
 const NEXT = "0x00000000000000000000000000000000000000c2"
+const LAST = "0x00000000000000000000000000000000000000c3"
 const PORTAL = "0x00000000000000000000000000000000000000a9"
 const LIMIT = 1_000n
 
@@ -190,13 +191,11 @@ const derive = (store: Pick<SipaDeposits, "apply">, sipaAddress: string) =>
     },
   })
 
-/** A backend holding the pool's verified address, as a fill leaves it. */
-async function pooled(): Promise<MemoryBackend> {
+/** A backend holding the pool's verified addresses, SIPA alone by default, as fills leave them. */
+async function pooled(...addresses: string[]): Promise<MemoryBackend> {
   const backend = memoryBackend()
-  await derive(
-    createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW }),
-    SIPA,
-  )
+  const store = createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW })
+  for (const address of addresses.length ? addresses : [SIPA]) await derive(store, address)
   return backend
 }
 
@@ -254,6 +253,21 @@ describe("verifiedAddresses", () => {
 
     await openPage(backend, world).run()
     expect(world.sent.slice(2)).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
+  })
+
+  it("reads a witness for a first broadcast ahead of two that wait for the Outbox", async () => {
+    const world = chain()
+    const page = openPage(await pooled(SIPA, NEXT, LAST), world)
+    await page.run()
+    world.state.held = LOG
+    for (let run = 0; run < 3; run++) await page.run()
+
+    const records = await loadRecords(page.store.view)
+    expect(records.map((r) => r.verified?.authorizations.at(-1)?.log?.landed)).toEqual([
+      true,
+      true,
+      true,
+    ])
   })
 
   it.each(["authorize", "log", "outbox"])(

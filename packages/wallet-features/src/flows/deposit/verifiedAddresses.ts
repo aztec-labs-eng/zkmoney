@@ -249,11 +249,14 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         await settle(await loadRecords(store.view), state)
         const now = page.now()
         const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
-        const pooled = (await loadRecords(store.view)).filter((r) =>
-          inSipaPool(r, account, set, oldestDay, "verified"),
-        )
-        for (const record of pooled) {
-          const next = nextStep(record, state, now, opened)
+        const steps = (await loadRecords(store.view))
+          .filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
+          .map((record) => ({ record, next: nextStep(record, state, now, opened) }))
+        // A read serves an address with no broadcast landed before one that waits for its Outbox
+        // witness, which can take an epoch's proof or never come.
+        const waits = ({ next }: (typeof steps)[number]) =>
+          next?.kind === "witness" && next.authorization.log?.landed ? 1 : 0
+        for (const { record, next } of steps.sort((a, b) => waits(a) - waits(b))) {
           if (next?.kind === "authorize") {
             const deadline = await deps.authorizedUntil(now, signal)
             if (deadline === undefined) continue
