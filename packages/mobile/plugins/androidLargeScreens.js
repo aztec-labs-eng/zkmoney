@@ -1,6 +1,6 @@
 /**
  * The large-screen edit to the Android manifest that needs no Expo: `withAndroidLargeScreens.js`
- * applies it, and `src/androidLargeScreens.test.ts` runs it on the generated manifest.
+ * applies it, and `test/androidLargeScreens.test.ts` runs it on the generated manifest.
  */
 
 /**

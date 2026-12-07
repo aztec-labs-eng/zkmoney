@@ -4,6 +4,6 @@
     "types": ["node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.test.ts"],
+  "include": ["test/**/*.test.ts"],
   "exclude": ["node_modules"]
 }

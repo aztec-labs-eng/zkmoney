@@ -9,7 +9,7 @@ own.
 It is a member of the app's own pnpm root (`packages/mobile`), not the monorepo's, because React
 Native installs only there. Install from `packages/mobile`. It asks for the exact React, React
 Native and library versions the app ships, so it typechecks against them, and the app's
-`src/design.test.ts` fails when they differ. The app's Metro compiles this folder and resolves every
+`test/design.test.ts` fails when they differ. The app's Metro compiles this folder and resolves every
 package it imports from the app, so the bundle holds one copy of each. From `packages/mobile`,
 `pnpm -r typecheck` and `pnpm -r test` check the app and this package together.
 
