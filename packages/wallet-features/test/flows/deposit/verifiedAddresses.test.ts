@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
  * The verified Task walks a pooled verified address to ready on its own: the authorization, then a
- * broadcast per witness. Over real stores, with the sends, the witness and the credential faked at
- * their ports.
+ * broadcast per witness. Over real stores, with the sends, the witness, the credential and the
+ * pool's fill faked at their ports.
  */
 import { afterEach, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -20,19 +20,23 @@ import {
   startRuntime,
   verifiedSipaSet,
   type MemoryBackend,
+  type Operations,
   type Runtime,
+  type SipaDeposits,
   type VerifiedRoutes,
 } from "@obsidion/front-core/headless"
 import type { AuthorizationWitness, HeldCredential, HeldWitness } from "@obsidion/sdk"
 import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
 import { verifiedAddresses, type VerifiedSends } from "../../../src/flows/deposit/verifiedAddresses"
 import { selectVerifiedReady } from "../../../src/flows/verified/verifiedReady"
+import { CREDENTIAL_FLOW } from "../../../src/flows/verified/verifyFlow"
 import { coveredDeadline, verifiedDeadline } from "../../../src/verified/credential"
 
 const DAY_MS = 86_400_000
 const NOW = Date.UTC(2026, 11, 3, 12)
 const ACCOUNT = `0x${"0a".repeat(32)}`
 const SIPA = "0x00000000000000000000000000000000000000c1"
+const NEXT = "0x00000000000000000000000000000000000000c2"
 const PORTAL = "0x00000000000000000000000000000000000000a9"
 const LIMIT = 1_000n
 
@@ -82,6 +86,8 @@ function chain() {
     /** Witness reads so far: each is a round of node and L1 calls. */
     reads: 0,
     credential: A_MONTH as HeldCredential | null,
+    /** The addresses the pool's next fills derive, one each. */
+    fills: [] as string[],
     hangOn: undefined as string | undefined,
     hung: new Promise<void>((resolve) => (hung = resolve)),
   }
@@ -131,6 +137,11 @@ function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>) {
     wallet: fixed("wallet", {} as never),
     keys: fixed("keys", { recipient: AztecAddress.fromStringUnsafe(ACCOUNT) } as never),
     authorizedUntil: async (now) => coveredDeadline(world.state.credential, now),
+    fill: async () => {
+      const next = world.state.fills.shift()
+      if (next) await derive(store, next)
+    },
+    issueFlow: CREDENTIAL_FLOW,
     routes: async () => ROUTES,
     witness: () => ({
       read: async () => {
@@ -154,14 +165,12 @@ function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>) {
   return { store, operations, run: () => runtime.wake(task), runtime, ready }
 }
 
-/** A backend holding the pool's verified address, as a fill leaves it. */
-async function pooled(): Promise<MemoryBackend> {
-  const backend = memoryBackend()
-  const store = createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW })
-  await store.apply(SIPA, {
+/** Puts `sipaAddress` in the pool, as a fill does. */
+const derive = (store: Pick<SipaDeposits, "apply">, sipaAddress: string) =>
+  store.apply(sipaAddress, {
     type: "derived",
     fields: {
-      sipaAddress: SIPA,
+      sipaAddress: sipaAddress as never,
       recipientL2Address: ACCOUNT,
       messageSecret: "0x01",
       recipientHash: "0x02",
@@ -180,11 +189,27 @@ async function pooled(): Promise<MemoryBackend> {
       verified: { authorizations: [] },
     },
   })
+
+/** A backend holding the pool's verified address, as a fill leaves it. */
+async function pooled(): Promise<MemoryBackend> {
+  const backend = memoryBackend()
+  await derive(
+    createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW }),
+    SIPA,
+  )
   return backend
 }
 
+/** An `issue` settles: the account holds a new credential. */
+async function issue(operations: Operations) {
+  const operationId = `${CREDENTIAL_FLOW}_${crypto.randomUUID()}`
+  await operations.begin({ operationId, flow: CREDENTIAL_FLOW, summary: "your ID" })
+  await operations.apply(operationId, { type: "sent", txHash: `0x${"ee".repeat(32)}` })
+  await operations.apply(operationId, { type: "settled", at: NOW })
+}
+
 describe("verifiedAddresses", () => {
-  it("makes a pooled address ready with no user action once a credential exists", async () => {
+  it("makes a pooled address ready with no user action once an issue settles", async () => {
     const world = chain()
     world.state.credential = null
     const page = openPage(await pooled(), world)
@@ -193,6 +218,10 @@ describe("verifiedAddresses", () => {
 
     world.state.credential = A_MONTH
     world.state.held = LOG
+    // Only the Session's first run and the first after an issue authorize a fresh address.
+    await page.run()
+    expect(world.sent).toEqual([])
+    await issue(page.operations)
     await page.run()
 
     expect(world.sent).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
@@ -206,6 +235,25 @@ describe("verifiedAddresses", () => {
     await page.run()
     await page.run()
     expect(world.sent.slice(2)).toEqual([{ step: "outbox", notify: false }])
+  })
+
+  it("fills the pool and authorizes the address it derives only when the Session opens", async () => {
+    const backend = memoryBackend()
+    const world = chain()
+    world.state.held = LOG
+    world.state.fills = [SIPA]
+    const page = openPage(backend, world)
+    await page.run()
+    expect(world.sent).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
+
+    // A hand-out empties the pool, and nothing derives or authorizes until the next open.
+    expect(await page.store.handOut([SIPA], NOW)).toMatchObject({ sipaAddress: SIPA })
+    world.state.fills = [NEXT]
+    await page.run()
+    expect(world.sent).toHaveLength(2)
+
+    await openPage(backend, world).run()
+    expect(world.sent.slice(2)).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
   })
 
   it.each(["authorize", "log", "outbox"])(

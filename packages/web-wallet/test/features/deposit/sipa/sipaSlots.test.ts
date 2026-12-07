@@ -249,6 +249,11 @@ describe("the slot floor after local data loss", () => {
       if (used === "plain")
         await store.oweBroadcast(full.sipaAddress, { kind: "pool", source: { type: "slot" } })
       const timestamp = BigInt(Math.floor((today * DAY_MS + 60_000) / 1000))
+      const wallet = {
+        node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },
+        networkId: "0xnet",
+        getPrivateEvents,
+      } as never
       const addresses = createSipaAddresses({
         page: {
           config: defaultConfig,
@@ -256,22 +261,14 @@ describe("the slot floor after local data loss", () => {
           now: () => Date.now(),
         },
         store,
-        wallet: fixed("wallet", {
-          node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },
-          networkId: "0xnet",
-          getPrivateEvents,
-        } as never),
+        wallet: fixed("wallet", wallet),
         keys: fixed("keys", KEYS),
         discovery: () => fixed("discovery", {} as never),
         identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
         railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
         wakeBroadcasts: () => {},
         wake: async () => {},
-        verified: {
-          set: async () => SETS.verified,
-          authorizable: async () => true,
-          wake: () => {},
-        },
+        verified: { set: async () => SETS.verified },
       })
       const runtime = startRuntime([addresses.pool], {
         db: openDatabase(memoryBackend()),
@@ -284,6 +281,11 @@ describe("the slot floor after local data loss", () => {
 
       await runtime.wake(addresses.pool)
       runtime.stop()
+      // The pool fills the plain rail alone: the verified Task fills its own.
+      if (fills === "verified") {
+        expect(await loadRecords(store.view)).toHaveLength(1)
+        await addresses.fillVerified(wallet, KEYS, Date.now())
+      }
 
       const derived = (await loadRecords(store.view)).find(
         (r) => r.sipaAddress !== full.sipaAddress,

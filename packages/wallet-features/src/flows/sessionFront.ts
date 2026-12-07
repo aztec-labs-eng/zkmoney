@@ -129,7 +129,7 @@ import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
-import { readCredentialOnIssue } from "./verified/verifyFlow"
+import { CREDENTIAL_FLOW, readCredentialOnIssue } from "./verified/verifyFlow"
 import { coveredDeadline } from "../verified/credential"
 import {
   registrationRebuildFront,
@@ -922,8 +922,29 @@ export function sessionFront(
     credential &&
     (async (now: number, signal?: AbortSignal) =>
       coveredDeadline(await credential.read(signal), now))
+  const sipaAddresses =
+    sipaKeys &&
+    createSipaAddresses({
+      page: page,
+      store: sipaDeposits,
+      wallet,
+      keys: sipaKeys,
+      discovery: sipaDiscovery,
+      identity: session.identity,
+      railPending,
+      wakeBroadcasts,
+      wake,
+      ...(authorizedUntil && {
+        verified: {
+          set: async () => {
+            const routes = await verifiedRoutes()
+            return routes && verifiedSipaSet(routes.bridge.tuple, routes)
+          },
+        },
+      }),
+    })
   const verifiedDeps: Omit<VerifiedAddressesDeps, "witness"> | null =
-    authorizedUntil && sipaKeys
+    authorizedUntil && sipaKeys && sipaAddresses
       ? {
           session,
           db,
@@ -931,6 +952,8 @@ export function sessionFront(
           wallet,
           keys: sipaKeys,
           authorizedUntil,
+          fill: sipaAddresses.fillVerified,
+          issueFlow: CREDENTIAL_FLOW,
           routes: verifiedRoutes,
           sends: verifiedSends({ ...session, sipaDiscovery }),
           l1ChainId: page.config.l1ChainId,
@@ -946,30 +969,6 @@ export function sessionFront(
         sentOf: (authorization, signal) =>
           findSentAuthorization(verifiedDeps, authorization, signal),
       }),
-    })
-  const sipaAddresses =
-    sipaKeys &&
-    createSipaAddresses({
-      page: page,
-      store: sipaDeposits,
-      wallet,
-      keys: sipaKeys,
-      discovery: sipaDiscovery,
-      identity: session.identity,
-      railPending,
-      wakeBroadcasts,
-      wake,
-      ...(authorizedUntil &&
-        verifiedTask && {
-          verified: {
-            set: async () => {
-              const routes = await verifiedRoutes()
-              return routes && verifiedSipaSet(routes.bridge.tuple, routes)
-            },
-            authorizable: async () => (await authorizedUntil(page.now())) !== undefined,
-            wake: () => void wake(verifiedTask),
-          },
-        }),
     })
   const { receiveVisits, receiveCodes } = core
   /** Whom Receive's code is for. The registrations load after the Session's tasks start. */
