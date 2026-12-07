@@ -9,6 +9,7 @@ import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { CardApply } from "../CardApply/CardApply"
+import { CardSandboxTools } from "../CardSandboxTools/CardSandboxTools"
 import { CardDeclined, CardLoadFailed, CardLoading, CardPending } from "../CardStatus/CardStatus"
 import { CardSetup, ReplaceProgress } from "../CardSetup/CardSetup"
 import { CardCancelled, CardView } from "../CardView/CardView"
@@ -26,6 +27,7 @@ function CardRoute({ card }: { card: CardPage }) {
   const replacement = useStore(flow.state, (s) => s.replacement)
   const screen = useCardScreen(card)
   const phone = usePhoneLayout()
+  const sandbox = useSession().page.config.card?.sandbox === true
   const body = (() => {
     if (replacement?.to)
       return (
@@ -67,7 +69,17 @@ function CardRoute({ card }: { card: CardPage }) {
           {copy.title}
         </GradientText>
       </div>
-      <div className={`ww-panel__scroll ${styles.screen}`}>{body}</div>
+      <div className={`ww-panel__scroll ${styles.screen}`}>
+        {body}
+        {sandbox && !replacement?.to && (
+          <CardSandboxTools
+            card={card}
+            flow={flow}
+            kind={screen.kind}
+            current={screen.kind === "card" ? screen.card : undefined}
+          />
+        )}
+      </div>
     </div>
   )
 }
