@@ -388,6 +388,8 @@
   gap: var(--space-12);
   width: 100%;
   box-sizing: border-box;
+  /* One height for every state (a match, Looking up…, No one found), so the results never jump. */
+  min-height: 72px;
   padding: var(--space-12) var(--space-16);
   transition: background-color 0.15s ease;
 }
@@ -6452,6 +6454,7 @@ details[open] .ww-withdraw__warning-chevron {
     box-sizing: border-box;
   }
   .ww-shell .ww-search__row {
+    min-height: 64px;
     padding: var(--space-8) var(--space-16);
     box-sizing: border-box;
     text-align: left;

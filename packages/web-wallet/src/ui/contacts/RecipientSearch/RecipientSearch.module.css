@@ -31,8 +31,9 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
+/* A block, so the check icon never sets the line taller than the text. */
 .checked {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
 }
