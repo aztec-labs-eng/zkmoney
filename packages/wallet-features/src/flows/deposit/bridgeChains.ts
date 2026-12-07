@@ -480,6 +480,7 @@ export function bridgeInQueries(
   },
 ) {
   const { client, origin, provider, loaders = {} } = deps
+  const needs = { provider }
   return {
     /** A wallet's balance of a token on an origin chain, read again on every read. */
     originBalance: query<[number, Address, Address], bigint>("originBalance", {
@@ -508,10 +509,10 @@ export function bridgeInQueries(
       },
     }),
     /** The provider's quote per request, read again on every read. A refusal is the entry's `error`. */
-    bridgeInQuote: query<[BridgeInQuoteRequest], BridgeInQuote>("bridgeInQuote", {
-      load: async (request, signal) => {
+    bridgeInQuote: query<[BridgeInQuoteRequest], BridgeInQuote, typeof needs>("bridgeInQuote", {
+      needs,
+      load: async (request, _signal, { provider: bridge }) => {
         if (loaders.bridgeInQuote) return loaders.bridgeInQuote(request)
-        const bridge = await provider.ready(signal)
         if (!bridge) throw new WalletError("invariant", "No bridge to quote")
         return bridge.quote(request)
       },

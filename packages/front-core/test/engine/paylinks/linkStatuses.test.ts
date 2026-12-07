@@ -11,7 +11,7 @@ fakeClock()
 it("reads a link again with what the last read left, only while subscribed", async () => {
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
   const held: (number | undefined)[] = []
-  const status = linkStatuses<number>(query, async (_fragment, last) => {
+  const status = linkStatuses(query, {}, async (_fragment, last: number | undefined) => {
     held.push(last)
     return (last ?? 0) + 1
   })

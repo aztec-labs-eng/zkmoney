@@ -44,14 +44,15 @@ const known = { status: "unclaimed" as const, claimableFrom: 1_800_000_100 } as 
 /** A session whose `linkStatus` reads through `viewLink`, over the given contracts. */
 function session(contractService = fixed("contractService", {})) {
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
+  const services = { wallet: fixed("wallet", {}), contractService }
   const s = {
     page,
-    wallet: fixed("wallet", {}),
-    contractService,
-    linkStatus: linkStatuses<LinkStatus>(
+    ...services,
+    linkStatus: linkStatuses(
       query,
-      (fragment, held, signal): Promise<LinkStatus> =>
-        readLinkStatus(s as never, fragment, held, signal, viewLink),
+      services,
+      (fragment, held: LinkStatus | undefined, signal, chain): Promise<LinkStatus> =>
+        readLinkStatus(s as never, chain as never, fragment, held, signal, viewLink),
     ),
   }
   return s as unknown as Parameters<typeof watchLink>[0]

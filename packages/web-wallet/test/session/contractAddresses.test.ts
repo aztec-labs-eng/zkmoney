@@ -33,7 +33,7 @@ function world(failing: "l2" | "node") {
   return contractAddresses(query, {
     contractService: fixed("contractService", contractService),
     wallet: fixed("wallet", { node }),
-  })(true)
+  })()
 }
 
 describe("contract addresses", () => {

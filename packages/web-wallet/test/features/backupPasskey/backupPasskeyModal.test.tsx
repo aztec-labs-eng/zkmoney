@@ -101,6 +101,7 @@ vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
   credentialIdToMetadata,
+  fasterOffers,
   loadRecords,
   memoryBackend,
   memoryStore,
@@ -135,6 +136,7 @@ import {
   type SeededRotations,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { testQuery } from "../../support/query"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 import { later } from "../../../../front-core/test/engine/taskTable"
 import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
@@ -340,6 +342,13 @@ const chain = () => ({
     resolveOxideIdentity: h.resolveOxideIdentity,
     deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
   },
+  // No faster quote answers, so the add offers no Faster.
+  fasterOffer: fasterOffers(
+    testQuery(),
+    {},
+    () => Promise.reject(new Error("no quote")),
+    () => Date.now(),
+  ),
 })
 
 beforeEach(async () => {

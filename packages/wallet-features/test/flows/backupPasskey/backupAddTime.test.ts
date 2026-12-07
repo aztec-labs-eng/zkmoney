@@ -9,6 +9,7 @@ import {
   type BurnLanding,
   type WithdrawalSpeedupEstimate,
   SWAP_QUOTE_REFRESH_MS,
+  fixed,
   memoryStore,
   queries,
 } from "@obsidion/front-core/headless"
@@ -43,11 +44,11 @@ function world(over: { tipped?: () => number; constantsFail?: boolean } = {}) {
       header: { globalVariables: { timestamp: BigInt(1_000 + n) } },
     }),
   }
-  const page = {
-    wallet: { ready: async () => ({ node }) },
-    speedupEstimator: { ready: async () => estimator },
-  } as unknown as ReturnType<Parameters<typeof backupAddReleases>[2]>
-  return backupAddReleases(testQuery(), durations, () => page)
+  const needs = {
+    wallet: fixed("wallet", { node }),
+    speedupEstimator: fixed("speedupEstimator", estimator),
+  } as unknown as Parameters<typeof backupAddReleases>[2]
+  return backupAddReleases(testQuery(), durations, needs)
 }
 
 const flush = () => vi.advanceTimersByTimeAsync(0)

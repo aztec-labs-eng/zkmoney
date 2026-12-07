@@ -161,9 +161,11 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
   const session = openTestSession()
   Object.defineProperty(session, "linkStatus", {
     configurable: true,
-    value: linkStatuses<LinkStatus>(
+    value: linkStatuses(
       session.page.query,
-      () => new Promise((resolve, reject) => void pending.push({ resolve, reject })),
+      {},
+      (): Promise<LinkStatus> =>
+        new Promise((resolve, reject) => void pending.push({ resolve, reject })),
     ),
   })
   const claim: { end: (e?: unknown) => void; calls: number } = { end: () => {}, calls: 0 }

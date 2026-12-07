@@ -24,6 +24,7 @@ import {
   linkVouchers,
   liveStore,
   memoryStore,
+  UNREAD,
   mergedRows,
   newLinkVouchers,
   notificationStamps,
@@ -185,11 +186,6 @@ import type { OnboardingMock } from "./onboarding/signupFlow"
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
 ).readonly
-/** A visitor has no account to ride the rail. */
-const UNREAD_RAIL: RailQuery = memoryStore({
-  status: "pending",
-  refreshing: false,
-} as const).readonly
 const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
   records: [],
   hydrated: true,
@@ -882,7 +878,7 @@ export function sessionFront(
   if (previousAccount) stops.push(() => previousAccount.stop())
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
-    : UNREAD_RAIL
+    : UNREAD
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -1040,13 +1036,19 @@ export function sessionFront(
     ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
-  const fasterOffer = fasterOffers(
-    page.query,
-    page.loaders?.fasterOffer ??
-      ((signal) => loadFasterWithdrawal(session.burnDurations, page, signal)),
-    page.now,
-  )
-  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, () => page)
+  const fasterOffer = page.loaders?.fasterOffer
+    ? fasterOffers(page.query, {}, page.loaders.fasterOffer, page.now)
+    : fasterOffers(
+        page.query,
+        { speedupEstimator: page.speedupEstimator },
+        (signal, { speedupEstimator }) =>
+          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal),
+        page.now,
+      )
+  const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {
+    wallet: page.wallet,
+    speedupEstimator: page.speedupEstimator,
+  })
   const keys = accountKeys(page.query, {
     page: page,
     auth: page.auth,
@@ -1109,8 +1111,10 @@ export function sessionFront(
       /** The passkeys installed on the account, read while the Passkeys sheet shows. */
       accountKeys: keys,
       /** A backup add's one-key account balances, read while Home counts them. */
-      oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
-        readOneKeyAccount({ wallet, contractService, chain: page.chain }, account, signal),
+      oneKeyBalances: oneKeyBalances(
+        page.query,
+        { wallet, contractService },
+        (account, _signal, chain) => readOneKeyAccount(page.chain, chain, account),
       ),
       /** The backup entry's chain reads, read while the entry can show. */
       backupChainReads: backupChainReads(page.query, session),
@@ -1160,12 +1164,17 @@ export function sessionFront(
       /** What a move costs and lands as the Move funds sheet shows it, priced on those two. */
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
       /** Each link's status, read again while a page follows it. */
-      linkStatus: linkStatuses<LinkStatus>(page.query, (fragment, held, signal) =>
-        readLinkStatus(session, fragment, held, signal),
+      linkStatus: linkStatuses(
+        page.query,
+        { wallet, contractService },
+        (fragment, held: LinkStatus | undefined, signal, chain) =>
+          readLinkStatus(session, chain, fragment, held, signal),
       ),
       /** The voucher uses each link's escrow still holds, read afresh for each screen that opens. */
-      linkVouchers: linkVouchers(page.query, (fragment, token) =>
-        linkVoucherUses(session, fragment, token),
+      linkVouchers: linkVouchers(
+        page.query,
+        { wallet, contractService },
+        (fragment, token, chain) => linkVoucherUses(session, chain, fragment, token),
       ),
       /** Whether a link created now can carry a voucher, read afresh for each screen that opens. */
       voucherAvailable: newLinkVouchers(page.query, () => voucherAvailable({ session })),

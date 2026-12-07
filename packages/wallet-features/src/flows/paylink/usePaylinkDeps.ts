@@ -84,8 +84,7 @@ export function useLinkExitDeps(session: ExitSession): PaylinkExitDeps | undefin
  * the link carries none, so the caller can hold the choice back rather than offer one that fails.
  */
 export function useLinkVoucher(
-  session: ExitSession &
-    Pick<Session, "wallet"> & { linkVouchers: ReturnType<typeof linkVouchers> },
+  session: ExitSession & { linkVouchers: ReturnType<typeof linkVouchers> },
   link: PaymentLink | null | undefined,
   /** `enabled: false` holds the read (answer stays unknown): for a caller whose own read of the
    *  escrow is still running, which a fresh escrow's note must land for first. `deadlineMs`: how
@@ -101,12 +100,8 @@ export function useLinkVoucher(
   retry: () => void
 } {
   const deps = useLinkExitDeps(session)
-  // Checking funding requires neither an account nor the signer used for the eventual burn.
-  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const eligible = !!link && link.status === "unclaimed"
-  // The deadline bounds the chain read, not the wallet boot that precedes it.
-  const fragment = eligible && enabled && walletBuilt && contracts ? link.fragment : undefined
+  const fragment = eligible && enabled ? link.fragment : undefined
   // The token the page's own read had found when this read began, so the voucher read skips its
   // own read of the note, and a token found later doesn't start the read again.
   const [began, setBegan] = useState({ fragment, token: link?.tokenAddress })

@@ -2,10 +2,8 @@ import { useState } from "react"
 import {
   chainSeconds,
   memoryStore,
-  serviceStatus,
   type ChainClock,
   type ChainTime,
-  type Session,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 
@@ -21,11 +19,9 @@ const unwatched = () => memoryStore<ChainTime | undefined>(undefined).readonly
  * `Date.now()`.
  */
 export function usePolledChainSeconds(
-  session: Pick<Session, "page" | "wallet"> & { page: ChainClockPage },
+  session: { page: ChainClockPage },
   on = true,
 ): number | undefined {
-  const { page, wallet } = session
   const [idle] = useState(unwatched)
-  const built = useStore(wallet, serviceStatus) === "ready"
-  return useStore(on && built ? page.chainClock : idle, chainSeconds)
+  return useStore(on ? session.page.chainClock : idle, chainSeconds)
 }
