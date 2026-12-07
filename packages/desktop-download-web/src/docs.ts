@@ -1,3 +1,4 @@
+import docsBackupPasskeysMd from "../content/backup-passkeys.md?raw"
 import docsCliMd from "../content/cli.md?raw"
 import docsDepositMd from "../content/deposit.md?raw"
 import docsDesktopMd from "../content/desktop.md?raw"
@@ -71,6 +72,11 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "Get started — zk.money",
       markdown: docsGetStartedMd,
       nav: { group: "Using zk.money", label: "Get started" },
+    },
+    "/docs/backup-passkeys": {
+      title: "Backup passkeys — zk.money",
+      markdown: docsBackupPasskeysMd,
+      nav: { group: "Using zk.money", label: "Backup passkeys" },
     },
     "/docs/deposit": {
       title: "Deposit — zk.money",

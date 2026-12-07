@@ -7,12 +7,10 @@ work, how to reach yours from each device, and what to do when something goes wr
 
 Your passkey gives zk.money two keys: one for your funds and one for your privacy.
 
-- **Signing key.** Approves every payment. It is the passkey's own key, and it never leaves your
-  passkey. Your account accepts only this key, and it is built into your account's address.
+- **Signing key.** Approves every payment. It is the passkey's own key, and it never leaves your passkey. Your account accepts only its own passkeys: your sign-up passkey, and your [backup passkey](/docs/backup-passkeys) if you add one. They are built into your account's address.
 - **Secret key.** Reads your balance and your payment history. Your passkey makes it with the
   [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension), which gives a secret
-  value that only this passkey can produce. zk.money keeps it in your browser until you sign out;
-  see [Trust model](/docs/trust) for what that means.
+  value that only this passkey can produce. A backup passkey opens a copy of the same key, encrypted to the backup and kept on Ethereum. zk.money keeps it in your browser until you sign out; see [Trust model](/docs/trust) for what that means.
 
 ## <span id="which-passkeys-work"></span>Which passkeys work
 
@@ -38,12 +36,11 @@ It refuses other passkey managers, such as Bitwarden, LastPass or Dashlane.
 zk.money has not tested that they give the same secret key on every device, and a secret key that
 changes would lock you out of your wallet.
 
-A password manager syncs your passkey to your other devices, and that sync is your backup. A
-security key holds the only copy: lose the key and you lose the wallet.
+A password manager syncs your passkey to your other devices. A security key or Windows Hello keeps it on one device only. Either way, add a [backup passkey](/docs/backup-passkeys): a second passkey, kept somewhere else, that also opens your wallet.
 
 **Settings > Passkeys** rates how well your account survives losing a passkey: **Poor** when your
 only passkey stays on one device, such as a security key; **Good** when your only passkey syncs
-through a password manager; **Excellent** when your account has two or more passkeys.
+through a password manager; **Excellent** when your account has a [backup passkey](/docs/backup-passkeys).
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
