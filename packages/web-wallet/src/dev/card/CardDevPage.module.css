@@ -1,0 +1,245 @@
+/* The dev page `/dev/card`: one centered column of numbered panels over the wallet's background. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--space-32) var(--space-16) 64px;
+  box-sizing: border-box;
+  font-family: var(--font-body);
+  color: var(--text-primary);
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+}
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.2;
+}
+.badge {
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(var(--ink-rgb), 0.12);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.hint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* The account and its primary balance. */
+.facts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-12);
+  align-items: stretch;
+}
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.factLabel {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.factValue {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+  color: var(--text-secondary);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.panelTitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.note strong {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.button {
+  padding: 8px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  background: rgba(var(--ink-rgb), 0.08);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+.button:hover:not(:disabled) {
+  border-color: rgba(var(--ink-rgb), 0.35);
+  background: rgba(var(--ink-rgb), 0.16);
+}
+.button:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+.button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* A dollar amount with its label in front. */
+.amount {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.amount input {
+  width: 72px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: rgba(var(--ink-rgb), 0.1);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.amount input:focus-visible {
+  outline: 2px solid var(--blue-400);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: 10px 12px;
+  border-radius: var(--radius-12);
+  background: rgba(var(--ink-rgb), 0.05);
+  font-size: 13px;
+  word-break: break-word;
+}
+/* The card in use. */
+.itemSelected {
+  box-shadow: inset 0 0 0 1px var(--purple-400);
+  background: rgba(var(--ink-rgb), 0.09);
+}
+
+.logHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+.working {
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--on-brand-text-primary);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working {
+    animation: none;
+  }
+}
+.log {
+  max-height: 320px;
+  margin: 0;
+  padding: 0 0 0 28px;
+  overflow-y: auto;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  word-break: break-all;
+  color: var(--text-secondary);
+}
+.log li:first-child {
+  color: var(--text-primary);
+}
+.log .failed {
+  color: var(--accent-pink);
+}
+
+@media (max-width: 560px) {
+  .facts {
+    grid-template-columns: 1fr;
+  }
+}

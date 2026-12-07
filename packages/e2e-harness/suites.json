@@ -258,5 +258,11 @@
     "runner": "playwright",
     "path": "preflight/page-state.spec.ts",
     "phase": "preflight"
+  },
+  {
+    "id": "card-dev",
+    "runner": "playwright",
+    "path": "card/cardDev.spec.ts",
+    "phase": "ordinary"
   }
 ]

@@ -15,7 +15,7 @@ export async function getSponsoredFeePaymentMethod(pxe: PXE) {
 // Lazy: the upstream SponsoredFPC artifact is a ~1.5MB JSON that only test/sandbox
 // fee paths touch — keep it out of the entry chunk.
 let _sponsoredFpcArtifact: Promise<ContractArtifact> | null = null
-const getSponsoredFpcArtifact = (): Promise<ContractArtifact> => {
+export const getSponsoredFpcArtifact = (): Promise<ContractArtifact> => {
   _sponsoredFpcArtifact ??= import("@aztec-labs/noir-contracts.js/SponsoredFPC").then(
     (m) => m.SponsoredFPCContract.artifact,
   )

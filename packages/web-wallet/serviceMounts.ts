@@ -28,12 +28,22 @@ export function serviceMounts(setting: Setting): Record<string, string> {
     "/svc/l1": setting("L1_RPC_TARGET", "http://localhost:8545"),
     "/svc/config": setting("CONFIG_SERVICE_TARGET", "http://localhost:8083"),
     "/svc/resolver": setting("RESOLVER_TARGET", "http://localhost:5070"),
-    // The card services of vendor/zkmoney-card, which SANDBOX_CARD=1 starts. The registration mount comes
-    // before `/svc/card`: the proxy takes the first mount whose path starts the request path.
+    // The card services of vendor/zkmoney-card, which SANDBOX_CARD=1 starts. The control and registration mounts
+    // come before `/svc/card`: the proxy takes the first mount whose path starts the request path.
+    ...cardControlMount(setting),
     "/svc/card-vaults": setting("CARD_VAULTS_TARGET", "http://localhost:5113"),
     "/svc/card": setting("CARDHOLDER_API_TARGET", "http://localhost:5111"),
     "/svc/waitlist": setting("WAITLIST_TARGET", "http://localhost:5114"),
   }
+}
+
+/**
+ * The control routes of the false card provider, which act as the provider and as a merchant. Mounted only when
+ * CARD_CONTROL_TARGET names them, and never for a page at a public origin: anyone with that URL would reach them.
+ */
+function cardControlMount(setting: Setting): Record<string, string> {
+  const target = setting("CARD_CONTROL_TARGET", "")
+  return target && !setting("SANDBOX_PUBLIC_ORIGIN", "") ? { "/svc/card-control": target } : {}
 }
 
 export function mountProxies(mounts: Record<string, string>): Record<string, ProxyOptions> {

@@ -2004,6 +2004,9 @@ importers:
       '@xmtp/browser-sdk':
         specifier: 7.0.0
         version: 7.0.0(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))
+      '@zkmoney-card/wallet':
+        specifier: workspace:*
+        version: link:../../vendor/zkmoney-card/packages/wallet
       blo:
         specifier: ^2.1.1
         version: 2.1.1

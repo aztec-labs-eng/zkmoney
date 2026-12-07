@@ -89,6 +89,13 @@ const ProfilePanel =
 const DevMock = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.DevMock })))
   : null
+// `/dev/card`, for a sandbox with the card services (SANDBOX_CARD=1). Its flag is not VITE_CARD_ENABLED, which a
+// product build will set. The comparison is inline so that a build without the flag folds this to null and drops
+// the chunk. A preview build with the flag has the page, which the e2e spec needs.
+const CardDevPage =
+  import.meta.env.VITE_CARD_SANDBOX === "true"
+    ? lazy(() => import("./dev/card/CardDevPage").then((m) => ({ default: m.CardDevPage })))
+    : null
 const OnboardingMockList = import.meta.env.DEV
   ? lazy(() => import("./app/devRoutes").then((m) => ({ default: m.OnboardingMockList })))
   : null
@@ -502,6 +509,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           element={
                                             <Suspense fallback={null}>
                                               <DevMock area="home" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
+                                      {CardDevPage && (
+                                        <Route
+                                          path="dev/card"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <CardDevPage />
                                             </Suspense>
                                           }
                                         />

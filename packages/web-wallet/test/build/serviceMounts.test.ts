@@ -122,3 +122,28 @@ describe("SANDBOX_PUBLIC_ORIGIN", () => {
     expect(() => parsePublicOrigin(raw)).toThrow(/SANDBOX_PUBLIC_ORIGIN/)
   })
 })
+
+describe("the control routes of the false card provider", () => {
+  const withControl = (target: string) =>
+    serviceMounts((name, fallback) => (name === "CARD_CONTROL_TARGET" ? target : fallback))
+
+  it("have no mount unless CARD_CONTROL_TARGET names them", () => {
+    expect(serviceMounts((_name, fallback) => fallback)).not.toHaveProperty("/svc/card-control")
+  })
+
+  it("have no mount for a page at a public origin", () => {
+    const settings: Record<string, string> = {
+      CARD_CONTROL_TARGET: "http://localhost:5110",
+      SANDBOX_PUBLIC_ORIGIN: "https://wallet.example.com",
+    }
+    expect(serviceMounts((name, fallback) => settings[name] ?? fallback)).not.toHaveProperty(
+      "/svc/card-control",
+    )
+  })
+
+  it("are mounted before /svc/card, which also starts their path", () => {
+    const paths = Object.keys(withControl("http://localhost:5110"))
+    expect(paths).toContain("/svc/card-control")
+    expect(paths.indexOf("/svc/card-control")).toBeLessThan(paths.indexOf("/svc/card"))
+  })
+})

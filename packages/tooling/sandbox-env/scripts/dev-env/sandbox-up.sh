@@ -773,6 +773,14 @@ if [ "${SANDBOX_CARD:-0}" = "1" ]; then
     "CARD_VAULTS_TARGET=http://localhost:5113"
     "WAITLIST_TARGET=http://localhost:5114"
     "VITE_CARD_ENABLED=true"
+    # The dev page /dev/card is in a build with this flag only. The wallet mounts its control routes, which act as
+    # the card provider and as a merchant, only for a loopback page (serviceMounts.ts).
+    "VITE_CARD_SANDBOX=true"
+    "CARD_CONTROL_TARGET=http://localhost:$CARD_CONTROL_PORT"
+    # The dev page /dev/card makes the vault of a card against this registry, and reads the notes that this
+    # account of the card service sends to the vault.
+    "VITE_CARD_REGISTRY=$(node -p "require('$CARD_JSON').addresses.registry")"
+    "VITE_CARD_SERVICE_ACCOUNT=$(node -p "require('$CARD_JSON').addresses.cardServiceAccount")"
   )
 fi
 if [ "$WALLET" = 0 ]; then
