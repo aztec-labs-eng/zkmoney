@@ -69,7 +69,7 @@ export function RenameSheet({ engine, renamed, onClose }: Props) {
 
   return (
     <Sheet onClose={onClose}>
-      <SheetHead title={words.title} subtitle={words.subtitle} onClose={onClose} />
+      <SheetHead title={words.title} subtitle={words.subtitle} />
       <View style={styles.field}>
         <Field
           pill

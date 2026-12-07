@@ -132,7 +132,6 @@ export function TxDetailSheet({
             ? { label: fill(copy.openContact, { name: contact.name }), onPress: contact.open }
             : undefined
         }
-        onClose={onClose}
       />
       <DetailRows rows={rows} />
       {url && (

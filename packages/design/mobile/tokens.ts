@@ -177,7 +177,7 @@ export const size = {
   iconButton: 40,
   /** A page's back button. */
   glassCircle: 44,
-  /** A sheet's back and close buttons. */
+  /** A sheet's back button. */
   sheetButton: 36,
   /** A list row's least height. */
   row: 52,

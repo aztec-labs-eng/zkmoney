@@ -174,6 +174,8 @@ export function Root({
   const [signUp, setSignUp] = useState<SignUp>()
   /** The person closed the first-run sheet, and looks at Wallet with no account. */
   const [guest, setGuest] = useState(false)
+  /** Counts the way in's sheets: Welcome back comes up as a new one after its first run closed. */
+  const [wayIns, setWayIns] = useState(0)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact or saved wallet page open over the tab, if any. */
   const [over, setOver] = useState<Over>()
@@ -688,6 +690,7 @@ export function Root({
       />
     ) : !account && page.sheet ? (
       <WayInSheet
+        key={wayIns}
         sheet={page.sheet}
         reports={engine.reports}
         route={route?.kind}
@@ -702,6 +705,7 @@ export function Root({
           setSignIn(IDLE)
           setGuest(true)
         }}
+        onReturn={() => setWayIns((count) => count + 1)}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
         onCancelTag={() => {
           // The sheet stays up and turns into the way in's once the page drops the sign-in.

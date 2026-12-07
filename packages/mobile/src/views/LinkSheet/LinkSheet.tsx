@@ -21,7 +21,6 @@ export function LinkSheet({ feature, onOpenInBrowser, onClose }: Props) {
         mark={<Disc icon="link" tone="control" size={size.sheetAvatar} />}
         title={copy.title}
         subtitle={copy[feature]}
-        onClose={onClose}
       />
       <View style={styles.actions}>
         <Button title={copy.openInBrowser} onPress={onOpenInBrowser} />

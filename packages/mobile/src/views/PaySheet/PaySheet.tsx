@@ -11,7 +11,6 @@ import {
   Pill,
   Qr,
   radius,
-  RoundButton,
   Sheet,
   SheetHead,
   size,
@@ -234,7 +233,7 @@ export function PaySheet({
     onConfirmed?.()
     sends.pay(request)
   }
-  // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
+  // A close in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
     if (sends.cancel()) onClose()
   }
@@ -249,7 +248,6 @@ export function PaySheet({
             failure={ours?.step === "failed" ? ours.failure : failure}
             reports={engine.reports}
             onRetry={retry}
-            onClose={onClose}
           />
         </Sheet>
       )
@@ -262,7 +260,6 @@ export function PaySheet({
           demo={demo}
           pending={confirmation === "pending"}
           paused={paused}
-          onClose={onClose}
         />
       </Sheet>
     )
@@ -299,7 +296,6 @@ export function PaySheet({
             what={what}
             paused={false}
             demo={demo}
-            onClose={cancel}
           />
         )}
       </Sheet>
@@ -327,7 +323,6 @@ export function PaySheet({
         title={title}
         subtitle={subtitle}
         mark={demo && <Pill label={copy.demo.pill} />}
-        onClose={onClose}
         amount={amount}
         onAmount={(next) => edit({ amount: next, note })}
         editable={fixed === undefined}
@@ -414,7 +409,6 @@ export function Wait({
   what,
   paused,
   demo,
-  onClose,
 }: {
   beat: WaitBeat
   /** When the beat began. */
@@ -423,7 +417,6 @@ export function Wait({
   paused: boolean
   /** The demo runs: its passkey step is simulated, and says so. */
   demo: boolean
-  onClose?(): void
 }) {
   const styles = useStyles()
   const { color } = usePalette()
@@ -444,18 +437,6 @@ export function Wait({
   }, [beat, title])
   return (
     <View style={styles.wait}>
-      {onClose && (
-        <View style={styles.close}>
-          <RoundButton
-            icon="close"
-            iconSize={18}
-            size={size.sheetButton}
-            label={copy.wait.close}
-            onPress={onClose}
-            glass
-          />
-        </View>
-      )}
       <View
         style={styles.beat}
         accessible
@@ -514,16 +495,6 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
   }, [])
   return (
     <View style={styles.wait}>
-      <View style={styles.close}>
-        <RoundButton
-          icon="close"
-          iconSize={18}
-          size={size.sheetButton}
-          label={copy.wait.close}
-          onPress={onCancel}
-          glass
-        />
-      </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, what)}>
         <Disc icon="alert" tone="bad" size={size.waitMark} />
         <Text variant="heading" align="center">
@@ -550,12 +521,10 @@ function Unsent({
   failure,
   reports,
   onRetry,
-  onClose,
 }: {
   failure?: EngineFailure
   reports: Reports
   onRetry(): void
-  onClose(): void
 }) {
   const styles = useStyles()
   const { failedLink: title, failedBody: body, tryAgain } = noticeCopy
@@ -568,16 +537,6 @@ function Unsent({
   }, [])
   return (
     <View style={styles.wait}>
-      <View style={styles.close}>
-        <RoundButton
-          icon="close"
-          iconSize={18}
-          size={size.sheetButton}
-          label={copy.wait.close}
-          onPress={onClose}
-          glass
-        />
-      </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>
         <Disc icon="alert" tone="bad" size={size.waitMark} />
         <Text variant="heading" align="center">
@@ -609,7 +568,6 @@ function Ready({
   demo,
   pending,
   paused,
-  onClose,
 }: {
   amount: string
   url: string
@@ -619,7 +577,6 @@ function Ready({
   pending: boolean
   /** The phone ended the app's background time while the paylink still proved or sent. */
   paused: boolean
-  onClose(): void
 }) {
   const styles = useStyles()
   const { copied, copyText } = useCopy()
@@ -650,7 +607,6 @@ function Ready({
         title={copy.ready.title}
         subtitle={lead}
         mark={pending && <StatusBadge label={activityCopy.status.pending} tone="pending" />}
-        onClose={onClose}
       />
       <View style={styles.qr}>
         <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
@@ -686,7 +642,6 @@ function Ready({
 
 const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
-  close: { alignItems: "flex-end" },
   beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
   report: { alignItems: "center" },
   slow: { alignItems: "center", gap: space[2] },

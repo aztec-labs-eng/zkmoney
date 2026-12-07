@@ -52,6 +52,11 @@ interface Props {
   onCreate(): void
   /** Closes the first-run sheet to a guest's Wallet. */
   onGuest(): void
+  /**
+   * Brings Welcome back up again once the person closed the first run's sheet they chose from it.
+   * The close took the sheet down, so Welcome back needs a sheet of its own.
+   */
+  onReturn(): void
   /** Answers the page's ask for the account's @tag with what the person typed. */
   onConfirmTag(typed: string): Promise<unknown>
   /** Ends the sign-in that asks for the @tag. */
@@ -120,6 +125,7 @@ export function WayInSheet({
   onRemove,
   onCreate,
   onGuest,
+  onReturn,
   onConfirmTag,
   onCancelTag,
   onDemo,
@@ -264,14 +270,12 @@ export function WayInSheet({
       break
     }
     case "firstRun": {
-      const away = left ? () => setElsewhere(false) : onGuest
-      close = away
+      close = left ? onReturn : onGuest
       head = (
         <SheetHead
           mark={<BrandTile size={size.sheetAvatar} />}
           title={copy.title}
           subtitle={copy.lead}
-          onClose={away}
         />
       )
       actions = (

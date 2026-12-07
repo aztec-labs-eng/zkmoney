@@ -163,7 +163,6 @@ export function RequestSheet({
         markAction={
           contact && { label: fill(txCopy.openContact, { name: contact.name }), onPress: contact.open }
         }
-        onClose={onClose}
       />
       <DetailRows rows={rows} />
       {problem &&

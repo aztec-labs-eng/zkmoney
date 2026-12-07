@@ -231,7 +231,7 @@ test("closing a sheet says whether it stopped a payment that had not gone", () =
   const waiting = confirmed()
   waiting.queue.hear(SENT, true)
   assert.equal(waiting.queue.cancel(), true)
-  // X tapped in the frame the payment went: the passkey asks, so the sheet must stay.
+  // Closed in the frame the payment went: the passkey asks, so the sheet must stay.
   const gone = confirmed()
   gone.queue.hear(MINED, true)
   assert.equal(gone.queue.cancel(), false)

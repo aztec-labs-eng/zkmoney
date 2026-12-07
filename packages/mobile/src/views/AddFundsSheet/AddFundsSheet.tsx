@@ -82,7 +82,7 @@ export function AddFundsSheet({
   }
   return (
     <Sheet onClose={onClose}>
-      <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
+      <SheetHead title={copy.title} onBack={onBack} />
       {CONNECT_WALLET && onConnectWallet && (
         <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
       )}

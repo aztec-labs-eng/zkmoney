@@ -18,17 +18,17 @@ export interface SheetHeadProps {
   /** Makes the mark a button; VoiceOver reads its label, since the mark shows no text. */
   markAction?: { label: string; onPress(): void }
   onBack?(): void
-  onClose?(): void
 }
 
 /**
- * A sheet's head: back and close on a row of their own, then a mark, the title and the line under it.
- * In a `Sheet` that scrolls, the row rises toward the sheet's top and stays there, so back and close
- * stay in view while the rest scrolls under them, as when the keyboard scrolls the sheet to its end.
- * From iOS 26 they are Liquid Glass over what scrolls. Earlier iOS and Android set them on a strip of
- * the sheet's color that fades out below it with rounded corners.
+ * A sheet's head: back on a row of its own, then a mark, the title and the line under it. It has no
+ * close button, since a swipe down, a tap on the dimmed page, Android's back and VoiceOver's escape
+ * close the sheet. In a `Sheet` that scrolls, the row rises toward the sheet's top and stays there,
+ * so back stays in view while the rest scrolls under it, as when the keyboard scrolls the sheet to its
+ * end. From iOS 26 back is Liquid Glass over what scrolls. Earlier iOS and Android set it on a strip
+ * of the sheet's color that fades out below it with rounded corners.
  */
-export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
+export function SheetHead({ title, subtitle, mark, markAction, onBack }: SheetHeadProps) {
   const { color } = usePalette()
   const scroll = useContext(SheetScroll)
   const pinned = useMemo(
@@ -52,30 +52,16 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
   )
   return (
     <View style={styles.head}>
-      {(onBack || onClose) && (
-        <Animated.View style={[styles.corners, pinned]}>
-          {onBack ? (
-            <RoundButton
-              icon="chevron-left"
-              iconSize={18}
-              size={size.sheetButton}
-              label={copy.back}
-              onPress={onBack}
-              glass
-            />
-          ) : (
-            <View />
-          )}
-          {onClose && (
-            <RoundButton
-              icon="close"
-              iconSize={18}
-              size={size.sheetButton}
-              label={copy.close}
-              onPress={onClose}
-              glass
-            />
-          )}
+      {onBack && (
+        <Animated.View style={[styles.row, pinned]}>
+          <RoundButton
+            icon="chevron-left"
+            iconSize={18}
+            size={size.sheetButton}
+            label={copy.back}
+            onPress={onBack}
+            glass
+          />
           {scroll && !liquidGlass && <Fade color={color.sheet} />}
         </Animated.View>
       )}
@@ -106,8 +92,8 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
 }
 
 /**
- * The sheet's color fading out under its back and close, over what scrolls under them, with its
- * corners rounded so a card goes under a rounded edge rather than a square one.
+ * The sheet's color fading out under its back, over what scrolls under it, with its corners rounded
+ * so a card goes under a rounded edge rather than a square one.
  */
 function Fade({ color }: { color: string }) {
   return (
@@ -131,7 +117,7 @@ function Fade({ color }: { color: string }) {
   )
 }
 
-/** How far a scrolled sheet's back and close rise into its top padding before they stay put. */
+/** How far a scrolled sheet's back rises into its top padding before it stays put. */
 const LIFT = space[12]
 
 /** A fade's corner: the square outside a card's rounded corner. */
@@ -139,7 +125,7 @@ const CORNER = `M0 0H${radius[16]}A${radius[16]} ${radius[16]} 0 0 0 0 ${radius[
 
 const styles = StyleSheet.create({
   head: { gap: space[24], zIndex: layer.raised },
-  corners: { flexDirection: "row", justifyContent: "space-between", zIndex: layer.raised },
+  row: { flexDirection: "row", zIndex: layer.raised },
   pinned: {
     marginTop: -space[24],
     paddingTop: space[24],

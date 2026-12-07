@@ -41,7 +41,6 @@ export function SignUpSheet({ signUp, reports, canAsk, onContinue, onClose }: Pr
         mark={<Disc icon="person" tone="control" size={size.sheetAvatar} />}
         title={copy.title}
         subtitle={copy.line}
-        onClose={onClose}
       />
       <View style={styles.actions}>
         <Button

@@ -73,7 +73,6 @@ export function AskSheet({ engine, tag, onClose }: Props) {
           what={fill(copy.requesting, { amount: figure, tag })}
           paused={false}
           demo={demo}
-          onClose={close}
         />
       </Sheet>
     )
@@ -84,7 +83,6 @@ export function AskSheet({ engine, tag, onClose }: Props) {
         title={fill(copy.title, { tag })}
         subtitle={fill(payCopy.tag.subtitle, { tag })}
         mark={demo && <Pill label={payCopy.demo.pill} />}
-        onClose={close}
         amount={amount}
         onAmount={setAmount}
         message={{ value: note, onChange: setNote }}
