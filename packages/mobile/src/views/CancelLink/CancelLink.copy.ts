@@ -37,8 +37,7 @@ export const copy = {
       "sponsorship.feesTooHigh": "Network fees are too high right now.",
       // Proposed copy, pending review (AZT-597): the next page may restore the cancel, so this
       // takes no `body`.
-      "wallet.lost":
-        "zk.money restarted before the cancel finished, so it may still go through. Check Activity before you try again.",
+      "wallet.lost": "The cancel is still pending. Wait for it to finish before you try again.",
     },
   },
   close: "Close",

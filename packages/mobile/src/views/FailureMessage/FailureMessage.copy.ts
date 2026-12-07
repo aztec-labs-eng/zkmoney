@@ -6,8 +6,8 @@ export const copy: FailureCopy = {
     "config.invalid": "The app's settings are wrong.",
     "wallet.notReady": "The wallet is still starting. Try again in a moment.",
     // Proposed copy, pending review (AZT-597): the page took the request and went away before it
-    // answered, so a payment may still go through.
-    "wallet.lost": "zk.money restarted before it finished. Check Activity before you try again.",
+    // answered, so it may still finish.
+    "wallet.lost": "It's still pending. Wait for it to finish before you try again.",
     "account.unlockFailed": "That passkey couldn't sign in.",
     "tx.failed": "The payment didn't go through.",
     "operation.running": "Another payment is on its way. Wait for it to finish.",

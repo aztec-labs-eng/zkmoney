@@ -73,11 +73,11 @@ export const copy = {
     /**
      * Proposed copy, pending review (AZT-597). While nobody can say yet whether the paylink went,
      * because the wallet page went away before it replied: `title` in place of the sheet's, and
-     * `line` as a warning above the buttons in place of the line under them.
+     * `line` in place of the line under the buttons.
      */
     unknown: {
-      title: "Checking your paylink",
-      line: "zk.money restarted before this paylink finished. It may still go through, so check Activity before you create another.",
+      title: "Paylink pending",
+      line: "Wait for it to finish before you create another paylink.",
     },
   },
   /** The demo's words: its payments run on sample funds, and nothing is sent. */

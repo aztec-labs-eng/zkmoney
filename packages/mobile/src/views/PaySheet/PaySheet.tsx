@@ -8,7 +8,6 @@ import {
   haptic,
   Icon,
   NoteLine,
-  Notice,
   Pill,
   Qr,
   radius,
@@ -637,15 +636,15 @@ function Ready({
   const title = unknown ? copy.ready.unknown.title : copy.ready.title
   const lead = fill(copy.ready.lead, { amount })
   const shown = url.replace(/^https?:\/\//, "")
-  /** While nobody can say whether it went, a warning above the buttons, before the lead when spoken. */
-  const caution = unknown ? copy.ready.unknown.line : undefined
   const line = demo
     ? copy.demo.ready.note
-    : { pending: copy.ready.pending, confirmed: copy.ready.note, unknown: undefined }[standing]
+    : { pending: copy.ready.pending, confirmed: copy.ready.note, unknown: copy.ready.unknown.line }[
+        standing
+      ]
   // Said again as it changes, such as when the network confirms it.
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(sentences(title, caution, lead, line))
-  }, [title, caution, lead, line])
+    AccessibilityInfo.announceForAccessibility(sentences(title, lead, line))
+  }, [title, lead, line])
   // Once, as the link shows: not again when the network confirms it, nor while nobody can say it went.
   const felt = useRef(false)
   useEffect(() => {
@@ -687,7 +686,6 @@ function Ready({
       >
         {shown}
       </Text>
-      {caution && <Notice compact icon="hourglass" tone="warn" title={caution} />}
       <View style={styles.buttons}>
         <View style={styles.half}>
           <Button buttonStyle="secondary" title={copy.ready.share} onPress={() => void onShare()} />
@@ -700,11 +698,9 @@ function Ready({
           />
         </View>
       </View>
-      {line && (
-        <Text variant="fine" tone="secondary" align="center">
-          {line}
-        </Text>
-      )}
+      <Text variant="fine" tone="secondary" align="center">
+        {line}
+      </Text>
       {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
     </>
   )
