@@ -5,6 +5,7 @@ import {
   CrossFade,
   Disc,
   Divider,
+  GlyphShimmer,
   Icon,
   opacity,
   Shimmer,
@@ -110,7 +111,10 @@ export function AccountsScreen({
 /** A guest's figure: no account, so nothing in it. */
 const GUEST: Figure = { atomic: "0", decimals: 0, complete: true }
 
-/** An account on Accounts: its mark, its name over a note, and its figure, which opens its tab. */
+/**
+ * An account on Accounts: its mark, its name over a note, and its figure, which opens its tab. The
+ * figure shimmers while it can still climb, as the balance over it does.
+ */
 function AccountLine({
   icon,
   name,
@@ -133,10 +137,12 @@ function AccountLine({
   const { color } = usePalette()
   const text = figure && dollars(figure.atomic, figure.decimals)
   const spoken = hidden ? copy.hiddenSpoken : text ?? copy.loading
+  const incomplete = !!figure && !figure.complete
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={`${name}, ${note}, ${spoken}`}
+      accessibilityState={{ busy: !figure?.complete }}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [styles.line, pressed && styles.pressed]}
@@ -149,7 +155,9 @@ function AccountLine({
         </Text>
       </View>
       {hidden ? (
-        <Text variant="label">{copy.hidden}</Text>
+        <GlyphShimmer active={incomplete}>
+          <Text variant="label">{copy.hidden}</Text>
+        </GlyphShimmer>
       ) : (
         <CrossFade
           ready={!!text}
@@ -159,7 +167,9 @@ function AccountLine({
             </Shimmer>
           }
         >
-          <Text variant="label">{text}</Text>
+          <GlyphShimmer active={incomplete}>
+            <Text variant="label">{text}</Text>
+          </GlyphShimmer>
         </CrossFade>
       )}
       {onPress && <Icon name="chevron-right" size={CHEVRON} color={color.textPrimary} />}
