@@ -190,11 +190,13 @@ export {
   useSideNavExpanded,
   SideNavFooterCard,
   SearchField,
+  SearchFieldButton,
   type SideNavProps,
   type SideNavItemProps,
   type SideNavExpandableProps,
   type SideNavFooterCardProps,
   type SearchFieldProps,
+  type SearchFieldButtonProps,
 } from "./components/SideNav"
 export { TopBar, AccountPill, type TopBarProps, type AccountPillProps } from "./components/TopBar"
 export {

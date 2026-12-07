@@ -56,6 +56,7 @@
   --surface-empty-icon: rgba(var(--ink-rgb), 0.06); /* the disc behind an EmptyState glyph */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: #060606; /* a dropdown menu over the page */
+  --surface-search: rgba(var(--ink-rgb), 0.08); /* a page's large search field */
   /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
   --tile-out: #a8ccf4;
   --tile-out-bg: rgba(168, 204, 244, 0.14);
@@ -132,6 +133,7 @@
   /* A text field while it is typed in: a 1px ring in the indigo accent, around every input alike. */
   --shadow-field-focus: 0 0 0 1px var(--accent-indigo);
   --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
+  --border-search: rgba(var(--ink-rgb), 0.12); /* a page's large search field */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 
   /* ---- Gradients ---- */

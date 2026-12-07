@@ -185,7 +185,7 @@ export function SearchResultRow({ title, subtitle, onClick, className }: SearchR
 
 export interface ListRowProps {
   title: string
-  subtitle: string
+  subtitle: ReactNode
   /** Dims title/subtitle and drops the title gradient. */
   disabled?: boolean
   leading?: ReactNode

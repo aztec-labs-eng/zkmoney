@@ -241,23 +241,66 @@ export function SideNavFooterCard({ icon, label, onClick }: SideNavFooterCardPro
   )
 }
 
-export type SearchFieldProps = InputHTMLAttributes<HTMLInputElement> & {
+export type SearchFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "size"> & {
   /** Muted text after the input, such as ".zk.money". */
   suffix?: ReactNode
+  /** "lg" is the 56px capsule a page leads with, as Send's. Default "md", the navigation's. */
+  size?: "md" | "lg"
+  /** After the input, such as a `SearchFieldButton` that pastes or clears. */
+  trailing?: ReactNode
   /** Applies to the field's frame; the other props reach the input. */
   className?: string
 }
 
-/** A search input with a leading magnifying glass and an optional trailing suffix. */
+/** A search input with a leading magnifying glass and an optional trailing suffix or button. */
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField(
-  { suffix, className, ...inputProps },
+  { suffix, size = "md", trailing, className, ...inputProps },
   ref,
 ) {
   return (
-    <label className={["zkm-search-field", className].filter(Boolean).join(" ")}>
+    <label
+      className={["zkm-search-field", size === "lg" && "zkm-search-field--lg", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <Icon name="magnifying-glass" size={18} className="zkm-search-field__glyph" />
       <input ref={ref} className="zkm-search-field__input" {...inputProps} />
       {suffix && <span className="zkm-search-field__suffix">{suffix}</span>}
+      {trailing}
     </label>
   )
 })
+
+export interface SearchFieldButtonProps {
+  label: string
+  icon: string
+  onClick: () => void
+  /** Shows only `icon` in a 40px circle; the label becomes the accessible name. */
+  iconOnly?: boolean
+}
+
+/** The capsule inside a large `SearchField`, as "Paste", or the circle that clears it. On a phone the
+ *  capsule drops its label to a circle too, so the placeholder keeps its room. */
+export function SearchFieldButton({
+  label,
+  icon,
+  onClick,
+  iconOnly = false,
+}: SearchFieldButtonProps) {
+  return (
+    <button
+      type="button"
+      className={[
+        "zkm-btn-reset zkm-pressable zkm-hover zkm-search-field__button",
+        iconOnly && "zkm-search-field__button--icon",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      aria-label={label}
+      onClick={onClick}
+    >
+      <Icon name={icon} size={14} />
+      {!iconOnly && <span className="zkm-search-field__button-label">{label}</span>}
+    </button>
+  )
+}

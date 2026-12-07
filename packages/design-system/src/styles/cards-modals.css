@@ -1593,6 +1593,57 @@
   color: var(--text-secondary);
   opacity: 0.9;
 }
+.zkm-search-field--lg {
+  gap: var(--space-12);
+  height: 56px;
+  padding: 0 var(--space-8) 0 var(--space-20);
+  --field-edge: var(--border-search);
+  border-radius: var(--radius-full);
+  background: var(--surface-search);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.zkm-search-field--lg .zkm-search-field__input {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.zkm-search-field--lg .zkm-search-field__input::-webkit-search-cancel-button {
+  display: none;
+}
+.zkm-search-field__button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 18px;
+}
+.zkm-search-field__button--icon {
+  width: 40px;
+  padding: 0;
+}
+.zkm-search-field__button:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .zkm-search-field__button {
+    width: 40px;
+    padding: 0;
+  }
+  .zkm-search-field__button-label {
+    display: none;
+  }
+}
 .zkm-search-field__suffix {
   flex: none;
   margin-left: var(--space-4);
@@ -1675,9 +1726,9 @@
   width: 40px;
   height: 40px;
 }
-/* The 13 November frames draw it as a rounded square: 12px radius, 5% fill, 10% outline. */
+/* A circle: 5% fill, 10% outline. */
 .zkm-top-nav-icon--outline {
-  border-radius: var(--radius-12);
+  border-radius: var(--radius-full);
   background: var(--surface-card);
   box-shadow: inset 0 0 0 1px var(--border-panel);
   -webkit-backdrop-filter: none;
@@ -1736,7 +1787,7 @@
 .zkm-account-pill--plain {
   gap: 0;
   padding: 0 var(--space-12);
-  border-radius: var(--radius-12);
+  border-radius: var(--radius-full);
   background: var(--surface-icon);
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }

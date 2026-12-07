@@ -49,8 +49,15 @@ type Added =
 type Step = "choose" | "friend" | "wallet" | Added
 
 /** Contacts' Add contact: a zk.money friend by @tag or an Ethereum address, then the new contact. */
-export function AddContactSheet({ onClose }: { onClose: () => void }) {
-  const [step, setStep] = useState<Step>("choose")
+export function AddContactSheet({
+  onClose,
+  initialAddress,
+}: {
+  onClose: () => void
+  /** Opens on the external wallet step with this address filled in. */
+  initialAddress?: Address
+}) {
+  const [step, setStep] = useState<Step>(initialAddress ? "wallet" : "choose")
   const phone = usePhoneLayout()
   const back = () => setStep("choose")
   const body =
@@ -76,7 +83,7 @@ export function AddContactSheet({ onClose }: { onClose: () => void }) {
     ) : step === "friend" ? (
       <FriendStep onAdded={setStep} />
     ) : step === "wallet" ? (
-      <WalletStep onAdded={setStep} />
+      <WalletStep onAdded={setStep} initialAddress={initialAddress} />
     ) : (
       <AddedStep added={step} />
     )
@@ -171,9 +178,15 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
   )
 }
 
-function WalletStep({ onAdded }: { onAdded: (added: Added) => void }) {
+function WalletStep({
+  onAdded,
+  initialAddress = "",
+}: {
+  onAdded: (added: Added) => void
+  initialAddress?: string
+}) {
   const session = useSession()
-  const [address, setAddress] = useState("")
+  const [address, setAddress] = useState(initialAddress)
   const [name, setName] = useState("")
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
