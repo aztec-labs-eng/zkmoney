@@ -22,7 +22,7 @@ Until the convergence, a change to the web's design does not reach this package.
 
 ## What fails
 
-- `packages/mobile/src/design.test.ts` fails when the fonts the app's `app.json` embeds are not design-core's static Sen fonts, or when the app's design system asks for a different version of a package than the app ships.
+- `packages/mobile/test/design.test.ts` fails when the fonts the app's `app.json` embeds are not design-core's static Sen fonts, or when the app's design system asks for a different version of a package than the app ships.
 - `packages/design/mobile/design.test.ts` fails when the design system's `index.ts` exports a component that the inventory does not give the app, or misses one that it does.
 - `packages/design/mobile/contracts.ts` fails the design system's typecheck when an app component stops taking its contract's props. `pnpm -r typecheck` in `packages/mobile` runs it with the app's.
 - design-core's own tests fail on a reference to no token, a reference cycle, a duplicate name, or an alias that names no glyph.
