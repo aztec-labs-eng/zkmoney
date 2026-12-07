@@ -13,7 +13,6 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
@@ -142,10 +141,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
 
   /** A bare `refuel` of one deposit, with the FPC declared as the fee payer. */
   async function refuelPayload(amount: bigint, leafIndex: bigint): Promise<ExecutionPayload> {
-    const requested = await Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet).methods.refuel!(
-      amount,
-      leafIndex,
-    ).request()
+    const requested = await fpcContract.methods.refuel(amount, leafIndex).request()
     // feePayer must be declared or the test wallet merges its default sponsored fee call in.
     return new ExecutionPayload(
       requested.calls,
@@ -154,6 +150,15 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       requested.extraHashedArgs,
       fpc.fpcAddress,
     )
+  }
+
+  /** The fee a bare `refuel` declares: its measured gas at the FPC's configured fee per gas. */
+  async function refuelFee(): Promise<ReturnType<typeof claimFpcRefuelFee>> {
+    const { maxFeesPerGas } = await new FpcRefuelService(wallet, wallet.node).refuelConfig({
+      address: fpc.fpcAddress,
+      artifact: fpc.fpcArtifact,
+    })
+    return claimFpcRefuelFee(maxFeesPerGas)
   }
 
   /** The FPC's balance once a claim lifts it above `before`, or `before` after two minutes. */
@@ -219,14 +224,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
         finalize?: PayloadFinalizer
       } = {
         from: NO_FROM,
-        fee: claimFpcRefuelFee(
-          (
-            await new FpcRefuelService(wallet, wallet.node).refuelConfig({
-              address: fpc.fpcAddress,
-              artifact: fpc.fpcArtifact,
-            })
-          ).maxFeesPerGas,
-        ),
+        fee: await refuelFee(),
       }
       const sent = await wallet.sendTx(
         payload,
@@ -280,11 +278,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     async () => {
       const { amount, leafIndex } = await depositSkim()
       const before = await feeJuiceBalance(fpc.fpcAddress)
-      const { maxFeesPerGas } = await new FpcRefuelService(wallet, wallet.node).refuelConfig({
-        address: fpc.fpcAddress,
-        artifact: fpc.fpcArtifact,
-      })
-      const fee = claimFpcRefuelFee(maxFeesPerGas)
+      const fee = await refuelFee()
       await expect(
         wallet.sendTx(await refuelPayload(amount, leafIndex), {
           from: NO_FROM,

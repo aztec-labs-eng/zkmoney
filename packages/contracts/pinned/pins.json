@@ -73,7 +73,7 @@
     ],
     "artifacts": {
       "claim_fpc-ClaimFPC.json": {
-        "sha256": "a3d978eaea4c16d5f34afc6fda8c76e57883b986772cdc1a5064103fc65a22d8",
+        "sha256": "2f4a25f894480fcacc6758c4619f48dba7dab79855ecf90e5c2656323f34b476",
         "classId": "0x0a74b155676f72e10bf1b809711e0c6a75773fac8d396549801f2513128d80eb"
       }
     }
