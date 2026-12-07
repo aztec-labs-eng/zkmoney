@@ -136,27 +136,26 @@ describe("verifiedAddresses", () => {
     expect(await page.ready()).toEqual({ kind: "none" })
   })
 
-  it("broadcasts under a live authorization while the credential cannot be read, then retries", async () => {
+  it("broadcasts while the credential cannot be read, and authorizes on its cadence once it can", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    const backend = await pooled()
     const world = chain()
     world.state.held = LOG
-    const first = openPage(backend, world)
-    await first.opened()
-    await first.run()
+    const page = openPage(await pooled(), world)
+    await page.opened()
+    await page.run()
     // A second address whose authorization the chain turns down.
-    await derive(first.store, NEXT)
+    await derive(page.store, NEXT)
     world.state.failOn = "authorize"
-    await issue(first.operations, world)
+    await issue(page.operations, world)
     await vi.waitFor(() => expect(world.sent).toHaveLength(3))
-    first.runtime.stop()
 
-    // The fill waits out the backoff its turned-down send left, so the steps read the credential.
+    // The next issue reads the credential again, and that read fails.
     world.state.down = "credential"
     world.state.held = OUTBOX
-    const second = openPage(backend, world)
-    await second.run()
+    await issue(page.operations, world)
+    await page.run()
     expect(world.sent.map((s) => s.step)).toEqual(["authorize", "log", "authorize", "outbox"])
+    await vi.advanceTimersByTimeAsync(30_000)
 
     world.state.down = undefined
     await vi.advanceTimersByTimeAsync(30_000)

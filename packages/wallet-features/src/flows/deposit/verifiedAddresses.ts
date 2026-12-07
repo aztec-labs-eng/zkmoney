@@ -8,6 +8,7 @@
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
+import { bestEffort } from "@obsidion/core/errors"
 import {
   loadRecords,
   task,
@@ -265,15 +266,6 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
       // Each cadence starts a group's reads one record on, so no read that never advances holds
       // the others back.
       const turn = Math.floor(page.now() / CADENCE_MS)
-      /** A credential read that failed: no authorization follows it, and the run fails at its end. */
-      let unread: { reason: unknown } | undefined
-      const until = async (now: number) => {
-        if (unread) return undefined
-        const [read] = await Promise.allSettled([deps.authorizedUntil(now, signal)])
-        if (read.status === "fulfilled") return read.value
-        unread = { reason: read.reason }
-        return undefined
-      }
       let reads = VERIFIED_WITNESS_READS
       /** One step on one address. True when another may follow at once. */
       const step = async (): Promise<boolean> => {
@@ -281,6 +273,10 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         const state = (id: string) => ops.find((r) => r.operationId === id)?.state
         await settle(await loadRecords(store.view), state)
         const now = page.now()
+        // A credential read that fails leaves the authorizations to a later run, and the witness
+        // reads go on.
+        let covered: Promise<number | undefined> | undefined
+        const until = () => (covered ??= bestEffort("unknown", deps.authorizedUntil(now, signal)))
         const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
         const steps = (await loadRecords(store.view))
           .filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
@@ -297,7 +293,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         )
         for (const { record, next } of order) {
           if (next?.kind === "authorize") {
-            const deadline = await until(now)
+            const deadline = await until()
             if (deadline === undefined) continue
             await authorizeStep(deps, sends, routes, record, deadline)
             return true
@@ -335,7 +331,6 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         return false
       }
       while (!signal.aborted && (await step()));
-      if (unread) throw unread.reason
     },
   })
 }
