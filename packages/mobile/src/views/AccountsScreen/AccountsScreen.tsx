@@ -1,0 +1,153 @@
+import type { IconName } from "@obsidion/mobile-ds"
+import { Pressable, StyleSheet, View } from "react-native"
+import {
+  Card,
+  CrossFade,
+  Disc,
+  Icon,
+  opacity,
+  Shimmer,
+  skeleton,
+  SkeletonBlock,
+  space,
+  Text,
+  usePalette,
+} from "@obsidion/mobile-ds"
+import { dollars, type Figure } from "../../logic/amount/amount"
+import type { WalletAccount } from "../../logic/engineClient/engineClient"
+import { BalanceHead } from "../BalanceHead/BalanceHead"
+import { copy } from "./AccountsScreen.copy"
+
+interface Props {
+  /** Absent on the way in: the page draws as skeletons until the account opens. */
+  account?: WalletAccount
+  /** The figures show as dots, as the web wallet's eye hides them. */
+  hidden: boolean
+  onHide(hidden: boolean): void
+  /** No account yet, by the person's choice: every figure is $0. */
+  guest?: boolean
+  /** Receive opens once the account does. */
+  receive: boolean
+  /** Send waits for the balance. */
+  send: boolean
+  onReceive(): void
+  onSend(): void
+  /** Opens Wallet's tab. */
+  onWallet(): void
+}
+
+/**
+ * The Accounts page, the tab bar's first: what every account holds together, Receive and Send, and
+ * the accounts, each with its figure, which opens its tab.
+ */
+export function AccountsScreen({
+  account,
+  hidden,
+  onHide,
+  guest,
+  receive,
+  send,
+  onReceive,
+  onSend,
+  onWallet,
+}: Props) {
+  const wallet = account?.balance ?? (guest ? GUEST : undefined)
+  return (
+    <>
+      <BalanceHead
+        label={copy.total}
+        spoken={copy.total}
+        figure={wallet}
+        guest={guest}
+        hidden={hidden}
+        onHide={onHide}
+        receive={receive}
+        send={send}
+        onReceive={onReceive}
+        onSend={onSend}
+      />
+      <View style={styles.section}>
+        <Text variant="section" accessibilityRole="header">
+          {copy.accounts}
+        </Text>
+        <Card>
+          <AccountLine
+            icon="wallet"
+            name={copy.wallet.name}
+            note={copy.wallet.note}
+            figure={wallet}
+            hidden={hidden}
+            onPress={onWallet}
+          />
+        </Card>
+      </View>
+    </>
+  )
+}
+
+/** A guest's figure: no account, so nothing in it. */
+const GUEST: Figure = { atomic: "0", decimals: 0, complete: true }
+
+/** An account on Accounts: its mark, its name over a note, and its figure, which opens its tab. */
+function AccountLine({
+  icon,
+  name,
+  note,
+  figure,
+  hidden,
+  onPress,
+}: {
+  icon: IconName
+  name: string
+  note: string
+  /** Absent until it is read. */
+  figure?: Figure
+  hidden: boolean
+  onPress(): void
+}) {
+  const { color } = usePalette()
+  const text = figure && dollars(figure.atomic, figure.decimals)
+  const spoken = hidden ? copy.hiddenSpoken : text ?? copy.loading
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${note}, ${spoken}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.line, pressed && styles.pressed]}
+    >
+      <Disc icon={icon} size={DISC} shape="tile" />
+      <View style={styles.text}>
+        <Text variant="label">{name}</Text>
+        <Text variant="caption" tone="secondary">
+          {note}
+        </Text>
+      </View>
+      {hidden ? (
+        <Text variant="label">{copy.hidden}</Text>
+      ) : (
+        <CrossFade
+          ready={!!text}
+          placeholder={
+            <Shimmer style={skeleton.amount}>
+              <SkeletonBlock {...skeleton.amount} />
+            </Shimmer>
+          }
+        >
+          <Text variant="label">{text}</Text>
+        </CrossFade>
+      )}
+      <Icon name="chevron-right" size={CHEVRON} color={color.textPrimary} />
+    </Pressable>
+  )
+}
+
+/** Paper's account mark and chevron, in points. */
+const DISC = 40
+const CHEVRON = 16
+
+const styles = StyleSheet.create({
+  section: { gap: space[12] },
+  line: { flexDirection: "row", alignItems: "center", gap: space[8], padding: space[16] },
+  text: { flex: 1, gap: space[2], paddingHorizontal: space[8] },
+  pressed: { opacity: opacity.pressed },
+})

@@ -71,8 +71,8 @@ const bare = (page: Page) =>
 
 const NONE: readonly never[] = []
 
-/** The tab bar shows once it holds a second tab. */
 const TABS: readonly TabBarItem<BarTab>[] = [
+  { name: "accounts", icon: "home", label: copy.nav.accounts },
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
 ]
 
@@ -305,12 +305,7 @@ export function Shell({
   )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab>
-        tabs={TABS}
-        activeTab={open}
-        onTabChange={onTab}
-        hidden={TABS.length < 2 || bare(top)}
-      >
+      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={onTab} hidden={bare(top)}>
         {(holds) =>
           opened.has(holds) && (
             <PageStack

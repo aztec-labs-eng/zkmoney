@@ -1,3 +1,5 @@
+import type { EngineBalance } from "@obsidion/mobile-engine/protocol"
+
 // Built from text: a build that lowers `**` to `Math.pow` breaks on a BigInt.
 const tenTo = (power: number) => BigInt(`1${"0".repeat(power)}`)
 
@@ -5,6 +7,9 @@ const tenTo = (power: number) => BigInt(`1${"0".repeat(power)}`)
 function cents(atomic: string, decimals: number): bigint {
   return (BigInt(atomic) * 100n) / tenTo(decimals)
 }
+
+/** A figure in dollars: whole base units over `decimals`, and whether it can still climb. */
+export type Figure = Pick<EngineBalance, "atomic" | "decimals" | "complete">
 
 /** `$1234.57`: rounded half up to cents and ungrouped, as the web wallet's activity shows a figure. */
 export function exactDollars(atomic: string, decimals: number): string {

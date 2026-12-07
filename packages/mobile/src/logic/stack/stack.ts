@@ -1,6 +1,6 @@
 /** The app's pages: each tab's own, and the pages that open over a tab's page. */
 export type Tab =
-  | "wallet"
+  | BarTab
   | "activity"
   | "request"
   | "deposit"
@@ -12,10 +12,13 @@ export type Tab =
   | "notifications"
 
 /**
- * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Wallet is the only one
- * for now, so every other page, Activity included, opens over it.
+ * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Every other page,
+ * Activity included, opens over the tab it was opened from.
  */
-export type BarTab = "wallet"
+export type BarTab = "accounts" | "wallet"
+
+/** Whether `tab` is one of the tab bar's, whose page has no page under it. */
+export const isBarTab = (tab: Tab): tab is BarTab => tab === "accounts" || tab === "wallet"
 
 /** A page that Contacts opens over. Requests opens over Contacts alone. */
 export type Opener = Exclude<Tab, "contacts" | "requests">
@@ -25,6 +28,8 @@ export type Page = Tab | "person"
 
 /** Which page is open. */
 export interface Where {
+  /** The tab the bar shows, whose stack holds the open page. */
+  bar: BarTab
   tab: Tab
   /** The page Contacts opened over, and goes back to. */
   contactsFrom: Opener
@@ -47,16 +52,16 @@ export interface Holds {
 export type BackAction = { kind: "page"; to: Where }
 
 /** The pages of the open tab's stack, its own page first and the open page last. */
-export function stackOf({ tab, contactsFrom, person }: Where): [BarTab, ...Page[]] {
-  const pages = pagesOf(tab, contactsFrom)
+export function stackOf({ bar, tab, contactsFrom, person }: Where): [BarTab, ...Page[]] {
+  const pages = pagesOf(bar, tab, contactsFrom)
   return person ? [...pages, "person"] : pages
 }
 
-function pagesOf(tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
-  if (tab === "wallet") return [tab]
-  if (tab === "contacts") return [...pagesOf(contactsFrom, contactsFrom), "contacts"]
-  if (tab === "requests") return [...pagesOf("contacts", contactsFrom), "requests"]
-  return ["wallet", tab]
+function pagesOf(bar: BarTab, tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
+  if (isBarTab(tab)) return [tab]
+  if (tab === "contacts") return [...pagesOf(bar, contactsFrom, contactsFrom), "contacts"]
+  if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom), "requests"]
+  return [bar, tab]
 }
 
 /** Where back leads from the open page: the page under it, or nowhere from a tab's own page. */

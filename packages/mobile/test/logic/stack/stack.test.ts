@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   back,
   backAction,
+  isBarTab,
   stackOf,
   type Holds,
   type Page,
@@ -10,6 +11,7 @@ import {
 } from "../../../src/logic/stack/stack.ts"
 
 const at = (over: Partial<Where>): Where => ({
+  bar: "wallet",
   tab: "wallet",
   contactsFrom: "wallet",
   person: false,
@@ -126,4 +128,40 @@ test("an open sheet takes back first, including one that cannot be closed", () =
 
 test("nothing goes back while the account signs out", () => {
   assert.equal(backAction(at({ person: true }), { ...FREE, signingOut: true }), undefined)
+})
+
+test("Accounts is a tab: its stack holds the pages opened from it, and back returns to it", () => {
+  const accounts = at({ bar: "accounts", tab: "accounts", contactsFrom: "accounts" })
+  const over = (o: Partial<Where>) => ({ ...accounts, ...o })
+  const cases: [string, Where, Page[]][] = [
+    ["Accounts", accounts, ["accounts"]],
+    ["Receive", over({ tab: "request" }), ["accounts", "request"]],
+    ["Send", over({ tab: "send" }), ["accounts", "send"]],
+    ["Activity, from the search", over({ tab: "activity" }), ["accounts", "activity"]],
+    ["Notifications", over({ tab: "notifications" }), ["accounts", "notifications"]],
+    ["Contacts from Accounts", over({ tab: "contacts" }), ["accounts", "contacts"]],
+    [
+      "Contacts from Send",
+      over({ tab: "contacts", contactsFrom: "send" }),
+      ["accounts", "send", "contacts"],
+    ],
+    ["someone over Accounts", over({ person: true }), ["accounts", "person"]],
+  ]
+  for (const [what, where, pages] of cases) assert.deepEqual(stackOf(where), pages, what)
+  assert.equal(backAction(accounts, FREE), undefined)
+  assert.deepEqual(backAction(over({ tab: "send" }), FREE), { kind: "page", to: accounts })
+  let where: Where | undefined = over({ tab: "contacts", contactsFrom: "send", person: true })
+  const seen: Page[] = []
+  while (where) {
+    seen.push(stackOf(where).at(-1)!)
+    where = back(where)
+  }
+  assert.deepEqual(seen, ["person", "contacts", "send", "accounts"])
+})
+
+test("only Accounts and Wallet are the tab bar's: Activity opens over them", () => {
+  assert.deepEqual(
+    (["accounts", "wallet", "activity", "send", "settings"] as const).filter(isBarTab),
+    ["accounts", "wallet"],
+  )
 })
