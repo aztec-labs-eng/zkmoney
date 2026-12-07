@@ -3,7 +3,7 @@
 // icons from it and assets/staging/staging-band.svg.
 //
 //   node scripts/brand-assets.mjs   writes every raster, and assets/brand-assets.json with the hashes of the master,
-//                                   this script and each raster, which src/brand.test.ts compares without rendering
+//                                   this script and each raster, which test/brand.test.ts compares without rendering
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
