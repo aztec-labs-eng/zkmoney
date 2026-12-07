@@ -64,7 +64,7 @@ export function SharePaySheet(
       share={share}
       link={link}
       fulfilled={linkSharePaid(tagged, [sending, paying], id)}
-      savesRequester={linkShareSavesRequester(contacts, share.contactTag)}
+      savesRequester={linkShareSavesRequester(contacts, share.contactTag, link.requesterPin)}
       onClose={props.onClose}
     />
   )
@@ -87,8 +87,13 @@ function ShareSheet({
 }) {
   const session = useSession()
   const outcome = useProvingOutcome("send")
-  const flow = useScreenFlow({ share, ...(link && { link }), outcome, close: onClose }, (latest) =>
-    openSharePayFlow(sharePayFlowDeps(session, resolveAssetConstants(session.network).DAI), latest),
+  const flow = useScreenFlow(
+    { share, ...(link && { link }), savesRequester, outcome, close: onClose },
+    (latest) =>
+      openSharePayFlow(
+        sharePayFlowDeps(session, resolveAssetConstants(session.network).DAI),
+        latest,
+      ),
   )
   const s = useStore(flow.state)
   const balance = useStore(session.balances.view)

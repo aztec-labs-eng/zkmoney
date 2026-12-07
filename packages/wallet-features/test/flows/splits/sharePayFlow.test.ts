@@ -39,7 +39,7 @@ interface Sending {
   reject(error: unknown): void
 }
 
-function world(link?: ShareLink) {
+function world(link?: ShareLink, savesRequester?: boolean) {
   const sends: Sending[] = []
   const events: [string, Record<string, unknown>?][] = []
   const reported: unknown[] = []
@@ -77,6 +77,7 @@ function world(link?: ShareLink) {
   const flow = openSharePayFlow(deps, () => ({
     share: SHARE,
     ...(link && { link }),
+    ...(savesRequester !== undefined && { savesRequester }),
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     close: () => void closed++,
   }))
@@ -117,7 +118,7 @@ describe("a split share's pay sheet", () => {
   })
 
   it("pays a share from its split's link to the address the link pins, and saves its requester", async () => {
-    const { flow, pay, told, reported } = world({ requesterPin: "0x2c" })
+    const { flow, pay, told, reported } = world({ requesterPin: "0x2c" }, true)
     const { paying, send } = await pay()
     expect(send.args).toMatchObject({ tag: "honk", saveUnsavedRequester: true })
     expect(send.args.request).toEqual({ id: "0xab", source: "link", requesterPin: "0x2c" })
@@ -129,6 +130,12 @@ describe("a split share's pay sheet", () => {
       ["request_paid", "link"],
     ])
     expect(reported).toEqual([expect.objectContaining({ code: "contact.unsaved" })])
+  })
+
+  it("saves a link share's requester only when the sheet says it will", async () => {
+    const { pay } = world({ requesterPin: "0x2c" }, false)
+    const { send } = await pay()
+    expect(send.args).not.toHaveProperty("saveUnsavedRequester")
   })
 
   it.each([
@@ -172,15 +179,29 @@ describe("a split share's pay sheet", () => {
   })
 })
 
+const PIN = "0x2c"
 it.each([
-  { records: [], loaded: false, saves: false },
-  { records: [], loaded: true, saves: true },
-  { records: [{ tag: "@Brave-Otter-42" }], loaded: true, saves: false },
-  { records: [{ tag: "brave-otter-42", autoAdded: true }], loaded: true, saves: true },
-  { records: [{ tag: "honk" }, {}], loaded: true, saves: true },
+  { records: [], loaded: false, failed: false, saves: false },
+  { records: [], loaded: false, failed: true, saves: false },
+  { records: [], loaded: true, failed: false, saves: true },
+  { records: [{ tag: "@Brave-Otter-42" }], loaded: true, failed: false, saves: false },
+  {
+    records: [{ tag: "brave-otter-42", autoAdded: true }],
+    loaded: true,
+    failed: false,
+    saves: true,
+  },
+  { records: [{ tag: "honk" }, {}], loaded: true, failed: false, saves: true },
+  { records: [{ tag: "old-otter", address: "0x2C9f" }], loaded: true, failed: false, saves: false },
+  {
+    records: [{ tag: "old-otter", address: "0x2c9f", autoAdded: true }],
+    loaded: true,
+    failed: false,
+    saves: true,
+  },
 ])(
-  "paying a link share adds its requester unless a saved contact holds their tag: $records",
-  ({ records, loaded, saves }) => {
-    expect(linkShareSavesRequester({ records, loaded }, "brave-otter-42")).toBe(saves)
+  "paying a link share adds its requester unless a saved contact holds their tag or pinned address: $records",
+  ({ records, loaded, failed, saves }) => {
+    expect(linkShareSavesRequester({ records, loaded, failed }, "brave-otter-42", PIN)).toBe(saves)
   },
 )

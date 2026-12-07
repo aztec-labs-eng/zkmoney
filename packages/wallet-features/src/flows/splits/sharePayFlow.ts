@@ -78,8 +78,10 @@ export interface ShareLink {
 /** What the flow reads from the latest render. */
 export interface SharePayInputs {
   share: PayableShare
-  /** Set for a share opened from its split's link. Its requester is saved as a contact. */
+  /** Set for a share opened from its split's link. */
   link?: ShareLink
+  /** Paying the link share adds its requester to the contacts, as the sheet says. */
+  savesRequester?: boolean
   outcome: ProvingOutcome
   /** Closes the sheet. A send already sent runs on, and the bell carries it. */
   close(): void
@@ -123,7 +125,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
     },
 
     async pay() {
-      const { share, link, outcome } = latest()
+      const { share, link, savesRequester, outcome } = latest()
       const signal = shown
       outcome.start("resolving")
       dispatch({ type: "pay" })
@@ -151,7 +153,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
                   ...(link.requesterPin && { requesterPin: link.requesterPin }),
                 }
               : { id: share.id },
-            ...(link && { saveUnsavedRequester: true }),
+            ...(link && savesRequester && { saveUnsavedRequester: true }),
             walletAsset: deps.walletAsset,
           },
           (stage) => {
@@ -193,16 +195,26 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
 
 /**
  * Whether paying a share from its split's link adds its requester to the contacts: no contact the
- * user saved holds their tag. False while the contacts load, so the line never flashes.
+ * user saved holds their tag, or the address the link pins. False while the contacts load or once
+ * they fail to read, so the line never flashes and the payment saves only what the line says.
  */
 export function linkShareSavesRequester(
-  contacts: { records: readonly { tag?: string; autoAdded?: boolean }[]; loaded: boolean },
+  contacts: {
+    records: readonly { tag?: string; address?: string; autoAdded?: boolean }[]
+    loaded: boolean
+    failed: boolean
+  },
   tag: string,
+  pin?: string,
 ): boolean {
-  if (!contacts.loaded) return false
+  if (!contacts.loaded || contacts.failed) return false
   const requester = normalizeTag(tag)
+  const pinned = pin?.toLowerCase()
   return !contacts.records.some(
-    (c) => !c.autoAdded && c.tag !== undefined && normalizeTag(c.tag) === requester,
+    (c) =>
+      !c.autoAdded &&
+      ((c.tag !== undefined && normalizeTag(c.tag) === requester) ||
+        (pinned !== undefined && !!c.address?.toLowerCase().startsWith(pinned))),
   )
 }
 
