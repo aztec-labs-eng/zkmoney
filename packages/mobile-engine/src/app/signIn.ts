@@ -57,18 +57,11 @@ export interface SignInChain {
 }
 
 /**
- * The passkey's account is still on a rollup this deployment cut over from. Only the web wallet
- * reads that rollup, and it upgrades the account to this one, after which the app opens it.
+ * The web wallet that upgrades the account a sign-in refused, when that account is still on a
+ * rollup this deployment cut over from. Only the web wallet reads that rollup.
  */
-export class AccountNotUpgradedError extends WalletError {
-  constructor(readonly webWallet: string, rollupVersion: string) {
-    super(
-      "identity.unverified",
-      `the passkey's account is still on rollup ${rollupVersion}, which this deployment cut over from`,
-    )
-    this.name = "AccountNotUpgradedError"
-  }
-}
+export const upgradesAt = (e: unknown): string | undefined =>
+  e instanceof WalletError && e.code === "identity.unverified" ? e.data?.webWallet : undefined
 
 /** What a sign-in found. It stays in the page. */
 export interface SignedIn {
@@ -110,8 +103,12 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
     if (!opensNoAccountHere(error)) throw error
     // A check that fails leaves the refusal this rollup gave.
     const retired = await bestEffort("unknown", rollupLeftBehind(chain, keys))
-    if (retired) throw new AccountNotUpgradedError(chain.webWallet, retired)
-    throw error
+    if (!retired) throw error
+    throw new WalletError(
+      "identity.unverified",
+      `the passkey's account is still on rollup ${retired}, which this deployment cut over from`,
+      { cause: error, data: { webWallet: chain.webWallet, rollupVersion: retired } },
+    )
   }
 }
 

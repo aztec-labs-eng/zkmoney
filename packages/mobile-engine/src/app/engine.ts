@@ -69,7 +69,7 @@ import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
-import { AccountNotUpgradedError } from "./signIn"
+import { upgradesAt } from "./signIn"
 import type { PageScanReading } from "./scan"
 import type { MobilePage } from "./session"
 import type { AccountNotifications } from "./notifications"
@@ -250,13 +250,16 @@ function keptAccount(params: unknown): KeptAccount {
 // The scan rewrites an equal balance each pass, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
-const failureOf = (e: unknown): EngineFailure => ({
-  ...toFailure(e),
-  ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
-  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
-  ...(unreachable(e) && { unreachable: true as const }),
-  ...(e instanceof AccountNotUpgradedError && { notUpgraded: { webWallet: e.webWallet } }),
-})
+const failureOf = (e: unknown): EngineFailure => {
+  const webWallet = upgradesAt(e)
+  return {
+    ...toFailure(e),
+    ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+    ...(passkeyWritten(e) && { passkeyWritten: true as const }),
+    ...(unreachable(e) && { unreachable: true as const }),
+    ...(webWallet && { notUpgraded: { webWallet } }),
+  }
+}
 
 /** Why a paylink's cancel moved nothing, as wallet-features' recovery reverts say it. */
 const cancelRefusal = (e: unknown): EngineFailure["linkCancel"] =>

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto"
 import type { OxideL1Reader } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
-import { AccountNotUpgradedError, signIn, type SignInChain } from "../src/app/signIn"
+import { signIn, type SignInChain } from "../src/app/signIn"
 import {
   ENS_DOMAIN,
   FACTORY,
@@ -234,10 +234,10 @@ describe("signIn with an account still on the previous version", () => {
   ])("sends a v5 account made on $name to the web wallet", async ({ factory, retired }) => {
     const key = passkey()
     const refused = signIn(leftBehind(chain(await onV5(key, factory)), retired), key.assert())
-    await expect(refused).rejects.toBeInstanceOf(AccountNotUpgradedError)
     await expect(refused).rejects.toMatchObject({
+      name: "WalletError",
       code: "identity.unverified",
-      webWallet: WEB_WALLET,
+      data: { webWallet: WEB_WALLET, rollupVersion: V5 },
     })
   })
 

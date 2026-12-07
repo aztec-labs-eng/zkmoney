@@ -33,7 +33,7 @@ import { createPaymentStage } from "../src/app/paymentStage"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { openQueued } from "../src/app/queued"
 import { serve, type PageEntry } from "../src/app/serve"
-import { AccountNotUpgradedError, signIn } from "../src/app/signIn"
+import { signIn } from "../src/app/signIn"
 import type { AccountActivity } from "../src/app/activity"
 import { pageUsage } from "../src/platform/usage"
 import type { BridgedSession } from "../src/app/bridged"
@@ -537,7 +537,13 @@ describe("engine account", () => {
   })
 
   it("sends a passkey whose account hasn't upgraded to the web wallet, as no fault to report", async () => {
-    const notUpgraded = new AccountNotUpgradedError("https://wallet.zk.test", "4248422647")
+    const notUpgraded = new WalletError(
+      "identity.unverified",
+      "the account is on rollup 4248422647",
+      {
+        data: { webWallet: "https://wallet.zk.test", rollupVersion: "4248422647" },
+      },
+    )
     const page = (open = running(() =>
       Promise.resolve(booted({ find: () => Promise.reject(notUpgraded) })),
     ))
