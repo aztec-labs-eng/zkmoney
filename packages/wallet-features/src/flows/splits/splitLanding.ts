@@ -1,15 +1,17 @@
 /** What a payer sees on a split's link: the shares still owed, who has paid, and each step's top. */
-import { formatUnits } from "viem"
-import type {
-  FoundSplit,
-  PayMethod,
-  QueryState,
-  Split,
-  SplitPayer,
+import {
+  splitShareRequestId,
+  type FoundSplit,
+  type PayMethod,
+  type QueryState,
+  type Split,
+  type SplitPayer,
 } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
 import copy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
+import { shareSent, type SentRow } from "../../splits/sharePay"
 import { payAmount, type PayAsk } from "../requests/payMethods"
+import type { PayableShare, ShareLink } from "./sharePayFlow"
 import { evenShare } from "./splitForm"
 
 /**
@@ -172,6 +174,41 @@ export function settledAmount(split: Pick<Split, "token" | "shares">): {
   return { amount: total.slice(0, dot), cents: total.slice(dot) }
 }
 
-/** The share's amount as a send screen takes it, in whole tokens. */
-export const shareTokens = (split: Pick<Split, "token" | "shares">, share: number): string =>
-  formatUnits(split.shares[share]!.amountAtomic, split.token.decimals)
+/** A share a signed-in payer opened from its split's link, as Home's pay sheet takes it. */
+export interface LinkShare {
+  share: PayableShare
+  link: ShareLink
+}
+
+/** The router state a split's link sends a signed-in payer Home with: the share's pay sheet. */
+export interface LinkShareRoute {
+  openLinkShare: LinkShare
+}
+
+/**
+ * Share `share` of the split `seed` names, as a signed-in payer pays it from their balance: the
+ * request it fulfills, and the requester's address the link pins.
+ */
+export function linkShare(split: Split, seed: Uint8Array, share: number): LinkShare {
+  const { token, requester, note } = split
+  return {
+    share: {
+      id: splitShareRequestId(seed, share),
+      contactTag: requester.tag,
+      amountAtomic: split.shares[share]!.amountAtomic.toString(),
+      tokenDecimals: token.decimals,
+      ...(note && { note }),
+    },
+    link: { ...(requester.address && { requesterPin: requester.address }) },
+  }
+}
+
+/** The share of the split `seed` names that a send of the account's pays, if any. */
+export function sentShare(
+  rows: readonly SentRow[],
+  split: Split,
+  seed: Uint8Array,
+): number | undefined {
+  const share = split.shares.findIndex((_, i) => shareSent(rows, splitShareRequestId(seed, i)))
+  return share === -1 ? undefined : share
+}

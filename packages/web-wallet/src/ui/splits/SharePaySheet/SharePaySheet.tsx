@@ -1,5 +1,4 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { PaymentRequest } from "@obsidion/front-core"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
@@ -7,7 +6,10 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import {
   openSharePayFlow,
   sharePayFlowDeps,
+  type PayableShare,
+  type ShareLink,
 } from "@obsidion/wallet-features/flows/splits/sharePayFlow"
+import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -15,7 +17,7 @@ import {
 import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { usdAtomicFloor } from "@obsidion/wallet-features/format"
-import { sharePayWords } from "@obsidion/wallet-features/splits/sharePay"
+import { sharePayWords, shareSent } from "@obsidion/wallet-features/splits/sharePay"
 import payCopy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 import splitCopy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
@@ -32,18 +34,55 @@ import { fmt } from "../../../lib/fmt"
 import styles from "./SharePaySheet.module.css"
 
 /**
- * A split share the account was tagged in, paid in one tap over the page: the bell's Pay and
- * Activity's Send open it. A share already paid opens on its paid page.
+ * A split share paid in one tap over the page. The bell's Pay and Activity's Send open a share the
+ * account was tagged in, by its request id. A split's link opens the share its signed-in payer took
+ * there, as E2.Z2 draws it. A share already paid opens on its paid page.
  */
-export function SharePaySheet({ requestId, onClose }: { requestId: string; onClose: () => void }) {
-  const share = useStore(useSession().requests.view, (all) => all.find((r) => r.id === requestId))
-  return share ? <ShareSheet share={share} onClose={onClose} /> : null
+export function SharePaySheet(
+  props: ({ requestId: string } | { linkShare: LinkShare }) & { onClose: () => void },
+) {
+  const { requests, reads } = useSession()
+  const id = "linkShare" in props ? props.linkShare.share.id : props.requestId
+  const tagged = useStore(requests.view, (all) => all.find((r) => r.id === id))
+  // Unknown until the account's sends have loaded or failed to.
+  const sent = useStore(reads.paying, (rows) =>
+    rows.loaded || rows.failed ? shareSent(rows.records, id) : undefined,
+  )
+  const sending = useStore(reads.transfers, (rows) => shareSent(rows.records, id))
+  if (!("linkShare" in props))
+    return tagged ? (
+      <ShareSheet
+        share={tagged}
+        fulfilled={tagged.status === "fulfilled"}
+        onClose={props.onClose}
+      />
+    ) : null
+  const { share, link } = props.linkShare
+  return (
+    <ShareSheet
+      share={share}
+      link={link}
+      fulfilled={tagged?.status === "fulfilled" || sending || sent}
+      onClose={props.onClose}
+    />
+  )
 }
 
-function ShareSheet({ share, onClose }: { share: PaymentRequest; onClose: () => void }) {
+function ShareSheet({
+  share,
+  link,
+  fulfilled,
+  onClose,
+}: {
+  share: PayableShare
+  link?: ShareLink
+  /** Paid already: `undefined` while that is not known yet. */
+  fulfilled: boolean | undefined
+  onClose: () => void
+}) {
   const session = useSession()
   const outcome = useProvingOutcome("send")
-  const flow = useScreenFlow({ share, outcome, close: onClose }, (latest) =>
+  const flow = useScreenFlow({ share, ...(link && { link }), outcome, close: onClose }, (latest) =>
     openSharePayFlow(sharePayFlowDeps(session, resolveAssetConstants(session.network).DAI), latest),
   )
   const s = useStore(flow.state)
@@ -60,9 +99,9 @@ function ShareSheet({ share, onClose }: { share: PaymentRequest; onClose: () => 
 
   const words = sharePayWords(share)
   const paying = s.phase === "paying"
-  const done = s.phase === "done" || (!paying && share.status === "fulfilled")
+  const done = s.phase === "done" || (!paying && fulfilled === true)
   // Only a known shortfall blocks: a balance still loading reads 0 and would flag every share.
-  const checking = !balance.readThisSession
+  const checking = !balance.readThisSession || fulfilled === undefined
   const overspent = exceedsBalance(balance, BigInt(share.amountAtomic ?? 0))
   const main = balance.main
 

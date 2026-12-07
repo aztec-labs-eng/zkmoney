@@ -3,7 +3,6 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { PaymentRequest } from "@obsidion/front-core/headless"
 import { fmt } from "../fmt"
 import { toCents, usdFromCents } from "../format"
-import payCopy from "../contacts/PayConfirmForm.copy"
 import landingCopy from "./SplitLandingScreen/SplitLandingScreen.copy"
 import copy from "./SharePaySheet/SharePaySheet.copy"
 
@@ -15,7 +14,7 @@ export const shareRequestAmount = (share: Pick<Share, "amountAtomic" | "tokenDec
     toCents(BigInt(share.amountAtomic ?? 0), share.tokenDecimals ?? DEFAULT_DECIMALS, true),
   )
 
-/** The pay sheet's words, from the share as the requests read it. */
+/** The pay sheet's words, from the share it pays. */
 export function sharePayWords(share: Share) {
   const amount = shareRequestAmount(share)
   const tag = share.contactTag
@@ -25,8 +24,23 @@ export function sharePayWords(share: Share) {
       ? fmt(landingCopy.yourShareOf, { note: share.note })
       : landingCopy.yourShare,
     amount,
-    pay: fmt(payCopy.pay, { amount }),
+    pay: landingCopy.pay,
     paid: fmt(copy.paid, { amount }),
     seen: share.note ? fmt(copy.seen, { tag, note: share.note }) : fmt(copy.seenUntitled, { tag }),
   }
 }
+
+/** An account's row, as far as paying a request reads it. */
+export type SentRow = { action: string; status: string; requestId?: string }
+
+/**
+ * Whether a send of the account's carries request `id` and has not failed: the share is paid from
+ * here, as the requests read an incoming request's status.
+ */
+export const shareSent = (rows: readonly SentRow[], id: string): boolean =>
+  rows.some(
+    (tx) =>
+      tx.action === "send" &&
+      tx.status !== "failed" &&
+      tx.requestId?.toLowerCase() === id.toLowerCase(),
+  )

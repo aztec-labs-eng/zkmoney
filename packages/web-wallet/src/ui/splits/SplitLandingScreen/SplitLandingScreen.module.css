@@ -51,3 +51,16 @@
   line-height: 16px;
   color: var(--text-secondary);
 }
+/* A section's heading over its options, as S4 and S5 set it. */
+.section {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--text-primary);
+  text-align: left;
+}
+/* S4's rows sit 8px apart; 4px under the heading makes the board's 12px. */
+.listSection {
+  padding-bottom: 4px;
+}

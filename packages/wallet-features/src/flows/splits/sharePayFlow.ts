@@ -1,8 +1,8 @@
 /**
- * Paying a split share the account was tagged in, from the bell or from Activity: one send to the
- * requester that carries the request's id, so their split reads the share paid. What only the web
- * has reaches the flow from the latest render: the share as the requests read it, the proving
- * report and the sheet's close.
+ * Paying a split share in one send to the requester that carries the share's request id, so their
+ * split reads it paid: a share the account was tagged in, from the bell or from Activity, or a share
+ * a signed-in payer opened from the split's link. What only the web has reaches the flow from the
+ * latest render: the share, the link it came from, the proving report and the sheet's close.
  */
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -11,7 +11,6 @@ import {
   amountBucket,
   lapTimer,
   memoryStore,
-  requestAmountBucket,
   TxInFlightError,
   WalletError,
   type Page,
@@ -41,11 +40,11 @@ export interface SharePayDeps {
   pay(
     args: Extract<ContactPayArgs, { mode: "send" }>,
     onStage: (stage: PayStage) => void,
-  ): Promise<{ txHash?: string }>
+  ): Promise<{ txHash?: string; contactUnsaved?: boolean }>
   /** The wallet token's logo and price, which a send's row keeps. */
   walletAsset: WalletAsset
-  /** Where the flow's events go, and how it tells a closed passkey prompt. */
-  platform: Pick<WalletPlatform, "telemetry" | "passkey">
+  /** Where the flow's events and errors go, and how it tells a closed passkey prompt. */
+  platform: Pick<WalletPlatform, "telemetry" | "errors" | "passkey">
   clock: Pick<Page, "now">
 }
 
@@ -61,16 +60,38 @@ export function sharePayFlowDeps(session: ContactSession, walletAsset: WalletAss
   }
 }
 
+/** A share as the flow pays it: a request the account holds, or a share on a split's link. */
+export type PayableShare = Pick<
+  PaymentRequest,
+  "id" | "contactTag" | "note" | "amountAtomic" | "tokenDecimals"
+>
+
+/**
+ * A share opened from its split's link: the requester's address the link pins, which the send
+ * checks the tag still names.
+ */
+export interface ShareLink {
+  requesterPin?: string
+}
+
 /** What the flow reads from the latest render. */
 export interface SharePayInputs {
-  share: PaymentRequest
+  share: PayableShare
+  /** Set for a share opened from its split's link. Its requester is saved as a contact. */
+  link?: ShareLink
   outcome: ProvingOutcome
   /** Closes the sheet. A send already sent runs on, and the bell carries it. */
   close(): void
 }
 
+/** The share's request bucket, as `requestAmountBucket` reads its dollars. */
+function shareBucket(share: PayableShare): string {
+  const atomic = BigInt(share.amountAtomic ?? 0)
+  return atomic > 0n ? amountBucket(atomic, share.tokenDecimals ?? DEFAULT_DECIMALS) : "any"
+}
+
 export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInputs) {
-  const { telemetry, passkey } = deps.platform
+  const { telemetry, errors, passkey } = deps.platform
   const state = memoryStore<SharePay>({ phase: "idle" })
   const dispatch = (event: SharePayEvent) => state.set(sharePayTransition(state.get(), event))
   let shown: AbortSignal | undefined
@@ -84,8 +105,8 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
       shown = signal
       if (opened) return
       opened = true
-      const { share } = latest()
-      fireRequestOpened(telemetry, "contact", share.id, requestAmountBucket(share.amount))
+      const { share, link } = latest()
+      fireRequestOpened(telemetry, link ? "link" : "contact", share.id, shareBucket(share))
     },
 
     /** Offered while the send resolves the requester: it stops before proving starts. */
@@ -101,7 +122,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
     },
 
     async pay() {
-      const { share, outcome } = latest()
+      const { share, link, outcome } = latest()
       const signal = shown
       outcome.start("resolving")
       dispatch({ type: "pay" })
@@ -115,14 +136,21 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
         if (!senderTag) throw new WalletError("contact.unavailable")
         if (!signal) throw new WalletError("aborted", "the share's pay sheet has not shown")
         await deps.ready(signal)
-        await deps.pay(
+        const result = await deps.pay(
           {
             mode: "send",
             tag: share.contactTag,
             senderTag,
             amountDisplay: formatUnits(atomic, decimals),
             note: share.note,
-            request: { id: share.id },
+            request: link
+              ? {
+                  id: share.id,
+                  source: "link",
+                  ...(link.requesterPin && { requesterPin: link.requesterPin }),
+                }
+              : { id: share.id },
+            ...(link && { saveUnsavedRequester: true }),
             walletAsset: deps.walletAsset,
           },
           (stage) => {
@@ -133,14 +161,15 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
           },
         )
         outcome.finish()
+        if (result.contactUnsaved) errors.report(new WalletError("contact.unsaved"), "contact:save")
         telemetry.event("send_submitted", {
           duration_ms: elapsed(),
           amount_bucket: amountBucket(atomic, decimals),
           fulfills_request: true,
         })
         telemetry.event("request_paid", {
-          source: "contact",
-          amount_bucket: requestAmountBucket(share.amount),
+          source: link ? "link" : "contact",
+          amount_bucket: shareBucket(share),
         })
         dispatch({ type: "paid" })
       } catch (e) {

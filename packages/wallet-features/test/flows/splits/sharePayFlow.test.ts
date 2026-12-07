@@ -1,9 +1,18 @@
 /** A split share's pay sheet: one send that pays the share, and each way it ends. */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { TxInFlightError, WalletError, type PaymentRequest } from "@obsidion/front-core/headless"
+import {
+  requestAmountBucket,
+  TxInFlightError,
+  WalletError,
+  type PaymentRequest,
+} from "@obsidion/front-core/headless"
 import type { PayStage } from "../../../src/flows/contacts/contactPay"
-import { openSharePayFlow, type SharePayDeps } from "../../../src/flows/splits/sharePayFlow"
+import {
+  openSharePayFlow,
+  type ShareLink,
+  type SharePayDeps,
+} from "../../../src/flows/splits/sharePayFlow"
 
 const SHARE: PaymentRequest = {
   id: "0xab",
@@ -25,12 +34,14 @@ const PASSKEY_CLOSED = new Error("prompt closed")
 interface Sending {
   args: Parameters<SharePayDeps["pay"]>[0]
   stage(stage: PayStage): void
-  resolve(): void
+  resolve(result?: { contactUnsaved?: boolean }): void
   reject(error: unknown): void
 }
 
-function world() {
+function world(link?: ShareLink) {
   const sends: Sending[] = []
+  const events: [string, Record<string, unknown>?][] = []
+  const reported: unknown[] = []
   let closed = 0
   const deps: SharePayDeps = {
     ready: async () => {},
@@ -44,17 +55,27 @@ function world() {
             reject(e)
           }
         }
-        sends.push({ args, stage, resolve: () => resolve({ txHash: "0x1" }), reject })
+        sends.push({
+          args,
+          stage,
+          resolve: (result) => resolve({ txHash: "0x1", ...result }),
+          reject,
+        })
       }),
     walletAsset: { logo: "dai.svg", price: 1 },
     platform: {
-      telemetry: { event: () => {}, firstInPage: () => true },
+      telemetry: {
+        event: (name: string, props?: Record<string, unknown>) => void events.push([name, props]),
+        firstInPage: () => true,
+      },
+      errors: { report: (error: unknown) => void reported.push(error) },
       passkey: { isCancelled: (error: unknown) => error === PASSKEY_CLOSED },
     } as unknown as SharePayDeps["platform"],
     clock: { now: () => 0 },
   }
   const flow = openSharePayFlow(deps, () => ({
     share: SHARE,
+    ...(link && { link }),
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     close: () => void closed++,
   }))
@@ -65,19 +86,48 @@ function world() {
     await new Promise((resolve) => setTimeout(resolve, 0))
     return { paying, send: sends.at(-1)! }
   }
-  return { flow, pay, closed: () => closed }
+  /** Where each request event says the share came from, and its amount bucket. */
+  const told = () =>
+    events.flatMap(([name, props]) =>
+      name === "request_opened" || name === "request_paid"
+        ? [[name, props?.source, props?.amount_bucket]]
+        : [],
+    )
+  return { flow, pay, closed: () => closed, told, reported }
 }
 
 describe("a split share's pay sheet", () => {
   it("sends the share's exact amount to its requester as the request's payment, then is done", async () => {
-    const { flow, pay } = world()
+    const { flow, pay, told } = world()
     const { paying, send } = await pay()
-    expect(send.args).toMatchObject({ tag: "honk", amountDisplay: "31.5", request: { id: "0xab" } })
+    expect(send.args).toMatchObject({ tag: "honk", amountDisplay: "31.5" })
+    expect(send.args.request).toEqual({ id: "0xab" })
+    expect(send.args).not.toHaveProperty("saveUnsavedRequester")
     send.stage("proving")
     expect(flow.state.get()).toEqual({ phase: "paying", stage: "proving" })
     send.resolve()
     await paying
     expect(flow.state.get()).toEqual({ phase: "done" })
+    const bucket = requestAmountBucket(SHARE.amount)
+    expect(told()).toEqual([
+      ["request_opened", "contact", bucket],
+      ["request_paid", "contact", bucket],
+    ])
+  })
+
+  it("pays a share from its split's link to the address the link pins, and saves its requester", async () => {
+    const { flow, pay, told, reported } = world({ requesterPin: "0x2c" })
+    const { paying, send } = await pay()
+    expect(send.args).toMatchObject({ tag: "honk", saveUnsavedRequester: true })
+    expect(send.args.request).toEqual({ id: "0xab", source: "link", requesterPin: "0x2c" })
+    send.resolve({ contactUnsaved: true })
+    await paying
+    expect(flow.state.get()).toEqual({ phase: "done" })
+    expect(told().map(([name, source]) => [name, source])).toEqual([
+      ["request_opened", "link"],
+      ["request_paid", "link"],
+    ])
+    expect(reported).toEqual([expect.objectContaining({ code: "contact.unsaved" })])
   })
 
   it.each([

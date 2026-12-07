@@ -1,18 +1,25 @@
 /**
  * `/split#<fragment>` (the apex's `/s`): a split bill as a payer opens it. The payer picks their
  * share, or the open place when they are not on the list, then a way to pay it. Where the list
- * names nobody, they take the split's next open place without a pick. With an account the share hands off
- * to the contact send screen. Without one they pay by crypto wallet, at an address the requester
- * hears of before it shows, or by one of the requester's own ways, and say so.
+ * names nobody, they take the split's next open place without a pick. With an account they go on to
+ * Home, where the share's pay sheet takes it from their balance, and a signup from here comes back
+ * to it. Without one they pay by crypto wallet, at an address the requester hears of before it
+ * shows, or by one of the requester's own ways, and say so.
  *
  * The split and the requester's pay details are read from the chain by the link's seed, so a
  * visitor with no account reads them before any PXE boots.
  */
 import { useMemo, useState, type ReactNode } from "react"
-import { Outlet, useLocation, useNavigate } from "react-router-dom"
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom"
 import { bytesToHex, createPublicClient, hexToBytes, type Hex, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { normalizeTag, type PayMethod, type Split } from "@obsidion/front-core"
+import {
+  normalizeTag,
+  type PayMethod,
+  type RecordSet,
+  type Split,
+  type Transaction,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -45,7 +52,10 @@ import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { payMethodPage } from "@obsidion/wallet-features/flows/requests/payMethods"
 import {
+  linkShare,
   paidTitle,
+  sentShare,
+  type LinkShareRoute,
   settledAmount,
   shareAsk,
   shareHeading,
@@ -103,12 +113,28 @@ export function SplitLandingScreen({
 }
 
 function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: boolean }) {
-  const { page } = useSession()
+  const session = useSession()
+  const { page } = session
   const { link, retry } = useSplitLink(page, seed)
+  const entered = enteredIdentity(
+    useStore(session.identity),
+    useStore(session.device).passkeyMap,
+    page.config.rpId,
+  )
   if (link.kind === "loading") return <BootSplash />
   if (link.kind === "missing") return <Notice text={copy.unreadable} page={page} />
   if (link.kind === "failed") return <Notice text={copy.loadFailed} page={page} retry={retry} />
-  return <SplitLanding seed={seed} split={link.split} methods={link.methods} {...props} />
+  // A payer who signs up or signs in here starts the page afresh, now with an account.
+  return (
+    <SplitLanding
+      key={entered ? "account" : "visitor"}
+      seed={seed}
+      split={link.split}
+      methods={link.methods}
+      entered={entered}
+      {...props}
+    />
+  )
 }
 
 /** A link that shows no split: unreadable, or not read yet. */
@@ -167,54 +193,77 @@ function SplitLanding({
   reports,
   resolveRequest = resolveAccountlessRequest,
   visitor,
-}: LandingProps & { seed: Hex; split: Split; methods: readonly PayMethod[]; visitor: boolean }) {
+  entered,
+}: LandingProps & {
+  seed: Hex
+  split: Split
+  methods: readonly PayMethod[]
+  visitor: boolean
+  entered: ReturnType<typeof enteredIdentity>
+}) {
   const analytics = useAnalytics()
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
-  const session = useSession()
-  const { page } = session
+  const { page, reads } = useSession()
   const here = `${pathname}${hash}`
   const countryName = useCountryName()
-  const entered = enteredIdentity(
-    useStore(session.identity),
-    useStore(session.device).passkeyMap,
-    page.config.rpId,
-  )
   const entry = entered?.handle ? normalizeTag(entered.handle) : null
   // The requester on their own link sees it as a payer with no account does.
   const own = entry !== null && entry === split.requester.tag
-  const signedIn = entered !== null && !own && !visitor
+  // An account it cannot read pays as a visitor does: the page cannot tell which share is theirs.
+  const signedIn = !!entered && !own && !visitor
   // With an account, a payer pays only for themselves: their tag picks their own share.
   const payer = signedIn && entry !== null ? entry : undefined
+  // The share of this split the account already sent: unknown until its sends have loaded.
+  const sentIn = useMemo(() => {
+    const bytes = hexToBytes(seed)
+    return (rows: RecordSet<Transaction>) => sentShare(rows.records, split, bytes)
+  }, [seed, split])
+  const sentKnown = useMemo(
+    () => (rows: RecordSet<Transaction>) =>
+      rows.loaded || rows.failed ? sentIn(rows) ?? null : undefined,
+    [sentIn],
+  )
+  const sending = useStore(reads.transfers, sentIn)
+  const sentPaid = useStore(reads.paying, sentKnown)
+  const sent = sending ?? sentPaid
+  const account = signedIn
+    ? { ...(payer && { payer }), ...(typeof sent === "number" && { sent }) }
+    : undefined
   useOpened(() => {
     if (entered === null && !visitor) analytics.reportLanding("split_link")
   })
   const [signup, setSignup] = useState(false)
-  const flow = useScreenFlow(
-    { split, signedIn, ...(payer && { payer }), navigate, link: here },
-    (latest) =>
-      openSplitLandingFlow(
-        {
-          page,
-          seed: hexToBytes(seed),
-          rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
-          publicClient: () =>
-            createPublicClient({
-              chain: page.config.l1Chain,
-              transport: l1Transport(page.config),
-            }) as PublicClient,
-          resolveRequest,
-          ...(reports && { reports }),
-        },
-        latest,
-      ),
+  const toSheet = (share: number): LinkShareRoute => ({
+    openLinkShare: linkShare(split, hexToBytes(seed), share),
+  })
+  // A share the payer picked stays behind Home, so Back returns to the list.
+  const payShare = (share: number) => navigate("/", { state: toSheet(share) })
+  const flow = useScreenFlow({ split, signedIn, ...account, payShare }, (latest) =>
+    openSplitLandingFlow(
+      {
+        page,
+        seed: hexToBytes(seed),
+        rollupAddress: () => rollupAddressOf(analytics, page, node, chainIdentity),
+        publicClient: () =>
+          createPublicClient({
+            chain: page.config.l1Chain,
+            transport: l1Transport(page.config),
+          }) as PublicClient,
+        resolveRequest,
+        ...(reports && { reports }),
+      },
+      latest,
+    ),
   )
-  const state = splitLandingStep(useStore(flow.state), split)
+  const state = splitLandingStep(useStore(flow.state), split, account)
   const tag = split.requester.tag
   const signIn = () => navigate("/enter", { state: { next: here } })
-  // A signup from here names no page to return to, so it ends on Home as any signup does: a new
-  // account adds funds before it can pay a share.
-  const startSignup = () => setSignup(true)
+  // Signup comes back here, and the new account goes on to pay its share.
+  const startSignup = () => {
+    setSignup(true)
+    navigate({ pathname, hash }, { replace: true, state: { next: here } })
+  }
   const back = (
     <span className="ww-invite__back">
       <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={flow.back} />
@@ -232,12 +281,16 @@ function SplitLanding({
     </>
   )
 
+  if (signedIn && sent === undefined) return <BootSplash />
   if (signup)
     return (
       <InvitationChrome page={page}>
         <Outlet />
       </InvitationChrome>
     )
+  // E2.Z2 is a sheet over Home, where the wallet is unlocked and ready to send. A share the list took
+  // without asking replaces the link, which would only send the payer on again.
+  if (state.step === "pay") return <Navigate to="/" replace state={toSheet(state.share)} />
 
   const body = () => {
     switch (state.step) {
@@ -336,8 +389,7 @@ function SplitLanding({
 }
 
 /**
- * S4: who is splitting, who has paid, and the shares to pick. A signed-in payer the split lists
- * sees only their own share, ticked and headed as theirs. Where the list names nobody, the page
+ * S4: who is splitting, who has paid, and the shares to pick. Where the list names nobody, the page
  * shows the open place's share as E2.Z2 lays out a share to pay.
  */
 function Picker({
@@ -399,8 +451,8 @@ function Picker({
         })}
       />
       <div className="ww-choose-name__routes" role="radiogroup" aria-labelledby="ww-split-pick">
-        <p id="ww-split-pick" className="ww-choose-name__label">
-          {picker.own ? copy.yourShare : copy.whichOne}
+        <p id="ww-split-pick" className={`${styles.section} ${styles.listSection}`}>
+          {copy.whichOne}
         </p>
         {picker.choices.map((choice) => (
           <button
@@ -495,8 +547,8 @@ function Ways({
   }
   return (
     <>
-      <p className="ww-paylink-summary__caption">{copy.howToPay}</p>
       <div className="ww-paymethods">
+        <p className={styles.section}>{copy.howToPay}</p>
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"

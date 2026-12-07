@@ -1,4 +1,7 @@
-/** A split share's pay sheet, which the bell and Activity open for a share the account was tagged in. */
+/**
+ * A split share's pay sheet: the bell and Activity open it for a share the account was tagged in,
+ * and a split's link opens it over Home for a signed-in payer.
+ */
 export default {
   balance: "Balance: {amount}",
   paid: "You paid {amount}",

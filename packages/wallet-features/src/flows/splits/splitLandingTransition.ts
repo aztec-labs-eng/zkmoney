@@ -1,8 +1,12 @@
-/** A payer's way through a split's link: pick a share, pick a way to pay, pay it. */
+/**
+ * A payer's way through a split's link: pick a share, pick a way to pay, pay it. With an account
+ * the share goes on to be paid from the balance.
+ */
 import type { RequestInlinePacket, Split } from "@obsidion/front-core/headless"
 import type { PayProblem } from "../../requests/payProblem"
 import type { AccountlessResolveResult } from "../requests/accountlessRequest"
 import type { Report } from "../requests/requestLandingTransition"
+import { splitPicker } from "./splitLanding"
 
 /**
  * Paying by crypto wallet. Each attempt resolves an address and tells the requester of it before
@@ -25,6 +29,11 @@ export type SplitLanding =
   /** Paying share `share` by the requester's way `method`. */
   | { step: "method"; share: number; method: number; report: Report }
   | { step: "paid"; share: number }
+  /**
+   * The list took share `share` for a signed-in payer without asking, so they go on to pay it from
+   * their balance, in Home's pay sheet.
+   */
+  | { step: "pay"; share: number }
 
 export type SplitLandingEvent =
   | { type: "pick"; share: number }
@@ -98,10 +107,28 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
 /**
  * The step a payer is on as the split now reads. A share nobody owes any more, because someone paid
  * it or the requester cancelled the split, goes back to the shares, which say so. A payer whose own
- * crypto payment confirmed keeps its sheet, and the paid page stays.
+ * crypto payment confirmed keeps its sheet, and the paid page stays. With `account`, the signed-in
+ * payer goes straight on to pay a share the list takes without asking: their own, or the open place
+ * where the list names nobody and never named them. A payer who already `sent` a share of the split
+ * goes back to that share, whose sheet shows it paid.
  */
-export function splitLandingStep(s: SplitLanding, split: Split): SplitLanding {
-  if (s.step === "pick" || s.step === "paid") return s
+export function splitLandingStep(
+  s: SplitLanding,
+  split: Split,
+  account?: { payer?: string; sent?: number },
+): SplitLanding {
+  if (s.step === "paid") return s
+  if (s.step === "pick") {
+    if (!account) return s
+    if (account.sent !== undefined && !split.cancelled) return { step: "pay", share: account.sent }
+    const { own, place, chosen } = splitPicker(split, account.payer, s.picked)
+    // A payer whose own share reads paid is asked before paying anyone else's place.
+    const named = split.shares.some((sh) => "tag" in sh.payer && sh.payer.tag === account.payer)
+    const taken = own || (place !== undefined && !named)
+    return taken && chosen !== undefined ? { step: "pay", share: chosen } : s
+  }
   if (s.step === "route" && s.crypto?.kind === "ready" && s.crypto.paid) return s
-  return split.cancelled || split.shares[s.share]?.state !== "owed" ? { step: "pick" } : s
+  return split.cancelled || split.shares[s.share]?.state !== "owed"
+    ? splitLandingStep({ step: "pick" }, split, account)
+    : s
 }

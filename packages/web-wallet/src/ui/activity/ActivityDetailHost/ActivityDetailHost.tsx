@@ -117,6 +117,7 @@ import {
   type DetailTarget,
   type RouterState,
 } from "@obsidion/wallet-features/flows/activity/routedDetail"
+import type { LinkShare } from "@obsidion/wallet-features/flows/splits/splitLanding"
 import { Opened } from "../../parts/useScreenFlow"
 import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 
@@ -160,6 +161,8 @@ type Sheet =
   | { passkeys: { back?: DetailTarget } }
   /** A split share's pay sheet, which its Send opens in place of the contact send screen. */
   | { sharePay: string }
+  /** The share a signed-in payer took on its split's link, paid here as E2.Z2 draws it. */
+  | { linkShare: LinkShare }
   | null
 
 export interface ActivityHost {
@@ -362,7 +365,9 @@ export function ActivityDetailHost({
 
   // A just-created paylink or a tapped notification lands here with its row key in router state;
   // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
-  const routed = routedDetail(feed, routerState)
+  // A split's link sends its share the same way.
+  const linkShare = routerState?.openLinkShare
+  const routed: Sheet | undefined = linkShare ? { linkShare } : routedDetail(feed, routerState)
 
   const host: ActivityHost = {
     feed,
@@ -431,6 +436,8 @@ export function ActivityDetailHost({
     if (exit) return exitModal(exit)
     if (sheet && "sharePay" in sheet)
       return <SharePaySheet requestId={sheet.sharePay} onClose={close} />
+    if (sheet && "linkShare" in sheet)
+      return <SharePaySheet linkShare={sheet.linkShare} onClose={close} />
     // A bell entry opens the sheet through router state, which closing it clears, so a back or
     // refresh doesn't reopen it.
     const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined

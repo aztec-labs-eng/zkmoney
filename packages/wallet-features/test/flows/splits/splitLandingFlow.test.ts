@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * A payer on a split's link: the share they pick, the hand-off with an account, and without one the
- * deposit address the requester hears of before the payer sees it.
+ * A payer on a split's link: the share they pick, paying it from the balance with an account, and
+ * without one the deposit address the requester hears of before the payer sees it.
  */
 import type { PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
@@ -16,13 +16,14 @@ import type {
   AccountlessResolveResult,
   resolveAccountlessRequest,
 } from "../../../src/flows/requests/accountlessRequest"
-import type { LinkRequest } from "../../../src/flows/requests/requestLandingFlow"
+import { linkShare, sentShare } from "../../../src/flows/splits/splitLanding"
 import {
   openSplitLandingFlow,
   splitSeed,
   type ShareReports,
   type SplitLandingDeps,
 } from "../../../src/flows/splits/splitLandingFlow"
+import { splitLandingStep } from "../../../src/flows/splits/splitLandingTransition"
 import type { ShareReport } from "../../../src/flows/splits/splitReports"
 
 const ROLLUP = "0xrollup"
@@ -77,12 +78,19 @@ interface Held<T> {
 function landing({
   signedIn = false,
   payer,
+  alreadySent,
   reports,
   split = () => SPLIT,
-}: { signedIn?: boolean; payer?: string; reports?: ShareReports; split?: () => Split } = {}) {
+}: {
+  signedIn?: boolean
+  payer?: string
+  alreadySent?: number
+  reports?: ShareReports
+  split?: () => Split
+} = {}) {
+  const paying: number[] = []
   const resolves: { packet: RequestInlinePacket; answer(r: AccountlessResolveResult): void }[] = []
   const sent: Held<{ report: ShareReport; address?: string; method?: number }>[] = []
-  const handedOff: { to: string; request: LinkRequest }[] = []
   const hold = (key: "address" | "method") => (report: ShareReport, value: string | number) =>
     new Promise<void>((answer, fail) =>
       sent.push({ input: { report, [key]: value }, answer: () => answer(), fail }),
@@ -107,12 +115,12 @@ function landing({
       split: split(),
       signedIn,
       ...(payer && { payer }),
-      navigate: (to, { state }) => void handedOff.push({ to, request: state.request }),
-      link: "/split#fragment",
+      ...(alreadySent !== undefined && { sent: alreadySent }),
+      payShare: (share) => paying.push(share),
     }),
   )
   flow.start(new AbortController().signal)
-  return { flow, resolves, sent, handedOff }
+  return { flow, resolves, sent, paying }
 }
 
 /** On the ways to pay share `share`. */
@@ -160,54 +168,81 @@ describe("picking a share", () => {
     split = nameless("paid", "paid", "owed")
     flow.next()
     expect(flow.state.get()).toEqual({ step: "route", share: 2 })
-    const { flow: withAccount, handedOff } = landing({ split: () => split, signedIn: true })
+    const { flow: withAccount } = landing({ split: () => split, signedIn: true })
     withAccount.next()
-    expect(handedOff.map(({ request: { id, amount } }) => ({ id, amount }))).toEqual([
-      { id: splitShareRequestId(SEED, 2), amount: "30" },
-    ])
+    expect(splitLandingStep(withAccount.state.get(), split, {})).toEqual({ step: "pay", share: 2 })
   })
 
-  it("hands a signed-in payer the split lists their own share, whatever they tapped or others paid", () => {
+  it("sends a signed-in payer the split lists on to pay their own share, whatever they tapped or others paid", () => {
     const owed = (tag: string, amountAtomic: bigint) =>
       ({ payer: { tag }, amountAtomic, state: "owed" } as const)
     let split: Split = {
       ...SPLIT,
       shares: [owed("cy", 31_000_000n), owed("sam", 24_500_000n), SPLIT.shares[1]!],
     }
-    const { flow, handedOff } = landing({ split: () => split, signedIn: true, payer: "sam" })
+    const { flow } = landing({ split: () => split, signedIn: true, payer: "sam" })
+    const step = () => splitLandingStep(flow.state.get(), split, { payer: "sam" })
     flow.pick(2)
     split = {
       ...split,
       shares: split.shares.map((s, i) => (i === 0 ? { ...s, state: "paid" } : s)),
     }
     flow.next()
-    split = { ...split, shares: split.shares.map((s) => ({ ...s, state: "paid" })) }
-    flow.next()
-    expect(handedOff.map(({ request: { id, amount } }) => ({ id, amount }))).toEqual([
-      { id: splitShareRequestId(SEED, 1), amount: "24.5" },
-    ])
+    expect(step()).toEqual({ step: "pay", share: 1 })
   })
 
-  it("hands a payer with an account to the send screen with the share's request", () => {
-    const { flow, handedOff } = landing({ signedIn: true })
+  it("asks a signed-in payer whose own share reads paid before they pay the open place", () => {
+    const split: Split = {
+      ...SPLIT,
+      shares: [
+        { payer: { tag: "sam" }, amountAtomic: 31_000_000n, state: "paid" },
+        SPLIT.shares[1]!,
+      ],
+    }
+    const { flow, paying } = landing({ split: () => split, signedIn: true, payer: "sam" })
+    const step = () => splitLandingStep(flow.state.get(), split, { payer: "sam" })
+    expect(step()).toEqual({ step: "pick" })
+    flow.next()
+    expect(paying).toEqual([1])
+  })
+
+  it("sends a signed-in payer who already sent a share of the split back to it, not on to the next place", () => {
+    const split: Split = {
+      ...SPLIT,
+      shares: SPLIT.shares.map((s) => ({ ...s, payer: { open: true }, state: "owed" as const })),
+    }
+    const paid: Split = {
+      ...split,
+      shares: split.shares.map((s, i) => (i === 0 ? { ...s, state: "paid" } : s)),
+    }
+    const rows = [{ action: "send", status: "success", requestId: splitShareRequestId(SEED, 0) }]
+    expect(sentShare(rows, paid, SEED)).toBe(0)
+    expect(sentShare([{ ...rows[0]!, status: "failed" }], paid, SEED)).toBeUndefined()
+    const { flow, paying } = landing({ split: () => paid, signedIn: true, alreadySent: 0 })
+    expect(splitLandingStep(flow.state.get(), paid, { sent: 0 })).toEqual({ step: "pay", share: 0 })
+    flow.next()
+    expect(paying).toEqual([])
+    expect(splitLandingStep(flow.state.get(), paid, {})).toEqual({ step: "pay", share: 1 })
+  })
+
+  it("sends a payer with an account on to pay the share they picked from their balance", () => {
+    const { flow, paying } = landing({ signedIn: true })
+    const step = () => splitLandingStep(flow.state.get(), SPLIT, {})
+    expect(step()).toEqual({ step: "pick" })
     flow.pick(0)
     flow.next()
-    expect(handedOff).toEqual([
-      {
-        to: "/contacts/honktheg00se/send",
-        request: {
-          id: splitShareRequestId(SEED, 0),
-          tag: "honktheg00se",
-          amount: "31",
-          source: "link",
-          requesterPin: SPLIT.requester.address,
-          note: NOTE,
-          link: "/split#fragment",
-          standing: false,
-        },
+    expect(paying).toEqual([0])
+    expect(step()).toEqual({ step: "pick", picked: 0 })
+    expect(linkShare(SPLIT, SEED, 0)).toEqual({
+      share: {
+        id: splitShareRequestId(SEED, 0),
+        contactTag: "honktheg00se",
+        amountAtomic: "31000000",
+        tokenDecimals: 6,
+        note: NOTE,
       },
-    ])
-    expect(flow.state.get()).toEqual({ step: "pick", picked: 0 })
+      link: { requesterPin: SPLIT.requester.address },
+    })
   })
 })
 
@@ -391,7 +426,7 @@ describe("paying another way", () => {
         publicClient: () => ({} as PublicClient),
         resolveRequest: (async () => quote(FRESH)) as unknown as typeof resolveAccountlessRequest,
       },
-      () => ({ split: SPLIT, signedIn: false, navigate: () => {}, link: "/split#fragment" }),
+      () => ({ split: SPLIT, signedIn: false, payShare: () => {} }),
     )
     opened.start(new AbortController().signal)
     opened.pick(0)

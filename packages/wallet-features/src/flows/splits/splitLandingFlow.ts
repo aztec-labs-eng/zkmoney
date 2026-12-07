@@ -1,7 +1,7 @@
 /**
  * A split's link, as a payer opens it. They pick their share, or the open place when they are not on
  * the list, then a way to pay it. Where the list names nobody, they take the split's next open place
- * without a pick. A payer with an account hands the share to the contact send screen. A payer with
+ * without a pick. A payer with an account goes on to pay the share from their balance. A payer with
  * none pays by crypto wallet at a deposit address the requester was told of, or by one of the
  * requester's own ways and says so. What only the web builds reaches the flow as deps: the rollup
  * the tab verified, and the L1 client over the web's transport.
@@ -17,13 +17,9 @@ import {
   type Split,
 } from "@obsidion/front-core/headless"
 import { decodeLinkFragment, LinkKind } from "@obsidion/sdk"
-import { shareTokens, splitPicker } from "./splitLanding"
+import { splitPicker } from "./splitLanding"
 import type { resolveAccountlessRequest } from "../requests/accountlessRequest"
-import {
-  resolvePanel,
-  type AccountlessRequestDeps,
-  type LinkRequest,
-} from "../requests/requestLandingFlow"
+import { resolvePanel, type AccountlessRequestDeps } from "../requests/requestLandingFlow"
 import { reportPaidAnotherWay } from "../requests/requestReports"
 import { reportDepositAddress, shareRequest, type ShareReport } from "./splitReports"
 import {
@@ -62,13 +58,14 @@ export interface SplitLandingDeps {
 export interface SplitLandingInputs {
   /** The split as the payer's page last read it. */
   split: Split
-  /** The payer has an account, so a share hands off to the contact send screen. */
+  /** The payer has an account, so a share is paid from their balance, in Home's pay sheet. */
   signedIn: boolean
   /** The signed-in payer's tag, which picks their own share where the split lists it. */
   payer?: string
-  navigate: (to: string, options: { state: { request: LinkRequest } }) => void
-  /** The landing's path and fragment, which the send screen links back to. */
-  link: string
+  /** The share of this split a send of the signed-in payer's already pays. */
+  sent?: number
+  /** With an account: on to pay share `share` from the balance, in Home's pay sheet. */
+  payShare(share: number): void
 }
 
 export interface SplitLandingFlow {
@@ -76,8 +73,8 @@ export interface SplitLandingFlow {
   start(signal: AbortSignal): void
   pick(share: number): void
   /**
-   * On with the share the list has chosen: to its ways to pay, or with an account, to the send
-   * screen.
+   * On with the share the list has chosen: to its ways to pay, or with an account, to pay it from
+   * the balance.
    */
   next(): void
   back(): void
@@ -125,7 +122,13 @@ export function openSplitLandingFlow(
   }
   const state = memoryStore<SplitLanding>({ step: "pick" })
   // Each command and event starts from the step as the split now reads.
-  const current = () => splitLandingStep(state.get(), latest().split)
+  const current = () => {
+    const { split, signedIn, payer, sent } = latest()
+    const account = signedIn
+      ? { ...(payer && { payer }), ...(sent !== undefined && { sent }) }
+      : undefined
+    return splitLandingStep(state.get(), split, account)
+  }
   const dispatch = (event: SplitLandingEvent) => state.set(splitLandingTransition(current(), event))
   let shown: AbortSignal | undefined
   let attempts = 0
@@ -194,25 +197,11 @@ export function openSplitLandingFlow(
     next() {
       const now = current()
       if (now.step !== "pick") return
-      const { split, signedIn, payer, navigate, link } = latest()
+      const { split, signedIn, payer, payShare } = latest()
       const share = splitPicker(split, payer, now.picked).chosen
       if (share === undefined) return
-      if (!signedIn) return dispatch({ type: "continue", share })
-      const tag = split.requester.tag
-      navigate(`/contacts/${encodeURIComponent(tag)}/send`, {
-        state: {
-          request: {
-            id: splitShareRequestId(seed, share),
-            tag,
-            amount: shareTokens(split, share),
-            source: "link",
-            ...(split.requester.address && { requesterPin: split.requester.address }),
-            ...(split.note && { note: split.note }),
-            link,
-            standing: false,
-          },
-        },
-      })
+      if (signedIn) payShare(share)
+      else dispatch({ type: "continue", share })
     },
     back: () => dispatch({ type: "back" }),
     payCrypto: quote,
