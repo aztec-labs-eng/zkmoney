@@ -4,6 +4,10 @@
   gap: var(--space-16);
   width: 100%;
 }
+/* Contacts is a new section: the page's section gap above it, not the 16px under the search. */
+.contacts {
+  margin-top: calc(var(--section-gap) - var(--space-16));
+}
 .pending {
   visibility: hidden;
 }

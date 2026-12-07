@@ -104,7 +104,7 @@ export function SendScreen() {
                 onClick={openLink}
               />
             </MenuList>
-            <Section>
+            <Section className={styles.contacts}>
               <SectionHeader
                 title={copy.contacts}
                 tone="muted"
