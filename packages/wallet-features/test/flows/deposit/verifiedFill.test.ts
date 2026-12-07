@@ -99,12 +99,12 @@ describe("verifiedFill", () => {
     },
   )
 
-  it("authorizes what a fill derives across a UTC midnight until the new day's deadline", async () => {
+  it("authorizes until the deadline of the day its send gets the proving slot", async () => {
     const midnight = Date.UTC(2026, 11, 4)
     const world = chain()
     world.state.now = midnight - 1_000
     world.state.fills = [SIPA]
-    world.state.fillTakes = 2_000
+    world.state.slotWait = 2_000
     const page = openPage(memoryBackend(), world)
 
     await page.opened()

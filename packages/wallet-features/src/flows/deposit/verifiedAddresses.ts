@@ -218,14 +218,21 @@ function sendStep<A extends unknown[]>(
   )
 }
 
-/** Authorizes `record` until `deadline`, as `sendStep` sends. */
+/**
+ * Authorizes `record`, as `sendStep` sends, until the deadline read once its proving slot is
+ * granted: a slot past a UTC midnight moves the deadline on. `checked`, the deadline the credential
+ * covered when the step was chosen, stands when that read fails or covers none, as deadlines only
+ * grow.
+ */
 function authorizeStep(
-  deps: Pick<VerifiedAddressesDeps, "session" | "db" | "store">,
+  deps: Pick<VerifiedAddressesDeps, "session" | "db" | "store" | "authorizedUntil">,
   sends: VerifiedSends,
   routes: VerifiedRoutes,
   record: SipaDeposit,
-  deadline: number,
+  checked: number,
+  signal: AbortSignal,
 ): Promise<void> {
+  let deadline = checked
   return sendStep(
     deps,
     record,
@@ -234,7 +241,11 @@ function authorizeStep(
       type: "verifiedAuthorizing",
       authorization: { operationId, deadline, maxAmount: maxAmount.toString() },
     }),
-    (attempt) => sends.authorize(record, routes, deadline, attempt),
+    async (attempt) => {
+      const now = deps.session.page.now()
+      deadline = (await bestEffort("unknown", deps.authorizedUntil(now, signal))) ?? checked
+      return sends.authorize(record, routes, deadline, attempt)
+    },
   )
 }
 
@@ -310,7 +321,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
           if (next?.kind === "authorize") {
             const deadline = await until()
             if (deadline === undefined) continue
-            await authorizeStep(deps, sends, routes, record, deadline)
+            await authorizeStep(deps, sends, routes, record, deadline, signal)
             return true
           }
           if (next?.kind !== "witness" || reads === 0) continue
@@ -370,7 +381,8 @@ export function verifiedFill(deps: VerifiedFillDeps): Task {
       const routes = await deps.routes(signal)
       if (!routes) return
       // No address is derived while no credential covers an authorization.
-      if ((await deps.authorizedUntil(page.now(), signal)) === undefined) return
+      const deadline = await deps.authorizedUntil(page.now(), signal)
+      if (deadline === undefined) return
       // An address handed out since holds its place in the pool.
       await deps.fill(wallet, keys, since)
       const set = verifiedSipaSet(routes.bridge.tuple, routes)
@@ -380,10 +392,8 @@ export function verifiedFill(deps: VerifiedFillDeps): Task {
       for (const record of await loadRecords(store.view)) {
         if (signal.aborted) return
         const fresh = record.verified?.authorizations.length === 0
-        if (!fresh || !inSipaPool(record, account, set, oldestDay, "verified")) continue
-        // Read at the send: a fill that crosses a UTC midnight moves the deadline on.
-        const deadline = await deps.authorizedUntil(page.now(), signal)
-        if (deadline !== undefined) await authorizeStep(deps, sends, routes, record, deadline)
+        if (fresh && inSipaPool(record, account, set, oldestDay, "verified"))
+          await authorizeStep(deps, sends, routes, record, deadline, signal)
       }
     },
   })
