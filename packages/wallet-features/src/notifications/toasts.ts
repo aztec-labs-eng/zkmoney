@@ -9,11 +9,33 @@ export function toastKey(entry: NotificationEntry): string {
   return entry.pending ? `${entry.id}:pending` : entry.id
 }
 
+/** The user's own flows whose success the balance already shows. */
+const BALANCE_FLOWS: ReadonlySet<string> = new Set(["send", "deposit", "withdraw", "savings"])
+
+/**
+ * A success of the user's own deposit, send, withdrawal or Savings move: the balance shows it, so
+ * it lists in the bell without a toast. A failure always toasts.
+ */
+export function selfEvidentSuccess(entry: NotificationEntry): boolean {
+  if (entry.severity !== "success") return false
+  const { about } = entry
+  switch (about.kind) {
+    case "operation":
+      return BALANCE_FLOWS.has(about.record.flow)
+    case "bridgeEnded":
+      return about.outcome === "done" && !about.migration
+    case "bridgeInEnded":
+    case "oldVersionWithdrawal":
+      return true
+    default:
+      return false
+  }
+}
+
 /**
  * Entries the bell should toast: unread, not yet shown, settled, and either first seen since
  * `since` and not in `backlog`, or seen live by this bell. A live row is status; an entry first seen
- * settled before is the backlog behind the bell. The user's own send never toasts its success: the
- * keep-open notice already said it is sent.
+ * settled before is the backlog behind the bell. A success the balance already shows never toasts.
  */
 export function freshToasts(
   entries: NotificationEntry[],
@@ -25,11 +47,7 @@ export function freshToasts(
     (e) =>
       !e.read &&
       !e.pending &&
-      !(
-        e.about.kind === "operation" &&
-        e.about.record.flow === "send" &&
-        e.severity === "success"
-      ) &&
+      !selfEvidentSuccess(e) &&
       !seen.has(toastKey(e)) &&
       ((e.firstSeenAt >= since && backlog.get(e.id) !== e.firstSeenAt) ||
         seen.has(toastKey({ ...e, pending: true }))),
