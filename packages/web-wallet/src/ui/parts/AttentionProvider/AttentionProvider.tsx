@@ -2,13 +2,15 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { useDomEffect, useDomLayoutEffect } from "../useDomEffect"
 
 /**
- * What asks for the user's attention on the page, so one thing asks at a time. An open sheet comes
- * first and holds the page's own status: the keep-open notice and the bell's toasts wait until every
- * sheet has closed. Then the keep-open notice shows, and the bell's toasts wait for it to go.
+ * What asks for the user's attention on the page, so one thing asks at a time. The keep-open notice
+ * shows over any open sheet, since no sheet says it; the bell's toasts wait until every sheet has
+ * closed and the notice has gone.
  */
 export interface Attention {
   /** Whether a sheet is open. */
   sheetOpen: boolean
+  /** How many sheets are open, so what shows over them can rise above a new one. */
+  sheets: number
   /** Whether the keep-open notice shows. */
   noticeShown: boolean
 }
@@ -19,7 +21,7 @@ interface AttentionReports {
   showNotice: (shown: boolean) => void
 }
 
-const QUIET: Attention = { sheetOpen: false, noticeShown: false }
+const QUIET: Attention = { sheetOpen: false, sheets: 0, noticeShown: false }
 const AttentionContext = createContext<Attention>(QUIET)
 const ReportsContext = createContext<AttentionReports | null>(null)
 
@@ -37,7 +39,10 @@ export function AttentionProvider({ children }: { children: ReactNode }) {
     }
   }, [])
   const reports = useMemo(() => ({ openSheet, showNotice }), [openSheet])
-  const attention = useMemo(() => ({ sheetOpen: sheets > 0, noticeShown }), [sheets, noticeShown])
+  const attention = useMemo(
+    () => ({ sheetOpen: sheets > 0, sheets, noticeShown }),
+    [sheets, noticeShown],
+  )
   return (
     <ReportsContext.Provider value={reports}>
       <AttentionContext.Provider value={attention}>{children}</AttentionContext.Provider>
