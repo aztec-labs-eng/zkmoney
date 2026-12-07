@@ -59,7 +59,6 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
   const [cardId, setCardId] = useState<string>()
   const [vault, setVault] = useState<{ address: string; balances?: VaultBalances }>()
   const [rows, setRows] = useState<CardTransactionRow[]>()
-  const [purchase, setPurchase] = useState<{ transactionId: string; cents: number }>()
   const [depositDollars, setDepositDollars] = useState("200")
   const [purchaseDollars, setPurchaseDollars] = useState("40")
 
@@ -101,7 +100,6 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
     setCardId(id)
     setVault(undefined)
     setRows(undefined)
-    setPurchase(undefined)
   }
   /** Keeps the cards. Selects `prefer`, or the active card unless a listed card is selected. */
   const keep = (listed: Card[], prefer?: string) => {
@@ -276,44 +274,52 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
             const cents = centsOf(purchaseDollars)
             const answer = await sandbox.authorize(selected, cents)
             const transactionId = String(answer.transactionId)
-            setPurchase({ transactionId, cents })
+            setRows(await sandbox.transactions(selected))
             return fmt(copy.done.authorized, {
               amount: usd(cents),
               outcome: String(answer.outcome),
               transactionId,
             })
           })}
-          {purchase &&
-            step(copy.settle, async (sandbox) => {
-              await sandbox.settle(purchase.transactionId, purchase.cents)
-              return fmt(copy.done.settled, { amount: usd(purchase.cents) })
-            })}
-          {purchase &&
-            step(copy.refund, async (sandbox) => {
-              await sandbox.refund(purchase.transactionId, purchase.cents)
-              return fmt(copy.done.refunded, { amount: usd(purchase.cents) })
-            })}
           {cardStep(copy.transactions, async (sandbox, selected) => {
             setRows(await sandbox.transactions(selected))
           })}
         </div>
-        {purchase && (
-          <p className={styles.note}>
-            {fmt(copy.lastPurchase, {
-              transactionId: purchase.transactionId,
-              amount: usd(purchase.cents),
-            })}
-          </p>
-        )}
         {rows?.length === 0 && <p className={styles.note}>{copy.noTransactions}</p>}
         {rows && rows.length > 0 && (
           <ul className={styles.list}>
             {rows.map((row) => (
               <li key={row.transactionId} className={styles.item}>
-                {fmt(copy.transactionRow, {
-                  ...row,
-                  merchant: row.merchantName ?? copy.noMerchant,
-                })}
+                <span>
+                  {fmt(copy.transactionRow, {
+                    ...row,
+                    merchant: row.merchantName ?? copy.noMerchant,
+                  })}
+                  <br />
+                  <span className={styles.mono}>{row.transactionId}</span>
+                </span>
+                <span className={styles.row}>
+                  {row.state === "pending" &&
+                    cardStep(copy.settle, async (sandbox, selected) => {
+                      const cents = centsOf(row.amount)
+                      await sandbox.settle(row.transactionId, cents)
+                      setRows(await sandbox.transactions(selected))
+                      return fmt(copy.done.settled, {
+                        amount: usd(cents),
+                        transactionId: row.transactionId,
+                      })
+                    })}
+                  {row.state === "settled" &&
+                    cardStep(copy.refund, async (sandbox, selected) => {
+                      const cents = centsOf(row.amount)
+                      await sandbox.refund(row.transactionId, cents)
+                      setRows(await sandbox.transactions(selected))
+                      return fmt(copy.done.refunded, {
+                        amount: usd(cents),
+                        transactionId: row.transactionId,
+                      })
+                    })}
+                </span>
               </li>
             ))}
           </ul>

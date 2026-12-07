@@ -88,7 +88,7 @@ test("card: the account applies, gets a card, funds its vault and pays a purchas
   await run(page, "Authorize a purchase", "The authorization of $40.00 is authorized")
   await vaultShows(page, "Available $160.00 · held $40.00")
 
-  await run(page, "Settle the last purchase", "The settlement of $40.00 is sent")
+  await run(page, "Settle", "The settlement of $40.00 is sent")
   await vaultShows(page, "Available $160.00 · held $0.00")
 
   await run(page, "List the card transactions", "settled")
