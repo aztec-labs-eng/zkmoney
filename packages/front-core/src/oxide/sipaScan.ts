@@ -557,7 +557,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     const self = selfDeployment(tuple, implementation, deps.recoveryAccount, fundingTokens)
     const salts = new Set(events.map((event) => event.sharedSecretSalt.toString()))
     const own =
-      deps.discover && self && deps.selfCandidates
+      deps.discover && read.whole && self && deps.selfCandidates
         ? await deps.selfCandidates(self, deps.store.list(), salts)
         : []
     const candidates = [...(deps.resolverCandidates ?? []), ...own]
@@ -1130,7 +1130,7 @@ async function readRowEvents(deps: PassDeps): Promise<{ events: RowEvent[]; whol
     seen.add(key)
     return true
   })
-  return { events, whole: perToken.every((events) => events !== undefined) }
+  return { events, whole: !perToken.includes(undefined) }
 }
 
 /**

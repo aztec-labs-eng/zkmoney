@@ -7,7 +7,6 @@ import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
 import { savingsValue } from "../../../src/core/services/savings/savingsMath"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import { selectHomeMain, type BalanceView } from "../../../src/engine/balances/balances"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
@@ -60,28 +59,26 @@ describe("across two rows", () => {
     expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n])
   })
 
-  it("claims one row's deposit while the other row's token fails its event read, and reads it again next pass", async () => {
+  it("claims one row's deposit while the other row's token fails its event read, and the other's on a later pass", async () => {
     const w = await twoRows()
-    const sipa = await w.announced(1)
-    w.pay(sipa.address, ONE)
-    w.sweep(sipa, 7n)
-    const savings = AztecAddress.fromStringUnsafe(SAVINGS_L2_TOKEN)
-    const failing = {
-      getPrivateEvents: async (
-        metadata: unknown,
-        filter: { contractAddress: AztecAddress; scopes: AztecAddress[] },
-      ) => {
-        if (filter.contractAddress.equals(savings)) throw new Error("immutables not stored")
-        return w.l2.wallet.getPrivateEvents(metadata, filter)
-      },
-    }
+    const dai = await w.announced(1)
+    w.pay(dai.address, ONE)
+    w.sweep(dai, 7n)
+    const savings = await w.announced(2, { l2Token: SAVINGS_L2_TOKEN })
+    w.pay(savings.address, 5n * ONE, SUSDS)
+    w.sweep(savings, 8n, { t: SUSDS, row: SAVINGS_ROW, credit: 5n * ONE - SAVINGS_FEE })
+    w.l2.eventsError = (l2Token) =>
+      l2Token === SAVINGS_L2_TOKEN.toLowerCase() ? new Error("immutables not stored") : undefined
 
-    const { scanned, claimed } = await w.pass({ scan: { wallet: failing as never } })
+    const { scanned, claimed } = await w.pass()
 
     expect(scanned).toMatchObject({ failed: 0, complete: false })
     expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
     expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n])
-    expect(await w.scan()).toMatchObject({ complete: true })
+
+    w.l2.eventsError = () => undefined
+    expect((await w.pass()).scanned).toMatchObject({ failed: 0, complete: true })
+    expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n, 8n])
   })
 
   it("reads a row's history afresh while its portal has no cursor, and then moves every row's", async () => {
