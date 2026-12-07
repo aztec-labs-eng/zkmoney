@@ -2,7 +2,7 @@
 /**
  * The verified Task walks a verified address to ready on its own: the authorization, then a
  * broadcast per witness, again ahead of the deadline or for a balance no authorization admits. Over
- * real stores, with the sends, the witness and the credential faked at their ports.
+ * real stores, with the sends, the witness, the credential and the pool's fill faked at their ports.
  */
 import { formatUnits, type Address } from "viem"
 import { afterEach, describe, expect, it } from "vitest"
@@ -21,6 +21,7 @@ import {
   startRuntime,
   verifiedSipaSet,
   type MemoryBackend,
+  type Operations,
   type Runtime,
   type VerifiedRoutes,
   type SipaDepositFields,
@@ -31,6 +32,7 @@ import type { AuthorizationWitness, HeldCredential, HeldWitness } from "@obsidio
 import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
 import { verifiedAddresses, type VerifiedSends } from "../../../src/flows/deposit/verifiedAddresses"
 import { selectVerifiedReady } from "../../../src/flows/deposit/verifiedReady"
+import { CREDENTIAL_FLOW } from "../../../src/flows/verified/verifyFlow"
 import {
   coveredDeadline,
   REAUTHORIZE_SECONDS,
@@ -42,6 +44,7 @@ const NOW = Date.UTC(2026, 11, 3, 12)
 const ACCOUNT = `0x${"0a".repeat(32)}`
 const SIPA = "0x00000000000000000000000000000000000000c1"
 const NEWER = "0x00000000000000000000000000000000000000c2"
+const LAST = "0x00000000000000000000000000000000000000c3"
 const PORTAL = "0x00000000000000000000000000000000000000a9"
 const LIMIT = 1_000n
 
@@ -93,6 +96,8 @@ function chain() {
     /** Witness reads so far: each is a round of node and L1 calls. */
     reads: 0,
     credential: A_MONTH as HeldCredential | null,
+    /** The addresses the pool's next fills derive, one each. */
+    fills: [] as string[],
     hangOn: undefined as string | undefined,
     now: NOW,
     hung: new Promise<void>((resolve) => (hung = resolve)),
@@ -146,6 +151,11 @@ function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>) {
     keys: fixed("keys", { recipient: AztecAddress.fromStringUnsafe(ACCOUNT) } as never),
     authorizedUntil: async (now) => coveredDeadline(world.state.credential, now),
     renewWithin: REAUTHORIZE_SECONDS,
+    fill: async () => {
+      const next = world.state.fills.shift()
+      if (next) await fill(store, next, 1)
+    },
+    issueFlow: CREDENTIAL_FLOW,
     routes: async () => ROUTES,
     witness: () => ({
       read: async () => {
@@ -217,17 +227,6 @@ const fields = (
 const fill = (store: Pick<SipaDeposits, "apply">, sipaAddress: string, nonce: number) =>
   store.apply(sipaAddress, { type: "derived", fields: fields(sipaAddress, nonce) })
 
-/** A backend holding the pool's verified address, as a fill leaves it. */
-async function pooled(): Promise<MemoryBackend> {
-  const backend = memoryBackend()
-  await fill(
-    createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW }),
-    SIPA,
-    1,
-  )
-  return backend
-}
-
 /**
  * A backend holding a verified address outside the pool that the scan found holding `credit` raw
  * units, with `authorization` made at `at` if given, derived by `sipaFactory`.
@@ -263,8 +262,25 @@ async function funded(
   return backend
 }
 
+/** A backend holding the pool's verified addresses, SIPA alone by default, as fills leave them. */
+async function pooled(...addresses: string[]): Promise<MemoryBackend> {
+  const backend = memoryBackend()
+  const store = createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW })
+  for (const [i, address] of (addresses.length ? addresses : [SIPA]).entries())
+    await fill(store, address, i + 1)
+  return backend
+}
+
+/** An `issue` settles: the account holds a new credential. */
+async function issue(operations: Operations) {
+  const operationId = `${CREDENTIAL_FLOW}_${crypto.randomUUID()}`
+  await operations.begin({ operationId, flow: CREDENTIAL_FLOW, summary: "your ID" })
+  await operations.apply(operationId, { type: "sent", txHash: `0x${"ee".repeat(32)}` })
+  await operations.apply(operationId, { type: "settled", at: NOW })
+}
+
 describe("verifiedAddresses", () => {
-  it("makes a pooled address ready with no user action once a credential exists", async () => {
+  it("makes a pooled address ready with no user action once an issue settles", async () => {
     const world = chain()
     world.state.credential = null
     const page = openPage(await pooled(), world)
@@ -273,6 +289,10 @@ describe("verifiedAddresses", () => {
 
     world.state.credential = A_MONTH
     world.state.held = LOG
+    // Only the Session's first run and the first after an issue authorize a fresh address.
+    await page.run()
+    expect(world.sent).toEqual([])
+    await issue(page.operations)
     await page.run()
 
     expect(world.sent).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
@@ -286,6 +306,40 @@ describe("verifiedAddresses", () => {
     await page.run()
     await page.run()
     expect(world.sent.slice(2)).toEqual([{ step: "outbox", notify: false }])
+  })
+
+  it("fills the pool and authorizes the address it derives only when the Session opens", async () => {
+    const backend = memoryBackend()
+    const world = chain()
+    world.state.held = LOG
+    world.state.fills = [SIPA]
+    const page = openPage(backend, world)
+    await page.run()
+    expect(world.sent).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
+
+    // A hand-out empties the pool, and nothing derives or authorizes until the next open.
+    expect(await page.store.handOut([SIPA], NOW)).toMatchObject({ sipaAddress: SIPA })
+    world.state.fills = [NEWER]
+    await page.run()
+    expect(world.sent).toHaveLength(2)
+
+    await openPage(backend, world).run()
+    expect(world.sent.slice(2)).toEqual([{ step: "authorize" }, { step: "log", notify: true }])
+  })
+
+  it("reads a witness for a first broadcast ahead of two that wait for the Outbox", async () => {
+    const world = chain()
+    const page = openPage(await pooled(SIPA, NEWER, LAST), world)
+    await page.run()
+    world.state.held = LOG
+    for (let run = 0; run < 3; run++) await page.run()
+
+    const records = await loadRecords(page.store.view)
+    expect(records.map((r) => r.verified?.authorizations.at(-1)?.log?.landed)).toEqual([
+      true,
+      true,
+      true,
+    ])
   })
 
   it.each(["authorize", "log", "outbox"])(
@@ -379,6 +433,7 @@ describe("verifiedAddresses", () => {
     await page.run()
     await page.store.apply(SIPA, { type: "shown", at: NOW })
     await fill(page.store, NEWER, 2)
+    await issue(page.operations)
     await page.run()
     await page.store.apply(NEWER, { type: "shown", at: NOW + 1 })
     expect(world.to).toEqual([SIPA, SIPA, NEWER, NEWER])
