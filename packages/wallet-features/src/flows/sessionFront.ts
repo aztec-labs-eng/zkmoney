@@ -129,8 +129,8 @@ import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
-import { CREDENTIAL_FLOW, readCredentialOnIssue } from "./verified/verifyFlow"
-import { coveredDeadline, REAUTHORIZE_SECONDS } from "../verified/credential"
+import { issuedSince, readCredentialOnIssue } from "./verified/verifyFlow"
+import { credentialDeadline, REAUTHORIZE_SECONDS } from "../verified/credential"
 import {
   registrationRebuildFront,
   type RegistrationBroadcastStores,
@@ -150,6 +150,7 @@ import { createSipaAddresses } from "./deposit/sipaAddresses"
 import {
   findSentAuthorization,
   verifiedAddresses,
+  verifiedFill,
   type VerifiedAddressesDeps,
 } from "./deposit/verifiedAddresses"
 import { verifiedSends } from "./deposit/verifiedSends"
@@ -918,10 +919,7 @@ export function sessionFront(
     return selectVerifiedRoutes(deployment, page.config.features.verifiedDeposits) ?? undefined
   }
   const credential = work?.credential
-  const authorizedUntil =
-    credential &&
-    (async (now: number, signal?: AbortSignal) =>
-      coveredDeadline(await credential.read(signal), now))
+  const authorizedUntil = credential && credentialDeadline(credential)
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -944,7 +942,7 @@ export function sessionFront(
       }),
     })
   const verifiedDeps: Omit<VerifiedAddressesDeps, "witness"> | null =
-    authorizedUntil && sipaKeys && sipaAddresses
+    authorizedUntil && sipaKeys
       ? {
           session,
           db,
@@ -953,8 +951,6 @@ export function sessionFront(
           keys: sipaKeys,
           authorizedUntil,
           renewWithin: REAUTHORIZE_SECONDS,
-          fill: sipaAddresses.fillVerified,
-          issueFlow: CREDENTIAL_FLOW,
           routes: verifiedRoutes,
           sends: verifiedSends({ ...session, sipaDiscovery }),
           l1ChainId: page.config.l1ChainId,
@@ -970,6 +966,15 @@ export function sessionFront(
         sentOf: (authorization, signal) =>
           findSentAuthorization(verifiedDeps, authorization, signal),
       }),
+    })
+  /** Fills the verified pool and first authorizes what it derives. */
+  const verifiedFillTask =
+    verifiedDeps &&
+    sipaAddresses &&
+    verifiedFill({
+      ...verifiedDeps,
+      fill: sipaAddresses.fillVerified,
+      since: issuedSince(session.operations.view, page.now()),
     })
   const { receiveVisits, receiveCodes } = core
   /** Whom Receive's code is for. The registrations load after the Session's tasks start. */
@@ -1097,6 +1102,7 @@ export function sessionFront(
       ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
       ...(verifiedTask ? [verifiedTask] : []),
+      ...(verifiedFillTask ? [verifiedFillTask] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
