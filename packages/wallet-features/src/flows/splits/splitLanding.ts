@@ -186,6 +186,20 @@ export interface LinkShareRoute {
 }
 
 /**
+ * The router state of a split's link while it hosts a signup. The signup saves its account before
+ * it leaves, and its exit replaces this state with its own.
+ */
+export interface SplitSignupRoute {
+  next: string
+  signup: true
+}
+
+/** Whether the split's link hosts a signup, so the page waits for the signup to leave. */
+export function hostsSignup(state: unknown): boolean {
+  return (state as Partial<SplitSignupRoute> | null)?.signup === true
+}
+
+/**
  * Share `share` of the split `seed` names, as a signed-in payer pays it from their balance: the
  * request it fulfills, and the requester's address the link pins.
  */

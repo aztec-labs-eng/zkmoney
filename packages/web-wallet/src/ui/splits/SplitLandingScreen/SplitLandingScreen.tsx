@@ -46,10 +46,12 @@ import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { payMethodPage } from "@obsidion/wallet-features/flows/requests/payMethods"
 import {
+  hostsSignup,
   linkShare,
   paidTitle,
   splitSentShare,
   type LinkShareRoute,
+  type SplitSignupRoute,
   settledAmount,
   shareAsk,
   shareHeading,
@@ -109,6 +111,7 @@ export function SplitLandingScreen({
 function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: boolean }) {
   const session = useSession()
   const { page } = session
+  const { state } = useLocation()
   const { link, retry } = useSplitLink(page, seed)
   const entered = enteredIdentity(
     useStore(session.identity),
@@ -118,10 +121,11 @@ function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: bool
   if (link.kind === "loading") return <BootSplash />
   if (link.kind === "missing") return <Notice text={copy.unreadable} page={page} />
   if (link.kind === "failed") return <Notice text={copy.loadFailed} page={page} retry={retry} />
-  // A payer who signs up or signs in here starts the page afresh, now with an account.
+  // A payer who signs up or signs in here starts the page afresh, now with an account. A signup
+  // saves its account before it leaves, so the page waits for it to leave.
   return (
     <SplitLanding
-      key={entered ? "account" : "visitor"}
+      key={entered && !hostsSignup(state) ? "account" : "visitor"}
       seed={seed}
       split={link.split}
       methods={link.methods}
@@ -252,7 +256,8 @@ function SplitLanding({
   // Signup comes back here, and the new account goes on to pay its share.
   const startSignup = () => {
     setSignup(true)
-    navigate({ pathname, hash }, { replace: true, state: { next: here } })
+    const hosting: SplitSignupRoute = { next: here, signup: true }
+    navigate({ pathname, hash }, { replace: true, state: hosting })
   }
   const back = (
     <span className="ww-invite__back">

@@ -12,6 +12,7 @@ import {
   openSharePayFlow,
   type ShareLink,
   type SharePayDeps,
+  linkShareSavesRequester,
 } from "../../../src/flows/splits/sharePayFlow"
 
 const SHARE: PaymentRequest = {
@@ -170,3 +171,16 @@ describe("a split share's pay sheet", () => {
     expect(flow.state.get().phase).toBe("paying")
   })
 })
+
+it.each([
+  { records: [], loaded: false, saves: false },
+  { records: [], loaded: true, saves: true },
+  { records: [{ tag: "@Brave-Otter-42" }], loaded: true, saves: false },
+  { records: [{ tag: "brave-otter-42", autoAdded: true }], loaded: true, saves: true },
+  { records: [{ tag: "honk" }, {}], loaded: true, saves: true },
+])(
+  "paying a link share adds its requester unless a saved contact holds their tag: $records",
+  ({ records, loaded, saves }) => {
+    expect(linkShareSavesRequester({ records, loaded }, "brave-otter-42")).toBe(saves)
+  },
+)

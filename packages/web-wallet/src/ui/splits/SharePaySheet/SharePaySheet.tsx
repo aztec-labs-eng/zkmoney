@@ -4,6 +4,7 @@ import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import {
+  linkShareSavesRequester,
   openSharePayFlow,
   sharePayFlowDeps,
   type PayableShare,
@@ -28,6 +29,7 @@ import { Modal } from "../../parts/Modal"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import { contactBook } from "../../../session/contacts"
 import { useOpenSession, useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
@@ -41,11 +43,13 @@ import styles from "./SharePaySheet.module.css"
 export function SharePaySheet(
   props: ({ requestId: string } | { linkShare: LinkShare }) & { onClose: () => void },
 ) {
-  const { requests, reads } = useSession()
+  const session = useSession()
+  const { requests, reads } = session
   const id = "linkShare" in props ? props.linkShare.share.id : props.requestId
   const tagged = useStore(requests.view, (all) => all.find((r) => r.id === id))
   const sending = useStore(reads.transfers)
   const paying = useStore(reads.paying)
+  const contacts = useStore(contactBook(session))
   if (!("linkShare" in props))
     return tagged ? (
       <ShareSheet
@@ -60,6 +64,7 @@ export function SharePaySheet(
       share={share}
       link={link}
       fulfilled={linkSharePaid(tagged, [sending, paying], id)}
+      savesRequester={linkShareSavesRequester(contacts, share.contactTag)}
       onClose={props.onClose}
     />
   )
@@ -69,12 +74,15 @@ function ShareSheet({
   share,
   link,
   fulfilled,
+  savesRequester = false,
   onClose,
 }: {
   share: PayableShare
   link?: ShareLink
   /** Paid already: `undefined` while that is not known yet. */
   fulfilled: boolean | undefined
+  /** The payment adds the requester to the contacts, so the sheet says so. */
+  savesRequester?: boolean
   onClose: () => void
 }) {
   const session = useSession()
@@ -145,6 +153,12 @@ function ShareSheet({
                 </span>
               )}
             </div>
+            {savesRequester && (
+              <p className="ww-pay__notice">
+                <Icon name="user-follow" size={16} color="currentColor" />
+                {fmt(payCopy.savesContact, { tag: share.contactTag })}
+              </p>
+            )}
             {overspent ? (
               <span className="ww-pay__error">{payCopy.overspent}</span>
             ) : (

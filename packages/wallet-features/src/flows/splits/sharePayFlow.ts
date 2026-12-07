@@ -11,6 +11,7 @@ import {
   amountBucket,
   lapTimer,
   memoryStore,
+  normalizeTag,
   TxInFlightError,
   WalletError,
   type Page,
@@ -188,6 +189,21 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
       }
     },
   }
+}
+
+/**
+ * Whether paying a share from its split's link adds its requester to the contacts: no contact the
+ * user saved holds their tag. False while the contacts load, so the line never flashes.
+ */
+export function linkShareSavesRequester(
+  contacts: { records: readonly { tag?: string; autoAdded?: boolean }[]; loaded: boolean },
+  tag: string,
+): boolean {
+  if (!contacts.loaded) return false
+  const requester = normalizeTag(tag)
+  return !contacts.records.some(
+    (c) => !c.autoAdded && c.tag !== undefined && normalizeTag(c.tag) === requester,
+  )
 }
 
 export type SharePayFlow = ReturnType<typeof openSharePayFlow>
