@@ -3,14 +3,14 @@ import { useEffect, useState } from "react"
 export const PLATFORM_KEYS = ["mac", "windows", "linux"] as const
 export type PlatformKey = (typeof PLATFORM_KEYS)[number]
 
-const REPO_SLUG = "aztec-labs-eng/zkmoney-public"
+const REPO_SLUG = "aztec-labs-eng/zkmoney"
 const REPO = `https://github.com/${REPO_SLUG}`
 
 export type Asset = { name: string; kind: string; label?: string }
 
 /**
  * Installers are distributed as GitHub release assets.
- * `releases/latest/download/<name>` is GitHub's stable permalink to the newest FULL release's
+ * `releases/latest/download/<name>` is GitHub's stable permalink to the selected full desktop release's
  * asset (pre-releases — the staging channel — are excluded), which works because the artifact
  * names carry no version (package.json `build.*.artifactName`). Every link on the page is one of
  * these hard-coded permalinks — nothing on the page depends on a fetch (`useLatestVersion` is
@@ -48,7 +48,7 @@ export const SHA256SUMS_URL = `${REPO}/releases/latest/download/SHA256SUMS`
 export const ALL_RELEASES_URL = `${REPO}/releases`
 
 const API_LATEST = `https://api.github.com/repos/${REPO_SLUG}/releases/latest`
-const TAG_PREFIX = "desktop-v"
+const TAG_PREFIX = "v"
 
 /**
  * The newest full release's version, for display only. Progressive enhancement: a failed,

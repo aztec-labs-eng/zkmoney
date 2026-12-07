@@ -71,18 +71,22 @@ export interface SignalDepositAddressInput extends SignalDeclinedInput {
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
-  async announce(input: AnnounceRequestInput): Promise<BroadcastStatus> {
-    return this.send(input.recipientXmtpAddress, () =>
-      buildPaymentRequest({
-        requestId: input.requestId,
-        requesterTag: input.requesterTag,
-        amountAtomic: input.amountAtomic,
-        token: input.token,
-        networkId: input.networkId,
-        note: input.note,
-        expiresAt: input.expiresAt,
-        splitShare: input.splitShare,
-      }),
+  /** Sends nothing once `signal` has fired: the request then fails `aborted`. */
+  async announce(input: AnnounceRequestInput, signal?: AbortSignal): Promise<BroadcastStatus> {
+    return this.send(
+      input.recipientXmtpAddress,
+      () =>
+        buildPaymentRequest({
+          requestId: input.requestId,
+          requesterTag: input.requesterTag,
+          amountAtomic: input.amountAtomic,
+          token: input.token,
+          networkId: input.networkId,
+          note: input.note,
+          expiresAt: input.expiresAt,
+          splitShare: input.splitShare,
+        }),
+      signal,
     )
   }
 
@@ -118,12 +122,16 @@ export class RequestBroadcaster {
   /**
    * Shared pipeline: reachability check → build (may throw on malformed input)
    * → send. The `build` thunk is deferred so a builder throw surfaces as
-   * `failed`, not an escaping exception.
+   * `failed`, not an escaping exception. A `signal` that fired before the send
+   * stops it, as `aborted`, whatever the reachability check answered.
    */
   private async send(
     recipientXmtpAddress: string | null | undefined,
     build: () => Parameters<IXmtpSender["sendRequest"]>[1],
+    signal?: AbortSignal,
   ): Promise<BroadcastStatus> {
+    const aborted: BroadcastStatus = { status: "failed", failure: { code: "aborted" } }
+    if (signal?.aborted) return aborted
     const recipient = (recipientXmtpAddress ?? "").trim()
     if (recipient.length === 0) {
       return { status: "skipped", reason: "no-xmtp-address" }
@@ -133,8 +141,9 @@ export class RequestBroadcaster {
     try {
       reachability = await this.xmtp.canMessage([recipient])
     } catch (cause) {
-      return failedFrom(cause)
+      return signal?.aborted ? aborted : failedFrom(cause)
     }
+    if (signal?.aborted) return aborted
 
     if (!isReachable(reachability, recipient)) {
       return { status: "skipped", reason: "recipient-not-reachable" }

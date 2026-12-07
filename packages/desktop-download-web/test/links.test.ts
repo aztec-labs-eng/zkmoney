@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { prerenderHome, prerenderRoutes } from "../src/prerenderEntry"
 
-const PUBLIC_REPO = "https://github.com/aztec-labs-eng/zkmoney-public"
+const PUBLIC_REPO = "https://github.com/aztec-labs-eng/zkmoney"
 const DOWNLOAD_PREFIX = `${PUBLIC_REPO}/releases/latest/download/`
 
 const RELEASE_ASSETS = [
@@ -36,8 +36,12 @@ describe("the release and source links", () => {
     vi.unstubAllGlobals()
   })
 
-  it("never point at the private repository", () => {
-    for (const html of pages) expect(html).not.toContain("aztec-labs-eng/obsidion-wallet")
+  it("never point at obsolete repository or mirror release links", () => {
+    for (const html of pages) {
+      expect(html).not.toContain("aztec-labs-eng/obsidion-wallet")
+      for (const href of hrefs(html))
+        expect(href).not.toMatch(/^https:\/\/github\.com\/aztec-labs-eng\/zkmoney-public\/releases(?:[/?#]|$)/)
+    }
   })
 
   it("name only assets that the public release publishes", () => {

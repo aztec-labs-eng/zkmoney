@@ -384,6 +384,7 @@ export function openPage(
     })
   const tabState = memoryStore<TabState>("pending")
   const { wallet } = engine
+  const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
   const pageNode = () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))
@@ -480,8 +481,8 @@ export function openPage(
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    speedupEstimator: pageSpeedupEstimator(wallet, config, now),
-    savingsMoveTiming: savingsMoveTimings(query, () => page),
+    speedupEstimator,
+    savingsMoveTiming: savingsMoveTimings(query, { wallet, speedupEstimator }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
     fpcRefuel: pageFpcRefuel(
       wallet,

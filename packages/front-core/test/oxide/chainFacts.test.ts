@@ -7,6 +7,7 @@ import {
   ASSET_TUPLE_TIMEOUT_MS,
   createChainFacts,
   DEPLOYMENT_TABLE_TTL_MS,
+  MANIFEST_REUSE_MS,
   OUT_OF_DATE_POLL_MS,
   type ChainFactsConfig,
   type PrimedReads,
@@ -92,6 +93,27 @@ describe("createChainFacts", () => {
     expect(tuple).toBe(pinned.tuple)
     expect(fee).toBe(tuple)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("serves every manifest read off one fetch, and fetches again for a read after its reuse window", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const reads = facts()
+    const [{ pinned }, tuple, bridges, retired, deployments] = await Promise.all([
+      reads.oxideDeployment.read(),
+      reads.portalTuple(PORTAL).read(),
+      reads.manifestBridges.read(),
+      reads.retiredRollupSources.read(),
+      reads.manifestDeployments.read(),
+    ])
+    expect(tuple).toEqual(pinned.tuple)
+    expect(bridges.map(({ portal }) => portal)).toEqual([PORTAL])
+    expect(retired).toEqual([])
+    expect(deployments.map(({ label }) => label)).toEqual(["v6"])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    vi.setSystemTime(Date.now() + MANIFEST_REUSE_MS + 1)
+    // A portal this manifest does not list, so its read is a new one.
+    await expect(reads.portalTuple(address("b2")).read()).rejects.toThrow()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it("serves the primed reads with no fetch, and keeps the table for its TTL", async () => {

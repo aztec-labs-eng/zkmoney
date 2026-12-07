@@ -17,32 +17,20 @@ short list of the zk.money sites allowed to use it. The wallet at `wallet.zk.mon
 Chrome offers your passkey only to a site on the list, which stops any other site from asking for
 it.
 
-So zk.money Desktop serves the wallet at `wallet.zk.money`, from your own computer. Three pieces
-make that work:
+zk.money Desktop serves the wallet at `wallet.zk.money` from your own computer. It also serves the passkey list from `auth.zk.money` on the same local server. That list allows only the wallet.
 
-- the wallet is bundled inside zk.money Desktop and served from your own machine,
-- Chrome resolves `https://wallet.zk.money` to that local server,
-- zk.money Desktop issues an HTTPS certificate for the server, and tells Chrome to trust that one
-  certificate.
-
-All of this is scoped to the Chrome profile zk.money Desktop opens. Your DNS, your operating system
-and your everyday browser are untouched, and the zk.money website is unchanged.
-
-Chrome still reads the list from the real `auth.zk.money`, over the internet.
+Chrome uses the local server for both hostnames inside the profile that zk.money Desktop opens.
 
 ## What zk.money Desktop does at launch
 
-1. **Issues an HTTPS certificate** for `wallet.zk.money` the first time it runs, and reuses it after
-   that. The certificate is generated in zk.money Desktop's data folder, and no public certificate
-   authority signs it, because the certificate never leaves your computer.
+1. **Issues an HTTPS certificate** for `wallet.zk.money` and `auth.zk.money`. zk.money Desktop creates and keeps the certificate in its local data folder.
 2. **Tells Chrome to trust that one certificate**, by its fingerprint, rather than turning
    certificate checking off.
 3. **Starts a web server** for the bundled wallet. The server accepts connections from your own
    computer only.
 4. **Serves the wallet over that certificate**, so the connection is real HTTPS rather than a
    warning you click through.
-5. **Resolves `wallet.zk.money` to that server**, for this Chrome profile alone, so Chrome loads
-   your local wallet instead of the website.
+5. **Resolves both hostnames to that server** inside the dedicated Chrome profile, so Chrome loads the wallet and its passkey list from your computer.
 6. **Opens a dedicated Chrome profile**, which starts without your extensions, cached files, cookies
    or old service workers. Signing it in to Google can bring your extensions in; see
    [How to run the desktop app](/docs/desktop). Your wallet data lives in this profile, separate
@@ -57,8 +45,7 @@ assets are fetched from the internet.
 An internet connection is still needed for the wallet to do its actual job of reading your balances
 and sending transactions on the network. At launch zk.money Desktop also asks the zk.money website
 for its configuration (which contracts to talk to), but every build ships with a copy of that
-configuration, and falls back to the bundled copy when the website is unreachable. Chrome also
-reads the passkey list from `auth.zk.money`, and that has no bundled copy.
+configuration, and falls back to the bundled copy when the website is unreachable.
 
 One check still goes through the zk.money website. Before a deposit from an Ethereum wallet or a
 withdrawal to an Ethereum address, the wallet screens that address with
