@@ -184,6 +184,14 @@ function rotated<T>(items: readonly T[], turn: number): T[] {
   return [...items.slice(start), ...items.slice(0, start)]
 }
 
+/** The items of `groups` in turns: each group's first, then each one's second, and so on. */
+function interleaved<T>(groups: readonly (readonly T[])[]): T[] {
+  const items: T[] = []
+  for (let i = 0; groups.some((group) => i < group.length); i++)
+    for (const group of groups) if (i < group.length) items.push(group[i]!)
+  return items
+}
+
 /** Sends one step as a background Operation, saving `event` and the hash in one write. */
 function sendStep<A extends unknown[]>(
   { session, db, store }: Pick<VerifiedAddressesDeps, "session" | "db" | "store">,
@@ -281,14 +289,16 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         const steps = (await loadRecords(store.view))
           .filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
           .map((record) => ({ record, next: nextStep(record, state, now) }))
-        // A read serves an address with no broadcast landed before one that waits for its Outbox
-        // witness, which can take an epoch's proof or never come.
+        // Reads take turns between the addresses with no broadcast landed, which lead, and those
+        // that wait for their Outbox witness, which can take an epoch's proof or never come.
         const waits = ({ next }: (typeof steps)[number]) =>
           next?.kind === "witness" && next.authorization.log?.landed ? 1 : 0
-        const order = [0, 1].flatMap((group) =>
-          rotated(
-            steps.filter((s) => waits(s) === group),
-            turn,
+        const order = interleaved(
+          [0, 1].map((group) =>
+            rotated(
+              steps.filter((s) => waits(s) === group),
+              turn,
+            ),
           ),
         )
         for (const { record, next } of order) {

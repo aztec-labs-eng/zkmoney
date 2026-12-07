@@ -63,6 +63,25 @@ describe("verifiedAddresses", () => {
     expect((await newest(page.store)).map((a) => a?.log?.landed)).toEqual([true, true, true])
   })
 
+  it("reads a held Outbox witness in its first run beside two addresses whose log witness never comes", async () => {
+    const world = chain()
+    world.state.held = LOG
+    const page = openPage(await pooled(LAST), world)
+    await page.opened()
+    await page.run()
+    world.state.held = { kind: "none" }
+    await derive(page.store, SIPA)
+    await derive(page.store, NEXT)
+    await issue(page.operations, world)
+    await vi.waitFor(() => expect(world.sent).toHaveLength(4))
+    const last = (await loadRecords(page.store.view)).find((r) => r.sipaAddress === LAST)
+    world.state.heldBy[last!.verified!.authorizations[0]!.operationId] = OUTBOX
+
+    await page.run()
+
+    expect(world.sent.slice(4)).toEqual([{ step: "outbox", notify: false }])
+  })
+
   it("reads each waiting address in turn, so one whose Outbox witness never comes holds none back", async () => {
     const world = chain()
     world.state.held = LOG
