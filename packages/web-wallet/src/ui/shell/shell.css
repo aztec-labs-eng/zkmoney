@@ -379,16 +379,8 @@
   left: 0;
   right: 0;
   z-index: 30;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
   max-height: 60dvh;
-  overflow-x: hidden;
   overflow-y: auto;
-  border: 1px solid var(--border-solid);
-  border-radius: var(--radius-12);
-  background: var(--surface-menu);
-  box-shadow: var(--shadow-menu);
 }
 .ww-shell .ww-search__row {
   display: flex;

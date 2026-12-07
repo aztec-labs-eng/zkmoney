@@ -118,8 +118,8 @@ export function DropdownMenu({
           aria-label={ariaLabel}
           className={
             align === "start"
-              ? "zkm-dropdown__menu zkm-dropdown__menu--start"
-              : "zkm-dropdown__menu"
+              ? "zkm-menu-surface zkm-dropdown__menu zkm-dropdown__menu--start"
+              : "zkm-menu-surface zkm-dropdown__menu"
           }
           onKeyDown={keyDown}
         >

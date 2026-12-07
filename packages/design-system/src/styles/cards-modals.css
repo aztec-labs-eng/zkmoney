@@ -1807,20 +1807,24 @@
   position: relative;
   display: inline-flex;
 }
-.zkm-dropdown__menu {
-  position: absolute;
-  top: calc(100% + var(--space-8));
-  right: 0;
-  z-index: 40;
+/* The card a popup list sits on: the account menu and the search results. It clips its rows, so a
+   hovered row's highlight runs to its edges and stops at its rounded corners. */
+.zkm-menu-surface {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  min-width: 210px;
   overflow: hidden;
   border: 1px solid var(--border-solid);
   border-radius: var(--radius-12);
   background: var(--surface-menu);
   box-shadow: var(--shadow-menu);
+}
+.zkm-dropdown__menu {
+  position: absolute;
+  top: calc(100% + var(--space-8));
+  right: 0;
+  z-index: 40;
+  min-width: 210px;
 }
 /* A hovered item's highlight runs to the menu's edges. */
 .zkm-dropdown__menu .zkm-dropdown__item {

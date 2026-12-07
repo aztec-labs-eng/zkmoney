@@ -8,7 +8,6 @@
 :global(.ww-shell) .results:global(.ww-search__results) {
   position: static;
   max-height: none;
-  overflow: visible;
 }
 .trailing {
   display: flex;

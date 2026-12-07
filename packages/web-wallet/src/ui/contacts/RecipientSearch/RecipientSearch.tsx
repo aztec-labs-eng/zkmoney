@@ -170,7 +170,7 @@ export function RecipientSearch({
       />
       {raw && (
         <div
-          className={`ww-search__results ${styles.results}`}
+          className={`zkm-menu-surface ww-search__results ${styles.results}`}
           role="region"
           aria-label={copy.results}
           data-testid="recipient-search-results"

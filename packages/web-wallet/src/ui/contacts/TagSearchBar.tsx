@@ -163,7 +163,7 @@ export function TagSearchBar({
       )}
       {open && (
         <div
-          className="ww-search__results"
+          className="zkm-menu-surface ww-search__results"
           id={resultId}
           role="region"
           aria-label={copy.results}
