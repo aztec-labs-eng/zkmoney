@@ -37,6 +37,7 @@ To retire the demo, remove the GitHub variable, wait for any running deploy to f
 - `src/flow.ts`: scenarios (New, Log in, Log in with no passkey, Returning) and timings.
 - `src/Prototype.tsx`: the state machine (screen + overlay) and screen transitions.
 - `src/screens.tsx`: Splash, Welcome, Opening your wallet, Locked, Home placeholder.
+- Welcome coins: `public/assets/coins-intro.mp4` plays once, then `coins-idle.mp4` loops. With Reduce Motion, or when the browser blocks autoplay, the still `coins-still.webp` shows.
 - `src/sheets.tsx`: iOS passkey sheet, "Can't find your passkey?" sheet, simulated Face ID.
 - `src/App.tsx`: desktop phone frame with the scenario picker and Restart outside it; full screen on phones (width 500px or less), with a scenario landing page and test controls on a long press at the top edge.
 - Screens are laid out on a 402pt-wide canvas like the Paper frames, then scaled to the phone's width.
@@ -47,7 +48,7 @@ To retire the demo, remove the GitHub variable, wait for any running deploy to f
 
 | Flow | Frames |
 | --- | --- |
-| New | 8JA-1 Splash, 8X6-1 Welcome, 932-1 Opening your wallet |
+| New | 8JA-1 Splash, WOA-0 Welcome, 932-1 Opening your wallet |
 | Log in | 9KE-1 Splash, 9KZ-1 Welcome, 8Z0-1 iOS passkey sheet, 9LT-1 Opening your wallet, 916-1 Can't find your passkey |
 | Returning | 9MJ-1 Splash, 8QB-1 Locked, 9N4-1 Opening your wallet |
 

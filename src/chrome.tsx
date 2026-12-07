@@ -89,6 +89,21 @@ export function SandButton({
   )
 }
 
+/** The brand black pill, from the Welcome frame. */
+export function InkButton({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
+  return (
+    <motion.button
+      type="button"
+      className="ink"
+      onClick={onClick}
+      whileTap={{ scale: 0.97 }}
+      transition={{ type: 'spring', duration: 0.3, bounce: 0.3 }}
+    >
+      {children}
+    </motion.button>
+  )
+}
+
 export function TextButton({
   children,
   onClick,

@@ -1,5 +1,6 @@
 import { motion } from 'motion/react'
-import { CoinMark, FACE_ID_PATH, SandButton, Spinner, TextButton } from './chrome.tsx'
+import { useEffect, useRef, useState } from 'react'
+import { CoinMark, FACE_ID_PATH, InkButton, SandButton, Spinner, TextButton } from './chrome.tsx'
 
 const rise = (delay: number) => ({
   initial: { opacity: 0, y: 14 },
@@ -22,17 +23,38 @@ export function Splash() {
   )
 }
 
+/** The welcome coins: blue particles fall from the sky and settle into silver coins once, then the idle loop runs. */
+function CoinHero() {
+  const intro = useRef<HTMLVideoElement>(null)
+  const idle = useRef<HTMLVideoElement>(null)
+  const [settled, setSettled] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+
+  useEffect(() => {
+    if (settled) return
+    intro.current?.play().catch(() => setSettled(true))
+  }, [settled])
+
+  const startIdle = () => {
+    setSettled(true)
+    idle.current?.play().catch(() => {})
+  }
+
+  return (
+    <div className="hero">
+      <video ref={idle} className="hero-video" src="/assets/coins-idle.mp4" poster="/assets/coins-still.webp" muted playsInline loop preload="auto" aria-hidden />
+      {!settled && (
+        <video ref={intro} className="hero-video" src="/assets/coins-intro.mp4" poster="/assets/coins-start.webp" muted playsInline preload="auto" onEnded={startIdle} aria-hidden />
+      )}
+    </div>
+  )
+}
+
 export function Welcome({ onGetStarted, onLogIn }: { onGetStarted: () => void; onLogIn: () => void }) {
   return (
-    <div className="layer bg-dark">
+    <div className="layer bg-welcome">
       <div className="welcome-scene">
-        <motion.div
-          className="hero"
-          initial={{ opacity: 0, scale: 1.04, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.9, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-        />
         <div className="clouds" />
+        <CoinHero />
       </div>
       <div className="welcome-bottom">
         <motion.div className="headline-wrap" {...rise(0.25)}>
@@ -43,7 +65,7 @@ export function Welcome({ onGetStarted, onLogIn }: { onGetStarted: () => void; o
           </div>
         </motion.div>
         <motion.div className="sand-slot" {...rise(0.35)}>
-          <SandButton onClick={onGetStarted}>Get started</SandButton>
+          <InkButton onClick={onGetStarted}>Create account</InkButton>
         </motion.div>
         <motion.div className="login-row" {...rise(0.42)}>
           <TextButton className="login-text" onClick={onLogIn}>

@@ -78,20 +78,6 @@ export function Prototype({ scenario, chrome }: { scenario: Scenario; chrome: bo
       </div>
 
       <div className="top-layer">
-        <AnimatePresence>
-          {screen === 'welcome' && (
-            <motion.div
-              key="logo"
-              className="logo"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.5 }}
-            >
-              <div className="logo-text">zk.money</div>
-            </motion.div>
-          )}
-        </AnimatePresence>
         {chrome && <StatusBar tone={screen === 'welcome' ? 'light' : 'dark'} />}
         {chrome && <HomeIndicator />}
       </div>

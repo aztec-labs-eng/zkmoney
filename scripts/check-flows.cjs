@@ -35,7 +35,7 @@ async function run(kind) {
     await shot('new-1-splash');
     await see('private by default.');
     await sleep(700); await shot('new-2-welcome');
-    await tap(app.getByRole('button', { name: 'Get started' }));
+    await tap(app.getByRole('button', { name: 'Create account' }));
     await see('Opening your wallet');
     await sleep(500); await shot('new-3-opening');
     await see('Home', 5000); await see('Placeholder');

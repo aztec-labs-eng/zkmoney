@@ -58,36 +58,51 @@ button:focus-visible { outline: 2px solid #007AFF; outline-offset: 2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Welcome */
+.bg-welcome { background-color: #010101; }
 .welcome-scene {
-  position: absolute; left: 0; bottom: 0; width: 402px; height: 875px;
-  background-color: #121313;
-  background-image: linear-gradient(180deg, #121313 0%, #151616 30%, #1A1B1C 33%, #6F6E6C 40%, #B9B1A9 50%, #C3BAB1 64%, #D7D0C7 71%, #E4DED6 80%, #ECE7E0 100%);
-  background-image: linear-gradient(in oklab 180deg, #121313 0%, #151616 30%, #1A1B1C 33%, #6F6E6C 40%, #B9B1A9 50%, #C3BAB1 64%, #D7D0C7 71%, #E4DED6 80%, #ECE7E0 100%);
+  position: absolute; left: 0; bottom: 0; width: 402px; height: 874px; overflow: hidden;
+  background-color: #010101;
+  background-image: linear-gradient(180deg, #010101 0%, #141414 22%, #1F1F1F 31%, #262626 39%, #C8C8C8 70%, #D1D1D1 80%, #DCDCDC 100%);
+  background-image: linear-gradient(in oklab 180deg, #010101 0%, #141414 22%, #1F1F1F 31%, #262626 39%, #C8C8C8 70%, #D1D1D1 80%, #DCDCDC 100%);
 }
 .hero {
-  position: absolute; left: 0; top: 223px; width: 402px; height: 402px;
-  background: url(/assets/coin-hero.webp) 50% / cover no-repeat;
+  position: absolute; left: -14px; top: 272px; width: 430px; height: 430px;
   -webkit-mask-image: linear-gradient(rgba(0, 0, 0, 0) 0%, #000 16%, #000 84%, rgba(0, 0, 0, 0) 100%);
   mask-image: linear-gradient(rgba(0, 0, 0, 0) 0%, #000 16%, #000 84%, rgba(0, 0, 0, 0) 100%);
 }
+.hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 .clouds {
-  position: absolute; left: 0; top: 0; width: 402px; height: 715px;
-  background: url(/assets/cloud-texture.webp) 50% / cover no-repeat;
+  position: absolute; left: 0; top: 0; width: 402px; height: 320px;
+  background: url(/assets/cloud-texture.webp) 50% 15% / cover no-repeat;
+  -webkit-mask-image: linear-gradient(#000 0%, #000 55%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(#000 0%, #000 55%, rgba(0, 0, 0, 0) 100%);
   mix-blend-mode: screen; opacity: 0.4; pointer-events: none;
 }
-.welcome-bottom { position: absolute; left: 24px; bottom: 40px; width: 354px; display: flex; flex-direction: column; align-items: center; }
-.headline-wrap { width: 354px; padding: 18px 0 36px; text-align: center; }
+.welcome-bottom { position: absolute; left: 24px; bottom: 36px; width: 354px; display: flex; flex-direction: column; align-items: center; }
+.headline-wrap { width: 354px; padding: 0 0 27px; text-align: center; }
 .headline {
-  color: #15141A; font-family: 'Sen', system-ui, sans-serif; font-size: 38px; font-weight: 600;
-  letter-spacing: -0.035em; line-height: 42px; text-align: center;
+  color: #111111; font-family: 'Sen', system-ui, sans-serif; font-size: 42px; font-weight: 600;
+  letter-spacing: -0.035em; line-height: 46px; text-align: center;
+  background-image: linear-gradient(180deg, #111111 0%, #4A4A4A 100%);
+  background-image: linear-gradient(in oklab 180deg, #111111 0%, #4A4A4A 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
 }
 .sand-slot { width: 354px; display: flex; }
-.login-row { padding-top: 20px; }
+.login-row { padding-top: 22px; }
 .np-link-row { display: flex; justify-content: center; padding-top: 6px; width: 354px; }
 .login-text { color: #45444F; font-family: 'Sen', system-ui, sans-serif; font-size: 14px; line-height: 18px; white-space: nowrap; }
 .login-text b { color: #1D1E21; font-weight: 600; text-decoration: underline 1px; text-underline-position: from-font; }
-.logo { position: absolute; left: 0; top: 60px; width: 402px; height: 32px; display: flex; align-items: center; justify-content: center; }
-.logo-text { color: #F4F2EE; font-family: 'Sen', system-ui, sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 24px; }
+.welcome-bottom .login-text { color: #545454; }
+.welcome-bottom .login-text b { color: #1A1A1A; }
+
+/* Brand black pill */
+.ink {
+  display: flex; align-items: center; justify-content: center; width: 354px; height: 52px; flex-shrink: 0; border: 0; border-radius: 999px;
+  background-image: linear-gradient(180deg, #111111 0%, #3B3B3B 100%);
+  background-image: linear-gradient(in oklab 180deg, #111111 0%, #3B3B3B 100%);
+  box-shadow: #FFFFFF1F 0 1px 0 inset, #0000002E 0 10px 24px;
+  color: #F2F2F2; font-family: 'Sen', system-ui, sans-serif; font-size: 16px; font-weight: 500; line-height: 20px; cursor: pointer;
+}
 
 /* Sand metal button: a soft gleam crosses the metal ring every few seconds */
 @keyframes metal-gleam { 0% { background-position: 110% 0; } 32%, 100% { background-position: -10% 0; } }
