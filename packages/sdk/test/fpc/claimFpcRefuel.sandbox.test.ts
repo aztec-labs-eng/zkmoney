@@ -20,6 +20,7 @@ import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { createEthereumChain } from "@aztec-labs/ethereum/chain"
 import { FeeJuicePortalAbi } from "@aztec-foundation/l1-artifacts/FeeJuicePortalAbi"
+import { GasFees } from "@aztec-labs/stdlib/gas"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import { computeFeePayerBalanceStorageSlot } from "@aztec-labs/protocol-contracts/fee-juice"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
@@ -139,6 +140,22 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     return { amount, leafIndex: event.args.index, messageHash }
   }
 
+  /** A bare `refuel` of one deposit, with the FPC declared as the fee payer. */
+  async function refuelPayload(amount: bigint, leafIndex: bigint): Promise<ExecutionPayload> {
+    const requested = await Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet).methods.refuel!(
+      amount,
+      leafIndex,
+    ).request()
+    // feePayer must be declared or the test wallet merges its default sponsored fee call in.
+    return new ExecutionPayload(
+      requested.calls,
+      requested.authWitnesses,
+      requested.capsules,
+      requested.extraHashedArgs,
+      fpc.fpcAddress,
+    )
+  }
+
   /** The FPC's balance once a claim lifts it above `before`, or `before` after two minutes. */
   async function balanceAfterClaim(before: bigint): Promise<bigint> {
     let after = before
@@ -191,18 +208,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       const { amount, leafIndex } = await depositSkim()
       const before = await feeJuiceBalance(fpc.fpcAddress)
 
-      const requested = await Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet).methods.refuel!(
-        amount,
-        leafIndex,
-      ).request()
-      // feePayer must be declared or the test wallet merges its default sponsored fee call in.
-      const payload = new ExecutionPayload(
-        requested.calls,
-        requested.authWitnesses,
-        requested.capsules,
-        requested.extraHashedArgs,
-        fpc.fpcAddress,
-      )
+      const payload = await refuelPayload(amount, leafIndex)
       // refuel is a fixed-shape tx (its side effects don't vary with the args), so this send IS
       // the measurement: the artifact's REFUEL_OVERHEAD_GAS literal is pinned to it exactly, like
       // CLAIM_FPC_OVERHEAD_GAS to its noop batch.
@@ -265,6 +271,32 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       expect(credited).toBeGreaterThan(0n)
       expect(credited).toBeGreaterThanOrEqual(amount - maxRefuelFee)
       expect(credited).toBeLessThanOrEqual(amount)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "refuel refuses a priority fee, so a tip cannot spend the claimed deposit",
+    async () => {
+      const { amount, leafIndex } = await depositSkim()
+      const before = await feeJuiceBalance(fpc.fpcAddress)
+      const { maxFeesPerGas } = await new FpcRefuelService(wallet, wallet.node).refuelConfig({
+        address: fpc.fpcAddress,
+        artifact: fpc.fpcArtifact,
+      })
+      const fee = claimFpcRefuelFee(maxFeesPerGas)
+      await expect(
+        wallet.sendTx(await refuelPayload(amount, leafIndex), {
+          from: NO_FROM,
+          fee: {
+            gasSettings: {
+              ...fee.gasSettings,
+              maxPriorityFeesPerGas: new GasFees(10n ** 13n, 10n ** 13n),
+            },
+          },
+        }),
+      ).rejects.toThrow(/priority fee/i)
+      expect(await feeJuiceBalance(fpc.fpcAddress)).toBe(before)
     },
     TIMEOUT,
   )

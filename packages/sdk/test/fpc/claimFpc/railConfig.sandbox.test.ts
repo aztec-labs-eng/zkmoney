@@ -1,8 +1,8 @@
 /**
  * ClaimFPC e2e: how a rail's configuration binds, each case on an FPC of its own: an exhausted
  * allowance and its refill, a gate selector that is not a gate, a declared fee above the per-batch
- * budget, and a per-call policy. The subscription nullifier is siloed per instance, so the user needs
- * no subscription elsewhere.
+ * budget, a priority fee, and a per-call policy. The subscription nullifier is siloed per instance,
+ * so the user needs no subscription elsewhere.
  *
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
@@ -10,6 +10,9 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { getFeeJuiceBalance } from "@aztec-labs/aztec.js/utils"
+import { GasFees } from "@aztec-labs/stdlib/gas"
+import type { TxHash } from "@aztec-labs/stdlib/tx"
 import type { Contract } from "@aztec-labs/aztec.js/contracts"
 import { type TestTokenContract, ClaimFPCContract } from "@obsidion/contracts"
 import {
@@ -244,6 +247,95 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       ).rejects.toThrow(/Gas settings exceed whitelist max_fee/i)
     },
     TIMEOUT,
+  )
+
+  it(
+    "refuses a priority fee on subscribe and sponsor, so the FPC pays only the base fee",
+    async () => {
+      // A tip is charged on top of the base fee, up to the declared max fee per gas, and the FPC
+      // pays it. Without the refusal any subscriber could make every batch cost the FPC its cap.
+      const tipFpc = await setupClaimFPC(
+        wallet,
+        admin,
+        sponsoredFeePaymentMethod,
+        await makeTestClaimFpcConfig([openRailSpec({ maxTx: 3 })]),
+      )
+      const tipRail = fixtureRail(tipFpc, TEST_RAIL_REGISTERED)
+      const fee = claimFpcSponsoredFee(tipRail.policy, [
+        { name: "authorize_intents" },
+        { name: "transfer" },
+      ])
+      const tipped = {
+        gasSettings: {
+          ...fee.gasSettings,
+          maxPriorityFeesPerGas: new GasFees(10n ** 13n, 10n ** 13n),
+        },
+      }
+      const send = (payload: Parameters<typeof wallet.sendTx>[0], withFee: typeof fee) =>
+        wallet.sendTx(payload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [user.getAddress()],
+          fee: withFee,
+        })
+      const batch = async (nonce: number, subscribe: boolean) => {
+        const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
+          user,
+          userAuthProvider,
+          nonce,
+          TRANSFER_AMOUNT,
+          tipFpc.fpcAddress,
+        )
+        const inputs = {
+          fpcAddress: tipFpc.fpcAddress,
+          fpcArtifact: tipFpc.fpcArtifact,
+          railId: tipRail.railId,
+          policy: tipRail.policy,
+          user: user.getAddress(),
+          innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
+          classWitnesses: [accountWitness, undefined],
+          intentHashes: [intentHash],
+          combinedAuthWitness: combinedWitness,
+        }
+        if (!subscribe) return buildClaimSponsorPayload(inputs)
+        const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
+        return buildClaimSubscribePayload({ ...inputs, gate: nameClaimGate(witness) })
+      }
+      const fpcBalance = () => getFeeJuiceBalance(tipFpc.fpcAddress, wallet.node)
+      const uses = async () =>
+        Number(
+          (
+            await ClaimFPCContract.at(tipFpc.fpcAddress, tipFpc.fpcArtifact, wallet)
+              .methods.get_subscription_uses(user.getAddress(), tipRail.railId)
+              .simulate({ from: user.getAddress() })
+          ).result,
+        )
+
+      const funded = await fpcBalance()
+      await expect(send(await batch(60, true), tipped)).rejects.toThrow(/priority fee/i)
+      expect(await fpcBalance()).toBe(funded)
+      await send(await batch(61, true), fee)
+      expect(await uses()).toBe(railMaxTx(tipFpc, tipRail) - 1)
+
+      const before = await fpcBalance()
+      await expect(send(await batch(62, false), tipped)).rejects.toThrow(/priority fee/i)
+      expect(await fpcBalance()).toBe(before)
+      expect(await uses()).toBe(railMaxTx(tipFpc, tipRail) - 1)
+
+      const sent = await send(await batch(63, false), fee)
+      const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
+      const receipt = await wallet.node.getTxReceipt(txHash)
+      const block = await wallet.node.getBlockData(receipt.blockNumber!)
+      const baseFees = block!.header.globalVariables.gasFees
+      const { gasLimits } = fee.gasSettings
+      expect(before - (await fpcBalance())).toBe(receipt.transactionFee)
+      expect(receipt.transactionFee!).toBeLessThanOrEqual(
+        BigInt(gasLimits.daGas) * baseFees.feePerDaGas +
+          BigInt(gasLimits.l2Gas) * baseFees.feePerL2Gas,
+      )
+      expect(await uses()).toBe(railMaxTx(tipFpc, tipRail) - 2)
+    },
+    TIMEOUT * 2,
   )
 
   it(
