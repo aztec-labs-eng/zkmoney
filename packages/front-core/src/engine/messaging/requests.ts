@@ -413,8 +413,7 @@ export function fulfillingReceive(
   const paying = rows.filter(
     (row): row is TokenTransaction => row.action === "receive" && lower(row.txHash) === hash,
   )
-  const id = request.id.toLowerCase()
-  return paying.find((row) => lower(row.requestId) === id) ?? paying[0]
+  return receivesForRequest(paying, request.id)[0] ?? paying[0]
 }
 
 /**

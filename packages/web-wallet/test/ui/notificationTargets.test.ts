@@ -73,6 +73,10 @@ describe("notification target -> activity detail", () => {
       to: "/activity",
       state: { openTxHash: "0xt" },
     })
+    expect(
+      notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt", row: "0xt:1" }), session)
+        ?.state,
+    ).toMatchObject({ openTxHash: "0xt", openTxRow: "0xt:1" })
   })
 
   it("asks for a link recheck from a sent link's entry, and from no other", () => {

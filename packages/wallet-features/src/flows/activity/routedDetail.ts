@@ -39,6 +39,8 @@ export type DetailTarget =
 /** What a just-created paylink or a tapped notification puts in router state. */
 export interface RouterState {
   openTxHash?: string
+  /** A transaction's later transfer, by its item id: `openTxHash` alone opens the first. */
+  openTxRow?: string
   /** A creator paylink row by its claim URL: the key a row has before its tx hash. */
   openPaylink?: string
   openWithdrawalId?: string
@@ -64,17 +66,16 @@ export type RoutedSheet = { detail: DetailTarget; notice?: DetailNotice }
  */
 export function routedDetail(feed: Feed, state: RouterState | null): RoutedSheet | undefined {
   if (!state) return undefined
-  const { openTxHash, openPaylink, openWithdrawalId, openDepositAddress } = state
+  const { openTxHash, openTxRow, openPaylink, openWithdrawalId, openDepositAddress } = state
   const { openUpgradeRun, openRequestId, openBridgeIn, notice: text } = state
   const notice = text ? { text, staleOn: state.noticeStaleOn } : undefined
   if (openTxHash || openPaylink) {
-    const item = feed.items.find(
-      (i): i is RowItem =>
-        (i.kind === "tx" || i.kind === "link") &&
-        (openTxHash
-          ? rowHash(i) === openTxHash
-          : i.kind === "link" && i.link.paylink === openPaylink),
-    )
+    const rows = feed.items.filter((i): i is RowItem => i.kind === "tx" || i.kind === "link")
+    // A transaction with several transfers lists a row for each; the first is keyed by the hash.
+    const item = openTxHash
+      ? rows.find((i) => i.id === (openTxRow ?? openTxHash)) ??
+        rows.find((i) => rowHash(i) === openTxHash)
+      : rows.find((i) => i.kind === "link" && i.link.paylink === openPaylink)
     if (item) return { detail: { kind: "tx", item }, notice }
   }
   const hit = findBridgeItem(feed.bridge, { openWithdrawalId, openDepositAddress, openTxHash })

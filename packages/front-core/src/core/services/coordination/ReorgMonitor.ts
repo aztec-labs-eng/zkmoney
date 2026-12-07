@@ -42,7 +42,7 @@ export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
   Transfers,
-  "where" | "allByHash" | "apply" | "demoteByTxHash" | "settleByHash"
+  "where" | "anchorByHash" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgOperationStore = Pick<Operations, "view" | "apply">
@@ -215,14 +215,11 @@ export class ReorgMonitor {
         (receipt.blockNumber !== undefined && row.blockNumber !== receipt.blockNumber) ||
         (receipt.blockHash !== undefined && row.blockHash !== receipt.blockHash)
       if (!changed) return
-      for (const current of await store.allByHash(txHash)) {
-        await store.apply(current.id, {
-          type: "anchored",
-          tier,
-          blockNumber: receipt.blockNumber,
-          blockHash: receipt.blockHash,
-        })
-      }
+      await store.anchorByHash(txHash, {
+        tier,
+        blockNumber: receipt.blockNumber,
+        blockHash: receipt.blockHash,
+      })
     }
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {

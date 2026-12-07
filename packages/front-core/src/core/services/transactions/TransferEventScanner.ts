@@ -66,7 +66,7 @@ import { bestEffort, WalletError } from "../../../engine/errors"
 import type { Database, Write } from "../../../engine/store/database"
 import type { Operations } from "../../../engine/operations/operations"
 import { within } from "../../../engine/runtime/runtime"
-import { isTransferRow, transferRowId } from "../../../engine/transfers/transfers"
+import { holdsTransfer, transferRowId } from "../../../engine/transfers/transfers"
 import { logger } from "../../../utils/logger"
 import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
@@ -345,8 +345,6 @@ export class TransferEventScanner {
   ): Promise<{ complete: boolean; writes: Filing[] }> {
     let complete = true
     const writes: Filing[] = []
-    /** Row ids this chunk files, which the store holds only once `save` runs. */
-    const filed = new Set<string>()
     /** How many of each transaction's transfers came before: the next one's place in it. */
     const places = new Map<string, number>()
     for (const event of events) {
@@ -354,14 +352,15 @@ export class TransferEventScanner {
       const action = this.direction(event, ctx)
       if (!action) continue
       // The source lists a transaction's transfers in order, and all of them in one chunk.
-      const place = places.get(event.txHash.toLowerCase()) ?? 0
-      places.set(event.txHash.toLowerCase(), place + 1)
+      const hash = event.txHash.toLowerCase()
+      const place = places.get(hash) ?? 0
+      places.set(hash, place + 1)
       const id = transferRowId(event.txHash, place)
       const attempts = this.ingestAttempts.get(id) ?? 0
       const degraded = attempts >= MAX_INGEST_ATTEMPTS
       const ingested = await bestEffort(
         "scan.incomplete",
-        this.ingest(event, place, ctx, action, degraded, filed, signal)
+        this.ingest(event, place, ctx, action, degraded, signal)
           .then((write) => ({ write }))
           .catch((error: unknown) => {
             throw new WalletError("scan.incomplete", event.txHash, { cause: error })
@@ -427,7 +426,6 @@ export class TransferEventScanner {
     ctx: TransferScanContext,
     action: "send" | "receive",
     degraded: boolean,
-    filed: Set<string>,
     signal: AbortSignal | undefined,
   ): Promise<Filing | undefined> {
     const store = this.opts.transactionStore
@@ -474,9 +472,8 @@ export class TransferEventScanner {
     // time as a stranger receive. It is also what keeps a send this client made itself from being
     // filed twice. The payout carries the creator's memo, which a claim or refund row written
     // before the tx mined does not have yet.
-    const id = transferRowId(event.txHash, place)
     const held = await store.allByHash(event.txHash)
-    if (filed.has(id) || held.some((row) => row.id === id || !isTransferRow(row))) {
+    if (held.some(holdsTransfer(transferRowId(event.txHash, place)))) {
       const { memo } = event
       return memo && place === 0
         ? async (w) => {
@@ -500,7 +497,6 @@ export class TransferEventScanner {
     const timestamp = await this.timestampOf(event, signal)
     // The awaits above can outlive a stop; never write once the pass is stopped.
     if (signal?.aborted) return undefined
-    filed.add(id)
     const row = scannedRow({
       action,
       txHash: event.txHash,

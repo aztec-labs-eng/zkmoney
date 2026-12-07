@@ -74,10 +74,9 @@ export interface Transfers {
   /** Applies `event` to the row; the row when it changed. */
   apply(id: string, event: TransferEvent, w?: Write): Promise<Transaction | undefined>
   /**
-   * A row read off chain, keyed by its hash. The first writer of a hash wins, except over a plain
-   * receive when `replaces` names it: a paylink payout's row takes its place, under its id. The
-   * transaction's later transfers do not count as its writers. With `event`, the row is one of
-   * them, keyed by `transferRowId` alone.
+   * A row read off chain, keyed by `transferRowId`: the hash for its transaction's first transfer.
+   * A row that `holdsTransfer` for that id wins, except a plain receive when `replaces` names it: a
+   * paylink payout's row takes its place, under its id.
    */
   record<T extends Transaction>(
     row: OnNetwork<T>,
@@ -91,6 +90,11 @@ export interface Transfers {
     txHash: string,
     opts?: { terminal?: "failed" },
   ): Promise<{ matched: boolean; reorgEpoch?: number }>
+  /** Anchors every row of the hash at the tier and block its receipt reports. */
+  anchorByHash(
+    txHash: string,
+    at: { tier: Transaction["tier"]; blockNumber?: number; blockHash?: string },
+  ): Promise<void>
   /** Settles every row of the hash, except one cancelled or of another reorg epoch. */
   settleByHash(
     txHash: string,
@@ -120,11 +124,29 @@ export const transferRowId = (txHash: string, event = 0): string =>
   event ? `${lower(txHash)}:${event}` : lower(txHash)
 
 /** Whether `row` is a send or receive filed under its `transferRowId`, as the scan files them. */
-export function isTransferRow(row: Transaction): boolean {
+function isTransferRow(row: Transaction): boolean {
   if (row.action !== TokenActionEnum.SEND && row.action !== TokenActionEnum.RECEIVE) return false
   const hash = lower(row.txHash)
   return row.id === hash || row.id.startsWith(`${hash}:`)
 }
+
+/**
+ * Whether a row of the transaction already holds the transfer filed under `id`: it is that row, or
+ * a row the scan does not file, such as a claim, a refund or an own send an older build kept,
+ * which stands for every transfer in it.
+ */
+export const holdsTransfer =
+  (id: string) =>
+  (row: Transaction): boolean =>
+    row.id === id || !isTransferRow(row)
+
+/**
+ * The key Activity and the bell know a row by: its tx hash, or its own id when it is one of its
+ * transaction's later transfers, so each transfer shows on its own. A row with no hash yet goes by
+ * its id.
+ */
+export const rowKey = (row: Transaction): string =>
+  isTransferRow(row) && row.id !== lower(row.txHash) ? row.id : row.txHash || row.id
 
 const PREFIX = "acct/transfers"
 const LINKS = "acct/paylinks"
@@ -204,9 +226,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
       loadRecords(store.where("hash", hash)),
       store.get(hash, w),
     ])
-    const rows = new Map<string, Transaction>(keyed ? [[keyed.id, keyed]] : [])
-    for (const row of indexed) if (!rows.has(row.id)) rows.set(row.id, row)
-    const ids = [...rows.keys()]
+    const ids = [...new Set([...(keyed ? [keyed.id] : []), ...indexed.map((row) => row.id)])]
     // What the write staged over the saved rows.
     const current = await Promise.all(ids.map((id) => store.get(id, w)))
     return current.flatMap((row) => (row && lower(row.txHash) === hash ? [row] : []))
@@ -231,9 +251,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
     ): Promise<Recorded<T>> =>
       writing(w, async (w): Promise<Recorded<T>> => {
         const id = transferRowId(row.txHash, opts.event)
-        const existing = opts.event
-          ? await store.get(id, w)
-          : (await carrying(row.txHash, w)).find((held) => held.id === id || !isTransferRow(held))
+        const existing = (await carrying(row.txHash, w)).find(holdsTransfer(id))
         if (existing && existing.action !== opts.replaces) return { tx: existing, inserted: false }
         const txHash = lower(row.txHash)
         const tx: T = {
@@ -257,12 +275,17 @@ export function createTransfers(deps: TransfersDeps): Transfers {
       }),
     demoteByTxHash: (txHash, opts = {}) =>
       writing(undefined, async (w) => {
-        const rows = await carrying(txHash, w)
-        if (rows.length === 0) return { matched: false }
+        const [first, ...rest] = await carrying(txHash, w)
+        if (!first) return { matched: false }
         const event = { type: "demoted", at: deps.now(), terminal: opts.terminal } as const
-        const next: (Transaction | undefined)[] = []
-        for (const row of rows) next.push(await apply(row.id, event, w))
-        return { matched: true, reorgEpoch: (next[0] ?? rows[0]).reorgEpoch }
+        const next = await apply(first.id, event, w)
+        for (const row of rest) await apply(row.id, event, w)
+        return { matched: true, reorgEpoch: (next ?? first).reorgEpoch }
+      }),
+    anchorByHash: (txHash, at) =>
+      writing(undefined, async (w) => {
+        const event = { type: "anchored", ...at } as const
+        for (const row of await carrying(txHash, w)) await apply(row.id, event, w)
       }),
     settleByHash: (txHash, status, completionTime, reorgEpoch) =>
       writing(undefined, async (w) => {

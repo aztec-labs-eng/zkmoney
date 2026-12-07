@@ -9,6 +9,9 @@ const link = {
   id: "l1",
   link: { txHash: "0xL1", paylink: "https://zk.money/claim#k" },
 } as unknown as FeedItem
+/** Two transfers in one transaction, the later listed first. */
+const later = { kind: "tx", id: "0xt2:1", tx: { txHash: "0xT2" } } as unknown as FeedItem
+const first = { kind: "tx", id: "0xT2", tx: { txHash: "0xT2" } } as unknown as FeedItem
 const withdrawal = {
   kind: "bridge.withdrawal",
   record: { localId: "w1", l2TxHash: "0xB1" },
@@ -34,7 +37,7 @@ function feed(listed: {
 }
 
 const ALL = feed({
-  items: [tx, link],
+  items: [tx, link, later, first],
   bridge: [withdrawal, deposit],
   runs: ["r1"],
   requests: ["q1"],
@@ -44,6 +47,16 @@ const NOTICE = { notice: "n1", noticeStaleOn: "success" } as const
 describe("routedDetail", () => {
   it.each<[string, RouterState, unknown]>([
     ["a tx row by its hash", { openTxHash: "0xT1" }, { kind: "tx", item: tx }],
+    [
+      "a transaction's first transfer by its hash",
+      { openTxHash: "0xT2" },
+      { kind: "tx", item: first },
+    ],
+    [
+      "a transaction's later transfer by its row",
+      { openTxHash: "0xT2", openTxRow: "0xt2:1" },
+      { kind: "tx", item: later },
+    ],
     [
       "a creator link by its claim URL",
       { openPaylink: "https://zk.money/claim#k" },
