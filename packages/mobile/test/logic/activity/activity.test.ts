@@ -170,6 +170,11 @@ test("a move between the wallet and Savings reads in the page's words, under its
   assert.deepEqual(row.status, { label: "Failed", tone: "failed" })
   assert.deepEqual(row.mark, { icon: "arrow-up-right", tone: "failed" })
   assert.deepEqual(sheetHead(item), { title: "To Savings (USDS)" })
+  for (const label of ["Moving to Savings", "Moving to Main Account", "Switching", "Delayed"]) {
+    const moving = rowView({ ...item, pending: true, state: "moving", label })
+    assert.deepEqual(moving.status, { label, tone: "pending" }, label)
+    assert.deepEqual(moving.mark, { icon: "arrow-up-right", tone: "pending" }, label)
+  }
 })
 
 test("a deposit shows money in, before and after the page knows its net", () => {
