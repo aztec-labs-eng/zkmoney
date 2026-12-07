@@ -164,7 +164,7 @@ describe("openNotifications", () => {
     list.close()
   })
 
-  it("leaves out a request link that published, stored ones included, and keeps every other entry", async () => {
+  it("leaves out a request link that published, and keeps a failed one and a send", async () => {
     const db = openDatabase(memoryBackend())
     const notifications = createNotifications({ db, now: () => NOW })
     const operations = createOperations({ db, now: () => NOW })
@@ -172,20 +172,14 @@ describe("openNotifications", () => {
     const ended = (
       operationId: string,
       flow: string,
+      summary: string,
       state: "settled" | "failed",
       at: number,
-    ): OperationRecord => ({
-      operationId,
-      flow,
-      summary: "$25.00 request link",
-      state,
-      startedAt: at - 1,
-      endedAt: at,
-    })
+    ): OperationRecord => ({ operationId, flow, summary, state, startedAt: at - 1, endedAt: at })
     const records = [
-      ended("request-link_0x0a_1", "request-link", "settled", NOW - 1),
-      ended("request-link_0x0b_2", "request-link", "failed", NOW - 2),
-      ended("send-3", "send", "settled", NOW - 3),
+      ended("request-link_0x0a_1", "request-link", "$25.00 request link", "settled", NOW - 1),
+      ended("request-link_0x0b_2", "request-link", "$25.00 request link", "failed", NOW - 2),
+      ended("send-3", "send", "$12.00 to @ada", "settled", NOW - 3),
     ]
     const seconds = memoryStore(NOW)
     const sources = { ...SOURCES, operations: { ended: records, running: [], records } }

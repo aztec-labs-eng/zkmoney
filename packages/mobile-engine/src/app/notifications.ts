@@ -45,7 +45,7 @@ function wordsOf(entry: NotificationEntry) {
  * would open nothing (Théo, 2026-12-07). A link that failed to publish stays: it tells the person to
  * share again.
  */
-export function listedInBell({ about }: NotificationEntry): boolean {
+function listedInBell({ about }: NotificationEntry): boolean {
   return !(
     about.kind === "operation" &&
     about.record.flow === "request-link" &&
