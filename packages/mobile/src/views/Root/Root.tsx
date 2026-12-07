@@ -40,6 +40,7 @@ import {
   trying,
   type SignUp,
 } from "../../logic/signUp/signUp"
+import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
   backAction,
@@ -811,6 +812,7 @@ export function Root({
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
                   onWallet={() => open("wallet")}
+                  savings={savingsAccount(account)}
                 />
               )}
               {holds === "wallet" && (
