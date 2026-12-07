@@ -289,18 +289,23 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         const steps = (await loadRecords(store.view))
           .filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
           .map((record) => ({ record, next: nextStep(record, state, now) }))
-        // Reads take turns between the addresses with no broadcast landed, which lead, and those
-        // that wait for their Outbox witness, which can take an epoch's proof or never come.
+        // Steps with no witness to read go first. Reads take turns between the addresses with no
+        // broadcast landed, which lead, and those that wait for their Outbox witness, which can
+        // take an epoch's proof or never come.
+        const reading = steps.filter(({ next }) => next?.kind === "witness")
         const waits = ({ next }: (typeof steps)[number]) =>
           next?.kind === "witness" && next.authorization.log?.landed ? 1 : 0
-        const order = interleaved(
-          [0, 1].map((group) =>
-            rotated(
-              steps.filter((s) => waits(s) === group),
-              turn,
+        const order = [
+          ...steps.filter((s) => !reading.includes(s)),
+          ...interleaved(
+            [0, 1].map((group) =>
+              rotated(
+                reading.filter((s) => waits(s) === group),
+                turn,
+              ),
             ),
           ),
-        )
+        ]
         for (const { record, next } of order) {
           if (next?.kind === "authorize") {
             const deadline = await until()
