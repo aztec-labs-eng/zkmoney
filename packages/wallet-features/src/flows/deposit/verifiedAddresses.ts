@@ -259,6 +259,15 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
       const set = verifiedSipaSet(routes.bridge.tuple, routes)
       const account = keys.recipient.toString()
       const sends = deps.sends(wallet, keys)
+      /** A credential read that failed: no authorization follows it, and the run fails at its end. */
+      let unread: { reason: unknown } | undefined
+      const until = async (now: number) => {
+        if (unread) return undefined
+        const [read] = await Promise.allSettled([deps.authorizedUntil(now, signal)])
+        if (read.status === "fulfilled") return read.value
+        unread = { reason: read.reason }
+        return undefined
+      }
       let reads = VERIFIED_WITNESS_READS
       /** One step on one address. True when another may follow at once. */
       const step = async (): Promise<boolean> => {
@@ -276,7 +285,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
           next?.kind === "witness" && next.authorization.log?.landed ? 1 : 0
         for (const { record, next } of steps.sort((a, b) => waits(a) - waits(b))) {
           if (next?.kind === "authorize") {
-            const deadline = await deps.authorizedUntil(now, signal)
+            const deadline = await until(now)
             if (deadline === undefined) continue
             await authorizeStep(deps, sends, routes, record, deadline)
             return true
@@ -314,6 +323,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         return false
       }
       while (!signal.aborted && (await step()));
+      if (unread) throw unread.reason
     },
   })
 }

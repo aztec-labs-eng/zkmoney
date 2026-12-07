@@ -421,4 +421,33 @@ describe("verifiedAddresses", () => {
     expect(world.sent).toEqual([])
     expect(await page.ready()).toEqual({ kind: "none" })
   })
+
+  it("broadcasts under a live authorization while the credential cannot be read, then retries", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const backend = await pooled()
+    const world = chain()
+    world.state.held = LOG
+    const first = openPage(backend, world)
+    await first.opened()
+    await first.run()
+    // A second address whose authorization the chain turns down.
+    await derive(first.store, NEXT)
+    world.state.failOn = "authorize"
+    await issue(first.operations, world)
+    await vi.waitFor(() => expect(world.sent).toHaveLength(3))
+    first.runtime.stop()
+
+    // The fill waits out the backoff its turned-down send left, so the steps read the credential.
+    world.state.down = "credential"
+    world.state.held = OUTBOX
+    const second = openPage(backend, world)
+    await second.run()
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "log", "authorize", "outbox"])
+
+    world.state.down = undefined
+    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.waitFor(() =>
+      expect(world.sent.map((s) => s.step).slice(4)).toEqual(["authorize", "outbox"]),
+    )
+  })
 })
