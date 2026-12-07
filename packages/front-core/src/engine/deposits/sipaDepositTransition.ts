@@ -460,10 +460,11 @@ export function sweptSince(
 type VerifiedEvent = Extract<SipaDepositEvent, { type: `verified${string}` }>
 
 /**
- * A verified address's next authorizations, `undefined` when the event does not apply. Only the
- * newest authorization moves, and a step never reopens but for a landed broadcast that `record`
- * was swept after, which is sent again. A new authorization drops those past their deadline; an
- * earlier deadline than the newest's is a stale one.
+ * A verified address's next authorizations, `undefined` when the event does not apply. A broadcast
+ * goes under the newest authorized authorization, which a failed newer one leaves live, a settle
+ * finds its step on any, and a step never reopens but for a landed broadcast that `record` was
+ * swept after, which is sent again. A new authorization drops those past their deadline; an earlier
+ * deadline than the newest's is a stale one.
  */
 function verifiedTransition(
   record: SipaDeposit,
@@ -473,9 +474,9 @@ function verifiedTransition(
 ): VerifiedRail | undefined {
   const { authorizations } = rail
   const newest = authorizations.at(-1)
-  const replaced = (next: VerifiedAuthorization) => ({
+  const replaced = (from: VerifiedAuthorization, next: VerifiedAuthorization) => ({
     ...rail,
-    authorizations: [...authorizations.slice(0, -1), next],
+    authorizations: authorizations.map((a) => (a === from ? next : a)),
   })
   switch (event.type) {
     case "verifiedAuthorizing": {
@@ -496,32 +497,36 @@ function verifiedTransition(
     }
     case "verifiedBroadcasting": {
       const { witness, operationId } = event
-      const job = newest?.[witness]
+      const target = authorizations.filter((a) => a.authorized).at(-1)
+      const job = target?.[witness]
       if (
-        !newest?.authorized ||
-        newest.operationId !== event.authorization ||
+        !target ||
+        target.operationId !== event.authorization ||
         (job?.landed && !sweptSince(record, job)) ||
         job?.operationId === operationId ||
         // A log witness is stale once an Outbox one exists.
-        (witness === "log" && newest.outbox)
+        (witness === "log" && target.outbox)
       )
         return undefined
       const after = newestSweep(record)
-      return replaced({
-        ...newest,
+      return replaced(target, {
+        ...target,
         [witness]: { operationId, ...(after !== undefined && { after: after.toString() }) },
       })
     }
     case "verifiedSettled": {
-      if (!newest) return undefined
-      if (newest.operationId === event.operationId)
-        return newest.authorized ? undefined : replaced({ ...newest, authorized: true })
-      for (const witness of ["log", "outbox"] as const) {
-        const job = newest[witness]
-        if (job?.operationId === event.operationId)
-          return job.landed
+      for (const authorization of authorizations) {
+        if (authorization.operationId === event.operationId)
+          return authorization.authorized
             ? undefined
-            : replaced({ ...newest, [witness]: { ...job, landed: true } })
+            : replaced(authorization, { ...authorization, authorized: true })
+        for (const witness of ["log", "outbox"] as const) {
+          const job = authorization[witness]
+          if (job?.operationId === event.operationId)
+            return job.landed
+              ? undefined
+              : replaced(authorization, { ...authorization, [witness]: { ...job, landed: true } })
+        }
       }
       return undefined
     }

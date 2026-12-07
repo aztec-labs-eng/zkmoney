@@ -372,9 +372,8 @@ describe("sipaDepositTransition: a verified address", () => {
   it.each<[string, SipaDeposit, SipaDepositEvent]>([
     ["a repeated settle of the authorization", both, settled("auth-2")],
     ["a repeated settle of a broadcast", both, settled("log-2")],
-    ["a late settle for an authorization older than the newest", both, settled("outbox-1")],
     [
-      "a broadcast of an authorization older than the newest",
+      "a broadcast of an authorization older than the newest authorized one",
       both,
       broadcasting("auth-1", "outbox", "x"),
     ],
@@ -410,6 +409,25 @@ describe("sipaDepositTransition: a verified address", () => {
     ],
   ])("ignores %s", (_, before, event) => {
     expect(sipaDepositTransition(before, event, NOW)).toBeUndefined()
+  })
+
+  it("broadcasts under the newest authorized authorization past a newer one that failed, and settles a step on any", () => {
+    const failed = { operationId: "auth-3", deadline: newest.deadline + 86_400, maxAmount: "100" }
+    let current = verified(older, { ...newest, outbox: undefined }, failed)
+    for (const event of [
+      broadcasting("auth-2", "outbox", "outbox-2"),
+      settled("outbox-2"),
+      settled("outbox-1"),
+    ]) {
+      const next = sipaDepositTransition(current, event, NOW)
+      expect(next).toBeDefined()
+      current = next!
+    }
+    expect(current.verified?.authorizations).toMatchObject([
+      { operationId: "auth-1", outbox: { operationId: "outbox-1", landed: true } },
+      { operationId: "auth-2", outbox: { operationId: "outbox-2", landed: true } },
+      failed,
+    ])
   })
 
   it("sends a landed broadcast again once the address is swept after it, until that one lands", () => {
