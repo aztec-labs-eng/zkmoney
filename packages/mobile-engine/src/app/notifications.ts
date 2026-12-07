@@ -39,6 +39,20 @@ function wordsOf(entry: NotificationEntry) {
   return { ...words, description: `${sign}${words.description}` }
 }
 
+/**
+ * Whether the app's bell lists an entry. A request link that published is left out: the web's entry
+ * opens the link's detail in Activity, but the app's Activity lists no request links, so here it
+ * would open nothing (Théo, 2026-12-07). A link that failed to publish stays: it tells the person to
+ * share again.
+ */
+export function listedInBell({ about }: NotificationEntry): boolean {
+  return !(
+    about.kind === "operation" &&
+    about.record.flow === "request-link" &&
+    about.record.state === "settled"
+  )
+}
+
 /** An entry as the app lists it. */
 export function notificationItem(entry: NotificationEntry): NotificationItem {
   const { target } = entry
@@ -74,7 +88,7 @@ export function openNotifications(
   const list = derived(
     [session.bell, requests.list] as const,
     (bell, requests): EngineNotifications => ({
-      items: selectBellList(bell).entries.map(notificationItem),
+      items: selectBellList(bell).entries.filter(listedInBell).map(notificationItem),
       requests,
     }),
     (a, b) => JSON.stringify(a) === JSON.stringify(b),
