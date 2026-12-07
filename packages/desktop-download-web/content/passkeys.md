@@ -1,13 +1,19 @@
 # Passkeys
 
-Your passkey is your zk.money account. This page explains the two keys it gives you, which passkeys
-work, how to reach yours from each device, and what to do when something goes wrong.
+Your passkey is your zk.money account. This page has six parts:
+
+- [Your two keys](#two-keys): what your passkey does.
+- [Which passkeys work](#which-passkeys-work).
+- [Backup passkeys](#backup-passkeys): a second passkey that also opens your wallet.
+- [Reaching your passkey](#reaching-your-passkey) on each device.
+- [Problems at sign-up](#sign-up-problems).
+- [Problems at sign-in](#sign-in-problems).
 
 ## <span id="two-keys"></span>Your two keys
 
 Your passkey gives zk.money two keys: one for your funds and one for your privacy.
 
-- **Signing key.** Approves every payment. It is the passkey's own key, and it never leaves your passkey. Your account accepts only its own passkeys: your first passkey and, if you add one, your [backup passkey](/docs/backup-passkeys). They are built into your account's address.
+- **Signing key.** Approves every payment. It is the passkey's own key, and it never leaves your passkey. Your account accepts only its own passkeys: your first passkey and, if you add one, your [backup passkey](#backup-passkeys). They are built into your account's address.
 - **Secret key.** Reads your balance and your payment history. Your passkey makes it with the
   [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension), which gives a secret
   value that only this passkey can produce. A backup passkey opens a copy of the same key, encrypted to the backup and kept on Ethereum. zk.money keeps it in your browser until you sign out; see [Trust model](/docs/trust) for what that means.
@@ -21,7 +27,7 @@ zk.money works with a passkey saved in:
 - 1Password
 - Proton Pass: on a computer through its browser extension, on a phone through its app. On an
   iPhone, use version 1.23 or later of the app.
-- Windows Hello, on Windows 11: the passkey stays on this computer only, so add a backup passkey.
+- Windows Hello, on Windows 11: the passkey stays on this computer only, so add a [backup passkey](#backup-passkeys).
 - Samsung Pass, on a Samsung Galaxy phone: sign up on the phone, in any browser. A computer may not
   reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
   phone.
@@ -36,11 +42,45 @@ It refuses other passkey managers, such as Bitwarden, LastPass or Dashlane.
 zk.money has not tested that they give the same secret key on every device, and a secret key that
 changes would lock you out of your wallet.
 
-A password manager syncs your passkey to your other devices. A security key or Windows Hello keeps it on one device only. Either way, add a [backup passkey](/docs/backup-passkeys): a second passkey, kept somewhere else, that also opens your wallet.
+## <span id="backup-passkeys"></span>Backup passkeys
 
-**Settings > Passkeys** rates how well your account survives losing a passkey: **Poor** when your
-only passkey stays on one device, such as a security key; **Good** when your only passkey syncs
-through a password manager; **Excellent** when your account has a [backup passkey](/docs/backup-passkeys).
+Your account can have two passkeys: the one you signed up with and a backup passkey. Either one opens your wallet, on any device. If you lose one, sign in with the other.
+
+Keep the backup somewhere other than your sign-up passkey, so one loss can't take both. If your sign-up passkey is in Apple Passwords, for example, save the backup in 1Password, in Google Password Manager or on a security key. zk.money refuses a backup saved in the same place as your sign-up passkey.
+
+A password manager syncs your passkey to your other devices. A security key or Windows Hello keeps it on one device only. Either way, a backup gives you a second way in.
+
+**Settings > Passkeys** rates how well your account survives losing a passkey: **Poor** when your only passkey stays on one device, such as a security key; **Good** when your only passkey syncs through a password manager; **Excellent** when your account has a backup passkey.
+
+### <span id="backup-at-sign-up"></span>Add one when you sign up
+
+Once your passkey is ready, zk.money offers a backup passkey. Choose **Add** and save it somewhere else. It's free during sign-up. You can skip it and add one later.
+
+### <span id="backup-later"></span>Add one later
+
+In **Settings**, open **Passkeys** and choose **Add a backup passkey**.
+
+- Sign in with your first passkey. Only it can add a backup. Settings calls it your sign-up passkey.
+- Adding a backup later has a fee. zk.money shows the cost and how long it takes before you start, and you need that much in your balance.
+- zk.money tells you if something has to finish first, such as a withdrawal or a Savings move.
+
+You save the backup passkey, then approve with your first passkey when asked. zk.money does the rest. Keep it open until it finishes.
+
+### <span id="backup-new-address"></span>Your account moves to a new address
+
+A backup passkey becomes part of your account, so adding one later gives your account a new address. zk.money moves your balance and your Savings there for you. Your tag stays the same.
+
+- Open paylinks are cancelled, and the money in them comes back to your balance.
+- Request links you made before stop working. Make new ones.
+- Sending, withdrawing, Savings and paylinks pause until the move finishes.
+- Other devices signed in to your wallet follow the move on their own.
+- Money sent later to your old address, such as to a deposit address you shared before, is still yours. Open **Settings > Account history** and choose **Check for old funds** to move it. This needs your first passkey.
+
+### <span id="backup-sign-in"></span>Signing in with your backup
+
+Sign in as usual and pick your backup passkey. It opens the same wallet, with the same balance and Activity.
+
+If your backup is on a security key and you lose the key, your first passkey still opens the wallet. The same goes the other way round.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 

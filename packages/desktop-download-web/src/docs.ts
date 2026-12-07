@@ -1,4 +1,3 @@
-import docsBackupPasskeysMd from "../content/backup-passkeys.md?raw"
 import docsCliMd from "../content/cli.md?raw"
 import docsDepositMd from "../content/deposit.md?raw"
 import docsDesktopMd from "../content/desktop.md?raw"
@@ -73,10 +72,10 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       markdown: docsGetStartedMd,
       nav: { group: "Using zk.money", label: "Get started" },
     },
-    "/docs/backup-passkeys": {
-      title: "Backup passkeys — zk.money",
-      markdown: docsBackupPasskeysMd,
-      nav: { group: "Using zk.money", label: "Backup passkeys" },
+    "/docs/passkeys": {
+      title: "Passkeys — zk.money",
+      markdown: docsPasskeysMd,
+      nav: { group: "Using zk.money", label: "Passkeys" },
     },
     "/docs/deposit": {
       title: "Deposit — zk.money",
@@ -112,11 +111,6 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "Trust model — zk.money",
       markdown: docsTrustMd,
       nav: { group: "About the system", label: "Trust model" },
-    },
-    "/docs/passkeys": {
-      title: "Passkeys — zk.money",
-      markdown: docsPasskeysMd,
-      nav: { group: "About the system", label: "Passkeys" },
     },
     "/docs/privacy": {
       title: "Privacy — zk.money",
