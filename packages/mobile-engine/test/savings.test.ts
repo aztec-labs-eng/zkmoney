@@ -51,21 +51,6 @@ const moveItem = (over: Partial<MoveRecord>, state: MoveState = { kind: "pending
 describe("savingsMoveRow", () => {
   it.each([
     {
-      name: "a move in, priced and on its way",
-      item: moveItem({
-        quote: { conversionOut: (95n * E18) / 10n, expectedOut: 10n * E18 } as never,
-      }),
-      prices: PRICES,
-      row: {
-        title: fmt(rowCopy.toVault, { vault: USDS_VAULT }),
-        amount: "-$10.00",
-        label: moveCopy.movingIn,
-        move: "in",
-        state: "moving",
-        savings: { title: USDS_VAULT, amount: "+$9.50" },
-      },
-    },
-    {
       name: "a move out, landed, before its vault is priced",
       item: moveItem(
         {
@@ -112,9 +97,9 @@ describe("savingsMoveRow", () => {
     expect(savingsMoveRow(item, prices)).toMatchObject(row)
   })
 
-  it("lists a move in the wallet's activity, with its burn on L2 and the price the page read", () => {
+  it("lists a move in the wallet's activity as the web words it on each side, with its burn on L2", () => {
     const item = {
-      ...moveItem({ quote: { conversionOut: 10n * E18, expectedOut: 10n * E18 } as never }),
+      ...moveItem({ quote: { conversionOut: (95n * E18) / 10n, expectedOut: 10n * E18 } as never }),
       burn: { l2TxHash: "0xb1" } as never,
     }
     const url = (hash: string) => `https://explorer.test/tx/${hash}`
@@ -130,7 +115,7 @@ describe("savingsMoveRow", () => {
         label: moveCopy.movingIn,
         move: "in",
         state: "moving",
-        savings: { title: USDS_VAULT, amount: "+$10.00" },
+        savings: { title: USDS_VAULT, amount: "+$9.50" },
         tx: { hash: "0xb1", url: "https://explorer.test/tx/0xb1" },
       },
     ])
