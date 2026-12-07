@@ -52,7 +52,8 @@ The production account-service domainOwner key and the DNSSEC KSK key each deny 
 | Name | Type | Points to |
 | --- | --- | --- |
 | `old` | A alias | A CloudFront distribution in the Labs management account |
-| apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
+| apex | TXT | SPF and Google site verification for `zk.money` |
+| `_dmarc` | TXT | DMARC for `zk.money` |
 | `_ens` | TXT | ENS DNS-import anchor |
 | `mailgun`, `krs._domainkey.mailgun`, `_dmarc.mailgun`, `email.mailgun` | TXT, MX, CNAME | Mailgun sending domain (below) |
 | `staging`, `preview`, `oxide`, `plyg` | NS | Delegated subzones |
