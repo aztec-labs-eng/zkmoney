@@ -3,11 +3,14 @@ import { randomBytes } from "node:crypto"
 import type { OxideL1Reader } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
-import { signIn } from "../src/app/signIn"
+import { AccountNotUpgradedError, signIn, type SignInChain } from "../src/app/signIn"
 import {
   ENS_DOMAIN,
+  FACTORY,
   NOT_VERIFIED,
+  WEB_WALLET,
   accountOf,
+  address,
   backedUpAccountOf,
   chain,
   handleNaming,
@@ -196,5 +199,87 @@ describe("signIn of a new account whose @tag still registers", () => {
     await expect(signIn(chain(undefined, held), key.assert())).rejects.toMatchObject({
       name: "NoWalletForPasskeyError",
     })
+  })
+})
+
+describe("signIn with an account still on the previous version", () => {
+  // v6 cut over from this rollup. Its Registry, metadata registry and last account factory are v6's.
+  const V5 = "4248422647"
+  const V5_FACTORY = address("v5 factory")
+  const leftBehind = (
+    read: SignInChain,
+    retired: Awaited<ReturnType<SignInChain["retiredRollups"]>> = [{ rollupVersion: V5 }],
+  ): SignInChain => ({
+    ...read,
+    retiredRollups: async () => retired,
+  })
+  const onV5 = async (key: Passkey, factory = FACTORY) => ({
+    ...(await accountOf(key, "ada", factory)),
+    // Another Aztec generation derives another address from the same keys.
+    l2Address: `0x${"5e".repeat(32)}`,
+    rollupVersion: V5,
+  })
+
+  it("sends a v5 account made on this deployment's account factory to the web wallet", async () => {
+    const key = passkey()
+    const refused = signIn(leftBehind(chain(await onV5(key))), key.assert())
+    await expect(refused).rejects.toBeInstanceOf(AccountNotUpgradedError)
+    await expect(refused).rejects.toMatchObject({
+      code: "identity.unverified",
+      webWallet: WEB_WALLET,
+    })
+  })
+
+  it("finds a v5 account made on that rollup's own account factory", async () => {
+    const key = passkey()
+    const read = leftBehind(chain(await onV5(key, V5_FACTORY)), [
+      { rollupVersion: V5, accountFactory: V5_FACTORY },
+    ])
+    await expect(signIn(read, key.assert())).rejects.toBeInstanceOf(AccountNotUpgradedError)
+  })
+
+  it("reads no retired rollup when this rollup opens the account", async () => {
+    const key = passkey()
+    let reads = 0
+    const read: SignInChain = {
+      ...chain(await accountOf(key)),
+      retiredRollups: async () => {
+        reads += 1
+        return [{ rollupVersion: V5 }]
+      },
+    }
+    await expect(signIn(read, key.assert())).resolves.toMatchObject({ tag: "ada" })
+    expect(reads).toBe(0)
+  })
+
+  it.each([
+    {
+      name: "the account's record names a rollup that is neither this one nor a retired one",
+      read: async (key: Passkey) =>
+        leftBehind(chain({ ...(await onV5(key)), rollupVersion: "99" })),
+    },
+    {
+      name: "the retired rollups can't be read",
+      read: async (key: Passkey) => ({
+        ...chain(await onV5(key)),
+        retiredRollups: () => Promise.reject(new Error("the old profile did not load")),
+      }),
+    },
+    {
+      name: "this deployment lists no retired rollup",
+      read: async (key: Passkey) => chain(await onV5(key)),
+    },
+  ])("keeps this rollup's refusal when $name", async ({ read }) => {
+    const key = passkey()
+    // This rollup's Registry names the account, but its record names no address this rollup derives.
+    const refused = signIn(await read(key), key.assert())
+    await expect(refused).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
+  })
+
+  it("keeps the refusal for a passkey whose account is on no rollup", async () => {
+    const key = passkey()
+    const read = leftBehind(chain(await onV5(passkey())))
+    const refused = signIn(read, key.assert())
+    await expect(refused).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
   })
 })

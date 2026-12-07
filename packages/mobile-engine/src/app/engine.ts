@@ -69,6 +69,7 @@ import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
+import { AccountNotUpgradedError } from "./signIn"
 import type { PageScanReading } from "./scan"
 import type { MobilePage } from "./session"
 import type { AccountNotifications } from "./notifications"
@@ -210,7 +211,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 25
+const PROTOCOL: ProtocolVersion = 26
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -254,6 +255,7 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
   ...(passkeyWritten(e) && { passkeyWritten: true as const }),
   ...(unreachable(e) && { unreachable: true as const }),
+  ...(e instanceof AccountNotUpgradedError && { notUpgraded: { webWallet: e.webWallet } }),
 })
 
 /** Why a paylink's cancel moved nothing, as wallet-features' recovery reverts say it. */
@@ -299,7 +301,8 @@ export function createEngine(deps: EngineDeps): Engine {
       failure.code === "aborted" ||
       failure.refusal ||
       failure.unreachable ||
-      failure.linkCancel
+      failure.linkCancel ||
+      failure.notUpgraded
     )
       return failure
     let id = reportIds.get(e)
