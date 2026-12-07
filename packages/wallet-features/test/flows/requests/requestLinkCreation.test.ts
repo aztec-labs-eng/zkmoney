@@ -5,7 +5,10 @@ import {
   type SipaOrigin,
 } from "@obsidion/front-core/headless"
 import { describe, expect, it, vi } from "vitest"
-import { createAndStoreRequestLink } from "../../../src/flows/requests/requestLinkCreation"
+import {
+  createAndStoreRequestLink,
+  payPageUrl,
+} from "../../../src/flows/requests/requestLinkCreation"
 
 const FIELD_ID = `0x${"0a".repeat(32)}`
 const TOKEN_ADDRESS = `0x${"1b".repeat(32)}`
@@ -93,5 +96,13 @@ describe("createAndStoreRequestLink", () => {
       error,
     )
     expect(add).toHaveBeenCalledOnce()
+  })
+})
+
+describe("payPageUrl", () => {
+  it("points at the tag's pay page on the origin, with no trailing slash doubled", () => {
+    expect(payPageUrl("https://wallet.staging.zk.money/", "alice")).toBe(
+      "https://wallet.staging.zk.money/pay/alice",
+    )
   })
 })

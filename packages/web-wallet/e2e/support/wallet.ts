@@ -38,8 +38,21 @@ export async function navigateTo(page: Page, label: string) {
       .click()
     return
   }
-  // Settings opens from the account menu; on a phone, so does Contacts.
-  if (label === "Settings" || (phone && label === "Contacts")) {
+  // On a phone the account button opens Settings, and Send's "See all" opens Contacts.
+  if (phone && label === "Settings") {
+    await page
+      .locator(".ww-topbar")
+      .getByRole("button", { name: /^Settings/ })
+      .click()
+    return
+  }
+  if (phone && label === "Contacts") {
+    await navigateTo(page, "Send")
+    await page.getByRole("button", { name: "See all", exact: true }).click()
+    return
+  }
+  // On a desktop Settings opens from the account menu.
+  if (label === "Settings") {
     await page.getByRole("button", { name: /^Account menu/ }).click()
     await page.getByRole("menuitem", { name: label, exact: true }).click()
     return
@@ -50,12 +63,17 @@ export async function navigateTo(page: Page, label: string) {
 }
 
 /**
- * Log out and wait for the /claim page it loads: from the account menu, under the account pill on a
- * desktop and the account button on a phone, then through the confirmation.
+ * Log out and wait for the /claim page it loads: from the account menu under the account pill on a
+ * desktop, or from the end of Settings on a phone, then through the confirmation.
  */
 export async function logOut(page: Page) {
-  await page.getByRole("button", { name: /^Account menu/ }).click()
-  await page.getByRole("menuitem", { name: "Log out", exact: true }).click()
+  if (await page.locator(".ww-topbar").isVisible()) {
+    await navigateTo(page, "Settings")
+    await page.getByTestId("settings").getByRole("button", { name: "Log out", exact: true }).click()
+  } else {
+    await page.getByRole("button", { name: /^Account menu/ }).click()
+    await page.getByRole("menuitem", { name: "Log out", exact: true }).click()
+  }
   await page.getByRole("button", { name: "Log out" }).last().click()
   await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
 }

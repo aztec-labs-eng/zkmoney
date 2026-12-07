@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
+  DestructiveActionButton,
   FeatureCard,
   FeatureCardRow,
   GradientToggle,
@@ -10,6 +11,7 @@ import {
   MenuListRow,
   PageHeader,
   PillButton,
+  ProfileHeader,
   Section as PageSection,
   SectionHeader,
   SegmentedControl,
@@ -46,6 +48,9 @@ import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/
 import { AccountHistorySheet } from "../backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import { shortAddr } from "../parts/format"
+import { useLinkSharing } from "../parts/hooks"
+import { useShellActions } from "../shell/AppShell/AppShell"
+import { payPageUrl } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
 import usageDataCopy from "../parts/usageData.copy"
 import copy from "./SettingsScreen.copy"
@@ -88,7 +93,10 @@ function Section({
   )
 }
 
-/** Settings: the feedback cards, then General, Security, Payment requests, Others, Socials and Advanced. */
+/**
+ * Settings: on a phone the account and its Your code and Share link first; the feedback cards; General,
+ * Security, Payment requests, Others, Socials and Advanced; then Log out.
+ */
 export function SettingsScreen() {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
@@ -125,10 +133,39 @@ export function SettingsScreen() {
   const allowance = useSponsoredAllowance(session)
   const historyRow = useStore(session.accountHistory, selectHistoryRow)
   const configEditor = import.meta.env.VITE_CONFIG_EDITOR === "true"
+  const { openReceive, logOut } = useShellActions()
+  const handle = identity?.handle
+  const payPage = handle
+    ? payPageUrl(session.page.platform.links.requestOrigin(session.network), handle)
+    : undefined
+  const sharing = useLinkSharing(
+    session.page,
+    payPage,
+    handle ? fmt(copy.tagValue, { handle }) : undefined,
+  )
 
   return (
     <div className={styles.page} data-testid="settings">
       <PageHeader title={copy.title} />
+      {phone && identity && (
+        <ProfileHeader
+          name={handle ?? shortAddr(identity.address)}
+          domain={handle && copy.profile.domain}
+          subtitle={copy.profile.subtitle}
+          actions={[
+            { label: copy.profile.yourCode, icon: "qr-code", onClick: () => openReceive() },
+            ...(payPage
+              ? [
+                  {
+                    label: sharing.copied ? copy.profile.copied : copy.profile.shareLink,
+                    icon: "share",
+                    onClick: () => void sharing.share(),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
       <FeatureCardRow>
         <FeatureCard
           icon="hearts-fill"
@@ -295,6 +332,12 @@ export function SettingsScreen() {
         />
       </Section>
 
+      <DestructiveActionButton
+        title={copy.logOut}
+        icon="logout"
+        iconPosition="leading"
+        onClick={logOut}
+      />
       <span className={styles.version}>{fmt(copy.version, { version: appVersion })}</span>
 
       {modal === "feedback" && (

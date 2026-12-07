@@ -1,7 +1,7 @@
 /**
- * The shell's Log out, in the phone account menu, refuses while a registration claim is in flight,
- * and its tab bar switches tabs through the press guard, even while the upgrade check runs. The view
- * decides both, so they are pinned here.
+ * The shell's Log out, in the desktop account menu, refuses while a registration claim is in flight;
+ * the phone account button opens Settings; and the tab bar switches tabs through the press guard,
+ * even while the upgrade check runs. The view decides these, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
 import { seedDeviceKeys, testPage, testCore, closeTestSession, pageRoot } from "../support/page"
@@ -168,8 +168,8 @@ const click = (label: string) =>
     button(label).focus()
     button(label).click()
   })
-const menu = () => host.querySelector<HTMLDialogElement>("dialog")
-/** The phone top bar's account button, which opens the account menu. */
+const menu = () => host.querySelector('[role="menu"]')
+/** The desktop account pill, which opens the account menu. */
 const openAccountMenu = () =>
   act(() => {
     const prefix = shellCopy.accountMenuButton.split("{")[0]
@@ -252,7 +252,24 @@ afterEach(() => {
   closeTestSession()
 })
 
+describe("phone account button", () => {
+  it("opens Settings, with no menu", () => {
+    render()
+    const prefix = shellCopy.settingsButton.split("{")[0]
+    act(() =>
+      [...host.querySelectorAll<HTMLButtonElement>("button")]
+        .find((b) => b.getAttribute("aria-label")?.startsWith(prefix))!
+        .click(),
+    )
+    expect(state.path).toBe("/settings")
+    expect(menu()).toBeNull()
+  })
+})
+
 describe("logout gate", () => {
+  beforeEach(() => {
+    state.phone = false
+  })
   const dialog = (label: string) => host.querySelector(`[role="dialog"][aria-label="${label}"]`)
   const openLogout = () => {
     openAccountMenu()
@@ -378,8 +395,6 @@ describe("tab bar", () => {
     expect(state.path).toBe(REQUESTS_PATH)
     expect(state.sheets).toBe(before + 1)
   })
-
-
 })
 
 describe("page scroll", () => {

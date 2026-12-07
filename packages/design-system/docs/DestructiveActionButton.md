@@ -7,5 +7,8 @@ Use it at the bottom of detail sheets and settings screens for irreversible acti
 cancel payment, remove contact). `icon` defaults to "trash"; pass "x-circle" for cancel-style
 actions.
 
+`iconPosition="leading"` draws the 60px outlined row that ends Settings: the icon in a 32px pink
+disc before the label, as "Log out".
+
 Pair with `PrimaryGradientButton` (dark style) in confirm sheets where the destructive action is the
 highlighted choice.

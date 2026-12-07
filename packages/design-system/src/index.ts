@@ -174,6 +174,11 @@ export {
 export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
 export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
 export {
+  ProfileHeader,
+  type ProfileHeaderAction,
+  type ProfileHeaderProps,
+} from "./components/ProfileHeader"
+export {
   PaymentBubble,
   type PaymentBubbleAction,
   type PaymentBubbleProps,

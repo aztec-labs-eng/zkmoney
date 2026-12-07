@@ -152,11 +152,13 @@ export type ShellActions = {
   openReceive: ShellAction
   openScanner: ShellAction
   scannerAvailable: boolean
+  /** Asks to log out, or says why a registration in flight holds it. */
+  logOut: () => void
 }
-/** The shell's Receive and Scan entry points; a screen rendered alone takes them from a test's fake. */
+/** The shell's Receive, Scan and Log out entry points; a screen rendered alone takes them from a test's fake. */
 export const ShellActionsContext = createContext<ShellActions | null>(null)
 
-/** Page headers use the same Receive and Scan entry points as the shell. */
+/** Pages use the same Receive, Scan and Log out entry points as the shell. */
 export function useShellActions(): ShellActions {
   const actions = useContext(ShellActionsContext)
   if (!actions) throw new WalletError("invariant", "Shell actions require SidebarLayout")
@@ -278,9 +280,13 @@ export function SidebarLayout({
     },
     [scannerAvailable, setNotificationsOpen, openScanShare],
   )
+  const logOut = useCallback(() => {
+    setNotificationsOpen(false)
+    setLogoutPrompt(unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm")
+  }, [setNotificationsOpen, unlocked, session])
   const shellActions = useMemo(
-    () => ({ openReceive, openScanner, scannerAvailable }),
-    [openReceive, openScanner, scannerAvailable],
+    () => ({ openReceive, openScanner, scannerAvailable, logOut }),
+    [openReceive, openScanner, scannerAvailable, logOut],
   )
 
   // A new route or a layout change closes the account menu.
@@ -341,11 +347,6 @@ export function SidebarLayout({
     ].find((control) => name !== null && controlName(control) === name && control.checkVisibility())
     ;(match ?? main.current)?.focus({ preventScroll: true })
   }, [phone])
-
-  const logOut = () => {
-    setNotificationsOpen(false)
-    setLogoutPrompt(unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm")
-  }
 
   /** False when the tab stays as it is, so the tab bar does not buzz. */
   const go = (path: string, { replace = false } = {}) => {
@@ -436,50 +437,29 @@ export function SidebarLayout({
     </SideNav>
   )
 
-  // The account menu holds Settings and Log out under the plain pill on a desktop. On a phone,
-  // under the account button at the start of the top bar, it also holds what the side navigation
-  // gives a desktop beyond the tabs: Contacts and Give feedback.
-  const account = !unpicked && identity && (
-    <DropdownMenu
-      id="account-menu"
-      ariaLabel={copy.accountMenu}
-      open={accountMenuOpen}
-      onClose={() => setAccountMenuOpen(false)}
-      align={phone ? "start" : "end"}
-      items={[
-        ...(phone
-          ? [
-              {
-                icon: NAV.contacts.icon,
-                label: NAV.contacts.label,
-                onSelect: () => go(NAV.contacts.path),
-              },
-            ]
-          : []),
-        { icon: "settings", label: copy.nav.settings, onSelect: () => go(NAV.settings.path) },
-        ...(phone
-          ? [
-              {
-                icon: "hearts-fill",
-                label: copy.nav.feedback,
-                onSelect: () => setFeedbackOpen(true),
-              },
-            ]
-          : []),
-        { icon: "logout", label: copy.logOut, onSelect: logOut },
-      ]}
-    >
-      {phone ? (
-        <TopNavIconButton
-          variant="brand"
-          icon="user-line"
-          ariaLabel={fmt(copy.accountMenuButton, { identity: identityLabel })}
-          hasPopup="menu"
-          expanded={accountMenuOpen}
-          controls={accountMenuOpen ? "account-menu" : undefined}
-          onClick={() => setAccountMenuOpen(!accountMenuOpen)}
-        />
-      ) : (
+  // On a desktop the plain pill opens the account menu: Settings and Log out. On a phone the account
+  // button at the start of the top bar opens Settings, which ends with Log out.
+  const account =
+    !unpicked &&
+    identity &&
+    (phone ? (
+      <TopNavIconButton
+        variant="brand"
+        icon="user-line"
+        ariaLabel={fmt(copy.settingsButton, { identity: identityLabel })}
+        onClick={() => go(NAV.settings.path)}
+      />
+    ) : (
+      <DropdownMenu
+        id="account-menu"
+        ariaLabel={copy.accountMenu}
+        open={accountMenuOpen}
+        onClose={() => setAccountMenuOpen(false)}
+        items={[
+          { icon: "settings", label: copy.nav.settings, onSelect: () => go(NAV.settings.path) },
+          { icon: "logout", label: copy.logOut, onSelect: logOut },
+        ]}
+      >
         <AccountPill
           name={identity.handle ?? `${identity.address.slice(0, 8)}…`}
           domain={identity.handle ? copy.identity.domain : copy.identity.noName}
@@ -488,9 +468,8 @@ export function SidebarLayout({
           menu={{ expanded: accountMenuOpen, controls: "account-menu" }}
           onClick={() => setAccountMenuOpen(!accountMenuOpen)}
         />
-      )}
-    </DropdownMenu>
-  )
+      </DropdownMenu>
+    ))
 
   const receiveButton = !unpicked && (
     <TopNavIconButton

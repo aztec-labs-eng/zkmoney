@@ -36,4 +36,12 @@ export default {
   recover: "Recover a deposit",
   clearData: "Clear local data",
   version: "V {version}",
+  profile: {
+    domain: ".zk.money",
+    subtitle: "Private by default",
+    yourCode: "Your code",
+    shareLink: "Share link",
+    copied: "Copied",
+  },
+  logOut: "Log out",
 } as const

@@ -131,27 +131,43 @@ export interface DestructiveActionButtonProps {
   title: string
   /** Trailing icon. Default "trash". */
   icon?: string
+  /**
+   * "leading" puts the icon in a pink disc before the label on a 60px outlined row, as Settings'
+   * "Log out". Default "trailing".
+   */
+  iconPosition?: "trailing" | "leading"
   onClick?: () => void
   className?: string
 }
 
-/** Full-width destructive action row — pink label + trailing icon on translucent pink surface. */
+/** Full-width destructive action row — pink label + icon on translucent pink surface. */
 export function DestructiveActionButton({
   title,
   icon = "trash",
+  iconPosition = "trailing",
   onClick,
   className,
 }: DestructiveActionButtonProps) {
+  const leading = iconPosition === "leading"
   return (
     <button
       type="button"
-      className={["zkm-btn-reset zkm-pressable zkm-destructive-btn", className]
+      className={[
+        "zkm-btn-reset zkm-pressable zkm-destructive-btn",
+        leading && "zkm-destructive-btn--leading",
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
       onClick={onClick}
     >
+      {leading && (
+        <span className="zkm-destructive-btn__badge" aria-hidden="true">
+          <Icon name={icon} size={18} />
+        </span>
+      )}
       <span>{title}</span>
-      <Icon name={icon} size={16} />
+      {!leading && <Icon name={icon} size={16} />}
     </button>
   )
 }

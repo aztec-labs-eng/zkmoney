@@ -27,6 +27,7 @@ export default {
   logOut: "Log out",
   accountMenu: "Account",
   accountMenuButton: "Account menu, {identity}",
+  settingsButton: "Settings, {identity}",
   quickNav: "Quick navigation",
   searchNav: "Search",
 } as const

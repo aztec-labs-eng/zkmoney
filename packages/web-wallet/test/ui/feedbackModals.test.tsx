@@ -10,10 +10,17 @@ vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
 import type { Session } from "@obsidion/front-core"
 import { SettingsScreen } from "../../src/ui/settings/SettingsScreen"
+import { ShellActionsContext } from "../../src/ui/shell/AppShell/AppShell"
 import usageDataCopy from "../../src/ui/parts/usageData.copy"
 import { openTestSession } from "../support/session"
 import { closeTestSession, pageRoot } from "../support/page"
 
+const shellActions = {
+  openReceive: () => {},
+  openScanner: () => {},
+  scannerAvailable: false,
+  logOut: () => {},
+}
 let host: HTMLDivElement
 let root: Root
 let session: Session
@@ -78,7 +85,9 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <MemoryRouter>
-        <SettingsScreen />
+        <ShellActionsContext.Provider value={shellActions}>
+          <SettingsScreen />
+        </ShellActionsContext.Provider>
       </MemoryRouter>,
     ),
   )

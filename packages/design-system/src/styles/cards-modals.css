@@ -1815,13 +1815,17 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
   min-width: 210px;
-  padding: var(--space-8);
+  overflow: hidden;
   border: 1px solid var(--border-solid);
   border-radius: var(--radius-12);
   background: var(--surface-menu);
   box-shadow: var(--shadow-menu);
+}
+/* A hovered item's highlight runs to the menu's edges. */
+.zkm-dropdown__menu .zkm-dropdown__item {
+  padding-inline: var(--space-16);
+  border-radius: 0;
 }
 .zkm-dropdown__menu--start {
   right: auto;
@@ -3836,6 +3840,90 @@
 .zkm-filter-panel__action:focus-visible,
 .zkm-active-filter:focus-visible,
 .zkm-active-filters__clear:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+.zkm-profile-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-16);
+  width: 100%;
+  padding-top: var(--space-8);
+}
+.zkm-profile-header__identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+  max-width: 100%;
+}
+.zkm-profile-header__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-brand);
+  color: #fff;
+}
+.zkm-profile-header__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-display);
+  text-align: center;
+}
+.zkm-profile-header__name {
+  max-width: 100%;
+  color: var(--text-secondary);
+  font-size: var(--font-size-18);
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.zkm-profile-header__name strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+.zkm-profile-header__subtitle {
+  color: var(--text-secondary);
+  font-size: var(--font-size-13);
+  line-height: 18px;
+}
+.zkm-profile-header__actions {
+  display: flex;
+  gap: var(--space-10);
+  width: 100%;
+}
+.zkm-profile-header__action {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  min-width: 0;
+  height: 40px;
+  border-radius: var(--radius-full);
+  background: rgba(var(--ink-rgb), 0.08);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: var(--font-size-14);
+  font-weight: 600;
+  line-height: 18px;
+  transition: background-color 0.15s ease;
+}
+.zkm-profile-header__action:hover {
+  background: rgba(var(--ink-rgb), 0.12);
+}
+.zkm-profile-header__action:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;
 }

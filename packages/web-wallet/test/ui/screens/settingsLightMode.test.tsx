@@ -5,10 +5,17 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Session } from "@obsidion/front-core"
 import { SettingsScreen } from "../../../src/ui/settings/SettingsScreen"
+import { ShellActionsContext } from "../../../src/ui/shell/AppShell/AppShell"
 import copy from "../../../src/ui/settings/SettingsScreen.copy"
 import { openTestSession } from "../../support/session"
 import { closeTestSession, pageRoot } from "../../support/page"
 
+const shellActions = {
+  openReceive: () => {},
+  openScanner: () => {},
+  scannerAvailable: false,
+  logOut: () => {},
+}
 let host: HTMLDivElement
 let root: Root
 let session: Session
@@ -30,7 +37,9 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <MemoryRouter>
-        <SettingsScreen />
+        <ShellActionsContext.Provider value={shellActions}>
+          <SettingsScreen />
+        </ShellActionsContext.Provider>
       </MemoryRouter>,
     ),
   )

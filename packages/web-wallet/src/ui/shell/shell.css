@@ -382,11 +382,9 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
   max-height: 60dvh;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--space-8);
   border: 1px solid var(--border-solid);
   border-radius: var(--radius-12);
   background: var(--surface-menu);
@@ -398,8 +396,7 @@
   gap: var(--space-12);
   width: 100%;
   box-sizing: border-box;
-  padding: var(--space-12);
-  border-radius: var(--radius-12);
+  padding: var(--space-12) var(--space-16);
   transition: background-color 0.15s ease;
 }
 /* Stays in view at the foot of the results while they scroll. */
@@ -6463,7 +6460,7 @@ details[open] .ww-withdraw__warning-chevron {
     box-sizing: border-box;
   }
   .ww-shell .ww-search__row {
-    padding: 8px 4px;
+    padding: var(--space-8) var(--space-16);
     box-sizing: border-box;
     text-align: left;
   }

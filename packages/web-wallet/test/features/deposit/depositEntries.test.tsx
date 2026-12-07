@@ -103,7 +103,12 @@ describe("the ways into the deposit, over an unfunded registration", () => {
       "/receive",
       // Receive reads the shell's Scan entry point; the shell itself is mobileShell's.
       <ShellActionsContext.Provider
-        value={{ openReceive: () => {}, openScanner: () => {}, scannerAvailable: false }}
+        value={{
+          openReceive: () => {},
+          openScanner: () => {},
+          scannerAvailable: false,
+          logOut: () => {},
+        }}
       >
         <ReceiveScreen />
       </ShellActionsContext.Provider>,
