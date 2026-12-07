@@ -1,4 +1,9 @@
-import { NO_SHEET, settle, view, type PresenceState } from "../../../../design/mobile/sheetPresence.ts"
+import {
+  NO_SHEET,
+  settle,
+  view,
+  type PresenceState,
+} from "../../../../design/mobile/sheetPresence.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { NO_PAGE_SHEET, sheetAfter, type PageSheets, type SheetChange } from "./sheet.ts"
