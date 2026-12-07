@@ -357,6 +357,11 @@ describe("verifiedAddresses", () => {
       true,
       true,
     ])
+
+    // A sweep puts the last one back ahead of the two still waiting.
+    await swept(page.store, LAST, "7")
+    await page.run()
+    expect(world.to.slice(6)).toEqual([LAST])
   })
 
   it.each(["authorize", "log", "outbox"])(

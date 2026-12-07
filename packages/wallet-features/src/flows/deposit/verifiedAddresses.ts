@@ -347,9 +347,12 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
             const rule = { kept: kept.has(record), limit, renewWithin: deps.renewWithin, opened }
             return { record, next: nextStep(record, state, now, rule) }
           })
-        // A read serves an address with no broadcast landed before one that waits for its Outbox
-        // witness, which can take an epoch's proof or never come.
-        const waits = ({ next }: (typeof steps)[number]) => (next.witness?.log?.landed ? 1 : 0)
+        // A read serves an address with no broadcast landed, or swept since its last, before one
+        // that waits for its Outbox witness, which can take an epoch's proof or never come.
+        const waits = ({ record, next }: (typeof steps)[number]) => {
+          const log = next.witness?.log
+          return log?.landed && !sweptSince(record, log) ? 1 : 0
+        }
         for (const { record, next } of steps.sort((a, b) => waits(a) - waits(b))) {
           if (next.authorize) {
             const deadline = await deps.authorizedUntil(now, signal)
