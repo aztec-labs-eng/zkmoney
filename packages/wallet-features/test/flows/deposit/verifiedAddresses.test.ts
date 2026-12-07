@@ -92,6 +92,8 @@ function chain() {
   let hung!: () => void
   const state = {
     held: { kind: "none" } as HeldWitness,
+    /** What L1 holds for one authorization, by its Operation, in place of `held`. */
+    heldBy: {} as Record<string, HeldWitness>,
     /** Witness reads so far: each is a round of node and L1 calls. */
     reads: 0,
     credential: A_MONTH as HeldCredential | null,
@@ -170,10 +172,10 @@ function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>) {
   }
   const task = verifiedAddresses({
     ...deps,
-    witness: () => ({
+    witness: (authorization) => ({
       read: async () => {
         world.state.reads++
-        return world.state.held
+        return world.state.heldBy[authorization] ?? world.state.held
       },
     }),
     l1ChainId: 31337,
@@ -364,6 +366,23 @@ describe("verifiedAddresses", () => {
     for (let run = 0; run < 3; run++) await page.run()
 
     expect((await newest(page.store)).map((a) => a?.log?.landed)).toEqual([true, true, true])
+  })
+
+  it("reads each waiting address in turn, so one whose Outbox witness never comes holds none back", async () => {
+    const world = chain()
+    world.state.held = LOG
+    const page = openPage(await pooled(SIPA, NEXT, LAST), world)
+    await page.opened()
+    for (let run = 0; run < 3; run++) await page.run()
+    const [, , last] = await newest(page.store)
+    world.state.heldBy[last!.operationId] = OUTBOX
+
+    for (let run = 0; run < 3; run++) {
+      world.state.now += 30_000
+      await page.run()
+    }
+
+    expect((await newest(page.store)).map((a) => !!a?.outbox?.landed)).toEqual([false, false, true])
   })
 
   it.each(["authorize", "log", "outbox"])(

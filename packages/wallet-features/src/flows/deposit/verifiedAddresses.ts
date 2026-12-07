@@ -180,6 +180,12 @@ export async function findSentAuthorization(
   throw new WalletError("invariant", `verifiedAddresses: ${authorization} was not sent`)
 }
 
+/** `items` from the `turn`th on, wrapping round. */
+function rotated<T>(items: readonly T[], turn: number): T[] {
+  const start = items.length ? turn % items.length : 0
+  return [...items.slice(start), ...items.slice(0, start)]
+}
+
 /** Sends one step as a background Operation, saving `event` and the hash in one write. */
 function sendStep<A extends unknown[]>(
   { session, db, store }: Pick<VerifiedAddressesDeps, "session" | "db" | "store">,
@@ -259,6 +265,9 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
       const set = verifiedSipaSet(routes.bridge.tuple, routes)
       const account = keys.recipient.toString()
       const sends = deps.sends(wallet, keys)
+      // Each cadence starts a group's reads one record on, so no read that never advances holds
+      // the others back.
+      const turn = Math.floor(page.now() / CADENCE_MS)
       /** A credential read that failed: no authorization follows it, and the run fails at its end. */
       let unread: { reason: unknown } | undefined
       const until = async (now: number) => {
@@ -283,7 +292,13 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         // witness, which can take an epoch's proof or never come.
         const waits = ({ next }: (typeof steps)[number]) =>
           next?.kind === "witness" && next.authorization.log?.landed ? 1 : 0
-        for (const { record, next } of steps.sort((a, b) => waits(a) - waits(b))) {
+        const order = [0, 1].flatMap((group) =>
+          rotated(
+            steps.filter((s) => waits(s) === group),
+            turn,
+          ),
+        )
+        for (const { record, next } of order) {
           if (next?.kind === "authorize") {
             const deadline = await until(now)
             if (deadline === undefined) continue
