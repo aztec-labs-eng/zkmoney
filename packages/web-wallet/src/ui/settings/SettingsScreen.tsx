@@ -94,7 +94,7 @@ function Section({
 }
 
 /**
- * Settings: on a phone the account and its Your code and Share link first; the feedback cards; General,
+ * Settings: on a phone no title, and the account and its Your code and Share link first; the feedback cards; General,
  * Security, Payment requests, Others, Socials and Advanced; then Log out.
  */
 export function SettingsScreen() {
@@ -146,7 +146,7 @@ export function SettingsScreen() {
 
   return (
     <div className={styles.page} data-testid="settings">
-      <PageHeader title={copy.title} />
+      {!phone && <PageHeader title={copy.title} />}
       {phone && identity && (
         <ProfileHeader
           name={handle ?? shortAddr(identity.address)}

@@ -276,9 +276,13 @@ const ICONS: Record<IconName, IconDef> = {
     content: <path d="M3 5h18v2H3zM3 11h18v2H3zM3 17h18v2H3z" />,
   },
   "logout": {
-    viewBox: "0 0 19 20",
+    viewBox: "0 0 18 18",
+    stroke: true,
     content: (
-      <path d="M1 20C0.44772 20 0 19.5523 0 19V1C0 0.44772 0.44772 0 1 0H15C15.5523 0 16 0.44772 16 1V4H14V2H2V18H14V16H16V19C16 19.5523 15.5523 20 15 20H1ZM14 14V11H7V9H14V6L19 10L14 14Z" />
+      <path
+        strokeWidth={1.7}
+        d="M7 3H4C3.45 3 3 3.45 3 4V14C3 14.55 3.45 15 4 15H7M12 12.5L15.5 9L12 5.5M15.5 9H7"
+      />
     ),
   },
   "arrow-right": {
