@@ -268,6 +268,32 @@ describe("verifiedAddresses", () => {
     expect(world.sent.map((s) => s.step)).toEqual(["authorize", "log", "outbox"])
   })
 
+  it("broadcasts under the live authorization once its renewal failed and no credential covers another", async () => {
+    const backend = await pooled()
+    const world = chain()
+    const first = openPage(backend, world)
+    await first.opened()
+    await first.run()
+    world.state.now = verifiedDeadline(NOW) * 1000 - DAY_MS
+    world.state.failOn = "authorize"
+    await first.run()
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "authorize"])
+    first.runtime.stop()
+
+    world.state.credential = { validUntil: verifiedDeadline(world.state.now) - 1 }
+    world.state.held = LOG
+    const second = openPage(backend, world)
+    await second.opened()
+    await second.run()
+
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "authorize", "log"])
+    expect(await second.ready()).toEqual({
+      kind: "ready",
+      address: SIPA,
+      deadline: verifiedDeadline(NOW),
+    })
+  })
+
   it("broadcasts while the credential cannot be read, and authorizes on its cadence once it can", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     const world = chain()

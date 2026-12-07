@@ -182,8 +182,8 @@ function authorizationDue(
 
 /**
  * What `record` needs `verifiedAddresses` to do at `now`: a new authorization, a witness read for
- * its newest, or both, in that order. The witness read stands whether or not the authorization can
- * be made.
+ * its newest authorized one, or both, in that order. The witness read stands whether or not the
+ * authorization can be made.
  */
 function nextStep(
   record: SipaDeposit,
@@ -202,7 +202,7 @@ function nextStep(
   const authorize = authorizationDue(record, authorized, now, rule)
     ? { until: authorized?.deadline }
     : undefined
-  if (!authorized || authorized !== newest) return { authorize }
+  if (!authorized) return { authorize }
   const jobs = [authorized.log, authorized.outbox]
   if (jobs.some((job) => job && !job.landed && !ended(state(job.operationId)))) return { authorize }
   return { authorize, witness: authorized.outbox?.landed ? undefined : authorized }
@@ -328,18 +328,22 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
   const { session, store } = deps
   const { operations, page } = session
 
-  /** Marks every step whose Operation settled. */
-  const settle = async (records: readonly SipaDeposit[], state: (id: string) => OperationState) => {
-    for (const record of records) {
-      const newest = record.verified?.authorizations.at(-1)
-      const steps = newest ? [newest, newest.log, newest.outbox] : []
-      for (const step of steps)
-        if (step && state(step.operationId) === "settled")
-          await store.apply(record.sipaAddress, {
-            type: "verifiedSettled",
-            operationId: step.operationId,
-          })
-    }
+  /** Marks every step of a live authorization whose Operation settled. */
+  const settle = async (
+    records: readonly SipaDeposit[],
+    state: (id: string) => OperationState,
+    now: number,
+  ) => {
+    for (const record of records)
+      for (const authorization of record.verified?.authorizations ?? []) {
+        if (authorization.deadline * 1000 <= now) continue
+        for (const step of [authorization, authorization.log, authorization.outbox])
+          if (step && state(step.operationId) === "settled")
+            await store.apply(record.sipaAddress, {
+              type: "verifiedSettled",
+              operationId: step.operationId,
+            })
+      }
   }
 
   return task("verifiedAddresses", {
@@ -362,8 +366,8 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
       const step = async (): Promise<boolean> => {
         const ops = await loadRecords(operations.view)
         const state = (id: string) => ops.find((r) => r.operationId === id)?.state
-        await settle(await loadRecords(store.view), state)
         const now = page.now()
+        await settle(await loadRecords(store.view), state, now)
         // A credential read that fails leaves the authorizations to a later run, and the witness
         // reads go on.
         let covered: Promise<number | undefined> | undefined
