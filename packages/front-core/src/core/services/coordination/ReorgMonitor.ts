@@ -42,7 +42,7 @@ export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
   Transfers,
-  "where" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
+  "where" | "allByHash" | "apply" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgOperationStore = Pick<Operations, "view" | "apply">
@@ -127,7 +127,8 @@ export class ReorgMonitor {
 
     // --- Activity rows: every txHash-bearing row across all kinds, including
     // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
-    // submit and carry no receipt to reconcile.
+    // submit and carry no receipt to reconcile. A transaction's rows move together, so one of
+    // them stands for it.
     const txStore = this.deps.transactionStorage
     if (txStore) {
       const [recent, pending] = await Promise.all([
@@ -142,7 +143,8 @@ export class ReorgMonitor {
           tx.detailedStatus !== QueueStatus.CANCELLED &&
           stampedOn(tx, networkId),
       )
-      for (const row of rows) {
+      const byTx = new Map(rows.map((row) => [row.txHash.toLowerCase(), row]))
+      for (const row of byTx.values()) {
         push(() => this.reconcileTxRow(txStore, row, fetchReceipt, summary))
       }
     }
@@ -213,14 +215,14 @@ export class ReorgMonitor {
         (receipt.blockNumber !== undefined && row.blockNumber !== receipt.blockNumber) ||
         (receipt.blockHash !== undefined && row.blockHash !== receipt.blockHash)
       if (!changed) return
-      const current = await store.byHash(txHash)
-      if (!current) return
-      await store.apply(current.id, {
-        type: "anchored",
-        tier,
-        blockNumber: receipt.blockNumber,
-        blockHash: receipt.blockHash,
-      })
+      for (const current of await store.allByHash(txHash)) {
+        await store.apply(current.id, {
+          type: "anchored",
+          tier,
+          blockNumber: receipt.blockNumber,
+          blockHash: receipt.blockHash,
+        })
+      }
     }
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {

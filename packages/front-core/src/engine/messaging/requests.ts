@@ -254,6 +254,13 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
 const lower = (value: string | undefined) => value?.toLowerCase()
 
 /**
+ * A deposit payment's identity: its address and its sweep's hash, else its inbox index. One
+ * transaction can sweep several addresses, so its hash alone names no one payment.
+ */
+const paymentKey = (d: SipaEvidence) =>
+  `${d.sipaAddress.toLowerCase()}:${lower(d.sweepTxHash) ?? d.inboxIndex ?? ""}`
+
+/**
  * The clock skew a deposit's funding time, chain time, tolerates against a request's `createdAt`,
  * the device's time at mint.
  */
@@ -265,7 +272,8 @@ export const FUNDING_SKEW_MS = 2 * 60_000
  * `Transfer.meta` has not failed. An outgoing one is paid by a receive carrying its id, from its
  * contact when it names one, that covers the token and amount. A claimed deposit to a request
  * link's address pays one request there: the oldest live one, else the newest cancelled one, and no
- * request whose payment another already counts. An edit mints another request at the same address
+ * request whose payment another already counts. Each address's deposit is a payment of its own, even
+ * when one transaction swept several addresses. An edit mints another request at the same address
  * and cancels the one it replaces, which a paid request refuses, so two live requests there mean the
  * older was paid first. A request minted after the deposit was funded takes it only when none minted
  * before can. A request a deposit pays names that payment.
@@ -303,37 +311,43 @@ export function resolveRequests(
     if (receive) paid.set(request.id, receive.txHash)
   }
 
-  const used = new Set([...paid.values()].flatMap((hash) => (hash ? [hash.toLowerCase()] : [])))
   const addresses = new Set(stored.flatMap((r) => (r.sipaAddress ? [lower(r.sipaAddress)] : [])))
   const deposits = payments.deposits
     .filter((d) => addresses.has(d.sipaAddress.toLowerCase()))
     .flatMap(sipaPayments)
-  const known = new Set(
-    deposits.flatMap((d) => (d.sweepTxHash ? [d.sweepTxHash.toLowerCase()] : [])),
-  )
   const receives = new Set(
     payments.rows.flatMap((tx) =>
       tx.action === "receive" && tx.txHash ? [tx.txHash.toLowerCase()] : [],
     ),
   )
   const paidBy = new Map<string, SipaEvidence>()
-  // A migrated paid request counts the payment its hash names. One whose hash no payment here
-  // carries holds the earliest payment at its address, unless an L2 receive carries it.
-  const held = new Set<SipaEvidence>()
+  /** The deposit payments a request counts, by `paymentKey`. */
+  const counted = new Set<string>()
+  /** The migrated paid links: each counts a payment at its own address, never one elsewhere. */
+  const migratedLinks = new Set<string>()
+  // A migrated paid link counts the payment at its address that its hash names, else the earliest
+  // payment there that no other counts, unless an L2 receive carries its hash.
   for (const r of stored) {
     const hash = lower(r.fulfillmentTxHash) ?? ""
     if (r.status !== "paid" || !r.sipaAddress || receives.has(hash)) continue
+    migratedLinks.add(r.id)
     const address = r.sipaAddress.toLowerCase()
-    const payment = known.has(hash)
-      ? deposits.find((d) => lower(d.sweepTxHash) === hash)
-      : deposits.find((d) => !held.has(d) && d.sipaAddress.toLowerCase() === address)
+    const here = deposits.filter((d) => d.sipaAddress.toLowerCase() === address)
+    const payment =
+      here.find((d) => lower(d.sweepTxHash) === hash) ??
+      here.find((d) => !counted.has(paymentKey(d)))
     if (!payment) continue
-    if (!known.has(hash)) held.add(payment)
+    counted.add(paymentKey(payment))
     paidBy.set(r.id, payment)
   }
+  // Any other payment's hash: a deposit swept in that transaction is that payment.
+  const used = new Set(
+    [...paid].flatMap(([id, hash]) => (hash && !migratedLinks.has(id) ? [hash.toLowerCase()] : [])),
+  )
   const rank = (r: StoredRequest) => (r.status === "cancelled" ? 0 : 1)
   for (const record of deposits) {
-    if (held.has(record)) continue
+    const key = paymentKey(record)
+    if (counted.has(key)) continue
     const txHash = record.sweepTxHash
     const address = record.sipaAddress.toLowerCase()
     const consumed = txHash
@@ -357,7 +371,7 @@ export function resolveRequests(
     if (!request) continue
     paid.set(request.id, txHash)
     paidBy.set(request.id, record)
-    if (txHash) used.add(txHash.toLowerCase())
+    counted.add(key)
   }
 
   return stored.map(({ status, ...request }) => {
@@ -386,16 +400,21 @@ export function receivesForRequest(
   )
 }
 
-/** The receive that paid a fulfilled request, when one did. */
+/**
+ * The receive that paid a fulfilled request, when one did: of a transaction's receives, the one
+ * carrying the request's id.
+ */
 export function fulfillingReceive(
-  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  request: Pick<PaymentRequest, "id" | "fulfillmentTxHash">,
   rows: readonly Transaction[],
 ): TokenTransaction | undefined {
   const hash = lower(request.fulfillmentTxHash)
   if (!hash) return undefined
-  return rows.find(
+  const paying = rows.filter(
     (row): row is TokenTransaction => row.action === "receive" && lower(row.txHash) === hash,
   )
+  const id = request.id.toLowerCase()
+  return paying.find((row) => lower(row.requestId) === id) ?? paying[0]
 }
 
 /**

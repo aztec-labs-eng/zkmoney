@@ -7,6 +7,7 @@ import {
   scannedRow,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import type { MemoryBackend } from "../../../src/engine/store/memoryBackend"
+import type { TokenTransaction } from "../../../src/types/transactions"
 import { syncCatchUp } from "../../../src/engine/store/catchUp"
 import {
   ALICE,
@@ -128,17 +129,42 @@ describe("TransferEventScanner", () => {
     expect(h.registered).toEqual([])
   })
 
-  it("skips self-transfers, other accounts' transfers, and already-stored hashes", async () => {
+  it("skips self-transfers, other accounts' transfers, and already-stored events", async () => {
     const h = harness({
       events: [
         event({ from: ME, txHash: "0x" + "02".repeat(32) }),
         event({ from: ALICE, to: MALLORY, txHash: "0x" + "03".repeat(32) }),
         event(),
-        event(),
       ],
     })
     await h.pass()
+    await h.pass()
     expect(h.adds).toHaveLength(1)
+  })
+
+  it("files every Transfer event of one transaction once, whichever files first", async () => {
+    const [A, B] = ["0x" + "0a".repeat(32), "0x" + "0b".repeat(32)]
+    let fail = true
+    const h = harness({
+      events: [
+        event({ amount: "100", requestId: A }),
+        event({ from: MALLORY, senderTag: undefined, amount: "200", requestId: B, memo: "b" }),
+      ],
+      resolve: async () => {
+        if (fail) throw new Error("registry down")
+        return { l2Address: ALICE }
+      },
+    })
+    await h.pass()
+    expect(h.adds.map((a) => a.requestId)).toEqual([B])
+    fail = false
+    await h.pass()
+    await h.pass()
+    const rows = (await h.transfers.all()) as TokenTransaction[]
+    expect(rows.map((r) => [r.txHash, r.requestId, r.amountAtomic, r.memo]).sort()).toEqual([
+      [event().txHash, A, 100n, undefined],
+      [event().txHash, B, 200n, "b"],
+    ])
   })
 
   it("skips transfers with the wallet's other account, either way", async () => {
@@ -270,7 +296,10 @@ describe("TransferEventScanner", () => {
     // The paylink escrow pays its claimant with the same token `transfer`, so a claim lands here
     // as an ordinary incoming Transfer. Matching only send/receive rows would file it twice.
     const claimHash = "0x" + "01".repeat(32)
-    const h = harness({ events: [event({ txHash: claimHash })], otherRowHashes: [claimHash] })
+    const h = harness({
+      events: [event({ txHash: claimHash }), event({ txHash: claimHash, amount: "1" })],
+      otherRowHashes: [claimHash],
+    })
     await h.pass()
     expect(h.adds).toHaveLength(0)
   })

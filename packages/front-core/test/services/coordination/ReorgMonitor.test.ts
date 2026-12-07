@@ -16,6 +16,7 @@ import {
 } from "../../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
+import type { TokenTransaction } from "../../../src/types/transactions"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 
@@ -171,6 +172,52 @@ describe("ReorgMonitor.runPass", () => {
 
     expect((await rowByHash(TX)).status).toBe("failed")
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
+  })
+
+  it("moves a transaction's transfers together, reading its receipt once", async () => {
+    const { chain, outcomes, deps } = setup()
+    const received = (amountAtomic: bigint) =>
+      scannedRow({
+        amountAtomic,
+        txHash: TX,
+        from: "@alice",
+        senderL2Address: "0xa11ce",
+        to: "0xme",
+        token: sampleToken(),
+        timestamp: Date.now(),
+        blockNumber: 42,
+        networkId: NET,
+      })
+    await transfers.record(received(1n))
+    await transfers.record(received(2n), { event: 1 })
+    const read = async () =>
+      (await transfers.allByHash(TX)).map((row) => {
+        const { amountAtomic, status, reorgEpoch, blockNumber, tier } = row as TokenTransaction
+        return [amountAtomic, status, reorgEpoch, blockNumber, tier]
+      })
+    chain.script(TX, { status: "dropped" })
+
+    const summary = await runPass(deps)
+
+    expect(summary.checked).toBe(1)
+    expect(await read()).toEqual([
+      [1n, "failed", 1, 42, undefined],
+      [2n, "failed", 1, 42, undefined],
+    ])
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
+
+    chain.script(TX, {
+      status: "proposed",
+      blockNumber: 50,
+      blockHash: "0xb50",
+      executionResult: "success",
+    })
+    await runPass(deps)
+
+    expect(await read()).toEqual([
+      [1n, "success", 1, 50, "proposed"],
+      [2n, "success", 1, 50, "proposed"],
+    ])
   })
 
   it("rows on a foreign network are untouched — no receipt fetch, no writes", async () => {

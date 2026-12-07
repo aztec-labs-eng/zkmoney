@@ -413,7 +413,7 @@ export interface PaidLinkPayer {
 
 /** Who paid a request link, from the receive that paid it. */
 export function payerForPaidLink(
-  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  request: Pick<PaymentRequest, "id" | "fulfillmentTxHash">,
   rows: readonly Transaction[],
   contacts: readonly ContactRow[],
 ): PaidLinkPayer | undefined {

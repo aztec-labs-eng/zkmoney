@@ -26,6 +26,9 @@ const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)
 const REQ = "0x" + "0c".repeat(32)
 const SIPA = "0xabcdef0123456789abcdef0123456789abcdef01"
+const OTHER_SIPA = "0x1234567890abcdef1234567890abcdef12345678"
+/** One Ethereum transaction that swept two deposit addresses. */
+const BATCH = "0xbatch"
 
 const request = (over: Partial<StoredRequest> = {}): StoredRequest => ({
   id: REQ,
@@ -425,6 +428,30 @@ describe("resolveRequests", () => {
     )
     expect(paid.b.status).toBe("pending")
   })
+
+  it("pays each link from its own address when one transaction sweeps both", () => {
+    const links = [
+      request({ id: "a", kind: "link", contactTag: "", sipaAddress: SIPA }),
+      request({ id: "b", kind: "link", contactTag: "", sipaAddress: OTHER_SIPA }),
+    ]
+    const batch = [
+      deposit({ inboxIndex: "6", sweepTxHash: BATCH }),
+      deposit({ sipaAddress: OTHER_SIPA, inboxIndex: "7", sweepTxHash: BATCH }),
+    ]
+    for (const deposits of [batch, [...batch].reverse()]) {
+      const read = resolve(links, [], deposits)
+      expect(read.a).toMatchObject({
+        status: "fulfilled",
+        fulfillmentTxHash: BATCH,
+        paidByDeposit: { sipaAddress: SIPA, inboxIndex: "6" },
+      })
+      expect(read.b).toMatchObject({
+        status: "fulfilled",
+        fulfillmentTxHash: BATCH,
+        paidByDeposit: { sipaAddress: OTHER_SIPA, inboxIndex: "7" },
+      })
+    }
+  })
 })
 
 describe("a request paid before payments were read from the chain", () => {
@@ -498,6 +525,27 @@ describe("a request paid before payments were read from the chain", () => {
     expect(resolved.next).toMatchObject({ status: "fulfilled", fulfillmentTxHash: "0xsweep2" })
     expect(resolved.later.status).toBe("cancelled")
   })
+
+  it("keeps the deposit at its own address when one transaction swept another link's too", async () => {
+    const link = (id: string, sipaAddress: string) =>
+      request({ id, kind: "link", contactTag: "", sipaAddress })
+    const stored = await migrated([
+      { ...link("a", SIPA), status: "fulfilled", fulfillmentTxHash: BATCH },
+      link("b", OTHER_SIPA),
+    ])
+    const batch = [
+      deposit({ inboxIndex: "6", sweepTxHash: BATCH }),
+      deposit({ sipaAddress: OTHER_SIPA, inboxIndex: "7", sweepTxHash: BATCH }),
+    ]
+    for (const deposits of [batch, [...batch].reverse()]) {
+      const resolved = resolve(stored, [], deposits)
+      expect(resolved.a.paidByDeposit).toEqual({ sipaAddress: SIPA, inboxIndex: "6" })
+      expect(resolved.b).toMatchObject({
+        status: "fulfilled",
+        paidByDeposit: { sipaAddress: OTHER_SIPA, inboxIndex: "7" },
+      })
+    }
+  })
 })
 
 describe("payersToApprove", () => {
@@ -507,6 +555,18 @@ describe("payersToApprove", () => {
   it("names the sender of the receive that paid an outgoing request, per request", () => {
     expect(payers([request()], [receive()])).toEqual([{ requestId: REQ, payer: "0xalice" }])
     expect(payers([request({ status: "cancelled" })], [receive()])).toHaveLength(1)
+  })
+
+  it("names each request's own payer when one transaction paid two", () => {
+    const rows = [
+      receive({ id: TX, requestId: "a", senderL2Address: "0xalice" }),
+      receive({ id: `${TX}:1`, requestId: "b", senderL2Address: "0xbob", from: "bob" }),
+    ]
+    const requests = [request({ id: "a" }), request({ id: "b", contactTag: "bob" })]
+    expect(payers(requests, rows)).toEqual([
+      { requestId: "a", payer: "0xalice" },
+      { requestId: "b", payer: "0xbob" },
+    ])
   })
 
   it("names nobody for a recorded approval, an unpaid, incoming, or deposit-paid request", () => {
