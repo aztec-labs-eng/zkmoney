@@ -182,8 +182,8 @@ function authorizationDue(
 
 /**
  * What `record` needs `verifiedAddresses` to do at `now`: a new authorization, a witness read for
- * its newest authorized one, or both, in that order. The witness read stands whether or not the
- * authorization can be made.
+ * its newest authorized one, or both. With both, the authorization goes first, and the witness is
+ * read only when the authorization cannot be made.
  */
 function nextStep(
   record: SipaDeposit,
