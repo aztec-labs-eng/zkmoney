@@ -558,6 +558,7 @@ describe("openActivity", () => {
       contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
       chainClock: chainClock.readonly,
       clock: memoryStore(1).readonly,
+      savings: memoryStore({}).readonly,
     })
     return { activity, chainClock }
   }
@@ -693,6 +694,7 @@ describe("openActivity", () => {
       contacts,
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
+      savings: memoryStore({}).readonly,
     })
     const off = activity.chats.subscribe(() => {})
     expect(activity.chats.get().nonContact).toEqual([])
@@ -730,6 +732,7 @@ describe("openActivity", () => {
       contacts,
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
+      savings: memoryStore({}).readonly,
     })
     const off = activity.asks.subscribe(() => {})
     expect(activity.asks.get()).toEqual([])

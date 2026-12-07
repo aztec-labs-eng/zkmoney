@@ -37,6 +37,7 @@ export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
+export type * from "./protocol/savings"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
 export type * from "./protocol/stores"
@@ -83,8 +84,10 @@ export type * from "./protocol/withdraw"
  * which `notificationsAction` marks read with `openRequest` and clears with `dismissRequest`.
  * Version 24 adds a request notice's `requestId`, and a contact's reminder as its own notice.
  * Version 25 adds a request's `counterparty` to Activity, the contact it was sent to.
+ * Version 26 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
+ * the `savingsMove` Activity item, a move between the wallet and Savings.
  */
-export type ProtocolVersion = 25
+export type ProtocolVersion = 26
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

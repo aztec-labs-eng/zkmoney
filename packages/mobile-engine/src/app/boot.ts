@@ -167,6 +167,8 @@ export async function bootWallet(
       {
         assets: profile.version.assets ?? [],
         portals: profile.version.portals,
+        holdings: profile.version.holdings,
+        holdingCopy: profile.version.holdingCopy ?? {},
       },
       profile.profile.shared.rollupVersion,
       node,

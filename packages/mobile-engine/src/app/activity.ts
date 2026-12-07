@@ -26,6 +26,8 @@ import {
   type SipaDeposit,
   type TokenTransaction,
   type Transaction,
+  type Arriving,
+  type HoldingPrice,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
@@ -46,6 +48,7 @@ import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "..
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
 import type { ContactAsk } from "./requestNotices"
+import { savingsMoveRow, type SavingsFeedContext } from "./savings"
 
 export interface ActivityDeps {
   /** The Session's feed: its rows, links, requests, deposits and operations. */
@@ -65,6 +68,8 @@ export interface ActivityDeps {
   clock: ReadonlyStore<number>
   /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
   chainClock: ChainClock
+  /** What the feed reads of Savings: the holdings' prices and when each balance was read. */
+  savings: ReadonlyStore<SavingsFeedContext>
 }
 
 export interface AccountActivity {
@@ -80,9 +85,21 @@ export interface AccountActivity {
   asked: ReadonlyStore<string[] | undefined>
   /** The paylink this account made that `list` names `id`. */
   madeLink(id: string): PaylinkRecord | undefined
+  /** What each balance is owed but does not hold yet, such as a move's money on its way to Savings. */
+  arriving: ReadonlyStore<Arriving>
 }
 
 const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+
+const sameAmounts = (a: ReadonlyMap<string, bigint>, b: ReadonlyMap<string, bigint>) =>
+  a.size === b.size && [...a].every(([id, amount]) => b.get(id) === amount)
+
+/** The same money on its way, so a feed change elsewhere posts no new Savings figure. */
+const sameArriving = (a: Arriving, b: Arriving) =>
+  a.main === b.main &&
+  a.savings === b.savings &&
+  sameAmounts(a.savingsInto, b.savingsInto) &&
+  sameAmounts(a.vaultSwapping, b.vaultSwapping)
 
 /** A reminder's notice id, which carries its time, so a newer reminder is a new notice. */
 const reminderId = (requestId: string, remindedAt: number) => `${requestId}:reminder:${remindedAt}`
@@ -95,10 +112,11 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // Each poll reads a new time, and only a new block's moves the seconds.
   const chainNowSec = derived([deps.chainClock], chainSeconds)
   const read = derived(
-    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec] as const,
-    (sources, book, { records }, nowSec) => {
+    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec, deps.savings] as const,
+    (sources, book, { records }, nowSec, savings) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
+        ...savings,
         contacts: { rows: contacts, hydrated, failed },
         registrations: { records, ...(deps.tag && { handle: deps.tag }) },
         account: accountAddress,
@@ -111,6 +129,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         { rows: sources.rows.records, contacts },
         (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
         deps.links.origin,
+        savings.holdingPrices,
       )
       const current = hydrated && !failed ? contacts : undefined
       return { sources, book: book.records, contacts: current, feed, items }
@@ -205,6 +224,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
       return item?.kind === "link" ? item.link : undefined
     },
+    arriving: derived([read], ({ feed }) => feed.arriving, sameArriving),
   }
 }
 
@@ -248,6 +268,8 @@ export function activityItems(
   shareUrl: (stored: string) => string = (stored) => stored,
   /** The web wallet, which recovers a deposit no sweep can move. */
   webWallet?: string,
+  /** Each holding's price by id, which values a Savings move's shares. */
+  holdingPrices: ReadonlyMap<string, HoldingPrice> = new Map(),
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -407,6 +429,10 @@ export function activityItems(
           },
         ]
       }
+      case "move":
+        return [
+          { ...base, ...savingsMoveRow(item, holdingPrices), ...onChain(item.burn?.l2TxHash) },
+        ]
       default:
         return []
     }

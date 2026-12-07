@@ -1,0 +1,236 @@
+import type {
+  HoldingPrice,
+  MoveItem,
+  MoveRecord,
+  MoveState,
+  SavingsLine,
+  SavingsLineFigures,
+} from "@obsidion/front-core/headless"
+import type { HoldingWords } from "@obsidion/config-client"
+import { describe, expect, it } from "vitest"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
+import { activityItems } from "../src/app/activity"
+import { savingsMoveRow, selectSavingsView } from "../src/app/savings"
+
+const E18 = 10n ** 18n
+const SKY = "fea-sky-v6"
+const STEAK = "steakhouse-usdc"
+
+/** A vault whose share redeems for `sharePrice` of an 18-decimal asset named `symbol`. */
+const price = (symbol: string, sharePrice = E18, rate?: bigint): HoldingPrice => ({
+  sharePrice,
+  shareDecimals: 18,
+  shareSymbol: `s${symbol}`,
+  assetDecimals: 18,
+  assetSymbol: symbol,
+  ...(rate !== undefined && { rate }),
+  readAt: 1,
+})
+
+const USDS_VAULT = fmt(moveCopy.vaultName, { symbol: "USDS" })
+
+const PRICES = new Map([
+  [SKY, price("USDS")],
+  [STEAK, price("USDC", 2n * E18)],
+])
+
+/** A move's row as the feed lists it, through Sky unless `over` names another holding. */
+const moveItem = (over: Partial<MoveRecord>, state: MoveState = { kind: "pending" }): MoveItem =>
+  ({
+    kind: "move",
+    id: "move:1",
+    ts: 1,
+    direction: "out",
+    pending: true,
+    move: { holdingId: SKY, direction: "in", amount: 10n * E18, phase: "burned", ...over },
+    state,
+  } as MoveItem)
+
+describe("savingsMoveRow", () => {
+  it.each([
+    {
+      name: "a move in, priced and on its way",
+      item: moveItem({
+        quote: { conversionOut: (95n * E18) / 10n, expectedOut: 10n * E18 } as never,
+      }),
+      prices: PRICES,
+      row: {
+        title: fmt(rowCopy.toVault, { vault: USDS_VAULT }),
+        amount: "-$10.00",
+        label: moveCopy.movingIn,
+        move: "in",
+        state: "moving",
+        savings: { title: USDS_VAULT, amount: "+$9.50" },
+      },
+    },
+    {
+      name: "a move out, landed, before its vault is priced",
+      item: moveItem(
+        {
+          direction: "out",
+          amount: 5n * E18,
+          quote: { conversionOut: (59n * E18) / 10n, expectedOut: 6n * E18 } as never,
+        },
+        { kind: "done" },
+      ),
+      prices: new Map(),
+      row: {
+        title: rowCopy.counterparty.main.out,
+        amount: "+$5.90",
+        move: "out",
+        state: "done",
+        savings: { title: rowCopy.counterparty.savings.out, amount: rowCopy.noFigure },
+      },
+    },
+    {
+      name: "a move in whose burn failed",
+      item: moveItem({}, { kind: "failed" }),
+      prices: PRICES,
+      row: { label: moveCopy.failed, state: "failed", amount: "-$10.00" },
+    },
+    {
+      name: "a move an old version left unfinished",
+      item: moveItem({ phase: "migrated" }),
+      prices: PRICES,
+      row: { label: rowCopy.stranded, state: "stranded" },
+    },
+    {
+      name: "a switch between two vaults, unsigned on both sides",
+      item: moveItem({ direction: "out", amount: 3n * E18, intoHoldingId: STEAK }),
+      prices: PRICES,
+      row: {
+        title: rowCopy.switched,
+        amount: "$3.00",
+        label: moveCopy.switching,
+        move: "switch",
+        savings: { title: rowCopy.switched, amount: "$3.00" },
+      },
+    },
+  ])("words $name as the web's SavingsMoveRow does", ({ item, prices, row }) => {
+    expect(savingsMoveRow(item, prices)).toMatchObject(row)
+  })
+
+  it("lists a move in the wallet's activity, with its burn on L2 and the price the page read", () => {
+    const item = {
+      ...moveItem({ quote: { conversionOut: 10n * E18, expectedOut: 10n * E18 } as never }),
+      burn: { l2TxHash: "0xb1" } as never,
+    }
+    const url = (hash: string) => `https://explorer.test/tx/${hash}`
+    expect(activityItems([item], url, undefined, undefined, undefined, PRICES)).toEqual([
+      {
+        id: "move:1",
+        ts: 1,
+        direction: "out",
+        pending: true,
+        kind: "savingsMove",
+        title: fmt(rowCopy.toVault, { vault: USDS_VAULT }),
+        amount: "-$10.00",
+        label: moveCopy.movingIn,
+        move: "in",
+        state: "moving",
+        savings: { title: USDS_VAULT, amount: "+$10.00" },
+        tx: { hash: "0xb1", url: "https://explorer.test/tx/0xb1" },
+      },
+    ])
+  })
+
+  it("shows no badge once a move's money has landed", () => {
+    expect(savingsMoveRow(moveItem({}, { kind: "done" }), PRICES)).not.toHaveProperty("label")
+  })
+})
+
+const WORDS: Record<string, HoldingWords> = {
+  [SKY]: {
+    rateName: "Sky Savings Rate",
+    yieldFrom: "Sky",
+    moveBack: "Any time",
+    risk: "Low",
+    provider: "Sky",
+    terms: [{ label: "Sky terms", url: "https://sky.money/terms" }],
+  },
+}
+
+/** A line of `id` holding `shares` at `sharePrice`, read and priced, with no move counted. */
+function figures(
+  id: string,
+  over: { shares?: bigint; sharePrice?: bigint; rate?: bigint; exitOnly?: boolean } = {},
+): SavingsLineFigures {
+  const { shares = 0n, sharePrice = E18, rate, exitOnly = false } = over
+  const read = price(id === SKY ? "USDS" : "USDC", sharePrice, rate)
+  return {
+    line: { id, exitOnly, holdingIds: [id] } as never,
+    price: { ...read, holding: { id } } as never,
+    shares,
+    position: {
+      shares,
+      value: (shares * sharePrice) / E18,
+      sharePrice,
+      readAt: 1,
+      shareDecimals: 18,
+      assetDecimals: 18,
+      ...(rate !== undefined && { rate }),
+    },
+    ledger: { basis: shares, counted: shares > 0n ? 1 : 0, shares, excluded: [] },
+  }
+}
+
+const line = (lines: SavingsLineFigures[], hydrated = true): SavingsLine => ({
+  lines,
+  hydrated,
+  sharesReadAt: new Map(),
+})
+
+const NOTHING_ON_ITS_WAY = { savings: 0n, savingsInto: new Map(), vaultSwapping: new Map() }
+
+describe("selectSavingsView", () => {
+  const held = line([
+    figures(SKY, { shares: 100n * E18, sharePrice: (11n * E18) / 10n, rate: E18 / 20n }),
+    figures(STEAK, { shares: 10n * E18, exitOnly: true }),
+  ])
+
+  it("hides Savings until the account's first balance is read, and from an account with no line", () => {
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, false, WORDS).shown).toBe(false)
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS).shown).toBe(true)
+    expect(selectSavingsView(line([]), NOTHING_ON_ITS_WAY, true, WORDS).shown).toBe(false)
+  })
+
+  it("counts the money on its way into Savings in its balance, and what the shares earned", () => {
+    const view = selectSavingsView(held, { ...NOTHING_ON_ITS_WAY, savings: 5n * E18 }, true, WORDS)
+    expect(view).toMatchObject({
+      complete: true,
+      balance: { atomic: (125n * E18).toString(), decimals: 18 },
+      earned: { atomic: (10n * E18).toString(), decimals: 18 },
+      offered: (E18 / 20n).toString(),
+    })
+  })
+
+  it("lists each vault in the profile's words, and takes money into a listed one only", () => {
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS).lines).toEqual([
+      {
+        id: SKY,
+        name: WORDS[SKY]!.rateName,
+        provider: WORDS[SKY]!.provider,
+        rate: (E18 / 20n).toString(),
+        balance: { atomic: (110n * E18).toString(), decimals: 18 },
+        open: true,
+        terms: WORDS[SKY]!.terms,
+      },
+      {
+        id: STEAK,
+        name: "USDC",
+        balance: { atomic: (10n * E18).toString(), decimals: 18 },
+        open: false,
+        terms: [],
+      },
+    ])
+  })
+
+  it("lists no vault and no balance until every line is read", () => {
+    const unread = { ...figures(SKY), shares: undefined, position: null }
+    const view = selectSavingsView(line([unread], false), NOTHING_ON_ITS_WAY, true, WORDS)
+    expect(view).toMatchObject({ complete: false, lines: [] })
+    expect(view).not.toHaveProperty("balance")
+  })
+})

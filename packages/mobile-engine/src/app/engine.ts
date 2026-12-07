@@ -42,6 +42,7 @@ import type {
   EngineMethod,
   EnginePrefs,
   EngineRequests,
+  EngineSavings,
   EngineSignIn,
   EngineSignUp,
   EngineState,
@@ -102,6 +103,8 @@ export interface OpenedAccount extends Payments {
     ) => Promise<EngineRequests[M]["result"]>
   }
   deposits: AccountDeposits
+  /** The account's Savings, as the web's Savings view reads it. */
+  savings: ReadonlyStore<EngineSavings>
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<PageScanReading>
   /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
@@ -210,7 +213,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 25
+const PROTOCOL: ProtocolVersion = 26
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -605,6 +608,7 @@ export function createEngine(deps: EngineDeps): Engine {
             contacts: held.contacts.list,
             chats: held.activity.chats,
             deposits: held.deposits.list,
+            savings: held.savings,
             requestLink: held.requestLink,
           },
           actions: {

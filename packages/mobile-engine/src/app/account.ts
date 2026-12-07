@@ -45,6 +45,7 @@ import {
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { openActivity } from "./activity"
+import { openSavings, savingsFeedContext } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
@@ -255,6 +256,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
     })
 
+    const savingsFeed = savingsFeedContext(
+      ctx.page.chain.holdings,
+      ctx.page.chain.savingsPrices,
+      session.savingsLine,
+      derived([session.balances.view], (view) => view.readAt),
+      ctx.page.config.holdings,
+    )
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
       feed: feedSources(session.feedBase, session.accountSync.transactions),
@@ -268,7 +276,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts: book,
       clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,
+      savings: savingsFeed,
     })
+    const savings = openSavings(
+      session.milestones,
+      session.savingsLine,
+      activity.arriving,
+      ctx.page.config.holdingCopy,
+    )
     const contacts = openContacts({
       book,
       transactions: session.accountSync.transactions,
@@ -285,6 +300,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       notifications,
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
+      savings: savings.view,
       bridged: bridgedSession(session, {
         prepare: connected,
         feesTooHigh: ctx.page.highFees.aboveCap,
@@ -366,6 +382,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         if (owed) await session.confirmTag(owed)
       },
       close() {
+        savings.close()
         notifications.close()
         session.close()
       },
