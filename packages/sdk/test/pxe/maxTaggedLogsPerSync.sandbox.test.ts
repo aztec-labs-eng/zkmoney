@@ -6,7 +6,7 @@
  * Prerequisites: aztec start --local-network
  */
 
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
@@ -30,6 +30,10 @@ describe("maxTaggedLogsPerSync", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  afterAll(async () => {
+    await senderWallet?.stop()
   })
 
   it(
@@ -74,29 +78,33 @@ describe("maxTaggedLogsPerSync", () => {
         dataDirectory: `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
         maxTaggedLogsPerSync: LIMIT,
       })
-      await recipientWallet.createSchnorrAccount(
-        recipientSecret,
-        recipientSalt,
-        undefined,
-        "schnorr_initializerless",
-      )
-      await recipientWallet.registerContract(instance, TokenContract.artifact)
+      try {
+        await recipientWallet.createSchnorrAccount(
+          recipientSecret,
+          recipientSalt,
+          undefined,
+          "schnorr_initializerless",
+        )
+        await recipientWallet.registerContract(instance, TokenContract.artifact)
 
-      const { result } = await TokenContract.at(token.address, recipientWallet)
-        .methods.balance_of_private(recipient)
-        .simulate({ from: recipient })
-      expect(BigInt(result)).toBe(TRANSFER_AMOUNT * BigInt(TRANSFERS))
+        const { result } = await TokenContract.at(token.address, recipientWallet)
+          .methods.balance_of_private(recipient)
+          .simulate({ from: recipient })
+        expect(BigInt(result)).toBe(TRANSFER_AMOUNT * BigInt(TRANSFERS))
 
-      const pages = await Promise.all(
-        take.mock.calls.flatMap(([, contract, scope], i) =>
-          contract.equals(token.address) && scope.equals(recipient)
-            ? [take.mock.results[i]!.value as Promise<unknown[]>]
-            : [],
-        ),
-      )
-      const sizes = pages.map((page) => page.length)
-      expect(Math.max(...sizes)).toBe(LIMIT)
-      expect(sizes.reduce((sum, size) => sum + size, 0)).toBeGreaterThanOrEqual(TRANSFERS)
+        const pages = await Promise.all(
+          take.mock.calls.flatMap(([, contract, scope], i) =>
+            contract.equals(token.address) && scope.equals(recipient)
+              ? [take.mock.results[i]!.value as Promise<unknown[]>]
+              : [],
+          ),
+        )
+        const sizes = pages.map((page) => page.length)
+        expect(Math.max(...sizes)).toBe(LIMIT)
+        expect(sizes.reduce((sum, size) => sum + size, 0)).toBeGreaterThanOrEqual(TRANSFERS)
+      } finally {
+        await recipientWallet.stop()
+      }
     },
     TIMEOUT,
   )
