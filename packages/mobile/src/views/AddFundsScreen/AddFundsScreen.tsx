@@ -115,16 +115,19 @@ export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNe
           body={fill(receiveCopy.testWarning.body, { network: test })}
         />
       )}
-      <SearchField
-        value={query}
-        onChangeText={setQuery}
-        focused={searching}
-        onFocusChange={setSearching}
-        label={copy.search}
-        placeholder={copy.search}
-        clear={{ label: copy.clear, onPress: () => setQuery("") }}
-        alone
-      />
+      {/* The field grows to fill its column, and a page's body stretches to the screen. */}
+      <View>
+        <SearchField
+          value={query}
+          onChangeText={setQuery}
+          focused={searching}
+          onFocusChange={setSearching}
+          label={copy.search}
+          placeholder={copy.search}
+          clear={{ label: copy.clear, onPress: () => setQuery("") }}
+          alone
+        />
+      </View>
       <View style={styles.group}>
         {shown && (
           <GroupLabel>
