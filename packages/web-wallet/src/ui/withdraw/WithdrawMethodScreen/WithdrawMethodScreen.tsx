@@ -251,45 +251,44 @@ export function WithdrawMethodScreen({
       )}
       {available !== undefined && etherfi !== undefined && (
         <>
-          {(available || routes.length > 0) && (
-            <div className="ww-move-landing__intro">
-              <div className="ww-method-banners">
-                {available && (
-                  <MethodOption
-                    banner
-                    title={copy.fresh.title}
-                    body={copy.fresh.body}
-                    testId="withdraw-fresh"
-                    onOpen={() => open("fresh", {})}
-                  >
-                    <IconStack front>
-                      {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                        <CoinIcon
-                          key={asset.id}
-                          token={{ icon: receiveAssetIcon(asset.id) }}
-                          size={26}
-                        />
-                      ))}
-                    </IconStack>
-                  </MethodOption>
-                )}
-                {routes.length > 0 && (
-                  <MethodOption
-                    banner
-                    title={copy.bridge.title}
-                    body={copy.bridge.body}
-                    testId="withdraw-bridge-out"
-                    onOpen={() => open("bridge", { startChainId: bridgeStart!.chainId })}
-                  >
-                    <span className="ww-deposit-banner__icons">
-                      <ChainStack chains={withdrawChains} size={26} />
-                    </span>
-                  </MethodOption>
-                )}
-              </div>
-              {available && <FreshAddressHowTo />}
+          <div className="ww-move-landing__intro">
+            <div className="ww-method-banners">
+              {available && (
+                <MethodOption
+                  banner
+                  title={copy.fresh.title}
+                  body={copy.fresh.body}
+                  testId="withdraw-fresh"
+                  onOpen={() => open("fresh", {})}
+                >
+                  <IconStack front>
+                    {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
+                      <CoinIcon
+                        key={asset.id}
+                        token={{ icon: receiveAssetIcon(asset.id) }}
+                        size={26}
+                      />
+                    ))}
+                  </IconStack>
+                </MethodOption>
+              )}
+              {/* Always offered: with no bridge route it opens on the address step. */}
+              <MethodOption
+                banner
+                title={copy.bridge.title}
+                body={copy.bridge.body}
+                testId="withdraw-bridge-out"
+                onOpen={() =>
+                  open("bridge", bridgeStart ? { startChainId: bridgeStart.chainId } : {})
+                }
+              >
+                <span className="ww-deposit-banner__icons">
+                  <ChainStack chains={withdrawChains} size={26} />
+                </span>
+              </MethodOption>
             </div>
-          )}
+            {available && <FreshAddressHowTo />}
+          </div>
           {entry && (
             <WithdrawFlow
               key={routed ? segment : "flow"}

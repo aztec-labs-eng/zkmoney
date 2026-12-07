@@ -2,7 +2,8 @@ import { useMemo, useRef } from "react"
 import { getAddress, isAddress, type Address } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
 import { WalletError } from "@obsidion/core/errors"
-import { isEtherfiCash, type Contact, type ContactRow } from "@obsidion/front-core"
+import { isEtherfiCash, normalizeTag, type Contact, type ContactRow } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   GradientSpinner,
   Icon,
@@ -18,6 +19,7 @@ import badgeCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import {
   filterContacts,
+  shouldResolveInline,
   shownContactName,
   shownContactTag,
 } from "@obsidion/wallet-features/contacts/contactsView"
@@ -106,6 +108,13 @@ export function RecipientSearch({
   }, [contacts, query, raw, addressLike])
   const panel = inline.panel
   const etherfi = isEtherfiCash(verdict.kind)
+  const ownTag = useStore(session.identity, (s) => s.value?.handle)
+  // Nothing else answers a typed @tag: the user's own, one the registry can't hold, or one whose
+  // lookup waits out its delay.
+  const unanswered = !addressLike && found.length === 0 && panel.kind === "none"
+  const typedTag = normalizeTag(tagQuery)
+  const own = unanswered && !!ownTag && !!typedTag && typedTag === normalizeTag(ownTag)
+  const waiting = unanswered && !own && shouldResolveInline(contacts, tagQuery, ownTag)
 
   const paste = () =>
     void bestEffort(
@@ -237,7 +246,23 @@ export function RecipientSearch({
               leading={<IconCircle name="wallet-line" glyphSize={20} />}
             />
           )}
-          {panel.kind === "looking-up" && (
+          {own && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={copy.own}
+              subtitle={copy.ownHint}
+              leading={<IconCircle name="person" glyphSize={24} />}
+            />
+          )}
+          {unanswered && !own && !waiting && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={tagCopy.notFound}
+              subtitle={tagCopy.notFoundHint}
+              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+            />
+          )}
+          {(panel.kind === "looking-up" || waiting) && (
             <div className="ww-search__row ww-search__row--static">
               <span className={styles.spinner}>
                 <GradientSpinner size={30} />
