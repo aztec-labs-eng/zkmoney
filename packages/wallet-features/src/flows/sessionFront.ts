@@ -56,8 +56,6 @@ import {
   type Loaded,
   type MoveRail,
   type AccountService,
-  type Milestone,
-  type Milestones,
   type NotificationSources,
   type OldVersionWithdrawal,
   type OxideResumeDeps,
@@ -209,18 +207,6 @@ const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = me
   ReadonlyMap<string, readonly string[]>
 >(new Map()).readonly
 
-/** Whether `milestone` is reached, or its wait ran out. */
-const passed = (milestones: Milestones, milestone: Milestone): ReadonlyStore<boolean> =>
-  liveStore(milestones.reached(milestone), {
-    whileSubscribed: (set) => {
-      const unsubscribed = new AbortController()
-      void milestones
-        .after({ [milestone]: true }, unsubscribed.signal)
-        .then((over) => over && set(true))
-      return () => unsubscribed.abort()
-    },
-  })
-
 /** Settings → Account history: a visitor has no event. */
 function accountHistory(
   session: SessionCore,
@@ -265,7 +251,7 @@ function views(
     paylinks,
     session.operations,
     session.moves,
-    passed(milestones, "movesReplayed"),
+    milestones.passed({ movesReplayed: true }),
     {
       upgrades: session.rollup.upgrades,
       // A visitor's read would load the page-wide store under no account.
@@ -521,7 +507,7 @@ export function sessionFront(
           account,
           wallet,
           when: derived(
-            [deps.visible, passed(milestones, "firstBalance")],
+            [deps.visible, milestones.passed({ firstBalance: true })],
             (shown, read) => shown && read,
           ),
           xmtpCatchUp,

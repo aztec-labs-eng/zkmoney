@@ -15,6 +15,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import type { After, Milestones } from "../runtime/milestones"
 import type { QueryEntry, QueryFactory, QueryState } from "../runtime/query"
 import { within } from "../runtime/runtime"
 import type { Service } from "../runtime/service"
@@ -56,9 +57,16 @@ export const railPendingOf = (s: QueryState<RegistrationPending | false>): RailP
 const RAIL_RECHECK_MS = 12_000
 
 /**
+ * The read runs a ClaimFPC utility, which syncs its notes on the PXE's one queue: the balance first,
+ * and the deposit replay that settles it, for a bounded while.
+ */
+const RAIL_AFTER: After = { firstBalance: true, depositsReplayed: 10_000 }
+
+/**
  * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
- * subscribe to it. Asked again while pending and subscribed, so a held screen opens on its own; a
- * message the rollup has yet to import is waited on through the node, then asked again.
+ * subscribe to it. It reads once the balance has settled, or its waits run out. Asked again
+ * while pending and subscribed, so a held screen opens on its own; a message the rollup has yet to
+ * import is waited on through the node, then asked again.
  */
 export function sponsoredRail(
   needs: {
@@ -66,16 +74,16 @@ export function sponsoredRail(
     account: Service<ObsidionAccount>
     contractService: Service<ContractService>
   },
-  session: ClaimSponsorDeps["session"] & { page: { query: QueryFactory } },
+  session: ClaimSponsorDeps["session"] & {
+    page: { query: QueryFactory }
+    milestones: Pick<Milestones, "passed">
+  },
   rail = { read: sponsoredRailPending, imported: waitForRegistrationMessage },
 ): QueryEntry<RegistrationPending | false> {
-  return session.page.query<[], RegistrationPending | false>("sponsoredRail", {
-    async load(signal) {
-      const [wallet, account, contractService] = await Promise.all([
-        needs.wallet.ready(signal),
-        needs.account.ready(signal),
-        needs.contractService.ready(signal),
-      ])
+  return session.page.query<[], RegistrationPending | false, typeof needs>("sponsoredRail", {
+    needs,
+    when: session.milestones.passed(RAIL_AFTER),
+    async load(signal, { wallet, account, contractService }) {
       const read = () =>
         within(rail.read({ session, wallet, account, contractService }), "sponsoredRail", {
           signal,

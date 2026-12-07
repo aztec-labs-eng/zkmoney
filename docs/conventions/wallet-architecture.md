@@ -46,7 +46,8 @@ When an example contradicts a rule, the rule wins, and the example is a defect.
   no remote data and shows its state as a **Store**. See [Coordinators](#coordinators).
 - **Task**: a long-lived process, run by the **Runtime**. See [Background Tasks](#background-tasks).
 - **Runtime**: runs the **Tasks**. It never runs two copies of a **Task** at once.
-- **Milestone**: a step in the **Session**'s boot order. A **Task** waits for one with `after`.
+- **Milestone**: a step in the **Session**'s boot order. A **Task** waits for one with `after`, and
+  a **Query** with a `when` from `milestones.passed`.
 - **Operation**: the ONE durable record of a transaction the user starts, from its first proof to
   its fate on chain. See [Operations](#operations).
 
@@ -312,8 +313,8 @@ A view never holds a **Service**. It reads only its status, for example to enabl
 const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
 ```
 
-A **Task** never waits. It declares the **Service** in `needs`, and the **Runtime** runs it only
-once the **Service** is ready, handing it the value:
+A **Task** or a **Query** never waits. It declares the **Service** in `needs`, and it runs or loads
+only once the **Service** is ready, with the value handed to it:
 
 ```ts
 needs: { wallet },
@@ -332,6 +333,13 @@ A **Query** can be refreshed in two ways. With `stale`, a value older than `stal
 again by the next `read()` or subscribe. With `poll`, the **Query** loads it again every `poll` ms
 while someone subscribes. A polled value older than `poll` ms is stale too. With neither, it loads
 once. A value `final` accepts can no longer change: it is never stale again.
+
+A **Query** declares the **Services** its load needs as `needs`, and a **Store** that gates it as
+`when`, as a **Task** does. An entry loads only while every need is ready and `when` is true. Until
+then it is `pending` and not `refreshing`, its polls wait, and `read()` waits too. A need that fails
+fails the entry with its error. A need that leaves ready or is replaced, or a `when` that turns
+false, aborts the load in flight. A load never awaits a **Service** or a **Milestone** itself, and a
+view never checks a **Service**'s status before it subscribes.
 
 An entry is `pending`, `ready` with a value, or `failed`. Each of them carries `refreshing`, which
 says a newer read is on its way, and `error`, which says the last load failed. A failed read again
@@ -374,6 +382,22 @@ const tokenImmutablesOf = query<[string], OxideTokenImmutables>("tokenImmutables
 })
 ```
 
+A **Query** that must wait for boot declares its **Services** and its **Milestones**. The
+sponsored-rail check runs a PXE utility, so it loads only after the balance and the deposit replay.
+The route gate subscribes to it at once:
+
+```ts
+return session.page.query<[], RegistrationPending | false, typeof needs>("sponsoredRail", {
+  needs,
+  when: session.milestones.passed(RAIL_AFTER),
+  async load(signal, { wallet, account, contractService }) {
+    // …
+  },
+  poll: RAIL_RECHECK_MS,
+  final: (waiting) => waiting === false,
+})()
+```
+
 ### Coordinators
 
 A **Coordinator** orders work between callers, such as the prover, the registration state machine,
@@ -401,8 +425,8 @@ has one current **Session**. Signing in makes the account's **Session** current,
 another account reloads the **Page**.
 
 Views get the **Session** through `useSession`. Code outside React never reads "the current
-**Session**". This code receives the **Session** it runs in from whoever starts it, and awaits the
-**Services** it needs with `ready()`.
+**Session**". This code receives the **Session** it runs in from whoever starts it. A **Task** or a
+**Query** declares the **Services** it needs, and other code awaits them with `ready()`.
 
 #### Example: a Session
 
@@ -423,9 +447,9 @@ can define a cadence, be woken on demand, and declare:
 - the **Milestones** it waits for as `after`
 
 The **Session** defines **Milestones** to control boot order, and every wait on a **Milestone** is
-bounded. A run in flight aborts when a **Service** it needs goes away or its `when` turns false.
-Inside a run, it reads a **Query** with `read()`. A **Task**'s output is persistent records in
-**Stores**.
+bounded. `milestones.passed` gives the same wait as a **Store**, for a **Query**'s `when`. A run in
+flight aborts when a **Service** it needs goes away or its `when` turns false. Inside a run, it
+reads a **Query** with `read()`. A **Task**'s output is persistent records in **Stores**.
 
 The **Runtime** never runs two copies of a **Task** at once. It aborts a run when the run is no
 longer needed. A **Task** that sets a backoff retries a failed run on it, and the backoff survives a
