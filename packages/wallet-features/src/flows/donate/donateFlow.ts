@@ -11,25 +11,28 @@ import {
   type DonateState,
 } from "./donateTransition"
 
-/** The Withdraw flow a donation opens: its review, `atomic` landing as DAI on Ethereum at the link's address. */
+/**
+ * The Withdraw flow a donation opens: its review, `atomic` landing as DAI on Ethereum at the link's
+ * address. Only a verified link's title names the recipient; any other link shows its address.
+ */
 export function donationWithdraw(
   link: DonationLink,
   atomic: bigint,
   decimals: number,
   l1ChainId: number,
 ) {
-  const recipient = { recipient: link.recipient, name: link.title }
+  const recipient = { recipient: link.recipient, name: link.verified ? link.title : undefined }
   return {
     entry: { ...recipient, atAmount: true },
     history: ["amount", "review"],
     // A donation's address is no saved wallet of the donor's.
-    chosen: { ...recipient, unsaved: true },
+    chosen: { ...recipient, unsaved: true, provenance: "donation-link" },
     chainId: l1ChainId,
     coin: "DAI",
     amount: formatUnits(atomic, decimals),
     side: "to",
     speed: "standard",
-    donation: { title: link.title },
+    donation: link.verified ? { verified: true, title: link.title } : { verified: false },
   } satisfies WithdrawStart
 }
 

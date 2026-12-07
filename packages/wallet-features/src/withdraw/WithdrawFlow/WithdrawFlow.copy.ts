@@ -157,6 +157,8 @@ export default {
     feeChanged: "The fee changed. Check the new amounts before confirming.",
     donateTitle: "Donate to {title}",
     donate: "Donate",
+    // Proposed copy, pending review.
+    donateUnverified: "Unverified recipient. Check the address before you donate.",
   },
   status: {
     label: "Withdrawing",
@@ -187,6 +189,8 @@ export default {
     done: "Done",
     donated: "Donated {amount} to {title}.",
     donationSees: "{title} sees the amount, not who sent it.",
+    // Proposed copy, pending review.
+    donationUnverified: "Unverified recipient. zk.money hasn't checked who owns this address.",
   },
   failed: {
     withdrawTitle: "Withdrawal didn't complete",

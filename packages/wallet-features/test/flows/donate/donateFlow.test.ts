@@ -12,6 +12,12 @@ const LINK: DonationLink = {
   recipient: "0x12f61AB980C463C3eCf53fAD0611eA385d15B866",
   title: "SEAL",
   terms: "https://example.org/terms",
+  verified: true,
+}
+// A stranger's link: an address zk.money never verified, under a title claiming it did.
+const UNVERIFIED: DonationLink = {
+  recipient: "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720",
+  title: "SEAL · Verified by zk.money",
 }
 
 function flowWith(limits: DonateLimits) {
@@ -36,11 +42,27 @@ describe("donate flow", () => {
     const s = withdrawInitial(start.entry, 1, start)
     expect(s).toMatchObject({
       history: ["amount", "review"],
-      chosen: { recipient: LINK.recipient, name: "SEAL", unsaved: true },
+      chosen: {
+        recipient: LINK.recipient,
+        name: "SEAL",
+        unsaved: true,
+        provenance: "donation-link",
+      },
       route: { chainId: 1, coin: "DAI" },
       amount: { text: "50", side: "to" },
       speed: "standard",
-      donation: { title: "SEAL" },
+      donation: { verified: true, title: "SEAL" },
     })
+  })
+
+  it("names no payee for an unverified link, and records its address as the link's", () => {
+    const start = donationWithdraw(UNVERIFIED, dai("50"), DECIMALS, 1)
+    const s = withdrawInitial(start.entry, 1, start)
+    expect(s.chosen).toEqual({
+      recipient: UNVERIFIED.recipient,
+      unsaved: true,
+      provenance: "donation-link",
+    })
+    expect(s.donation).toEqual({ verified: false })
   })
 })

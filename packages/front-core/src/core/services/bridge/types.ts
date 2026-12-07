@@ -32,12 +32,13 @@ export type { WithdrawalGroupLeg, WithdrawalPhase }
 
 /**
  * Whether the destination is a wallet the user previously proved control of by
- * depositing from it, or an L1 address they pasted manually. Drives the
- * activity-thread label precedence and the group provenance.
+ * depositing from it, an L1 address they pasted manually, or a donation link's
+ * address. Drives the activity-thread label precedence and the group provenance.
  */
 export type WithdrawalProvenance =
   | "deposit-attested" // Recipient is a linked wallet the user proved control of by depositing from it.
   | "saved-recipient" // Recipient is an L1 address the user entered manually.
+  | "donation-link" // Recipient is the address of a donation link the user opened.
 
 /** The oxide deployment a burn targeted. Finalization lives on THIS portal even after the live
  *  deployment rolls, so the tracker reads `$isWithdrawalSpent` here, not on the current tuple. */
@@ -281,7 +282,7 @@ export interface WithdrawalRecord {
   /** `startTime` is the rebuild's clock, not the burn's block time; no deposit search may start from it. */
   startTimeEstimated?: boolean
 
-  /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
+  /** Whether this recipient is a previously-deposited-from wallet, a user-pasted one or a donation link's. */
   recipientProvenance: WithdrawalProvenance
 
   /** Hash of the link's secret, used to match a reopened link without storing it. */

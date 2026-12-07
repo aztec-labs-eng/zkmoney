@@ -7,7 +7,7 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import { nextOperationId } from "@obsidion/sdk"
-import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import type { WithdrawalProvenance, WithdrawalRecord } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -38,6 +38,8 @@ export interface FreshQuote extends SwapCommit {
 export interface FreshWithdrawalInput {
   recipient: Address
   recipientAlias?: string
+  /** Where the recipient came from; an address the user entered when unset. */
+  recipientProvenance?: WithdrawalProvenance
   /** From, in DAI base units: what leaves before the gas share, fees inside it. */
   amountAtomic: bigint
   /** The whole burn: From, the gas share and what the gas adds to the fee. */
@@ -97,6 +99,7 @@ export async function submitFreshAddressWithdrawal(
       const burn = {
         recipient,
         recipientAlias,
+        recipientProvenance: input.recipientProvenance,
         amount,
         swap,
         stablecoin,

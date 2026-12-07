@@ -14,6 +14,7 @@ import {
   fasterIsWorthIt,
   type FasterWithdrawal,
   type WithdrawalEta,
+  type WithdrawalProvenance,
   type WithdrawalQuoteState,
 } from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
@@ -46,6 +47,8 @@ export type WithdrawRoute =
 export interface WithdrawPlan {
   recipient: Address
   name?: string
+  /** Where the recipient came from, for its record; an address the user entered when unset. */
+  provenance?: WithdrawalProvenance
   chainId: number
   coin: WithdrawalReceiveAsset
   /** From: what leaves the wallet before any gas share, every fee inside it. */
@@ -75,6 +78,8 @@ export interface Chosen {
   etherfi?: boolean
   /** Picked on the ether.fi step with saving turned off. */
   unsaved?: boolean
+  /** Where the address came from, for its record; an address the user entered when unset. */
+  provenance?: WithdrawalProvenance
 }
 
 /** A typed To: the From being priced, how often it was re-priced, and the fee it was priced at. */
@@ -492,6 +497,7 @@ export function selectWithdrawQuote(
     const base = {
       recipient: chosen.recipient,
       name: chosen.name,
+      provenance: chosen.provenance,
       chainId: asks.chainId,
       coin,
       amountAtomic: fundsAtomic,
