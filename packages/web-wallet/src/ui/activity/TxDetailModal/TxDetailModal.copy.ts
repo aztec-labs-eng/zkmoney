@@ -12,9 +12,6 @@ export default {
   label: "{title} {amount}",
   noValue: "--",
   badge: { pending: "Pending", failed: "Failed", completed: "Completed" },
-  linkKeepOpen:
-    "Your paylink is ready to share. Keep this tab open until it's created. You can close this window, and we'll let you know when it's done.",
-  linkSafe: "Sent. You can close this tab. The link can be claimed once the network confirms it.",
   row: {
     note: "Note",
     validation: "Validation",

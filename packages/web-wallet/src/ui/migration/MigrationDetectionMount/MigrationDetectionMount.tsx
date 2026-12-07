@@ -2254,7 +2254,7 @@ export function MigrationDetectionMount({
             onLeave={onLeave}
             renderWorking={(beat, _label, hint) => (
               <>
-                <PayWorking beat={beat} hint={hint} onCancel={close} warn={false} />
+                <PayWorking beat={beat} hint={hint} onCancel={close} />
                 {approvals && approvals.approved < approvals.total && (
                   <p className="ww-migration__note">
                     {fmt(copy.approve, { n: approvals.approved + 1, total: approvals.total })}

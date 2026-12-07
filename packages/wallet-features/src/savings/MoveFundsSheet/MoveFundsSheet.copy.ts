@@ -42,6 +42,5 @@ export default {
   review: "Review",
   amount: "Amount",
   estimatedTime: "Estimated time",
-  keepOpen: "Keep this tab open until the move is sent.",
   confirm: "Confirm move",
 } as const

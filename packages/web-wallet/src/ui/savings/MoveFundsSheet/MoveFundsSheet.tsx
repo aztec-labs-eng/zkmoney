@@ -698,7 +698,6 @@ export function MoveFundsSheet({
             {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
             {priceError && <span className="ww-pay__error">{priceError}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
-            <p className="ww-sheet__note">{copy.keepOpen}</p>
             {intoRow && <p className="ww-sheet__note">{copy.earnedRestarts}</p>}
             {termsRow?.words && (
               <SavingsTermsAccept

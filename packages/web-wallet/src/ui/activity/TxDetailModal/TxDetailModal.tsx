@@ -46,7 +46,6 @@ import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { useTabLine } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { HashRow } from "../../parts/detailRows"
 import { useCopy } from "../../parts/hooks"
 import { linkFragmentOf, type ActivityRowView } from "../../parts/activityView"
@@ -101,7 +100,6 @@ export function TxDetailModal({
   const networkId = useStore(session.page.networkId)
   const accountAddress = useStore(session.identity, (i) => i.value?.address)
   const checking = useStore(session.paylinkSweep.checking)
-  const linkTabLine = useTabLine(session, row.paylinkRow?.operationId)
   const pauseForMove = useBalanceMovingPause(session)
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
@@ -260,17 +258,6 @@ export function TxDetailModal({
       />
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
-      {/* Leaving loses the link's deposit while it proves here; once sent it is the chain's. */}
-      {isLink && linkTabLine === "keep" && (
-        <div className="ww-txd__notice ww-txd__notice--live" role="status">
-          <span>{copy.linkKeepOpen}</span>
-        </div>
-      )}
-      {isLink && linkTabLine === "safe" && (
-        <p className="ww-txd__notice ww-txd__notice--safe" role="status">
-          {copy.linkSafe}
-        </p>
-      )}
 
       {isLink ? (
         <div className="ww-txd__card">

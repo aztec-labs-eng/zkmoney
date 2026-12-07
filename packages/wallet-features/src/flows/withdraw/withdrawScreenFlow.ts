@@ -554,9 +554,16 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       // A typed To stays; From solves again at the new tip.
       if (moved && s().amount.side === "to") solve()
     },
-    /** The passkey beat of a live burn's hand-off. */
+    /**
+     * The passkey beat of a live burn's hand-off. Once the passkey is done the sheet closes: the
+     * burn runs on, the top notice says to keep the tab open, and the bell carries the rest.
+     */
     beat(beat: SendHandOff["beat"]) {
       dispatch({ type: "signing", signing: beat !== "proving" })
+      if (beat !== "proving" || !s().stage || s().closed) return
+      latest().handOff.current?.leave()
+      dispatch({ type: "closed" })
+      latest().onClose()
     },
     solve,
 

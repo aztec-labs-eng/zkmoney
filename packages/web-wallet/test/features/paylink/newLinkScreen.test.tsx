@@ -114,7 +114,7 @@ describe("NewLinkScreen", () => {
         <MemoryRouter initialEntries={["/create"]}>
           <Routes>
             <Route path="/create" element={<NewLinkScreen />} />
-            <Route path="/activity" element={<div>Activity</div>} />
+            <Route path="/paylinks" element={<div>Paylinks</div>} />
           </Routes>
         </MemoryRouter>,
       )

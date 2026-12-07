@@ -132,7 +132,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           onCancel={stage === "resolving" ? flow.cancel : undefined}
         />
       ) : phase === "working" ? (
-        <PayWorking beat="preparing" label={copy.sendingRequest} warn={false} />
+        <PayWorking beat="preparing" label={copy.sendingRequest} />
       ) : (
         <>
           <PayModalChrome

@@ -68,11 +68,9 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
     timeout: 180_000,
   })
   await page.getByTestId("paylink-create").click()
-  // The link's own detail sheet opens over Activity as soon as the passkey ceremony ends; the
-  // deposit proves behind it. The open sheet holds the bell's toast, so the landing is the sheet's
-  // title turning from "Paylink" to "Send via paylink".
-  await raceErrorModal(page, "Date created")
-  await expect(createdSheet(page)).toBeVisible({ timeout: 300_000 })
+  // The sheet closes onto Paylinks as the passkey ceremony ends; the link lists there once its
+  // deposit lands, and its row opens the link's own detail sheet.
+  await openCreatedLink(page)
   // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
   // proves the subscribe. The NameClaim artifacts are deliberately KEPT: subscription nullifiers are
   // siloed per FPC instance, so the broadcast rail's subscribe is minted again on the next one.
@@ -108,8 +106,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByRole("button", { name: "Review" }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Date created")
-  await expect(createdSheet(page)).toBeVisible({ timeout: 300_000 })
+  await openCreatedLink(page)
   const linkUrl = await copyLink(page)
   // The recipient has no local row, so its view reads `from_claimable` off the escrow note.
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
@@ -148,6 +145,19 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
 /** The creator's detail sheet once the link's deposit has landed. */
 function createdSheet(page: Page) {
   return page.getByRole("dialog", { name: /^Send via paylink / })
+}
+
+/** After the create: the new link's row on Paylinks, once its deposit lands, then its sheet. */
+async function openCreatedLink(page: Page) {
+  const row = page
+    .getByTestId("paylinks")
+    .getByRole("button", { name: "Open payment details" })
+    .first()
+  const alert = page.getByRole("alertdialog").filter({ visible: true })
+  await row.or(alert).first().waitFor({ timeout: 300_000 })
+  await expect(alert).toHaveCount(0)
+  await row.click()
+  await expect(createdSheet(page)).toBeVisible({ timeout: 30_000 })
 }
 
 /** Home's claim prompt; the feed behind it carries the same badges, so assertions scope here. */

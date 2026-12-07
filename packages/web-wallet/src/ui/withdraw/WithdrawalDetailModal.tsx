@@ -34,7 +34,6 @@ import { useSession } from "../../session/session"
 import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
 import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
 import { migrationAmounts } from "@obsidion/front-core"
-import { TabLine } from "../operations/TabLine"
 import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
@@ -489,7 +488,6 @@ export function WithdrawalDetailModal({
       </div>
 
       {note && <p className="ww-sheet__note">{note}</p>}
-      <TabLine operationId={record.operationId} />
       {onCheckAgain && (
         <PrimaryGradientButton
           title={copy.checkAgain}

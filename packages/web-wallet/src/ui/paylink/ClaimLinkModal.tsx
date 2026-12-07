@@ -20,7 +20,6 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
-import working from "@obsidion/wallet-features/operations/workingWarning.copy"
 import {
   actionUpgradeTitle,
   claimUpgradeLead,
@@ -191,9 +190,9 @@ export function ClaimLinkModal({
 }
 
 /**
- * The claim sheet (ULT-671 page 7): the beats that need the user present, with the don't-close
- * warning, until the claim is handed to the bell. No close control: leaving mid-beat is what the
- * warning is about.
+ * The claim sheet (ULT-671 page 7): the beats that need the user present, until the claim is
+ * handed to the bell. No close control: leaving mid-beat would drop the claim. The top notice says
+ * to keep the tab open.
  */
 export function ClaimProvingModal({ onLeave }: { onLeave: () => void }) {
   return (
@@ -209,11 +208,6 @@ export function ClaimProvingModal({ onLeave }: { onLeave: () => void }) {
               </span>
               {hint}
             </div>
-            <span className="ww-claim-proving__warning">
-              {working.keepOpen}
-              <br />
-              {working.closing}
-            </span>
           </div>
         )}
       />

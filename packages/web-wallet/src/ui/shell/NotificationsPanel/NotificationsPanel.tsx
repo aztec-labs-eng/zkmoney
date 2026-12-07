@@ -21,7 +21,6 @@ import {
 import { useSession } from "../../../session/session"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { openTicketClaimReview } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { TabLine, type TabPlace } from "../../operations/TabLine"
 import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 
@@ -82,14 +81,12 @@ export function NotificationsPanel({
   flow,
   onClose,
   openEntry,
-  place,
   scope,
 }: {
   /** The bell's commands. */
   flow: Pick<BellFlow, "dismiss" | "opened" | "clearAll">
   onClose: () => void
   openEntry?: EntryOpener
-  place?: TabPlace
   scope?: NotificationScope
 }) {
   const byRoute = useRouteOpener()
@@ -139,7 +136,7 @@ export function NotificationsPanel({
         {rows.length === 0 && <EmptyState body={copy.panel.empty} />}
         {rows.map(({ key, op, entry }) =>
           op ? (
-            <OperationRow key={key} operation={op} place={place} />
+            <OperationRow key={key} operation={op} />
           ) : (
             <EntryRow key={key} entry={entry!} onOpen={open} onDismiss={dismiss} />
           ),
@@ -192,7 +189,7 @@ function stageOf(operation: OperationRecord): string | undefined {
 }
 
 /** A transaction still in progress, read off its operation. */
-function OperationRow({ operation, place }: { operation: OperationRecord; place?: TabPlace }) {
+function OperationRow({ operation }: { operation: OperationRecord }) {
   const flow = flowCopy(operation.flow)
   const stage = stageOf(operation)
   const today = useStore(useSession().page.wallClock, localDay)
@@ -207,7 +204,6 @@ function OperationRow({ operation, place }: { operation: OperationRecord; place?
           ? fmt(copy.panel.operation, { summary: operation.summary, stage })
           : operation.summary || stage
       }
-      detail={sent ? undefined : <TabLine operationId={operation.operationId} place={place} />}
       time={rowTimestamp(operation.startedAt, today)}
       status="pending"
       statusLabel={copy.panel.pending}

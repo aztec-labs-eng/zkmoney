@@ -160,15 +160,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
         unread={unreadCount > 0}
         onClick={() => (open ? close() : setOpen(true))}
       />
-      {open && (
-        <NotificationsPanel
-          flow={flow}
-          onClose={close}
-          openEntry={opener}
-          place={place}
-          scope={scope}
-        />
-      )}
+      {open && <NotificationsPanel flow={flow} onClose={close} openEntry={opener} scope={scope} />}
       {toast && !open && (
         <Toast
           className="ww-notifications__toast"

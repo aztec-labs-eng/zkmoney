@@ -2949,13 +2949,6 @@ dialog.ww-modal-overlay[data-closing] {
   font-size: 16px;
   color: var(--text-secondary);
 }
-.ww-claim-proving__warning {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--accent-gold);
-  text-align: center;
-  line-height: 1.45;
-}
 
 .ww-empty {
   flex: 1;
@@ -5752,11 +5745,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 600;
   color: var(--text-primary);
 }
-.ww-pay__warn {
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--accent-yellow);
-}
 /* Advice for the passkey prompt, on a working beat and above a review step's button. */
 .ww-pay__hint {
   display: block;
@@ -5786,17 +5774,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   line-height: 19px;
   color: var(--text-secondary);
-}
-.ww-txd__notice--live {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  color: var(--accent-yellow);
-  box-shadow: inset 0 0 0 1px rgba(245, 213, 71, 0.35);
-}
-.ww-txd__notice--safe {
-  color: var(--accent-green);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-green-rgb), 0.35);
 }
 .ww-txd__card {
   display: flex;

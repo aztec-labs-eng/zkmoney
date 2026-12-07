@@ -16,7 +16,7 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { useAnalytics } from "../../../lib/analytics"
-import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import type { CreateStage } from "@obsidion/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
@@ -41,12 +41,13 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
+import { PayWorking } from "../../contacts/PayWorking"
+import { PAYLINKS_PATH } from "../../shell/navPaths"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
@@ -69,9 +70,9 @@ export const newLinkOpener = (state: unknown) => (state as { from?: string } | n
 /**
  * Create a payment link as a modal over the page that opened it, Send by default: amount →
  * expiry/protect → review → passkey → share.
- * Sponsored, so the fee row reads free. The link exists before the passkey prompt, so as the
- * ceremony ends the link's own detail sheet opens over Activity with the URL ready to copy, and the
- * deposit proves under the bell.
+ * Sponsored, so the fee row reads free. As the passkey ceremony ends the sheet closes onto
+ * Paylinks, where the link lists to copy once its deposit lands; the top notice and the bell carry
+ * the proof.
  */
 export function NewLinkScreen() {
   const analytics = useAnalytics()
@@ -92,7 +93,7 @@ export function NewLinkScreen() {
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
-  const { identity, paylinkSweep, page, voucherAvailable } = useSession()
+  const { identity, voucherAvailable } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
@@ -101,7 +102,6 @@ export function NewLinkScreen() {
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
   const left = useRef(false)
-  const link = useRef<PaymentLink | null>(null)
 
   useOpened(() => analytics.fireEvent("paylink_create_opened"))
   const outcome = useProvingOutcome("paylink-create")
@@ -109,13 +109,7 @@ export function NewLinkScreen() {
   const leave = () => {
     left.current = true
     outcome.finish()
-    // The row stores the full link, so the sheet is found by that, not the short one shared.
-    const state = link.current
-      ? { openPaylink: paylinkRowUrl(page.platform.links, link.current.fragment) }
-      : undefined
-    // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
-    if (state) paylinkSweep.recheck()
-    navigate("/activity", { replace: true, state })
+    navigate(PAYLINKS_PATH, { replace: true })
   }
 
   const parsed = parseAmount(amount)
@@ -166,7 +160,6 @@ export function NewLinkScreen() {
     setStage("building")
     const cancellation = new WalletError("aborted", "Cancelled")
     cancelled.current = false
-    link.current = null
     try {
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals. The CTA gates on `ready`, so deps is present here.
@@ -182,9 +175,6 @@ export function NewLinkScreen() {
           expiryDays,
           memo: note.trim() || undefined,
           senderTag,
-          onLink: (l) => {
-            link.current = l
-          },
           voucher: voucher === true,
         },
       )
@@ -228,13 +218,25 @@ export function NewLinkScreen() {
         {phase === "working" ? (
           <OperationHandOff
             onLeave={leave}
-            onCancel={
-              stage === "building"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
+            renderWorking={(beat, label, hint) => (
+              <PayWorking
+                beat={beat}
+                label={label}
+                onCancel={
+                  stage === "building"
+                    ? () => {
+                        cancelled.current = true
+                      }
+                    : undefined
+                }
+                hint={
+                  <>
+                    {beat === "preparing" && <span className="ww-pay__hint">{copy.passkey}</span>}
+                    {hint}
+                  </>
+                }
+              />
+            )}
           />
         ) : (
           <>

@@ -1342,12 +1342,11 @@ export function WithdrawFlow({
           })
     const blocks: RingStageBlock[] = [
       {
-        // The passkey's note turns to the keep-open banner in place.
         key: "burning",
         title: fmt(copy.status.title, { chain }),
         line,
-        note: prompted ? copy.status.passkey : copy.status.keepOpen,
-        noteTone: prompted ? "wait" : "warning",
+        note: prompted ? copy.status.passkey : undefined,
+        noteTone: "wait",
       },
       {
         key: "releasing",

@@ -172,7 +172,6 @@ export default {
     onItsWay: "{amount} is on its way to {name}.",
     onItsWayGas: "{amount} is on its way to {name}, with {gas} of ETH for network fees.",
     passkey: "Confirm with your passkey to start the withdrawal.",
-    keepOpen: "Preparing your private withdrawal. Keep this tab open.",
     note: "You can close this. We'll notify you when it arrives.",
   },
   done: {
