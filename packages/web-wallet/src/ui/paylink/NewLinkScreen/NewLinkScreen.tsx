@@ -41,7 +41,6 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
-import { PayWorking } from "../../contacts/PayWorking"
 import { PAYLINKS_PATH } from "../../shell/navPaths"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import {
@@ -218,25 +217,14 @@ export function NewLinkScreen() {
         {phase === "working" ? (
           <OperationHandOff
             onLeave={leave}
-            renderWorking={(beat, label, hint) => (
-              <PayWorking
-                beat={beat}
-                label={label}
-                onCancel={
-                  stage === "building"
-                    ? () => {
-                        cancelled.current = true
-                      }
-                    : undefined
-                }
-                hint={
-                  <>
-                    {beat === "preparing" && <span className="ww-pay__hint">{copy.passkey}</span>}
-                    {hint}
-                  </>
-                }
-              />
-            )}
+            note={copy.passkey}
+            onCancel={
+              stage === "building"
+                ? () => {
+                    cancelled.current = true
+                  }
+                : undefined
+            }
           />
         ) : (
           <>

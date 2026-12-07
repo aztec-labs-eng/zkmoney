@@ -29,6 +29,8 @@ export interface OperationHandOffProps {
   ref?: Ref<OperationHandOffHandle>
   /** Offered on the working beat while the flow can still honour it. */
   onCancel?: () => void
+  /** A line under the preparing beat, before the passkey prompt opens. */
+  note?: string
   /**
    * The working beat, for a flow that draws its own; `PayWorking` otherwise. `label` names a child
    * operation the root runs, in place of the preparing text. `hint` is the passkey advice to place
@@ -45,6 +47,7 @@ export interface OperationHandOffProps {
 export function OperationHandOff({
   onLeave,
   onCancel,
+  note,
   renderWorking,
   onBeat,
   until = "handoff",
@@ -67,7 +70,13 @@ export function OperationHandOff({
     ? flowCopy(child.flow).live
     : undefined
   // Up from the first beat: the browser's sheet is modal, so the line should be up before it.
-  const hint = beat === "proving" ? undefined : <LocalPasskeyHint />
+  const hint =
+    beat === "proving" ? undefined : (
+      <>
+        {note && beat === "preparing" && <span className="ww-pay__hint">{note}</span>}
+        <LocalPasskeyHint />
+      </>
+    )
   return (
     <>
       {until === "prepared" && prepared && <Opened fire={flow.leave} />}
