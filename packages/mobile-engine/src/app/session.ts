@@ -1,4 +1,5 @@
 // The signed-in account's Session: front-core's stores and the shared Tasks, over the mobile page.
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -30,6 +31,7 @@ import {
   pageFpcRefuel,
   pageSpeedupEstimator,
   pageTokenServices,
+  railRows,
   recordReorgOutcome,
   registrationFunnel,
   reorg,
@@ -52,15 +54,19 @@ import {
   type Claims,
   type DepositTokensConfig,
   type FeePayerEntry,
+  type KeyedService,
   type Page,
   type QueryEntry,
   type ReadonlyStore,
   type Requests,
   type RecordSet,
   type RegistryTagResolution,
+  type Service,
   type Session,
   type SignupStash,
+  type SipaDiscovery,
   type SipaProcessingState,
+  type SipaRow,
   type SponsorSession,
   type SubscriptionChecks,
   type TeeSignerSource,
@@ -119,6 +125,7 @@ import type {
 import {
   normalizePubkeyHex,
   type AlphaAuthProvider,
+  type ContractService,
   type createNode,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -318,6 +325,35 @@ export function depositsSettled(
   return claimReadAt ?? 0
 }
 
+/**
+ * The SIPA discovery a deposit pass waits for before it reads the account's events, ready only once
+ * every table row's token has its immutables stored. A pass reads events on each row's token, and
+ * once the account holds a note of one, such as a Savings share, that token's sync fails without
+ * them. The web stores them for the Savings tokens in its Savings lookup, which the page does not
+ * run. A failed store is tried again when the next pass asks.
+ */
+export function scanDiscovery(deps: {
+  wallet: Service<ObsidionWallet>
+  contractService: Service<ContractService>
+  /** The table's rows, whose tokens a pass reads events on. */
+  rows(): Promise<readonly Pick<SipaRow, "l2Token">[]>
+  discovery(): Service<SipaDiscovery>
+}): KeyedService<[], SipaDiscovery> {
+  return keyedService(
+    "scanDiscovery",
+    { from: [deps.wallet, deps.contractService], retry: "manual" },
+    async (_, [wallet, contractService], signal) => {
+      const tokens = new Set((await deps.rows()).map((row) => row.l2Token.toLowerCase()))
+      await Promise.all(
+        [...tokens].map((token) =>
+          wallet.ensureTokenImmutablesStored(contractService, AztecAddress.fromStringUnsafe(token)),
+        ),
+      )
+      return deps.discovery().ready(signal)
+    },
+  )
+}
+
 /** The app adds no backup passkey, so it owes no rotation broadcast. */
 const OWES_NONE = { landed: async () => false, send: refuse("rotation broadcast") }
 
@@ -417,6 +453,12 @@ const mobileFront =
     const claimReadAt = memoryStore<number | undefined>(undefined)
     const sipaKeys = openSipaKeys(page, core.wallet, account, () => auth.getSecretKey())
     const sipaDiscovery = openSipaDiscovery(page, core.wallet, core.contractService)
+    const sipaScanDiscovery = scanDiscovery({
+      wallet: core.wallet,
+      contractService: core.contractService,
+      rows: () => railRows(page),
+      discovery: sipaDiscovery,
+    })
     const subscriptionChecks = createSubscriptionChecks(page.query)
     /** The core with what a sponsored broadcast reads beside it. */
     const sponsored = {
@@ -433,7 +475,7 @@ const mobileFront =
       db: core.db,
       wallet: core.wallet,
       keys: sipaKeys,
-      discovery: sipaDiscovery,
+      discovery: sipaScanDiscovery,
       deployments: resolverDeployments(page.query, page),
       account,
       token,
@@ -661,6 +703,7 @@ const mobileFront =
       close: () => {
         for (const stop of stops) stop()
         sipaKeys.close()
+        sipaScanDiscovery.close()
         sipaDiscovery.close()
         registration.close()
         messaging?.client.close()
