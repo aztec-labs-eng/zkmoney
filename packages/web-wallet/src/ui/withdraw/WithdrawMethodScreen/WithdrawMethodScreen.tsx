@@ -2,8 +2,7 @@ import { useId, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron, SecondaryPage } from "@obsidion/web-ds"
 import { useBack } from "../../parts/hooks"
-import { isEtherfiContact, UNREAD } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { isEtherfiContact } from "@obsidion/front-core"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -24,19 +23,16 @@ import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPriva
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { preferredBridgeChain } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
+import { useBridgeOutRoutes } from "../useWithdrawChains"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { connectedRecipient } from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.copy"
-import chainsCopy from "@obsidion/wallet-features/chains.copy"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -118,8 +114,6 @@ function FreshAddressHowTo() {
   )
 }
 
-const NO_ROUTES: readonly BridgeOutChain[] = []
-
 /** `.ww-privacy__pop`'s distance from the row's center, and the room it keeps from the edge. */
 const POP_GAP = 17
 const POP_MARGIN = 8
@@ -158,18 +152,7 @@ export function WithdrawMethodScreen({
   const [popAbove, setPopAbove] = useState<string>()
   const etherfiAvailable = useEtherfiAvailable(session, etherfiEntryShown)
   const etherfi = etherfiEntryShown && etherfiAvailable
-  const tuple = useOxideTuple(session)
-  const routesRead = useStore(tuple ? page.bridgeOutRoutes(tuple.l2Token) : UNREAD)
-  const routes = routesRead.status === "ready" ? routesRead.value : NO_ROUTES
-  const withdrawChains = [
-    { chainId: config.l1ChainId, name: chainsCopy.ethereum },
-    ...routes.map(({ chain }) => chain),
-  ]
-  const routesKnown = tuple === null || routesRead.status !== "pending"
-  const bridgeStart = preferredBridgeChain(
-    routes.map((route) => route.chain),
-    config.l1ChainId,
-  )
+  const { routes, withdrawChains, routesKnown, bridgeEntry } = useBridgeOutRoutes()
   const location = useLocation()
   const navigate = useNavigate()
   const back = useBack("/")
@@ -181,9 +164,7 @@ export function WithdrawMethodScreen({
     segment === "fresh"
       ? {}
       : segment === "bridge" && routesKnown
-      ? bridgeStart
-        ? { startChainId: bridgeStart.chainId }
-        : {}
+      ? bridgeEntry
       : segment === "etherfi"
       ? { start: "etherfi" }
       : undefined
@@ -278,9 +259,7 @@ export function WithdrawMethodScreen({
                 title={copy.bridge.title}
                 body={copy.bridge.body}
                 testId="withdraw-bridge-out"
-                onOpen={() =>
-                  open("bridge", bridgeStart ? { startChainId: bridgeStart.chainId } : {})
-                }
+                onOpen={() => open("bridge", bridgeEntry)}
               >
                 <span className="ww-deposit-banner__icons">
                   <ChainStack chains={withdrawChains} size={26} />

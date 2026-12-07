@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   FeatureCard,
@@ -9,7 +10,7 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../../parts/useScreenFlow"
@@ -19,6 +20,8 @@ import { AppMarks } from "../../parts/AppMarks/AppMarks"
 import { PAYMENTS_PATH } from "../../shell/navPaths"
 import { useActivationFirst } from "../../shell/useActivationFirst"
 import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
+import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
+import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"
 import copy from "./PaymentsScreen.copy"
 import styles from "./PaymentsScreen.module.css"
 
@@ -26,9 +29,10 @@ import styles from "./PaymentsScreen.module.css"
 export function PaymentsScreen() {
   const navigate = useNavigate()
   const session = useSession()
+  const demo = useDemoMode().active()
   const guard = useScreenFlow(
     {
-      state: useActionState(session, useDemoMode().active()),
+      state: useActionState(session, demo),
       page: session.page,
       openMigrationDialog,
     },
@@ -36,6 +40,13 @@ export function PaymentsScreen() {
   ).press
   const open = (action: WalletAction, path: string) => () => guard(action, () => navigate(path))
   const activationFirst = useActivationFirst()
+  // "Send to an app, card or wallet" opens the withdrawal over this page. When withdrawing waits on
+  // something first (a refund, a move, a backup, a tag), the route's gate says what.
+  const withdrawOpen = useActionVerdict(session, "withdraw", demo) === "open"
+  const bridge = useBridgeOutRoutes()
+  const [bridging, setBridging] = useState(false)
+  const openBridge = () =>
+    guard("withdraw", () => (withdrawOpen ? setBridging(true) : navigate("/withdraw/bridge")))
   return (
     <div className={styles.page} data-testid="payments">
       <PageHeader title={copy.title} />
@@ -44,7 +55,7 @@ export function PaymentsScreen() {
           title={copy.apps.title}
           body={copy.apps.body}
           art={<AppMarks />}
-          onClick={open("withdraw", "/withdraw")}
+          onClick={openBridge}
         />
         <FeatureCard
           title={copy.link.title}
@@ -89,6 +100,14 @@ export function PaymentsScreen() {
           />
         </MenuList>
       </Section>
+      {bridging && bridge.routesKnown && (
+        <WithdrawFlow
+          entry={bridge.bridgeEntry}
+          routes={bridge.routes}
+          l1ChainId={session.page.config.l1ChainId}
+          onClose={() => setBridging(false)}
+        />
+      )}
     </div>
   )
 }
