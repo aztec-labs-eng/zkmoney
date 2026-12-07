@@ -5,3 +5,49 @@
   align-items: center;
   gap: 20px;
 }
+/* The open place's share, laid out as E2.Z2: its title and caption, then its amount on a card. */
+.shareHead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.shareTitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 31px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.shareCaption {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.shareAmount {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+.shareFigure {
+  font-family: var(--font-display);
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 56px;
+  color: var(--text-primary);
+}
+.shareBalance {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}

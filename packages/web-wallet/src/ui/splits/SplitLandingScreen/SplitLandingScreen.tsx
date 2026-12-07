@@ -14,6 +14,7 @@ import { bytesToHex, createPublicClient, hexToBytes, type Hex, type PublicClient
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { normalizeTag, type PayMethod, type Split } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ChainIdentity } from "@obsidion/core/types"
 import {
   GradientInitialAvatar,
@@ -63,7 +64,9 @@ import {
 import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLink"
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
 import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
+import shareCopy from "@obsidion/wallet-features/splits/SharePaySheet/SharePaySheet.copy"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
+import { usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { useCountryName } from "../../parts/hooks"
 import paid from "../../requests/paidPage.module.css"
 import styles from "./SplitLandingScreen.module.css"
@@ -333,8 +336,9 @@ function SplitLanding({
 }
 
 /**
- * S4: who is splitting, who has paid, and the shares to pick unless the split names nobody. A
- * signed-in payer the split lists sees only their own share, ticked and headed as theirs.
+ * S4: who is splitting, who has paid, and the shares to pick. A signed-in payer the split lists
+ * sees only their own share, ticked and headed as theirs. Where the list names nobody, the page
+ * shows the open place's share as E2.Z2 lays out a share to pay.
  */
 function Picker({
   split,
@@ -381,6 +385,8 @@ function Picker({
         {foot && <div className={paid.foot}>{foot}</div>}
       </>
     )
+  if (picker.place !== undefined)
+    return <OpenShare split={split} share={picker.place} signedIn={!!payer} flow={flow} />
   return (
     <>
       <Hero
@@ -392,43 +398,79 @@ function Picker({
           count: picker.people,
         })}
       />
-      {picker.place === undefined && (
-        <div className="ww-choose-name__routes" role="radiogroup" aria-labelledby="ww-split-pick">
-          <p id="ww-split-pick" className="ww-choose-name__label">
-            {picker.own ? copy.yourShare : copy.whichOne}
-          </p>
-          {picker.choices.map((choice) => (
-            <button
-              key={choice.share}
-              type="button"
-              role="radio"
-              aria-checked={picker.chosen === choice.share}
-              className="zkm-btn-reset ww-choose-name__route"
-              onClick={() => flow.pick(choice.share)}
-            >
-              <span className="ww-choose-name__dot" />
-              {"open" in choice ? (
-                <>
-                  <IconCircle name="person" size={28} glyphSize={14} />
-                  <span>{copy.notOnList}</span>
-                </>
-              ) : (
-                <>
-                  <GradientInitialAvatar name={choice.name} size={28} />
-                  <span>{choice.name}</span>
-                  <b>{choice.amount}</b>
-                </>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="ww-choose-name__routes" role="radiogroup" aria-labelledby="ww-split-pick">
+        <p id="ww-split-pick" className="ww-choose-name__label">
+          {picker.own ? copy.yourShare : copy.whichOne}
+        </p>
+        {picker.choices.map((choice) => (
+          <button
+            key={choice.share}
+            type="button"
+            role="radio"
+            aria-checked={picker.chosen === choice.share}
+            className="zkm-btn-reset ww-choose-name__route"
+            onClick={() => flow.pick(choice.share)}
+          >
+            <span className="ww-choose-name__dot" />
+            {"open" in choice ? (
+              <>
+                <IconCircle name="person" size={28} glyphSize={14} />
+                <span>{copy.notOnList}</span>
+              </>
+            ) : (
+              <>
+                <GradientInitialAvatar name={choice.name} size={28} />
+                <span>{choice.name}</span>
+                <b>{choice.amount}</b>
+              </>
+            )}
+          </button>
+        ))}
+      </div>
       {picker.foot && <p className="ww-invite-modal-foot">{picker.foot}</p>}
       <PrimaryGradientButton
         title={copy.continue}
         isDisabled={picker.chosen === undefined}
         onClick={flow.next}
       />
+    </>
+  )
+}
+
+/**
+ * The open place's share, laid out as E2.Z2: who to pay and for what, the amount on a card, and
+ * Pay, which goes on as Continue does. A signed-in payer also sees their balance.
+ */
+function OpenShare({
+  split,
+  share,
+  signedIn,
+  flow,
+}: {
+  split: Split
+  share: number
+  signedIn: boolean
+  flow: SplitLandingFlow
+}) {
+  const session = useSession()
+  const main = useStore(session.balances.view).main
+  const decimals = useStore(session.mainToken)?.decimals ?? DEFAULT_DECIMALS
+  const { title, caption, amount } = shareHeading(split, share)
+  return (
+    <>
+      <div className={styles.shareHead}>
+        <h1 className={styles.shareTitle}>{title}</h1>
+        <p className={styles.shareCaption}>{caption}</p>
+      </div>
+      <div className={styles.shareAmount}>
+        <span className={styles.shareFigure}>{amount}</span>
+        {signedIn && main && (
+          <span className={styles.shareBalance}>
+            {fmt(shareCopy.balance, { amount: usdAtomicFloor(main.atomic, decimals) })}
+          </span>
+        )}
+      </div>
+      <PrimaryGradientButton title={copy.pay} onClick={flow.next} />
     </>
   )
 }

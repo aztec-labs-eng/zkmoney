@@ -20,6 +20,7 @@ export default {
   },
   askToAdd: "Not on the list? Ask {tag} to add you.",
   continue: "Continue",
+  pay: "Pay",
   settled: "Everyone has paid their share",
   /** The fully paid page's heading; the marketing site's closing heading, word for word. */
   yourMoneyIs: "Your money is",
