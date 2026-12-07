@@ -57,7 +57,7 @@ index 8ac9b8a9ab4c093ecfbda498d756c73483c9bd5e..44bb798682ffe3fbdd8c5743e5e97f5d
  };
  /**
 diff --git a/dest/contract/contract_sync_service.d.ts b/dest/contract/contract_sync_service.d.ts
-index b5dc806ee6e02adc89d40ca85e6f20a0933389e1..e2cda1776dc15c0e130b05003484b0275f76f389 100644
+index b5dc806ee6e02adc89d40ca85e6f20a0933389e1..b29d143c3a45ac8b76215bbe465b4ea4489652f4 100644
 --- a/dest/contract/contract_sync_service.d.ts
 +++ b/dest/contract/contract_sync_service.d.ts
 @@ -37,7 +37,9 @@ export declare class ContractSyncService implements OperationContributor {
@@ -65,7 +65,7 @@ index b5dc806ee6e02adc89d40ca85e6f20a0933389e1..e2cda1776dc15c0e130b05003484b027
      private readonly speculationByChangeSet;
      private readonly callGraph;
 -    constructor(aztecNode: AztecNode, contractStore: ContractStore, contractClassService: ContractClassService, noteStore: NoteStore, log: Logger, { concurrentContractSyncEnabled }: ContractSyncConfig);
-+    private readonly heldTaggedLogsByChangeSet;
++    private readonly pagedSyncsByChangeSet;
 +    private readonly maxTaggedLogsPerSync;
 +    constructor(aztecNode: AztecNode, contractStore: ContractStore, contractClassService: ContractClassService, noteStore: NoteStore, log: Logger, { concurrentContractSyncEnabled, maxTaggedLogsPerSync }: ContractSyncConfig);
      /**
@@ -76,17 +76,17 @@ index b5dc806ee6e02adc89d40ca85e6f20a0933389e1..e2cda1776dc15c0e130b05003484b027
       */
      settle(changeSetId: ChangeSetId): Promise<void>;
 +    /**
-+     * Obsidion: gives a scope's `sync_state` run its pending tagged logs, at most `maxTaggedLogsPerSync` of them. The
-+     * first run of a sync fetches every log, which advances the stored tagging indexes as an unpaged sync does, and holds
-+     * back the logs past the limit. A later run in the same change set takes the next logs from the held ones instead of
-+     * fetching again, and the scope's sync runs `sync_state` until none are held.
++     * Obsidion: gives a scope's `sync_state` run its pending tagged logs, at most `maxTaggedLogsPerSync` of them, while
++     * the scope's sync runs in pages. The first run fetches every log, which advances the stored tagging indexes as an
++     * unpaged sync does, and holds back the logs past the limit. A later run takes the next logs from the held ones instead
++     * of fetching again. Any other caller gets every log, as without the limit.
 +     */
 +    takeTaggedLogs<T>(changeSetId: ChangeSetId, contractAddress: AztecAddress, scope: AztecAddress, fetchLogs: () => Promise<T[]>): Promise<T[]>;
      /** Clears sync cache entries for the given scopes of a contract. */
      invalidateContractForScopes(contractAddress: AztecAddress, scopes: AztecAddress[]): void;
      /** Clears sync cache. Called by BlockSynchronizer when anchor block changes. */
 diff --git a/dest/contract/contract_sync_service.js b/dest/contract/contract_sync_service.js
-index 991b087c47ed70f895e23d5e1aec5606ba99c307..eb89be792ae9aad848acad4381bee906d92e424c 100644
+index 991b087c47ed70f895e23d5e1aec5606ba99c307..56e13b0b8f4383f9b60517b30dc0189e3edcde21 100644
 --- a/dest/contract/contract_sync_service.js
 +++ b/dest/contract/contract_sync_service.js
 @@ -32,7 +32,11 @@ import { syncScope } from './helpers.js';
@@ -94,9 +94,9 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..eb89be792ae9aad848acad4381bee906
      // Predicts a function's callees from the calls observed in past operations, driving speculative sync.
      callGraph;
 -    constructor(aztecNode, contractStore, contractClassService, noteStore, log, { concurrentContractSyncEnabled }){
-+    // Obsidion: per change set, the pending tagged logs each scope's sync has fetched but not yet given to a `sync_state`
-+    // run (see {@link takeTaggedLogs}). A scope has an entry only while it holds logs.
-+    heldTaggedLogsByChangeSet;
++    // Obsidion: per change set, each scope sync that runs `sync_state` in pages, with the tagged logs it has fetched but
++    // not yet given to a run (see {@link takeTaggedLogs}). An entry lives while its sync runs or holds logs.
++    pagedSyncsByChangeSet;
 +    maxTaggedLogsPerSync;
 +    constructor(aztecNode, contractStore, contractClassService, noteStore, log, { concurrentContractSyncEnabled, maxTaggedLogsPerSync }){
          this.aztecNode = aztecNode;
@@ -106,7 +106,7 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..eb89be792ae9aad848acad4381bee906
          this.log = log;
          this.syncedContracts = new Map();
          this.speculationByChangeSet = new Map();
-+        this.heldTaggedLogsByChangeSet = new Map();
++        this.pagedSyncsByChangeSet = new Map();
          this.callGraph = new ContractCallGraph(concurrentContractSyncEnabled);
 +        if (maxTaggedLogsPerSync !== undefined && !(Number.isInteger(maxTaggedLogsPerSync) && maxTaggedLogsPerSync > 0)) {
 +            throw new Error(`maxTaggedLogsPerSync must be a positive integer, got ${maxTaggedLogsPerSync}`);
@@ -115,32 +115,24 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..eb89be792ae9aad848acad4381bee906
      }
      /**
     * Ensures a contract's private state is synchronized.
-@@ -60,6 +69,32 @@ import { syncScope } from './helpers.js';
+@@ -60,6 +69,24 @@ import { syncScope } from './helpers.js';
          await this.#startSyncIfNeeded(contract, functionToInvokeAfterSync, utilityExecutor, anchorBlockHeader, changeSetId, scopes);
      }
      /**
-+   * Obsidion: gives a scope's `sync_state` run its pending tagged logs, at most `maxTaggedLogsPerSync` of them. The
-+   * first run of a sync fetches every log, which advances the stored tagging indexes as an unpaged sync does, and holds
-+   * back the logs past the limit. A later run in the same change set takes the next logs from the held ones instead of
-+   * fetching again, and the scope's sync runs `sync_state` until none are held.
++   * Obsidion: gives a scope's `sync_state` run its pending tagged logs, at most `maxTaggedLogsPerSync` of them, while
++   * the scope's sync runs in pages. The first run fetches every log, which advances the stored tagging indexes as an
++   * unpaged sync does, and holds back the logs past the limit. A later run takes the next logs from the held ones instead
++   * of fetching again. Any other caller gets every log, as without the limit.
 +   */ async takeTaggedLogs(changeSetId, contractAddress, scope, fetchLogs) {
 +        const limit = this.maxTaggedLogsPerSync;
-+        if (limit === undefined) {
++        const paged = this.pagedSyncsByChangeSet.get(changeSetId)?.get(toKey(contractAddress, scope));
++        if (limit === undefined || !paged?.running) {
 +            return fetchLogs();
 +        }
-+        const key = toKey(contractAddress, scope);
-+        let held = this.heldTaggedLogsByChangeSet.get(changeSetId);
-+        const logs = held?.get(key) ?? await fetchLogs();
-+        const rest = logs.slice(limit);
-+        if (rest.length > 0) {
-+            if (!held) {
-+                held = new Map();
-+                this.heldTaggedLogsByChangeSet.set(changeSetId, held);
-+            }
-+            held.set(key, rest);
-+            this.log.verbose(`Holding back ${rest.length} of ${logs.length} tagged logs of ${key} for the next sync_state run`);
-+        } else {
-+            held?.delete(key);
++        const logs = paged.held.length > 0 ? paged.held : await fetchLogs();
++        paged.held = logs.slice(limit);
++        if (paged.held.length > 0) {
++            this.log.verbose(`Holding back ${paged.held.length} of ${logs.length} tagged logs for the next sync_state run`);
 +        }
 +        return logs.slice(0, limit);
 +    }
@@ -148,29 +140,29 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..eb89be792ae9aad848acad4381bee906
     * Waits until every speculative sync the change set fired has finished, then rejects if any failed, so the change set
     * discards instead of committing. This is needed because a sync that fails midway can leave partial staged writes,
     * and a speculative failure might not be surfaced by any request.
-@@ -75,6 +110,13 @@ import { syncScope } from './helpers.js';
+@@ -75,6 +102,13 @@ import { syncScope } from './helpers.js';
          if (failures.length > 0) {
              throw new AggregateError(failures, 'Speculative syncs failed, so the operation must discard its staged writes instead of committing');
          }
 +        // Obsidion: the tagging indexes already moved past held logs, so committing would lose them for good.
-+        const held = this.heldTaggedLogsByChangeSet.get(changeSetId);
-+        if (held && held.size > 0) {
-+            throw new Error(`Tagged logs of ${[
-+                ...held.keys()
-+            ].join(', ')} were held back for a sync_state run that never took them, so the operation must discard its staged writes instead of committing`);
++        const holding = [
++            ...this.pagedSyncsByChangeSet.get(changeSetId) ?? []
++        ].filter(([, paged])=>paged.held.length > 0);
++        if (holding.length > 0) {
++            throw new Error(`Tagged logs of ${holding.map(([key])=>key).join(', ')} were held back for a sync_state run that never took them, so the operation must discard its staged writes instead of committing`);
 +        }
      }
      /** Clears sync cache entries for the given scopes of a contract. */ invalidateContractForScopes(contractAddress, scopes) {
          if (scopes.length === 0) {
-@@ -96,6 +138,7 @@ import { syncScope } from './helpers.js';
+@@ -96,6 +130,7 @@ import { syncScope } from './helpers.js';
              this.callGraph.discard(changeSetId);
          }
          this.speculationByChangeSet.delete(changeSetId);
-+        this.heldTaggedLogsByChangeSet.delete(changeSetId);
++        this.pagedSyncsByChangeSet.delete(changeSetId);
      }
      /**
     * For each unsynced scope, creates a promise that waits on:
-@@ -117,7 +160,7 @@ import { syncScope } from './helpers.js';
+@@ -117,7 +152,7 @@ import { syncScope } from './helpers.js';
              const syncSlot = new Semaphore(MAX_CONCURRENT_SCOPE_SYNCS);
              for (const scope of scopesToSync){
                  const key = toKey(contractAddress, scope);
@@ -179,25 +171,52 @@ index 991b087c47ed70f895e23d5e1aec5606ba99c307..eb89be792ae9aad848acad4381bee906
                  // This cached promise is what every later request for this scope awaits, and both branches write staged data,
                  // so it must run both to completion even when one fails.
                  const promise = allToCompletion([
-@@ -171,6 +214,22 @@ import { syncScope } from './helpers.js';
+@@ -171,6 +206,49 @@ import { syncScope } from './helpers.js';
              });
          }
      }
 +    /**
 +   * Obsidion: runs a scope's `sync_state`, then runs it again while {@link takeTaggedLogs} holds logs back for the scope,
-+   * so the sync processes every pending tagged log. A run that takes none of the held logs fails the sync.
++   * so the sync processes every pending tagged log. A run that takes none of the held logs fails the sync. One paged
++   * sync per scope runs at a time in a change set, so a second one starts from the first one's outcome.
 +   */ async #syncScopeTakingAllTaggedLogs(contractAddress, functionToInvokeAfterSync, utilityExecutor, anchorBlockHeader, changeSetId, scope) {
++        const runSyncState = ()=>syncScope(contractAddress, this.contractStore, this.contractClassService, anchorBlockHeader, functionToInvokeAfterSync, utilityExecutor, scope);
++        if (this.maxTaggedLogsPerSync === undefined) {
++            return runSyncState();
++        }
 +        const key = toKey(contractAddress, scope);
-+        const heldCount = ()=>this.heldTaggedLogsByChangeSet.get(changeSetId)?.get(key)?.length ?? 0;
-+        let held = 0;
-+        do {
-+            await syncScope(contractAddress, this.contractStore, this.contractClassService, anchorBlockHeader, functionToInvokeAfterSync, utilityExecutor, scope);
-+            const left = heldCount();
-+            if (held > 0 && left >= held) {
-+                throw new Error(`sync_state of ${key} took none of its ${held} held tagged logs`);
++        let pagedSyncs = this.pagedSyncsByChangeSet.get(changeSetId);
++        while(pagedSyncs?.get(key)?.running){
++            await pagedSyncs.get(key).running.catch(()=>{});
++            pagedSyncs = this.pagedSyncsByChangeSet.get(changeSetId);
++        }
++        if (!pagedSyncs) {
++            pagedSyncs = new Map();
++            this.pagedSyncsByChangeSet.set(changeSetId, pagedSyncs);
++        }
++        const paged = pagedSyncs.get(key) ?? {
++            held: []
++        };
++        pagedSyncs.set(key, paged);
++        const runInPages = async ()=>{
++            let held = paged.held.length;
++            do {
++                await runSyncState();
++                if (held > 0 && paged.held.length >= held) {
++                    throw new Error(`sync_state of ${key} took none of its ${held} held tagged logs`);
++                }
++                held = paged.held.length;
++            }while (held > 0)
++        };
++        paged.running = runInPages();
++        try {
++            await paged.running;
++        } finally{
++            paged.running = undefined;
++            if (paged.held.length === 0) {
++                pagedSyncs.delete(key);
 +            }
-+            held = left;
-+        }while (held > 0)
++        }
 +    }
      /** Syncs note nullifiers across all unsynced scopes in a single batched call. */ async #syncNoteNullifiers(contractAddress, anchorBlockHeader, changeSetId, scopes) {
          // Protocol contracts don't have private state to sync
@@ -470,16 +489,16 @@ index e1e10a28681fdcb08485adc274bf3aecd6e61971..3529668012be386fb1f1cbbe7522a9b6
  
  /**
 diff --git a/src/contract/contract_sync_service.ts b/src/contract/contract_sync_service.ts
-index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..bf5f700f64b35d4f0deda1ebf481ecd8bc5d1f65 100644
+index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..77e698b8bf9fdf7e46478f6c7c5d82a02cf1b15f 100644
 --- a/src/contract/contract_sync_service.ts
 +++ b/src/contract/contract_sync_service.ts
 @@ -47,15 +47,25 @@ export class ContractSyncService implements OperationContributor {
    // Predicts a function's callees from the calls observed in past operations, driving speculative sync.
    private readonly callGraph: ContractCallGraph;
  
-+  // Obsidion: per change set, the pending tagged logs each scope's sync has fetched but not yet given to a `sync_state`
-+  // run (see {@link takeTaggedLogs}). A scope has an entry only while it holds logs.
-+  private readonly heldTaggedLogsByChangeSet: Map<ChangeSetId, Map<SyncKey, unknown[]>> = new Map();
++  // Obsidion: per change set, each scope sync that runs `sync_state` in pages, with the tagged logs it has fetched but
++  // not yet given to a run (see {@link takeTaggedLogs}). An entry lives while its sync runs or holds logs.
++  private readonly pagedSyncsByChangeSet: Map<ChangeSetId, Map<SyncKey, PagedScopeSync>> = new Map();
 +
 +  private readonly maxTaggedLogsPerSync: number | undefined;
 +
@@ -500,15 +519,15 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..bf5f700f64b35d4f0deda1ebf481ecd8
    }
  
    /**
-@@ -90,6 +100,39 @@ export class ContractSyncService implements OperationContributor {
+@@ -90,6 +100,31 @@ export class ContractSyncService implements OperationContributor {
      );
    }
  
 +  /**
-+   * Obsidion: gives a scope's `sync_state` run its pending tagged logs, at most `maxTaggedLogsPerSync` of them. The
-+   * first run of a sync fetches every log, which advances the stored tagging indexes as an unpaged sync does, and holds
-+   * back the logs past the limit. A later run in the same change set takes the next logs from the held ones instead of
-+   * fetching again, and the scope's sync runs `sync_state` until none are held.
++   * Obsidion: gives a scope's `sync_state` run its pending tagged logs, at most `maxTaggedLogsPerSync` of them, while
++   * the scope's sync runs in pages. The first run fetches every log, which advances the stored tagging indexes as an
++   * unpaged sync does, and holds back the logs past the limit. A later run takes the next logs from the held ones instead
++   * of fetching again. Any other caller gets every log, as without the limit.
 +   */
 +  async takeTaggedLogs<T>(
 +    changeSetId: ChangeSetId,
@@ -517,22 +536,14 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..bf5f700f64b35d4f0deda1ebf481ecd8
 +    fetchLogs: () => Promise<T[]>,
 +  ): Promise<T[]> {
 +    const limit = this.maxTaggedLogsPerSync;
-+    if (limit === undefined) {
++    const paged = this.pagedSyncsByChangeSet.get(changeSetId)?.get(toKey(contractAddress, scope));
++    if (limit === undefined || !paged?.running) {
 +      return fetchLogs();
 +    }
-+    const key = toKey(contractAddress, scope);
-+    let held = this.heldTaggedLogsByChangeSet.get(changeSetId);
-+    const logs = (held?.get(key) as T[] | undefined) ?? (await fetchLogs());
-+    const rest = logs.slice(limit);
-+    if (rest.length > 0) {
-+      if (!held) {
-+        held = new Map();
-+        this.heldTaggedLogsByChangeSet.set(changeSetId, held);
-+      }
-+      held.set(key, rest);
-+      this.log.verbose(`Holding back ${rest.length} of ${logs.length} tagged logs of ${key} for the next sync_state run`);
-+    } else {
-+      held?.delete(key);
++    const logs = paged.held.length > 0 ? (paged.held as T[]) : await fetchLogs();
++    paged.held = logs.slice(limit);
++    if (paged.held.length > 0) {
++      this.log.verbose(`Holding back ${paged.held.length} of ${logs.length} tagged logs for the next sync_state run`);
 +    }
 +    return logs.slice(0, limit);
 +  }
@@ -540,29 +551,29 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..bf5f700f64b35d4f0deda1ebf481ecd8
    /**
     * Waits until every speculative sync the change set fired has finished, then rejects if any failed, so the change set
     * discards instead of committing. This is needed because a sync that fails midway can leave partial staged writes,
-@@ -110,6 +153,13 @@ export class ContractSyncService implements OperationContributor {
+@@ -110,6 +145,13 @@ export class ContractSyncService implements OperationContributor {
          'Speculative syncs failed, so the operation must discard its staged writes instead of committing',
        );
      }
 +    // Obsidion: the tagging indexes already moved past held logs, so committing would lose them for good.
-+    const held = this.heldTaggedLogsByChangeSet.get(changeSetId);
-+    if (held && held.size > 0) {
++    const holding = [...(this.pagedSyncsByChangeSet.get(changeSetId) ?? [])].filter(([, paged]) => paged.held.length > 0);
++    if (holding.length > 0) {
 +      throw new Error(
-+        `Tagged logs of ${[...held.keys()].join(', ')} were held back for a sync_state run that never took them, so the operation must discard its staged writes instead of committing`,
++        `Tagged logs of ${holding.map(([key]) => key).join(', ')} were held back for a sync_state run that never took them, so the operation must discard its staged writes instead of committing`,
 +      );
 +    }
    }
  
    /** Clears sync cache entries for the given scopes of a contract. */
-@@ -136,6 +186,7 @@ export class ContractSyncService implements OperationContributor {
+@@ -136,6 +178,7 @@ export class ContractSyncService implements OperationContributor {
        this.callGraph.discard(changeSetId);
      }
      this.speculationByChangeSet.delete(changeSetId);
-+    this.heldTaggedLogsByChangeSet.delete(changeSetId);
++    this.pagedSyncsByChangeSet.delete(changeSetId);
    }
  
    /**
-@@ -175,13 +226,12 @@ export class ContractSyncService implements OperationContributor {
+@@ -175,13 +218,12 @@ export class ContractSyncService implements OperationContributor {
        for (const scope of scopesToSync) {
          const key = toKey(contractAddress, scope);
          const syncScopePromise = runBounded(syncSlot, () =>
@@ -579,13 +590,14 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..bf5f700f64b35d4f0deda1ebf481ecd8
              scope,
            ),
          );
-@@ -264,6 +314,39 @@ export class ContractSyncService implements OperationContributor {
+@@ -264,6 +306,65 @@ export class ContractSyncService implements OperationContributor {
      }
    }
  
 +  /**
 +   * Obsidion: runs a scope's `sync_state`, then runs it again while {@link takeTaggedLogs} holds logs back for the scope,
-+   * so the sync processes every pending tagged log. A run that takes none of the held logs fails the sync.
++   * so the sync processes every pending tagged log. A run that takes none of the held logs fails the sync. One paged
++   * sync per scope runs at a time in a change set, so a second one starts from the first one's outcome.
 +   */
 +  async #syncScopeTakingAllTaggedLogs(
 +    contractAddress: AztecAddress,
@@ -595,11 +607,8 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..bf5f700f64b35d4f0deda1ebf481ecd8
 +    changeSetId: ChangeSetId,
 +    scope: AztecAddress,
 +  ): Promise<void> {
-+    const key = toKey(contractAddress, scope);
-+    const heldCount = () => this.heldTaggedLogsByChangeSet.get(changeSetId)?.get(key)?.length ?? 0;
-+    let held = 0;
-+    do {
-+      await syncScope(
++    const runSyncState = () =>
++      syncScope(
 +        contractAddress,
 +        this.contractStore,
 +        this.contractClassService,
@@ -608,17 +617,58 @@ index 18dd0744a9c79daea122c5b1a0f9b57d041aa096..bf5f700f64b35d4f0deda1ebf481ecd8
 +        utilityExecutor,
 +        scope,
 +      );
-+      const left = heldCount();
-+      if (held > 0 && left >= held) {
-+        throw new Error(`sync_state of ${key} took none of its ${held} held tagged logs`);
++    if (this.maxTaggedLogsPerSync === undefined) {
++      return runSyncState();
++    }
++    const key = toKey(contractAddress, scope);
++    let pagedSyncs = this.pagedSyncsByChangeSet.get(changeSetId);
++    while (pagedSyncs?.get(key)?.running) {
++      await pagedSyncs.get(key)!.running!.catch(() => {});
++      pagedSyncs = this.pagedSyncsByChangeSet.get(changeSetId);
++    }
++    if (!pagedSyncs) {
++      pagedSyncs = new Map();
++      this.pagedSyncsByChangeSet.set(changeSetId, pagedSyncs);
++    }
++    const paged = pagedSyncs.get(key) ?? { held: [] };
++    pagedSyncs.set(key, paged);
++    const runInPages = async () => {
++      let held = paged.held.length;
++      do {
++        await runSyncState();
++        if (held > 0 && paged.held.length >= held) {
++          throw new Error(`sync_state of ${key} took none of its ${held} held tagged logs`);
++        }
++        held = paged.held.length;
++      } while (held > 0);
++    };
++    paged.running = runInPages();
++    try {
++      await paged.running;
++    } finally {
++      paged.running = undefined;
++      if (paged.held.length === 0) {
++        pagedSyncs.delete(key);
 +      }
-+      held = left;
-+    } while (held > 0);
++    }
 +  }
 +
    /** Syncs note nullifiers across all unsynced scopes in a single batched call. */
    async #syncNoteNullifiers(
      contractAddress: AztecAddress,
+@@ -331,6 +432,12 @@ type ChangeSetSpeculation = {
+   syncs: Promise<void>[];
+ };
+ 
++/** Obsidion: a scope sync that runs `sync_state` in pages, and the tagged logs it holds back for its next run. */
++type PagedScopeSync = {
++  held: unknown[];
++  running?: Promise<void>;
++};
++
+ /** Key of a contract's sync cache entry for a single scope: `contractAddress:scopeAddress`. */
+ type SyncKey = `0x${string}:0x${string}`;
+ 
 diff --git a/src/contract_function_simulator/oracle/private_execution_oracle.ts b/src/contract_function_simulator/oracle/private_execution_oracle.ts
 index 9e1425c77df0806d0b982499139a2d770f4c94b4..96fcc77b97f602aedc002f59a85b0e0fcf08aeb3 100644
 --- a/src/contract_function_simulator/oracle/private_execution_oracle.ts
