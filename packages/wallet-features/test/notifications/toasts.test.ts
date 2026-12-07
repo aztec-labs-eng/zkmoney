@@ -80,9 +80,17 @@ describe("freshToasts", () => {
 })
 
 describe("toastsTransition", () => {
-  const start: Toasts = { seen: null, backlog: new Map(), queue: [], open: false }
+  const start: Toasts = { seen: null, backlog: new Map(), queue: [], open: false, held: false }
   const read = (toasts: Toasts, entries: NotificationEntry[], open = false, hydrated = true) =>
-    toastsTransition(toasts, { type: "list", entries, state: new Map(), hydrated, open, since: 0 })
+    toastsTransition(toasts, {
+      type: "list",
+      entries,
+      state: new Map(),
+      hydrated,
+      open,
+      held: false,
+      since: 0,
+    })
   const a = entry({ id: "a" })
   const b = entry({ id: "b" })
 
@@ -181,13 +189,14 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
       state,
       hydrated: notificationsStamped(s, state, new Map(), NOW),
       open: false,
+      held: false,
       since: NOW - 1,
     })
 
   it("toasts a receive that lands while the price is pending, and not the upgrade once priced", () => {
     const pending: UpgradePricing = { settled: false }
     const started = bell(
-      { seen: null, backlog: new Map(), queue: [], open: false },
+      { seen: null, backlog: new Map(), queue: [], open: false, held: false },
       sources([], pending),
       rows([DONE, NOW]),
     )

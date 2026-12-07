@@ -52,7 +52,8 @@ async function world(scope?: NotificationScope) {
     operations,
   }
   const clock = { now: () => now, seconds: seconds.readonly }
-  const flow = openBellFlow({ session, open: open.readonly, clock }, () => ({ scope }))
+  let held = false
+  const flow = openBellFlow({ session, open: open.readonly, clock }, () => ({ scope, held }))
   const shown = new AbortController()
   flow.start(shown.signal)
   /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
@@ -76,7 +77,12 @@ async function world(scope?: NotificationScope) {
   const unread = () =>
     [...notifications.state.get().values()].filter((r) => r.readAt === undefined).map((r) => r.id)
   const head = () => flow.state.get().queue[0]?.id
-  return { flow, shown, open, pass, add, toggle, unread, head }
+  /** An open sheet or the keep-open notice holds the toasts, or lets them go, as the bell relists. */
+  const hold = (next: boolean) => {
+    held = next
+    flow.relist()
+  }
+  return { flow, shown, open, pass, add, toggle, unread, head, hold }
 }
 
 describe("openBellFlow", () => {
@@ -102,6 +108,23 @@ describe("openBellFlow", () => {
     await w.pass(7_000)
     expect(w.head()).toBe(b)
     await w.pass(1_000)
+    expect(w.head()).toBeUndefined()
+  })
+
+  it("keeps its head while held, and gives it the whole 8 s once released", async () => {
+    const w = await world()
+    w.hold(true)
+    const a = await w.add("0x1")
+    await w.pass(9_000)
+    expect(w.head()).toBe(a)
+    w.hold(false)
+    await w.pass(7_000)
+    expect(w.head()).toBe(a)
+    w.hold(true)
+    await w.pass(9_000)
+    expect(w.head()).toBe(a)
+    w.hold(false)
+    await w.pass(8_000)
     expect(w.head()).toBeUndefined()
   })
 

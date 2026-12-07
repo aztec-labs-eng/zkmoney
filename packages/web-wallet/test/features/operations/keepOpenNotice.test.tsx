@@ -10,6 +10,8 @@ import { WalletError, type OperationEvent } from "@obsidion/front-core"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { KeepOpenNotice } from "../../../src/ui/operations/KeepOpenNotice/KeepOpenNotice"
+import { AttentionProvider } from "../../../src/ui/parts/AttentionProvider/AttentionProvider"
+import { Modal } from "../../../src/ui/parts/Modal"
 import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import {
@@ -129,6 +131,24 @@ const fail = (err: Error) =>
 describe("KeepOpenNotice", () => {
   it("shows nothing while nothing binds the tab", () => {
     expect(line()).toBeNull()
+  })
+
+  it("hides while a sheet is open, and shows again once it closes", async () => {
+    const page = (sheet: boolean) => (
+      <AttentionProvider>
+        <KeepOpenNotice />
+        {sheet && (
+          <Modal title="Sheet" onClose={() => {}}>
+            <p />
+          </Modal>
+        )}
+      </AttentionProvider>
+    )
+    await act(async () => root.render(page(true)))
+    await start("op-sheet")
+    expect(notice()).toBeNull()
+    await act(async () => root.render(page(false)))
+    expect(line()).toBe("keep")
   })
 
   it("keeps the tab from the start, through the proof and the hand-off, and is safe once sent", async () => {
