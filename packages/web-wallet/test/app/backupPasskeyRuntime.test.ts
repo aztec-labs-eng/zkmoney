@@ -8,8 +8,11 @@ import {
   fixed,
   fundingLocalId,
   linkIdFor,
+  loadRecords,
   memoryStore,
   persistedRotation,
+  type HoldingPrice,
+  type MoveAttempt,
   type PaylinkRecord,
   type Session,
 } from "@obsidion/front-core"
@@ -42,12 +45,17 @@ import {
   type BackupFlowReads,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
-import { creatorLinkFor } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import copy from "@obsidion/wallet-features/operations/operation.copy"
+import {
+  creatorLinkFor,
+  recoverSponsoredLink,
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   backupUserName,
   buildBackupAddDeps,
   buildBackupFlowDeps,
 } from "../../src/app/backupPasskeyRuntime"
+import { fmt } from "../../src/lib/fmt"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = {
@@ -75,6 +83,8 @@ const fakes = {
   envFactory: `0x${"af".repeat(20)}`,
   generations: vi.fn(),
   savings: Promise.resolve(undefined) as Promise<unknown>,
+  /** Savings' share price; unread while unset. */
+  price: undefined as HoldingPrice | undefined,
   readSpendShape: vi.fn(),
   prepareBackupRotation: vi.fn(),
   fundingAmount: vi.fn(),
@@ -145,6 +155,10 @@ const READS = fakeReads({
   holdings: async () => {
     const savings = (await fakes.savings) as { l2Token: string } | undefined
     return savings ? holdingsOf(savings) : holdingsOf()
+  },
+  holdingPrice: async () => {
+    if (!fakes.price) throw new Error("price unread")
+    return fakes.price
   },
 })
 
@@ -399,7 +413,22 @@ describe("signedChangeFor", () => {
   })
 })
 
+/** One try of a move send, as the rotation flow hands it to the send it makes. */
+const attempt = (over: Partial<MoveAttempt> = {}): MoveAttempt => ({
+  operationId: "op-move",
+  prompt: true,
+  claim: async () => undefined,
+  onTxHash: vi.fn(),
+  ...over,
+})
+
 describe("the move's send", () => {
+  beforeEach(() => {
+    // The send runs as its Operation, which needs a session whose stores load.
+    closeTestSession()
+    openReading()
+  })
+
   /** Flow deps over a rerooted record whose one-key and two-key accounts are the signed change's. */
   const moveDeps = async () => {
     const rotation = storedRotation()
@@ -419,12 +448,10 @@ describe("the move's send", () => {
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
     } as unknown as ObsidionWallet
+    const session = sessionWith(undefined, wallet)
     return {
-      deps: await buildBackupFlowDeps({
-        reads: FLOW_READS,
-        owner: RECORD_OWNER,
-        session: sessionWith(undefined, wallet),
-      }),
+      deps: await buildBackupFlowDeps({ reads: FLOW_READS, owner: RECORD_OWNER, session }),
+      session,
       wallet,
       contractService,
     }
@@ -444,11 +471,34 @@ describe("the move's send", () => {
     try {
       const { deps } = await moveDeps()
       const screen = new AbortController()
-      await deps.move.send("tok", 1n, vi.fn(), screen.signal)
+      await deps.move.send({ token: "tok", amount: "1" }, attempt({ signal: screen.signal }))
       expect(asked).toEqual([screen.signal])
       expect(signalOf?.()).toBeUndefined()
     } finally {
       h.auth.providerFor = providerFor
+    }
+  })
+
+  it("names a send of Savings' shares on its Operation by their dollars at the holding's price", async () => {
+    fakes.savings = Promise.resolve({ l2Token: SAVINGS_TOKEN })
+    fakes.price = {
+      sharePrice: (107n * DAI) / 100n,
+      shareDecimals: 18,
+      shareSymbol: "sUSDS",
+      assetDecimals: 18,
+      assetSymbol: "USDS",
+      readAt: 0,
+    }
+    try {
+      const { deps, session } = await moveDeps()
+      await deps.move.send({ token: SAVINGS_TOKEN, amount: (100n * DAI).toString() }, attempt())
+      const op = (await loadRecords(session.operations.view)).find(
+        (r) => r.operationId === "op-move",
+      )
+      expect(op?.summary).toBe(fmt(copy.moves.toNewAccount, { amount: "$107.00" }))
+    } finally {
+      fakes.savings = Promise.resolve(undefined)
+      fakes.price = undefined
     }
   })
 })
@@ -503,6 +553,7 @@ describe("the move's paylinks", () => {
       }),
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
+      networkId: "0xnet",
     } as unknown as ObsidionWallet
     const session = sessionWith(undefined, wallet)
     for (const row of links) await session.paylinks.put(row)
@@ -560,7 +611,7 @@ describe("the move's paylinks", () => {
     expect(refunded?.paylink).toBeUndefined()
     await deps.move.refundable(listed!)
     expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([refunded, fragment(1)])
-    await deps.move.refund(listed!, vi.fn())
+    await deps.move.refund(listed!, attempt())
     expect(fakes.recover.mock.calls.at(-1)?.[1]).toBe(fragment(1))
   })
 
@@ -580,7 +631,7 @@ describe("the move's paylinks", () => {
       const { session, deps } = await linkDeps(link(1))
       const onTxHash = vi.fn()
       const screen = new AbortController()
-      await deps.move.refund(fragment(1), onTxHash, screen.signal)
+      await deps.move.refund(fragment(1), attempt({ onTxHash, signal: screen.signal }))
       const [paylinkDeps, at, onStage, passed] = fakes.recover.mock.calls.at(-1) as [
         { account: { getAddress(): unknown } },
         ...unknown[],
@@ -597,6 +648,26 @@ describe("the move's paylinks", () => {
     } finally {
       h.auth.providerFor = providerFor
     }
+  })
+  it.each([
+    ["in the background when the pay's approval covers it", false, false],
+    ["as the user's own when it asks the user", true, true],
+  ])("takes a link back %s", async (_, prompt, listed) => {
+    const { session, deps } = await linkDeps(link(1))
+    fakes.recover.mockImplementationOnce(recoverSponsoredLink as never)
+    const { operations } = session
+    let running: { listed: boolean; tabBound: boolean } | undefined
+    // The claim runs once the refund's Operation began, and its throw stops the refund there.
+    const stop = new Error("stop")
+    const claim = async () => {
+      running = {
+        listed: operations.running.get().some((op) => op.operationId === "op-move"),
+        tabBound: operations.tabBound.get()?.operationId === "op-move",
+      }
+      throw stop
+    }
+    await expect(deps.move.refund(fragment(1), attempt({ prompt, claim }))).rejects.toBe(stop)
+    expect(running).toEqual({ listed, tabBound: listed })
   })
 })
 
@@ -677,9 +748,8 @@ describe("the funding", () => {
   const entry = {
     attemptId: "attempt-1",
     localId: fundingLocalId("attempt-1"),
-    sentAt: 5,
+    operationId: "withdraw-attempt-1",
     session: "life-1",
-    outcome: "pending" as const,
   }
   type Plan = typeof PLAN & { proverTip?: string }
   /** The session the deps run over, read back for what the burn persisted. */

@@ -12,7 +12,7 @@ import type {
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
-import { exactDollars } from "../amount/amount.ts"
+import { exactDollars, signed } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
@@ -41,6 +41,8 @@ export type EnginePayment = {
   tag?: string
   /** The contact's request a send pays. */
   requestId?: string
+  /** The account the request link a send pays was made for. */
+  requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** A paylink's address, once its flow names it. */
@@ -99,6 +101,7 @@ export function paymentOf(
     amount: run.amount,
     ...(run.tag && { tag: run.tag }),
     ...(run.requestId && { requestId: run.requestId }),
+    ...(run.requesterPin && { requesterPin: run.requesterPin }),
     ...(run.address && { address: run.address }),
     ...(run.url && { url: run.url }),
     ...(operation && { operationId: operation.operationId }),
@@ -199,7 +202,7 @@ export const paymentSince = (payment: EnginePayment | undefined, askedAt: number
   payment && payment.since >= askedAt ? payment : undefined
 
 /** The step a payment stands at, or the one it failed in. */
-const reached = (payment: EnginePayment) =>
+export const reached = (payment: EnginePayment) =>
   payment.step === "failed" ? payment.during : payment.step
 
 /**
@@ -225,7 +228,7 @@ export const shownLink = (payment: EnginePayment | undefined) =>
 export const holdsNext = (payment: EnginePayment | undefined) =>
   !!payment && payment.step !== "failed" && !(payment.step === "settled" && payment.inBlock)
 
-/** A paylink's claim and its cancel bring money in, and their own sheets follow them. */
+/** A paylink's claim and its cancel bring money in. */
 const bringsIn = (payment: EnginePayment) =>
   payment.kind === "claimPaylink" || payment.kind === "cancelPaylink"
 
@@ -330,6 +333,8 @@ export interface PaymentAbout {
   tag?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** A paylink's claim, which brings money in from `tag`, its sender. */
+  claim?: true
 }
 
 type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
@@ -343,10 +348,11 @@ export const payeeOf = (
   l1Wallets?: readonly EngineL1Wallet[],
 ) => (tag ? `@${tag}` : address && (l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)))
 
-const aboutOf = (payment: Payee): PaymentAbout => ({
+const aboutOf = (payment: Payee & Pick<EnginePayment, "kind">): PaymentAbout => ({
   amount: shownAmount(payment.amount),
   ...(payment.tag && { tag: payment.tag }),
   ...(payment.address && { address: payment.address }),
+  ...(payment.kind === "claimPaylink" && { claim: true }),
 })
 
 /** What Wallet's notice says of the payment it carries, under Receive and Send. */
@@ -364,9 +370,11 @@ export type PaymentNotice = PaymentAbout &
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's claim or cancel,
- * which its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
- * background time while the payment ran.
+ * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's cancel, which
+ * its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the
+ * node has it, and none once it is in a block. A claim's money is in only once a block has it, so its
+ * notice runs until then and says so for a few seconds after. `paused` is the page's word that the
+ * phone ended the app's background time while the payment ran.
  */
 export function paymentNotice(
   payment: EnginePayment | undefined,
@@ -374,18 +382,22 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || bringsIn(payment) || !onWallet(payment)) return undefined
+  if (!payment || payment.kind === "cancelPaylink" || !onWallet(payment)) return undefined
   const about = aboutOf(payment)
+  const claim = payment.kind === "claimPaylink"
   switch (payment.step) {
     case "proving":
     case "sending":
       return { ...about, kind: "running", beat: payment.step, paused }
     case "sent":
+      if (claim) return { ...about, kind: "running", beat: "sending", paused }
       // A paylink's sheet said it was ready.
       return payment.kind !== "createPaylink" && now - payment.since < SENT_NOTE_MS
         ? { ...about, kind: "sent" }
         : undefined
     case "settled":
+      if (claim && payment.inBlock)
+        return now - payment.since < SENT_NOTE_MS ? { ...about, kind: "sent" } : undefined
       return payment.inBlock || listed(payment, activity)
         ? undefined
         : { ...about, kind: "unconfirmed" }
@@ -397,21 +409,40 @@ export function paymentNotice(
 }
 
 /**
+ * The haptic Wallet's notice plays as it turns to a payment's outcome: success once the node has it,
+ * failure once it failed. Its key names the outcome and the payment, so each plays once.
+ */
+export function noticeHaptic(
+  payment: EnginePayment | undefined,
+  notice: PaymentNotice | undefined,
+): { key: string; haptic: "success" | "failure" } | undefined {
+  if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
+  return {
+    key: `${notice.kind}:${payment.operationId ?? `${payment.kind}@${payment.since}`}`,
+    haptic: notice.kind === "sent" ? "success" : "failure",
+  }
+}
+
+/**
  * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
- * A send that paid a contact's request pays that request again, for the amount it sent.
+ * A send that paid a contact's request, or a request link, pays that request again, for the amount
+ * it sent, and a request link's is checked against the account it was made for again.
  */
 export const retryOf = ({
   amount,
   tag,
   address,
   requestId,
-}: Pick<EnginePayment, "amount" | "tag" | "address" | "requestId">) =>
+  requesterPin,
+}: Pick<EnginePayment, "amount" | "tag" | "address" | "requestId" | "requesterPin">) =>
   tag
     ? ({
         kind: "tag",
         tag,
         amount,
-        ...(requestId && { request: { id: requestId, amount } }),
+        ...(requestId && {
+          request: { id: requestId, amount, ...(requesterPin && { requesterPin }) },
+        }),
       } as const)
     : address
     ? ({ kind: "address", address, amount } as const)
@@ -444,7 +475,7 @@ export function paymentRow(
   if (!payment || payment.kind !== "send" || !onWallet(payment) || listed(payment, activity))
     return undefined
   const counterparty = `@${payment.tag ?? ""}`
-  const amount = `-${paymentFigure(payment.amount)}`
+  const amount = signed(paymentFigure(payment.amount), "out")
   const ended = payment.step === "failed" || payment.step === "settled"
   const status =
     payment.step === "failed"

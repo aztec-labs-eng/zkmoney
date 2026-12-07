@@ -1,5 +1,6 @@
 import type { EngineFailure, LinkClaim } from "@obsidion/mobile-engine/protocol"
 import { holdsNext, sheetBeat, type EnginePayment, type SheetBeat } from "../payment/payment.ts"
+import { signedOutStep, type SignedOutStep } from "./signedOut.ts"
 
 /** What the claim sheet shows of the paylink the page holds. */
 export type ClaimStep =
@@ -22,12 +23,8 @@ export type ClaimStep =
    * since the page runs one at a time.
    */
   | { kind: "ready"; waitsForLast: boolean }
-  /** Log in as the account the phone remembers, then Claim. */
-  | { kind: "logIn" }
-  /** No account on the phone: the browser claims it, when the link came from one. */
-  | { kind: "noAccount" }
+  | SignedOutStep
   | { kind: "claiming"; beat: SheetBeat }
-  | { kind: "received" }
   /** The claim failed, and the money stayed in the link. */
   | { kind: "failed"; failure: EngineFailure }
 
@@ -46,20 +43,20 @@ export interface ClaimContext {
 const failed = (failure: EngineFailure | undefined) =>
   failure && failure.code !== "aborted" ? failure : undefined
 
-/** A claim the node may hold: its payment's Operation says whether it landed. */
-function sentClaim(payment: EnginePayment | undefined): ClaimStep {
-  if (payment?.kind !== "claimPaylink") return { kind: "claiming", beat: "sending" }
-  if (payment.step === "settled" && payment.inBlock) return { kind: "received" }
-  if (payment.step === "failed") return { kind: "failed", failure: payment.failure }
-  return { kind: "claiming", beat: sheetBeat(payment) }
-}
+/**
+ * A claim the node may hold. Wallet's notice carries it from the passkey's answer on, so the sheet
+ * shows it only on its way there, or failed, after Try again.
+ */
+const sentClaim = (payment: EnginePayment | undefined): ClaimStep =>
+  payment?.kind === "claimPaylink" && payment.step === "failed"
+    ? { kind: "failed", failure: payment.failure }
+    : { kind: "claiming", beat: "sending" }
 
 /** The sheet's step for `view`, the `linkClaim` Store's value. */
 export function claimStep(view: LinkClaim | undefined, context: ClaimContext): ClaimStep {
   if (!view) return { kind: "reading" }
   const { claim } = view
-  if (claim?.state === "claimed") return { kind: "received" }
-  if (claim?.state === "sent") return sentClaim(context.payment)
+  if (claim?.state === "claimed" || claim?.state === "sent") return sentClaim(context.payment)
   if (claim?.state === "running" || context.asking) {
     const { payment } = context
     return {
@@ -73,7 +70,8 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (view.reading) return { kind: "reading" }
   if (view.status === "claimed") return { kind: "taken" }
   if (view.status !== "unclaimed") return { kind: "gone", reason: view.status }
-  if (!view.signedIn) return { kind: context.remembered ? "logIn" : "noAccount" }
+  const signedOut = signedOutStep(view, context.remembered)
+  if (signedOut) return signedOut
   if (view.noteMissed) return { kind: "unread" }
   if (view.open) return { kind: "ready", waitsForLast: holdsNext(context.payment) }
   if (view.opensAt !== undefined) return { kind: "waiting", opensAt: view.opensAt }

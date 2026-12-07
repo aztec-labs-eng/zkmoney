@@ -30,6 +30,8 @@ import {
   readClaimFpcIdentityCatalog,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
@@ -41,6 +43,7 @@ import {
   remindRequestById,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
+import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { openActivity } from "./activity"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
@@ -157,6 +160,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       ensDomain: required(tuple, "ensDomain"),
       held,
+      byTag: (tag) => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
     }
   }
 
@@ -166,10 +170,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    */
   const open = async (
     tuple: OxideEnvTuple,
-    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys">,
+    found: Pick<SignedIn, "msk" | "pubkeyHex" | "passkeys" | "backup">,
     tag: string,
     credentialId: string,
   ): Promise<OpenedAccount> => {
+    const { backup } = found
     const key = Buffer.from(found.pubkeyHex, "hex")
     const signerOver = (passkeys: readonly string[]) =>
       new WebAuthnAlphaAuthProvider(
@@ -209,7 +214,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         resolveTag,
         linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
       },
-      passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
+      passkey: {
+        credentialId,
+        pubkeyHex: found.pubkeyHex,
+        passkeys: found.passkeys,
+        ...(backup && { backup }),
+      },
       signerOver,
       xmtpEnv: ctx.xmtpEnv,
       held: page.payment.holdsTasks,
@@ -241,12 +251,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           await within(session.token.ready(), "token", { ms: TOKEN_READY_MS, signal })
         await requestFromContact(session, request, signal)
       },
+      shortLink: (request) => shortRequestLink(session, request),
       now: page.now,
     })
 
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
       feed: feedSources(session.feedBase, session.accountSync.transactions),
+      registrations: session.registrations.view,
       wallet,
       account,
       tag,
@@ -264,7 +276,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
-    const notifications = openNotifications(session, ctx.page)
+    const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
     return {
       ...payments,
       running: session.operations.running,
@@ -301,6 +313,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         passkeys: found.passkeys,
         tag,
         credentialId,
+        ...(backup && { backup }),
       },
       readScan: async (text) =>
         readScan(text, {
@@ -402,7 +415,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (!kept.passkeys.includes(kept.pubkeyHex) || !same(derived, kept.address))
         throw new WalletError("account.unlockFailed", "the kept key derives another account")
       const held = await wallet.pxe.getRegisteredAccounts()
-      const { pubkeyHex, passkeys, tag, credentialId } = kept
+      const { pubkeyHex, passkeys, tag, credentialId, backup } = kept
       return {
         stale: await holdsOtherAccount(
           held.map((other) => other.address.toString()),
@@ -411,7 +424,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ),
         tag,
         name: () => undefined,
-        open: (named) => open(tuple, { msk, pubkeyHex, passkeys }, named, credentialId),
+        open: (named) => open(tuple, { msk, pubkeyHex, passkeys, backup }, named, credentialId),
       }
     },
   }

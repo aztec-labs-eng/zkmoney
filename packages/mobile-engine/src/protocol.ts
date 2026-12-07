@@ -68,8 +68,23 @@ export type * from "./protocol/withdraw"
  * web's contact page builds it, requests both ways included, which `declineRequest`,
  * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
  * a queued payment keep the `requestId` their send pays.
+ * Version 18 names a deposit that registered the account's @tag by that `tag`, and lists what the
+ * tag cost apart from it as a `tagPurchase`, as the web's activity does.
+ * Version 19 gives a request link its short form, as the web's Receive does: Copy and Share call
+ * `shareRequestLink`, whose first hand-out publishes it, and the `requestLink` Store says what the
+ * code holds and how the publish stands.
+ * Version 20 opens a request link in the page: `openLink` and `readScan` hold it and answer its id,
+ * which a `pay` reading no longer carries as a fragment, and the `linkRequest` Store holds what the
+ * web's checks of it found. `send` and the `paymentRun` carry the link's `requesterPin`.
+ * Version 21 adds `chats.nonContact`, the open requests from people outside the contact book.
+ * Version 22 adds a deposit's `recovery`: the address a deposit no sweep can move sits at, and the
+ * web wallet that recovers it, or `pending` while the page lacks the deposit's recovery details.
+ * Version 23 adds `notifications.requests`, the open requests the account's contacts sent it,
+ * which `notificationsAction` marks read with `openRequest` and clears with `dismissRequest`.
+ * Version 24 adds a request notice's `requestId`, and a contact's reminder as its own notice.
+ * Version 25 adds a request's `counterparty` to Activity, the contact it was sent to.
  */
-export type ProtocolVersion = 17
+export type ProtocolVersion = 25
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

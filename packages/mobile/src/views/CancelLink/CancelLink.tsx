@@ -1,8 +1,19 @@
 import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, StyleSheet, View } from "react-native"
-import { Button, Disc, Notice, NoteLine, SheetHead, size, space, Text } from "@obsidion/mobile-ds"
+import {
+  Button,
+  Disc,
+  Notice,
+  NoteLine,
+  SheetHead,
+  size,
+  space,
+  Text,
+  useHaptic,
+} from "@obsidion/mobile-ds"
 import { figure } from "../../logic/activity/activity"
+import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { failureWords } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
@@ -34,6 +45,10 @@ export function useCancelLink(engine: EngineClient, item: ActivityItem): CancelR
   useEffect(() => {
     if (said) AccessibilityInfo.announceForAccessibility(said)
   }, [said])
+  // How each Cancel link ended, "already claimed" included. A closed passkey sheet asks again.
+  const outcome =
+    step.kind === "cancelled" ? "success" : step.kind === "failed" ? "failure" : undefined
+  useHaptic(asked && outcome && `${outcome}:${asked.at}`, outcome)
   const cancel = async () => {
     const at = Date.now()
     setAsked({ at })
@@ -67,7 +82,7 @@ export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
   return (
     <>
       <SheetHead
-        title={step.kind === "confirm" ? copy.title : amount}
+        title={step.kind === "confirm" ? copy.title : signed(amount, "in")}
         mark={<Disc icon="link" size={size.optionMark} />}
         onClose={run.closable ? onClose : undefined}
       />

@@ -5,6 +5,7 @@ import {
 } from "../appearance/appearance.ts"
 import type { EngineClient, UnlockMethod, WalletState } from "../engineClient/engineClient.ts"
 import type { WalletSheet } from "../walletFirst/walletFirst.ts"
+import { followSends, type Sends } from "../payment/sends.ts"
 import { createDemoEngineClient, type DemoClock } from "./demoEngine.ts"
 
 /** How the way in opens the demo: a hold on its sheet's head, or a link under its buttons. */
@@ -33,6 +34,8 @@ export function offersDemo(
 /** What the app runs while the demo does, in place of the wallet page and the phone's look. */
 export interface DemoSession {
   engine: EngineClient
+  /** The pay sheet's ask on the demo's engine. */
+  sends: Sends
   /** Starts as the phone's look and changes in memory alone, so the phone keeps the look it had. */
   appearance: Appearance
 }
@@ -47,8 +50,11 @@ export function startDemo(
   clock?: DemoClock,
   unlockMethod?: () => UnlockMethod | undefined,
 ): DemoSession {
+  const engine = createDemoEngineClient(clock, unlockMethod)
   return {
-    engine: createDemoEngineClient(clock, unlockMethod),
+    engine,
+    // The demo's passkey is no phone's, so its payments need not wait for the app in front.
+    sends: followSends(engine, { inFront: () => true, subscribe: () => () => undefined }),
     appearance: createAppearance(
       { appearance: () => JSON.stringify(look), setAppearance: () => undefined },
       show,

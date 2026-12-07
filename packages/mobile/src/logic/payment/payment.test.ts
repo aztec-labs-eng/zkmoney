@@ -7,7 +7,7 @@ import type {
   PaymentRun,
   RecordsView,
 } from "@obsidion/mobile-engine/protocol"
-import type { EngineStore } from "../engineClient/engineClient.ts"
+import { held } from "../engineClient/heldStore.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { rowTime } from "../time/time.ts"
 import { shortAddress } from "../withdraw/withdraw.ts"
@@ -18,6 +18,7 @@ import {
   holdsNext,
   INCLUDED_WAIT_MS,
   linkConfirmation,
+  noticeHaptic,
   onWallet,
   paymentFigure,
   paymentNotice,
@@ -340,18 +341,67 @@ test("Wallet's notice goes once the payment is in a block, and stays when the pa
   assert.equal(paymentNotice(GAVE_UP, LISTED, false, NOW), undefined)
 })
 
-test("Wallet's notice leaves a paylink's claim and its cancel to their own sheets", () => {
-  for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
-    const ran = { kind, amount: "25", since: NOW - 1_000 }
-    assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined, kind)
-    assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined, kind)
-  }
+test("Wallet's notice leaves a paylink's cancel to its own sheet", () => {
+  const ran = { kind: "cancelPaylink", amount: "25", since: NOW - 1_000 }
+  assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined)
+  assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined)
+})
+
+test("Wallet's notice carries a paylink's claim until its money is in, then says so for a few seconds", () => {
+  const claim = { kind: "claimPaylink", amount: "25", tag: "leo", since: NOW - 1_000 } as const
+  assert.equal(paymentNotice(at("passkey", {}, claim), NOTHING, false, NOW), undefined)
+  assert.deepEqual(paymentNotice(at("proving", {}, claim), NOTHING, false, NOW), {
+    kind: "running",
+    beat: "proving",
+    paused: false,
+    amount: "$25.00",
+    tag: "leo",
+    claim: true,
+  })
+  // The node holds the claim, but its money is in only once a block has it.
+  const held = at("sent", { txHash: HASH, since: NOW }, claim)
+  assert.equal(paymentNotice(held, NOTHING, false, NOW + SENT_NOTE_MS)?.kind, "running")
+  const landed = at("settled", { txHash: HASH, inBlock: true, since: NOW }, claim)
+  assert.equal(paymentNotice(landed, NOTHING, false, NOW + SENT_NOTE_MS - 1)?.kind, "sent")
+  assert.equal(paymentNotice(landed, NOTHING, false, NOW + SENT_NOTE_MS), undefined)
+  assert.equal(paymentNotice(failed("proving", claim), NOTHING, false, NOW)?.kind, "failed")
 })
 
 test("Wallet's notice says a payment it carried failed", () => {
   assert.equal(paymentNotice(failed("proving"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("sent"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("passkey"), NOTHING, false, NOW), undefined)
+})
+
+test("Wallet's notice keys its haptic on the payment: success once the node has it, failure once it failed", () => {
+  const felt = (payment: EnginePayment | undefined, now: number) =>
+    noticeHaptic(payment, paymentNotice(payment, NOTHING, false, now))
+  const first = { ...SEND, operationId: "op-1" }
+  const second = { ...SEND, amount: "5.00", operationId: "op-2" }
+  const sent = (about: object) => at("sent", { txHash: HASH, since: NOW }, about)
+  // One key while "Sent" shows, so drawing it again plays nothing more.
+  assert.deepEqual(felt(sent(first), NOW), { key: "sent:op-1", haptic: "success" })
+  assert.deepEqual(felt(sent(first), NOW + SENT_NOTE_MS - 1), felt(sent(first), NOW))
+  assert.equal(felt(sent(first), NOW + SENT_NOTE_MS), undefined)
+  // The next payment, and the same payment failing, each have their own.
+  assert.deepEqual(felt(sent(second), NOW), { key: "sent:op-2", haptic: "success" })
+  assert.deepEqual(felt(failed("sent", first), NOW), { key: "failed:op-1", haptic: "failure" })
+  // A run that failed before its Operation is keyed on when it failed: Try again's failure is new.
+  const retried = failed("proving", { ...SEND, since: NOW + 3_000 })
+  assert.equal(felt(failed("proving"), NOW)?.haptic, "failure")
+  assert.deepEqual(felt(failed("proving"), NOW + 1_000), felt(failed("proving"), NOW))
+  assert.deepEqual(felt(retried, NOW + 3_000), {
+    key: `failed:send@${NOW + 3_000}`,
+    haptic: "failure",
+  })
+  // None while it runs, once the page gave up on its block, for a paylink's link, or for a drop.
+  assert.equal(felt(at("sending", {}, first), NOW), undefined)
+  assert.equal(felt(GAVE_UP, NOW), undefined)
+  assert.equal(felt(sent(LINK), NOW), undefined)
+  assert.equal(
+    noticeHaptic(undefined, droppedNotice({ kind: "send", amount: "5", tag: "bob" })),
+    undefined,
+  )
 })
 
 test("Wallet's notice says a queued payment a restart dropped, a send's or a paylink's", () => {
@@ -383,6 +433,12 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
     tag: "leo",
     amount: "25",
     request: { id: "r1", amount: "25" },
+  })
+  assert.deepEqual(retryOf({ amount: "25", tag: "leo", requestId: "r1", requesterPin: "0xa1" }), {
+    kind: "tag",
+    tag: "leo",
+    amount: "25",
+    request: { id: "r1", amount: "25", requesterPin: "0xa1" },
   })
   const address = `0x${"ab".repeat(20)}`
   assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
@@ -417,6 +473,9 @@ test("a send's row reads as the transfer's once it is in a block, and Failed whe
   const lost = paymentRow(failed("proving"), NOTHING, NOW)
   assert.deepEqual(lost?.status, { label: activityCopy.status.failed, tone: "failed" })
   assert.deepEqual(lost?.mark, { icon: "arrow-up-right", tone: "failed" })
+  // A failed send keeps the sign of the way its money went.
+  assert.equal(lost?.amount, "-$25.00")
+  assert.equal(mined?.amount, "-$25.00")
   const unconfirmed = paymentRow(GAVE_UP, NOTHING, NOW)
   assert.deepEqual(unconfirmed?.status, { label: activityCopy.status.pending, tone: "pending" })
   // The page stopped waiting, so the row no longer says Now.
@@ -509,23 +568,6 @@ test("a payment that failed before its transaction names the step it failed in",
     failure,
   })
 })
-
-/** A Store the test sets, as the client's are. */
-function held<T>(value: T) {
-  const listeners = new Set<() => void>()
-  const store: EngineStore<T> & { set(next: T): void } = {
-    get: () => value,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
-    set(next) {
-      value = next
-      for (const listener of listeners) listener()
-    },
-  }
-  return store
-}
 
 test("the payment Store joins the run with its own Operation alone, and moves on with the clock", () => {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW })
@@ -647,4 +689,13 @@ test("a payment names its payee by @tag, a saved wallet's name, else the short a
   assert.equal(payeeOf({ address }, l1Wallets), "Meta Test")
   assert.equal(payeeOf({ address }), shortAddress(address))
   assert.equal(payeeOf({}), undefined)
+})
+
+test("a payment waiting on a paylink's claim or cancel holds when it fails, so Wallet keeps that failure", () => {
+  for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
+    const { queue, asked } = confirmed()
+    queue.hear({ ...at("proving"), kind }, true)
+    assert.equal(queue.hear({ ...failed("proving"), kind }, true), true, kind)
+    assert.equal(asked(), 0, kind)
+  }
 })

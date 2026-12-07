@@ -5,6 +5,8 @@ import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   cancellable,
+  fundingInFlight,
+  operationIndex,
   cancelRotation,
   dismissRotation,
   fundRotation,
@@ -21,7 +23,6 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import { useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
@@ -40,6 +41,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/useBackupAddTime"
 import {
   backupFailure,
+  charged,
   warnFailure,
   type BackupStep,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
@@ -271,18 +273,19 @@ export function BackupPasskeyScreens({
   const [picked, setPicked] = useState<BackupAddChoice>()
   // Where the Cancel the question asks about was tapped.
   const [asking, setAsking] = useState<Exclude<CancelFrom, "check_passkeys">>()
-  // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
-  if (asking && !(record && cancellable(record))) setAsking(undefined)
   const funding = useFundingRow(session, record)
-  const addable = backupPasskeySettingsEnabled
+  const operations = useStore(session.operations.view)
+  const ops = operationIndex(operations.records)
+  // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
+  if (asking && !(record && cancellable(record, fundingInFlight(record, ops)))) setAsking(undefined)
   const release = useBackupAddRelease(
     session,
-    timeShows({ addable, keys, saved, ...(start && { start }) }),
+    timeShows({ keys, saved, ...(start && { start }) }),
     fundingBlock(funding),
   )
   // The add's figures are for the speed the pay step opens on, so they read the same offer.
   const { offer, loading: offerLoading } = useFasterWithdrawal(session, {
-    active: entryShows({ addable, keys, saved }) && start !== undefined,
+    active: entryShows({ keys, saved }) && start !== undefined,
     answerWithinMs: OFFER_WAIT_MS,
   })
   // A1's Add was tapped and what its reads found is not reported yet: once per tap.
@@ -323,7 +326,7 @@ export function BackupPasskeyScreens({
       warnFailure(step === "add" ? "add failed" : "step failed", err)
       reportStepFailed(
         telemetry,
-        backupFailure(err, step, session.page.platform.passkey, record),
+        backupFailure(err, step, session.page.platform.passkey, charged(record, ops)),
         record,
       )
       setFailure({ step, error: err, ...(record && { attemptId: record.attemptId }) })
@@ -405,7 +408,7 @@ export function BackupPasskeyScreens({
     cancel: (from = "cancel") =>
       onRecord("cancel", async (deps, record) => {
         await cancelRotation(deps, record)
-        reportCancelled(telemetry, record, from)
+        reportCancelled(telemetry, record, from, ops)
         setCancelled(true)
       }),
     askCancel: (from = "cancel") => setAsking(from),
@@ -443,12 +446,12 @@ export function BackupPasskeyScreens({
     deps: flow.state,
     ...(drive && { drive }),
     ...(mainToken && savingsTokens && { tokens: { main: mainToken, savings: savingsTokens } }),
+    operations,
     ...(funding && { funding }),
     ...(release === "unreadable" ? { releaseFailed: true } : release && { release }),
     ...(offer && { offer }),
     ...(offerLoading && { offerLoading: true }),
     passkey: session.page.platform.passkey,
-    addable,
     laptop,
     ...(start && { start }),
     ...(picked && { picked }),

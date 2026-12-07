@@ -69,7 +69,7 @@ function pageErrors(usage: Pick<Usage, "report">, origin: string): PlatformError
 /**
  * The web wallet's events, through the page's usage sends. The page is the app's one tab, and a
  * sign-out reloads it, so a count once per tab starts again then. The app has no passkey ceremony
- * the page could time, and no backup passkey.
+ * the page could time, and reports no backup passkey's sign-in.
  */
 function pageTelemetry(usage: Usage): PlatformTelemetry {
   const asked = new Set<string>()
@@ -111,7 +111,8 @@ const identityMap: WalletPlatform["identityMap"] = {
   retiredCandidates: refuse("identityMap.retiredCandidates"),
   usertagFor: refuse("identityMap.usertagFor"),
   walletKeysFor: refuse("identityMap.walletKeysFor"),
-  authenticatorFor: refuse("identityMap.authenticatorFor"),
+  // The app keeps no record of its passkey, so a registration's recovery entries carry none of its facts.
+  authenticatorFor: () => undefined,
   backupRecordFor: refuse("identityMap.backupRecordFor"),
   // The app makes no backup passkey, so a registration installs the account's passkey alone.
   accountBackupFor: () => undefined,

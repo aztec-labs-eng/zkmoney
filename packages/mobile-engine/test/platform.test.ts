@@ -1,4 +1,9 @@
-import { memoryBackend, openDatabase } from "@obsidion/front-core/headless"
+import {
+  devicePasskeyFacts,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+} from "@obsidion/front-core/headless"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bootWallet } from "../src/app/boot"
 import { readEngineConfig } from "../src/app/config"
@@ -32,6 +37,13 @@ describe("the page's platform", () => {
     const platform = mobilePlatform({ network: "testnet" } as MobilePlatformDeps)
     const address = "0x0f5d0c2a5e7f6b0d1c4a9e8b7f3d2c1b0a9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
     expect(platform.identityMap.accountBackupFor(null, "zk.money", address)).toBeUndefined()
+  })
+
+  it("keeps no record of the passkey, so a sign-up's recovery entries go out without its facts", () => {
+    const platform = mobilePlatform({ network: "testnet" } as MobilePlatformDeps)
+    const device = memoryStore({ passkeyMap: null })
+    const key = { qx: `0x${"1".repeat(64)}` as const, qy: `0x${"2".repeat(64)}` as const }
+    expect(devicePasskeyFacts({ platform }, device, key)).toBeUndefined()
   })
 })
 
@@ -68,7 +80,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 17,
+      protocol: 25,
       build: "b",
       network: "sandbox",
       wallet: "loading",

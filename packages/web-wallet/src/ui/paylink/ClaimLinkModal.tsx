@@ -5,6 +5,7 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession, useOpenSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../parts/format"
@@ -68,7 +69,8 @@ export function ClaimLinkModal({
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
-  const { config } = useSession().page
+  const { config, wallClock } = useSession().page
+  const now = useStore(wallClock)
   const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
@@ -106,7 +108,7 @@ export function ClaimLinkModal({
             label={copy.note}
             value={loading ? <TextSkeleton /> : link.memo || "—"}
           />
-          <ConfirmationSheetDetailRow label={copy.date} value={rowTimestamp(Date.now())} />
+          <ConfirmationSheetDetailRow label={copy.date} value={rowTimestamp(now, now)} />
           {link.txHash && (
             <ConfirmationSheetDetailRow
               label={copy.txHash}

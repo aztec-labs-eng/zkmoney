@@ -12,6 +12,8 @@ export const copy = {
   share: "Share",
   copy: "Copy link",
   copied: "Copied",
+  // Proposed copy, pending review: a short request link whose publish failed. No money moves.
+  notPublished: "Your link didn't publish. Share again for a new one.",
   notReady: "Request link not ready",
   notReadyLine: "No money has moved. Try again to get a new link.",
   tryAgain: "Try again",

@@ -249,6 +249,8 @@ export const size = {
   /** A chat bubble's narrowest and widest. */
   bubbleMin: 150,
   bubbleMax: 240,
+  /** The disc over an empty state's title. */
+  emptyMark: 56,
   /** The line under an empty state's title. */
   emptyCopy: 222,
   /** A row's button, such as Add contact. */
@@ -270,6 +272,8 @@ export const layout = {
   topBarInset: 16,
   /** From the safe area's top to a page's first line, clear of the top bar. */
   pageInset: 80,
+  /** From the safe area's top to a pushed page's first line, clear of its head pinned over it (`PinnedHead`), while the head is no taller than its button. */
+  pinnedHeadInset: 84,
   /** A page's inset from the safe area's sides. */
   pageSide: 16,
   /**
@@ -277,14 +281,6 @@ export const layout = {
    * column in it. It is the width Material caps its dialogs at.
    */
   column: 560,
-} as const
-
-/** Illustrations, at the size they show. */
-export const art = {
-  /** Contacts' empty state. */
-  contacts: { width: 88, height: 86 },
-  /** A contact page with no transfers yet. */
-  chat: { width: 118, height: 121 },
 } as const
 
 /** A loading row's or balance's blocks, at the size of what they stand in for. */

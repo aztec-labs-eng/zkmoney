@@ -23,6 +23,11 @@ export interface PayForm {
   note: string
   /** The request a send to `tag` pays. */
   requestId?: string
+  /**
+   * The account a request link was made for, when the send pays one: the send refuses to pay should
+   * `tag` name another account by then.
+   */
+  requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
@@ -44,8 +49,11 @@ function cents(text: string): bigint | undefined {
   return value > 0n ? value : undefined
 }
 
-/** What a typed amount keeps: a keyboard other than the decimal pad types anything. */
-export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "")
+/**
+ * What a typed amount keeps: a keyboard other than the decimal pad types anything. An amount typed
+ * from its separator gets the zero before it, so `.3` reads `0.3`.
+ */
+export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "").replace(/^[.,]/, "0$&")
 
 /** The amount as the screens show it. */
 export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 2)
@@ -133,7 +141,12 @@ export function payRequest(
   return tag.status === "payable" && tag.typed === form.tag.trim()
     ? {
         method: "send",
-        params: { ...payment, tag: tag.tag, ...(form.requestId && { requestId: form.requestId }) },
+        params: {
+          ...payment,
+          tag: tag.tag,
+          ...(form.requestId && { requestId: form.requestId }),
+          ...(form.requestId && form.requesterPin && { requesterPin: form.requesterPin }),
+        },
       }
     : undefined
 }
@@ -166,4 +179,15 @@ export function afterPay(
     return { outcome: { kind: "sent" } }
   const { url } = reply.value as { url: string }
   return { outcome: { kind: "link", url, asks: request.method === "createRequestLink" } }
+}
+
+/**
+ * Where a request's reply leaves its sheet: closed once the contact has the request, else on the
+ * form again, saying what went wrong. A request the sheet stopped as it closed says nothing.
+ */
+export function afterAsk(
+  reply: EngineReply<"requestFromContact">,
+): "sent" | { failure?: EngineFailure } {
+  if (reply.ok) return "sent"
+  return reply.failure.code === "aborted" ? {} : { failure: reply.failure }
 }

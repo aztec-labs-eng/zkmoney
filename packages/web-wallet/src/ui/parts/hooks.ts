@@ -5,7 +5,7 @@ import type { Page } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useReport } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import { useDomEffect } from "./useDomEffect"
 import { useScreenFlow } from "./useScreenFlow"
@@ -55,8 +55,7 @@ export function useAsyncAction() {
         // Same context convention as the screens that own their own catch (e.g. "withdraw:submit");
         // reportContext groups several actions under one triage label without renaming them.
         report(e, reportContext ?? actionName ?? "action")
-        if (actionName)
-          analytics.fireEvent("action_failed", { action: actionName, code: failureCode(e) })
+        if (actionName) actionFailed(analytics.fireEvent, actionName, e)
       } finally {
         if (latest.current === mine) setBusy(false)
       }

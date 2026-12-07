@@ -8,6 +8,7 @@ import {
   l1TxUrl,
   isUserLabel,
   l2ExplorerTxEffectsBase,
+  nonContactInbox,
   normalizeTag,
   payerForPaidLink,
   selectContactDirectory,
@@ -21,28 +22,36 @@ import {
   type LinkOrigins,
   type PaylinkRecord,
   type ReadonlyStore,
+  type Registrations,
+  type SipaDeposit,
   type TokenTransaction,
   type Transaction,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdFigure } from "@obsidion/wallet-features/format"
+import { usdCents } from "@obsidion/wallet-features/money"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
   depositRow,
   linkRow,
   requestRow,
+  tagPurchaseAmount,
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
+import type { ContactAsk } from "./requestNotices"
 
 export interface ActivityDeps {
   /** The Session's feed: its rows, links, requests, deposits and operations. */
   feed: ReadonlyStore<FeedSources>
+  /** The account's registrations, live and replaced, which name the deposits that paid for a tag. */
+  registrations: ReadonlyStore<{ records: Registrations["records"] }>
   wallet: ObsidionWallet
   account: ObsidionAccount
   tag?: string
@@ -62,11 +71,21 @@ export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
   /** Each person's chat, which the web's contact page builds from the same feed. */
   chats: ReadonlyStore<EngineChats>
+  /** The open requests the account's contacts sent it and their reminders, newest first. */
+  asks: ReadonlyStore<ContactAsk[]>
+  /**
+   * The notice ids of every open request someone sent the account, from a contact or not, and of its
+   * latest reminder, once the requests are read. The bell keeps its marks for these.
+   */
+  asked: ReadonlyStore<string[] | undefined>
   /** The paylink this account made that `list` names `id`. */
   madeLink(id: string): PaylinkRecord | undefined
 }
 
 const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+
+/** A reminder's notice id, which carries its time, so a newer reminder is a new notice. */
+const reminderId = (requestId: string, remindedAt: number) => `${requestId}:reminder:${remindedAt}`
 
 /** The account's feed, in the words the app lists. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
@@ -76,12 +95,12 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // Each poll reads a new time, and only a new block's moves the seconds.
   const chainNowSec = derived([deps.chainClock], chainSeconds)
   const read = derived(
-    [deps.feed, deps.contacts.view, chainNowSec] as const,
-    (sources, book, nowSec) => {
+    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec] as const,
+    (sources, book, { records }, nowSec) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         contacts: { rows: contacts, hydrated, failed },
-        registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
+        registrations: { records, ...(deps.tag && { handle: deps.tag }) },
         account: accountAddress,
         activeNetworkId: wallet.networkId,
         ...(nowSec !== undefined && { chainNowSec: nowSec }),
@@ -91,8 +110,10 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         (hash) => `${explorer}${hash}`,
         { rows: sources.rows.records, contacts },
         (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
+        deps.links.origin,
       )
-      return { sources, book: book.records, feed, items }
+      const current = hydrated && !failed ? contacts : undefined
+      return { sources, book: book.records, contacts: current, feed, items }
     },
   )
   const list = derived(
@@ -104,21 +125,82 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // contact page's if a long history makes that slow.
   const chats = derived(
     [read, deps.clock] as const,
-    ({ sources, book, feed, items }, now): EngineChats => {
+    ({ sources, book, contacts, feed, items }, now): EngineChats => {
       const people = chatPeople(book, items, sources.requests)
+      const loaded = sources.requestsLoaded !== false
       return {
         byTag: Object.fromEntries(
           [...people].map(([tag, person]) => [tag, chatLines(feed, sources.requests, person, now)]),
         ),
-        complete: feed.hydrated && sources.requestsLoaded !== false,
+        // As the web's inbox: without the contacts a contact's request would list, and without the
+        // requests' payments a paid one would.
+        nonContact:
+          contacts && loaded
+            ? nonContactInbox(sources.requests, contacts, now).map(({ id, contactTag }) => ({
+                id,
+                tag: contactTag,
+              }))
+            : [],
+        complete: feed.hydrated && loaded,
       }
     },
+    sameJson,
+  )
+
+  // The feed lists a contact's request only once the contacts are read, and never one from
+  // someone outside them, as the web's Activity. Without the requests' payments, a paid one
+  // would list.
+  const asks = derived(
+    [read],
+    ({ sources, feed }): ContactAsk[] =>
+      sources.requestsLoaded === false
+        ? []
+        : feed.items
+            .flatMap((item): ContactAsk[] => {
+              if (item.kind !== "request" || item.role !== "incoming") return []
+              const { contactTag: tag, note, remindedAt } = item.request
+              const ask = {
+                requestId: item.id,
+                tag,
+                amount: usdCents(item.amount),
+                ...(note && { note }),
+              }
+              return [
+                { ...ask, id: item.id, ts: item.ts },
+                ...(remindedAt
+                  ? [
+                      {
+                        ...ask,
+                        id: reminderId(item.id, remindedAt),
+                        reminder: true as const,
+                        ts: remindedAt,
+                      },
+                    ]
+                  : []),
+              ]
+            })
+            .sort((a, b) => b.ts - a.ts),
+    sameJson,
+  )
+
+  const asked = derived(
+    [read],
+    ({ sources }): string[] | undefined =>
+      sources.requestsLoaded === false
+        ? undefined
+        : sources.requests
+            .filter((r) => r.direction === "incoming" && r.status === "pending")
+            .flatMap(({ id, remindedAt }) =>
+              remindedAt ? [id, reminderId(id, remindedAt)] : [id],
+            ),
     sameJson,
   )
 
   return {
     list,
     chats,
+    asks,
+    asked,
     madeLink(id) {
       const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
       return item?.kind === "link" ? item.link : undefined
@@ -127,6 +209,13 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
 }
 
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)
+
+/** The L1 transfer that funded a deposit, where its chain has an explorer. */
+function fundingTx(record: SipaDeposit): Pick<ActivityItem, "tx"> {
+  const hash = record.fundingTxHash
+  const url = hash && l1TxUrl(record.l1ChainId, hash)
+  return hash && url ? { tx: { hash, url } } : {}
+}
 
 /** Who a transfer went to or came from, as the web wallet's rows name them. */
 function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
@@ -157,6 +246,8 @@ export function activityItems(
   },
   /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
   shareUrl: (stored: string) => string = (stored) => stored,
+  /** The web wallet, which recovers a deposit no sweep can move. */
+  webWallet?: string,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -203,24 +294,43 @@ export function activityItems(
         ]
       }
       case "deposit": {
-        const { record } = item
+        const { record, tag } = item
         const row = depositRow(item, recordDecimals(record))
-        const hash = record.fundingTxHash
-        const url = hash && l1TxUrl(record.l1ChainId, hash)
         return [
           {
             ...base,
-            title: copy.counterparty.deposit,
+            title: tag ? fmt(copy.counterparty.tag, { tag }) : copy.counterparty.deposit,
             amount: row.amount,
             ...labeled(row.statusLabel),
-            ...(hash && url && { tx: { hash, url } }),
+            ...fundingTx(record),
             kind: "deposit",
             // As the web's chat: a resolved address was never funded.
             ...(record.walletAddress &&
               record.phase !== "resolved" && { from: record.walletAddress }),
+            ...(tag && { tag }),
+            // A direct deposit's key is no L1 address, and no sweep ever runs for it. The message
+            // secret is half the recovery key, so without it the web can't recover the deposit yet.
+            ...(record.phase === "recoverable" &&
+              !record.direct &&
+              webWallet && {
+                recovery: record.messageSecret
+                  ? { address: record.sipaAddress, url: webWallet }
+                  : ({ pending: true } as const),
+              }),
           },
         ]
       }
+      case "tagPurchase":
+        return [
+          {
+            ...base,
+            title: copy.counterparty.tagPurchase,
+            amount: tagPurchaseAmount(item),
+            ...fundingTx(item.record),
+            kind: "tagPurchase",
+            tag: item.tag,
+          },
+        ]
       case "withdrawal": {
         // The page sends only plain withdrawals. The web's other burns list there.
         if (item.intent) return []
@@ -254,7 +364,8 @@ export function activityItems(
       }
       case "request":
       case "paidLink": {
-        // The app lists the requests it made. It neither shows nor pays a request a contact sent.
+        // Activity lists the requests the account made. One a contact sent shows in their chat,
+        // and in Notifications (`asks`).
         if (item.kind === "request" && item.role === "incoming") return []
         // A link paid by a receive the scan holds lists as that transfer, payer and hash included.
         const receive = item.kind === "paidLink" && fulfillingReceive(item.request, paidBy.rows)
@@ -286,6 +397,13 @@ export function activityItems(
             paid: item.kind === "paidLink",
             link: item.kind === "paidLink" || item.role === "outgoingLink",
             ...(item.kind === "request" && item.detected && { detected: true as const }),
+            ...(item.kind === "request" &&
+              item.role === "outgoingContact" && {
+                counterparty: {
+                  tag: item.contact?.tag ?? item.request.contactTag,
+                  ...(item.contact?.tag && { address: item.contact.address }),
+                },
+              }),
           },
         ]
       }

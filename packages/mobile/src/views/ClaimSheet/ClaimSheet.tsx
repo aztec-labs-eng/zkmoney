@@ -1,50 +1,41 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
-import { StyleSheet, View } from "react-native"
-import {
-  Button,
-  Disc,
-  Notice,
-  NoteLine,
-  Sheet,
-  SheetHead,
-  size,
-  space,
-  Text,
-} from "@obsidion/mobile-ds"
-import { exactDollars } from "../../logic/amount/amount"
+import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
+import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
-import type { ClaimRequest } from "../../logic/links/links"
 import { elapsed } from "../../logic/time/time"
+import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { ReportAction } from "../ReportAction/ReportAction"
+import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./ClaimSheet.copy"
-
-interface Props {
-  engine: EngineClient
-  /** The paylink the sheet shows, by the page's id. */
-  request: ClaimRequest
-  /** The @tag of the account the phone remembers, which Log in opens. */
-  remembered?: string
-  /** A sign-in runs. */
-  signingIn: boolean
-  onLogIn(): void
-  onClose(): void
-}
 
 /**
  * A received paylink's claim: what the page read of it, then Claim to the account signed in. Log in
  * comes first on a phone that remembers an account, and the browser claims it on one with none.
  */
-export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, onClose }: Props) {
+export function ClaimSheet({
+  engine,
+  link,
+  remembered,
+  signingIn,
+  onLogIn,
+  onClose,
+}: LinkSheetProps) {
   const claims = engine.store("linkClaim")
   const read = useSyncExternalStore(claims.subscribe, claims.get)
-  const view = read?.id === request.id ? read : undefined
+  const view = read?.id === link.id ? read : undefined
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   /** The sheet's last Claim, for the link it asked about: a reply for another link changes nothing. */
-  const [asked, setAsked] = useState<{ id: string; asking: boolean; refusal?: EngineFailure }>()
-  const mine = asked?.id === request.id ? asked : undefined
+  const [asked, setAsked] = useState<{
+    id: string
+    /** When the person tapped Claim, so each Claim's outcome plays its haptic once. */
+    at: number
+    asking: boolean
+    refusal?: EngineFailure
+  }>()
+  const mine = asked?.id === link.id ? asked : undefined
   const [now, tick] = useReducer(() => Date.now(), Date.now())
   const step = claimStep(view, {
     payment,
@@ -53,6 +44,10 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
     ...(mine?.refusal && { refusal: mine.refusal }),
   })
   const waiting = step.kind === "waiting"
+  // A failed Claim, once for each tap. A closed passkey sheet is no failure, and Wallet's card plays
+  // a claim's success.
+  const outcome = step.kind === "failed" ? "failure" : undefined
+  useHaptic(mine && outcome && `${outcome}:${mine.at}`, outcome)
   useEffect(() => {
     if (!waiting) return
     tick()
@@ -62,54 +57,44 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
   const amount = view?.amount && exactDollars(view.amount.atomic, view.amount.decimals)
 
   const claim = async () => {
-    const { id } = request
-    setAsked({ id, asking: true })
+    const { id } = link
+    const at = Date.now()
+    setAsked({ id, at, asking: true })
     const reply = await engine.requestSigned("claimPaylink", { id })
     setAsked((now) =>
-      now?.id === id ? { id, asking: false, ...(!reply.ok && { refusal: reply.failure }) } : now,
+      now?.id === id
+        ? { id, at: now.at, asking: false, ...(!reply.ok && { refusal: reply.failure }) }
+        : now,
     )
   }
 
   return (
-    <Sheet onClose={onClose}>
-      <SheetHead
-        title={amount ?? copy.title}
-        subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
-        mark={<Disc icon="link" size={size.optionMark} />}
+    <LinkSheetFrame
+      title={amount ? signed(amount, "in") : copy.title}
+      subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
+      note={view?.memo}
+      onClose={onClose}
+    >
+      <Body
+        step={step}
+        amount={amount}
+        remembered={remembered}
+        now={now}
+        signingIn={signingIn}
+        openInBrowser={link.openInBrowser}
+        reports={engine.reports}
+        onClaim={() => void claim()}
+        onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
+        onLogIn={onLogIn}
         onClose={onClose}
       />
-      {view?.memo && (
-        <NoteLine
-          icon="chat-bubble"
-          label={fill(copy.note, { note: view.memo })}
-          spoken={view.memo}
-          tile
-        />
-      )}
-      <View style={styles.body}>
-        <Body
-          step={step}
-          amount={amount}
-          tag={view?.senderTag}
-          remembered={remembered}
-          now={now}
-          signingIn={signingIn}
-          openInBrowser={request.openInBrowser}
-          reports={engine.reports}
-          onClaim={() => void claim()}
-          onReadAgain={() => void engine.request("readLinkAgain", { id: request.id })}
-          onLogIn={onLogIn}
-          onClose={onClose}
-        />
-      </View>
-    </Sheet>
+    </LinkSheetFrame>
   )
 }
 
 function Body({
   step,
   amount,
-  tag,
   remembered,
   now,
   signingIn,
@@ -122,7 +107,6 @@ function Body({
 }: {
   step: ClaimStep
   amount: string | undefined
-  tag: string | undefined
   remembered: string | undefined
   now: number
   signingIn: boolean
@@ -137,14 +121,11 @@ function Body({
   const claimTitle = amount ? fill(copy.claimAmount, { amount }) : copy.claim
   switch (step.kind) {
     case "reading":
-      return <Notice icon="link" title={copy.reading} busy />
+      return <LinkReading title={copy.reading} />
     case "refused": {
       const said = copy[step.reason]
       return (
-        <>
-          <Notice icon="alert" tone="bad" title={said.title} body={said.body} />
-          {close}
-        </>
+        <LinkRefused title={said.title} body={said.body} close={copy.close} onClose={onClose} />
       )
     }
     case "taken":
@@ -192,44 +173,17 @@ function Body({
         </>
       )
     case "logIn":
-      return (
-        <>
-          <Text tone="secondary" align="center">
-            {fill(copy.logIn.body, { tag: remembered ?? "" })}
-          </Text>
-          <Button title={copy.logIn.button} busy={signingIn} onPress={onLogIn} />
-        </>
-      )
     case "noAccount":
-      return openInBrowser ? (
-        <>
-          <Text tone="secondary" align="center">
-            {copy.noAccount.body}
-          </Text>
-          <Button icon="share-box" title={copy.noAccount.button} onPress={openInBrowser} />
-        </>
-      ) : (
-        <Text tone="secondary" align="center">
-          {copy.noAccount.noBrowser}
-        </Text>
-      )
+      return signedOutLink({
+        step,
+        copy,
+        remembered: remembered ?? "",
+        signingIn,
+        openInBrowser,
+        onLogIn,
+      })
     case "claiming":
       return <Notice icon="link" title={copy.beat[step.beat]} busy />
-    case "received":
-      return (
-        <>
-          <Notice
-            icon="check"
-            tone="brand"
-            title={copy.received.title}
-            body={fill(tag ? copy.received.body : copy.received.bodyNoTag, {
-              amount: amount ?? "",
-              tag: tag ?? "",
-            })}
-          />
-          <Button title={copy.received.done} onPress={onClose} />
-        </>
-      )
     case "failed":
       return (
         <>
@@ -241,7 +195,3 @@ function Body({
       )
   }
 }
-
-const styles = StyleSheet.create({
-  body: { gap: space[16] },
-})

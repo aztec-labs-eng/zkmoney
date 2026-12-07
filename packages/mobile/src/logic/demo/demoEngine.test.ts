@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { payRequest } from "../pay/pay.ts"
+import { afterAsk, contactRequest, payRequest } from "../pay/pay.ts"
 import { paymentNotice, paymentOf, paymentRow, retryOf } from "../payment/payment.ts"
 import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
@@ -237,6 +237,18 @@ test("a request link is a fresh demo link each time, for an amount or for any", 
   urls.forEach(assertDemoLink)
 })
 
+test("a hand-out gives the demo request link as it was made, and only one it made", async () => {
+  const { client } = demo()
+  const made = await client.request("createRequestLink", { amount: "12.50" })
+  assert.ok(made.ok)
+  assert.deepEqual(await client.request("shareRequestLink", { id: made.value.id }), {
+    ok: true,
+    value: { url: made.value.url },
+  })
+  const unknown = await client.request("shareRequestLink", { id: "demo-request-0" })
+  assert.equal(!unknown.ok && unknown.failure.code, "invariant")
+})
+
 test("every link the demo shows or makes is a demo link, and no item carries a transaction", async () => {
   const { client, tick, account } = demo()
   const paylink = client.requestSigned("createPaylink", { amount: "4.00" })
@@ -367,11 +379,56 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   assert.deepEqual([declined?.struck, declined?.request], [true, undefined])
 })
 
+test("Notifications lists the open request a contact sent and their reminder, until seen, answered or cleared", async () => {
+  const { client, account } = demo()
+  const requests = () => account().notifications!.requests
+  const [reminder, cleo] = requests()
+  assert.deepEqual(
+    requests().map(({ tag, amount, reminder, read }) => ({ tag, amount, reminder, read })),
+    [
+      { tag: "cleo-park", amount: "$18.00", reminder: true, read: false },
+      { tag: "cleo-park", amount: "$18.00", reminder: undefined, read: false },
+    ],
+  )
+  assert.equal(reminder?.requestId, cleo?.id)
+  await client.request("notificationsAction", { action: "show" })
+  await client.request("notificationsAction", { action: "hide" })
+  assert.deepEqual(
+    requests().map(({ read }) => read),
+    [true, true],
+  )
+  await client.request("notificationsAction", { action: "dismissRequest", id: reminder!.id })
+  assert.deepEqual(
+    requests().map(({ id }) => id),
+    [cleo!.id],
+  )
+  await client.request("notificationsAction", { action: "dismissRequest", id: cleo!.id })
+  assert.deepEqual(requests(), [])
+
+  const next = demo()
+  const opened = () => next.account().notifications!.requests
+  await next.client.request("notificationsAction", { action: "openRequest", id: cleo!.id })
+  assert.deepEqual(
+    opened().map(({ read }) => read),
+    [true, true],
+  )
+  await next.client.request("declineRequest", { id: cleo!.id })
+  assert.deepEqual(opened(), [])
+})
+
 test("a request the user sends shows in their chat, open, on the user's side", async () => {
   const { client, account } = demo()
-  await client.request("requestFromContact", { tag: "ada-lumen", amount: "12.00" })
+  const asked = contactRequest({ amount: "12", note: "Dinner on Friday" }, "ada-lumen")!
+  assert.equal(afterAsk(await client.request("requestFromContact", asked)), "sent")
   const line = account().chats!.byTag["ada-lumen"]!.at(-1)!
-  assert.deepEqual([line.side, line.request?.incoming], ["right", false])
+  assert.deepEqual(
+    [line.side, line.request?.incoming, line.request?.amount, line.request?.note],
+    ["right", false, "12.00", "Dinner on Friday"],
+  )
+  const nobody = contactRequest({ amount: "12", note: "" }, "nobody-here")!
+  assert.deepEqual(afterAsk(await client.request("requestFromContact", nobody)), {
+    failure: { code: "contact.unregistered", detail: "nobody in the demo is @nobody-here" },
+  })
 })
 
 test("a send that pays a contact's request marks it paid", async () => {
@@ -444,13 +501,9 @@ test("Scan reads the demo's own links and names, and no other link", async () =>
   assert.deepEqual(await read(""), { kind: "error", reason: "empty" })
   const { samples } = copy
   assert.deepEqual(await read(samples.pay), { kind: "pay", tag: "kai-rivers" })
-  assert.deepEqual(await read(samples.payAmount), {
-    kind: "pay",
-    tag: "ada-lumen",
-    fragment: "amount=12",
-  })
-  assert.deepEqual(await read(samples.paylink), { kind: "error", reason: "unsupported" })
-  assert.equal((await read(samples.request)).kind, "request")
+  // The demo holds no Store, so no paylink's or request link's sheet opens in it.
+  for (const held of [samples.payAmount, samples.paylink, samples.request])
+    assert.deepEqual(await read(held), { kind: "error", reason: "unsupported" }, held)
   assert.equal((await read(samples.connect)).kind, "connect")
   for (const real of [
     "https://zk.money/pay/ada-lumen",

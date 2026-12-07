@@ -7,9 +7,4 @@ export const copy = {
   send: "Send",
   /** Under an unnamed wallet's address. */
   l1Wallet: "Ethereum wallet",
-  renameForm: {
-    placeholder: "Wallet name",
-    /** `{address}` is the wallet's short address. */
-    blankAddress: "Leave blank to show {address} instead.",
-  },
 }

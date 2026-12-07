@@ -21,7 +21,7 @@ const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: WalletState = {
-  protocol: 17,
+  protocol: 25,
   build: "test",
   network: "staging",
   wallet: "ready",
@@ -123,10 +123,7 @@ test("one constant picks the entry: a hold of 2 seconds on the way-in sheet's ti
   assert.match(sheet, /DEMO_ENTRY\.kind === "hold"/)
   assert.match(sheet, /DEMO_ENTRY\.kind === "link"/)
   // The phone taps once when the hold registers, before the finger lifts.
-  assert.match(
-    sheet,
-    /onLongPress=\{\(\) => \{\s*held\.current = true\s*void Haptics\.impactAsync\(/,
-  )
+  assert.match(sheet, /onLongPress=\{\(\) => \{\s*held\.current = true\s*haptic\("held"\)/)
   const opening = [...files].filter(([, source]) => /\bonDemo\b/.test(source)).map(([path]) => path)
   assert.deepEqual(opening.sort(), [join("Root", "Root.tsx"), join("WayInSheet", "WayInSheet.tsx")])
 })

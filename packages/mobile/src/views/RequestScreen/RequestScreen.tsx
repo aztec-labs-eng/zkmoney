@@ -1,8 +1,17 @@
 import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
-import * as Clipboard from "expo-clipboard"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Share, StyleSheet, View } from "react-native"
-import { Button, Field, QrCard, ScreenHeader, space, Text } from "@obsidion/mobile-ds"
+import {
+  Announced,
+  Button,
+  Field,
+  QrCard,
+  ScreenHeader,
+  space,
+  Text,
+  useHaptic,
+} from "@obsidion/mobile-ds"
+import { useCopy } from "../../hooks/useCopy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -13,7 +22,7 @@ import {
   shownAmount,
   type TagCheck,
 } from "../../logic/pay/pay"
-import { paidRequest } from "../../logic/receive/receive"
+import { linkCopied, paidRequest, requestLinkCode } from "../../logic/receive/receive"
 import { Debug } from "../FailureMessage/FailureMessage"
 import { FullScreenCode } from "../FullScreenCode/FullScreenCode"
 import { LinkReadyLine } from "../LinkReadyLine/LinkReadyLine"
@@ -44,8 +53,10 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const [failure, setFailure] = useState<EngineFailure>()
   /** Bumped by Try again and Create new link, to make a link for the same params. */
   const [attempt, setAttempt] = useState(0)
-  /** The link Copy link copied last. */
-  const [copied, setCopied] = useState<string>()
+  const { copied, copyText } = useCopy()
+  // Subscribing makes the page follow the link's short form, which a hand-out publishes.
+  const shares = engine.store("requestLink")
+  const share = useSyncExternalStore(shares.subscribe, shares.get)
   const request = payRequest("request", { amount, note, target: "tag", tag: "" }, IDLE)
   const params = request && JSON.stringify(request.params)
   const named = !!account.tag
@@ -74,11 +85,21 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   }, [engine, named, params, attempt])
 
   const current =
-    link && link.params === params && link.attempt === attempt && !failure ? link.url : undefined
-  const isCopied = !!current && copied === current
+    link && link.params === params && link.attempt === attempt && !failure ? link : undefined
+  const code = requestLinkCode(link, share)
+  const publishing = code.status === "publishing"
+  const notPublished = !!current && code.status === "failed"
+  const isCopied = linkCopied(current, share, copied)
   const asksAmount = checkAmount(amount) === "ok"
   const paid = paidRequest(account.activity?.items, link?.id)
+  useHaptic(paid?.id, "success")
 
+  /** The URL a hand-out gives. The first one publishes the short link. */
+  const handOut = async (made: { id: string; url: string }) => {
+    const reply = await engine.request("shareRequestLink", { id: made.id })
+    // The full link pays too, when the page can't hand out the short one.
+    return reply.ok ? reply.value.url : made.url
+  }
   const onShare = async () => {
     if (!current) return
     const message = engine.demo
@@ -86,16 +107,17 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
       : asksAmount
       ? fill(copy.shareText.amount, { amount: shownAmount(amount) })
       : copy.shareText.any
+    const url = await handOut(current)
     try {
-      await Share.share({ message, url: current })
+      await Share.share({ message, url })
     } catch {
       // The sheet could not open; the code is still on screen to scan.
     }
   }
   const onCopy = async () => {
     if (!current) return
-    await Clipboard.setStringAsync(current)
-    setCopied(current)
+    const url = await handOut(current)
+    await copyText(url, url)
   }
   const again = () => {
     setFailure(undefined)
@@ -118,14 +140,16 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
       ) : (
         <>
           <QrCard
-            value={link?.url}
-            busy={!current && !failure}
+            value={code.qrUrl}
+            busy={(!current && !failure) || publishing}
             failed={!!failure}
             label={copy.code}
             title={failure ? copy.notReady : copy.scan}
             lead={failure ? copy.notReadyLine : engine.demo ? copy.demo.payFrom : copy.payFrom}
             // Kept while a new link mints, so the card holds its height.
-            action={link && !failure && <FullScreenCode value={current} label={copy.code} />}
+            action={
+              link && !failure && <FullScreenCode value={current && code.qrUrl} label={copy.code} />
+            }
             footer={<ShareTag tag={account.tag ?? ""} />}
           />
           {failure && (
@@ -156,7 +180,13 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
             autoCorrect
           />
           <View style={styles.foot}>
-            {isCopied && <LinkReadyLine amount={asksAmount ? shownAmount(amount) : undefined} />}
+            {notPublished ? (
+              <Announced variant="caption" tone="bad" align="center">
+                {copy.notPublished}
+              </Announced>
+            ) : (
+              isCopied && <LinkReadyLine amount={asksAmount ? shownAmount(amount) : undefined} />
+            )}
             <View style={styles.buttons}>
               <View style={styles.half}>
                 <Button

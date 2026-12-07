@@ -6,11 +6,11 @@ describe("classifyLink", () => {
     ["https://zk.money/link#abc", { kind: "paylink", fragment: "abc" }],
     ["https://wallet.zk.money/p/#abc", { kind: "paylink", fragment: "abc" }],
     ["https://zk.money/link", { kind: "paylink", fragment: "" }],
-    ["https://zk.money/request#abc", { kind: "request" }],
-    ["https://zk.money/r#abc", { kind: "request" }],
+    ["https://zk.money/request#abc", { kind: "request", fragment: "abc" }],
+    ["https://zk.money/r#abc", { kind: "request", fragment: "abc" }],
     ["https://zk.money/connect#abc", { kind: "connect" }],
     ["https://zk.money/pay/Ada", { kind: "pay", tag: "ada" }],
-    ["https://zk.money/pay/ada#abc", { kind: "request" }],
+    ["https://zk.money/pay/Ada#abc", { kind: "request", fragment: "abc", tag: "ada" }],
     ["https://zk.money/pay/", { kind: "unknown" }],
     ["http://zk.money/link#abc", { kind: "unknown" }],
     ["https://zk.money:8443/link#abc", { kind: "unknown" }],
@@ -32,12 +32,31 @@ describe("createLinkInbox", () => {
     expect(again).toEqual(first)
     expect(JSON.stringify(first)).not.toContain("one")
 
-    const scanned = inbox.hold("two")
-    expect(inbox.shown.get()).toEqual({ id: scanned, fragment: "two" })
+    const scanned = inbox.hold({ kind: "paylink", fragment: "two" })
+    expect(inbox.shown.get()?.id).toBe((first as { id: string }).id)
+    inbox.show(scanned)
+    expect(inbox.shown.get()).toEqual({ kind: "paylink", id: scanned, fragment: "two" })
 
     inbox.close(scanned)
     expect(inbox.shown.get()).toBeUndefined()
-    expect(inbox.hold("two")).not.toBe(scanned)
+    expect(inbox.hold({ kind: "paylink", fragment: "two" })).not.toBe(scanned)
     expect(inbox.open("https://zk.money/pay/ada")).toEqual({ kind: "pay", tag: "ada" })
+  })
+
+  it("keeps a request link under its own id, apart from a paylink or another payee's with the same fragment", () => {
+    const inbox = createLinkInbox()
+    const request = inbox.open("https://zk.money/pay/ada#same")
+    expect(request).toEqual({ kind: "request", id: expect.any(String) })
+    expect(inbox.shown.get()).toMatchObject({ kind: "request", fragment: "same", tag: "ada" })
+    expect(inbox.open("https://wallet.zk.money/pay/ada#same")).toEqual(request)
+
+    const ids = new Set([
+      (request as { id: string }).id,
+      inbox.hold({ kind: "request", fragment: "same" }),
+      inbox.hold({ kind: "request", fragment: "same", tag: "bob" }),
+      inbox.hold({ kind: "paylink", fragment: "same" }),
+    ])
+    expect(ids.size).toBe(4)
+    expect(inbox.shown.get()).toMatchObject({ kind: "request", fragment: "same", tag: "ada" })
   })
 })

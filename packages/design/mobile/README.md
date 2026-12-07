@@ -21,6 +21,12 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
 - Each component has its own file, a story beside it (`<Name>.stories.tsx`) and a doc in
   `docs/<Name>.md`, in the web design system's format.
 - `index.ts` exports them all. The app imports `@obsidion/mobile-ds` and nothing deeper.
+- `haptics.ts` plays the app's haptics: `haptic(kind)` after a tap's action, and
+  `useHaptic(key, kind)` for a moment a Store drives, once for each key. `hapticPlay.ts` gives each
+  haptic one meaning, success, failure, caught or held, plus a switch on Android. iOS plays UIKit's
+  feedback generators and Android its `HapticFeedbackConstants`, so both follow the phone's haptics
+  setting. Android plays nothing below a constant's API level, and neither plays while the app is in
+  the background.
 
 ## Rules
 
@@ -34,8 +40,8 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
   list does not name.
 - A color, gradient, shadow, spacing, radius, text style or glyph that the design lacks goes into
   design-core, not into `tokens.ts` as a value. A size or a layout value stays in `tokens.ts`.
-- Components hold no wallet logic and import no code from the app; BrandLockup, EmptyState, Qr and
-  TabBar take their images from this folder's `assets/`. Their words come in as props, apart from a few
+- Components hold no wallet logic and import no code from the app; BrandLockup, Qr and TabBar
+  take their images from this folder's `assets/`. Their words come in as props, apart from a few
   labels such as Back and Close in their own `.copy.ts` files.
 
 ## Browse it

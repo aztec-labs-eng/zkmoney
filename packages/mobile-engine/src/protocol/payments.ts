@@ -73,6 +73,11 @@ export interface PaymentRun {
   tag?: string
   /** The contact's request a send pays, so Try again pays that request again. */
   requestId?: string
+  /**
+   * The account the request link a send pays was made for, so Try again checks it again. A send
+   * that paid a request, rebuilt from an earlier page's Operation, carries the address it paid.
+   */
+  requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
@@ -109,8 +114,28 @@ export interface QueuedPayment {
   tag?: string
   /** The contact's request a send pays, so Try again pays that request again. */
   requestId?: string
+  /** The account the request link a send pays was made for, so Try again checks it again. */
+  requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+}
+
+/**
+ * Where a request link's short form stands: `idle` until its first hand-out, `publishing` while
+ * its one sponsored transaction runs, `ready` once a block holds it, and `failed`, after which the
+ * next hand-out shares and publishes a fresh short link.
+ */
+export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"
+
+/** The request link Receive shows, as the web's Receive shows its code. */
+export interface RequestLinkShare {
+  /** Its Activity item's, as `createRequestLink` replied. */
+  id: string
+  /** What Copy and Share hand out: its short form while the page can publish one, else the link. */
+  url: string
+  /** What the code holds: the link itself until its short form is published. */
+  qrUrl: string
+  status: ShortLinkStatus
 }
 
 export interface PaymentRequests {
@@ -122,12 +147,18 @@ export interface PaymentRequests {
    */
   createRequestLink: { params: Payment; result: { url: string; id: string } }
   /**
+   * Hands out the request link `createRequestLink` made last, as `id` names it, and replies with
+   * the URL to copy or share. The first hand-out publishes the link's short form: one sponsored
+   * transaction with no passkey, which the bell lists. `requestLink` follows it.
+   */
+  shareRequestLink: { params: { id: string }; result: { url: string } }
+  /**
    * Sends the contact a request over XMTP, as the web wallet's, and lists it as an outgoing
    * request once it reached them. It fails while the account's XMTP client is not running.
    */
   requestFromContact: { params: ContactRequest; result: null }
   /**
-   * Stops the request `requestFromContact` is sending, for a contact page that closed under it: the
+   * Stops the request `requestFromContact` is sending, for a request sheet that closed under it: the
    * request fails `aborted` unless it already went.
    */
   abandonContactRequest: { params: null; result: null }
