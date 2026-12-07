@@ -4,11 +4,12 @@ import type { WayIn } from "../wayIn/wayIn.ts"
 
 /**
  * Why Face ID or a fingerprint didn't open the account the phone kept, by how the phone checks its
- * owner: the person closed the check, which Welcome back offers again, or the phone's faces or
- * fingers changed, so the passkey keeps the account once more.
+ * owner: the person closed the check, which Welcome back offers again, the phone's faces or fingers
+ * changed, so the passkey keeps the account once more, or the phone ended the page while the
+ * account opened too often in a row (`stoppedAsking`), so the app waits for a tap to try again.
  */
 export interface KeptMissed {
-  kind: "cancelled" | "invalidated"
+  kind: "cancelled" | "invalidated" | "stopped"
   method: UnlockMethod["kind"]
 }
 

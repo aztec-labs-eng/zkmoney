@@ -23,6 +23,8 @@ export const copy = {
     touchID: "Log in with your passkey once to unlock with Touch ID again.",
     biometrics: "Log in with your passkey once to unlock with fingerprint or face again.",
   } satisfies Record<UnlockMethod["kind"], string>,
+  /** Welcome back's line after the phone ended the wallet twice while the account opened. */
+  stoppedLine: "Your wallet closed twice while opening on this phone. Your balance hasn't changed.",
   /** Any passkey of the domain, on this phone or another device. */
   anotherPasskey: "Use another passkey",
   /** The accounts the phone remembers, the last used first. */
