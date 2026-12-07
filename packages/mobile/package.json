@@ -12,7 +12,7 @@
     "prover:sync": "node scripts/sync-prover.mjs",
     "brand:render": "node scripts/brand-assets.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node --test \"test/**/*.test.ts\"",
     "test:swift": "node scripts/test-swift.mjs"
   },
   "dependencies": {

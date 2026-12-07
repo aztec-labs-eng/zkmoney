@@ -9,5 +9,5 @@
     }
   },
   "include": ["App.tsx", "app.config.ts", "index.ts", ".rnstorybook", "src", "modules/wallet-engine/index.ts", "modules/wallet-engine/links.ts"],
-  "exclude": ["node_modules", "**/*.test.ts"]
+  "exclude": ["node_modules"]
 }
