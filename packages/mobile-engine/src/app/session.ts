@@ -55,6 +55,7 @@ import {
   type DepositTokensConfig,
   type FeePayerEntry,
   type KeyedService,
+  type Milestones,
   type Page,
   type QueryEntry,
   type ReadonlyStore,
@@ -326,6 +327,15 @@ export function depositsSettled(
 }
 
 /**
+ * True once the deposits' replay ran, or once its wait after the first balance ran out, as the
+ * web's balance stops waiting for it. A deposit scan that keeps failing then cannot hold the balance.
+ */
+export const depositsReplayedOrWaited = (
+  milestones: Pick<Milestones, "after">,
+  signal: AbortSignal,
+): Promise<boolean> => milestones.after({ firstBalance: true, depositsReplayed: true }, signal)
+
+/**
  * The SIPA discovery a deposit pass waits for before it reads the account's events, ready only once
  * every table row's token has its immutables stored. A pass reads events on each row's token, and
  * once the account holds a note of one, such as a Savings share, that token's sync fails without
@@ -448,7 +458,8 @@ const mobileFront =
       lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: sync.linkFor,
     })
-    // What the deposit Tasks tell the shown balance: a clean replay, and a read after a claim.
+    // What the deposit Tasks tell the shown balance: their replay or its wait ended, and a read
+    // after a claim.
     const replayed = memoryStore(false)
     const claimReadAt = memoryStore<number | undefined>(undefined)
     const sipaKeys = openSipaKeys(page, core.wallet, account, () => auth.getSecretKey())
@@ -479,13 +490,7 @@ const mobileFront =
       deployments: resolverDeployments(page.query, page),
       account,
       token,
-      milestones: {
-        mark(milestone) {
-          if (milestone === "depositsReplayed") replayed.set(true)
-          milestones.mark(milestone)
-        },
-        progress: (of, done, total) => milestones.progress(of, done, total),
-      },
+      milestones,
       visible: page.visible,
       catchUp: core.deps.catchUp,
       custody: core.deps.custody(
@@ -692,6 +697,9 @@ const mobileFront =
         stops.push(() => closed.abort())
         void milestones.after({ firstBalance: true }, closed.signal).then((read) => {
           if (read) balanceRead.set(true)
+        })
+        void depositsReplayedOrWaited(milestones, closed.signal).then((over) => {
+          if (over) replayed.set(true)
         })
         // A fresh PXE misses the notes of the senders discovery registers until it has them.
         void bestEffort("scan.incomplete", sipaDiscovery().ready())
