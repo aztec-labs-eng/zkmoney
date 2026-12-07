@@ -643,7 +643,14 @@ export function sessionFront(
       balances: balanceStore.view,
       sighted: sighted.readonly,
     })
-    const movesDeps = { db, moves: session.moves, withdrawals, now: page.now, ports }
+    const movesDeps = {
+      db,
+      moves: session.moves,
+      withdrawals,
+      now: page.now,
+      activeSince: () => page.activeSince.get(),
+      ports,
+    }
     const moves = openMoves(movesDeps)
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)

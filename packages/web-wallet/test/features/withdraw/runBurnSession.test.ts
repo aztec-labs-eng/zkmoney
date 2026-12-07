@@ -1,6 +1,8 @@
 /** A burn writes its withdrawal to the session it was handed, whichever session is current. */
 import { afterEach, expect, it } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
+import { ProvingStage } from "@obsidion/core/types"
+import { TxRejectedError } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
@@ -96,4 +98,48 @@ it.each([
 
   await expect(burning).rejects.toBe(thrown)
   expect(await session.withdrawals.get("burn-refused")).toMatchObject({ phase: "failed", failure })
+})
+
+const DROPPED = new Error(`Transaction ${L2_TX} was dropped. Reason: Tx dropped by P2P node`)
+const REFUSED = new TxRejectedError(L2_TX, new Error("Invalid tx: Insufficient fee per gas"), [
+  "Insufficient fee per gas",
+])
+const VAULT_MOVE = { vaultMove: { holdingId: "vault", nonce: L2_TX as `0x${string}` } }
+
+it.each([
+  [
+    "leaves a move's burn a node answers dropped to the chain until it expires",
+    VAULT_MOVE,
+    DROPPED,
+    "submitting",
+  ],
+  ["fails a withdrawal's burn a node answers dropped", {}, DROPPED, "failed"],
+  ["fails a move's burn the node refused, which never went out", VAULT_MOVE, REFUSED, "failed"],
+] as const)("a burn sent past its hash %s", async (_case, kind, thrown, phase) => {
+  const node = { getTxReceipt: async () => ({ status: "dropped" }) }
+  const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node } })
+  const expiresAtMs = Date.now() + 3_600_000
+  const burning = runOperation(
+    session,
+    flowCancelled(session.page.platform),
+    { operationId: "op-burn", flow: "savings", summary: "25 DAI" },
+    (op) =>
+      runBurn({
+        op,
+        session,
+        record: { ...seed, ...kind },
+        localId: "burn-sent",
+        burn: async (_record, onTxHash) => {
+          await (onTxHash as (txHash: string, tx: object) => Promise<void>)(L2_TX, { expiresAtMs })
+          await session.page.prover.turn(async ({ stage }) => {
+            stage(ProvingStage.Mining, op.operationId, L2_TX)
+          })
+          throw thrown
+        },
+      }),
+  )
+
+  if (phase === "submitting") await expect(burning).resolves.not.toHaveProperty("result")
+  else await expect(burning).rejects.toBe(thrown)
+  expect(await session.withdrawals.get("burn-sent")).toMatchObject({ phase, l2TxHash: L2_TX })
 })

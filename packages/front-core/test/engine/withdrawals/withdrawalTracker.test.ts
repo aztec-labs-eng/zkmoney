@@ -8,6 +8,7 @@
 
 import { createProver } from "../../../src/engine/runtime/prover"
 import { createPace } from "@obsidion/core/cadence"
+import { CLOCK_SKEW_MARGIN_MS } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -726,6 +727,43 @@ describe("withdrawal tracker (chain-watching)", () => {
         phase: "failed",
         failure: { code: "withdrawal.dropped" },
       })
+    })
+
+    /** A move's burn, sent and an hour from its expiry. */
+    async function sentMoveBurn() {
+      const store = await seedStore()
+      const sent = submittingRecord("w1")
+      await store.create({ ...sent, vaultMove: { holdingId: "vault", nonce: L2TX_2 } })
+      const expiresAtMs = sent.startTime + 3_600_000
+      const fields = { phase: "submitting" as const, l2TxHash: L2TX_1, expiresAtMs }
+      await store.apply("w1", { type: "patch", fields })
+      return { store, sentAt: sent.startTime }
+    }
+
+    it.each([
+      ["keeps it in flight while its expiry is ahead", 60_000, "submitting"],
+      ["fails it once its expiry has passed", 3_600_000 + CLOCK_SKEW_MARGIN_MS + 1, "failed"],
+    ] as const)("on a move's burn a node answers dropped, %s", async (_case, after, phase) => {
+      const { store, sentAt } = await sentMoveBurn()
+      const now = () => sentAt + after
+      const node = makeNode(TxStatus.DROPPED)
+      await stepper({ store, node, finalizationReader: makeReader(), now }).syncOnce()
+
+      expect((await store.get("w1"))?.phase).toBe(phase)
+    })
+
+    it("mines a move's burn that lands after a node answered it dropped", async () => {
+      const { store, sentAt } = await sentMoveBurn()
+      const receipt = vi.fn(async (): Promise<unknown> => ({ status: TxStatus.DROPPED }))
+      const node = { getTxReceipt: receipt } as unknown as WithdrawalTrackerNode
+      const now = () => sentAt + 60_000
+      const tracker = stepper({ store, node, finalizationReader: makeReader(), now })
+      await tracker.syncOnce()
+      receipt.mockResolvedValue({ status: TxStatus.CHECKPOINTED, blockNumber: 42 })
+      await tracker.syncOnce()
+
+      expect(await store.get("w1")).toMatchObject({ blockNumber: 42, withdrawalId: WID_1 })
+      expect((await store.get("w1"))?.phase).not.toBe("failed")
     })
 
     it("keeps a submitted wallet withdrawal pending while the node has no verdict", async () => {

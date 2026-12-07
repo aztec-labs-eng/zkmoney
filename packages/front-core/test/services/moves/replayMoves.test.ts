@@ -12,6 +12,7 @@ import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
 import { feedOf } from "../../engine/feedFixtures"
+import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
 import { SKY_HOLDING } from "./fixtures"
 import { moveWorld, releaseMove, runRoute, strangerRun, type MoveWorld } from "./moveWorld"
 
@@ -275,6 +276,74 @@ describe("replayPass", () => {
     await fresh.replay()
     await fresh.settle()
     expect(await savingsFeed(fresh)).toEqual(shown)
+  })
+})
+
+/**
+ * A move an older build closed on this device while its burn still went out: one a node answered
+ * dropped for ended `failed`, and one whose burn waited past the drop time ended `dropped`.
+ */
+async function closedThenSent(closed: "failed" | "dropped") {
+  let freed!: () => void
+  const world = await moveWorld({ held: new Promise<void>((done) => (freed = done)) })
+  world.clock.now += 60_000
+  const adding = world.service.add(SKY, 100n, "op-1")
+  await expect.poll(async () => (await world.moves.open()).length).toBe(1)
+  const [move] = await world.moves.open()
+  if (!move) throw new Error("no move")
+  if (closed === "dropped") {
+    world.tab.activeSince = world.clock.now
+    world.clock.now += WITHDRAWAL_SUBMIT_TIMEOUT_MS
+    await world.settle()
+    freed()
+    await adding
+  } else {
+    freed()
+    await adding
+    const failure = { code: "withdrawal.dropped" as const }
+    const localId = move.withdrawalLocalId ?? ""
+    await world.withdrawals.apply(localId, { type: "patch", fields: { phase: "failed", failure } })
+    await world.moves.apply(move.id, { type: "failed", failure, at: world.clock.now })
+  }
+  expect(await world.read(move.id)).toMatchObject({ phase: closed })
+  return { world, move }
+}
+
+describe("replayPass: a move this device closed while its burn went out", () => {
+  it.each(["failed", "dropped"] as const)(
+    "reopens a %s move from its burn on chain under its own id, and claims its deposit once",
+    async (closed) => {
+      const { world, move } = await closedThenSent(closed)
+      await runRoute(world, move, { assets: 97n, deposit: 90n })
+
+      expect(await world.replay()).toEqual({ written: 1, unread: false, skipped: 0 })
+      await world.settle()
+      const moves = (await world.moves.view.get()).records
+      expect(moves).toEqual([
+        expect.objectContaining({
+          id: move.id,
+          phase: "claimed",
+          deposit: expect.objectContaining({ amount: 90n }),
+        }),
+      ])
+      expect(await savingsFeed(world)).toMatchObject([{ phase: "claimed", state: "done" }])
+      expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+
+      expect((await world.replay()).written).toBe(0)
+      await world.settle()
+      expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+    },
+  )
+
+  it("leaves a failed move whose burn never landed failed", async () => {
+    const world = await moveWorld({ burns: "failed" })
+    await expect(world.service.add(SKY, 100n, "op-1")).rejects.toThrow()
+    await world.settle()
+    const [failed] = (await world.moves.view.get()).records
+    expect(failed?.phase).toBe("failed")
+
+    expect((await world.replay()).written).toBe(0)
+    expect(await world.read(failed?.id ?? "")).toMatchObject({ phase: "failed" })
   })
 })
 

@@ -2,6 +2,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
+import { TxRejectedError } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import { isRevertedInclusion, type ReorgTxReceiptLike } from "../chain/receiptTypes"
 import type { ProvingProgress } from "../../../engine/runtime/prover"
@@ -12,6 +13,13 @@ export function isFailedSubmission(
   receipt: Pick<ReorgTxReceiptLike, "status" | "executionResult">,
 ): boolean {
   return receipt.status === TxStatus.DROPPED || isRevertedInclusion(receipt)
+}
+
+/** Whether the node refused the tx when it was sent: it entered no mempool, and never will. */
+export function refusedOnSend(err: unknown): boolean {
+  for (let e: unknown = err; e instanceof Error; e = e.cause)
+    if (e instanceof TxRejectedError) return true
+  return false
 }
 
 /** The pending transaction a node named when it refused one spending the same notes. */

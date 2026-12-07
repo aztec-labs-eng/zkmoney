@@ -4,6 +4,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { TxInFlightError } from "@obsidion/core/errors"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
@@ -1268,17 +1269,21 @@ export function fakeAccount(
   }
 }
 
+/** How long the fake front's burn left in flight lasts before it can no longer land. */
+export const IN_FLIGHT_LIFE_MS = 60 * 60_000
+
 /**
  * `account` as a front composes it: its burn seeds the withdrawal record under the move's key, saves
  * the hash on it, and marks it mined with the withdrawal id the burn reads back, as the burn
  * sequence and the tracker do. A `refused` burn throws before the seed; a `failed` one keeps its
- * seed as failed.
+ * seed as failed. An `inFlight` one goes out but is left submitting, as a node that answered it
+ * dropped leaves it.
  */
 export function frontAccount(
   account: MovesAccount,
   withdrawals: Pick<Withdrawals, "create" | "apply">,
   now: () => number,
-  burns: "sent" | "refused" | "failed" = "sent",
+  burns: "sent" | "refused" | "failed" | "inFlight" = "sent",
 ): MovesAccount {
   return {
     ...account,
@@ -1305,6 +1310,16 @@ export function frontAccount(
         throw new Error("the burn failed")
       }
       const result = await account.burn(request, signal)
+      if (burns === "inFlight") {
+        // Sent and not yet mined, as the front leaves a move's burn a node answered dropped, marked
+        // as a move's. Its hash is cut to a field element, as a real burn's is.
+        const marker = { vaultMove: { holdingId: request.holdingId, nonce: request.nonce } }
+        const l2TxHash = `0x00${result.txHash.slice(4)}` as const
+        const expiresAtMs = now() + IN_FLIGHT_LIFE_MS
+        const fields = { ...marker, phase: "submitting" as const, l2TxHash, expiresAtMs }
+        await withdrawals.apply(localId, { type: "patch", fields })
+        throw new TxInFlightError(l2TxHash, "burn sent, not yet mined")
+      }
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
       await withdrawals.apply(localId, { type: "mined", ...mined })
       const rail = request.withdrawal.multiStep ? "executor" : "skyEscrow"

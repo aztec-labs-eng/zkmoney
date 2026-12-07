@@ -8,6 +8,7 @@ import { moveScanRange } from "../../../engine/moves/moveScanCursor"
 import type { Milestones } from "../../../engine/runtime/milestones"
 import {
   applyMoveEvents,
+  endedUnsent,
   unboundMove,
   type MoveDirection,
   type MoveEvent,
@@ -177,7 +178,7 @@ async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends
   if (failures.length > 0) throw failures[0]
 }
 
-/** Writes the rail's moves that no record holds. */
+/** Writes the rail's moves that no record holds, or that one holds as ended unsent. */
 async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   account: MovesAccount,
@@ -234,8 +235,9 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
       const wrote = await deps.db.write(async (w) => {
         // Writes run one at a time, so a move `add` or `withdraw` saved during the reads is here.
         const saved = await loadRecords(deps.moves.view)
-        if (saved.some((r) => lower(r.nonce) === lower(burn.nonce))) return false
-        for (const event of events) await deps.moves.apply(move.id, event, w)
+        const held = saved.filter((r) => lower(r.nonce) === lower(burn.nonce))
+        if (held.some((r) => !endedUnsent(r))) return false
+        for (const event of events) await deps.moves.apply(held[0]?.id ?? move.id, event, w)
         return true
       })
       known.add(lower(burn.nonce))
@@ -249,8 +251,10 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
 /**
  * Writes every move the account's burns made that no record holds, each with what L1 shows of it
  * in one write: its release, its route's run or recovery, and its deposit, from the first range of
- * its search. Each port reads its rail's burns from the holdings' bridges and says which are its
- * own. A burn the node has not indexed is read on a later pass; a move's record is never removed.
+ * its search. A move this device ended failed or dropped, as it read its burn, is reopened under
+ * its own id once its burn is on chain. Each port reads its rail's burns from the holdings'
+ * bridges and says which are its own. A burn the node has not indexed is read on a later pass; a
+ * move's record is never removed.
  */
 export async function replayPass(
   deps: MovesDeps,
@@ -258,7 +262,8 @@ export async function replayPass(
   signal: AbortSignal,
 ): Promise<ReplayResult> {
   await deps.moves.ready
-  const known = new Set((await loadRecords(deps.moves.view)).map((r) => lower(r.nonce)))
+  const saved = await loadRecords(deps.moves.view)
+  const known = new Set(saved.filter((r) => !endedUnsent(r)).map((r) => lower(r.nonce)))
   let read: Promise<bigint> | undefined
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
   for (const bound of ports.rails.get()) {
