@@ -1,8 +1,8 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { DepositTokenOption, SipaDeposit } from "@obsidion/front-core/headless"
+import type { SipaDeposit } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
-import { depositMax, engineDeposit, onPinnedRoute, shownUnfunded } from "../src/app/deposits"
+import { engineDeposit, onPinnedRoute, shownUnfunded } from "../src/app/deposits"
 
 const DAI = 10n ** 18n
 
@@ -129,33 +129,5 @@ describe("onPinnedRoute", () => {
       tokenAddress: "0xDa1",
     })
     expect(onPinnedRoute(deposit, perType, "0xUsdc")).toBe(onRoute)
-  })
-})
-
-describe("depositMax", () => {
-  const dai: DepositTokenOption = {
-    address: "0xDa1",
-    symbol: "DAI",
-    decimals: 18,
-    settlesIn: "0xDa1",
-    swapped: false,
-  }
-  const usdc: DepositTokenOption = {
-    address: "0xC0c",
-    symbol: "USDC",
-    decimals: 6,
-    settlesIn: "0xDa1",
-    swapped: true,
-  }
-  const tokens = { offered: [dai, usdc] }
-  const fee = DAI / 2n
-
-  it.each([
-    ["the published limit under the mainnet cap", dai, 5166n * DAI, fee, "$5,000"],
-    ["the published limit while the fee is unknown", dai, 5166n * DAI, undefined, "$5,000"],
-    ["the published limit for a token swapped before it settles", usdc, 5166n * DAI, fee, "$5,000"],
-    ["a lower cap plus the fee", dai, 1000n * DAI, fee, "$1,000.50"],
-  ] as const)("shows %s", (_, picked, cap, feeAtomic, shown) => {
-    expect(depositMax(picked, tokens, cap, feeAtomic)).toBe(shown)
   })
 })

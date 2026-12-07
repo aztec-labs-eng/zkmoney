@@ -7,18 +7,14 @@ import {
   depositAmounts,
   depositArrivalMinutes,
   depositArrivalSeconds,
-  depositValuation,
   derived,
   isUnfundedSipaDeposit,
   loadArrivalGrid,
   loadDepositDisplayFacts,
   loadDepositTokens,
   loadRecords,
-  maximumSendAtomic,
   settlementOf,
   within,
-  type DepositTokenOption,
-  type DepositTokens,
   type ReadonlyStore,
   type Session,
   type SipaDeposit,
@@ -29,10 +25,7 @@ import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registr
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
-import {
-  formatPublicLimit,
-  usdFigureGrouped,
-} from "@obsidion/wallet-features/limits/publicLimitWords"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { formatUnits, getAddress } from "viem"
 import type {
@@ -73,26 +66,6 @@ export function engineDeposit(record: SipaDeposit): EngineDeposit {
       credited: usdFigure(amounts.netDisplay),
     }),
   }
-}
-
-/**
- * The most one deposit of `picked` may send, as the web's deposit screen counts it: the published
- * limit, or the portal's cap plus the fee where that is lower. The cap sits above the limit on
- * purpose, to leave room for a swap or fees.
- */
-export function depositMax(
-  picked: DepositTokenOption,
-  tokens: Pick<DepositTokens, "offered">,
-  txAmountCap: bigint,
-  feeAtomic: bigint | undefined,
-): string {
-  const most = maximumSendAtomic(
-    { kind: "deposit", decimals: picked.decimals, swap: picked.swapped, feeAtomic, txAmountCap },
-    depositValuation(picked, tokens),
-  )
-  return most === undefined
-    ? formatPublicLimit()
-    : usdFigureGrouped(formatUnits(most, picked.decimals))
 }
 
 const same = (a: string | undefined, b: string | undefined) =>
@@ -180,6 +153,9 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       ])
       const now = page.now()
       const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })
+      // The published limit, as the web shows it. The portal's cap sits above it to leave room for
+      // a swap or fees.
+      const max = formatPublicLimit()
       // A registration still owed its deposit takes it at its own address, whose sweep registers
       // the tag: its fee is the registration's, and its least is the registration's ask.
       if (registrationDepositOwed(session)) {
@@ -193,7 +169,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
           address: getAddress(target.address.address),
           fee: usdFigure(formatUnits(target.fee ?? 0n, row.decimals)),
           min: least === undefined ? MINIMUM_DEPOSIT : usdFigure(formatUnits(least, row.decimals)),
-          max: depositMax(picked, tokens, facts.txAmountCap, target.fee),
+          max,
           minutes: depositArrivalMinutes(seconds),
         }
       }
@@ -205,7 +181,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         address: getAddress(address),
         fee: usdFigure(facts.fee),
         min: MINIMUM_DEPOSIT,
-        max: depositMax(picked, tokens, facts.txAmountCap, facts.sweepFeeAtomic),
+        max,
         minutes: depositArrivalMinutes(seconds),
       }
     },
