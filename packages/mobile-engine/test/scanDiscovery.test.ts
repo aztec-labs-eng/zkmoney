@@ -12,10 +12,14 @@ const OXSUSDS = "0x2905e147613fbf166db8a599524724b1fedce4d97caaf55a9d9b174ba2dc1
 const FOUND = { broadcaster: {} } as SipaDiscovery
 
 /**
- * A PXE that holds each token's immutables once stored. A store waits for `held`, and
- * `failOnce`'s first store fails.
+ * A PXE that holds each token's immutables once stored, under a table with `rows`. A store waits
+ * for `held`, and `failOnce`'s first store fails.
  */
-function pxe({ held, failOnce }: { held?: Promise<void>; failOnce?: string } = {}) {
+function pxe({
+  held,
+  failOnce,
+  rows = [OXDAI, OXSTEAKUSDC, OXSUSDS],
+}: { held?: Promise<void>; failOnce?: string; rows?: string[] } = {}) {
   const stored = new Set<string>()
   let failed = false
   const wallet = {
@@ -32,7 +36,7 @@ function pxe({ held, failOnce }: { held?: Promise<void>; failOnce?: string } = {
   const discovery = scanDiscovery({
     wallet: fixed("wallet", wallet as unknown as ObsidionWallet),
     contractService: fixed("contractService", {} as ContractService),
-    rows: async () => [OXDAI, OXSTEAKUSDC, OXSUSDS].map((l2Token) => ({ l2Token })),
+    rows: async () => rows.map((l2Token) => ({ l2Token })),
     discovery: () => fixed("sipaDiscovery", FOUND),
   })
   return { stored, discovery }
@@ -56,6 +60,15 @@ describe("scanDiscovery", () => {
   it("stores a token whose store failed again when the next pass asks", async () => {
     const { stored, discovery } = pxe({ failOnce: OXSUSDS })
     await expect(discovery().ready()).rejects.toThrow(OXSUSDS)
+    await expect(discovery().ready()).resolves.toBe(FOUND)
+    expect(stored.has(OXSUSDS)).toBe(true)
+  })
+
+  it("stores the token of a row the table gains after a pass", async () => {
+    const rows = [OXDAI, OXSTEAKUSDC]
+    const { stored, discovery } = pxe({ rows })
+    await discovery().ready()
+    rows.push(OXSUSDS)
     await expect(discovery().ready()).resolves.toBe(FOUND)
     expect(stored.has(OXSUSDS)).toBe(true)
   })

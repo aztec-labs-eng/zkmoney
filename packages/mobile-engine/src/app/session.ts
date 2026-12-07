@@ -672,7 +672,6 @@ const mobileFront =
       close: () => {
         for (const stop of stops) stop()
         sipaKeys.close()
-        sipaScanDiscovery.close()
         sipaDiscovery.close()
         registration.close()
         messaging?.client.close()
