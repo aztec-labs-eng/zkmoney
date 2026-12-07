@@ -63,6 +63,15 @@ export function cardSandboxEnv(): CardSandboxEnv | undefined {
 /** The node of the sandbox, which also serves the debug calls that move the chain time. */
 const NODE_URL = (import.meta.env.VITE_NODE_URL as string | undefined) ?? "http://localhost:8080"
 
+/** The age of a hold with no record at which the cardholder may free it: `OLD_HOLD` of the vault, 35 days. */
+const STALE_HOLD_SECONDS = 35 * 24 * 60 * 60
+
+export interface VaultLimits {
+  perPurchase: bigint
+  perDay: bigint
+  spentToday: bigint
+}
+
 /**
  * The withdrawal request of a vault: `withdraw` needs the block of the request. The page keeps it in memory, so a
  * reload loses it, and a new request then replaces the lost one.
@@ -149,6 +158,37 @@ export async function openCardSandbox(session: Session, env: CardSandboxEnv) {
 
   /** The open withdrawal request of each vault, by vault address. */
   const requests = new Map<string, WithdrawalRequest>()
+
+  /** Moves the chain time forward, which only a local network's node does. */
+  const skipTime = async (seconds: number) => {
+    const response = await fetch(NODE_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "nodeDebug_warpL2TimeAtLeastBy",
+        params: [seconds],
+      }),
+    })
+    const text = await response.text()
+    const error = (JSON.parse(text) as { error?: { message?: string } }).error
+    if (!response.ok || error) throw new WalletError("unknown", error?.message ?? text)
+  }
+
+  /** Sends a vault call of the cardholder that moves no tokens, so it needs no enclave signature. */
+  const sendVaultCall = async (
+    card: Card,
+    call: (vault: Awaited<ReturnType<typeof makeVault>>) => VaultCall["interaction"],
+  ) => {
+    const vault = await vaultOf(card.cardId)
+    const { receipt } = await call(vault).send({
+      from: cardholder,
+      additionalScopes: [vault.instance.address],
+      fee: await sponsoredFee(),
+    })
+    return receipt.txHash.toString()
+  }
 
   type Resolver = Awaited<ReturnType<typeof account.makeSpendMetadataResolver>>
   /**
@@ -271,21 +311,9 @@ export async function openCardSandbox(session: Session, env: CardSandboxEnv) {
     },
 
     /** Moves the chain time past the withdraw delay, which only a local network's node does. */
-    skipWithdrawDelay: async () => {
-      const response = await fetch(NODE_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "nodeDebug_warpL2TimeAtLeastBy",
-          params: [Number(WITHDRAW_DELAY) + 1],
-        }),
-      })
-      const text = await response.text()
-      const error = (JSON.parse(text) as { error?: { message?: string } }).error
-      if (!response.ok || error) throw new WalletError("unknown", error?.message ?? text)
-    },
+    skipWithdrawDelay: () => skipTime(Number(WITHDRAW_DELAY) + 1),
+    /** Moves the chain time past the age at which the cardholder may free a hold. */
+    skipHoldAge: () => skipTime(STALE_HOLD_SECONDS + 1),
 
     /**
      * Finishes the requested withdrawal: the vault sends the amount to the primary balance. The spent note is the
@@ -311,6 +339,38 @@ export async function openCardSandbox(session: Session, env: CardSandboxEnv) {
     },
 
     balances: async (card: Card) => readVaultBalances(await vaultOf(card.cardId)),
+
+    /** The spending limits of the vault and what the day has used of the day limit, in token units. */
+    limits: async (card: Card): Promise<VaultLimits> => {
+      const vault = await vaultOf(card.cardId)
+      const { result } = await vault.contract.methods.get_state().simulate({
+        from: cardholder,
+        additionalScopes: [vault.instance.address],
+      })
+      const state = result as { authorization_cap: bigint; day_cap: bigint; day_spent: bigint }
+      return {
+        perPurchase: state.authorization_cap,
+        perDay: state.day_cap,
+        spentToday: state.day_spent,
+      }
+    },
+
+    /** Sets the limit of one purchase and of one day, in token units. The vault applies them at once. */
+    setLimits: (card: Card, perPurchase: bigint, perDay: bigint) =>
+      sendVaultCall(card, (vault) => vault.contract.methods.set_caps(perPurchase, perDay)),
+
+    /**
+     * Frees the hold of a purchase that got no record for 35 days. The vault's key of a card transaction is the 16
+     * bytes of its UUID.
+     */
+    releaseStaleHold: (card: Card, transactionId: string) =>
+      sendVaultCall(card, (vault) =>
+        vault.contract.methods.release_stale_hold(BigInt(`0x${transactionId.replaceAll("-", "")}`)),
+      ),
+
+    /** The merchant details of one card transaction, or undefined when the provider has none. */
+    transactionDetails: (card: Card, transactionId: string) =>
+      client.readTransaction(card.cardId, transactionId),
 
     /** Acts as a merchant: an authorization of `cents` on the card. Gives the outcome and the transaction. */
     authorize: (card: Card, cents: number) =>

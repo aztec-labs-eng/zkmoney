@@ -8,6 +8,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import { usdAtomicFloor, usdFromCents } from "@obsidion/wallet-features/format"
 import type { Card, CardTransactionRow, VaultBalances } from "@zkmoney-card/wallet"
+import type { VaultLimits } from "./cardSandbox"
 import { fmt } from "../../lib/fmt"
 import { useSession } from "../../session/session"
 import {
@@ -62,7 +63,11 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
     address: string
     balances?: VaultBalances
     request?: WithdrawalRequest
+    limits?: VaultLimits
   }>()
+  const [details, setDetails] = useState<Record<string, Record<string, unknown> | null>>({})
+  const [perPurchaseDollars, setPerPurchaseDollars] = useState("200")
+  const [perDayDollars, setPerDayDollars] = useState("250")
   const [withdrawDollars, setWithdrawDollars] = useState("100")
   const [rows, setRows] = useState<CardTransactionRow[]>()
   const [depositDollars, setDepositDollars] = useState("200")
@@ -143,6 +148,7 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
       address: await sandbox.vaultAddress(selected),
       balances: await sandbox.balances(selected),
       request: await sandbox.withdrawalRequest(selected),
+      limits: await sandbox.limits(selected),
     })
   }
   const usd = (cents: number) => usdFromCents(BigInt(cents))
@@ -277,6 +283,15 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
                 ))}
               </div>
             )}
+            {vault.limits && (
+              <p className={styles.note}>
+                {fmt(copy.limits, {
+                  perPurchase: usdAtomicFloor(vault.limits.perPurchase),
+                  perDay: usdAtomicFloor(vault.limits.perDay),
+                  spentToday: usdAtomicFloor(vault.limits.spentToday),
+                })}
+              </p>
+            )}
             <span className={styles.mono}>{fmt(copy.vault, { address: vault.address })}</span>
           </>
         )}
@@ -338,6 +353,37 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
               return fmt(copy.done.withdrawn, { txHash })
             })}
           </div>
+
+          <span className={styles.lineLabel}>{copy.line.limits}</span>
+          <div className={styles.row}>
+            <label className={styles.amount}>
+              {copy.perPurchase}
+              <input
+                aria-label={copy.perPurchaseAmount}
+                inputMode="decimal"
+                value={perPurchaseDollars}
+                onChange={(event) => setPerPurchaseDollars(event.target.value)}
+              />
+            </label>
+            <label className={styles.amount}>
+              {copy.perDay}
+              <input
+                aria-label={copy.perDayAmount}
+                inputMode="decimal"
+                value={perDayDollars}
+                onChange={(event) => setPerDayDollars(event.target.value)}
+              />
+            </label>
+            {cardStep(copy.setLimits, async (sandbox, selected) => {
+              const txHash = await sandbox.setLimits(
+                selected,
+                centsToUnits(centsOf(perPurchaseDollars)),
+                centsToUnits(centsOf(perDayDollars)),
+              )
+              await readBalances(sandbox, selected)
+              return fmt(copy.done.limitsSet, { txHash })
+            })}
+          </div>
         </div>
         {vault?.request && (
           <p className={styles.note}>
@@ -374,7 +420,12 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
           {cardStep(copy.transactions, async (sandbox, selected) => {
             setRows(await sandbox.transactions(selected))
           })}
+          {step(copy.skipHoldAge, async (sandbox) => {
+            await sandbox.skipHoldAge()
+            return copy.done.holdAgeSkipped
+          })}
         </div>
+        <p className={styles.note}>{copy.skipHoldAgeNote}</p>
         {rows?.length === 0 && <p className={styles.note}>{copy.noTransactions}</p>}
         {rows && rows.length > 0 && (
           <ul className={styles.list}>
@@ -387,8 +438,33 @@ function CardSteps({ env }: { env: CardSandboxEnv }) {
                   })}
                   <br />
                   <span className={styles.mono}>{row.transactionId}</span>
+                  {details[row.transactionId] === null && (
+                    <>
+                      <br />
+                      {copy.noDetails}
+                    </>
+                  )}
+                  {Object.entries(details[row.transactionId] ?? {}).map(([name, value]) => (
+                    <span key={name} className={styles.mono}>
+                      <br />
+                      {name}: {typeof value === "object" ? JSON.stringify(value) : String(value)}
+                    </span>
+                  ))}
                 </span>
                 <span className={styles.row}>
+                  {cardStep(copy.details, async (sandbox, selected) => {
+                    const read = await sandbox.transactionDetails(selected, row.transactionId)
+                    setDetails((known) => ({ ...known, [row.transactionId]: read ?? null }))
+                  })}
+                  {row.state === "pending" &&
+                    cardStep(copy.releaseHold, async (sandbox, selected) => {
+                      const txHash = await sandbox.releaseStaleHold(selected, row.transactionId)
+                      await readBalances(sandbox, selected)
+                      return fmt(copy.done.holdReleased, {
+                        txHash,
+                        transactionId: row.transactionId,
+                      })
+                    })}
                   {row.state === "pending" &&
                     cardStep(copy.settle, async (sandbox, selected) => {
                       const cents = centsOf(row.amount)
