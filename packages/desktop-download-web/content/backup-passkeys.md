@@ -1,14 +1,8 @@
 # Backup passkeys
 
-A backup passkey is a second passkey for your wallet. It opens your wallet just like your first one, on any device. If you lose one, sign in with the other. A wallet can have two passkeys: your first passkey and one backup.
+Your account can have two passkeys: the one you signed up with and a backup passkey. Either one opens your wallet, on any device. If you lose one, sign in with the other.
 
-## <span id="where-to-keep-it"></span>Where to keep it
-
-Keep your backup somewhere different from your first passkey, so one loss can't take both. For example, use a second YubiKey kept in a drawer, or a password manager if your first passkey is on a security key. zk.money refuses a backup saved in the same place as your first passkey.
-
-A synced passkey is worth backing up too. Sync helps if you lose a device, but a separate backup still gets you in if you lose access to your password manager account. Protect that account with two-factor authentication.
-
-Windows Hello on Windows 11 and Samsung Pass on an Android phone can hold a backup as well. See [Which passkeys work](/docs/passkeys#which-passkeys-work) for the full list.
+Keep the backup somewhere other than your sign-up passkey, so one loss can't take both. If your sign-up passkey is in Apple Passwords, for example, save the backup in 1Password, in Google Password Manager or on a security key. zk.money refuses a backup saved in the same place as your sign-up passkey.
 
 ## <span id="at-sign-up"></span>Add one when you sign up
 
