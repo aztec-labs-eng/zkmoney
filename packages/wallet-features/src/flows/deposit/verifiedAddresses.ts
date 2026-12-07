@@ -1,10 +1,9 @@
 /**
  * Makes the account's pooled verified deposit addresses ready ahead of need: each one's
- * authorization, then the sweep broadcast of each witness L1 holds for it. A fresh address is
- * derived and authorized only when the Session opens and once an `issue` settles, never on a
- * hand-out, so no authorization tells when a deposit follows. Every step is a background Operation
- * of its own, and is saved on the record in the write that saves the Operation's hash, so a page
- * that stops at any await resumes at the next step and sends no step twice.
+ * authorization, then the sweep broadcast of each witness L1 holds for it. Every step is a
+ * background Operation of its own, and is saved on the record in the write that saves the
+ * Operation's hash, so a page that stops at any await resumes at the next step and sends no step
+ * twice.
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -18,6 +17,7 @@ import {
   type OperationRecord,
   type Page,
   type QueryEntry,
+  type ReadonlyStore,
   type Service,
   type SipaDeposit,
   type SipaDeposits,
@@ -28,15 +28,17 @@ import {
 } from "@obsidion/front-core/headless"
 import type { HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
-import {
-  runBackgroundOperation,
-  type OperationFlow,
-  type RunSession,
-} from "../../operations/operations"
+import { runBackgroundOperation, type RunSession } from "../../operations/operations"
 import copy from "../../deposit/verifiedAddresses.copy"
 import { inSipaPool, POOL_AFTER, SIPA_POOL_MAX_AGE_MS } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
+
+/** How often `verifiedAddresses` runs while a step waits on the chain, ms. */
+const CADENCE_MS = 30_000
+
+/** Both Tasks' retries of a failed run. */
+const BACKOFF = { baseMs: CADENCE_MS, maxMs: 300_000 }
 
 /** The witnesses one run reads at most: each read is a fixed handful of node and L1 calls. */
 export const VERIFIED_WITNESS_READS = 2
@@ -75,17 +77,31 @@ export interface VerifiedAddressesDeps {
   store: Pick<SipaDeposits, "view" | "apply">
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
-  /** The deadline an authorization made at `now` gets; undefined while no credential covers it. */
-  authorizedUntil(now: number, signal: AbortSignal): Promise<number | undefined>
-  /** Tops the verified pool up as it stood at `since`, ms: `SipaAddresses.fillVerified`. */
-  fill(wallet: ObsidionWallet, keys: SipaKeys, since: number): Promise<void>
-  /** The flow of the `issue` Operation, which writes the account's credential. */
-  issueFlow: OperationFlow
+  /**
+   * The deadline an authorization made at `now` gets; undefined while no credential covers it.
+   * `fresh` reads the credential again first: `credentialDeadline`.
+   */
+  authorizedUntil(now: number, signal: AbortSignal, fresh?: boolean): Promise<number | undefined>
   /** The verified rail's routes; undefined while no bridge takes verified deposits. */
   routes(signal: AbortSignal): Promise<VerifiedRoutes | undefined>
   witness(authorization: string): Pick<QueryEntry<HeldWitness>, "read">
   sends(wallet: ObsidionWallet, keys: SipaKeys): VerifiedSends
   l1ChainId: number
+}
+
+/** What `verifiedFill` needs: the steps' own, the pool's fill, and when the fill counts from. */
+export interface VerifiedFillDeps
+  extends Pick<
+    VerifiedAddressesDeps,
+    "session" | "db" | "store" | "wallet" | "keys" | "authorizedUntil" | "routes" | "sends"
+  > {
+  /** Tops the verified pool up as it stood at `since`, ms: `SipaAddresses.fillVerified`. */
+  fill(wallet: ObsidionWallet, keys: SipaKeys, since: number): Promise<void>
+  /**
+   * When the pool's fill counts from, ms: the Session's open, or the end of the newest `issue`,
+   * which writes the credential (`issuedSince`). Each new value runs the Task again.
+   */
+  since: ReadonlyStore<number>
 }
 
 type OperationState = OperationRecord["state"] | undefined
@@ -94,18 +110,17 @@ type OperationState = OperationRecord["state"] | undefined
 const ended = (state: OperationState) => state === undefined || state === "failed"
 
 /**
- * What `record`'s newest live authorization needs this Task to do at `now`, if anything. A fresh
- * address, never authorized, gets its first only in a run `opened` names.
+ * What `record`'s newest live authorization needs `verifiedAddresses` to do at `now`, if anything.
+ * An address never authorized gets its first from `verifiedFill`.
  */
 function nextStep(
   record: SipaDeposit,
   state: (operationId: string) => OperationState,
   now: number,
-  opened: boolean,
 ): { kind: "authorize" } | { kind: "witness"; authorization: VerifiedAuthorization } | undefined {
   const { authorizations } = record.verified!
   const newest = authorizations.filter((a) => a.deadline * 1000 > now).at(-1)
-  if (!newest) return opened || authorizations.length > 0 ? { kind: "authorize" } : undefined
+  if (!newest) return authorizations.length > 0 ? { kind: "authorize" } : undefined
   if (!newest.authorized)
     return ended(state(newest.operationId)) ? { kind: "authorize" } : undefined
   const jobs = [newest.log, newest.outbox]
@@ -165,19 +180,59 @@ export async function findSentAuthorization(
   throw new WalletError("invariant", `verifiedAddresses: ${authorization} was not sent`)
 }
 
+/** Sends one step as a background Operation, saving `event` and the hash in one write. */
+function sendStep<A extends unknown[]>(
+  { session, db, store }: Pick<VerifiedAddressesDeps, "session" | "db" | "store">,
+  record: SipaDeposit,
+  input: { prefix: string; flow: "authorize" | "deposit" },
+  event: (operationId: string, ...facts: A) => Parameters<SipaDeposits["apply"]>[1],
+  run: (attempt: VerifiedAttempt<A>) => Promise<void>,
+): Promise<void> {
+  const operationId = `${input.prefix}_${crypto.randomUUID()}`
+  return runBackgroundOperation(
+    session,
+    flowCancelled(session.page.platform),
+    { operationId, flow: input.flow, summary: copy.summary },
+    () =>
+      run({
+        operationId,
+        onTxHash: (txHash, ...facts) =>
+          db.write(async (w) => {
+            if (!(await store.apply(record.sipaAddress, event(operationId, ...facts), w)))
+              throw new WalletError("invariant", `verifiedAddresses: ${operationId} refused`)
+            await session.operations.apply(operationId, { type: "sent", txHash }, w)
+          }),
+      }),
+  )
+}
+
+/** Authorizes `record` until `deadline`, as `sendStep` sends. */
+function authorizeStep(
+  deps: Pick<VerifiedAddressesDeps, "session" | "db" | "store">,
+  sends: VerifiedSends,
+  routes: VerifiedRoutes,
+  record: SipaDeposit,
+  deadline: number,
+): Promise<void> {
+  return sendStep(
+    deps,
+    record,
+    { prefix: "authorize", flow: "authorize" },
+    (operationId, maxAmount: bigint) => ({
+      type: "verifiedAuthorizing",
+      authorization: { operationId, deadline, maxAmount: maxAmount.toString() },
+    }),
+    (attempt) => sends.authorize(record, routes, deadline, attempt),
+  )
+}
+
 /**
  * The Task that walks each pooled verified address through its steps, at open and on its cadence
- * while a step waits on the chain. Its first run, and its first after an `issue` settles, also fill
- * the pool and authorize fresh addresses: no other run does, so none follows a hand-out.
+ * while a step waits on the chain.
  */
 export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
-  const { session, store, db } = deps
+  const { session, store } = deps
   const { operations, page } = session
-  const cancelled = flowCancelled(page.platform)
-  /** When the Session opened, ms. */
-  const openedAt = page.now()
-  /** The settled `issue` Operations the last finished run knew of; undefined until one finishes. */
-  let issued: ReadonlySet<string> | undefined
 
   /** Marks every step whose Operation settled. */
   const settle = async (records: readonly SipaDeposit[], state: (id: string) => OperationState) => {
@@ -193,54 +248,17 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
     }
   }
 
-  /** Runs one step as a background Operation, saving `event` and the hash in one write. */
-  const send = <A extends unknown[]>(
-    record: SipaDeposit,
-    input: { prefix: string; flow: "authorize" | "deposit" },
-    event: (operationId: string, ...facts: A) => Parameters<SipaDeposits["apply"]>[1],
-    run: (attempt: VerifiedAttempt<A>) => Promise<void>,
-  ) => {
-    const operationId = `${input.prefix}_${crypto.randomUUID()}`
-    return runBackgroundOperation(
-      session,
-      cancelled,
-      { operationId, flow: input.flow, summary: copy.summary },
-      () =>
-        run({
-          operationId,
-          onTxHash: (txHash, ...facts) =>
-            db.write(async (w) => {
-              if (!(await store.apply(record.sipaAddress, event(operationId, ...facts), w)))
-                throw new WalletError("invariant", `verifiedAddresses: ${operationId} refused`)
-              await operations.apply(operationId, { type: "sent", txHash }, w)
-            }),
-        }),
-    )
-  }
-
   return task("verifiedAddresses", {
     needs: { wallet: deps.wallet, keys: deps.keys },
     after: POOL_AFTER,
-    every: 30_000,
-    backoff: { baseMs: 30_000, maxMs: 300_000 },
+    every: CADENCE_MS,
+    backoff: BACKOFF,
     async run({ wallet, keys, signal }) {
       const routes = await deps.routes(signal)
       if (!routes) return
       const set = verifiedSipaSet(routes.bridge.tuple, routes)
       const account = keys.recipient.toString()
       const sends = deps.sends(wallet, keys)
-      const issues = (await loadRecords(operations.view)).filter(
-        (r) => r.flow === deps.issueFlow && r.state === "settled",
-      )
-      // The run that opens the Session, or follows a new issue, fills and authorizes fresh addresses.
-      const known = issued
-      const opened = !known || issues.some((r) => !known.has(r.operationId))
-      const since = Math.max(openedAt, ...issues.map((r) => r.endedAt ?? 0))
-      // A failed fill still lets the steps run, then fails the run, so its retry fills.
-      const filled =
-        opened && (await deps.authorizedUntil(page.now(), signal)) !== undefined
-          ? await Promise.allSettled([deps.fill(wallet, keys, since)])
-          : []
       let reads = VERIFIED_WITNESS_READS
       /** One step on one address. True when another may follow at once. */
       const step = async (): Promise<boolean> => {
@@ -251,7 +269,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
         const steps = (await loadRecords(store.view))
           .filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
-          .map((record) => ({ record, next: nextStep(record, state, now, opened) }))
+          .map((record) => ({ record, next: nextStep(record, state, now) }))
         // A read serves an address with no broadcast landed before one that waits for its Outbox
         // witness, which can take an epoch's proof or never come.
         const waits = ({ next }: (typeof steps)[number]) =>
@@ -260,15 +278,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
           if (next?.kind === "authorize") {
             const deadline = await deps.authorizedUntil(now, signal)
             if (deadline === undefined) continue
-            await send(
-              record,
-              { prefix: "authorize", flow: "authorize" },
-              (operationId, maxAmount: bigint) => ({
-                type: "verifiedAuthorizing",
-                authorization: { operationId, deadline, maxAmount: maxAmount.toString() },
-              }),
-              (attempt) => sends.authorize(record, routes, deadline, attempt),
-            )
+            await authorizeStep(deps, sends, routes, record, deadline)
             return true
           }
           if (next?.kind !== "witness" || reads === 0) continue
@@ -287,7 +297,8 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
           const notify = !record.verified!.authorizations.some(
             (a) => a.log?.landed || a.outbox?.landed,
           )
-          await send(
+          await sendStep(
+            deps,
             record,
             { prefix: `broadcast_${held.kind}`, flow: "deposit" },
             (operationId) => ({
@@ -303,8 +314,43 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         return false
       }
       while (!signal.aborted && (await step()));
-      for (const result of filled) if (result.status === "rejected") throw result.reason
-      if (!signal.aborted) issued = new Set(issues.map((r) => r.operationId))
+    },
+  })
+}
+
+/**
+ * The Task that derives the verified pool's fresh addresses and sends each its first
+ * authorization. It runs when the Session opens and again as soon as an `issue` settles, never on a
+ * hand-out, so no authorization tells when a deposit follows. It reads the credential again first,
+ * so a run after an issue sees what the issue wrote. A failed run retries on its backoff;
+ * `verifiedAddresses` takes every later step.
+ */
+export function verifiedFill(deps: VerifiedFillDeps): Task {
+  const { session, store } = deps
+  const { page } = session
+  return task("verifiedFill", {
+    needs: { wallet: deps.wallet, keys: deps.keys },
+    after: POOL_AFTER,
+    every: "once",
+    on: { since: deps.since },
+    backoff: BACKOFF,
+    async run({ wallet, keys, since, signal }) {
+      const routes = await deps.routes(signal)
+      if (!routes) return
+      const deadline = await deps.authorizedUntil(page.now(), signal, true)
+      if (deadline === undefined) return
+      // An address handed out since holds its place in the pool.
+      await deps.fill(wallet, keys, since)
+      const set = verifiedSipaSet(routes.bridge.tuple, routes)
+      const account = keys.recipient.toString()
+      const oldestDay = (page.now() - SIPA_POOL_MAX_AGE_MS) / DAY_MS
+      const sends = deps.sends(wallet, keys)
+      for (const record of await loadRecords(store.view)) {
+        if (signal.aborted) return
+        const fresh = record.verified?.authorizations.length === 0
+        if (fresh && inSipaPool(record, account, set, oldestDay, "verified"))
+          await authorizeStep(deps, sends, routes, record, deadline)
+      }
     },
   })
 }

@@ -281,7 +281,7 @@ describe("the slot floor after local data loss", () => {
 
       await runtime.wake(addresses.pool)
       runtime.stop()
-      // The pool fills the plain rail alone: the verified Task fills its own.
+      // The pool fills the plain rail alone: `verifiedFill` fills the verified one.
       if (fills === "verified") {
         expect(await loadRecords(store.view)).toHaveLength(1)
         await addresses.fillVerified(wallet, KEYS, Date.now())
