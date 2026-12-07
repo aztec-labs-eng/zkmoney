@@ -53,6 +53,15 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Owner and removal**: nventuro, through the upstream issue. Drop the hunks when the PXE proves
   kernelless with proving off and its simulator takes the expiration as the kernels do.
 
+### A cap on the tagged logs one `sync_state` run is given
+
+- **What**: with `maxTaggedLogsPerSync` set (`ContractSyncConfig`), `ContractSyncService.takeTaggedLogs` gives a contract's `sync_state` run at most that many of a scope's pending tagged logs. The first run of a sync fetches them all, so the stored tagging indexes advance as they do unpaged, and holds back the rest for the change set. The scope's sync runs `sync_state` again, at the same anchor block and in the same change set, until no logs are held. A run that takes none of the held logs fails the sync, and `settle` vetoes the commit while any are held, since the indexes have already moved past them.
+- **Why**: an ACVM run's memory only grows, so one `sync_state` run over every log of a large first sync outgrows the iOS app's wallet page. On Théo's staging account, OxideToken's first `sync_state` gets 260 logs from 39 tagging secrets and grows the ACVM heap 58 → 106 → 203 → 396 → 783 MB. iOS ends the page at its 2,048 MB limit (`JETSAM_REASON_MEMORY_PERPROCESSLIMIT`): eight pages died at 1,405 to 1,653 MB, and every retry repeats the same run (MOB-134).
+- **Gate**: `maxTaggedLogsPerSync`, unset by default, which gives a run every log as the unpatched package does. Only mobile-engine's `boot.ts` sets it (64), so the web wallet's sync is unchanged.
+- **Test**: `packages/sdk/test/pxe/maxTaggedLogsPerSync.test.ts` fails when the patch stops applying, and `packages/sdk/test/pxe/maxTaggedLogsPerSync.sandbox.test.ts` finds every note of a sync with five times the cap's logs.
+- **Upstream**: an aztec-node issue proposing the same seam, filed from the draft in the Mobile App Captain's drive (`handoffs/ZKT-856-pxe-paging-upstream-issue.md`).
+- **Owner and removal**: madztheo, through the upstream issue. Drop the hunks and the `boot.ts` setting when the pinned PXE bounds the tagged logs one `sync_state` run is given.
+
 ## `@aztec-labs/kv-store@6.0.0`
 
 - **What**: with `__KV_SKIP_VALUE_HASH` set, the OPFS store's map, singleton and array rows skip
