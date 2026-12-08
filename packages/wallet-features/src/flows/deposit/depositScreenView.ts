@@ -13,7 +13,6 @@ import {
   type UnresolvedSend,
   type UnresolvedSendState,
 } from "@obsidion/front-core/headless"
-import { formatDateLabel } from "../../dateLabels"
 import sheetCopy from "../../deposit/DepositAddressSheet/DepositAddressSheet.copy"
 import { fmt } from "../../fmt"
 import { formatPublicLimit } from "../../limits/publicLimitWords"
@@ -169,21 +168,23 @@ export function selectVerifiedWaiting(rail: DepositRail): string | undefined {
 }
 
 /**
- * What the sheet says of the most a deposit to verified `address` credits, its `ceiling` in base
- * units of a coin of `decimals`, and, while it takes deposits at `now`, ms, until when. Unset for
- * an address that is not verified.
+ * What the sheet says of verified `address` at `now`, ms. While it takes deposits: the most one
+ * credits, its `ceiling` in base units of a coin of `decimals`, and its deadline, which
+ * `formatDate` words from Unix seconds. Once it stops: that it has. Unset for an address that is
+ * not verified, and while its ceiling is unread.
  */
 export function selectVerifiedLimitLine(
   records: Pick<RecordSet<SipaDeposit>, "records">,
   address: string,
-  ceiling: { atomic: bigint; decimals: number },
+  ceiling: { atomic: bigint; decimals: number } | undefined,
   now: number,
+  formatDate: (seconds: number) => string,
 ): string | undefined {
   const record = selectSipaDeposit(records, address)
   if (!record?.verified) return undefined
-  const limit = formatPublicLimit(formatUnits(ceiling.atomic, ceiling.decimals))
   const readiness = verifiedReadiness(record, now)
-  if (readiness.status !== "ready") return fmt(sheetCopy.verified.limit, { limit })
-  const date = formatDateLabel(readiness.deadline * 1000, now)
-  return fmt(sheetCopy.verified.limitUntil, { limit, date })
+  if (readiness.status !== "ready") return sheetCopy.verified.lapsed
+  if (!ceiling) return undefined
+  const limit = formatPublicLimit(formatUnits(ceiling.atomic, ceiling.decimals))
+  return fmt(sheetCopy.verified.limitUntil, { limit, date: formatDate(readiness.deadline) })
 }
