@@ -8,7 +8,7 @@ import { moveScanRange } from "../../../engine/moves/moveScanCursor"
 import type { Milestones } from "../../../engine/runtime/milestones"
 import {
   applyMoveEvents,
-  endedUnsent,
+  endedUnlanded,
   unboundMove,
   type MoveDirection,
   type MoveEvent,
@@ -178,7 +178,7 @@ async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends
   if (failures.length > 0) throw failures[0]
 }
 
-/** Writes the rail's moves that no record holds, or that one holds as ended unsent. */
+/** Writes the rail's moves that no record holds, or that one holds as ended before its burn landed. */
 async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   account: MovesAccount,
@@ -236,7 +236,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
         // Writes run one at a time, so a move `add` or `withdraw` saved during the reads is here.
         const saved = await loadRecords(deps.moves.view)
         const held = saved.filter((r) => lower(r.nonce) === lower(burn.nonce))
-        if (held.some((r) => !endedUnsent(r))) return false
+        if (held.some((r) => !endedUnlanded(r))) return false
         for (const event of events) await deps.moves.apply(held[0]?.id ?? move.id, event, w)
         return true
       })
@@ -263,7 +263,7 @@ export async function replayPass(
 ): Promise<ReplayResult> {
   await deps.moves.ready
   const saved = await loadRecords(deps.moves.view)
-  const known = new Set(saved.filter((r) => !endedUnsent(r)).map((r) => lower(r.nonce)))
+  const known = new Set(saved.filter((r) => !endedUnlanded(r)).map((r) => lower(r.nonce)))
   let read: Promise<bigint> | undefined
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
   for (const bound of ports.rails.get()) {

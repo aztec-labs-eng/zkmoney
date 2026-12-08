@@ -7,6 +7,7 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Hex } from "viem"
 import { CLOCK_SKEW_MARGIN_MS } from "@obsidion/core/constants"
 import { selectMoveState } from "../../../src/engine/moves/moveState"
+import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import { memoryStore } from "../../../src/engine/store/store"
 import {
   revivePendingWithdrawal,
@@ -14,31 +15,55 @@ import {
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
 import { DAI_PORTAL, IN_FLIGHT_LIFE_MS, SKY_HOLDING, SUSDS_PORTAL, VAULT_HOLDING } from "./fixtures"
-import { moveWorld, runRoute, runVaultRoute } from "./moveWorld"
+import {
+  endAsOlderBuild,
+  moveWorld,
+  runRoute,
+  runVaultRoute,
+  type MoveWorld,
+  type WorldOptions,
+} from "./moveWorld"
 
 const VAULT_AMOUNT = 1_000n * 10n ** 18n
 
-/**
- * A move whose burn went out and was left in flight, and the tracker over a node that answers it
- * dropped: in or out of Savings through its Sky escrow, or into a vault.
- */
-async function sentMove(move: "in" | "out" | "vault" = "in") {
-  const world = await moveWorld(
-    move === "vault"
-      ? { burns: "inFlight", rail: "executor", balances: { [DAI_PORTAL]: VAULT_AMOUNT } }
-      : { burns: "inFlight", ...(move === "out" ? { balances: { [SUSDS_PORTAL]: 100n } } : {}) },
-  )
-  const sending =
-    move === "vault"
-      ? world.service.add(VAULT_HOLDING.id, VAULT_AMOUNT, "op-1")
-      : move === "in"
-      ? world.service.add(SKY_HOLDING.id, 100n, "op-1")
-      : world.service.withdraw(SKY_HOLDING.id, 100n, "op-1")
-  await expect(sending).rejects.toThrow(TxInFlightError)
+/** Each kind of move, as the device that makes it sends it, and what claims its deposit. */
+const MOVES = {
+  in: {
+    world: {},
+    send: (world: MoveWorld) => world.service.add(SKY_HOLDING.id, 100n, "op-1"),
+    source: SKY_HOLDING.base,
+    run: (world: MoveWorld, move: MoveRecord) =>
+      runRoute(world, move, { assets: 97n, deposit: 90n }),
+    lands: SKY_HOLDING.held,
+    deposit: 90n,
+  },
+  out: {
+    world: { balances: { [SUSDS_PORTAL]: 100n } },
+    send: (world: MoveWorld) => world.service.withdraw(SKY_HOLDING.id, 100n, "op-1"),
+    source: SKY_HOLDING.held,
+    run: (world: MoveWorld, move: MoveRecord) =>
+      runRoute(world, move, { assets: 97n, deposit: 90n }),
+    lands: SKY_HOLDING.base,
+    deposit: 90n,
+  },
+  vault: {
+    world: { rail: "executor", balances: { [DAI_PORTAL]: VAULT_AMOUNT } },
+    send: (world: MoveWorld) => world.service.add(VAULT_HOLDING.id, VAULT_AMOUNT, "op-1"),
+    source: VAULT_HOLDING.base,
+    run: (world: MoveWorld, move: MoveRecord) =>
+      runVaultRoute(world, move, { assets: VAULT_AMOUNT, deposit: 900n }),
+    lands: VAULT_HOLDING.held,
+    deposit: 900n,
+  },
+} satisfies Record<string, { world: WorldOptions } & Record<string, unknown>>
+
+/** A move whose burn went out and was left in flight, and the tracker over a node that drops it. */
+async function sentMove(kind: keyof typeof MOVES = "in") {
+  const world = await moveWorld({ burns: "inFlight", ...MOVES[kind].world })
+  await expect(MOVES[kind].send(world)).rejects.toThrow(TxInFlightError)
   const [record] = await world.moves.open()
   if (!record) throw new Error("no move")
-  const source = move === "out" ? SKY_HOLDING.held : SKY_HOLDING.base
-  const [burn] = (await world.account.moveBurns(source, record.rail)).burns
+  const [burn] = (await world.account.moveBurns(MOVES[kind].source, record.rail)).burns
   let receipt: { status: TxStatus; blockNumber?: number } = { status: TxStatus.DROPPED }
   const node = { getTxReceipt: async () => receipt } as unknown as WithdrawalTrackerNode
   const step = withdrawalStepper(
@@ -69,13 +94,10 @@ async function sentMove(move: "in" | "out" | "vault" = "in") {
 }
 
 describe("a move whose burn a node answered dropped", () => {
-  it.each([
-    { direction: "in", lands: SKY_HOLDING.held },
-    { direction: "out", lands: SKY_HOLDING.base },
-  ] as const)(
-    "stays moving $direction, and is claimed on this device once its burn lands",
-    async ({ direction, lands }) => {
-      const { world, move, step, land, shown } = await sentMove(direction)
+  it.each(["in", "out", "vault"] as const)(
+    "keeps a move %s moving, and claims it on this device once its burn lands",
+    async (kind) => {
+      const { world, move, step, land, shown } = await sentMove(kind)
       for (let i = 0; i < 3; i++) {
         await step()
         await world.settle()
@@ -87,50 +109,32 @@ describe("a move whose burn a node answered dropped", () => {
       await step()
       await world.settle()
       expect((await world.read(move.id)).phase).toBe("burned")
-      await runRoute(world, move, { assets: 97n, deposit: 90n })
+      const { run, lands, deposit } = MOVES[kind]
+      await run(world, move)
       await world.settle()
       expect(await world.read(move.id)).toMatchObject({
         phase: "claimed",
-        deposit: { amount: 90n },
+        deposit: { amount: deposit },
       })
       expect((await world.moves.view.get()).records).toHaveLength(1)
-      expect(await world.account.balance(lands)).toBe(90n)
+      expect(await world.account.balance(lands)).toBe(deposit)
     },
   )
 
-  it("stays moving into a vault, and is claimed on this device once its burn lands", async () => {
-    const { world, move, step, land, shown } = await sentMove("vault")
-    await step()
-    await world.settle()
-    expect(await shown()).toEqual({ phase: "burning", state: { kind: "submitting" } })
-
-    land()
-    await step()
-    await world.settle()
-    expect((await world.read(move.id)).phase).toBe("burned")
-    await runVaultRoute(world, move, { assets: VAULT_AMOUNT, deposit: 900n })
-    await world.settle()
-    expect(await world.read(move.id)).toMatchObject({
-      phase: "claimed",
-      deposit: { amount: 900n },
-    })
-    expect((await world.moves.view.get()).records).toHaveLength(1)
-  })
-
   it("is claimed once its burn lands after an older build failed it and a conflict revived it", async () => {
     const { world, move, step, land } = await sentMove()
-    // The older build failed the burn and the move on the node's first dropped answer.
-    const failure = { code: "withdrawal.dropped" as const }
-    const localId = move.withdrawalLocalId ?? ""
-    await world.withdrawals.apply(localId, { type: "patch", fields: { phase: "failed", failure } })
-    await world.moves.apply(move.id, { type: "failed", failure, at: world.clock.now })
+    await endAsOlderBuild(world, move, "failed")
     // A later burn of the same notes is refused for this one, which a node still holds.
+    const localId = move.withdrawalLocalId ?? ""
     const { l2TxHash } = (await world.withdrawals.get(localId)) ?? {}
     const revived = await revivePendingWithdrawal(world.withdrawals, l2TxHash ?? "")
     expect(revived).toMatchObject({ phase: "submitting" })
 
     land()
     await step()
+    const [burn] = (await world.account.moveBurns(SKY_HOLDING.base, "skyEscrow")).burns
+    const mined = { blockNumber: 7, withdrawalId: burn?.withdrawalId }
+    expect(await world.withdrawals.get(localId)).toMatchObject(mined)
     expect(await world.replay()).toMatchObject({ written: 1 })
     await runRoute(world, move, { assets: 97n, deposit: 90n })
     await world.settle()

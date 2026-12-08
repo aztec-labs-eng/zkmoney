@@ -1292,6 +1292,9 @@ export function frontAccount(
       // A cancel leaves no seed.
       signal?.throwIfAborted()
       const { withdrawalLocalId: localId, source } = request
+      // Marked as the move's burn, as the front seeds it.
+      const { escrow, multiStep } = request.withdrawal
+      const sky = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
       await withdrawals.create({
         localId,
         operationId: request.operationId,
@@ -1303,6 +1306,19 @@ export function frontAccount(
         tokenDecimals: 18,
         phase: "submitting",
         startTime: now(),
+        ...(sky
+          ? {
+              skyMove: {
+                direction: request.direction,
+                factory: sky.factory,
+                recipientCommitment: sky.recipientCommitment,
+                recoveryCommitment: sky.recoveryCommitment,
+                relayerTip: sky.relayerTip.toString(),
+                nonce: sky.nonce,
+              },
+            }
+          : {}),
+        ...(multiStep ? { vaultMove: { holdingId: request.holdingId, nonce: request.nonce } } : {}),
       })
       if (burns === "failed") {
         const fields = { phase: "failed" as const, failure: { code: "withdrawal.failed" as const } }
@@ -1311,12 +1327,11 @@ export function frontAccount(
       }
       const result = await account.burn(request, signal)
       if (burns === "inFlight") {
-        // Sent and not yet mined, as the front leaves a move's burn a node answered dropped, marked
-        // as a move's. Its hash is cut to a field element, as a real burn's is.
-        const marker = { vaultMove: { holdingId: request.holdingId, nonce: request.nonce } }
+        // Sent and not yet mined, as the front leaves a move's burn a node answered dropped. Its
+        // hash is cut to a field element, as a real burn's is.
         const l2TxHash = `0x00${result.txHash.slice(4)}` as const
         const expiresAtMs = now() + IN_FLIGHT_LIFE_MS
-        const fields = { ...marker, phase: "submitting" as const, l2TxHash, expiresAtMs }
+        const fields = { phase: "submitting" as const, l2TxHash, expiresAtMs }
         await withdrawals.apply(localId, { type: "patch", fields })
         throw new TxInFlightError(l2TxHash, "burn sent, not yet mined")
       }

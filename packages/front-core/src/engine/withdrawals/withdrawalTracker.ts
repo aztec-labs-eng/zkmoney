@@ -172,14 +172,14 @@ export function trackWithdrawalSubmission(
     /** The stamp inside the caller's transaction. */
     stampIn,
     /**
-     * The record while the burn may still land, else null. A sent burn whose receipt failed it may
-     * still land when it is a move's, until its expiry: the tracker reads it again.
+     * The record while the burn may still land, else null. A move's burn a node answered dropped
+     * may still land until its expiry: the tracker reads it again.
      */
     async recover(node: Pick<AztecNode, "getTxReceipt">, now: number) {
-      const survived = await submission.survived(node)
-      if (!submission.txHash) return null
-      const record = (await store.get(localId)) ?? null
-      return survived || (record && droppedMayLand(record, now)) ? record : null
+      const record = await store.get(localId)
+      const mayLand = (receipt: { status: TxStatus }) =>
+        !!record && droppedMayLand(record, receipt, now)
+      return record && (await submission.survived(node, mayLand)) ? record : null
     },
     stop: () => submission.stop(),
   }
@@ -349,7 +349,7 @@ export function withdrawalStepper(
       if (record.operationId && live.get().has(record.operationId)) return
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
-        if (receipt.status === TxStatus.DROPPED && droppedMayLand(record, now())) return
+        if (droppedMayLand(record, receipt, now())) return
         await patch(record.localId, {
           phase: "failed",
           failure: {

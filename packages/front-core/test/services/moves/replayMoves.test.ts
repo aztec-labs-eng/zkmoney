@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { SWAP_STUCK_THRESHOLD_MS } from "../../../src/core/services/bridge/withdrawalPhases"
+import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
 import { moveExitOffer } from "../../../src/engine/feed/feedRules"
 import type { MovesAccount } from "../../../src/core/services/moves/types"
 import { holdingEarned, holdingLedger } from "../../../src/engine/balances/holdingLedger"
@@ -12,9 +13,16 @@ import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { encodeRecord } from "../../../src/engine/store/persistentStore"
 import { feedOf } from "../../engine/feedFixtures"
-import { WITHDRAWAL_SUBMIT_TIMEOUT_MS } from "../../../src/engine/withdrawals/withdrawals"
 import { SKY_HOLDING } from "./fixtures"
-import { moveWorld, releaseMove, runRoute, strangerRun, type MoveWorld } from "./moveWorld"
+import {
+  endAsOlderBuild,
+  heldMove,
+  moveWorld,
+  releaseMove,
+  runRoute,
+  strangerRun,
+  type MoveWorld,
+} from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
@@ -280,31 +288,16 @@ describe("replayPass", () => {
 })
 
 /**
- * A move an older build closed on this device while its burn still went out: one a node answered
- * dropped for ended `failed`, and one whose burn waited past the drop time ended `dropped`.
+ * A move an older build closed on this device while its burn still went out: one whose burn waited
+ * past the drop time ended `dropped`, and one a node answered dropped for ended `failed`.
  */
 async function closedThenSent(closed: "failed" | "dropped") {
-  let freed!: () => void
-  const world = await moveWorld({ held: new Promise<void>((done) => (freed = done)) })
-  world.clock.now += 60_000
-  const adding = world.service.add(SKY, 100n, "op-1")
-  await expect.poll(async () => (await world.moves.open()).length).toBe(1)
-  const [move] = await world.moves.open()
-  if (!move) throw new Error("no move")
-  if (closed === "dropped") {
-    world.tab.activeSince = world.clock.now
-    world.clock.now += WITHDRAWAL_SUBMIT_TIMEOUT_MS
-    await world.settle()
-    freed()
-    await adding
-  } else {
-    freed()
-    await adding
-    const failure = { code: "withdrawal.dropped" as const }
-    const localId = move.withdrawalLocalId ?? ""
-    await world.withdrawals.apply(localId, { type: "patch", fields: { phase: "failed", failure } })
-    await world.moves.apply(move.id, { type: "failed", failure, at: world.clock.now })
-  }
+  const { world, move, adding, free } = await heldMove()
+  world.clock.now += WITHDRAWAL_SUBMIT_TIMEOUT_MS
+  if (closed === "dropped") await endAsOlderBuild(world, move, "dropped")
+  free()
+  await adding
+  if (closed === "failed") await endAsOlderBuild(world, move, "failed")
   expect(await world.read(move.id)).toMatchObject({ phase: closed })
   return { world, move }
 }
@@ -322,6 +315,8 @@ describe("replayPass: a move this device closed while its burn went out", () => 
       expect(moves).toEqual([
         expect.objectContaining({
           id: move.id,
+          startTime: move.startTime,
+          quote: move.quote,
           phase: "claimed",
           deposit: expect.objectContaining({ amount: 90n }),
         }),
@@ -334,17 +329,6 @@ describe("replayPass: a move this device closed while its burn went out", () => 
       expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
     },
   )
-
-  it("leaves a failed move whose burn never landed failed", async () => {
-    const world = await moveWorld({ burns: "failed" })
-    await expect(world.service.add(SKY, 100n, "op-1")).rejects.toThrow()
-    await world.settle()
-    const [failed] = (await world.moves.view.get()).records
-    expect(failed?.phase).toBe("failed")
-
-    expect((await world.replay()).written).toBe(0)
-    expect(await world.read(failed?.id ?? "")).toMatchObject({ phase: "failed" })
-  })
 })
 
 /**

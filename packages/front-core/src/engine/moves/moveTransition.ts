@@ -195,10 +195,10 @@ export type MoveEvent =
 const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed", "recovered", "dropped"])
 const BEFORE_RELEASE: ReadonlySet<MovePhase> = new Set(["burning", "burned"])
 /** Ended on what this device read of its burn, which a burn found on chain overrules. */
-const ENDED_UNSENT: ReadonlySet<MovePhase> = new Set(["failed", "dropped"])
+const ENDED_UNLANDED: ReadonlySet<MovePhase> = new Set(["failed", "dropped"])
 
 /** Whether `record` ended without its burn landing, as this device read it: a replay reopens it. */
-export const endedUnsent = (record: Pick<MoveRecord, "phase">) => ENDED_UNSENT.has(record.phase)
+export const endedUnlanded = (record: Pick<MoveRecord, "phase">) => ENDED_UNLANDED.has(record.phase)
 
 /** Nothing on this rollup moves it on: terminal, or a retired rollup's, that only a refund ends. */
 export const isMoveSettled = (record: Pick<MoveRecord, "phase">) =>
@@ -257,7 +257,7 @@ export function moveTransition(
   }
   if (event.type === "replayed") {
     if (!record) return event.record
-    if (!endedUnsent(record)) return undefined
+    if (!endedUnlanded(record)) return undefined
     const { id, startTime, quote } = record
     return { ...event.record, id, startTime, ...(quote ? { quote } : {}) }
   }

@@ -2,6 +2,7 @@
 // the service and passes built over them. A second device shares the L1 and the account's burns.
 import type { ExecutorHolding } from "@obsidion/core/oxide"
 import type { Address } from "viem"
+import { vi } from "vitest"
 import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import { openMoves } from "../../../src/core/services/moves/openMoves"
 import { replayPass } from "../../../src/core/services/moves/replayMoves"
@@ -139,6 +140,40 @@ export async function moveWorld(opts: WorldOptions = {}) {
 }
 
 export type MoveWorld = Awaited<ReturnType<typeof moveWorld>>
+
+/**
+ * A move into Savings this tab confirmed a minute after it took over, whose burn waits behind a
+ * background proof until `free` runs. `adding` is the confirm's flow.
+ */
+export async function heldMove() {
+  let free!: () => void
+  const world = await moveWorld({ held: new Promise<void>((done) => (free = done)) })
+  world.clock.now += 60_000
+  const adding = world.service.add(SKY_HOLDING.id, 100n, "op-1")
+  const move = await vi.waitFor(async () => {
+    const [saved] = await world.moves.open()
+    if (!saved) throw new Error("the move is not saved yet")
+    return saved
+  })
+  return { world, move, adding, free }
+}
+
+/**
+ * Ends `move` as an older build did: dropped while its burn waited past the drop time, or failed
+ * with its burn on a node's dropped answer.
+ */
+export async function endAsOlderBuild(
+  world: MoveWorld,
+  move: MoveRecord,
+  ended: "failed" | "dropped",
+) {
+  const at = world.clock.now
+  if (ended === "dropped") return void (await world.moves.apply(move.id, { type: "dropped", at }))
+  const failure = { code: "withdrawal.dropped" as const }
+  const fields = { phase: "failed" as const, failure }
+  await world.withdrawals.apply(move.withdrawalLocalId ?? "", { type: "patch", fields })
+  await world.moves.apply(move.id, { type: "failed", failure, at })
+}
 
 /** `move`'s release, which pays its escrow `funds`: what a run or recovery then takes. */
 export async function releaseMove(

@@ -38,10 +38,13 @@ export interface SubmissionTracker {
   readonly txHash: Hex | undefined
   /**
    * The hash while the transaction may still land, else null: nothing was submitted, or a receipt
-   * says dropped or reverted. Never rejects — an unreachable node keeps the hash, because
-   * ambiguity resolves in favour of the transaction existing.
+   * says dropped or reverted, unless `mayLand` holds for it. Never rejects — an unreachable node
+   * keeps the hash, because ambiguity resolves in favour of the transaction existing.
    */
-  survived(node: Pick<AztecNode, "getTxReceipt">): Promise<Hex | null>
+  survived(
+    node: Pick<AztecNode, "getTxReceipt">,
+    mayLand?: (receipt: { status: TxStatus }) => boolean,
+  ): Promise<Hex | null>
   /** Detach the listener. */
   stop(): void
 }
@@ -70,11 +73,11 @@ export function trackSubmission(
     get txHash() {
       return txHash
     },
-    async survived(node) {
+    async survived(node, mayLand) {
       if (!txHash) return null
       // No receipt is not evidence of failure.
       const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(txHash)))
-      return receipt && isFailedSubmission(receipt) ? null : txHash
+      return receipt && isFailedSubmission(receipt) && !mayLand?.(receipt) ? null : txHash
     },
     stop: off,
   }
