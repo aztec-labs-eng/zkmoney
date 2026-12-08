@@ -22,6 +22,7 @@ import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { backupFixture, keyPubkey, sessionPubkeyHex } from "./backup-passkey"
 import { credentialFixture } from "./credential-read"
 import { VERIFIED_PROFILE, verifiedDeployment, verifiedTuple } from "./verified-route"
+import { seedVerifiedAddress, verifiedFixture } from "./verified-seed"
 import {
   answerSavingsReads,
   savingsDeployment,
@@ -91,6 +92,9 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   }
   const processing = query.get("processingFixture")
   if (processing) await seedProcessing(session, processing)
+  // `?verifiedFixture=<step>`: the account's verified address, at that step of its authorization.
+  const verifiedStep = verifiedFixture()
+  if (verifiedStep) await seedVerifiedAddress(session, verifiedStep)
   // `?balanceFixture=<tokens>` replaces the seeded wallet balance.
   const balance = query.get("balanceFixture")
   if (balance) {

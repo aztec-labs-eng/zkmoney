@@ -26,6 +26,7 @@ export type UnknownCapacityPolicy = "hold" | "proceed"
 export function capacityFinding(eligibility: CapacityEligibility): CapacityFinding {
   switch (eligibility.kind) {
     case "fits":
+    case "authorized":
       return "fits"
     case "checking":
     case "stale":

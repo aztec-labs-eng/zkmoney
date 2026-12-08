@@ -73,6 +73,24 @@ describe("targetEligibility", () => {
     expect(targetEligibility(target, known(10n), Date.now()).kind).toBe("fits")
     expect(targetEligibility(target, known(2_000n), Date.now()).kind).toBe("exceeds-available")
   })
+
+  it("holds a deposit to a verified address by its ceiling alone, past the cap and an empty bucket", async () => {
+    const store = createPortalCapacityStore(KEY, {
+      read: async () => snapshot(0n),
+      now: () => Date.now(),
+      query: testQuery(),
+    })
+    const target = capacity({ store, state: await store.refreshForSubmit() })
+    const ceiling = 20_000n * 10n ** 18n
+
+    expect(targetEligibility(target, known(6_000n), Date.now(), ceiling).kind).toBe("authorized")
+    expect(targetEligibility(capacity({}), known(6_000n), Date.now(), ceiling).kind).toBe(
+      "authorized",
+    )
+    expect(targetEligibility(target, known(20_001n), Date.now(), ceiling).kind).toBe(
+      "exceeds-operation-cap",
+    )
+  })
 })
 
 describe("capacityHold", () => {

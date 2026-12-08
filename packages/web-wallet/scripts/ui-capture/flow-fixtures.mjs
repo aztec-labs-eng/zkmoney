@@ -119,6 +119,14 @@ export function flowFixturePlugin(walletDir) {
       if (source === "@obsidion/front-core/headless" && owner === verifyFlowPorts) {
         return path.join(fixtures, "signer-kit.ts")
       }
+      // A deposit quote on the verified rail reads its factory's row through the verified terms
+      // fixture: the demo's L1 serves the intent rows alone.
+      if (
+        source === "@obsidion/sdk" &&
+        owner === path.join(walletDir, "../front-core/src/engine/deposits/depositTokens.ts")
+      ) {
+        return path.join(fixtures, "verified-terms.ts")
+      }
       // The session's front prices a move and a swap through the savings fixture, and the bell reads
       // the backup fixture's saved attempt through the account's rotation records.
       if (

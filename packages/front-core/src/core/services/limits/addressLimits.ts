@@ -22,7 +22,17 @@ import {
 export type AddressRoute = {
   txAmountCap?: bigint
 } /** A deposit address: the sender picks the amount. A swapped token's credit is set by the swap. */ & (
-  | { kind: "deposit"; decimals: number; swap: boolean; feeAtomic?: bigint }
+  | {
+      kind: "deposit"
+      decimals: number
+      swap: boolean
+      feeAtomic?: bigint
+      /**
+       * A verified address: `txAmountCap` is its ceiling, its verified deposit limit, and the
+       * published limit does not apply.
+       */
+      verified?: boolean
+    }
   /** A request with a fixed amount: the payer sends it plus the deposit fee. */
   | { kind: "fixed-request"; decimals: number; requestedAtomic: bigint; feeAtomic: bigint }
   /** A request with no amount. */
@@ -78,17 +88,19 @@ export function maximumSendAtomic(
   route: AddressRoute,
   valuation: UsdValuation | undefined,
 ): bigint | undefined {
-  const limit = publicLimitAtomic(route.decimals, valuation)
-  if (limit === undefined) return undefined
+  const verified = route.kind === "deposit" && !!route.verified
+  const limit = verified ? undefined : publicLimitAtomic(route.decimals, valuation)
+  if (!verified && limit === undefined) return undefined
   // A swapped token is not in settlement-token units, so only the published limit applies to it.
   if (route.kind === "deposit" && route.swap) return limit
   const { txAmountCap } = route
   if (txAmountCap === undefined) return undefined
   const { deductionAtomic } = addressAmountBasis(route)
   // The protocol ceiling counts the credit, so it allows the send to exceed it by the deductions.
-  if (deductionAtomic === undefined) return limit <= txAmountCap ? limit : undefined
+  if (deductionAtomic === undefined)
+    return limit !== undefined && limit <= txAmountCap ? limit : undefined
   const ceiling = floorToTypeable(txAmountCap + deductionAtomic, route.decimals)
-  return ceiling < limit ? ceiling : limit
+  return limit === undefined || ceiling < limit ? ceiling : limit
 }
 
 /**
@@ -161,6 +173,7 @@ export function addressShareDecision(
     case "exceeds-available":
       return "block"
     case "fits":
+    case "authorized":
       return "allow"
     case "amount-unknown":
       if (eligibility.zero) return "warn-zero"

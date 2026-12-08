@@ -107,6 +107,7 @@ export function DepositFromWalletModal({
   deposit,
   token,
   fee,
+  ceiling: verifiedCeiling,
   target,
   minimum: minimumToReceive,
   valuation,
@@ -138,6 +139,11 @@ export function DepositFromWalletModal({
   token: DepositTokenOption
   /** Protocol fee in display units; the modal cannot submit until it is known. */
   fee?: string
+  /**
+   * A verified address's ceiling, base units of the row's token: it takes the cap's place, and the
+   * published limit does not apply.
+   */
+  ceiling?: bigint
   /** A target's address, such as a registration's: `fee` is the target's own, fixed, not re-read. */
   target?: DepositTarget["kind"]
   /** The least to receive, in display units, when the address needs more than the usual $1: a
@@ -247,7 +253,13 @@ export function DepositFromWalletModal({
   const feeAtomic = fee != null ? parseUnits(fee, token.decimals) : undefined
   const landing: DepositLanding | undefined =
     feeAtomic !== undefined
-      ? { token, depositFeeAtomic: feeAtomic, txAmountCap, minimumAtomic }
+      ? {
+          token,
+          depositFeeAtomic: feeAtomic,
+          txAmountCap: verifiedCeiling ?? txAmountCap,
+          verified: verifiedCeiling !== undefined,
+          minimumAtomic,
+        }
       : undefined
   // The typed amount is what lands less the fee; the wallet sends exactly what lands.
   const admit = (receiveAtomic: bigint) => {
@@ -320,6 +332,7 @@ export function DepositFromWalletModal({
     sentSymbol: token.symbol,
     minimumAtomic,
     unknownCapacity: UNKNOWN_CAPACITY,
+    ceiling: verifiedCeiling,
   })
   const canSubmit = gatesPass && capacity.view.canFund
   // Everything but the wallet's chain, which the send switches first.
@@ -519,7 +532,13 @@ export function DepositFromWalletModal({
             <LimitNotice
               operation="deposit"
               problem={problem}
-              maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
+              maximum={
+                (problem === "public" ||
+                  (verifiedCeiling !== undefined && problem === "protocol")) &&
+                maximum
+                  ? usdFigureGrouped(maximum)
+                  : undefined
+              }
               onUseMaximum={maximum && !fixedAmount ? () => enterAmount(maximum) : undefined}
               onAboutLimits={() => setAboutLimits(true)}
               extra={
@@ -621,6 +640,11 @@ export function DepositFromWalletModal({
           topic="capacity"
           capacity={capacitySource}
           settlementSymbol={capacitySymbol}
+          depositLimit={
+            verifiedCeiling === undefined
+              ? undefined
+              : formatUnits(verifiedCeiling, settlement.decimals)
+          }
           onClose={() => setAboutLimits(false)}
         />
       )}

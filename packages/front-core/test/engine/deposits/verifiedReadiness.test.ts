@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import {
+  VERIFIED_DEPOSIT_MARGIN_SECONDS as MARGIN,
   verifiedReadiness,
   type VerifiedAuthorization,
   type VerifiedReadiness,
@@ -28,7 +29,7 @@ describe("verifiedReadiness", () => {
     [
       "an authorization whose broadcast has not landed",
       [authorization({ authorized: true, log: { operationId: "broadcast" } })],
-      { status: "publishing" },
+      { status: "publishing", deadline: DAY_AFTER },
     ],
     [
       "a landed log broadcast",
@@ -38,7 +39,7 @@ describe("verifiedReadiness", () => {
     [
       "a landed log broadcast once an Outbox one is sent",
       [authorization({ authorized: true, log: landed, outbox: { operationId: "outbox" } })],
-      { status: "publishing" },
+      { status: "publishing", deadline: DAY_AFTER },
     ],
     [
       "a landed Outbox broadcast",
@@ -70,6 +71,16 @@ describe("verifiedReadiness", () => {
       "a landed broadcast past its deadline",
       [authorization({ authorized: true, outbox: landed, deadline: NOW / 1000 })],
       { status: "none" },
+    ],
+    [
+      "a landed broadcast inside the margin before its deadline",
+      [authorization({ authorized: true, outbox: landed, deadline: NOW / 1000 + MARGIN - 1 })],
+      { status: "none" },
+    ],
+    [
+      "a landed broadcast just before that margin",
+      [authorization({ authorized: true, outbox: landed, deadline: NOW / 1000 + MARGIN + 1 })],
+      { status: "ready", address: SIPA, deadline: NOW / 1000 + MARGIN + 1 },
     ],
   ])("reads %s", (_, authorizations, readiness) => {
     const verified = authorizations && { authorizations }

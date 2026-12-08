@@ -5,9 +5,7 @@ import {
   type CredentialStanding,
 } from "@obsidion/wallet-features/verified/credential"
 import copy from "@obsidion/wallet-features/verified/verified.copy"
-import { formatLocalDate } from "../../../lib/date"
-
-const endDay = (seconds: number) => formatLocalDate(new Date(seconds * 1000).toISOString())
+import { formatLocalDay } from "../../../lib/date"
 
 /** Settings' ID verification row: where the credential stands. It opens the scan when one is due. */
 export function CredentialRow({
@@ -22,7 +20,7 @@ export function CredentialRow({
     <SettingsRow
       icon="check-seal"
       label={copy.credential.title}
-      description={selectCredentialDetail(standing, endDay)}
+      description={selectCredentialDetail(standing, formatLocalDay)}
       onClick={due ? onClick : undefined}
       trailing={due ? <RowChevron /> : undefined}
     />

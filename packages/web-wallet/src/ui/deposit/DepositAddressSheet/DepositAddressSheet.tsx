@@ -175,6 +175,8 @@ export function DepositAddressSheet({
   withheld = false,
   paused = false,
   creatingNote,
+  verifiedLine,
+  onNextAddress,
   address,
   paymentUri,
   canCopy,
@@ -188,6 +190,7 @@ export function DepositAddressSheet({
   arriving,
   swapInto,
   limitNow,
+  perDeposit,
   limits,
   capacityNote,
   arrivalMinutes,
@@ -217,6 +220,13 @@ export function DepositAddressSheet({
   paused?: boolean
   /** Why the address is not here yet, when it is not just slow. */
   creatingNote?: string
+  /** What a verified address takes, and until when, or that it stopped taking deposits. */
+  verifiedLine?: string
+  /**
+   * The address stopped taking deposits: the sheet hides it and its send heading, and offers the
+   * next one in place of copying it.
+   */
+  onNextAddress?: () => void
   address?: string
   /** The EIP-681 transfer URI the QR encodes; absent while nothing may be scanned. */
   paymentUri?: string
@@ -234,8 +244,10 @@ export function DepositAddressSheet({
   arriving?: string
   /** The settlement token a spotted amount is swapped into, when the coin is not it. */
   swapInto?: Pick<DepositTokenOption, "symbol">
-  /** The `$` figure that fits right now, on the limits row. */
+  /** The `$` figure on the limits row: what fits right now, or a ceiling with `perDeposit`. */
   limitNow: string
+  /** `limitNow` is a verified address's ceiling, which no shared capacity meters. */
+  perDeposit?: boolean
   /** The limits drawer's rows; no drawer without them. */
   limits?: ReactNode
   /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
@@ -266,6 +278,8 @@ export function DepositAddressSheet({
   const [limitsOpen, setLimitsOpen] = useState(false)
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
+  // An address that stopped taking deposits shows neither itself nor a call to send to it.
+  const lapsed = !!onNextAddress
 
   // A withheld address reads as one still being made, its broadcast's status in its place.
   const head = withheld && phase !== "spotted" ? "creating" : phase
@@ -407,10 +421,12 @@ export function DepositAddressSheet({
           ) : (
             <CoinIcon token={token} badge={l1Chain} />
           )}
-          <GradientText size={24} weight={700}>
-            {title}
-          </GradientText>
-          {paused ? (
+          {!lapsed && (
+            <GradientText size={24} weight={700}>
+              {title}
+            </GradientText>
+          )}
+          {lapsed ? null : paused ? (
             <p data-testid="deposit-paused">{pausedCopy.notice}</p>
           ) : (
             <>
@@ -439,7 +455,7 @@ export function DepositAddressSheet({
         </div>
       ) : paused ? null : (
         <>
-          {withheld && address ? (
+          {lapsed ? null : withheld && address ? (
             <BroadcastStatusRow address={address} />
           ) : phase === "waiting" ? (
             card(
@@ -461,6 +477,15 @@ export function DepositAddressSheet({
               {capacityNote}
             </p>
           )}
+          {verifiedLine && head !== "creating" && (
+            <p
+              className="ww-deposit-sheet__fine"
+              role={onNextAddress ? "alert" : undefined}
+              data-testid="deposit-verified-line"
+            >
+              {verifiedLine}
+            </p>
+          )}
           {phase === "creating" ? (
             <PrimaryGradientButton
               title={copy.waiting}
@@ -468,7 +493,14 @@ export function DepositAddressSheet({
               className="ww-deposit-sheet__cta"
               onClick={() => {}}
             />
-          ) : withheld ? null : phase === "ready" ? (
+          ) : withheld ? null : onNextAddress ? (
+            <PrimaryGradientButton
+              title={copy.verified.next}
+              onClick={onNextAddress}
+              className="ww-deposit-sheet__cta"
+              testId="deposit-next-address"
+            />
+          ) : phase === "ready" ? (
             <>
               <PrimaryGradientButton
                 title={copiedNow ? copy.copiedCta : copy.copy}
@@ -502,7 +534,7 @@ export function DepositAddressSheet({
               >
                 <span>{copy.limits}</span>
                 <b>
-                  {fmt(copy.limitNow, { limit: limitNow })}
+                  {fmt(perDeposit ? copy.limitPerDeposit : copy.limitNow, { limit: limitNow })}
                   <Icon name={limitsOpen ? "chevron-up" : "chevron-down"} size={12} />
                 </b>
               </button>

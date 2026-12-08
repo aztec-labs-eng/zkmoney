@@ -400,7 +400,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     if (!caps.has(key)) caps.set(key, deps.txAmountCap(row))
     return caps.get(key)!
   }
-  const verifiedCeiling = (rail: VerifiedRail) => {
+  const verifiedCeiling = async (rail: VerifiedRail) => {
     const limit = verifiedDepositLimit(rail, deps.verified?.depositLimit)
     if (limit === undefined)
       throw new WalletError("config.invalid", "no bridge names a verified deposit limit")
@@ -1119,10 +1119,10 @@ interface SyncRunContext {
   /** A row portal's `TX_AMOUNT_CAP()`: the most one sweep may credit. */
   txAmountCap: (row: SipaRow) => Promise<bigint>
   /**
-   * The most a verified address's sweep may credit: its limit alone, since the portal takes an
-   * authorized deposit in as many `TX_AMOUNT_CAP` parts as it needs.
+   * The most a verified address's sweep may credit on any row: its `verifiedDepositLimit`. The
+   * portal takes an authorized deposit in as many `TX_AMOUNT_CAP` parts as it needs.
    */
-  verifiedCeiling: (rail: VerifiedRail) => bigint
+  verifiedCeiling: (rail: VerifiedRail) => Promise<bigint>
   /** Every token a SIPA of `deps.rows` may be funded with; non-empty. */
   fundingTokens: SipaFundingToken[]
   /**

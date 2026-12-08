@@ -51,7 +51,7 @@ import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProce
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useDepositCeiling } from "@obsidion/wallet-features/flows/deposit/useDepositCeiling"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
@@ -114,9 +114,12 @@ export function DepositExitModal({
   const { l1TxUrl } = l1Links({ config, demo })
   const depositTokens = useDepositTokens(session)
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
-  const txAmountCap = useRowTxAmountCap(
+  // A verified deposit is measured against its own ceiling, not the row's cap.
+  const ceiling = useDepositCeiling(
     session,
+    record,
     settlementToken(depositTokens, record.tokenAddress),
+    settlementDecimals(depositTokens, record.tokenAddress),
   )
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -279,7 +282,8 @@ export function DepositExitModal({
                     settlementDecimals(depositTokens, record.tokenAddress),
                   ),
                   nativeEth: isNativeEth(record.tokenAddress),
-                  txAmountCap,
+                  txAmountCap: ceiling.cap,
+                  limit: ceiling.limit,
                 })
               : stranded
               ? copy.stranded

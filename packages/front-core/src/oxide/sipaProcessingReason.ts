@@ -128,6 +128,9 @@ export function sipaProcessingReason(
         observedAt: eligibility.fetchedAt,
       }
     }
+    case "authorized":
+      // No bucket names a verified deposit's portal for it.
+      return { kind: "unavailable", cause: "portal-unknown" }
     case "fits":
       return {
         kind: "processing",

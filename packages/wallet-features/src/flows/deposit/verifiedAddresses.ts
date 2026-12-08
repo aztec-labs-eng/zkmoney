@@ -30,15 +30,23 @@ import {
   type SipaDeposit,
   type SipaDeposits,
   type SipaKeys,
+  type Store,
   type Task,
   type VerifiedAuthorization,
+  type VerifiedFillRun,
   type VerifiedRoutes,
 } from "@obsidion/front-core/headless"
 import type { HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runBackgroundOperation, type RunSession } from "../../operations/operations"
 import copy from "../../deposit/verifiedAddresses.copy"
-import { inSipaPool, POOL_AFTER, SIPA_POOL_MAX_AGE_MS } from "./sipaAddresses"
+import {
+  inSipaPool,
+  newestVerifiedShown,
+  onVerifiedSet,
+  POOL_AFTER,
+  SIPA_POOL_MAX_AGE_MS,
+} from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
 
@@ -109,25 +117,14 @@ export interface VerifiedFillDeps
    * which writes the credential (`issuedSince`). Each new value runs the Task again.
    */
   since: ReadonlyStore<number>
+  /** Where the Task writes its newest run: the Session's `verifiedFillRunStore`. */
+  run: Store<VerifiedFillRun | undefined>
 }
 
 type OperationState = OperationRecord["state"] | undefined
 
 /** A step that will never land: its Operation failed, or is gone. */
 const ended = (state: OperationState) => state === undefined || state === "failed"
-
-/**
- * Whether `record` is one of `account`'s verified addresses under `set`: the verified factory
- * derived it. Both rails share the table, so its factory is what names the set.
- */
-function onVerifiedSet(record: SipaDeposit, account: string, set: OxideEnvTuple): boolean {
-  const factory = record.origin?.sipaFactory
-  return (
-    !!record.verified &&
-    record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
-    (!factory || factory.toLowerCase() === set.depositSIPAFactory?.toLowerCase())
-  )
-}
 
 /**
  * The verified addresses kept authorized ahead of their deadline: the pool's, and the newest one
@@ -142,10 +139,7 @@ export function selectVerifiedKept(
 ): SipaDeposit[] {
   const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
   const mine = records.filter((r) => onVerifiedSet(r, account, set))
-  const newestShown = mine.reduce<SipaDeposit | undefined>((newest, r) => {
-    const at = r.verified!.shownAt
-    return at !== undefined && at > (newest?.verified!.shownAt ?? -1) ? r : newest
-  }, undefined)
+  const newestShown = newestVerifiedShown(records, account, set)
   const pooled = mine.filter((r) => inSipaPool(r, account, set, oldestDay, "verified"))
   return newestShown ? [...pooled, newestShown] : pooled
 }
@@ -479,10 +473,11 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
  * authorization. It runs when the Session opens and again as soon as an `issue` settles, never on a
  * hand-out, so no authorization tells when a deposit follows. Its run after an issue reads the
  * credential the issue wrote, which `readCredentialOnIssue` loads as the issue settles. A failed run
- * retries on its backoff; `verifiedAddresses` takes every later step.
+ * retries on its backoff; `verifiedAddresses` takes every later step. The run it writes to `run`
+ * tells a waiting sheet whether the run for the current `since` may still hand it an address.
  */
 export function verifiedFill(deps: VerifiedFillDeps): Task {
-  const { session, store } = deps
+  const { session, store, run: newest } = deps
   const { page } = session
   return task("verifiedFill", {
     needs: { wallet: deps.wallet, keys: deps.keys },
@@ -491,23 +486,55 @@ export function verifiedFill(deps: VerifiedFillDeps): Task {
     on: { since: deps.since },
     backoff: BACKOFF,
     async run({ wallet, keys, since, signal }) {
-      const routes = await deps.routes(signal)
-      if (!routes) return
-      // No address is derived while no credential covers an authorization.
-      const deadline = await deps.authorizedUntil(page.now(), signal)
-      if (deadline === undefined) return
-      // An address handed out since holds its place in the pool.
-      await deps.fill(wallet, keys, since)
-      const set = verifiedSipaSet(routes.bridge.tuple, routes)
-      const account = keys.recipient.toString()
-      const oldestDay = (page.now() - SIPA_POOL_MAX_AGE_MS) / DAY_MS
-      const sends = deps.sends(wallet, keys)
-      for (const record of await loadRecords(store.view)) {
-        if (signal.aborted) return
-        const fresh = record.verified?.authorizations.length === 0
-        if (fresh && inSipaPool(record, account, set, oldestDay, "verified"))
-          await authorizeStep(deps, sends, routes, record, deadline, signal)
+      const write = (state: VerifiedFillRun["state"]) => {
+        if (!signal.aborted) newest.set({ since, state })
+      }
+      try {
+        await fillPool(wallet, keys, since, signal, write)
+      } catch (e) {
+        // A waiting sheet hands out a plain address until the retry commits again.
+        write("failed")
+        throw e
       }
     },
   })
+
+  async function fillPool(
+    wallet: ObsidionWallet,
+    keys: SipaKeys,
+    since: number,
+    signal: AbortSignal,
+    write: (state: VerifiedFillRun["state"]) => void,
+  ) {
+    const done = () => write("done")
+    const routes = await deps.routes(signal)
+    if (!routes) return done()
+    // No address is derived while no credential covers an authorization.
+    const deadline = await deps.authorizedUntil(page.now(), signal)
+    if (deadline === undefined) return done()
+    write("running")
+    // An address handed out since holds its place in the pool.
+    await deps.fill(wallet, keys, since)
+    const set = verifiedSipaSet(routes.bridge.tuple, routes)
+    const account = keys.recipient.toString()
+    const oldestDay = (page.now() - SIPA_POOL_MAX_AGE_MS) / DAY_MS
+    const sends = deps.sends(wallet, keys)
+    for (const record of await loadRecords(store.view)) {
+      if (signal.aborted) return
+      const fresh = record.verified?.authorizations.length === 0
+      if (fresh && inSipaPool(record, account, set, oldestDay, "verified"))
+        await authorizeStep(deps, sends, routes, record, deadline, signal)
+    }
+    done()
+  }
+}
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    /** When the verified pool's fill counts from, and its newest run; null without a credential. */
+    verifiedFill: {
+      since: ReadonlyStore<number>
+      run: ReadonlyStore<VerifiedFillRun | undefined>
+    } | null
+  }
 }

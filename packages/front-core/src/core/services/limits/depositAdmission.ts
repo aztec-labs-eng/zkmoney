@@ -17,8 +17,13 @@ export interface DepositLanding {
   token: { symbol: string; decimals: number; settlesIn: string; swapped: boolean }
   /** What the sweep keeps from what lands, base units of `token`. */
   depositFeeAtomic: bigint
-  /** The row's `TX_AMOUNT_CAP()`, in settlement-token units; undefined until read. */
+  /**
+   * The row's `TX_AMOUNT_CAP()`, in settlement-token units; undefined until read. On a `verified`
+   * address it is the address's ceiling, its verified deposit limit.
+   */
   txAmountCap?: bigint
+  /** The deposit goes to a verified address: the published limit does not apply to it. */
+  verified?: boolean
   /** The least that may reach the private balance, base units of `token`. */
   minimumAtomic: bigint
 }
@@ -42,13 +47,16 @@ export interface DepositAdmission {
   /** The capacity meter's input. */
   required: RequiredCredit
   problem?: DepositProblem
-  /** The most that may land within the published limit and the cap; undefined without a valuation. */
+  /**
+   * The most that may land within the published limit and the cap, or a verified address's ceiling;
+   * undefined without a valuation, or on a verified address while the credit is unknown.
+   */
   maxLandedAtomic?: bigint
   readonly [admitted]: true
 }
 
 export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositAdmission {
-  const { token, depositFeeAtomic: fee, txAmountCap, minimumAtomic } = landing
+  const { token, depositFeeAtomic: fee, txAmountCap, minimumAtomic, verified } = landing
   const { landedAtomic: landed, gross } = ask
   const receive = landed > fee ? landed - fee : 0n
   const creditAtomic = token.swapped ? undefined : receive
@@ -56,7 +64,9 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
     creditAtomic === undefined
       ? { status: "unknown" }
       : { status: "known", atomic: creditAtomic, token: token.settlesIn, decimals: token.decimals }
-  const publicLimit = checkPublicLimit(gross.atomic, gross.decimals, gross.valuation)
+  const publicLimit = verified
+    ? "within"
+    : checkPublicLimit(gross.atomic, gross.decimals, gross.valuation)
   const problem =
     publicLimit === "valuation-unavailable"
       ? "valuation"
@@ -79,8 +89,11 @@ export function admitDeposit(landing: DepositLanding, ask: DepositAsk): DepositA
       : undefined
   const byCap =
     creditAtomic !== undefined && txAmountCap !== undefined ? txAmountCap + fee : undefined
-  const maxLandedAtomic =
-    byPublic !== undefined && byCap !== undefined && byCap < byPublic ? byCap : byPublic
+  const maxLandedAtomic = verified
+    ? byCap
+    : byPublic !== undefined && byCap !== undefined && byCap < byPublic
+    ? byCap
+    : byPublic
   return {
     ...(creditAtomic !== undefined && { creditAtomic }),
     required,

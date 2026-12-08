@@ -410,29 +410,62 @@ export interface VerifiedBroadcast {
 export type VerifiedWitness = "log" | "outbox"
 
 /**
- * Whether a verified address takes deposits at `now`, ms. `ready` once the broadcast an
- * authorization still before its deadline relies on has landed: its Outbox one once sent, as the
- * epoch is then proven and the portal refuses a log witness, else its log one. Until then the
- * newest such authorization is `authorizing`, then `publishing`.
+ * How long before its authorization's deadline a verified address stops taking deposits, seconds.
+ * The portal checks the deadline when the sweep runs, so a deposit needs time after it is sent: L1
+ * confirmation, a bridge's fill (Across fills within 6 hours) and the sweep. Twelve hours covers
+ * them, and stays well under the 2 days left at which a kept address under a valid credential is
+ * authorized again (`REAUTHORIZE_SECONDS`), so that address renews before it stops.
+ */
+export const VERIFIED_DEPOSIT_MARGIN_SECONDS = 12 * 60 * 60
+
+/** The last moment, Unix seconds, a verified address authorized until `deadline` takes deposits. */
+export const verifiedDepositsEnd = (deadline: number) => deadline - VERIFIED_DEPOSIT_MARGIN_SECONDS
+
+/**
+ * Whether a verified address takes deposits at `now`, ms, counting only authorizations before
+ * their `verifiedDepositsEnd`. `ready` once the broadcast such an authorization relies on has
+ * landed: its Outbox one once sent, as the epoch is then proven and the portal refuses a log
+ * witness, else its log one. Until then the newest such authorization is `authorizing`, then
+ * `publishing` once it is on L1. A shown address takes deposits while `ready` or `publishing`: its
+ * next sweep's broadcast may be out while its authorization holds. `deadline` is the
+ * authorization's.
  */
 export type VerifiedReadiness =
   | { status: "none" }
   | { status: "authorizing" }
-  | { status: "publishing" }
+  | { status: "publishing"; /** Unix seconds. */ deadline: number }
   | { status: "ready"; address: Address; /** Unix seconds. */ deadline: number }
 
 export function verifiedReadiness(
   record: Pick<SipaDeposit, "sipaAddress" | "verified">,
   now: number,
 ): VerifiedReadiness {
-  const live = (record.verified?.authorizations ?? []).filter((a) => a.deadline * 1000 > now)
+  const live = (record.verified?.authorizations ?? []).filter(
+    (a) => verifiedDepositsEnd(a.deadline) * 1000 > now,
+  )
   for (let i = live.length - 1; i >= 0; i--) {
     const { log, outbox, deadline } = live[i]!
     if ((outbox ?? log)?.landed) return { status: "ready", address: record.sipaAddress, deadline }
   }
   const newest = live.at(-1)
   if (!newest) return { status: "none" }
-  return { status: newest.authorized ? "publishing" : "authorizing" }
+  return newest.authorized
+    ? { status: "publishing", deadline: newest.deadline }
+    : { status: "authorizing" }
+}
+
+/**
+ * Until when, Unix seconds, a shown verified address takes deposits at `now`, ms: while it is
+ * `ready` or `publishing`. Undefined once it does not.
+ */
+export function verifiedTakesUntil(
+  record: Pick<SipaDeposit, "sipaAddress" | "verified">,
+  now: number,
+): number | undefined {
+  const readiness = verifiedReadiness(record, now)
+  return readiness.status === "ready" || readiness.status === "publishing"
+    ? verifiedDepositsEnd(readiness.deadline)
+    : undefined
 }
 
 /**

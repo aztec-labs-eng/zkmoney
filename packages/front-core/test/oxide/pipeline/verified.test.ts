@@ -285,7 +285,7 @@ describe("verified deposits on one token", () => {
     expect((await w.get(sipa.address))?.phase).toBe("recoverable")
   })
 
-  it("holds a verified funding to its limit alone, however many portal caps it spans", async () => {
+  it("holds a verified funding to its limit when the limit is above the portal's cap", async () => {
     const limit = 20n * ONE
     const w = await pipelineWorld(undefined, { ...VERIFIED, depositLimit: limit })
     w.l1.caps.set(PORTAL.toLowerCase(), ONE)
