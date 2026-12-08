@@ -9,12 +9,21 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 
 import { oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
+import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
 import { portalBindings } from '../bridge/prepare_bridge_inputs.js';
 import { environmentBridgesFile } from '../composer/compose_deployment.js';
+import {
+  playgroundBridgeSeed,
+  playgroundContractApproval,
+  playgroundSeeds,
+  playgroundSelection,
+  requirePlaygroundSourceAuthority,
+} from '../deployment/playground_recipe.js';
 import { rootBridgesFile, rootPortalOwner } from '../deployment/prepare_root_inputs.js';
 import { l1Rpc, l2Node, requirePlaygroundNodeL2, selectL2 } from '../lib/l2.js';
 import { repoRoot } from '../lib/commands.js';
 import { peripheryContextCommand } from '../lib/periphery_command.js';
+import { playgroundPeriphery } from '../lib/periphery_context.js';
 import { catalogPath, parseCatalogRef } from '../lib/s3_catalog_store.js';
 import { peripheryStateKey, targetPath } from '../lib/targets.js';
 import { etherplanMixer } from '../lib/unit_id.js';
@@ -52,7 +61,12 @@ function bridgesFile(listed: { portalOwner: string; portal: string }) {
             portal: listed.portal,
             portalCodeHash: bytes32('7'),
             l2Token: bytes32('8'),
-            l2TokenImmutables: { maxNoteAmount: '1' },
+            l2TokenImmutables: {
+              maxNoteAmount: '5166000000000000000000',
+              name: 'Test DAI',
+              symbol: 'DAI',
+              decimals: 18,
+            },
             proverSubsidy: address('9'),
             firstProverProofSubmitter: address('a'),
             frozenNotesRefundVerifier: address('b'),
@@ -86,7 +100,14 @@ function stagePlayground(t: TestContext) {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const approval = JSON.parse(readFileSync(path.join(repoRoot, 'targets/playground-sources/global-dev.json'), 'utf8'));
   const [sample] = bridgesFile({ portalOwner: owner, portal }).deployments;
-  const susds = { ...sample!.bridges[0]!, key: 'susds', bridgeId: 'brg-susds-v1', portal: `0x${'c'.repeat(40)}` };
+  const susds = {
+    ...sample!.bridges[0]!,
+    key: 'susds',
+    bridgeId: 'brg-susds-v1',
+    portal: `0x${'c'.repeat(40)}`,
+    underlying: `0x${'d'.repeat(40)}`,
+    l2TokenImmutables: { ...sample!.bridges[0]!.l2TokenImmutables, name: 'Test sUSDS', symbol: 'sUSDS' },
+  };
   const entry = { ...sample!, deploymentType: 'oxide-bridge', bridges: [...sample!.bridges, susds] };
   const bytes = Buffer.from(`${JSON.stringify({ schemaVersion: '5', deployments: [entry] })}\n`);
   const digest = createHash('sha256').update(bytes).digest('hex');
@@ -143,6 +164,87 @@ function stagePlayground(t: TestContext) {
   delete process.env.PERIPHERY_RESOLVED_TARGET;
   return { stage, bytes, digest, directory, snapshot, source };
 }
+
+test('one reviewed recipe creates scoped units and one reusable ClaimFPC for the two pinned wallet rows', async t => {
+  const { stage } = stagePlayground(t);
+  const scope = stage('alpha');
+  const context = playgroundPeriphery(scope)!;
+  const deployment = oxideDeployment(rootBridgesFile(scope), context.source.deploymentId);
+  const selection = playgroundSelection(context);
+  const persistedHash = await claimFpcPasswordHash('offline test password');
+  const first = await playgroundSeeds(context, deployment, persistedHash);
+  assert.deepEqual(await playgroundSeeds(context, deployment, persistedHash), first);
+  assert.deepEqual(selection.bridges, { dai: 'brg-dai-plyg-alpha', susds: 'brg-susds-plyg-alpha' });
+  assert.equal(deployment.bridges.dai!.bridgeId, 'brg-dai-v1');
+  assert.throws(
+    () => requirePlaygroundSourceAuthority(deployment, context.source.contractDeployments, context.source.l1RpcUrl),
+    /Portal authority is not approved/,
+  );
+  assert.equal(first.nameCore.seed.feeTokenAddress, deployment.bridges.dai!.underlying);
+  assert.deepEqual(Object.keys(first.nameCore.seed.sweepFees.deposit!), ['dai', 'susds']);
+  assert.deepEqual(first.fees.seed.claimFpc, first.claimFpc);
+  const sourceApproval = {
+    portalOwner: deployment.portalOwner,
+    portalFactory: deployment.portalFactory,
+    rollupVersion: deployment.rollupVersion,
+    portalFactoryCodeHash: `0x${'1'.repeat(64)}`,
+    caps: { txAmountCap: '5166000000000000000000', rate: '1', globalLimit: '100000000000000000000000' },
+  };
+  const otherSource = {
+    ...deployment,
+    deploymentId: 'dep-v2',
+    portalFactory: `0x${'2'.repeat(40)}`,
+    portalOwner: `0x${'3'.repeat(40)}`,
+  };
+  const approvals = {
+    [deployment.deploymentId]: sourceApproval,
+    [otherSource.deploymentId]: {
+      ...sourceApproval,
+      portalFactory: otherSource.portalFactory,
+      portalOwner: otherSource.portalOwner,
+      caps: { ...sourceApproval.caps, rate: '2' },
+    },
+  };
+  const caps = playgroundContractApproval(deployment, approvals).caps;
+  const alternate = playgroundContractApproval(otherSource, approvals);
+  assert.equal(alternate.owner, otherSource.portalOwner);
+  assert.equal(alternate.caps.rate, '2');
+  assert.throws(
+    () => playgroundContractApproval({ ...otherSource, portalOwner: deployment.portalOwner }, approvals),
+    /not approved/,
+  );
+  const bridge = playgroundBridgeSeed(
+    deployment.bridges.susds!,
+    deployment.rollupVersion,
+    selection.bridgeFactory,
+    caps,
+  );
+  const otherBridge = playgroundBridgeSeed(
+    otherSource.bridges.susds!,
+    otherSource.rollupVersion,
+    selection.bridgeFactory,
+    alternate.caps,
+  );
+  assert.equal(bridge.deployment.rate, '1');
+  assert.equal(otherBridge.deployment.rate, '2');
+  assert.equal(otherBridge.deployment.withdrawalFee, bridge.deployment.withdrawalFee);
+  assert.equal(bridge.deployment.underlyingAddress, deployment.bridges.susds!.underlying);
+  assert.equal(bridge.deployment.withdrawalSubsidyEnabled, false);
+  assert.equal(bridge.policies.pricing.maxSubsidyPerWithdrawal, '0');
+
+  const other = playgroundPeriphery(stage('beta'))!;
+  const second = await playgroundSeeds(other, deployment, persistedHash);
+  assert.notEqual(playgroundSelection(other).fees, selection.fees);
+  assert.notEqual(second.claimFpc.salt, first.claimFpc.salt);
+  assert.notEqual(second.beneficiary, first.beneficiary);
+  const changedPassword = await playgroundSeeds(
+    context,
+    deployment,
+    await claimFpcPasswordHash('another offline password'),
+  );
+  assert.equal(changedPassword.claimFpc.salt, first.claimFpc.salt);
+  assert.notEqual(changedPassword.beneficiary, first.beneficiary);
+});
 
 test('root and composer share the approved playground snapshot, not a wallet override or another destination', t => {
   const { stage, bytes, digest, directory, snapshot, source } = stagePlayground(t);

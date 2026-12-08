@@ -24,7 +24,9 @@ import {
   stringField,
 } from '../lib/commands.js';
 import { l1Rpc } from '../lib/l2.js';
+import { playgroundPeriphery } from '../lib/periphery_context.js';
 import { ethpvars, writeJson } from '../names/common.js';
+import { playgroundSelection } from './playground_recipe.js';
 import {
   moduleContractAddresses,
   prepareRootInputs,
@@ -289,4 +291,17 @@ export async function prepareRoot(args: string[]): Promise<void> {
   );
   await prepareRootBindings([selectionFile, directory, bucket]);
   await prepareRootInputs([selectionFile, path.join(directory, 'bindings.json'), directory, bucket]);
+}
+
+export async function preparePlaygroundRoot(args: string[]): Promise<void> {
+  const [directory, bucket, ...extra] = args;
+  requireValue(directory && bucket && extra.length === 0, 'usage: prepare_playground_root OUTPUT_DIR RELEASES_BUCKET');
+  const environment = stringField(process.env.TARGET_ENVIRONMENT, 'TARGET_ENVIRONMENT');
+  const target = playgroundPeriphery(environment);
+  requireValue(target, 'expected a resolved playground target');
+  const out = requireIgnoredOutput(directory, 'root output directory');
+  mkdirSync(out, { recursive: true });
+  const selectionFile = path.join(out, 'selection.json');
+  writeJson(selectionFile, playgroundSelection(target));
+  await prepareRoot([selectionFile, out, bucket]);
 }

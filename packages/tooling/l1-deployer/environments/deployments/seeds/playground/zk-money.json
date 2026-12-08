@@ -1,0 +1,58 @@
+{
+  "bridgeRows": ["dai", "susds"],
+  "bridge": {
+    "withdrawalSubsidyEnabled": false,
+    "withdrawalPriceFeedAddress": "0x694aa1769357215de4fac081bf1f309adc325306",
+    "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
+    "withdrawalFee": "250000000000000000"
+  },
+  "forwardingTable": { "beneficiaryRow": "dai" },
+  "nameCore": {
+    "deployment": {
+      "registrationMin": "9500000000000000000",
+      "registrationFee": "5000000000000000000",
+      "sweepGasCeilings": { "deposit": "278000", "registration": "855000", "add_passkey": "820000" },
+      "sweepFees": {
+        "deposit": {
+          "dai": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" },
+          "susds": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" }
+        },
+        "registration": { "dai": { "sweepTip": "500000000000000000", "beneficiaryFee": "0" } },
+        "add_passkey": { "dai": { "sweepTip": "350000000000000000", "beneficiaryFee": "0" } }
+      },
+      "depositConfigs": {
+        "dai": {
+          "targetRelayerProfit": "100000000000000000",
+          "maxSubsidyPerOperation": "12000000000000000000",
+          "minCreditedAmount": "1000000000000000000"
+        },
+        "susds": {
+          "targetRelayerProfit": "100000000000000000",
+          "maxSubsidyPerOperation": "12000000000000000000",
+          "minCreditedAmount": "1000000000000000000"
+        }
+      }
+    }
+  },
+  "fees": {
+    "feeAsset": {
+      "address": "0x762c132040fda6183066fa3b14d985ee55aa3c18",
+      "codeHash": "0x0c5e7ba8cc1b85665b72c1843e9546936973f870a7951c29722018f3f9dcee88"
+    },
+    "pool": {
+      "minFundableBalance": "1000000000000000000000",
+      "amountPerPeriod": "100000000000000000000000",
+      "period": "86400",
+      "idleTimeout": "31536000",
+      "activeUntil": "1893456000",
+      "reserve": "100000000000000000000000"
+    },
+    "converter": {
+      "factoryAddress": "0xfac70eeee259f2140cbbb8e3157b75a52ce39fee",
+      "factoryCodeHash": "0x5bcf2717892edec6f1c69535436c70017f9031d660c1933b1dfc54050dc0fa86",
+      "ethUsdFeedAddress": "0x694aa1769357215de4fac081bf1f309adc325306",
+      "ethUsdFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
+      "targetUsd": "50000000000000000000"
+    }
+  }
+}

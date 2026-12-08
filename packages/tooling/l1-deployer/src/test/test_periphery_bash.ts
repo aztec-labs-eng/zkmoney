@@ -102,6 +102,21 @@ test('the permanent periphery Terraform root refuses playground workspaces', t =
   assert.match(init.stderr, /permanent periphery Terraform root does not deploy playgrounds/);
 });
 
+test('general Etherplan commands refuse playground apply even when given named signer inputs', t => {
+  const w = workspace(t);
+  const scope = 'plyg-migr-a';
+  const inputs = w.file('inputs.json', { environment: scope });
+  for (const args of [
+    ['bash/etherplan/run_deployment_root.sh', 'apply', scope, inputs],
+    ['bash/etherplan/run_etherplan.sh', 'apply', 'etherplan/deployment', scope],
+    ['bash/etherplan/run_etherplan.sh', 'all', 'etherplan/deployment', scope],
+  ]) {
+    const run = w.run(args, { TARGET_ENVIRONMENT: scope, NAMED_SIGNER_PRIVATE_KEYS: '{}' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /Playground apply requires the protected owner apply path/);
+  }
+});
+
 test('Playground planning refuses variable overrides and requires root input evidence', t => {
   const w = workspace(t);
   const command = ['bash/etherplan/run_etherplan.sh', 'plan', 'etherplan/deployment', 'plyg-migr-a'];
@@ -113,6 +128,47 @@ test('Playground planning refuses variable overrides and requires root input evi
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, message);
   }
+});
+
+test('playground dry planning strips keys before invoking tools and rejects an unfinished plan', t => {
+  const w = workspace(t);
+  const scope = `plyg-dry${process.pid}`;
+  const files = path.join(root, 'etherplan/deployment/.etherplan', scope);
+  t.after(() => rmSync(files, { recursive: true, force: true }));
+  writeFileSync(
+    path.join(w.dir, 'bin/node'),
+    `#!/usr/bin/env bash
+set -euo pipefail
+if [[ -v NAMED_SIGNER_PRIVATE_KEYS || -v PORTAL_OWNER_KEYSTORE_JSON || -v DEPLOYER_PRIVATE_KEY ]]; then
+  echo 'child received signing material' >&2
+  exit 9
+fi
+case "$2 $\{3:-}" in
+  'periphery_context root-inputs') echo "$PERIPHERY_ROOT_INPUTS" ;;
+  'periphery_context destination') echo '{"l1RpcUrl":"https://rpc.example"}' ;;
+  'periphery_context backend') echo '{"region":"eu-west-2"}' ;;
+  validate*|init*) ;;
+  unfinished*)
+    [[ " $* " != *' --out '* ]]
+    echo '{"planHash":"older-plan"}'
+    ;;
+  *) exit 9 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const result = w.run(['bash/etherplan/run_etherplan.sh', 'plan', 'etherplan/deployment', scope], {
+    TARGET_ENVIRONMENT: scope,
+    PERIPHERY_ROOT_INPUTS: w.file('inputs.json', {}),
+    ETHERPLAN_DEPLOYERS: '0x1111111111111111111111111111111111111111',
+    ETHERPLAN_MAX_SPEND_WEI: '1',
+    NAMED_SIGNER_PRIVATE_KEYS: 'must-not-leak',
+    PORTAL_OWNER_KEYSTORE_JSON: 'must-not-leak',
+    DEPLOYER_PRIVATE_KEY: 'must-not-leak',
+  });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /cannot resume an unfinished plan/);
+  assert.equal(existsSync(path.join(files, 'plan.json')), false);
 });
 
 const resolver = {

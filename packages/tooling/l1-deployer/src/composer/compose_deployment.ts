@@ -11,6 +11,7 @@ import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_rec
 import { type BridgesFile, type OxideDeployment, oxideDeployment, peripheryBridgesFile } from '../bridge/bridges_file.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
+import { playgroundSelection } from '../deployment/playground_recipe.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
 import { createdContractName } from '../feature/feature_seed.js';
 import { type FeesRecord, feesUnit } from '../fees/fees.js';
@@ -403,21 +404,27 @@ export function resolveRecords(
   const file = (playground ? environmentBridgesFile : operations.bridgesFile ?? environmentBridgesFile)(environment);
   if (playground) {
     const { source } = playground;
+    const ids = playgroundSelection(playground).bridges;
     requireValue(
       deploymentId === source.deploymentId && first.rollupVersion === source.rollupVersion &&
         bridges.length === Object.keys(source.bridges).length &&
-        bridges.every(({ key, bridge }) =>
-          key && source.bridges[key]?.bridgeId === bridge.id &&
-          equalHex(source.bridges[key]?.portal, bridge.portal) &&
-          bridge.bridgesFile.url === file.url && bridge.bridgesFile.sha256 === file.sha256),
+        bridges.every(
+          ({ key, bridge }) =>
+            key &&
+            ids[key] === bridge.id &&
+            equalHex(source.bridges[key]?.portal, bridge.portal) &&
+            bridge.bridgesFile.url === file.url &&
+            bridge.bridgesFile.sha256 === file.sha256,
+        ),
       'composer bridge records do not match the pinned playground source',
     );
   }
   const oxide = oxideDeployment(file, deploymentId);
   for (const { key, bridge } of bridges) {
     const listed = oxide.bridges[key!];
+    const sourceBridgeId = playground?.source.bridges[key!]?.bridgeId ?? bridge.id;
     requireValue(
-      listed?.bridgeId === bridge.id &&
+      listed?.bridgeId === sourceBridgeId &&
         equalHex(listed.portal, bridge.portal) &&
         equalHex(listed.portalCodeHash, bridge.portalCodeHash) &&
         equalHex(listed.l2Token, bridge.token),

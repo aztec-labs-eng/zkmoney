@@ -1,9 +1,11 @@
 import { type ParsedSpec, type PreparedResource, loadArtifacts, loadProject, prepareResources } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { type BridgesFile, oxideDeployment, peripheryBridgesFile } from '../bridge/bridges_file.js';
+import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
@@ -33,6 +35,12 @@ import { accountsInputs } from '../names/accounts.js';
 import { ethpvars, liveCall, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
 import { prepareOwnerCallInputs } from './owner_call_inputs.js';
+import {
+  playgroundBridgeSeed,
+  playgroundSeeds,
+  playgroundSelection,
+  requirePlaygroundSourceAuthority,
+} from './playground_recipe.js';
 import { readRootUnfinishedPlan } from './root_result.js';
 
 function selectedIds(value: unknown, kind: UnitKind): Record<string, string> {
@@ -114,15 +122,14 @@ export function rootBridgesFile(environment: string, bindings?: Record<string, u
 // The values that every module of the root shares: the environment's L1 and Registry, and the L2, the Portal owner
 // and the bridges of the selected deployment of the bridges file, checked against the live chain.
 export async function rootCommonInputs(selected: ReturnType<typeof rootSelection>, file: BridgesFile) {
-  const { environment, oxideDeploymentId, bridgeIds } = selected;
+  const { environment, oxideDeploymentId, bridgeIds, factoryId } = selected;
   const playground = playgroundPeriphery(environment);
   if (playground) {
     const { source } = playground;
     requireValue(
-      file.sha256 === source.snapshot.sha256 && file.url === source.bridgeManifestUrl &&
-        oxideDeploymentId === source.deploymentId &&
-        Object.keys(bridgeIds).length === Object.keys(source.bridges).length &&
-        Object.entries(source.bridges).every(([key, bridge]) => bridgeIds[key] === bridge.bridgeId),
+      file.sha256 === source.snapshot.sha256 &&
+        file.url === source.bridgeManifestUrl &&
+        isDeepStrictEqual(selected.selection, playgroundSelection(playground)),
       'root selection does not match the pinned playground source',
     );
   }
@@ -132,7 +139,11 @@ export async function rootCommonInputs(selected: ReturnType<typeof rootSelection
   const bridges = Object.fromEntries(
     Object.entries(bridgeIds).map(([key, id]) => {
       const bridge = deployment.bridges[key];
-      requireValue(bridge && bridge.bridgeId === id, `${oxideDeploymentId} has no bridge ${id} under key ${key}`);
+      const sourceId = playground?.source.bridges[key]?.bridgeId ?? id;
+      requireValue(
+        bridge && bridge.bridgeId === sourceId,
+        `${oxideDeploymentId} has no bridge ${sourceId} under key ${key}`,
+      );
       return [key, bridge];
     }),
   );
@@ -151,16 +162,34 @@ export async function rootCommonInputs(selected: ReturnType<typeof rootSelection
     'Aztec Registry code hash differs from the environment',
   );
   const l2 = registryL2(chain.registryAddress, deployment.rollupVersion, rpc);
-  if (playground) {
+  const approval =
+    playground && requirePlaygroundSourceAuthority(deployment, playground.source.contractDeployments, rpc);
+  const portalOwner = approval?.owner ?? rootPortalOwner(deployment.portalOwner);
+  if (approval) {
     for (const bridge of Object.values(bridges)) {
-      requireValue(liveCodeHash(bridge.portal, rpc).toLowerCase() === bridge.portalCodeHash.toLowerCase(),
-        `Portal ${bridge.portal} code differs from the bridge snapshot`);
+      const seed = playgroundBridgeSeed(bridge, l2.rollupVersion, factoryId, approval.caps).deployment;
+      requireValue(
+        liveCodeHash(bridge.portal, rpc).toLowerCase() === bridge.portalCodeHash.toLowerCase(),
+        `Portal ${bridge.portal} code differs from the bridge snapshot`,
+      );
+      const predicted = liveCall(
+        rpc,
+        deployment.portalFactory,
+        'predictPortalAddress(address,(uint128,uint256,uint256))(address)',
+        [bridge.underlying, `(${seed.txAmountCap},${seed.rate},${seed.globalLimit})`],
+      );
+      requireValue(
+        predicted.toLowerCase() === bridge.portal.toLowerCase(),
+        `Portal ${bridge.portal} is not the approved factory's Portal for ${bridge.key} and the recipe caps`,
+      );
       for (const [signature, expected] of [
         ['REGISTRY()(address)', chain.registryAddress],
         ['ROLLUP()(address)', l2.rollup],
         ['INBOX()(address)', l2.inbox],
         ['OUTBOX()(address)', l2.outbox],
         ['ROLLUP_VERSION()(uint256)', l2.rollupVersion],
+        ['UNDERLYING()(address)', bridge.underlying],
+        ['L2_TOKEN()(bytes32)', bridge.l2Token],
       ] as const) {
         requireValue(liveCall(rpc, bridge.portal, signature).split(' ')[0]?.toLowerCase() === expected.toLowerCase(),
           `Portal ${bridge.portal} ${signature} differs from the Registry rollup`);
@@ -174,9 +203,9 @@ export async function rootCommonInputs(selected: ReturnType<typeof rootSelection
     registryCodeHash: chain.registryCodeHash,
     rollupVersion: l2.rollupVersion,
     rollup: l2.rollup,
-    portalOwner: rootPortalOwner(deployment.portalOwner),
+    portalOwner,
   };
-  return { common, chain, deployment, bridges };
+  return { common, chain, deployment, bridges, approval };
 }
 
 // The Portal owner as the environment's PORTAL_OWNER param writes it. Oxide's bridge factory recorded the param as
@@ -249,11 +278,31 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const file = rootBridgesFile(environment, bindings);
   const root = await rootCommonInputs(parsed, file);
   const { common } = root;
+  const playground = playgroundPeriphery(environment);
+  const seeds =
+    playground &&
+    (await playgroundSeeds(
+      playground,
+      root.deployment,
+      await claimFpcPasswordHash(process.env.CLAIM_FPC_PASSWORD ?? ''),
+    ));
   // The bridges' withdrawal executors pay the jar of the fees, as the forwarding tables do.
-  const { jar } = feesJar(environment, feesId, common);
+  const { jar } = feesJar(environment, feesId, common, seeds?.fees);
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const [key, id] of Object.entries(bridgeIds)) {
-    bridges[key] = await bridgeInputs(environment, id, factoryId, common, root.bridges[key]!, store, jar);
+    const oxide = root.bridges[key]!;
+    bridges[key] = await bridgeInputs(
+      environment,
+      id,
+      factoryId,
+      common,
+      oxide,
+      store,
+      jar,
+      root.approval ? playgroundBridgeSeed(oxide, common.rollupVersion, factoryId, root.approval.caps) : undefined,
+      seeds?.claimFpc,
+      seeds?.beneficiary,
+    );
   }
   const operationExecutorCodeHash = operationExecutorRuntimeHash();
   const previousChannel = channelId ? readCurrent(store, channelUnit, channelId) : undefined;
@@ -276,6 +325,8 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       thresholdSetter: stringField(measuredFees.thresholdSetter, 'fee-jar setter address', address),
       feePool: stringField(measuredFees.feePool, 'FeePool address', address),
     },
+    seeds?.fees,
+    seeds?.beneficiary,
   );
   const tables = Object.fromEntries(
     Object.entries(tableIds).map(([key, id]) => [
@@ -288,6 +339,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         bridges,
         store,
         jar,
+        seeds?.forwardingTable,
       ),
     ]),
   );
@@ -320,6 +372,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
               ]),
             ),
           },
+      seeds?.nameCore,
     );
     bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;
   }
@@ -369,6 +422,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         rollup: common.rollup,
       },
       bridgesFile: { url: file.url, sha256: file.sha256, deploymentId: root.deployment.deploymentId },
+      ...(seeds && { claimFpc: { fpcBeneficiary: seeds.beneficiary, fpcBeneficiarySalt: seeds.claimFpc.salt } }),
       bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.evidence])),
       channel: channelId ? { id: channelId, previous: previousChannel?.ref ?? null } : null,
       accounts: accounts ? { selection: accounts.selection, pins: accounts.pins, calls: accounts.calls } : null,
@@ -476,6 +530,10 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
       id: prepared.common.chainId,
       genesisHash: prepared.evidence.root.genesisHash as Hex,
     });
+    requireValue(
+      !playgroundPeriphery(prepared.evidence.environment) || !unfinished,
+      'playground dry planning cannot resume an unfinished plan',
+    );
     await prepareOwnerCallInputs(
       prepared.variables,
       spec,

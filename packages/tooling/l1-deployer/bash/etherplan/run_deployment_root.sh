@@ -15,6 +15,9 @@ usage() {
 [[ $# -eq 3 ]] || usage
 phase=$1
 environment=$2
+if [[ $phase == plan && ( -v PERIPHERY_RESOLVED_TARGET || ${TARGET_ENVIRONMENT:-} == plyg-* || $environment == plyg-* ) ]]; then
+  source "${BASH_SOURCE[0]%/*}/unset_signing_keys.sh"
+fi
 [[ $environment =~ ^[a-z][a-z0-9-]{0,14}[a-z0-9]$ ]] || {
   echo 'Environment must be a 2-16 character lowercase DNS label' >&2
   exit 2
@@ -49,8 +52,12 @@ case "$phase" in
       {portalOwner: .root.owner} +
       (if .accounts then {nameOwner: .accounts.selection.owner} else {} end)' "$inputs")
     export ETHERPLAN_NAMED_SIGNERS
-    exec bash bash/etherplan/run_etherplan.sh plan etherplan/deployment "$workspace" --pipeline \
-      "${variables[@]}"
+    if resolved_periphery_selected "$environment"; then
+      bash bash/etherplan/run_etherplan.sh plan etherplan/deployment "$workspace" --pipeline "${variables[@]}"
+      node dist/cli.js check_root_plan "etherplan/deployment/.etherplan/$workspace/plan.json" "$inputs"
+    else
+      exec bash bash/etherplan/run_etherplan.sh plan etherplan/deployment "$workspace" --pipeline "${variables[@]}"
+    fi
     ;;
   apply)
     if resolved_periphery_selected "$environment"; then

@@ -6,5 +6,18 @@
     "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
     "registryAddress": "0xa0bfb1b494fb49041e5c6e8c2c1be09cd171c6ba",
     "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
+  },
+  "contractDeployments": {
+    "dep-zkmc": {
+      "rollupVersion": "679261766",
+      "portalFactory": "0x7829275f5dcb89b487068fd6b3cbbd659db2c762",
+      "portalFactoryCodeHash": "0x015e6443b7cec2de85dddce16a26b96e5439109cc7d6fd4a635e8417349416bf",
+      "portalOwner": "0x5ee9e77baa272deeb932edd917ede5457195b1a0",
+      "caps": {
+        "txAmountCap": "5166000000000000000000",
+        "rate": "1157407407407407407",
+        "globalLimit": "100000000000000000000000"
+      }
+    }
   }
 }

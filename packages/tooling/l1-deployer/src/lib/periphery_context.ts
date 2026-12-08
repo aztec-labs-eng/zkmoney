@@ -132,6 +132,7 @@ export function playgroundPeriphery(environment: string | undefined) {
       chain,
       l1RpcUrl: stringField(template.l1RpcUrl, 'approved Sepolia L1 RPC URL', /^https:\/\/[^@]+$/),
       bridgeManifestUrl,
+      contractDeployments: record(approval.contractDeployments, 'approved playground contract sources'),
       deploymentId: stringField(source.deploymentId, 'Oxide deployment ID'),
       rollupVersion,
       primaryPortal,

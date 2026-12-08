@@ -12,6 +12,17 @@ case "$phase" in
   init|plan|apply|verify|all|status) ;;
   *) usage ;;
 esac
+playground=false
+preview_workspace=${ETHP_WORKSPACE:-local}
+if [[ -n ${3:-} && $3 != --* ]]; then
+  preview_workspace=$3
+fi
+if [[ -v PERIPHERY_RESOLVED_TARGET || ${TARGET_ENVIRONMENT:-} == plyg-* || $preview_workspace == plyg-* ]]; then
+  playground=true
+  if [[ $phase == plan ]]; then
+    source "${BASH_SOURCE[0]%/*}/unset_signing_keys.sh"
+  fi
+fi
 
 [[ -d $2 ]] || { echo "Spec directory does not exist: $2" >&2; exit 2; }
 spec_dir=$(cd "$2" && pwd -P)
@@ -117,9 +128,14 @@ ensure_backend_initialized() {
 # plan again, and the apply phase continues it. Apply refuses the saved plan when the spec or an artifact of this run
 # differs from the inputs of the plan; then run the commit and the inputs of the interrupted run again.
 resume_unfinished_plan() {
-  local hash
-  hash=$(node "$etherplan" unfinished "${backend_args[@]}" --out "$plan" | jq -er '.planHash // ""') || exit $?
+  local hash output_args=()
+  $playground || output_args=(--out "$plan")
+  hash=$(node "$etherplan" unfinished "${backend_args[@]}" "${output_args[@]}" | jq -er '.planHash // ""') || exit $?
   [[ -n $hash ]] || return 1
+  if $playground; then
+    echo 'Playground dry planning cannot resume an unfinished plan' >&2
+    exit 2
+  fi
   printf '%s\n' "$hash" > "$resumed"
   local notice="Etherplan plan $hash of $project ($workspace) has an unfinished transaction."
   notice+=" This run makes no new plan and continues that plan."

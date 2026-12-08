@@ -30,6 +30,14 @@ Each target's `oxidePeriphery` holds its environment's settings: Oxide's profile
 
 The deployer reads the Etherplan backend and the records bucket from the target's facts, and plans the root with the state key `iac/envs/<target>/oxide-periphery/terraform.tfstate` in the tier's bucket (`iac/oxide-periphery/README.md`).
 
+### Playground contract root
+
+Set `TARGET_ENVIRONMENT=plyg-<name>` and `PERIPHERY_RESOLVED_TARGET` to the run's resolved target. `prepare_playground_root OUTPUT_DIR RELEASES_BUCKET` uses the pinned source and the [shared zk.money recipe](environments/deployments/seeds/playground/zk-money.json) to write `selection.json` and `inputs.json`. The recipe gives each playground its own contract IDs and uses the existing `NAME_OWNER` and `DOMAIN_OWNER` settings for new accounts, not accounts from Oxide. Keep the same scoped records and recovery state and reuse the persisted wallet `CLAIM_FPC_PASSWORD` on reruns. `inputs.json` carries `claimFpc.fpcBeneficiary` and `claimFpc.fpcBeneficiarySalt`; the wallet L2 deployer uses that pair to deploy, configure, and initially fund the one ClaimFPC for the playground.
+
+`plan_playground_root OUTPUT_DIR RELEASES_BUCKET` prepares and checks a dry plan using public signer addresses only. It refuses to resume an unfinished plan. The [source approval](../../../targets/playground-sources/global-dev.json) lists each approved deployment's factory, owner, and Portal caps. The root can read Oxide contracts but cannot write to them. Its only shared-factory call creates the scoped fee jar with the pinned factory and exact recipe arguments. Both general apply commands refuse playgrounds.
+
+Dry plan outputs and the ordinary backend are not authorization to apply. The future protected job must independently resolve the source and rebuild the plan from pinned, reviewed code and dependencies in its own workspace. Keep the source owner keystore, journal, and signer locks beyond the playground administrator role's reach. Use Etherplan's named signer provider, hold concurrency by Portal owner through apply, and rehearse recovery on the authorized Sepolia source before enabling broadcast.
+
 ## Inputs
 
 `iac/oxide-periphery/env.json` lists what the deployer reads for the environment, with Oxide's names; `iac/modules/oxide-periphery/{relayer,resolver}/env.json` list each relayer's and resolver's own. `load_aws_params` and `seed_aws_params` read and write them:

@@ -256,8 +256,7 @@ export type FeesMeasured = { thresholdSetter: string; feePool: string };
 
 // The jar of a fees ID. The factory scopes the jar's salt to its caller, the FeePool owner. The salt comes from the fees
 // ID alone, so the jar stays at one address for the ID, whichever tables and bridges pay it.
-export function feesJar(environment: string, id: string, common: RootCommon) {
-  const { seed } = readFeesSeed(environment, id);
+export function feesJar(environment: string, id: string, common: RootCommon, { seed } = readFeesSeed(environment, id)) {
   const owner = common.portalOwner;
   const salt = keccak256(stringToHex(etherplanMixer(environment, 'fees', id)));
   const predicted = run('cast', [
@@ -280,10 +279,12 @@ export async function feesInputs(
   common: RootCommon,
   store: Store,
   measured: FeesMeasured | undefined,
+  seedInput = readFeesSeed(environment, id),
+  claimFpcBeneficiary?: string,
 ) {
-  const { seed, sha256: seedSha256 } = readFeesSeed(environment, id);
+  const { seed, sha256: seedSha256 } = seedInput;
   requireValue(seed.rollupVersion === common.rollupVersion, `fees ${id} serve another L2`);
-  const fpcBeneficiary = await deriveClaimFpcAddress(seed.claimFpc);
+  const fpcBeneficiary = claimFpcBeneficiary ?? (await deriveClaimFpcAddress(seed.claimFpc));
   const rpc = l1Rpc();
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
   requireValue(
@@ -295,7 +296,7 @@ export async function feesInputs(
     `fees ${id}: the funder's activeUntil must be in the future`,
   );
   const mixer = etherplanMixer(environment, 'fees', id);
-  const { owner, salt, jar } = feesJar(environment, id, common);
+  const { owner, salt, jar } = feesJar(environment, id, common, seedInput);
   const current = readCurrent(store, feesUnit, id);
   const chain = environmentChain(environment);
   requireAnchor(
@@ -396,11 +397,12 @@ export function publishFees(input: {
   evidence: Json;
   rollup: string;
   unit: UnitResult;
+  generated?: ReturnType<typeof readFeesSeed>;
 }): CatalogRef {
   const { bucket, environment, evidence, unit } = input;
   const id = parseUnitId('fees', evidence.id);
   const store = s3Store(bucket, environment);
-  const { seed, sha256: seedSha256 } = readFeesSeed(environment, id);
+  const { seed, sha256: seedSha256 } = input.generated ?? readFeesSeed(environment, id);
   requireValue(seedSha256 === evidence.seedSha256, 'fees seed changed since preparation');
   const current = readCurrent(store, feesUnit, id);
   const expected = evidence.previous === null ? null : parseRevisionRef(evidence.previous, environment, 'fees').ref;

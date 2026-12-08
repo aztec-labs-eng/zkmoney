@@ -4,7 +4,12 @@ import path from 'node:path';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
 import { checkRootPlan } from './deployment/check_root_plan.js';
-import { prepareRoot, prepareRootBindings, publishRootL2 } from './deployment/prepare_root_bindings.js';
+import {
+  preparePlaygroundRoot,
+  prepareRoot,
+  prepareRootBindings,
+  publishRootL2,
+} from './deployment/prepare_root_bindings.js';
 import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { runLocalRoot } from './deployment/run_local_root.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
@@ -57,6 +62,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_root_l2: publishRootL2,
   prepare_root_bindings: prepareRootBindings,
   prepare_root: prepareRoot,
+  prepare_playground_root: preparePlaygroundRoot,
   publish_root_records: publishRootRecords,
   check_root_plan: checkRootPlan,
   check_resolver_bootstrap: checkResolverBootstrap,
@@ -104,12 +110,42 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   configure_resolver_db_url: { interpreter: 'bash', group: 'resolver' },
   build_resolver_image: { interpreter: 'bash', group: 'resolver' },
   run_deployment_root: { interpreter: 'bash', group: 'etherplan' },
+  plan_playground_root: { interpreter: 'bash', group: 'etherplan' },
   run_etherplan: { interpreter: 'bash', group: 'etherplan' },
 };
 
 const available = [...Object.keys(commands), ...Object.keys(shellCommands)].sort().join(', ');
 
 const [command, ...args] = process.argv.slice(2);
+const playground =
+  process.env.PERIPHERY_RESOLVED_TARGET !== undefined ||
+  process.env.TARGET_ENVIRONMENT?.startsWith('plyg-') ||
+  process.env.ETHP_WORKSPACE?.startsWith('plyg-') ||
+  args.some(arg => arg.startsWith('plyg-'));
+if (
+  playground &&
+  (command === 'prepare_playground_root' ||
+    command === 'plan_playground_root' ||
+    command === 'prepare_root' ||
+    command === 'prepare_root_bindings' ||
+    command === 'prepare_root_inputs' ||
+    command === 'check_root_plan' ||
+    ((command === 'run_deployment_root' || command === 'run_etherplan') && args[0] === 'plan'))
+) {
+  for (const key of [
+    'NAMED_SIGNER_PRIVATE_KEYS',
+    'DEPLOYER_PRIVATE_KEYS',
+    'DEPLOYER_PRIVATE_KEY',
+    'OWNER_PRIVATE_KEY',
+    'PORTAL_OWNER_KEYSTORE_JSON',
+    'PORTAL_OWNER_KEYSTORE_PASSWORD',
+    'NAME_OWNER_KEYSTORE_JSON',
+    'NAME_OWNER_KEYSTORE_PASSWORD',
+    'OWNER_KEYSTORE_JSON',
+    'OWNER_KEYSTORE_PASSWORD',
+  ])
+    delete process.env[key];
+}
 if (command === 'help' && args.length === 0) {
   console.log(`usage: pnpm --filter @obsidion/l1-deployer deploy COMMAND [ARGS]\ncommands: ${available}`);
 } else if (!command || (!commands[command] && !shellCommands[command])) {

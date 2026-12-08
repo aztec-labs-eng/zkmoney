@@ -182,9 +182,9 @@ export function forwardingTableInputs(
   bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
   store: Store,
   jar: string,
+  { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id),
 ) {
   parseUnitId('forwardingTable', id);
-  const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
   const bridge = bridges[seed.beneficiaryRow];
   requireValue(bridge, `forwarding-table beneficiary row ${seed.beneficiaryRow} has no selected bridge`);
   requireValue(bridge.document.deployment.rollupVersion === rollupVersion, 'the beneficiary row serves another L2');
@@ -233,11 +233,12 @@ export async function publishForwardingTable(input: {
   bridges: Record<string, CatalogRef>;
   fees: CatalogRef;
   unit: UnitResult;
+  generated?: ReturnType<typeof readForwardingTableSeed>;
 }): Promise<CatalogRef> {
   const { bucket, environment, evidence } = input;
   const id = parseUnitId('forwardingTable', evidence.id);
   const store = s3Store(bucket, environment);
-  const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
+  const { seed, sha256: seedSha256 } = input.generated ?? readForwardingTableSeed(environment, id);
   requireValue(seedSha256 === evidence.seedSha256, 'forwarding-table seed changed since preparation');
   const resolved = resolveForwardingTable(store, seed, input.bridges);
   const current = readCurrent(store, forwardingTableUnit, id);

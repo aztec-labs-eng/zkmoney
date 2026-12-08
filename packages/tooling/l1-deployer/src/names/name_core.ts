@@ -32,6 +32,7 @@ import {
   stringField,
 } from '../lib/commands.js';
 import { environmentChain, environmentName, requireSameL2 } from '../lib/environment.js';
+import { l1Rpc } from '../lib/l2.js';
 import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { seedName } from '../lib/seed_name.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
@@ -616,9 +617,9 @@ export async function nameCoreInputs(
   bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
   store: Store,
   bindings: NameCoreBindings | undefined,
+  { seed, sha256: seedSha256 } = readNameCoreSeed(environment, id),
 ) {
   parseUnitId('nameCore', id);
-  const { seed, sha256: seedSha256 } = readNameCoreSeed(environment, id);
   const account = accounts.variables.accounts.main;
   const owner = account.owner;
   requireValue(
@@ -663,7 +664,7 @@ export async function nameCoreInputs(
       `accounts identity is fixed for name-core ${id}`,
     );
   const chain = environmentChain(environment);
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  const rpc = l1Rpc(environment);
   requireValue(
     liveCodeHash(seed.feeTokenAddress, rpc).toLowerCase() === seed.feeTokenCodeHash.toLowerCase(),
     'fee token code hash differs from its seed',
@@ -802,6 +803,7 @@ function resolveNameCore(
   store: Store,
   environment: string,
   refs: { accounts: CatalogRef; forwardingTable: CatalogRef; bridges: Record<string, CatalogRef>; channel: CatalogRef },
+  generated?: Record<string, BridgeSeedDocument>,
 ): Resolved {
   const accounts = readAccounts(store, refs.accounts);
   const table = readForwardingTable(store, refs.forwardingTable);
@@ -817,7 +819,7 @@ function resolveNameCore(
   for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
     requireSameL2(channel, bridge, 'channel is on another L2 than the bridges');
     const factory = parseSeed(store.fetch(bridge.seed)).bridgeFactory;
-    const document = readSeedDocument(environment, bridge.id, factory);
+    const document = generated?.[key] ?? readSeedDocument(environment, bridge.id, factory);
     requireValue(
       deploymentSeedSha256(document) === bridge.seed.sha256,
       `checked-in seed of ${bridge.id} differs from its bridge receipt`,
@@ -853,11 +855,12 @@ export async function publishNameCore(input: {
   channel: CatalogRef;
   unit: UnitResult;
   row: (key: string) => UnitResult;
+  generated?: { nameCore: ReturnType<typeof readNameCoreSeed>; bridges: Record<string, BridgeSeedDocument> };
 }): Promise<CatalogRef> {
   const { bucket, environment, evidence } = input;
   const id = parseUnitId('nameCore', evidence.id);
   const store = s3Store(bucket, environment);
-  const seed = readNameCoreSeed(environment, id);
+  const seed = input.generated?.nameCore ?? readNameCoreSeed(environment, id);
   requireValue(
     seed.sha256 === evidence.seedSha256 && JSON.stringify(resolverPins()) === JSON.stringify(evidence.resolverPin),
     'name-core seed or resolver pins changed since preparation',
@@ -869,12 +872,17 @@ export async function publishNameCore(input: {
       return [key, ref];
     }),
   );
-  const resolved = resolveNameCore(store, environment, {
-    accounts: input.accounts,
-    forwardingTable: input.forwardingTable,
-    bridges: rowRefs,
-    channel: input.channel,
-  });
+  const resolved = resolveNameCore(
+    store,
+    environment,
+    {
+      accounts: input.accounts,
+      forwardingTable: input.forwardingTable,
+      bridges: rowRefs,
+      channel: input.channel,
+    },
+    input.generated?.bridges,
+  );
   const { accounts, table } = resolved;
   const current = readCurrent(store, nameCoreUnit, id);
   const expected = evidence.previous === null ? null : parseRevisionRef(evidence.previous, environment, 'nameCore').ref;

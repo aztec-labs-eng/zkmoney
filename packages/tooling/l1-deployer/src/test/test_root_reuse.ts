@@ -1,4 +1,4 @@
-import { loadProject } from 'etherplan';
+import { hashJson, loadArtifacts, loadProject, prepareResources, transactionFor, type Plan } from 'etherplan';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -6,7 +6,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { broadcasterSalt } from '../channel/derive_broadcaster_salt.js';
+import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
 import { publicReleasePrefix } from '../composer/publish_deployment_manifest.js';
+import { requirePlaygroundPlan } from '../deployment/check_playground_plan.js';
+import { playgroundSeeds, playgroundSelection } from '../deployment/playground_recipe.js';
 import { rootResources } from '../deployment/prepare_root_inputs.js';
 import { parameterPath } from '../lib/aws_param_helpers.js';
 import { oxideRoot, root } from '../lib/commands.js';
@@ -108,6 +111,205 @@ async function loadRoot(main: string, changed: Json = {}) {
     rmSync(directory, { recursive: true, force: true });
   }
 }
+
+test('keyless plan check binds the scoped root, live owner and exact factory effect', async t => {
+  const main = path.join(root, 'etherplan/deployment/main.ethp');
+  const zero = '0x0000000000000000000000000000000000000000';
+  const rows = ['dai', 'susds'];
+  const fixtures = (name: string) => inputs[name] as Record<string, Json>;
+  const bridgeSource = Object.fromEntries(
+    rows.map(key => [
+      key,
+      {
+        underlying: String(fixtures('bridges')[key]!.underlyingAddress),
+        underlyingCodeHash: String(fixtures('bridges')[key]!.underlyingCodeHash),
+      },
+    ]),
+  );
+  const target = { destination: { scope: 'plyg-alpha' }, source: { deploymentId: 'dep-test', bridges: bridgeSource } };
+  const rollupVersion = '679261766';
+  const selection = playgroundSelection(target);
+  const seeds = await playgroundSeeds(
+    target,
+    { rollupVersion, bridges: bridgeSource },
+    await claimFpcPasswordHash('offline fixture'),
+  );
+  const scoped = (kind: Parameters<typeof etherplanMixer>[1], id: string) =>
+    etherplanMixer(selection.environment, kind, id);
+  const nameMixer = scoped('nameCore', selection.nameCore.id);
+  const forwardingRows = Object.entries(fixtures('forwardingRows')).filter(([, row]) =>
+    rows.includes(String(row.bridge)),
+  );
+  const owners = {
+    portalOwner: '0x5555555555555555555555555555555555555555',
+    nameOwner: '0x6666666666666666666666666666666666666666',
+  };
+  const spec = await loadRoot(main, {
+    chainId: 11155111,
+    rollupVersion,
+    portalOwner: owners.portalOwner,
+    bridges: Object.fromEntries(
+      rows.map(key => [
+        key,
+        {
+          ...fixtures('bridges')[key],
+          mixer: scoped('bridge', selection.bridges[key]!),
+          fpcBeneficiary: seeds.beneficiary,
+        },
+      ]),
+    ),
+    channels: { main: { mixer: scoped('channel', selection.channel) } },
+    fees: {
+      main: {
+        ...fixtures('fees').main,
+        ...seeds.fees.seed.pool,
+        mixer: scoped('fees', selection.fees),
+        fundedFpcBeneficiary: seeds.beneficiary,
+        feeAssetAddress: seeds.fees.seed.feeAsset.address,
+        feeAssetCodeHash: seeds.fees.seed.feeAsset.codeHash,
+      },
+    },
+    migrationFeatures: {},
+    nameRows: Object.fromEntries(
+      rows.map(key => [
+        key,
+        {
+          ...fixtures('nameRows')[key],
+          mixer: nameMixer,
+          constructorPortal: fixtures('bridges')[key]!.portal,
+          owner: owners.nameOwner,
+        },
+      ]),
+    ),
+    nameCores: {
+      main: {
+        ...fixtures('nameCores').main,
+        mixer: nameMixer,
+        previousRegistrationController: zero,
+        previousResolver: zero,
+        lastForwardingRow: forwardingRows.at(-1)![0],
+        feeTokenAddress: seeds.nameCore.seed.feeTokenAddress,
+        feeTokenCodeHash: seeds.nameCore.seed.feeTokenCodeHash,
+        registrationMin: seeds.nameCore.seed.registrationMin,
+        registrationFee: seeds.nameCore.seed.registrationFee,
+      },
+    },
+    forwardingRows: Object.fromEntries(
+      forwardingRows.map(([key, row], index) => [key, { ...row, previous: forwardingRows[index - 1]?.[0] ?? null }]),
+    ),
+    forwardingTables: {
+      main: {
+        ...fixtures('forwardingTables').main,
+        mixer: scoped('forwardingTable', selection.forwardingTables.main),
+        owner: owners.nameOwner,
+        previousBeneficiary: fixtures('forwardingTables').main!.initialBeneficiary,
+      },
+    },
+    accounts: {
+      main: {
+        ...fixtures('accounts').main,
+        mixer: scoped('accounts', selection.accounts),
+        owner: owners.nameOwner,
+        previousAccountMetadataRegistry: zero,
+      },
+    },
+  });
+  const { resources } = prepareResources(spec, null, await loadArtifacts(spec, main));
+  assert.ok(resources.some(item => item.kind === 'call' && item.method === 'updateRegistrationController'));
+  assert.equal(
+    resources.filter(item => item.kind === 'call' && item.id.includes('forwardingRow') && item.method === 'addRow')
+      .length,
+    2,
+  );
+  const fees = spec.modules!.instances.find(instance => instance.path[0] === 'fees')!.resources.call!;
+  const options: Parameters<typeof requirePlaygroundPlan>[1] = {
+    resources,
+    owners,
+    feeJarDeploy: fees.deployFeeJar!,
+    feeJarReleaser: fees.updateFeeJar!,
+    liveOwner: async () => undefined,
+  };
+  const body = {
+    formatVersion: 2,
+    pipeline: { named: owners, deployers: ['0x7777777777777777777777777777777777777777'], owner: null },
+    resources: resources.map(resource => ({
+      ...resource,
+      action: resource.kind === 'call' ? 'call' : resource.kind === 'contract' ? 'deploy' : 'verify',
+      tx: resource.kind === 'external' ? undefined : transactionFor(resource),
+    })),
+  };
+  const dryPlan = (candidate = body) => {
+    const disk = JSON.parse(JSON.stringify(candidate));
+    return { ...disk, planHash: hashJson(disk) } as Plan;
+  };
+  await requirePlaygroundPlan(dryPlan(), options);
+
+  const feeJar = body.resources.find(item => item.id === fees.deployFeeJar)!;
+  const sourcePortal = resources.find(item => item.kind === 'external' && item.id.endsWith('_portal'))!;
+  assert.equal(sourcePortal.kind, 'external');
+  for (const [name, change, expected] of [
+    ['different factory target', { address: sourcePortal.address }, /differs from the playground recipe/],
+    ['different constructor terms', { args: ['0x0'] }, /args differs from the playground recipe/],
+    [
+      'different encoded effects',
+      { tx: { ...feeJar.tx, data: '0x' } },
+      /transaction differs from the playground recipe/,
+    ],
+    ['different named role', { signerRole: 'nameOwner' }, /signerRole differs from the playground recipe/],
+  ] as const) {
+    await t.test(name, async () => {
+      const changed = {
+        ...body,
+        resources: body.resources.map(item => (item === feeJar ? { ...item, ...change } : item)),
+      };
+      await assert.rejects(requirePlaygroundPlan(dryPlan(changed as typeof body), options), expected);
+    });
+  }
+  await assert.rejects(
+    requirePlaygroundPlan(
+      dryPlan({
+        ...body,
+        resources: body.resources.slice(1),
+      }),
+      options,
+    ),
+    /complete recipe/,
+  );
+  await assert.rejects(
+    requirePlaygroundPlan(
+      dryPlan({
+        ...body,
+        pipeline: { ...body.pipeline, named: { ...owners, portalOwner: owners.nameOwner } },
+      }),
+      options,
+    ),
+    /does not pin the approved named signers/,
+  );
+  await assert.rejects(
+    requirePlaygroundPlan(dryPlan(), {
+      ...options,
+      liveOwner: async () => sourcePortal.address,
+    }),
+    /live owner differs/,
+  );
+
+  const scopedCall = resources.find(item => item.kind === 'call' && item.ownerOnly)!;
+  assert.equal(scopedCall.kind, 'call');
+  const foreign = { ...scopedCall, targetId: sourcePortal.id, address: sourcePortal.address };
+  const foreignPlan = {
+    ...body,
+    resources: body.resources.map(item =>
+      item.id === foreign.id ? { ...foreign, action: 'call', tx: transactionFor(foreign) } : item,
+    ),
+  };
+  await assert.rejects(
+    requirePlaygroundPlan(dryPlan(foreignPlan), {
+      ...options,
+      resources: resources.map(item => (item.id === foreign.id ? foreign : item)),
+    }),
+    /outside the scoped deployment/,
+  );
+});
 
 async function rootIds(main: string): Promise<RootIds> {
   const spec = await loadRoot(main);

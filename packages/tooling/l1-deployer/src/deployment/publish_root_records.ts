@@ -3,7 +3,8 @@ import path from 'node:path';
 
 import { bridgeFacts, publishBridgeFacts, unchangedBridge } from '../bridge/bridge_receipt.js';
 import { oxideBridge, oxideDeployment } from '../bridge/bridges_file.js';
-import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { parseClaimFpc } from '../bridge/claim_fpc_seed.js';
+import { type BridgeSeedDocument, readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
 import { publishChannel } from '../channel/publish_channel.js';
 import { publishFeature } from '../feature/feature_record.js';
@@ -12,12 +13,14 @@ import { publishForwardingTable } from '../forwarding_table/forwarding_table.js'
 import { address, cleanCommit, record, requireIgnoredOutput, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
+import { playgroundPeriphery } from '../lib/periphery_context.js';
 import type { CatalogRef } from '../lib/s3_catalog_store.js';
 import { s3Store } from '../lib/unit_record.js';
 import { liveDeploymentProof, recordedDeploymentProof } from '../lib/unit_result.js';
 import { publishAccounts } from '../names/accounts.js';
 import { readJson, writeJson } from '../names/common.js';
 import { publishNameCore } from '../names/name_core.js';
+import { playgroundBridgeSeed, playgroundContractApproval, playgroundSeeds } from './playground_recipe.js';
 import { rootBridgesFile, rootSelection } from './prepare_root_inputs.js';
 import { readRootState, requireRootResult, unitResult } from './root_result.js';
 
@@ -59,6 +62,12 @@ export async function publishRootRecords(args: string[]): Promise<void> {
   // The bridges file that the root inputs read, and the deployment and bridges of it that the run selected.
   const file = rootBridgesFile(environment, record(inputs.externalBindings, 'root bindings'));
   const oxide = oxideDeployment(file, selection.oxideDeploymentId);
+  const playground = playgroundPeriphery(environment);
+  const approval = playground && playgroundContractApproval(oxide, playground.source.contractDeployments);
+  if (playground) process.env.ETH_RPC_URL = rpc;
+  const seeds =
+    playground &&
+    (await playgroundSeeds(playground, oxide, parseClaimFpc(evidence('bridges', 'dai').claimFpc).passwordHash));
   const rootEvidence = evidence('root');
   const common = {
     environment,
@@ -71,14 +80,30 @@ export async function publishRootRecords(args: string[]): Promise<void> {
   };
 
   const bridgeRefs: Record<string, CatalogRef> = {};
+  const bridgeSeeds: Record<string, BridgeSeedDocument> = {};
   for (const [key, id] of Object.entries(selection.bridgeIds)) {
     const bridge = evidence('bridges', key);
-    const seed = readSeedDocument(environment, id, selection.factoryId).deployment;
+    if (seeds) {
+      const claim = parseClaimFpc(bridge.claimFpc);
+      requireValue(
+        claim.classId === seeds.claimFpc.classId &&
+          claim.salt === seeds.claimFpc.salt &&
+          claim.passwordHash === seeds.claimFpc.passwordHash &&
+          record(bridge.fpcFunder, 'FPC funder').l2Beneficiary === seeds.beneficiary,
+        `bridge ${key} ClaimFPC does not match the playground recipe`,
+      );
+    }
+    const sourceBridge = oxideBridge(oxide, playground?.source.bridges[key]?.bridgeId ?? id);
+    const generated = approval
+      ? playgroundBridgeSeed(sourceBridge, common.rollupVersion, selection.factoryId, approval.caps)
+      : undefined;
+    if (generated) bridgeSeeds[key] = generated;
+    const seed = (generated ?? readSeedDocument(environment, id, selection.factoryId)).deployment;
     const seedHash = stringField(bridge.seedSha256, 'seed hash');
     const inputs = {
       common,
       bridgesFile: { url: file.url, sha256: file.sha256 },
-      oxide: { deployment: oxide, bridge: oxideBridge(oxide, id) },
+      oxide: { deployment: oxide, bridge: sourceBridge },
       evidence: bridge,
       txAmountCap: seed.txAmountCap,
       unit: unit('bridge', key),
@@ -93,7 +118,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
         id,
         bridgeFacts({
           ...inputs,
-          seed: bridgeSeedRef(id, selection.factoryId, seedHash),
+          seed: bridgeSeedRef(id, selection.factoryId, seedHash, generated),
           proofOf: recordedDeploymentProof,
         }),
       );
@@ -103,7 +128,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     }
     const facts = bridgeFacts({
       ...inputs,
-      seed: publishBridgeSeed(id, selection.factoryId, bucket, seedHash),
+      seed: publishBridgeSeed(id, selection.factoryId, bucket, seedHash, generated),
       proofOf: (contract, name) => liveDeploymentProof(rpc, contract, name),
     });
     bridgeRefs[key] = publishBridgeFacts(store, id, facts);
@@ -128,6 +153,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     evidence: evidence('fees'),
     rollup: common.rollup,
     unit: unit('fees', 'main'),
+    generated: seeds?.fees,
   });
 
   const tableRefs: Record<string, CatalogRef> = {};
@@ -141,6 +167,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       bridges: bridgeRefs,
       fees: feesRef,
       unit: unit('forwardingTable', key),
+      generated: seeds?.forwardingTable,
     });
   }
 
@@ -158,6 +185,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
         channel: channelRef!,
         unit: unit('nameCore', 'main'),
         row: key => unit('nameRow', key),
+        generated: seeds && { nameCore: seeds.nameCore, bridges: bridgeSeeds },
       })
     : undefined;
 

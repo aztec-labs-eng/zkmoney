@@ -73,6 +73,7 @@ export async function bridgeInputs(
   feesJar: string,
   document: BridgeSeedDocument = readSeedDocument(environment, id, factoryId),
   claimFpc: BridgeClaimFpc | null = findClaimFpcSeed(environment, id),
+  claimFpcBeneficiary?: string,
 ) {
   const seed = document.deployment;
   const gadgets = bridgeGadgetFields(seed, id);
@@ -104,7 +105,7 @@ export async function bridgeInputs(
     );
   }
   const mixer = etherplanMixer(environment, 'bridge', id);
-  const fpcBeneficiary = claimFpc ? await deriveClaimFpcAddress(claimFpc) : null;
+  const fpcBeneficiary = claimFpc ? claimFpcBeneficiary ?? (await deriveClaimFpcAddress(claimFpc)) : null;
   const assetDecimals = Number(
     run('cast', ['call', seed.underlyingAddress, 'decimals()(uint8)', '--rpc-url', l1Rpc()])
       .stdout.trim()
