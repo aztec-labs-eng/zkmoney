@@ -2,12 +2,12 @@
 
 Your passkey is your zk.money account. This page has six parts:
 
-- [Signing key and secret key](#signing-and-secret-keys): what each key does.
-- [Which passkeys work](#which-passkeys-work).
-- [Backup passkeys](#backup-passkeys): a second passkey that also opens your wallet.
-- [Reaching your passkey](#reaching-your-passkey) on each device.
-- [Problems at sign-up](#sign-up-problems).
-- [Problems at sign-in](#sign-in-problems).
+- [Signing Key and Secret Key](#signing-and-secret-keys): what each key does.
+- [Which Passkeys Providers are Supported](#which-passkeys-providers-are-supported).
+- [Backup Passkeys](#backup-passkeys): a second passkey that also opens your wallet.
+- [Reaching your Passkey](#reaching-your-passkey) on each device.
+- [Problems at Sign-up](#sign-up-problems).
+- [Problems at Sign-in](#sign-in-problems).
 
 ## <span id="signing-and-secret-keys"></span>Signing key and secret key
 
@@ -21,7 +21,7 @@ Your passkey unlocks the keys to your wallet. Each does a different job:
   unique to your passkey. When you add a backup passkey, zk.money locks a copy of this key on
   Ethereum that only the backup can access.
 
-## <span id="which-passkeys-work"></span>Which passkeys work
+## <span id="which-passkeys-providers-are-supported"></span>Which Passkeys Providers are Supported
 
 zk.money works with a passkey saved in:
 
