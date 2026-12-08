@@ -526,16 +526,13 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         continue
       }
       const isVerified = (pin: Address) => !!deps.store.get(pin)?.verified
+      const plainPins = pins.filter((pin) => !isVerified(pin))
       const [counterpart] = await planPins(event, pins.filter(isVerified), () => verified, {
         probe: true,
+        ...(plainPins[0] ? { counterpart: plainPins[0] } : {}),
       })
       const pair = counterpart && { counterpart: counterpart.addresses[0]! }
-      await planPins(
-        event,
-        pins.filter((pin) => !isVerified(pin)),
-        () => plain,
-        pair,
-      )
+      await planPins(event, plainPins, () => plain, pair)
     }
     for (const r of eventless) {
       const plan = await attempt("record", () => {
@@ -1247,7 +1244,10 @@ interface SipaSet {
 interface CandidatePair {
   /** This plan reads the verified address: it gets a record once the chain shows it used. */
   probe?: true
-  /** The verified address read beside this plain one. */
+  /**
+   * The address read beside this one: a plain plan's verified address, or a probe's recorded plain
+   * address, whose window the probe reads.
+   */
   counterpart?: Address
 }
 
@@ -1560,7 +1560,8 @@ async function finishEvent(
   // this pass read its whole history and shows only its verified counterpart used, and a replayed
   // record of it with nothing on it goes.
   if (plan.pair?.probe && !existing && !used(sipaAddress)) return []
-  const counterpart = plan.pair?.counterpart
+  // A probe's counterpart only lends it a window.
+  const counterpart = plan.pair?.probe ? undefined : plan.pair?.counterpart
   const derived = predicted?.toString().toLowerCase() === sipaAddress.toLowerCase()
   if (counterpart && derived && window.complete && used(counterpart) && !used(sipaAddress)) {
     if (existing) deps.store.apply(sipaAddress, { type: "misfiled" })
