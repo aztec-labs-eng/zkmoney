@@ -4,7 +4,7 @@ import type { EngineMethod, EngineRequests } from "../protocol"
 /**
  * The requests that send a transaction: `true` when every call signs, or, for a flow's action
  * request, the action that signs. The build writes it beside the page as `signing.json`, and the
- * app's native module opens a signing window only for a request it allows (docs/mobile/README.md,
+ * app's native module opens a signing window only for a request it allows (internal-docs/mobile/README.md,
  * "Signing a payment").
  */
 export const signedRequests = {

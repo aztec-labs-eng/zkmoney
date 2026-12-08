@@ -13,7 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Has the passkey that signed in sign a transaction's hash for the page, once for each payment
- * the user confirms (docs/mobile/README.md, "Signing a payment"). Used on the main thread only.
+ * the user confirms (internal-docs/mobile/README.md, "Signing a payment"). Used on the main thread only.
  */
 internal class PaymentSigner {
   /** The passkey that signed in. The page never names one. */
@@ -75,7 +75,7 @@ internal class PaymentSigner {
 
 /**
  * The window in which the page may have one signature for the payment the user confirmed, from the
- * confirm for two minutes (docs/mobile/android.md, "Signing a payment"). It has no Android types,
+ * confirm for two minutes (internal-docs/mobile/android.md, "Signing a payment"). It has no Android types,
  * so JVM tests drive it on virtual time. Used on the main thread only.
  */
 internal class SigningWindow(

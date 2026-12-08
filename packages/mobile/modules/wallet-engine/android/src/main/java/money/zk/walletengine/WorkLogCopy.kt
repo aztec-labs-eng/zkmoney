@@ -2,7 +2,7 @@ package money.zk.walletengine
 
 /**
  * What the `WalletEngineWork` log says, in release builds too, and what the work service says in a
- * debuggable build's `WalletEngine` log when Android refuses it (docs/mobile/android.md, "Leaving
+ * debuggable build's `WalletEngine` log when Android refuses it (internal-docs/mobile/android.md, "Leaving
  * the app"). Steps and outcomes only, never the words.
  */
 internal object WorkLogCopy {

@@ -57,7 +57,7 @@ async function loadBundle() {
 }
 
 // CloudFront overwrites viewer-sent headers with these names because the origin request policy adds
-// them, except that it adds no region for AWS-network viewers (docs/analytics/dashboards.md §8). A
+// them, except that it adds no region for AWS-network viewers (internal-docs/analytics/dashboards.md §8). A
 // repeated header arrives comma-joined, fails the format check and is not sent.
 function viewerGeo(headers) {
   const country = headers?.["cloudfront-viewer-country"];

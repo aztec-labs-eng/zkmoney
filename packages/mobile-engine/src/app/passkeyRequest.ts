@@ -2,7 +2,7 @@ import { prfSalts } from "@obsidion/passkey-web"
 
 /**
  * What the app asks a passkey with. The build writes it beside the page as `passkey.json`, which
- * the app reads itself (docs/mobile/README.md, "Signing in").
+ * the app reads itself (internal-docs/mobile/README.md, "Signing in").
  */
 export interface PasskeyRequest {
   /** The domain the build's passkeys belong to. */

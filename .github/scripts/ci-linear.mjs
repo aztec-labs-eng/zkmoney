@@ -50,7 +50,7 @@ export const linkedIssues = (body) => [
   ...new Set(
     [
       ...(body ?? "").matchAll(
-        /\b(?:part of|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(ZKM-\d+)\b/gi,
+        /\b(?:part of|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:https:\/\/linear\.app\/[\w-]+\/issue\/)?(ZKM-\d+)\b/gi,
       ),
     ].map((match) => match[1].toUpperCase()),
   ),

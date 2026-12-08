@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * Has Android create a passkey for the page, once for each sign-up the user starts, and read the
- * new passkey's PRF once when its creation gave none (docs/mobile/README.md, "Creating a
+ * new passkey's PRF once when its creation gave none (internal-docs/mobile/README.md, "Creating a
  * passkey"). Used on the main thread only.
  */
 internal class PasskeyCreator {

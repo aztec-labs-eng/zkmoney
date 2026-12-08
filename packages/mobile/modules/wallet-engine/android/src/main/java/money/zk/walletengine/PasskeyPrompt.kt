@@ -32,7 +32,7 @@ internal class NoScreenLockException :
 /**
  * Asks Android for a passkey of the build's domain through Credential Manager, or for a new one,
  * and gives the passkey's answer as the page reads it, in JSON. Android shows the sheet only for a
- * domain whose Digital Asset Links file names this app (docs/mobile/README.md, "Signing in").
+ * domain whose Digital Asset Links file names this app (internal-docs/mobile/README.md, "Signing in").
  */
 internal class PasskeyPrompt(private val activity: Activity) {
   /** A passkey's answer: Credential Manager's WebAuthn JSON, with bytes as base64url. */

@@ -19,7 +19,8 @@ resource "aws_kms_key" "dnssec" {
   deletion_window_in_days  = 30
 
   # While a DS for this key is published at the parent registry, deleting it breaks all resolution
-  # for the domain — treat any pending-deletion alert as a sev-1.
+  # for the domain — treat any pending-deletion alert as a sev-1. The Oxide periphery deploy role and the roles its
+  # boundary lets it create can't sign with the key, disable it, schedule its deletion, change its policy or grant it.
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -43,6 +44,16 @@ resource "aws_kms_key" "dnssec" {
         Condition = {
           Bool         = { "kms:GrantIsForAWSResource" = true }
           StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      },
+      {
+        Sid       = "DenyOxidePeripheryRoles"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["kms:Sign", "kms:DisableKey", "kms:ScheduleKeyDeletion", "kms:PutKeyPolicy", "kms:CreateGrant"]
+        Resource  = "*"
+        Condition = {
+          ArnLike = { "aws:PrincipalArn" = concat([for role in module.oxide_periphery_deploy : role.role_arn], local.oxide_periphery_role_arn_patterns) }
         }
       },
       {
@@ -114,7 +125,10 @@ resource "aws_route53domains_delegation_signer_record" "zk_money" {
 
 locals {
   txt_records = {
-    "" = ["v=spf1 mx include:_spf.google.com include:servers.mcsv.net -all"]
+    "" = [
+      "v=spf1 mx include:_spf.google.com include:servers.mcsv.net -all",
+      "google-site-verification=_nMyFmDzdU2lzfo8sMJpfkHr7d6RGPCRQ-1vW-SHD4A",
+    ]
     # The doubled "mailto:mailto:" is replicated verbatim from the old zone — reports won't
     # deliver; fix once the cutover is verified.
     "_dmarc" = ["v=DMARC1;p=reject;sp=reject;pct=100;adkim=s;aspf=s;rua=mailto:mailto:hello@aztecprotocol.com;ruf=mailto:mailto:hello@aztecprotocol.com;fo=0:1:d:s"]

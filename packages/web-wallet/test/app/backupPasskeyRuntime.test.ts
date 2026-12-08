@@ -74,7 +74,8 @@ const fakes = {
     ),
   },
   burnHash: `0x${"01".repeat(32)}`,
-  sweepFloor: 0n,
+  /** The least the deposit address must hold for the sweep to run. */
+  sweepNeeds: 0n,
   client: {} as unknown,
   tuple: {} as unknown,
   observe: vi.fn(),
@@ -112,9 +113,11 @@ const FLOW_READS: BackupFlowReads = {
   readBridgeDestination: async () => fakes.tuple as never,
   fundingAmount: fakes.fundingAmount,
   buildBackupSweep: async () => ({ sweep: true } as never),
-  // The sweep pays out what the deposit address holds, against the relayer floor the test sets.
-  quoteBackupSweep: async (_client, { funding }) =>
-    ({ payout: funding, floor: fakes.sweepFloor } as never),
+  // The sweep reverts unless the deposit address holds what the test sets.
+  simulateBackupSweep: async (_client, { funding }) => {
+    if (funding < fakes.sweepNeeds) throw new RevertingSweepError("short", new Error("revert"))
+    return funding
+  },
   prepareBackupRotation: fakes.prepareBackupRotation,
   readSpendShape: fakes.readSpendShape,
   seedRotationDeposit: fakes.seed,
@@ -877,7 +880,7 @@ describe("the funding", () => {
     expect("proverTip" in record).toBe(false)
   })
 
-  it("quotes the sweep over what reaches the deposit address, the charges and stored tip off", async () => {
+  it("runs the sweep over what reaches the deposit address, the charges and stored tip off", async () => {
     const charges = { withdrawalFee: 10n, relayerTip: 5n, sweepTip: 7n, beneficiaryFee: 3n }
     fakes.fundingAmount.mockImplementation(
       async (_client: unknown, { proverTip }: { proverTip: bigint }) => ({
@@ -894,13 +897,13 @@ describe("the funding", () => {
       proverTip: "400",
     })
     try {
-      fakes.sweepFloor = held
+      fakes.sweepNeeds = held
       expect(await tipped.deps.route(persistedRotation(rotation))).toBe("ok")
-      // Quoted over the gross funding, or with the tip left on, the sweep would clear this floor.
-      fakes.sweepFloor = held + 1n
+      // Run over the gross funding, or with the tip left on, the sweep would hold this much.
+      fakes.sweepNeeds = held + 1n
       expect(await tipped.deps.route(persistedRotation(rotation))).toBe("route")
     } finally {
-      fakes.sweepFloor = 0n
+      fakes.sweepNeeds = 0n
     }
   })
 

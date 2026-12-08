@@ -1,6 +1,6 @@
 import Foundation
 
-/// The link the phone opened the app with, held for the wallet page (docs/mobile/README.md,
+/// The link the phone opened the app with, held for the wallet page (internal-docs/mobile/README.md,
 /// "Links"). A paylink's fragment is a bearer secret, so a link goes from here to the page or to
 /// Safari, and never to JavaScript or a log. It holds the link that arrived last until the page
 /// answers it, and then the link the page answered until the app is done with it, so a page that iOS

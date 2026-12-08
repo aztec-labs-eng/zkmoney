@@ -1,19 +1,9 @@
 /**
- * `retiredRollupSources` must never cache a promise that can hang forever: a stalled fetch
- * would otherwise pin every later sign-in attempt on the same stuck promise.
+ * A read of the manifest must never wait on a fetch that can hang forever: a stalled fetch fails
+ * the reads that share it once a portal tuple fetch would have, and the next read fetches again,
+ * so it never pins every later sign-in attempt on the same stuck request.
  */
-import { afterEach, describe, expect, it, vi } from "vitest"
-
-const h = vi.hoisted(() => ({
-  loadRetiredRollupSources: vi.fn(),
-  loadOxideManifestTuple: vi.fn(),
-}))
-vi.mock("@obsidion/core/oxide", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/core/oxide")>()),
-  loadRetiredRollupSources: h.loadRetiredRollupSources,
-  loadOxideManifestTuple: h.loadOxideManifestTuple,
-}))
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
@@ -22,21 +12,45 @@ import {
 } from "../../src/oxide/chainFacts"
 import { chainDeps } from "./chainFactsDeps"
 
+const portal = (n: number) => `0x${n.toString(16).padStart(40, "0")}`
+const manifest = (n: number) => ({
+  schemaVersion: "5",
+  deployments: [
+    {
+      label: `v${n}`,
+      updatedAt: "2026-10-20T00:00:00Z",
+      deployedAt: "2026-10-01T00:00:00Z",
+      enclaveUrl: "https://fleet.example/rpc",
+      rollupVersion: String(n),
+      chainId: "11155111",
+      bridges: [{ portal: portal(n), l2Token: `0x${"0".repeat(63)}${n}`, token: portal(0xda) }],
+    },
+  ],
+})
+
 const CONFIG = {
-  oxideProfile: { manifestUrl: "https://oxide.example/manifest.json", portal: "0xabc" },
+  oxideProfile: { manifestUrl: "https://oxide.example/manifest.json", portal: portal(6) },
   network: Network.TESTNET,
 } as unknown as ChainFactsConfig
 
-describe("retiredRollupSources", () => {
-  const { retiredRollupSources } = createChainFacts(CONFIG, chainDeps())
-  afterEach(() => {
-    vi.useRealTimers()
-    h.loadRetiredRollupSources.mockReset()
-  })
+const fetchMock = vi.fn<(url: string) => Promise<Response>>()
+const stall = () => fetchMock.mockReturnValueOnce(new Promise(() => {}))
+const serve = (doc: unknown) => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(doc)))
 
+beforeEach(() => {
+  fetchMock.mockReset()
+  vi.stubGlobal("fetch", fetchMock)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe("retiredRollupSources", () => {
   it("waits as long as a portal tuple fetch before rejecting a stalled fetch", async () => {
     vi.useFakeTimers()
-    h.loadRetiredRollupSources.mockReturnValue(new Promise(() => {}))
+    stall()
+    const { retiredRollupSources } = createChainFacts(CONFIG, chainDeps())
 
     let error: unknown
     const settled = retiredRollupSources.read().catch((e: unknown) => {
@@ -49,15 +63,16 @@ describe("retiredRollupSources", () => {
     expect(String(error)).toMatch(/timed out/)
   })
 
-  it("retries on the next call instead of reusing the timed-out promise", async () => {
+  it("retries on the next call instead of reusing the timed-out fetch", async () => {
     vi.useFakeTimers()
-    h.loadRetiredRollupSources.mockReturnValueOnce(new Promise(() => {}))
+    stall()
+    const { retiredRollupSources } = createChainFacts(CONFIG, chainDeps())
     const first = expect(retiredRollupSources.read()).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await first
 
     vi.useRealTimers()
-    h.loadRetiredRollupSources.mockResolvedValueOnce([])
+    serve(manifest(6))
     await expect(retiredRollupSources.read()).resolves.toEqual([])
   })
 })
@@ -65,30 +80,21 @@ describe("retiredRollupSources", () => {
 describe("otherManifestSources", () => {
   const WITH_V5 = {
     ...CONFIG,
-    oxideProfile: { ...CONFIG.oxideProfile, portal: "0xv6" },
     sourceRollups: [
-      {
-        manifestUrl: "https://oxide.example/staging.v4.json",
-        pins: [{ portal: "0xv5" }],
-      },
+      { manifestUrl: "https://oxide.example/staging.v4.json", pins: [{ portal: portal(5) }] },
     ],
   } as unknown as ChainFactsConfig
-  const { otherManifestSources } = createChainFacts(WITH_V5, chainDeps())
-
-  afterEach(() => {
-    vi.useRealTimers()
-    h.loadOxideManifestTuple.mockReset()
-  })
 
   it("retries a stalled manifest on the next call", async () => {
     vi.useFakeTimers()
-    h.loadOxideManifestTuple.mockReturnValueOnce(new Promise(() => {}))
+    stall()
+    const { otherManifestSources } = createChainFacts(WITH_V5, chainDeps())
     const first = expect(otherManifestSources.read()).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await first
 
     vi.useRealTimers()
-    h.loadOxideManifestTuple.mockResolvedValueOnce({ portal: "0xv5" })
-    await expect(otherManifestSources.read()).resolves.toEqual([{ portal: "0xv5" }])
+    serve(manifest(5))
+    expect((await otherManifestSources.read()).map((source) => source.portal)).toEqual([portal(5)])
   })
 })
