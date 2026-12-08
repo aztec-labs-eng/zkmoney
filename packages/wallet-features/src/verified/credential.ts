@@ -1,6 +1,5 @@
 import type { QueryEntry } from "@obsidion/front-core/headless"
 import type { HeldCredential } from "@obsidion/sdk"
-import { formatDateLabel } from "../dateLabels"
 import { fmt } from "../fmt"
 import copy from "./verified.copy"
 
@@ -33,11 +32,16 @@ export function selectCredential(
     : { kind: "valid", validUntil }
 }
 
-/** What Settings' ID verification row says of `standing`; `today` is any moment of today, in ms. */
-export function selectCredentialDetail(standing: CredentialStanding, today: number): string {
+/**
+ * What Settings' ID verification row says of `standing`; `formatDate` writes the day the credential
+ * ends, from Unix seconds.
+ */
+export function selectCredentialDetail(
+  standing: CredentialStanding,
+  formatDate: (seconds: number) => string,
+): string {
   if (standing.kind === "none") return copy.credential.none
-  const date = formatDateLabel(standing.validUntil * 1000, today)
-  return fmt(copy.credential[standing.kind], { date })
+  return fmt(copy.credential[standing.kind], { date: formatDate(standing.validUntil) })
 }
 
 /** The scan a standing asks for: a first one, or a new one before the credential ends. */
