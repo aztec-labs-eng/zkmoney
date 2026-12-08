@@ -87,6 +87,11 @@ export const included = {
   getTxReceipt: async () => ({ status: "proposed", executionResult: "success", blockNumber: 9 }),
 } as never
 
+/** A node that says every sent tx was dropped, as it does once a reorg removes the tx. */
+export const dropped = {
+  getTxReceipt: async () => ({ status: "dropped" }),
+} as never
+
 /** A node or L1 read that fails. */
 const NODE_DOWN = new Error("node down")
 

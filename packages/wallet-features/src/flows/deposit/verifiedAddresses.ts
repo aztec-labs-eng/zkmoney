@@ -339,7 +339,10 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
   const { session, store } = deps
   const { operations, page } = session
 
-  /** Marks every step of a live authorization whose Operation settled. */
+  /**
+   * Marks every step of a live authorization whose Operation settled. A settled Operation fails
+   * only once a reorg drops its tx, and its step is then owed again.
+   */
   const settle = async (
     records: readonly SipaDeposit[],
     state: (id: string) => OperationState,
@@ -348,12 +351,15 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
     for (const record of records)
       for (const authorization of record.verified?.authorizations ?? []) {
         if (authorization.deadline * 1000 <= now) continue
-        for (const step of [authorization, authorization.log, authorization.outbox])
-          if (step && state(step.operationId) === "settled")
-            await store.apply(record.sipaAddress, {
-              type: "verifiedSettled",
-              operationId: step.operationId,
-            })
+        for (const step of [authorization, authorization.log, authorization.outbox]) {
+          if (!step) continue
+          const { operationId } = step
+          const at = state(operationId)
+          if (at === "settled")
+            await store.apply(record.sipaAddress, { type: "verifiedSettled", operationId })
+          else if (at === "failed")
+            await store.apply(record.sipaAddress, { type: "verifiedDropped", operationId })
+        }
       }
   }
 
