@@ -9,7 +9,10 @@ const DEFAULT_TIMEOUT_MS = 5_000
 const BLOCKED_TTL_MS = 60_000
 
 export interface PredicateScreeningConfig {
-  /** Predicate `x-api-key`. Omit when `baseUrl` points at a proxy that injects the key server-side. */
+  /**
+   * Predicate `x-api-key`. Omit when `baseUrl` points at a proxy that injects the key server-side.
+   * A keyless request is `text/plain`, so that proxy must send Predicate JSON.
+   */
   apiKey?: string
   /** Managed policy id (`x-managed-policy-…`) sent as `verification_hash`; defines what counts as blocked. */
   verificationHash: string

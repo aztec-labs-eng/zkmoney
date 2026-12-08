@@ -94,14 +94,21 @@ describe("PredicateScreeningService", () => {
     })
   })
 
-  it("sends a keyless request as text/plain with no key, so it needs no CORS preflight", async () => {
-    fetchSpy.mockResolvedValue(compliant())
+  it("screens keyless through the proxy with a request that needs no CORS preflight", async () => {
+    // The proxy as the app's page reaches it: a request with any other header or content type
+    // needs a preflight, which the proxy refuses, so the browser reports a network failure.
+    fetchSpy.mockImplementation(async (url, init) => {
+      const headers = Object.entries(init!.headers as Record<string, string>)
+      const simple = headers.every(
+        ([name, value]) => name === "Content-Type" && value === "text/plain",
+      )
+      if (url !== "/svc/predicate/v2/attestation" || !simple) throw new TypeError("Load failed")
+      return compliant()
+    })
     const { apiKey: _key, ...keyless } = CONFIG
-    await new PredicateScreeningService({ ...keyless, baseUrl: "/svc/predicate" }).screen(ADDRESS)
+    const screener = new PredicateScreeningService({ ...keyless, baseUrl: "/svc/predicate" })
 
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/svc/predicate/v2/attestation")
-    expect(init!.headers).toEqual({ "Content-Type": "text/plain" })
+    expect(await screener.screen(ADDRESS)).toEqual({ compliant: true })
   })
 
   it("targets the staging tier through baseUrl", async () => {

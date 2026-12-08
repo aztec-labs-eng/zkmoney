@@ -18,6 +18,10 @@ const ROUTES = {
     paths: ["/v2/attestation"],
     headers: { "x-api-key": "PREDICATE_API_KEY" },
   },
+  other: {
+    upstream: "https://other.test",
+    paths: ["/x"],
+  },
 }
 const PARAMS = {
   PROXY_ROUTES: JSON.stringify(ROUTES),
@@ -251,6 +255,16 @@ test("names no other origin", async () => {
       ),
       { "content-type": "application/json" },
       `predicate ${JSON.stringify(origin)}`,
+    )
+  }
+})
+
+test("names no origin on a route the app page does not use", async () => {
+  for (const origin of ["zkm-engine://app", "https://appassets.androidplatform.net"]) {
+    assert.deepEqual(
+      await responseHeaders("/svc/other/x", { origin }),
+      { "content-type": "application/json" },
+      origin,
     )
   }
 })
