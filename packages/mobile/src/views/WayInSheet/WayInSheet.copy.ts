@@ -47,6 +47,15 @@ export const copy = {
   closed: "You closed the passkey prompt.",
   /** passkey-web's title for NoWalletForPasskeyError; the line under it is the error's own words. */
   noWallet: "No wallet for this passkey",
+  /**
+   * Proposed copy, pending review. The passkey's account is still on the previous version of
+   * zk.money, which only the web wallet upgrades.
+   */
+  notUpgraded: {
+    title: "Upgrade your account",
+    line: "Your account is on an old version of zk.money. Log in on the web to upgrade it. Once complete, log in here again.",
+    open: "Open zk.money",
+  },
   tryAgain: "Try again",
   /** The landing's title and lead, over a phone that remembers no account. */
   title: "Money that moves privately",

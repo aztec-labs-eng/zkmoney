@@ -11,6 +11,8 @@ export const LONG_SYNC_MS = 30_000
 export type WayInError =
   /** The passkey opens no wallet: passkey-web's `NoWalletForPasskeyError`. */
   | { kind: "noWallet"; failure: EngineFailure }
+  /** The passkey's account is still on the previous version, which `webWallet` upgrades. */
+  | { kind: "notUpgraded"; webWallet: string; failure: EngineFailure }
   /** The phone has no zk.money passkey to offer. Only Android says so: iOS offers another device. */
   | { kind: "noPasskey"; failure: EngineFailure }
   /** A request to the network got no answer. */
@@ -51,6 +53,9 @@ export interface WayIn {
 }
 
 function errorOf(failure: EngineFailure): WayInError {
+  if (failure.notUpgraded) {
+    return { kind: "notUpgraded", webWallet: failure.notUpgraded.webWallet, failure }
+  }
   if (failure.refusal?.name === "NoWalletForPasskeyError") return { kind: "noWallet", failure }
   if (failure.code === "passkey.none") return { kind: "noPasskey", failure }
   if (failure.unreachable) return { kind: "offline", failure }

@@ -24,7 +24,7 @@ const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: WalletState = {
-  protocol: 26,
+  protocol: 27,
   build: "test",
   network: "staging",
   wallet: "ready",
@@ -37,6 +37,7 @@ const SHEETS: Record<WalletSheet["kind"], WalletSheet> = {
   accounts: { kind: "accounts", tags: ["theo", "leo"], closed: true },
   welcomeBack: { kind: "welcomeBack", tag: "theo", closed: true },
   noWallet: { kind: "noWallet", failure: { code: "wallet.none", detail: "" } },
+  notUpgraded: { kind: "notUpgraded", webWallet: "https://zk.money" },
   noPasskey: { kind: "noPasskey" },
   needsTag: { kind: "needsTag" },
 }
@@ -87,6 +88,11 @@ test("every way-in sheet opens the demo while no sign-in runs, a failed Log in's
     ["welcomeBack", IDLE, [{ tag: "theo" }]],
     ["welcomeBack", IDLE, [{ tag: "theo", registering: true }]],
     ["noWallet", noWallet, []],
+    [
+      "notUpgraded",
+      refused({ code: "identity.unverified", notUpgraded: { webWallet: "https://zk.money" } }),
+      [],
+    ],
     ["noPasskey", refused({ code: "passkey.none" }), []],
   ]
   for (const [kind, signIn, remembered] of ways) {
