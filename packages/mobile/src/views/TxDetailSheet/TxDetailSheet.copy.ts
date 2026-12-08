@@ -20,6 +20,32 @@ export const copy = {
    * A deposit's recovery on the web. A deposit no sweep can move stays at its address,
    * and the web wallet's Recover sends it to an Ethereum wallet. `{amount}` is the deposit's figure.
    */
+  /** A move between the wallet and Savings, as Paper's S4 frames word its sheet. */
+  move: {
+    started: "Started",
+    leftSavings: "Left Savings",
+    delayed: "This move is taking longer than usual.",
+    failed: "Money not moved",
+    stranded: "This move didn't finish",
+    /** A move into Savings. `{amount}` is what left the wallet. */
+    toSavings: {
+      lands: "Lands in Savings",
+      landed: "Landed in Savings",
+      delayed: "It's still on its way, and we'll let you know when it lands in Savings.",
+      failed: "This move didn't go through, so your {amount} is still in your Wallet.",
+      stranded:
+        "Your {amount} left your Wallet but didn't reach Savings. Only you can recover it, to an Ethereum wallet, from zk.money on the web.",
+    },
+    /** A move back to the wallet. `{amount}` is what left Savings. */
+    toWallet: {
+      lands: "Lands in Wallet",
+      landed: "Landed in Wallet",
+      delayed: "It's still on its way, and we'll let you know when it lands in your Wallet.",
+      failed: "This move didn't go through, so your {amount} is still in Savings.",
+      stranded:
+        "Your {amount} left Savings but didn't reach your Wallet. Only you can recover it, to an Ethereum wallet, from zk.money on the web.",
+    },
+  },
   recovery: {
     lead: "This {amount} couldn't be added to your balance.",
     body: "It's still at its deposit address, and only you can recover it.",

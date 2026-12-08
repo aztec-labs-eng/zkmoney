@@ -7,18 +7,66 @@ import {
   type SavingsAccount,
 } from "../../../src/logic/accounts/accounts.ts"
 import type { WalletAccount } from "../../../src/logic/engineClient/engineClient.ts"
+import type { EngineSavings } from "@obsidion/mobile-engine/protocol"
 
 /** $1,234.567891 in a 6-decimal token. */
 const WALLET: Figure = { atomic: "1234567891", decimals: 6, complete: true }
 /** $10.999 in an 18-decimal token. */
-const SAVINGS: SavingsAccount = {
-  value: { atomic: "10999000000000000000", decimals: 18, complete: true },
-  earning: "Earning 4.5% combined",
-}
+const HELD: Figure = { atomic: "10999000000000000000", decimals: 18, complete: true }
+const SAVINGS: SavingsAccount = { value: HELD, earning: "Earning 4.5% combined" }
 
-test("the page reports no Savings, so Accounts has none to list", () => {
+/** The page's Savings: $12,406.80, earning 4.46% across its vaults, at most 4.75% for a move in. */
+const PAGE_SAVINGS: EngineSavings = {
+  shown: true,
+  complete: true,
+  balance: { atomic: "12406800000", decimals: 6 },
+  rate: "44600000000000000",
+  offered: "47500000000000000",
+  lines: [],
+}
+const holding = (savings?: Partial<EngineSavings>) =>
+  ({ tag: "maya", ...(savings && { savings: { ...PAGE_SAVINGS, ...savings } }) } as WalletAccount)
+
+test("Accounts lists Savings only while the page says Savings shows", () => {
   assert.equal(savingsAccount(undefined), undefined)
-  assert.equal(savingsAccount({ tag: "maya" } as WalletAccount), undefined)
+  assert.equal(savingsAccount(holding()), undefined)
+  assert.equal(savingsAccount(holding({ shown: false })), undefined)
+})
+
+test("Savings' row shows what it holds and its combined rate, or the best rate while nothing earns", () => {
+  const cases: [string, Partial<EngineSavings>, SavingsAccount][] = [
+    [
+      "earning",
+      {},
+      {
+        value: { atomic: "12406800000", decimals: 6, complete: true },
+        earning: "Earning 4.5% combined",
+      },
+    ],
+    [
+      "nothing earns yet",
+      { rate: undefined },
+      {
+        value: { atomic: "12406800000", decimals: 6, complete: true },
+        earning: "Earn up to 4.8%",
+      },
+    ],
+    [
+      "no vault read yet",
+      { complete: false, balance: undefined, rate: undefined, offered: undefined },
+      {},
+    ],
+    [
+      "a vault still unread",
+      { complete: false },
+      {
+        value: { atomic: "12406800000", decimals: 6, complete: false },
+        earning: "Earning 4.5% combined",
+      },
+    ],
+  ]
+  for (const [what, savings, row] of cases)
+    assert.deepEqual(savingsAccount(holding(savings)), row, what)
 })
 
 test("with no Savings, Total value is the Wallet's balance", () => {
@@ -32,7 +80,11 @@ test("Total value adds each account as its row shows it, floored to the cent", (
 
 test("Total value waits for the Wallet, and can still climb while either account can", () => {
   assert.equal(totalValue(undefined, SAVINGS), undefined)
-  const climbing = { ...SAVINGS, value: { ...SAVINGS.value, complete: false } }
+  const climbing = { ...SAVINGS, value: { ...HELD, complete: false } }
   assert.equal(totalValue(WALLET, climbing)?.complete, false)
   assert.equal(totalValue({ ...WALLET, complete: false }, SAVINGS)?.complete, false)
+  assert.deepEqual(totalValue(WALLET, { earning: "Earn up to 4.8%" }), {
+    ...WALLET,
+    complete: false,
+  })
 })

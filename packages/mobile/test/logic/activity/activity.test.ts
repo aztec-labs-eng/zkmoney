@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineActivity,
+  SavingsMoveState,
+} from "@obsidion/mobile-engine/protocol"
 import { fill } from "../../../src/logic/fill/fill.ts"
 import { copy as days } from "../../../src/logic/time/time.copy.ts"
 import { copy } from "../../../src/logic/activity/activity.copy.ts"
@@ -9,16 +13,20 @@ import {
   arrivalsAfter,
   expiryLabel,
   figure,
+  type RowView,
   groupByDay,
   matches,
   returnsFromBackground,
   rowView,
+  savingsRowView,
   sheetHead,
   sheetStatus,
   signedFigure,
 } from "../../../src/logic/activity/activity.ts"
 
 const at = { id: "x", ts: 1, pending: false, title: "@bob" }
+
+type SavingsMove = Extract<ActivityItem, { kind: "savingsMove" }>
 
 const transfer = (
   direction: "in" | "out",
@@ -175,6 +183,92 @@ test("a move between the wallet and Savings reads in the page's words, under its
     assert.deepEqual(moving.status, { label, tone: "pending" }, label)
     assert.deepEqual(moving.mark, { icon: "arrow-up-right", tone: "pending" }, label)
   }
+})
+
+test("a move's row reads its state as Paper draws it: Moved once landed, a clock while late, a warning while stuck", () => {
+  const move = (state: SavingsMoveState, label?: string): SavingsMove => ({
+    ...at,
+    title: "To Savings (USDS)",
+    direction: "out",
+    pending: state === "moving" || state === "delayed",
+    amount: "-$10.00",
+    ...(label && { label }),
+    kind: "savingsMove",
+    move: "in",
+    state,
+    savings: { title: "Savings (USDS)", amount: "+$9.50" },
+  })
+  const cases: [
+    SavingsMoveState,
+    string | undefined,
+    RowView["status"],
+    RowView["mark"],
+    boolean,
+  ][] = [
+    [
+      "done",
+      undefined,
+      { label: "Moved", tone: "paid" },
+      { icon: "arrow-up-right", tone: "debit" },
+      false,
+    ],
+    [
+      "delayed",
+      "Delayed",
+      { label: "Delayed", tone: "pending" },
+      { icon: "arrow-up-right", tone: "pending", badge: "clock" },
+      false,
+    ],
+    [
+      "failed",
+      "Failed",
+      { label: "Failed", tone: "failed" },
+      { icon: "arrow-up-right", tone: "failed" },
+      true,
+    ],
+    [
+      "stranded",
+      "Needs recovery",
+      { label: "Needs recovery", tone: "failed" },
+      { icon: "arrow-up-right", tone: "failed", badge: "alert" },
+      false,
+    ],
+  ]
+  for (const [state, label, status, mark, struck] of cases) {
+    const row = rowView(move(state, label))
+    assert.deepEqual(row.status, status, state)
+    assert.deepEqual(row.mark, mark, state)
+    assert.equal(row.struck ?? row.mark.tone === "failed", struck, state)
+    assert.deepEqual(row.avatar, { icon: "arrow-up-right" }, state)
+  }
+})
+
+test("a move's row on Savings' page takes Savings' side: its title, its figure and its direction", () => {
+  const move = (kind: "in" | "out", state: SavingsMoveState): SavingsMove => ({
+    ...at,
+    title: kind === "in" ? "To Savings (USDS)" : "From Savings (USDS)",
+    direction: kind === "in" ? "out" : "in",
+    amount: kind === "in" ? "-$10.00" : "+$9.90",
+    kind: "savingsMove",
+    move: kind,
+    state,
+    savings:
+      kind === "in"
+        ? { title: "Savings (USDS)", amount: "+$10.00" }
+        : { title: "To Main Account", amount: "-$10.00" },
+  })
+  const landedIn = savingsRowView(move("in", "done"))
+  assert.equal(landedIn.counterparty, "Savings (USDS)")
+  assert.equal(landedIn.amount, "+$10.00")
+  assert.deepEqual(landedIn.mark, { icon: "arrow-down-left", tone: "credit" })
+  const landedOut = savingsRowView(move("out", "done"))
+  assert.equal(landedOut.counterparty, "To Main Account")
+  assert.equal(landedOut.amount, "-$10.00")
+  assert.deepEqual(landedOut.mark, { icon: "arrow-up-right", tone: "debit" })
+  assert.deepEqual(savingsRowView({ ...move("in", "failed"), label: "Failed" }).mark, {
+    icon: "arrow-down-left",
+    tone: "failed",
+  })
 })
 
 test("a deposit shows money in, before and after the page knows its net", () => {

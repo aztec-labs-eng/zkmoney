@@ -9,6 +9,7 @@ import {
   Disc,
   HashLink,
   Icon,
+  Notice,
   Sheet,
   SheetHead,
   shortHash,
@@ -28,6 +29,7 @@ import {
 } from "../../logic/activity/activity"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import type { SavingsMove } from "../../logic/savings/savings"
 import { rowTime } from "../../logic/time/time"
 import { useCopy } from "../../hooks/useCopy"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
@@ -106,7 +108,9 @@ export function TxDetailSheet({
   }
   const note: DetailItem[] = item.note ? [[copy.row.note, item.note]] : []
   const rows: DetailItem[] =
-    item.kind === "paylink" && item.created
+    item.kind === "savingsMove"
+      ? [...moveFigures(item, shown), [copy.move.started, date], hash, "divider", badge]
+      : item.kind === "paylink" && item.created
       ? [
           ...note,
           [copy.row.dateCreated, date],
@@ -140,6 +144,7 @@ export function TxDetailSheet({
         onClose={onClose}
       />
       <DetailRows rows={rows} />
+      {item.kind === "savingsMove" && <MoveNotice item={item} />}
       {url && (
         <View style={styles.buttons}>
           <View style={styles.half}>
@@ -187,6 +192,64 @@ export function TxDetailSheet({
       )}
     </Sheet>
   )
+}
+
+/**
+ * A move's figures, Paper's S4: what left one side, then, while it is on its way or once it landed,
+ * what reaches the other. A move that never left shows its figure alone, as does a switch between
+ * two vaults.
+ */
+function moveFigures(item: SavingsMove, shown: string): DetailItem[] {
+  if (item.move === "switch") return [[copy.row.amount, shown]]
+  const into = item.move === "in"
+  const out = into ? shown : item.savings.amount
+  const lands = into ? item.savings.amount : shown
+  const left = item.state !== "failed" && item.state !== "recovered"
+  const words = into ? copy.move.toSavings : copy.move.toWallet
+  const landing =
+    item.state === "done"
+      ? words.landed
+      : item.state === "moving" || item.state === "delayed"
+      ? words.lands
+      : undefined
+  return [
+    [into || !left ? copy.row.amount : copy.move.leftSavings, out],
+    ...(landing ? [[landing, lands] as const] : []),
+  ]
+}
+
+/**
+ * What a move that is late, failed or stuck means for its money, Paper's S4: a late one is still on
+ * its way, a failed one stayed where it was, and a stuck one is recovered from the web wallet.
+ */
+function MoveNotice({ item }: { item: SavingsMove }) {
+  if (item.move === "switch") return null
+  const into = item.move === "in"
+  const words = into ? copy.move.toSavings : copy.move.toWallet
+  // Savings' figure for a move out is unknown until its vault is priced.
+  const own = item.savings.amount.replace(/^[+-]/, "")
+  const amount = into || !own.startsWith("$") ? figure(item) : own
+  if (item.state === "delayed")
+    return <Notice icon="clock" tone="warn" title={copy.move.delayed} body={words.delayed} />
+  if (item.state === "failed")
+    return (
+      <Notice
+        icon="alert"
+        tone="bad"
+        title={copy.move.failed}
+        body={fill(words.failed, { amount })}
+      />
+    )
+  if (item.state === "stranded")
+    return (
+      <Notice
+        icon="alert"
+        tone="bad"
+        title={copy.move.stranded}
+        body={fill(words.stranded, { amount })}
+      />
+    )
+  return null
 }
 
 /** Over the title: a made link's mark, the item's glyph, else whoever the funds moved with. */

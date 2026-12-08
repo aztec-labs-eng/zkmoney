@@ -14,6 +14,8 @@ export const copy = {
   subtitle: "{tag}.zk.money",
   /** A deposit that registered the account's @tag, as the web's row badges it. */
   registration: "Registration",
+  /** A Savings move that landed, as Paper's Savings frames word its row. */
+  moved: "Moved",
   /** The tag a tag purchase bought, as the web's row badges it. */
   tag: "@{tag}",
   expiry: {

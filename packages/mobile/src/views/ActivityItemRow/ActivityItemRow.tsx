@@ -28,13 +28,14 @@ export function ActivityItemRow({
   onOpen(item: ActivityItem): void
 }) {
   const url = item.kind === "paylink" ? item.url : undefined
-  const { counterparty, amount, status, mark } = rowView(item)
+  const { counterparty, amount, status, mark, struck } = rowView(item)
   return (
     <ActivityRow
       counterparty={counterparty}
       amount={amount}
       status={status}
       mark={mark}
+      struck={struck}
       timestamp={rowTime(item.ts, now)}
       actions={
         url
