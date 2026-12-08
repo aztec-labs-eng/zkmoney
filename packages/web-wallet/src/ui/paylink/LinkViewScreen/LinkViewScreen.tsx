@@ -1,6 +1,5 @@
 import { useMemo } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { chainOf } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -60,8 +59,8 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
         {
           page: session.page,
           seed,
-          find: async (linkSeed, signal) => {
-            const { wallet, contractService } = await chainOf(session, signal)
+          needs: { wallet: session.wallet, contractService: session.contractService },
+          find: async (linkSeed, _signal, { wallet, contractService }) => {
             const params = await resolveShortPaylink(
               { node: wallet.node, contractService },
               linkSeed,

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { reviewRoot } from '../reviewRoot';
 import { StorageService } from '../storage/storageService';
 import { ReviewCommentController } from '../comments/commentController';
 import { ApplyRequest, ReviewThread, ThreadStage } from '../types';
@@ -52,7 +53,7 @@ export async function runStepThrough(
         return;
     }
 
-    const workspaceUri = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const workspaceUri = reviewRoot();
     const total = queue.length;
 
     for (let i = 0; i < total; i++) {

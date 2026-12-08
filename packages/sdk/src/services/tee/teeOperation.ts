@@ -457,7 +457,7 @@ export async function buildTeeOperation(
   const { wallet, node, paymentMethod } = ctx
   const fee = paymentMethod ? { paymentMethod } : undefined
 
-  // Time-perf benchmark TEE-leg span (docs/plans/2026-06-03-001, U3): only when the flag is on
+  // Time-perf benchmark TEE-leg span (internal-docs/plans/2026-06-03-001, U3): only when the flag is on
   // AND the caller threaded a benchmark operationId onto the ctx.
   const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
 

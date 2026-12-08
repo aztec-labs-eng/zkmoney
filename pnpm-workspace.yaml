@@ -24,7 +24,7 @@ packages:
   - packages/web-wallet
   - packages/marketing-web
   - packages/auth-web
-  - packages/desktop-download-web
+  - packages/docs
   - packages/design-system
   - packages/e2e-harness
   # The app e2e suites moved from Oxide, on Oxide's bridge e2e harness.

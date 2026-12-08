@@ -36,7 +36,7 @@ export type BackupFailureKind =
   | "first-passkey"
   /** The network has no route that adds a backup. */
   | "route-not-live"
-  /** The route that runs the change is not paying; the attempt is parked on it. */
+  /** The sweep that runs the change would not run; the attempt is parked on it. */
   | "route"
   /** The attempt's record is damaged. */
   | "corrupt"

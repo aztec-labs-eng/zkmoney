@@ -2,7 +2,7 @@
   "name": "local-pr-review",
   "displayName": "Local Review",
   "description": "Review your own code changes locally with inline comments — no GitHub or remote needed.",
-  "version": "0.7.15",
+  "version": "0.7.16",
   "publisher": "nventuro",
   "author": "Nicolás Venturo",
   "icon": "resources/icon.png",
@@ -151,6 +151,12 @@
         "title": "Set Review Base…",
         "category": "Local Review",
         "icon": "$(git-branch)"
+      },
+      {
+        "command": "localPrReview.setReviewWorktree",
+        "title": "Set Review Worktree…",
+        "category": "Local Review",
+        "icon": "$(repo)"
       },
       {
         "command": "localPrReview.applyAndClose",
@@ -335,6 +341,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "localPrReview.setReviewWorktree",
+          "when": "view == localPrReview.changedFiles",
+          "group": "navigation@0"
+        },
         {
           "command": "localPrReview.setReviewBase",
           "when": "view == localPrReview.changedFiles",

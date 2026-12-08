@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { reviewRoot } from '../reviewRoot';
 import { StorageService } from '../storage/storageService';
 import { stageOf } from '../stage';
 
@@ -14,7 +15,7 @@ export class ReviewFileDecorationProvider implements vscode.FileDecorationProvid
             return undefined;
         }
 
-        const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        const workspaceRoot = reviewRoot()?.fsPath;
         if (!workspaceRoot) {
             return undefined;
         }

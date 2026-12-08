@@ -51,7 +51,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { viewLink } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
 const { readLinkStatus } = await import("@obsidion/wallet-features/flows/paylink/linkStatus")
-const { fixed } = await import("@obsidion/front-core")
 const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
 const page = {
@@ -140,12 +139,9 @@ describe("viewLink's note read", () => {
     const aborted = new AbortController()
     // This suite has no sessionStorage, so the tab keeps nothing.
     const tabStash = { get: () => null, set: () => {}, remove: () => {} }
-    const session = {
-      page: { ...page, platform: { ...page.platform, storage: { tabStash } } },
-      wallet: fixed("wallet", {}),
-      contractService: fixed("contractService", {}),
-    }
-    const read = readLinkStatus(session as never, "frag", undefined, aborted.signal)
+    const session = { page: { ...page, platform: { ...page.platform, storage: { tabStash } } } }
+    const chain = { wallet: {}, contractService: {} }
+    const read = readLinkStatus(session as never, chain as never, "frag", undefined, aborted.signal)
     await new Promise((resolve) => setTimeout(resolve, 0))
     aborted.abort()
     expect(await read).toMatchObject({ missed: true, link: { status: "unclaimed" } })

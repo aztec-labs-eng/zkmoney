@@ -94,24 +94,45 @@ export async function resolveOxideIdentity(
     deps.reader.readFactoryImplementation(factory),
   )
 
+  const nameOf = readOncePerAddress((account: Address) =>
+    deps.reader.readNameOf(deps.registry, account),
+  )
+
   // Admission, not authentication: the portal's registry answer proves nothing, and the local prediction
   // assumes the factory clones its nonce-1 deployment. Only the name read below trusts anything.
   const bindsThisRegistry = async (generation: IdentityGeneration) => {
     if (!admissibleRollupVersions.has(generation.rollupVersion)) return false
-    if (!sameAddress(await registryBehind(generation.namePortal), deps.registry)) return false
+    // Both reads go out together. The factory's answer, or its failure, counts only once the
+    // portal names this registry.
+    const [registry, cloneTarget] = await Promise.allSettled([
+      registryBehind(generation.namePortal),
+      cloneTargetOf(generation.accountFactory),
+    ])
+    if (registry.status === "rejected") throw registry.reason
+    if (!sameAddress(registry.value, deps.registry)) return false
+    if (cloneTarget.status === "rejected") throw cloneTarget.reason
     return sameAddress(
-      await cloneTargetOf(generation.accountFactory),
+      cloneTarget.value,
       getContractAddress({ from: generation.accountFactory, nonce: 1n }),
     )
   }
 
+  // Every generation's L1 reads go out together; the loop below keeps the catalog's order.
+  const admissions = await Promise.all(
+    deps.catalog.map(async (generation) => {
+      if (!(await bindsThisRegistry(generation))) return undefined
+      const account = predictAccountAddressLocally(generation.accountFactory, bootstrap)
+      return { generation, account, nameHash: await nameOf(account) }
+    }),
+  )
+
   const verifiedByAccount = new Map<string, VerifiedOxideIdentity>()
   const named = new Map<string, Address>()
   let admitted = 0
-  for (const generation of deps.catalog) {
-    if (!(await bindsThisRegistry(generation))) continue
+  for (const admission of admissions) {
+    if (!admission) continue
     admitted += 1
-    const account = predictAccountAddressLocally(generation.accountFactory, bootstrap)
+    const { generation, account, nameHash } = admission
     const key = account.toLowerCase()
     const verified = verifiedByAccount.get(key)
     if (verified) {
@@ -120,9 +141,7 @@ export async function resolveOxideIdentity(
       if (generation.rollupVersion === deps.rollupVersion) verified.generations.push(generation)
       continue
     }
-    if (named.has(key)) continue
-    const nameHash = await deps.reader.readNameOf(deps.registry, account)
-    if (isZeroHash(nameHash)) continue
+    if (named.has(key) || isZeroHash(nameHash)) continue
     named.set(key, account)
     const record = await deps.reader.readUserRecord(await metadataRegistry(), account)
     if (!record || !admissibleRollupVersions.has(record.rollupVersion.toString())) continue

@@ -33,7 +33,7 @@ default.
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
 | `VITE_PROVE_TX_PERF_LOGS`                                    | `false`                              | `true` prints each transaction's `[Perf][ProveTx]` console line (request build, simulation, app and kernel witness, proof and total times); the e2e build turns it on                                                              |
 | `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces                                                                                                          |
-| `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the `vercel.json` rewrite (deployed) |
+| `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the deployed CloudFront service proxy |
 | `VITE_CONFIG_PROFILE_URL`                                    | unset (the build does not boot)      | the config profile to boot from — it serves the node, L1 RPC, account-service, XMTP and oxide values plus the contract snapshot; node and L1 RPC build overrides still win where set                                                |
 | `VITE_CONFIG_EXPECTED_PROFILE_ID`                            | unset                                | the `profileId` the fetched document must carry. Required whenever the URL is set (a URL that vouches for itself checks nothing); inert on its own                                                                                                  |
 
@@ -219,7 +219,7 @@ retargeting a tier is a settings change plus a redeploy.
 | `WEB_WALLET_PREDICATE_API_KEY`           | secret | `VITE_PREDICATE_API_KEY`           | a rate-limited Predicate key                                                                                           |
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | Predicate's chain name for the L1: `ethereum`, or `sepolia` on testnet                                                                                                 |
-| `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default rides the `vercel.json` rewrite, whose destination picks the Predicate tier |
+| `WEB_WALLET_PREDICATE_BASE_URL`          | var    | `VITE_PREDICATE_BASE_URL`          | leave unset — the `/svc/predicate` default uses the deployed service proxy, whose upstream selects the Predicate tier |
 | `WEB_WALLET_CONFIG_PROFILE_URL`          | var    | `VITE_CONFIG_PROFILE_URL`          | the published profile                                                                                                  |
 | `WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID`  | var    | `VITE_CONFIG_EXPECTED_PROFILE_ID`  | the id that document must carry — required with the URL                                                                |
 
@@ -336,10 +336,10 @@ without the flag carries none of it. Caveats and how to read a report:
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
    source, OPFS-sqlite storage, the MSK cached in the clear as a device key in the wallet
    **Database** (`webwallet.msk`) beside the session pointers (an accepted risk; see
-   `docs/account/secret-key.md`).
+   `internal-docs/account/secret-key.md`).
 
 ## Passkey RP policy
 
 `VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`, or the public host a local dev server is served at ([public URL](../../.claude/skills/run/public-url.md)). Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
 
-The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID` or `WEB_WALLET_CAMPAIGN_URL`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers and cached keys are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.
+The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID` or `WEB_WALLET_CAMPAIGN_URL`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers and cached keys are removed so disposable accounts can onboard again. See the [browser RP runbook](../../internal-docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.

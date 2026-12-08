@@ -3,7 +3,7 @@
 A spike: zk.money as a privacy plugin for the Ethereum Foundation's
 [Kohaku SDK](https://github.com/ethereum/kohaku). It covers shield, balance, private transfer and
 unshield. Name registration is out of scope. The findings are in
-[docs/proposals/kohaku-plugin.md](../../docs/proposals/kohaku-plugin.md).
+[internal-docs/proposals/kohaku-plugin.md](../../internal-docs/proposals/kohaku-plugin.md).
 
 `createZkMoneyPlugin(host, params)` returns a Kohaku `PluginInstance`. The wallet chooses the
 account and who pays for its L2 txs:

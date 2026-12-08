@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { reviewRoot } from "../reviewRoot";
 import { FileChange, CommitInfo } from "../types";
 import { GitService, DiffHunk } from "../git/gitService";
 import { StorageService } from "../storage/storageService";
@@ -777,7 +778,7 @@ export class FileChangeItem extends vscode.TreeItem {
     // resourceUri + no iconPath → the active file icon theme renders the
     // file-type icon (the VS Code SCM look). Status is shown by the
     // FileDecorationProvider (letter + colour), comments by its badge.
-    const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const workspaceRoot = reviewRoot();
     if (workspaceRoot) {
       this.resourceUri = vscode.Uri.joinPath(workspaceRoot, fp);
     }
