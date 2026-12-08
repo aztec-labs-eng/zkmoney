@@ -106,6 +106,26 @@ describe("depositExitOffer", () => {
     const recovered = { ...stuck, phase: "recovered" } as SipaDeposit
     expect(depositExitOffer(recovered, { ...retired, now: NOW })).toBeNull()
   })
+
+  it("offers a verified deposit only Recover: stuck past the clock, or one no sweep can move", () => {
+    const verified = { ...stuck, verified: { authorizations: [] } } as SipaDeposit
+    expect(depositExitOffer(verified, { now: stuck.startTime })).toBeNull()
+    expect(depositExitOffer(verified, { now: NOW })).toEqual({
+      reason: "stuck",
+      canSweep: false,
+      sweepable: false,
+      waiting: true,
+      action: "recover",
+    })
+    const unsweepable = { ...verified, phase: "recoverable" } as SipaDeposit
+    expect(depositExitOffer(unsweepable, { now: stuck.startTime })).toEqual({
+      reason: "unsweepable",
+      canSweep: false,
+      sweepable: false,
+      waiting: false,
+      action: "recover",
+    })
+  })
 })
 
 describe("depositDetailOffer", () => {
@@ -116,6 +136,11 @@ describe("depositDetailOffer", () => {
       canSweep: true,
       action: "sweep",
     })
+  })
+
+  it("offers no sweep for a verified deposit's funds still at the address", () => {
+    const verified = { ...fresh, verified: { authorizations: [] } } as SipaDeposit
+    expect(depositDetailOffer(verified, { now: NOW })).toBeNull()
   })
 
   it("offers nothing once the funds have left the address or never arrived", () => {
