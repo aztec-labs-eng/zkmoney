@@ -1,4 +1,4 @@
-import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
@@ -21,10 +21,16 @@ import {
   usePalette,
 } from "@obsidion/mobile-ds"
 import { copy as activityCopy } from "../../logic/activity/activity.copy"
-import { dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
+import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
-import { checkAmount, payRequest, shownAmount, type TagCheck } from "../../logic/pay/pay"
+import {
+  arrivalAsk,
+  checkAmount,
+  payRequest,
+  shownAmount,
+  type TagCheck,
+} from "../../logic/pay/pay"
 import {
   linkStanding,
   payeeOf,
@@ -40,10 +46,11 @@ import {
 import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
-import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
-import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
+import { useEngineReply } from "../../hooks/useEngineReply"
+import { shortAddress, l1WalletAt, withdrawCoin } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
+import { CoinPicker } from "../CoinPicker/CoinPicker"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -94,6 +101,8 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
+/** How often a shown price is read again: the page's swap quotes go stale as often. */
+const ARRIVAL_REFRESH_MS = 30_000
 
 /** A request's amount is what paying it sends, as on the web; one that names none is typed. */
 const fixedAmount = (to: PayTo) => {
@@ -184,24 +193,42 @@ export function PaySheet({
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
-  const quoted = useWithdrawQuote(engine, address)
-  const fee = quoted.quote?.valid ? quoted.quote.fee : undefined
+  const quoted = useEngineReply(engine, "quoteWithdrawal", address ? { address } : undefined)
+  const fee = quoted.value?.valid ? quoted.value.fee : undefined
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
-  const request = payRequest(
-    "send",
-    {
-      amount,
-      note,
-      target: to.kind,
-      tag: toTag ? to.tag : "",
-      ...(asked && { requestId: asked.id }),
-      ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
-      ...(address && { address }),
-      ...(fee && { fee }),
-    },
-    tag,
-    balance,
+  const offer = quoted.value?.valid ? quoted.value : undefined
+  /** The coin the person picked; the page's default until they pick one. */
+  const [picked, setPicked] = useState<WithdrawCoin | undefined>(
+    sent?.request.method === "withdraw" ? sent.request.params.coin : undefined,
   )
+  const coin = withdrawCoin(offer?.coins, picked)
+  const swapped = !!coin && coin !== "DAI"
+  // An address offered no coin takes no withdrawal.
+  const request =
+    coin &&
+    payRequest(
+      "send",
+      {
+        amount,
+        note,
+        target: to.kind,
+        tag: toTag ? to.tag : "",
+        ...(asked && { requestId: asked.id }),
+        ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
+        ...(address && { address, coin }),
+        ...(fee && { fee }),
+      },
+      tag,
+      balance,
+    )
+  // A swapped withdrawal shows what arrives whenever the form shows, so a failed attempt can send again.
+  const arriving = useEngineReply(
+    engine,
+    "quoteWithdrawalArrival",
+    arrivalAsk(request, waitingSince === undefined && !working),
+    ARRIVAL_REFRESH_MS,
+  )
+  const arrival = arriving.value
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
   // holds still, so the confirm starts there.
   const edit = (next: { amount: string; note: string }) => {
@@ -359,11 +386,23 @@ export function PaySheet({
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request}
+        ready={!!request && (!swapped || !!arrival)}
         onSubmit={onConfirm}
         footnote={
           demo
             ? copy.demo.note
+            : coin && swapped && request
+            ? arrival
+              ? fill(copy.address.arrives, {
+                  amount: coinAmount(arrival.atomic, arrival.decimals),
+                  coin,
+                  fee: feeText ?? "…",
+                })
+              : arrival === null
+              ? copy.address.swapBelowFee
+              : arriving.failure
+              ? fill(copy.address.note, { fee: feeText ?? "…" })
+              : fill(copy.address.pricing, { coin })
             : address
             ? fill(copy.address.note, { fee: feeText ?? "…" })
             : toTag
@@ -378,11 +417,28 @@ export function PaySheet({
             {...(toTag && { tag: to.tag })}
           />
         )}
+        {offer && (offer.coins.length > 1 || offer.etherfi) && (
+          <View style={styles.coins}>
+            {coin && <CoinPicker coins={offer.coins} coin={coin} onPick={setPicked} />}
+            {offer.etherfi && (
+              <Text variant="fine" tone="secondary">
+                {offer.coins.length > 0 ? copy.address.etherfi : copy.address.etherfiNone}
+              </Text>
+            )}
+          </View>
+        )}
         {quoted.failure && (
           <FailureMessage
             failure={quoted.failure}
             reports={engine.reports}
             onRetry={quoted.retry}
+          />
+        )}
+        {arriving.failure && (
+          <FailureMessage
+            failure={arriving.failure}
+            reports={engine.reports}
+            onRetry={arriving.retry}
           />
         )}
       </AmountForm>
@@ -670,6 +726,7 @@ const useStyles = themedStyles(({ color }) => ({
   slow: { alignItems: "center", gap: space[2] },
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },
+  coins: { gap: space[8] },
   qr: {
     alignSelf: "center",
     padding: space[16],

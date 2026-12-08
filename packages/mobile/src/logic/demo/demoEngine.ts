@@ -83,6 +83,11 @@ const DEMO_TOKENS = [
 /** The newest block, which nothing in the demo reads. */
 const BLOCK = 1_024
 
+/** A withdrawal's fee in the demo: $0.05. */
+const DEMO_WITHDRAW_FEE = BigInt("50000000000000000")
+/** From the balance's decimals to USDC's and USDT's six. Built from text, as `**` can't be. */
+const TO_SIX_DECIMALS = BigInt(`1${"0".repeat(DECIMALS - 6)}`)
+
 /** What the demo refuses: a sign-in, a sign-out and a passkey, which would reach a real account. */
 export const REFUSED: EngineFailure = {
   code: "demo.refused",
@@ -334,7 +339,17 @@ export function createDemoEngineClient(
       return { txHash, url: demoLink("paylink", id) }
     },
     // The demo has sent nowhere before, so every address is a first.
-    quoteWithdrawal: async () => ({ valid: true, fee: "50000000000000000", firstTime: true }),
+    quoteWithdrawal: async () => ({
+      valid: true,
+      fee: DEMO_WITHDRAW_FEE.toString(),
+      firstTime: true,
+      coins: ["DAI", "USDC", "USDT"],
+    }),
+    // A dollar for a dollar, less the fee, in USDC's and USDT's six decimals.
+    quoteWithdrawalArrival: async ({ amount }) => {
+      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE
+      return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
+    },
     async withdraw({ amount, address }) {
       const { txHash } = await pay("withdraw", { amount }, { address }, (ts, id) => ({
         id: `demo-withdrawal-${id}`,

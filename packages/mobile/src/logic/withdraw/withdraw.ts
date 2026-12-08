@@ -1,8 +1,18 @@
-import type { ActivityItem, EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineL1Wallet, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
 import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 
 /** An Ethereum address as pasted: 0x and 40 hex digits. `quoteWithdrawal` checks its checksum. */
 export const isEthAddress = (text: string) => /^0x[0-9a-fA-F]{40}$/.test(text)
+
+/**
+ * The coin a withdrawal arrives as: the one picked while the address takes it, else the first the
+ * page offers, which is its default. DAI until the page answers, and none when it offers none.
+ */
+export const withdrawCoin = (
+  offered: readonly WithdrawCoin[] | undefined,
+  picked?: WithdrawCoin,
+): WithdrawCoin | undefined =>
+  !offered ? "DAI" : picked && offered.includes(picked) ? picked : offered[0]
 
 /** `0x7a3F…e21C`, as the Paper design's Send to yourself names an address. */
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`

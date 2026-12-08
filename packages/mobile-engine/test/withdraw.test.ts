@@ -1,8 +1,24 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { memoryStore, type WithdrawalRecord } from "@obsidion/front-core/headless"
+import {
+  memoryStore,
+  type QueryEntry,
+  type SwapKey,
+  type SwapQuote,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
 import { getAddress, type Address } from "viem"
-import { describe, expect, it } from "vitest"
-import { quoteWithdrawal, type WithdrawQuoteDeps } from "../src/app/withdraw"
+import type { WithdrawCoin } from "../src/protocol"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  arrivalCommit,
+  ETHERFI_READ_WAIT_MS,
+  quoteWithdrawal,
+  quoteWithdrawalArrival,
+  withdrawalSwap,
+  type EtherfiReads,
+  type PayoutReads,
+  type WithdrawQuoteDeps,
+} from "../src/app/withdraw"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
 const PLAIN = getAddress(`0x${"0e".repeat(20)}`)
@@ -14,8 +30,39 @@ const EXECUTORS: Record<Address, { address: Address; fee: bigint; portal: Addres
   [STABLECOIN]: { address: STABLECOIN, fee: 25_000n, portal: PORTAL },
 }
 
-/** A deployment whose stablecoin and plain executors take different fees, and `records` sent before. */
-function deps(records: Partial<WithdrawalRecord>[] = []): WithdrawQuoteDeps {
+const MAINNET_DAI: Address = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+const TESTNET_DAI = getAddress(`0x${"0d".repeat(20)}`)
+const CASH = getAddress(`0x${"ca".repeat(20)}`)
+const SAVED = getAddress(`0x${"5a".repeat(20)}`)
+
+/** A page query entry that answers each read with `read`. */
+const answering = <T>(read: () => Promise<T>) => ({ read } as unknown as QueryEntry<T>)
+
+/** ether.fi knows `CASH` alone, and the book saves `SAVED` as an ether.fi Cash address. */
+const etherfi: EtherfiReads = {
+  book: {
+    all: async () =>
+      [
+        {
+          addressKind: "ethereum-l1",
+          address: SAVED.toLowerCase(),
+          l1Wallet: { provider: "etherfi" },
+        },
+      ] as never,
+  },
+  etherfiVerdict: (address) =>
+    answering(async () => ({ kind: address === CASH ? "confirmed" : "rejected" })),
+}
+
+/**
+ * A deployment whose stablecoin and plain executors take different fees, on `token`, and `records`
+ * sent before.
+ */
+function deps(
+  records: Partial<WithdrawalRecord>[] = [],
+  token = TESTNET_DAI,
+  reads = etherfi,
+): WithdrawQuoteDeps {
   return {
     chain: {
       withdrawalExecutorAt: (address: Address) => ({ read: async () => EXECUTORS[address] }),
@@ -24,17 +71,33 @@ function deps(records: Partial<WithdrawalRecord>[] = []): WithdrawQuoteDeps {
           plainWithdrawalExecutor: PLAIN,
           stablecoinWithdrawalExecutor: STABLECOIN,
           portal: PORTAL,
+          token,
         }),
       },
     } as never,
     withdrawals: memoryStore({ records: records as WithdrawalRecord[], hydrated: true }).readonly,
+    etherfi: reads,
   }
 }
 
 const unreachable: WithdrawQuoteDeps = {
   chain: { oxideTuple: { read: () => Promise.reject(new Error("read the chain")) } } as never,
   withdrawals: memoryStore({ records: [], hydrated: true }).readonly,
+  etherfi: {
+    book: { all: () => Promise.reject(new Error("read the book")) },
+    etherfiVerdict: () => answering(() => Promise.reject(new Error("read ether.fi"))),
+  },
 }
+
+/** ether.fi's read fails, and the book fails to read. */
+const unanswered: EtherfiReads = {
+  book: { all: () => Promise.reject(new Error("the book failed to read")) },
+  etherfiVerdict: () => answering(() => Promise.reject(new Error("both RPCs failed"))),
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe("quoteWithdrawal", () => {
   it.each([
@@ -52,6 +115,7 @@ describe("quoteWithdrawal", () => {
         valid: true,
         fee: (25_000n + WITHDRAW_RELAYER_TIP).toString(),
         firstTime: true,
+        coins: ["DAI"],
       })
     },
   )
@@ -68,5 +132,131 @@ describe("quoteWithdrawal", () => {
     ["a withdrawal to another address", true, [{ recipient: PLAIN, phase: "done" }]],
   ])("with %s, the quote's first time is %s", async (_, firstTime, records) => {
     expect(await quoteWithdrawal(deps(records), { address: TO })).toMatchObject({ firstTime })
+  })
+
+  it.each<[string, Address, Address, EtherfiReads, object]>([
+    ["a deployment that swaps nothing", TESTNET_DAI, TO, etherfi, { coins: ["DAI"] }],
+    [
+      "a deployment that swaps nothing, to an ether.fi Cash address",
+      TESTNET_DAI,
+      CASH,
+      etherfi,
+      { coins: [], etherfi: true },
+    ],
+    ["mainnet DAI's deployment", MAINNET_DAI, TO, etherfi, { coins: ["DAI", "USDC", "USDT"] }],
+    [
+      "mainnet DAI's deployment, to an address ether.fi says is Cash",
+      MAINNET_DAI,
+      CASH,
+      etherfi,
+      { coins: ["USDC", "USDT"], etherfi: true },
+    ],
+    [
+      "mainnet DAI's deployment, to a saved ether.fi Cash address ether.fi fails to answer for",
+      MAINNET_DAI,
+      SAVED,
+      { ...etherfi, etherfiVerdict: unanswered.etherfiVerdict },
+      { coins: ["USDC", "USDT"], etherfi: true },
+    ],
+    [
+      "mainnet DAI's deployment, when neither the book nor ether.fi answers",
+      MAINNET_DAI,
+      CASH,
+      unanswered,
+      { coins: ["DAI", "USDC", "USDT"] },
+    ],
+  ])("offers the coins on %s", async (_, token, address, reads, offer) => {
+    const quote = await quoteWithdrawal(deps([], token, reads), { address })
+    expect(quote).toMatchObject(offer)
+    expect("etherfi" in quote).toBe("etherfi" in offer)
+  })
+
+  it("takes an address ether.fi answers for too late as not ether.fi's", async () => {
+    vi.useFakeTimers()
+    const late = { ...etherfi, etherfiVerdict: () => answering(() => new Promise<never>(() => {})) }
+    const quote = quoteWithdrawal(deps([], MAINNET_DAI, late), { address: CASH })
+    await vi.advanceTimersByTimeAsync(ETHERFI_READ_WAIT_MS)
+    const answered = await quote
+    expect(answered).toMatchObject({ coins: ["DAI", "USDC", "USDT"] })
+    expect("etherfi" in answered).toBe(false)
+  })
+})
+
+const PRICE = { relayerTip: 0n, amountOut: 24_870_000n, decimals: 6 }
+const BURN = 25n * 10n ** 18n
+/** A price for `BURN` alone, as the fee leaves nothing of a smaller burn. */
+const priced = async (_: Address, amount: bigint) => (amount === BURN ? PRICE : undefined)
+const noPrice = () => Promise.reject(new Error("read a price"))
+
+describe("withdrawalSwap", () => {
+  const offering =
+    (...coins: WithdrawCoin[]): PayoutReads["coins"] =>
+    async () =>
+      coins
+
+  it.each([
+    ["DAI", undefined],
+    ["USDC", PRICE],
+    ["USDT", PRICE],
+  ] as const)("commits a withdrawal arriving as %s to %o", async (coin, commit) => {
+    // DAI reads no price: it goes as the account holds it.
+    const reads = {
+      arrival: coin === "DAI" ? noPrice : priced,
+      coins: offering("DAI", "USDC", "USDT"),
+    }
+    expect(await withdrawalSwap(reads, TO, BURN, coin)).toEqual(commit)
+  })
+
+  it.each<[string, WithdrawCoin[], WithdrawCoin]>([
+    ["USDC where the deployment pays DAI alone", ["DAI"], "USDC"],
+    ["DAI to a saved ether.fi Cash address", ["USDC", "USDT"], "DAI"],
+  ])("refuses %s before reading a price", async (_, offered, coin) => {
+    const reads = { arrival: noPrice, coins: offering(...offered) }
+    await expect(withdrawalSwap(reads, TO, BURN, coin)).rejects.toMatchObject({
+      code: "invariant",
+    })
+  })
+
+  it("refuses a swap the fee leaves nothing of, before any burn", async () => {
+    const reads = { arrival: priced, coins: offering("DAI", "USDC") }
+    await expect(withdrawalSwap(reads, TO, 1n, "USDC")).rejects.toMatchObject({
+      code: "withdraw.swapFeeUnavailable",
+    })
+  })
+})
+
+describe("quoteWithdrawalArrival", () => {
+  it.each([
+    ["the price", BURN, { atomic: "24870000", decimals: 6 }],
+    ["nothing when the fee leaves nothing to swap", 1n, null],
+  ])("shows %s", async (_, amount, shown) => {
+    expect(
+      await quoteWithdrawalArrival(priced, { address: TO_LOWER, coin: "USDC" }, amount),
+    ).toEqual(shown)
+  })
+
+  it("refuses an address that fails its checksum without reading a price", async () => {
+    const ask = { address: "0x8ba1f109551bd432803012645Ac136ddd64DBA72", coin: "USDT" as const }
+    await expect(quoteWithdrawalArrival(noPrice, ask, BURN)).rejects.toMatchObject({
+      code: "invariant",
+    })
+  })
+})
+
+describe("arrivalCommit", () => {
+  const fee = { swapRelayerTip: 0n, floorAtomic: 25_000n } as SwapQuote["fee"]
+  /** The page's quotes: an estimate for `BURN` alone, as the fee leaves nothing of a smaller burn. */
+  const swapQuote = (key: SwapKey) =>
+    answering<SwapQuote>(async () =>
+      key.amountAtomic === BURN
+        ? { fee, estimate: { amountOut: PRICE.amountOut, decimals: PRICE.decimals } }
+        : { fee },
+    )
+
+  it.each([
+    ["the estimate with its swap's relayer tip", BURN, PRICE],
+    ["nothing when the fee leaves nothing to swap", 1n, undefined],
+  ])("commits to %s", async (_, amount, commit) => {
+    expect(await arrivalCommit(swapQuote, TO, amount, "USDC")).toEqual(commit)
   })
 })
