@@ -114,8 +114,10 @@
 .buddy::after {
   right: 7px;
 }
+/* Paper 4SX-1: two 7x4 arches, their 2px strokes inside the box. */
 .tab[data-line="safe"] .buddy::before,
 .tab[data-line="safe"] .buddy::after {
+  box-sizing: border-box;
   top: 10px;
   width: 7px;
   height: 4px;

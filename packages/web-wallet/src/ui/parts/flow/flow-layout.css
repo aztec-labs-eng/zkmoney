@@ -245,15 +245,4 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     background: rgba(var(--ink-rgb), 0.04);
     box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
   }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__open {
-    flex-wrap: wrap;
-  }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__text {
-    flex-basis: 150px;
-  }
-  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .zkm-notification-row__title {
-    white-space: normal;
-    overflow: visible;
-    overflow-wrap: anywhere;
-  }
 }

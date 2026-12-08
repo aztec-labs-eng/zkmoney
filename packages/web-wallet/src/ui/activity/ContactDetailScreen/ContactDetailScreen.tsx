@@ -2,9 +2,14 @@ import { amountError, decimalInput, parseAmount } from "../../parts/format"
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { useOpenDeposit } from "../../deposit/useOpenDeposit"
+import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
+import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
+import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"
+import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { useActivationFirst } from "../../shell/useActivationFirst"
 import type { Address } from "viem"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
+import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import {
@@ -132,9 +137,10 @@ function ContactDetail() {
   const navigate = useNavigate()
   const openDeposit = useOpenDeposit()
   const activationFirst = useActivationFirst()
+  const demo = session.page.demo.active()
   const guard = useScreenFlow(
     {
-      state: useActionState(session, session.page.demo.active()),
+      state: useActionState(session, demo),
       page: session.page,
       openMigrationDialog,
     },
@@ -219,6 +225,11 @@ function ContactDetail() {
     [thread],
   )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
+  const withdrawOpen = useActionVerdict(session, "withdraw", demo) === "open"
+  const bridge = useBridgeOutRoutes()
+  const savedWallets = useSavedL1WalletList(Infinity).wallets
+  const [withdrawing, setWithdrawing] = useState(false)
+  const [depositing, setDepositing] = useState(false)
   const [depositDetail, setDepositDetail] = useState<{
     record: SipaDeposit
     amount: string
@@ -531,18 +542,26 @@ function ContactDetail() {
       onClick={() => setMenuOpen(!menuOpen)}
     />
   )
+  const toWallet = {
+    recipient: entry.address as Address,
+    name: entry.name,
+    atAmount: true,
+    ...(kind === "app" && { etherfi: true }),
+  }
+  // The withdrawal opens over this page. When it waits on something first (a refund, a move, a
+  // backup, a tag), the route's gate says what.
   const withdraw = () =>
     guard("withdraw", () =>
-      navigate("/withdraw", {
-        state: {
-          withdraw: {
-            recipient: entry.address as Address,
-            name: entry.name,
-            atAmount: true,
-            ...(kind === "app" && { etherfi: true }),
-          },
-        } satisfies WithdrawLocationState,
-      }),
+      withdrawOpen
+        ? setWithdrawing(true)
+        : navigate("/withdraw", { state: { withdraw: toWallet } satisfies WithdrawLocationState }),
+    )
+  // The deposit opens over this page too, unless an owed registration sends it elsewhere.
+  const deposit = () =>
+    guard("deposit", () =>
+      selectDepositRoute(session.owedRegistration.get()) === "/deposit"
+        ? setDepositing(true)
+        : openDeposit(),
     )
   const barActions = (
     <>
@@ -684,7 +703,7 @@ function ContactDetail() {
               title={copy.actions.deposit}
               buttonStyle="secondary"
               style={{ flex: 1 }}
-              onClick={() => guard("deposit", () => openDeposit())}
+              onClick={deposit}
             />
             <PrimaryGradientButton
               title={copy.actions.withdraw}
@@ -916,6 +935,24 @@ function ContactDetail() {
           row={txDetail.row}
           note={txDetail.note}
           onClose={() => setTxDetail(undefined)}
+        />
+      )}
+      {withdrawing && bridge.routesKnown && (
+        <WithdrawFlow
+          entry={toWallet}
+          routes={bridge.routes}
+          l1ChainId={session.page.config.l1ChainId}
+          onClose={() => setWithdrawing(false)}
+        />
+      )}
+      {depositing && (
+        <DepositScreen
+          over={{
+            saved: savedWallets.find(
+              (w) => w.address.toLowerCase() === entry.address.toLowerCase(),
+            ),
+            onClose: () => setDepositing(false),
+          }}
         />
       )}
       {depositDetail && (
