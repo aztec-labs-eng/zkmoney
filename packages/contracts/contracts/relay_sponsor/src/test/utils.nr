@@ -1,4 +1,4 @@
-use crate::{config::{Config, MAX_ENTRIES, RelayEntry}, RelaySponsor};
+use crate::{config::{CHANGE_DELAY, Config, TipCaps}, RelaySponsor};
 use aztec::{
     protocol::address::{AztecAddress, EthAddress},
     test::helpers::test_environment::{DeployOptions, TestEnvironment},
@@ -13,25 +13,24 @@ pub global VAULT: Field = 0x7000000000000000000000000000000000000001;
 pub global SWEEPER: Field = 0x5000000000000000000000000000000000000001;
 pub global ADAPTER: Field = 0x5000000000000000000000000000000000000002;
 
+// `setup` sponsors `SWEEP_SELECTOR` of `SWEEPER`, with `MAX_GAS_LIMIT`, and no function of `ADAPTER`.
 pub global SWEEP_SELECTOR: u32 = 0xdeadbeef;
 pub global ADAPTER_SELECTOR: u32 = 0xcafe0001;
-
-// The entries of the config, by index.
-pub global SWEEP: u32 = 0;
-pub global ADAPTER_CALL: u32 = 1;
-pub global EMPTY_ENTRY: u32 = 2;
+pub global MAX_GAS_LIMIT: u64 = 300_000;
 
 pub struct Setup {
     pub env: TestEnvironment,
     pub sponsor: AztecAddress,
     pub ledger: AztecAddress,
+    pub admin: AztecAddress,
     pub alice: AztecAddress,
     pub bob: AztecAddress,
 }
 
-/// A funded sponsor on a ledger, with nobody subscribed.
+/// A funded sponsor on a ledger. Its gas limit and tip caps are in effect, and nobody is subscribed.
 pub unconstrained fn setup() -> Setup {
     let mut env = TestEnvironment::new();
+    let admin = env.create_light_account();
     let alice = env.create_light_account();
     let bob = env.create_light_account();
 
@@ -42,21 +41,18 @@ pub unconstrained fn setup() -> Setup {
         )
         .without_initializer();
 
-    let mut entries = [
-        RelayEntry {
-            target: EthAddress::zero(),
-            selector: 0,
-            max_gas_limit: 0,
-            max_tip_gas: 0,
-            max_latency_tip_gas: 0,
-        }; MAX_ENTRIES
-    ];
-    entries[SWEEP] = sweep_entry();
-    entries[ADAPTER_CALL] = adapter_entry();
-    let config = Config { ledger, entries, allowance: ALLOWANCE, refill_period: REFILL_PERIOD };
+    let config = Config { ledger, admin, allowance: ALLOWANCE, refill_period: REFILL_PERIOD };
     let sponsor = env.deploy("RelaySponsor").with_public_initializer(
-        alice,
-        RelaySponsor::interface().constructor(config),
+        admin,
+        RelaySponsor::interface().constructor(config, tip_caps()),
+    );
+    env.call_public(
+        admin,
+        RelaySponsor::at(sponsor).set_max_gas_limit(
+            EthAddress::from_field(SWEEPER),
+            SWEEP_SELECTOR,
+            MAX_GAS_LIMIT,
+        ),
     );
 
     let message = env.send_l1_to_l2_message(
@@ -67,7 +63,8 @@ pub unconstrained fn setup() -> Setup {
     );
     env.call_private(alice, RelayLedger::at(ledger).credit(sponsor, FUNDING, message));
 
-    Setup { env, sponsor, ledger, alice, bob }
+    env.mine_block_at(env.last_block_timestamp() + CHANGE_DELAY);
+    Setup { env, sponsor, ledger, admin, alice, bob }
 }
 
 /// `sender` subscribes `user`.
@@ -91,26 +88,27 @@ pub unconstrained fn ledger_balance(setup: Setup) -> u128 {
     setup.env.view_public(RelayLedger::at(setup.ledger).balance_of(setup.sponsor))
 }
 
-/// The sweeper's `sweep`, with no latency tip.
-pub fn sweep_entry() -> RelayEntry {
-    RelayEntry {
-        target: EthAddress::from_field(SWEEPER),
-        selector: SWEEP_SELECTOR,
-        max_gas_limit: 300_000,
-        max_tip_gas: 50_000,
-        max_latency_tip_gas: 0,
-    }
+/// A sweep that is due an hour from now.
+pub unconstrained fn sweep_params(setup: Setup, salt: Field) -> RelayParams {
+    params_for(
+        SWEEPER,
+        SWEEP_SELECTOR,
+        setup.env.last_block_timestamp() + 3600,
+        salt,
+    )
 }
 
-/// A function of the adapter, which may carry a latency tip.
-pub fn adapter_entry() -> RelayEntry {
-    RelayEntry {
-        target: EthAddress::from_field(ADAPTER),
-        selector: ADAPTER_SELECTOR,
-        max_gas_limit: 300_000,
-        max_tip_gas: 50_000,
-        max_latency_tip_gas: 100_000,
-    }
+/// Alice requests the relay of `params`, with no arguments.
+pub unconstrained fn relay(setup: Setup, params: RelayParams) -> Field {
+    setup.env.call_private(
+        setup.alice,
+        RelaySponsor::at(setup.sponsor).relay_16_fields(setup.alice, params, [0; 16]),
+    )
+}
+
+/// The tip caps that the sponsor is deployed with.
+pub fn tip_caps() -> TipCaps {
+    TipCaps { max_relay_tip: 500_000, max_latency_tip: 1_000_000 }
 }
 
 /// A request that costs 2,100,000: 200,000 gas at 10 AZTEC each, and a relay tip of 100,000.

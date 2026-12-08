@@ -1,8 +1,8 @@
 use crate::{
     RelaySponsor,
     test::utils::{
-        ADAPTER_SELECTOR, ALLOWANCE, allowance_of, EMPTY_ENTRY, FUNDING, ledger_balance, params_for,
-        REFILL_PERIOD, REQUEST_COST, Setup, setup, subscribe, SWEEP, SWEEP_SELECTOR, SWEEPER,
+        ADAPTER, ADAPTER_SELECTOR, ALLOWANCE, allowance_of, FUNDING, ledger_balance, params_for,
+        REFILL_PERIOD, REQUEST_COST, Setup, setup, subscribe, sweep_params, SWEEP_SELECTOR, SWEEPER,
     },
 };
 use aztec::protocol::address::AztecAddress;
@@ -10,10 +10,6 @@ use relay_ledger_contract::relay::{RelayParams, RelayRequest};
 
 unconstrained fn deadline(setup: Setup) -> u64 {
     setup.env.last_block_timestamp() + 3600
-}
-
-unconstrained fn sweep_params(setup: Setup, salt: Field) -> RelayParams {
-    params_for(SWEEPER, SWEEP_SELECTOR, deadline(setup), salt)
 }
 
 /// `sender` requests a sweep that `user` pays for.
@@ -25,12 +21,7 @@ unconstrained fn sweep(
 ) -> Field {
     setup.env.call_private(
         sender,
-        RelaySponsor::at(setup.sponsor).relay_16_fields(
-            user,
-            sweep_params(setup, salt),
-            [0; 16],
-            SWEEP,
-        ),
+        RelaySponsor::at(setup.sponsor).relay_16_fields(user, sweep_params(setup, salt), [0; 16]),
     )
 }
 
@@ -82,7 +73,7 @@ unconstrained fn pays_for_a_call_with_a_precondition() {
 
     let request_id = setup.env.call_private(
         setup.alice,
-        RelaySponsor::at(setup.sponsor).relay_16_fields(setup.alice, params, [0; 16], SWEEP),
+        RelaySponsor::at(setup.sponsor).relay_16_fields(setup.alice, params, [0; 16]),
     );
 
     assert_eq(allowance_of(setup, setup.alice), ALLOWANCE - REQUEST_COST);
@@ -98,35 +89,35 @@ unconstrained fn pays_for_every_args_size() {
 
     let _ = setup.env.call_private(
         alice,
-        sponsor.relay_16_fields(alice, cheap_sweep_params(setup, 1), [7; 16], SWEEP),
+        sponsor.relay_16_fields(alice, cheap_sweep_params(setup, 1), [7; 16]),
     );
     let _ = setup.env.call_private(
         alice,
-        sponsor.relay_32_fields(alice, cheap_sweep_params(setup, 2), [7; 32], SWEEP),
+        sponsor.relay_32_fields(alice, cheap_sweep_params(setup, 2), [7; 32]),
     );
     let _ = setup.env.call_private(
         alice,
-        sponsor.relay_64_fields(alice, cheap_sweep_params(setup, 3), [7; 64], SWEEP),
+        sponsor.relay_64_fields(alice, cheap_sweep_params(setup, 3), [7; 64]),
     );
     let _ = setup.env.call_private(
         alice,
-        sponsor.relay_128_fields(alice, cheap_sweep_params(setup, 4), [7; 128], SWEEP),
+        sponsor.relay_128_fields(alice, cheap_sweep_params(setup, 4), [7; 128]),
     );
     let _ = setup.env.call_private(
         alice,
-        sponsor.relay_256_fields(alice, cheap_sweep_params(setup, 5), [7; 256], SWEEP),
+        sponsor.relay_256_fields(alice, cheap_sweep_params(setup, 5), [7; 256]),
     );
     let _ = setup.env.call_private(
         alice,
-        sponsor.relay_512_fields(alice, cheap_sweep_params(setup, 6), [7; 512], SWEEP),
+        sponsor.relay_512_fields(alice, cheap_sweep_params(setup, 6), [7; 512]),
     );
     let _ = setup.env.call_private(
         alice,
-        sponsor.relay_1024_fields(alice, cheap_sweep_params(setup, 7), [7; 1024], SWEEP),
+        sponsor.relay_1024_fields(alice, cheap_sweep_params(setup, 7), [7; 1024]),
     );
     let _ = setup.env.call_private(
         alice,
-        sponsor.relay_2048_fields(alice, cheap_sweep_params(setup, 8), [7; 2048], SWEEP),
+        sponsor.relay_2048_fields(alice, cheap_sweep_params(setup, 8), [7; 2048]),
     );
 
     assert_eq(allowance_of(setup, setup.alice), ALLOWANCE - 8 * 200_000);
@@ -201,46 +192,26 @@ unconstrained fn fails_to_spend_the_allowance_of_another_user() {
     let _ = sweep(setup, setup.bob, setup.alice, 1);
 }
 
-#[test(should_fail_with = "selector does not match the entry")]
-unconstrained fn fails_on_a_function_that_the_entry_does_not_list() {
+#[test(should_fail_with = "call is not sponsored")]
+unconstrained fn fails_on_another_selector_of_a_sponsored_target() {
     let setup = setup();
     subscribe(setup, setup.alice);
     let params = params_for(SWEEPER, ADAPTER_SELECTOR, deadline(setup), 1);
 
     let _ = setup.env.call_private(
         setup.alice,
-        RelaySponsor::at(setup.sponsor).relay_16_fields(setup.alice, params, [0; 16], SWEEP),
+        RelaySponsor::at(setup.sponsor).relay_16_fields(setup.alice, params, [0; 16]),
     );
 }
 
-#[test(should_fail_with = "entry not configured")]
-unconstrained fn fails_on_an_empty_entry_slot() {
+#[test(should_fail_with = "call is not sponsored")]
+unconstrained fn fails_on_a_sponsored_selector_of_another_target() {
     let setup = setup();
     subscribe(setup, setup.alice);
+    let params = params_for(ADAPTER, SWEEP_SELECTOR, deadline(setup), 1);
 
     let _ = setup.env.call_private(
         setup.alice,
-        RelaySponsor::at(setup.sponsor).relay_16_fields(
-            setup.alice,
-            sweep_params(setup, 1),
-            [0; 16],
-            EMPTY_ENTRY,
-        ),
-    );
-}
-
-#[test(should_fail)]
-unconstrained fn fails_on_an_entry_index_out_of_range() {
-    let setup = setup();
-    subscribe(setup, setup.alice);
-
-    let _ = setup.env.call_private(
-        setup.alice,
-        RelaySponsor::at(setup.sponsor).relay_16_fields(
-            setup.alice,
-            sweep_params(setup, 1),
-            [0; 16],
-            8,
-        ),
+        RelaySponsor::at(setup.sponsor).relay_16_fields(setup.alice, params, [0; 16]),
     );
 }

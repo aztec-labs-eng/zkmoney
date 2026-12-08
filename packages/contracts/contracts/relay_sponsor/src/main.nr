@@ -1,6 +1,5 @@
 pub mod allowance;
 pub mod config;
-pub mod policy;
 mod test;
 
 use aztec::macros::aztec;
@@ -15,39 +14,62 @@ use aztec::macros::aztec;
 /// Anyone can subscribe, with as many addresses as they make. So the allowance bounds what one address spends, and
 /// only the contract's balance on the ledger bounds what the contract pays in all.
 ///
-/// The contract forwards a request to the ledger only if the config lists its L1 function (`RelayEntry` in
-/// config.nr). It checks nothing else of the call.
+/// The contract forwards a request to the ledger only if the admin sponsors its L1 function: the function has a gas
+/// limit in `max_gas_limits`. The contract checks nothing else of the call. The admin also sets the most that a
+/// request can tip its relayer (`TipCaps`). A change of either takes effect an hour later.
 ///
 /// Only a user's keys can nullify their allowance note, so no function looks at the caller. A call works from the
 /// user's account and from a fee-paying contract that dispatches it.
 ///
-/// Nothing can change the config and nothing can withdraw the balance. Fund the contract in small amounts.
+/// Nothing can change the config or withdraw the balance. Fund the contract in small amounts.
 #[aztec]
 pub contract RelaySponsor {
     use crate::{
         allowance::{AllowanceNote, refresh_allowance_note, spendable_at},
-        config::Config,
-        policy::approve,
+        config::{CHANGE_DELAY, Config, TipCaps},
     };
     use aztec::{
         macros::{functions::{external, initializer, internal}, storage::storage},
         messages::delivery::MessageDelivery,
-        protocol::address::AztecAddress,
-        state_vars::{Owned, PrivateMutable, PublicImmutable},
+        protocol::address::{AztecAddress, EthAddress},
+        state_vars::{DelayedPublicMutable, Map, Owned, PrivateMutable, PublicImmutable},
     };
     use fpc_lib::bounded_anchor_timestamp;
-    use relay_ledger_contract::{relay::RelayParams, RelayLedger};
+    use relay_ledger_contract::{relay::{RelayParams, RelayRequest}, RelayLedger};
 
     #[storage]
     struct Storage<Context> {
         config: PublicImmutable<Config, Context>,
+        // The most gas that a request for an L1 function can ask for.
+        // L1 contract address -> function selector -> max gas limit
+        max_gas_limits: Map<EthAddress, Map<u32, DelayedPublicMutable<u64, CHANGE_DELAY, Context>, Context>, Context>,
+        tip_caps: DelayedPublicMutable<TipCaps, CHANGE_DELAY, Context>,
         allowances: Owned<PrivateMutable<AllowanceNote, Context>, Context>,
     }
 
     #[external("public")]
     #[initializer]
-    fn constructor(config: Config) {
+    fn constructor(config: Config, tip_caps: TipCaps) {
         self.storage.config.initialize(config);
+        self.storage.tip_caps.schedule_value_change(tip_caps);
+    }
+
+    /// Sets the tip caps. They take effect `CHANGE_DELAY` later.
+    #[external("public")]
+    fn set_tip_caps(tip_caps: TipCaps) {
+        assert(self.msg_sender() == self.storage.config.read().admin, "caller is not the admin");
+        self.storage.tip_caps.schedule_value_change(tip_caps);
+    }
+
+    /// Sets the most gas that a request for the function `selector` of `target` can ask for. Zero stops paying for
+    /// the function. The limit takes effect `CHANGE_DELAY` later.
+    ///
+    /// The target and selector are all that the contract checks of a call. So sponsor only a function that is safe
+    /// to call with any arguments: one that checks its own.
+    #[external("public")]
+    fn set_max_gas_limit(target: EthAddress, selector: u32, max_gas_limit: u64) {
+        assert(self.msg_sender() == self.storage.config.read().admin, "caller is not the admin");
+        self.storage.max_gas_limits.at(target).at(selector).schedule_value_change(max_gas_limit);
     }
 
     /// Gives `user` a full allowance. It works once per address, and only with the keys of `user`.
@@ -69,103 +91,96 @@ pub contract RelaySponsor {
 
     // Each function below requests the relay of an L1 call from the ledger, pays for it from `user`'s allowance and
     // returns the request id. There is one function per size of `args` of the ledger, and a request uses the
-    // smallest that holds its arguments. `params` and `args` are the ledger's, and `args` passes through
-    // unread. `entry_index` names the entry of the config that lists the call.
+    // smallest that holds its arguments. `params` and `args` are the ledger's, and `args` passes through unread.
 
     #[external("private")]
-    fn relay_16_fields(
-        user: AztecAddress,
-        params: RelayParams,
-        args: [Field; 16],
-        entry_index: u32,
-    ) -> Field {
-        let ledger = self.internal._pay(user, params, entry_index);
+    fn relay_16_fields(user: AztecAddress, params: RelayParams, args: [Field; 16]) -> Field {
+        let ledger = self.internal._consume_allowance(user, params);
         self.call(RelayLedger::at(ledger).request_relay_16_fields(params, args))
     }
 
     #[external("private")]
-    fn relay_32_fields(
-        user: AztecAddress,
-        params: RelayParams,
-        args: [Field; 32],
-        entry_index: u32,
-    ) -> Field {
-        let ledger = self.internal._pay(user, params, entry_index);
+    fn relay_32_fields(user: AztecAddress, params: RelayParams, args: [Field; 32]) -> Field {
+        let ledger = self.internal._consume_allowance(user, params);
         self.call(RelayLedger::at(ledger).request_relay_32_fields(params, args))
     }
 
     #[external("private")]
-    fn relay_64_fields(
-        user: AztecAddress,
-        params: RelayParams,
-        args: [Field; 64],
-        entry_index: u32,
-    ) -> Field {
-        let ledger = self.internal._pay(user, params, entry_index);
+    fn relay_64_fields(user: AztecAddress, params: RelayParams, args: [Field; 64]) -> Field {
+        let ledger = self.internal._consume_allowance(user, params);
         self.call(RelayLedger::at(ledger).request_relay_64_fields(params, args))
     }
 
     #[external("private")]
-    fn relay_128_fields(
-        user: AztecAddress,
-        params: RelayParams,
-        args: [Field; 128],
-        entry_index: u32,
-    ) -> Field {
-        let ledger = self.internal._pay(user, params, entry_index);
+    fn relay_128_fields(user: AztecAddress, params: RelayParams, args: [Field; 128]) -> Field {
+        let ledger = self.internal._consume_allowance(user, params);
         self.call(RelayLedger::at(ledger).request_relay_128_fields(params, args))
     }
 
     #[external("private")]
-    fn relay_256_fields(
-        user: AztecAddress,
-        params: RelayParams,
-        args: [Field; 256],
-        entry_index: u32,
-    ) -> Field {
-        let ledger = self.internal._pay(user, params, entry_index);
+    fn relay_256_fields(user: AztecAddress, params: RelayParams, args: [Field; 256]) -> Field {
+        let ledger = self.internal._consume_allowance(user, params);
         self.call(RelayLedger::at(ledger).request_relay_256_fields(params, args))
     }
 
     #[external("private")]
-    fn relay_512_fields(
-        user: AztecAddress,
-        params: RelayParams,
-        args: [Field; 512],
-        entry_index: u32,
-    ) -> Field {
-        let ledger = self.internal._pay(user, params, entry_index);
+    fn relay_512_fields(user: AztecAddress, params: RelayParams, args: [Field; 512]) -> Field {
+        let ledger = self.internal._consume_allowance(user, params);
         self.call(RelayLedger::at(ledger).request_relay_512_fields(params, args))
     }
 
     #[external("private")]
-    fn relay_1024_fields(
-        user: AztecAddress,
-        params: RelayParams,
-        args: [Field; 1024],
-        entry_index: u32,
-    ) -> Field {
-        let ledger = self.internal._pay(user, params, entry_index);
+    fn relay_1024_fields(user: AztecAddress, params: RelayParams, args: [Field; 1024]) -> Field {
+        let ledger = self.internal._consume_allowance(user, params);
         self.call(RelayLedger::at(ledger).request_relay_1024_fields(params, args))
     }
 
     #[external("private")]
-    fn relay_2048_fields(
-        user: AztecAddress,
-        params: RelayParams,
-        args: [Field; 2048],
-        entry_index: u32,
-    ) -> Field {
-        let ledger = self.internal._pay(user, params, entry_index);
+    fn relay_2048_fields(user: AztecAddress, params: RelayParams, args: [Field; 2048]) -> Field {
+        let ledger = self.internal._consume_allowance(user, params);
         self.call(RelayLedger::at(ledger).request_relay_2048_fields(params, args))
     }
 
-    /// Checks the request against the config's entry at `entry_index`, takes its cost from `user`'s allowance, and
-    /// returns the ledger. Only the keys of `user` can nullify the note, and that is what authorizes the spend.
+    /// Checks the request against the gas limit of its L1 function and the tip caps, and takes its maximum cost
+    /// from `user`'s allowance. Returns the ledger to send the request to.
+    ///
+    /// Only the keys of `user` can nullify the note, and that is what authorizes the request.
     #[internal("private")]
-    fn _pay(user: AztecAddress, params: RelayParams, entry_index: u32) -> AztecAddress {
+    fn _consume_allowance(user: AztecAddress, params: RelayParams) -> AztecAddress {
         let config = self.storage.config.read();
-        let cost = approve(params, config.entries[entry_index]);
+        let max_gas_limit =
+            self.storage.max_gas_limits.at(params.target).at(params.selector).get_current_value();
+        let tip_caps = self.storage.tip_caps.get_current_value();
+
+        assert(max_gas_limit != 0, "call is not sponsored");
+        assert(params.gas_limit <= max_gas_limit, "gas limit above the cap");
+        // The relayer gets a tip in full, on top of the gas that it spent. A user who relays their own request
+        // keeps it, so the caps are what a user can take out of an allowance per request.
+        assert(params.relay_tip <= tip_caps.max_relay_tip, "relay tip above the cap");
+        assert(params.latency_tip <= tip_caps.max_latency_tip, "latency tip above the cap");
+        // The vault refunds an unclaimed request only after its latency deadline, and the ledger bounds only
+        // `deadline`.
+        assert(
+            (params.latency_tip == 0) | (params.latency_deadline <= params.deadline),
+            "latency deadline after the deadline",
+        );
+
+        // The request that the ledger builds. Its maximum cost is what the ledger debits.
+        let max_cost = RelayRequest {
+            app: self.address,
+            target: params.target,
+            selector: params.selector,
+            args_hash: params.args_hash,
+            has_precondition: params.precondition_message.is_some(),
+            gas_limit: params.gas_limit,
+            max_aztec_per_gas: params.max_aztec_per_gas,
+            relay_tip: params.relay_tip,
+            deadline: params.deadline,
+            latency_tip: params.latency_tip,
+            latency_deadline: params.latency_deadline,
+            salt: params.salt,
+        }
+            .max_cost();
 
         let anchor_ts = bounded_anchor_timestamp(self.context);
         self
@@ -175,7 +190,7 @@ pub contract RelaySponsor {
             .replace(|note| {
                 refresh_allowance_note(
                     note,
-                    cost,
+                    max_cost,
                     anchor_ts,
                     config.allowance,
                     config.refill_period,
@@ -207,6 +222,18 @@ pub contract RelaySponsor {
         } else {
             0
         }
+    }
+
+    /// The gas limit in effect now for the function `selector` of `target`. Zero: the contract does not pay for it.
+    #[external("utility")]
+    unconstrained fn get_max_gas_limit(target: EthAddress, selector: u32) -> pub u64 {
+        self.storage.max_gas_limits.at(target).at(selector).get_current_value()
+    }
+
+    /// The tip caps in effect now.
+    #[external("utility")]
+    unconstrained fn get_tip_caps() -> pub TipCaps {
+        self.storage.tip_caps.get_current_value()
     }
 
     #[external("utility")]
