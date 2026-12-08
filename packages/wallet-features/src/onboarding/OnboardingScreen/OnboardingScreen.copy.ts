@@ -15,10 +15,8 @@ export default {
   drawFailed: "Couldn't pick a tag for you. Try again.",
   retryEnter: "Retry entering wallet",
   claimFailed: "The claim could not be completed. Activate account to try again.",
-  passkeyMismatch:
-    "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
   passkeyNotOffered:
-    "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
+    "Couldn't find your passkey on this device. Use the device you signed up on, or check status here.",
   ticketPaused:
     "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet.",
   activate: "Activate account",

@@ -55,7 +55,7 @@ const quotes =
 const flush = () => vi.advanceTimersByTimeAsync(0)
 /** A view offering the option. */
 const offer = async (load: (signal: AbortSignal) => Promise<FasterWithdrawalQuote>) => {
-  const entry = fasterOffers(testQuery(), load, () => Date.now())
+  const entry = fasterOffers(testQuery(), {}, load, () => Date.now())
   entry.subscribe(() => {})
   await flush()
   return entry
@@ -129,7 +129,7 @@ describe("fasterOffers", () => {
   })
 
   it("quotes again at once for a view that opens on an offer two refreshes old", async () => {
-    const entry = fasterOffers(testQuery(), quotes(1_200), () => Date.now())
+    const entry = fasterOffers(testQuery(), {}, quotes(1_200), () => Date.now())
     entry.subscribe(() => {})()
     await flush()
     await vi.advanceTimersByTimeAsync(SWAP_QUOTE_MAX_AGE_MS)
@@ -214,7 +214,7 @@ describe("shownOffer", () => {
     const seconds = createClock(1_000, wall)
     let calls = 0
     const load = () => (++calls === 1 ? quotes(1_200)() : new Promise<never>(() => {}))
-    const entry = fasterOffers(testQuery(), load, wall)
+    const entry = fasterOffers(testQuery(), {}, load, wall)
     entry.subscribe(() => {})
     await flush()
     await vi.advanceTimersByTimeAsync(SWAP_QUOTE_MAX_AGE_MS - 1_000)

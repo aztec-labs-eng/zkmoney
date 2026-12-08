@@ -6,7 +6,7 @@ import type { WalletState } from "../../../src/logic/engineClient/engineClient.t
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 30,
+  protocol: 33,
   build: "b",
   network: "staging",
   threads: true,
@@ -36,8 +36,8 @@ const opened = (ago: number, balance?: true): WalletState => ({
   },
 })
 const NO_WALLET = {
-  code: "account.unlockFailed",
-  refusal: { name: "NoWalletForPasskeyError", message: "Try the passkey you signed up with." },
+  code: "passkey.noWallet",
+  refusal: { name: "passkey.noWallet", message: "Try the passkey you signed up with." },
 }
 const NOT_UPGRADED = {
   code: "identity.unverified",

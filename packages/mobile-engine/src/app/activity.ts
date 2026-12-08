@@ -42,7 +42,6 @@ import {
   depositRow,
   linkRow,
   requestRow,
-  tagPurchaseAmount,
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
@@ -357,17 +356,6 @@ export function activityItems(
           },
         ]
       }
-      case "tagPurchase":
-        return [
-          {
-            ...base,
-            title: copy.counterparty.tagPurchase,
-            amount: tagPurchaseAmount(item),
-            ...fundingTx(item.record),
-            kind: "tagPurchase",
-            tag: item.tag,
-          },
-        ]
       case "withdrawal": {
         // The page sends only plain withdrawals. The web's other burns list there.
         if (item.intent) return []

@@ -213,8 +213,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
         rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
       }),
-      getTuple: () => tuple,
-      oxideClient: () => contracts.getOxideClient(),
+      tuple: chain.oxideTuple,
+      outOfDate: chain.outOfDate,
     })
     const resolveTag = (tag: string) => chain.resolveTag(tag, { fresh: false, signIn: false })
     const session = await openAccountSession(ctx.page, {

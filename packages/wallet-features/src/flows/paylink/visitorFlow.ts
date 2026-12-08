@@ -5,7 +5,6 @@
  * this tab began, or into the signup a link sent the visitor here for.
  */
 import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
 import {
   UNREAD,
   chainSeconds,
@@ -43,10 +42,7 @@ const NAME_SCHEDULE = {
 }
 
 /** The session the visitor page opens in, with the page's ticket offer and this tab's stash. */
-export type VisitorSession = Pick<
-  Session,
-  "wallet" | "contractService" | "registrations" | "withdrawals"
-> &
+export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
   Pick<TicketDevice, "device"> & {
     linkVouchers: ReturnType<typeof linkVouchers>
     page: {
@@ -105,8 +101,6 @@ export function openVisitorFlow(
 ): VisitorFlow {
   const { tabStash } = session.page.platform.storage
   const decimals = tokenDecimalsForNetwork(session.page.config.network)
-  /** The wallet and the contracts were built: the voucher read's deadline bounds the read alone. */
-  let built = false
   /** The link as the page shows it: past its window once the chain's time says so. */
   const shown = () =>
     withExpiry(linkPage.get().link ?? opened, chainSeconds(session.page.chainClock.get()))
@@ -146,14 +140,14 @@ export function openVisitorFlow(
   }
 
   /**
-   * Holds the voucher read once the link's status reads are over and the wallet and the contracts
-   * are built, with the token the page's own read had found then: the voucher read skips its own
-   * read of the note, and a token found later doesn't start it again.
+   * Holds the voucher read once the link's status reads are over, with the token the page's own
+   * read had found then: the voucher read skips its own read of the note, and a token found later
+   * doesn't start it again.
    */
   const holdVoucher = () => {
     const link = shown()
     const { statusSettled } = linkPage.get()
-    const can = link.status === "unclaimed" && statusSettled && built
+    const can = link.status === "unclaimed" && statusSettled
     if (can === !!state.get().voucher) return
     offVoucher()
     offVoucher = () => {}
@@ -283,16 +277,6 @@ export function openVisitorFlow(
         dispatch({ type: "voucher", read: null })
         dropTicketIntent()
       })
-      void bestEffort(
-        "unknown",
-        Promise.all([session.wallet.ready(signal), session.contractService.ready(signal)]).then(
-          () => {
-            if (signal.aborted) return
-            built = true
-            react()
-          },
-        ),
-      )
       react()
     },
   }

@@ -5,7 +5,7 @@
  * the app + services + shutdown and never calls listen; main() listens only when
  * run directly. This is what makes it testable by the local-anvil harness.
  *
- * One sub-service: the domain signer, gated by the bootstrap-key credential (registration-fee.md).
+ * One sub-service: the domain signer, gated by the bootstrap-key credential.
  * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback, and the golden
  * ticket's token, Aztec node and paylink class ids) comes from the config profile named by
  * CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.

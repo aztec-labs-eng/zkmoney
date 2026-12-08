@@ -1,5 +1,5 @@
 /**
- * Registration-by-deposit payload encoding (registration-fee.md §SIPA / §Registry).
+ * Registration-by-deposit payload encoding.
  *
  * `registrationData` is the registration intent's `intentData`: `abi.encode(bytes recordData,
  * uint256 fee, bytes32 recipientCommitment, bytes32 namePortalRecipient)`,

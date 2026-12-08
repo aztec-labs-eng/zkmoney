@@ -14,7 +14,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { checkAccount } from '../lib/aws_param_helpers.js';
+import { checkAccount, entryFor, resolve } from '../lib/aws_param_helpers.js';
 import {
   address,
   bytes32,
@@ -40,27 +40,81 @@ export function operatorAddress(value: unknown, what: string): Address {
 export const serialize = (value: unknown): string =>
   JSON.stringify(value, (_, item) => (typeof item === 'bigint' ? item.toString() : item), 2) + '\n';
 
+// The env.json aliases that hold an environment keystore's JSON and its password, such as NAME_OWNER_KEYSTORE's.
+export function keystoreFields(name: string): { keystore: string; password: string } {
+  const entry = entryFor(name);
+  requireValue(
+    entry.name === name && entry.kind === 'ethereum-keystore' && entry.scope === 'environment',
+    `${name} is not an environment keystore`,
+  );
+  const fields = Object.entries(entry.fields && !Array.isArray(entry.fields) ? entry.fields : {});
+  const keystore = fields.find(([, field]) => field === 'keystore')?.[0];
+  const password = fields.find(([, field]) => field === 'password')?.[0];
+  requireValue(keystore && password, `${name} has no keystore and password fields`);
+  return { keystore, password };
+}
+
 export function parseArguments(args: string[], command: string) {
   const [file, directory, ...flags] = args;
   let write = false;
   let secret: string | undefined;
+  let keystore: string | undefined;
   for (let i = 0; i < flags.length; i++) {
     if (flags[i] === '--write' && !write) {
       write = true;
     } else if (flags[i] === '--key-secret' && !secret) {
       secret = stringField(flags[++i], 'key secret', /\S/);
+    } else if (flags[i] === '--keystore' && !keystore) {
+      keystore = stringField(flags[++i], 'keystore entry', /\S/);
+      keystoreFields(keystore);
     } else {
       throw new Error(`unknown or repeated option: ${flags[i]}`);
     }
   }
-  requireValue(file && directory, `usage: ${command} CONFIG_JSON OUTPUT_DIRECTORY [--write] [--key-secret SECRET_ID]`);
+  requireValue(!(secret && keystore), 'use either --key-secret or --keystore');
+  requireValue(
+    file && directory,
+    `usage: ${command} CONFIG_JSON OUTPUT_DIRECTORY [--write] [--keystore ENTRY | --key-secret SECRET_ID]`,
+  );
   const input = record(parseJson(readFileSync(file), 'operator configuration'), 'operator configuration');
-  return { input, directory: requireIgnoredOutput(directory), write, secret };
+  return { input, directory: requireIgnoredOutput(directory), write, secret, keystore };
 }
 
-function signerKey(secret: string | undefined, directory: string): Hex {
+function decryptKeystore(keystore: string, password: string, directory: string): string | undefined {
+  const file = path.join(directory, 'signer-keystore.json');
+  writeFileSync(file, keystore, { mode: 0o600 });
+  try {
+    const output = execFileSync(
+      'cast',
+      ['wallet', 'decrypt-keystore', '--keystore-dir', directory, path.basename(file)],
+      {
+        env: { ...process.env, CAST_UNSAFE_PASSWORD: password },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    return /0x[0-9a-fA-F]{64}/.exec(output)?.[0];
+  } catch {
+    throw new Error('cannot decrypt the signer keystore');
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+
+function signerKey(secret: string | undefined, keystore: string | undefined, directory: string): Hex {
   let value = process.env.OPERATOR_PRIVATE_KEY;
-  if (secret) {
+  if (keystore) {
+    requireValue(!value, 'use either OPERATOR_PRIVATE_KEY or --keystore');
+    const environment = deployEnvironment();
+    checkAccount(environment.name);
+    const fields = keystoreFields(keystore);
+    const loaded = resolve(environment.name, undefined, [fields.keystore, fields.password]);
+    value = decryptKeystore(
+      stringField(loaded.get(fields.keystore)?.value, fields.keystore),
+      stringField(loaded.get(fields.password)?.value, fields.password),
+      directory,
+    );
+  } else if (secret) {
     requireValue(!value, 'use either OPERATOR_PRIVATE_KEY or --key-secret');
     const environment = deployEnvironment();
     checkAccount(environment.name);
@@ -84,41 +138,32 @@ function signerKey(secret: string | undefined, directory: string): Hex {
     value = stringField(response.SecretString, 'signer secret value');
     if (value.trim().startsWith('{')) {
       const stored = record(parseJson(value, 'signer keystore secret'), 'signer keystore secret');
-      const keystore = path.join(directory, 'signer-keystore.json');
-      writeFileSync(keystore, stringField(stored.keystore, 'keystore'), { mode: 0o600 });
-      try {
-        const output = execFileSync(
-          'cast',
-          ['wallet', 'decrypt-keystore', '--keystore-dir', directory, 'signer-keystore.json'],
-          {
-            env: { ...process.env, CAST_UNSAFE_PASSWORD: stringField(stored.password, 'keystore password') },
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'pipe'],
-          },
-        );
-        value = /0x[0-9a-fA-F]{64}/.exec(output)?.[0];
-      } catch {
-        throw new Error('cannot decrypt the signer keystore');
-      } finally {
-        rmSync(keystore, { force: true });
-      }
+      value = decryptKeystore(
+        stringField(stored.keystore, 'keystore'),
+        stringField(stored.password, 'keystore password'),
+        directory,
+      );
     }
   }
   const text = value?.trim();
   return stringField(
     text && !text.startsWith('0x') ? `0x${text}` : text,
-    'OPERATOR_PRIVATE_KEY or signer secret',
+    'OPERATOR_PRIVATE_KEY, --keystore or --key-secret',
     bytes32,
   ) as Hex;
+}
+
+// ETH_RPC_URL, else the environment's L1_RPC_URL.
+function l1Rpc(environment: string): string {
+  if (process.env.ETH_RPC_URL) return process.env.ETH_RPC_URL;
+  checkAccount(environment);
+  return stringField(resolve(environment, undefined, ['L1_RPC_URL']).get('L1_RPC_URL')?.value, 'L1_RPC_URL');
 }
 
 export class OperationJournal {
   private readonly file: string;
   private readonly state: Json;
-  constructor(
-    readonly directory: string,
-    context: Json,
-  ) {
+  constructor(readonly directory: string, context: Json) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.file = path.join(directory, 'operation.json');
     try {
@@ -208,7 +253,7 @@ export async function operatorContext(args: string[], command: string) {
   const options = parseArguments(args, command);
   const environment = deployEnvironment();
   const signer = operatorAddress(options.input.signer, 'signer');
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  const rpc = l1Rpc(environment.name);
   const client = createPublicClient({ transport: http(rpc, { retryCount: 0 }) });
   requireValue((await client.getChainId()) === environment.chain.chainId, 'L1 RPC is on another chain');
   requireValue(
@@ -245,7 +290,9 @@ export async function operatorContext(args: string[], command: string) {
   }
   let account: ReturnType<typeof privateKeyToAccount> | undefined;
   try {
-    account = options.write ? privateKeyToAccount(signerKey(options.secret, options.directory)) : undefined;
+    account = options.write
+      ? privateKeyToAccount(signerKey(options.secret, options.keystore, options.directory))
+      : undefined;
     requireValue(!account || sameAddress(account.address, signer), 'signing key does not match the configured signer');
   } catch (error) {
     release();

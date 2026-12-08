@@ -13,7 +13,7 @@ import type { WalletState } from "../../../src/logic/engineClient/engineClient.t
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 30,
+  protocol: 33,
   build: "b",
   network: "staging",
   threads: true,
@@ -28,8 +28,8 @@ const BROKEN: WalletState = { ...page, wallet: "failed", failure: { code: "confi
 const ASKED = asking(NOW - 4_000)
 const CLOSED = afterSignIn(undefined)
 const NO_WALLET: EngineFailure = {
-  code: "account.unlockFailed",
-  refusal: { name: "NoWalletForPasskeyError", message: "Try the passkey you signed up with." },
+  code: "passkey.noWallet",
+  refusal: { name: "passkey.noWallet", message: "Try the passkey you signed up with." },
 }
 const NONE: EngineFailure = { code: "passkey.none" }
 const NOT_UPGRADED: EngineFailure = {

@@ -211,13 +211,6 @@ export function rowView(item: ActivityItem): RowView {
           status: badge(item.label) ?? (item.tag ? registered : undefined),
           avatar: { icon: "arrow-down-circle" },
         }
-      case "tagPurchase":
-        return {
-          counterparty,
-          amount,
-          status: { label: fill(copy.tag, { tag: item.tag }), tone: "paid" },
-          avatar: { icon: "at" },
-        }
       case "withdrawal":
         return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
       case "savingsMove":
@@ -246,8 +239,6 @@ export function sheetHead(
     const route = item.move === "in" ? copy.route.in : copy.route.out
     return { title: item.title, ...(vault && { subtitle: fill(route, { vault }) }) }
   }
-  if (item.kind === "tagPurchase")
-    return { title: item.title, subtitle: fill(copy.subtitle, { tag: item.tag }) }
   if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
   if (item.kind === "withdrawal")
     return {

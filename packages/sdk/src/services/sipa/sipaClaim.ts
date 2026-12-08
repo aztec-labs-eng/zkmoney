@@ -38,7 +38,7 @@ import {
 } from "@obsidion/l1-contracts/sipa_recovery.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
 import { isIntentDeployArgs } from "./sipaGeneration.js"
-import { readSipaPortalTerms, type SipaRoute } from "../../oxide/portal/sipaPortalTerms.js"
+import { readSipaRouteFee, type SipaRoute } from "../../oxide/portal/sipaPortalTerms.js"
 import { readSipaEvents, type SipaEvent } from "@obsidion/app-client/sipa_event_calls.js"
 import type { PrivateEventFilter, Wallet } from "@aztec-labs/aztec.js/wallet"
 import { OxideTokenContract } from "@obsidion/contracts"
@@ -380,7 +380,7 @@ export async function readDepositFee(
   publicClient: PublicClient,
   route: SipaRoute,
 ): Promise<bigint> {
-  return (await readSipaPortalTerms(publicClient, route)).depositFee
+  return (await readSipaRouteFee(publicClient, route)).depositFee
 }
 
 /** The L1 transaction target + calldata for a recipient-self-sweep. */

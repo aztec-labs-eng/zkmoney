@@ -2,7 +2,7 @@
  * The bridge between the wallet page and the app that hosts it. Types only, with no package
  * imports: the app sits outside the workspace and reads these files through a path in its
  * tsconfig. Each area types its state and requests in `protocol/<area>.ts`, and this file joins
- * them (docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
+ * them (internal-docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
  * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
 import type {
@@ -89,17 +89,21 @@ export type * from "./protocol/withdraw"
  * Version 27 adds `reportPageLoss`, which reports a page the phone ended while the kept account opened.
  * Version 28 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
  * the `savingsMove` Activity item, a move between the wallet and Savings.
- * Version 30 adds the money on its way into Savings, `savings.arriving`, and to a `savingsMove` item
+ * Version 32 drops the `tagPurchase` Activity item: a deposit that registered the account's @tag
+ * is one row with what reached the balance, as the web's activity is since main's #5093. A
+ * failure's `refusal` is named by its `passkey.*` code, since main's #4984 made passkey refusals
+ * error codes. Versions 29 to 31 were held by open PRs when it landed.
+ * Version 33 adds the money on its way into Savings, `savings.arriving`, and to a `savingsMove` item
  * its `vault`, its time left (`eta`), its `fee`, when it landed (`endedAt`), and the web wallet that
  * recovers a move an old version left unfinished (`recovery`).
  */
-export type ProtocolVersion = 30
+export type ProtocolVersion = 33
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
   code: string
   detail?: string
-  /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
+  /** A passkey refusal: its `passkey.*` code, and the wallet's own words for it, shown as they are. */
   refusal?: { name: string; message: string }
   /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
   passkeyWritten?: true

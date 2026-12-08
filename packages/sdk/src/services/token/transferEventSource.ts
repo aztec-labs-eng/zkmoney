@@ -164,7 +164,6 @@ export function createWalletSyncSource(deps: {
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
-      await deps.prepareToken()
       const { events, projection, anchorBlock } = await deps.wallet.getPrivateEventsSnapshot<
         TransferEvent,
         WalletBalanceRead
@@ -177,7 +176,7 @@ export function createWalletSyncSource(deps: {
           scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
         },
         deps.readBalances,
-        opts,
+        { ...opts, prepare: deps.prepareToken },
       )
       return {
         events: await decodeEvents(events, deps.contractService),

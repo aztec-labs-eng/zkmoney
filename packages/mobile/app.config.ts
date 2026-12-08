@@ -5,9 +5,9 @@ import { versionCode } from "./plugins/androidRelease.js"
  * Each build of the app. `icons` are its app icons (scripts/brand-assets.mjs), so the two builds
  * look different on one phone. `uploadCertificate` is the SHA-256 of the key that signs the
  * variant's bundles for Google Play, the only key its release build signs with. `linkHosts` are
- * the apex and the wallet host whose links open the app (docs/mobile/README.md, "Links").
+ * the apex and the wallet host whose links open the app (internal-docs/mobile/README.md, "Links").
  * `zkmoneyApi` is zkmoney-api on the variant's tier, which names the oldest build that may still
- * run, and `stores` are the variant's own pages that the Update screen opens (docs/mobile/README.md,
+ * run, and `stores` are the variant's own pages that the Update screen opens (internal-docs/mobile/README.md,
  * "Mandatory updates").
  */
 export const VARIANTS = {
@@ -100,7 +100,7 @@ const config: ExpoConfig = {
       NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
       // On iOS 26 and later a payment runs on past the background time as a continued processing
       // task, one identifier each. The mode may be unneeded, which a phone has yet to show
-      // (docs/mobile/README.md, "Leaving the app").
+      // (internal-docs/mobile/README.md, "Leaving the app").
       UIBackgroundModes: ["processing"],
       BGTaskSchedulerPermittedIdentifiers: [`${bundleIdentifier}.work.*`],
     },

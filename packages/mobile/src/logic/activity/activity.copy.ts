@@ -18,8 +18,6 @@ export const copy = {
   moved: "Moved",
   /** Where a Savings move went, under its sheet's title, as Paper's S4 words it. */
   route: { in: "Wallet to {vault}", out: "{vault} to Wallet" },
-  /** The tag a tag purchase bought, as the web's row badges it. */
-  tag: "@{tag}",
   expiry: {
     none: "--",
     expired: "Expired",

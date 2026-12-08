@@ -61,8 +61,8 @@ const charged = (record: Pick<BackupRotationRecord, "fundings">, ops: OperationI
   fundingInFlight(record, ops) || record.fundings.some((f) => fundingState(f, ops) === "swept")
 
 /**
- * The add waits, before charging anything, for the sweep to be paid at today's gas: the route
- * check before publishing and funding parked it.
+ * The add waits, before charging anything, for its sweep to run again: the route check before
+ * publishing and funding parked it.
  */
 export const waitsOnGas = (
   record: Pick<BackupRotationRecord, "phase" | "attention" | "suspended" | "fundings">,
@@ -77,7 +77,7 @@ export const waitsOnGas = (
 const WAITING: ReadonlySet<BackupRotationPhase> = new Set(["funded", "swept", "installed"])
 
 export interface BackupAddTiming {
-  /** Past its time by {@link BACKUP_ADD_DELAYED_AFTER_MS}, or held until the route pays again. */
+  /** Past its time by {@link BACKUP_ADD_DELAYED_AFTER_MS}, or held until its sweep runs again. */
   delayed: boolean
 }
 
