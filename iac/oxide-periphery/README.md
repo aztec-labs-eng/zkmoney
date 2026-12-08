@@ -8,6 +8,7 @@ The AWS root for one zk.money deploy target. The Oxide periphery covers every co
 | --- | --- | --- | --- | --- |
 | `dev` | `v6-dev` | `537528034684` | `zkmoney-dev` | `zkmoney-tfstate-dev` |
 | `devnext` | `devnext` | `537528034684` | `zkmoney-dev` | `zkmoney-tfstate-dev` |
+| `zkmc` | `global-dev` | `537528034684` | `zkmoney-dev` | `zkmoney-tfstate-dev` |
 | `staging` | `v6-staging` | `482881544723` | `zkmoney-staging` | `obsidion-tfstate-staging` |
 | `prod` | `v6-prod` | `478111025638` | `zkmoney-prod` | `obsidion-tfstate-prod` |
 
@@ -64,6 +65,6 @@ The same root and state hold the target's resolver gateway, relayers, L1 observe
 Apply the tier's account root first. Its `oxide_periphery_deploy_role_arns` output has each target's role. Then create the GitHub environment `oxide-periphery-<target>` with:
 
 - required reviewers, so no run deploys before the switch-over;
-- a deployment branch rule: `next` for `oxide-periphery-devnext`, and `main` for the others;
+- a deployment branch rule: `next` for `oxide-periphery-devnext`, `stepan/zkmc` for `oxide-periphery-zkmc`, and `main` for the others;
 - the variable `AWS_DEPLOYMENT_ROLE_ARN`, set to the environment's role ARN;
 - the variable `AWS_REGION`, set to `eu-west-2`.

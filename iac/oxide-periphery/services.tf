@@ -65,6 +65,7 @@ module "oxide_periphery" {
   resolver_gateway_capacity = {
     dev     = { reserved_concurrency = 60, provisioned_concurrency = 0, api_rate_limit = 5, api_burst_limit = 10 }
     devnext = { reserved_concurrency = 60, provisioned_concurrency = 0, api_rate_limit = 5, api_burst_limit = 10 }
+    zkmc    = { reserved_concurrency = 60, provisioned_concurrency = 0, api_rate_limit = 5, api_burst_limit = 10 }
     staging = { reserved_concurrency = 60, provisioned_concurrency = 0, api_rate_limit = 5, api_burst_limit = 10 }
     prod    = { reserved_concurrency = 100, provisioned_concurrency = 14, api_rate_limit = 5, api_burst_limit = 50 }
   }[var.environment]
