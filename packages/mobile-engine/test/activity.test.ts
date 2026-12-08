@@ -3,8 +3,10 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  type BridgeInRecord,
   type ChainTime,
   type ContactRow,
+  type EnsNames,
   type FeedItem,
   type FeedSources,
   type PaylinkRecord,
@@ -33,6 +35,20 @@ const ZERO = `0x${"00".repeat(32)}`
 const ZERO_L1 = `0x${"00".repeat(20)}` as const
 const DAI = 10n ** 18n
 const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
+
+/** ENS primary names by lowercase address, each read already; the rest have none. */
+const ens =
+  (names: Record<string, string>): EnsNames =>
+  (address) => {
+    const value = names[address.toLowerCase()] ?? null
+    return {
+      name: "ensName",
+      get: () => ({ status: "ready", value, refreshing: false }),
+      subscribe: () => () => {},
+      read: async () => value,
+      refresh: () => {},
+    } as unknown as ReturnType<EnsNames>
+  }
 /** The name wallet-features gives the row of a link this account sent. */
 const SENT_LINK = "Sent via paylink"
 
@@ -249,6 +265,43 @@ describe("activityItems", () => {
     expect(unfunded).not.toHaveProperty("from")
   })
 
+  describe("where the page reads bridge fills", () => {
+    const RELAYER = `0x${"5e".repeat(20)}` as const
+    const SENDER = `0x${"6a".repeat(20)}` as const
+    const DEPOSITOR = `0x${"7b".repeat(20)}` as const
+    const named = (item: FeedItem) =>
+      activityItems([item], url, undefined, undefined, undefined, undefined, {
+        readsFills: true,
+        names: {},
+      })[0]
+
+    it("names no wallet while the deposit's funding is unread: a bridge's relayer may have sent it", () => {
+      expect(named(deposit({ phase: "funded", walletAddress: RELAYER }))).not.toHaveProperty("from")
+    })
+
+    it("names the sender of a plain transfer", () => {
+      const plain = deposit({ phase: "claimed", funding: "plain", fundingFromAddress: SENDER })
+      expect(named(plain)).toMatchObject({ kind: "deposit", from: SENDER })
+    })
+
+    it("names a bridged deposit's depositor, never the relayer that filled it", () => {
+      const filled = { phase: "claimed", funding: "bridge", fundingFromAddress: RELAYER } as const
+      const bridgeIn = { depositor: DEPOSITOR } as BridgeInRecord
+      const withBridgeIn = { ...deposit(filled), bridgeIn } as FeedItem
+      expect(named(withBridgeIn)).toMatchObject({ kind: "deposit", from: DEPOSITOR })
+      expect(named(deposit(filled))).not.toHaveProperty("from")
+    })
+
+    it("names none for a direct migration deposit, which the upgrade made", () => {
+      const direct = deposit({
+        phase: "claimed",
+        direct: { recipientCommitment: "0x01" },
+        walletAddress: SENDER,
+      })
+      expect(named(direct)).not.toHaveProperty("from")
+    })
+  })
+
   it("sends a deposit no sweep can move to the web wallet, with the address it sits at, once it can be recovered", () => {
     const sipaAddress = `0x${"87".repeat(20)}` as const
     const web = "https://wallet.test"
@@ -455,6 +508,23 @@ describe("a withdrawal", () => {
     expect(unnamed).toMatchObject({ title: sentWith })
   })
 
+  it("takes the wallet's ENS name where the user saved none", () => {
+    const ensName = "alice.eth"
+    const sentWith = "Sent with"
+    const savedName = "Savings wallet"
+    const titled = (item: FeedItem, contacts: ContactRow[] = []) =>
+      activityItems([item], url, { rows: [], contacts }, undefined, undefined, undefined, {
+        readsFills: false,
+        names: { [L1_WALLET]: ensName },
+      })[0]
+    const checksummed = L1_WALLET.toUpperCase().replace("0X", "0x") as `0x${string}`
+    const toChecksummed = withdrawal() as Extract<FeedItem, { kind: "withdrawal" }>
+    const sentTo = { ...toChecksummed, record: { ...toChecksummed.record, recipient: checksummed } }
+    expect(titled(sentTo)).toMatchObject({ title: ensName, address: checksummed })
+    expect(titled(withdrawal(sentWith))).toMatchObject({ title: sentWith })
+    expect(titled(withdrawal(), [saved(savedName)])).toMatchObject({ title: savedName })
+  })
+
   it("lists by when it was sent or mined, not by the release the feed sorted it by", () => {
     const between = transfer(
       "in",
@@ -523,7 +593,12 @@ describe("openActivity", () => {
   const opened = (
     links: PaylinkRecord[],
     operations: never[] = [],
-    account: { deposits?: SipaDeposit[]; tag?: string; registrations?: RegistrationRef[] } = {},
+    account: {
+      deposits?: SipaDeposit[]
+      tag?: string
+      registrations?: RegistrationRef[]
+      names?: Record<string, string>
+    } = {},
   ) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
     const activity = openActivity({
@@ -536,6 +611,8 @@ describe("openActivity", () => {
       nodeUrl: "https://node.test",
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
+      readsFills: false,
+      ensName: ens(account.names ?? {}),
       chainClock: chainClock.readonly,
       clock: memoryStore(1).readonly,
       savings: memoryStore({}).readonly,
@@ -549,6 +626,21 @@ describe("openActivity", () => {
     off()
     return item
   }
+
+  it("lists the ENS name of each wallet a deposit came from, once read, by lowercase address", () => {
+    const funder = `0x${"4D".repeat(20)}`
+    const unnamed = `0x${"8e".repeat(20)}`
+    const funded = (sipaAddress: string, walletAddress: string) =>
+      ({ sipaAddress, phase: "claimed", amount: "1", startTime: 1, walletAddress } as SipaDeposit)
+    const { activity } = opened([], [], {
+      deposits: [funded("0xs1", funder), funded("0xs2", unnamed)],
+      names: { [funder.toLowerCase()]: "bob.eth" },
+    })
+    const off = activity.list.subscribe(() => {})
+    expect(activity.list.get().ensNames).toEqual({ [funder.toLowerCase()]: "bob.eth" })
+    off()
+    expect(opened([]).activity.list.get()).not.toHaveProperty("ensNames")
+  })
 
   it("offers a made link's cancel only once it has read the chain's time", () => {
     const { activity, chainClock } = opened([made])
@@ -670,6 +762,8 @@ describe("openActivity", () => {
       nodeUrl: "https://node.test",
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts,
+      readsFills: false,
+      ensName: ens({}),
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
@@ -709,6 +803,8 @@ describe("openActivity", () => {
       nodeUrl: "https://node.test",
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts,
+      readsFills: false,
+      ensName: ens({}),
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,

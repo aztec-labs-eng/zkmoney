@@ -15,6 +15,16 @@ export const l1WalletTitle = (l1Wallet: EngineL1Wallet) =>
 export const l1WalletAt = (l1Wallets: readonly EngineL1Wallet[] | undefined, address: string) =>
   l1Wallets?.find((w) => w.address.toLowerCase() === address.toLowerCase())
 
+/** The wallet at `address` as the app names it: its saved name, else its ENS name. */
+export function l1WalletNamed(
+  l1Wallets: readonly EngineL1Wallet[] | undefined,
+  ensNames: Readonly<Record<string, string>> | undefined,
+  address: string,
+): EngineL1Wallet {
+  const name = l1WalletAt(l1Wallets, address)?.name ?? ensNames?.[address.toLowerCase()]
+  return { address, ...(name && { name }) }
+}
+
 /** Letters and digits only, so "etherfi" finds "ether.fi Cash". */
 const folded = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
 
