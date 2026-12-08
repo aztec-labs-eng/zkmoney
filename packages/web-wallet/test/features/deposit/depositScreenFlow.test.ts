@@ -1121,6 +1121,31 @@ describe("the deposit screen's rail", () => {
       expect(shownAddress(flow)).toBe(VERIFIED)
     },
   )
+
+  it("hands out the next address over a shown verified one only once its deadline passes", async () => {
+    const rail = verifiedRail()
+    const { flow, seconds } = world(
+      {},
+      {
+        demo: undefined,
+        addresses: plainPool(),
+        verified: rail.verified,
+        records: [pooled("ready")],
+      },
+    )
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(shownAddress(flow)).toBe(VERIFIED))
+    flow.nextAddress()
+    await settled()
+    expect(shownAddress(flow)).toBe(VERIFIED)
+
+    seconds.set(deadline * 1000)
+    rail.wallClock.set(deadline * 1000)
+    flow.nextAddress()
+
+    await vi.waitFor(() => expect(shownAddress(flow)).toBe(PLAIN))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+  })
 })
 
 describe("what holds new funding", () => {

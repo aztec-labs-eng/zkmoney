@@ -3,6 +3,7 @@ import type { Address } from "viem"
 import type { PinnedOxideDeployment, SipaIntentName } from "@obsidion/core/oxide"
 import type { HeldCredential } from "@obsidion/sdk"
 import {
+  batch,
   derived,
   isTagPresentationPending,
   memoryStore,
@@ -157,6 +158,8 @@ export interface DepositScreenFlow {
   coin(symbol: string): void
   /** The held address was spent or may be: the next sheet derives a fresh one. */
   dropAddress(): void
+  /** The shown address stopped taking deposits: the open sheet hands out the next one. */
+  nextAddress(): void
   readFailed(): void
   carry(amount: CarriedAmount): void
   /** Holds `wait` until the wallet the picker asks for connects. */
@@ -495,6 +498,18 @@ export function openDepositScreenFlow(
       handOut.drop()
       dropHandOff()
       dispatch({ type: "dropped" })
+    },
+    nextAddress() {
+      const { address } = handOut.state.get()
+      if (!address || selectAddressTakesDeposits(records.get(), address.address, clock.now()))
+        return
+      dropHandOff()
+      dispatch({ type: "awaiting", on: false })
+      // One change, so the open sheet sees the next hand-out coming and stays.
+      batch(() => {
+        handOut.drop()
+        void handOut.handOut()
+      })
     },
     readFailed: () => dispatch({ type: "readFailed" }),
     carry: (amount) => dispatch({ type: "carry", amount }),
