@@ -48,7 +48,7 @@ export interface AppFocus {
 }
 
 /**
- * The pay sheet's payment, outside React (docs/mobile/README.md). It waits until the last payment
+ * The pay sheet's payment, outside React (internal-docs/mobile/README.md). It waits until the last payment
  * ended and the passkey can ask, then asks the page and keeps what its reply left. Wallet carries a
  * send or a withdrawal once a payment of its kind that began since the ask passed its passkey, or
  * once the page replied that it sent it. The payment outlives its sheet until the next one opens:
@@ -141,7 +141,7 @@ export function followSends(
       follow()
     },
     cancel() {
-      // An X tapped in the frame the payment went finds it gone.
+      // A close in the frame the payment went finds it gone.
       if (queue && !queue.cancel()) return false
       stop(true)
       return true

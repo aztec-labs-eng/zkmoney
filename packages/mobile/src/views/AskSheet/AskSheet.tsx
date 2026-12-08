@@ -73,7 +73,6 @@ export function AskSheet({ engine, tag, onClose }: Props) {
           what={fill(copy.requesting, { amount: figure, tag })}
           paused={false}
           demo={demo}
-          onClose={close}
         />
       </Sheet>
     )

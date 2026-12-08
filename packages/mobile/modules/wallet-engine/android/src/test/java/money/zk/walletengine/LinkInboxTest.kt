@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The link the app holds for the wallet page (docs/mobile/android.md, "Links"). The same on iOS (`LinkInboxTests.swift`). */
+/** The link the app holds for the wallet page (internal-docs/mobile/android.md, "Links"). The same on iOS (`LinkInboxTests.swift`). */
 class LinkInboxTest {
   private var clock = 0L
   private var heard = 0

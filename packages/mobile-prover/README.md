@@ -16,4 +16,4 @@ Both builds also write `dist/zkm-prover-v6-crs/bn254_g1_compressed.dat`: the fir
 
 With several simulators booted, `SIMULATOR=<name or UDID>` picks the one the parity test uses.
 
-[The native Chonk prover for mobile](../../docs/mobile/native-prover.md) gives the pin and its reason, what each build needs and where it departs from upstream, the tests' measurements, and the steps to move to a new Aztec version.
+[The native Chonk prover for mobile](../../internal-docs/mobile/native-prover.md) gives the pin and its reason, what each build needs and where it departs from upstream, the tests' measurements, and the steps to move to a new Aztec version.

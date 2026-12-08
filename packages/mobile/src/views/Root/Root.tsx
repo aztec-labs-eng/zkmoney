@@ -184,6 +184,8 @@ export function Root({
   const [signUp, setSignUp] = useState<SignUp>()
   /** The person closed the first-run sheet, and looks at Wallet with no account. */
   const [guest, setGuest] = useState(false)
+  /** Bumped as the first run chosen from Welcome back closes, so Welcome back gets a new sheet. */
+  const [wayIns, setWayIns] = useState(0)
   /** The tab the bar shows. The app opens on Wallet, which holds the way in and the payment notices. */
   const [bar, setBar] = useState<BarTab>("wallet")
   const [tab, setTab] = useState<Tab>("wallet")
@@ -721,6 +723,7 @@ export function Root({
       />
     ) : !account && page.sheet ? (
       <WayInSheet
+        key={wayIns}
         sheet={page.sheet}
         reports={engine.reports}
         route={route?.kind}
@@ -735,6 +738,7 @@ export function Root({
           setSignIn(IDLE)
           setGuest(true)
         }}
+        onReturn={() => setWayIns((count) => count + 1)}
         onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
         onCancelTag={() => {
           // The sheet stays up and turns into the way in's once the page drops the sign-in.

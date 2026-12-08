@@ -15,7 +15,7 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
 
 - It imports design-core's modules from `../core/src`, and the app embeds design-core's static Sen
   fonts from `../core/fonts`. Change the design in `packages/design/core`.
-  [The shared design source](../../../docs/conventions/design-core.md) explains the package.
+  [The shared design source](../../../internal-docs/conventions/design-core.md) explains the package.
 - `tokens.ts` holds the values that screens and components share, by the names the app uses, and
   takes the design's from design-core; `docs/Tokens.md` lists its groups.
 - Each component has its own file, a story beside it (`<Name>.stories.tsx`) and a doc in
@@ -42,7 +42,7 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
   design-core, not into `tokens.ts` as a value. A size or a layout value stays in `tokens.ts`.
 - Components hold no wallet logic and import no code from the app; BrandLockup, Qr and TabBar
   take their images from this folder's `assets/`. Their words come in as props, apart from a few
-  labels such as Back and Close in their own `.copy.ts` files.
+  labels such as Back, Close and Drag handle in their own `.copy.ts` files.
 
 ## Browse it
 

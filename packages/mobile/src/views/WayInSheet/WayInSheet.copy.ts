@@ -45,7 +45,7 @@ export const copy = {
     cancel: "Cancel",
   },
   closed: "You closed the passkey prompt.",
-  /** passkey-web's title for NoWalletForPasskeyError; the line under it is the error's own words. */
+  /** The title of the `passkey.noWallet` refusal; the line under it is the refusal's own words. */
   noWallet: "No wallet for this passkey",
   /**
    * Proposed copy, pending review. The passkey's account is still on the previous version of

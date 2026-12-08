@@ -1,7 +1,7 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { logger } from "../../utils/logger"
 import { WalletError } from "../errors"
-import type { Backoff } from "./service"
+import type { Backoff, Input, Values } from "./service"
 import { subscribedStore } from "../store/liveStore"
 import { memoryStore, type ReadonlyStore } from "../store/store"
 
@@ -10,7 +10,9 @@ import { memoryStore, type ReadonlyStore } from "../store/store"
  * pending or stale, and polls it while subscribed. `read()` returns a fresh value,
  * and every reader in the meantime shares one load. An entry shows as refreshing while it is read
  * again, or when the next subscribe would read it again. A failed re-read keeps the value and sets
- * `error`, which the next good read clears.
+ * `error`, which the next good read clears. An entry with `needs` or `when` loads only while every
+ * need is ready and `when` holds: until then it is pending and not refreshing, and a `read()` waits.
+ * A need whose build failed fails the entry with its error.
  */
 
 /** What an entry holds, and whether a newer read is on its way. */
@@ -47,16 +49,36 @@ type Freshness =
    */
   | { poll: number; stale?: never }
 
-export type QuerySpec<A extends unknown[], T> = Freshness & {
-  /** The entry's key arguments, then the signal a `refresh()` aborts. */
-  load: (...args: [...A, AbortSignal]) => Promise<T>
+type SpecBase<T> = Freshness & {
+  /** Loads only while true; false aborts the load in flight. */
+  when?: ReadonlyStore<boolean>
   /** A value that can no longer change: it never goes stale, and its polls stop. */
   final?: (value: T) => boolean
   /**
-   * A backoff retries a failed load while the entry is subscribed. "onRead" (default) loads it again
-   * on the next read or subscribe.
+   * Retries a failed load while the entry is subscribed. Without one, the next read or subscribe
+   * loads it again.
    */
-  retry?: Backoff | "onRead"
+  retry?: Backoff
+}
+
+export type QuerySpec<A extends unknown[], T> = SpecBase<T> & {
+  needs?: never
+  /** The entry's key arguments, then the signal a `refresh()` aborts. */
+  load: (...args: [...A, AbortSignal]) => Promise<T>
+}
+
+/** A spec whose load needs services. Its query names their types: `query<A, T, N>`. */
+/** The services a load needs: each a service, or any store of a service's state. */
+export type QueryNeeds = Record<string, Input<unknown>>
+
+export type NeedingQuerySpec<A extends unknown[], T, N extends QueryNeeds> = SpecBase<T> & {
+  /**
+   * The services the load needs. An entry loads only while all of them are ready, and a need that
+   * leaves ready or is replaced aborts the load in flight. A need that fails fails the entry.
+   */
+  needs: N
+  /** The entry's key arguments, the signal a `refresh()` aborts, then the value of each need. */
+  load: (...args: [...A, AbortSignal, Values<N>]) => Promise<T>
 }
 
 export interface QueryDeps {
@@ -100,14 +122,36 @@ export function queryKey(args: readonly unknown[]): string {
   return part(args)
 }
 
-export type QueryFactory = ReturnType<typeof queries>
+export interface QueryFactory {
+  <A extends unknown[], T>(name: string, spec: QuerySpec<A, T>): Query<A, T>
+  <A extends unknown[], T, N extends QueryNeeds>(
+    name: string,
+    spec: NeedingQuerySpec<A, T, N>,
+  ): Query<A, T>
+}
 
 /** The page's query constructor, over its pace, visibility and clock. */
-export function queries({ pace, visible, now }: QueryDeps) {
-  return function query<A extends unknown[], T>(name: string, spec: QuerySpec<A, T>): Query<A, T> {
+export function queries({ pace, visible, now }: QueryDeps): QueryFactory {
+  return function query<A extends unknown[], T>(
+    name: string,
+    spec: QuerySpec<A, T> | NeedingQuerySpec<A, T, QueryNeeds>,
+  ): Query<A, T> {
     const entries = new Map<string, QueryEntry<T>>()
-    const backoff = spec.retry === "onRead" ? undefined : spec.retry
+    const backoff = spec.retry
     const maxAge = spec.poll ?? spec.stale
+    const needs = Object.entries(spec.needs ?? {})
+    const gates: ReadonlyStore<unknown>[] = [
+      ...needs.map(([, need]) => need),
+      ...(spec.when ? [spec.when] : []),
+    ]
+    /** Each need's value, or undefined while a need is not ready or `when` is false. */
+    const gateValues = (): unknown[] | undefined => {
+      if (spec.when && !spec.when.get()) return undefined
+      const states = needs.map(([, need]) => need.get())
+      return states.every((s) => s.status === "ready")
+        ? states.map((s) => (s as { value: unknown }).value)
+        : undefined
+    }
     return (...args) => {
       const key = queryKey(args)
       let entry = entries.get(key)
@@ -134,13 +178,16 @@ export function queries({ pace, visible, now }: QueryDeps) {
       let subscribed = false
       let failures = 0
       /**
-       * When the retry a failed load is owed falls due: after its backoff, or at once for "onRead".
+       * When the retry a failed load is owed falls due: after its backoff, or at once without one.
        * Only a backoff arms a timer, and only while subscribed.
        */
       let dueAt: number | undefined
       let retryTimer: ReturnType<typeof setTimeout> | undefined
       let cancelPoll: (() => void) | undefined
       let offVisible: (() => void) | undefined
+      let offGates: (() => void) | undefined
+      /** The need values of the load in flight. */
+      let runValues: unknown[] | undefined
 
       /** `s` holds a value `final` accepts: it never goes stale, and its polls stop. */
       const done = (s: QueryState<T>) => s.status === "ready" && spec.final?.(s.value) === true
@@ -152,7 +199,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
       /** A backoff holds the retry a failed load is owed. */
       const held = () => dueAt !== undefined && dueAt > now()
       /** A subscribe now would load `s` again. */
-      const due = (s: QueryState<T>) => !run && !held() && !fresh(s)
+      const due = (s: QueryState<T>) => !run && !held() && !fresh(s) && gateValues() !== undefined
       /** `s` marked refreshing, kept so equal reads get the same object. */
       let marked: { from: QueryState<T>; to: QueryState<T> } | undefined
 
@@ -188,14 +235,44 @@ export function queries({ pace, visible, now }: QueryDeps) {
         }
       }
 
+      /** Aborts the load in flight, which the next load replaces; its readers wait for that one. */
+      const drop = () => {
+        run?.abort()
+        run = undefined
+        const s = state.get()
+        if (s.refreshing) state.set({ ...s, refreshing: false })
+      }
+
+      /** A need whose build failed fails the entry, as a failed load does, and its readers with it. */
+      const failOnNeed = () => {
+        const failed = needs.map(([, need]) => need.get()).find((n) => n.status === "failed")
+        if (!failed) return
+        const { error } = failed as { error: unknown }
+        const s = state.get()
+        if (s.error === error && waiters.size === 0) return
+        const settle = taken()
+        state.set(
+          s.status === "ready"
+            ? { ...s, refreshing: false, error }
+            : { status: "failed", error, refreshing: false },
+        )
+        settle(false, error)
+        unwatch()
+      }
+
       function load() {
+        const values = gateValues()
+        if (!values) return failOnNeed()
         run?.abort()
         disarm()
         const current = (run = new AbortController())
+        runValues = values
         const since = pace.mark()
         const before = state.get()
         if (!before.refreshing) state.set({ ...before, refreshing: true })
-        new Promise<T>((resolve) => resolve(spec.load(...args, current.signal))).then(
+        const given = Object.fromEntries(needs.map(([key], i) => [key, values[i]]))
+        const load = spec.load as (...args: [...A, AbortSignal, Values<QueryNeeds>]) => Promise<T>
+        new Promise<T>((resolve) => resolve(load(...args, current.signal, given))).then(
           (value) => {
             if (current.signal.aborted) return
             run = undefined
@@ -207,6 +284,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
             const settle = taken()
             state.set({ status: "ready", value, refreshing: false })
             settle(true, value)
+            unwatch()
             schedulePoll(since)
           },
           (error: unknown) => {
@@ -227,24 +305,56 @@ export function queries({ pace, visible, now }: QueryDeps) {
                 : { status: "failed", error, refreshing: false },
             )
             settle(false, error)
+            unwatch()
             if (backoff) arm()
             else schedulePoll(since)
           },
         )
       }
 
+      /** Starts the work a reader or a subscriber is owed, once the gates are open. */
+      const resume = () => {
+        if (!gateValues()) return failOnNeed()
+        if (run) return
+        if (waiters.size > 0 || (subscribed && due(state.get()))) return load()
+        if (!subscribed) return
+        // A retry owed outlives the subscription, whether the entry failed or kept its value.
+        if (held()) return arm()
+        if (spec.poll && !done(state.get()) && visible.get())
+          cancelPoll = pace.after(Math.max(0, spec.poll - (now() - loadedAt)), load, loadedSince)
+      }
+
+      const onGate = () => {
+        const values = gateValues()
+        if (!values) {
+          disarm()
+          drop()
+          return failOnNeed()
+        }
+        if (run && values.some((value, i) => value !== runValues?.[i])) return load()
+        resume()
+      }
+
+      /** Watches the gates while someone subscribes or waits on a read. */
+      const watch = () => {
+        if (offGates || gates.length === 0) return
+        const offs = gates.map((gate) => gate.subscribe(onGate))
+        offGates = () => offs.forEach((off) => off())
+      }
+      const unwatch = () => {
+        if (subscribed || waiters.size > 0) return
+        offGates?.()
+        offGates = undefined
+      }
+
       const onSubscribed = () => {
+        watch()
         if (spec.poll)
           offVisible = visible.subscribe(() => {
             if (!visible.get()) return stopPoll()
             if (!done(state.get()) && !run) load()
           })
-        if (due(state.get())) return load()
-        if (run) return
-        // A retry owed outlives the subscription, whether the entry failed or kept its value.
-        if (held()) return arm()
-        if (spec.poll && !done(state.get()) && visible.get())
-          cancelPoll = pace.after(Math.max(0, spec.poll - (now() - loadedAt)), load, loadedSince)
+        resume()
       }
 
       const onUnsubscribed = () => {
@@ -252,6 +362,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
         offVisible?.()
         offVisible = undefined
         disarm()
+        unwatch()
       }
 
       return {
@@ -272,6 +383,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
           return new Promise<T>((resolve, reject) => {
             const aborted = () => {
               waiters.delete(waiter)
+              unwatch()
               reject(new WalletError("aborted", `${entryName} aborted`))
             }
             const waiter = (ok: boolean, result: unknown) => {
@@ -281,6 +393,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
             }
             waiters.add(waiter)
             signal?.addEventListener("abort", aborted)
+            watch()
             if (!run) load()
           })
         },

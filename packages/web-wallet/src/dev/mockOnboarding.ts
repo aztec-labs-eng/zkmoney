@@ -1,10 +1,10 @@
 import { parseUnits } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
-  BackupPasskeyRefusedError,
+  backupRefused,
   currentUserAgentInfoSync,
   laptopCreationFor,
-  NoPrfError,
+  noPrf,
   type LaptopCreation,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
@@ -56,20 +56,16 @@ const SYNCED = {
 const ON_KEY = { securityKey: true, deviceBound: true }
 
 /** A creation this computer refused for want of key material; the phone is in reach. */
-const refused = () =>
-  ({
-    name: "NoPrfError",
-    message: new NoPrfError({ manager: "apple", localManagers: ["gpm"] }).message,
-    route: "this-device",
-    reach: "ok",
-    choice: "computer",
-  } as const)
+const refused = () => {
+  const { code, data } = noPrf({ manager: "apple", localManagers: ["gpm"] })
+  return { code, data, route: "this-device", reach: "ok", choice: "computer" } as const
+}
 
 /** A backup in a manager zk.money doesn't admit, as a Chrome profile's. */
-const providerRefused = () => ({
-  name: "UnsupportedProviderError",
-  message: new BackupPasskeyRefusedError("provider", { providerName: "Chrome" }).copy.fix,
-})
+const providerRefused = () => {
+  const { code, data } = backupRefused("provider", { providerName: "Chrome" })
+  return { code, data }
+}
 
 const MOCKS = {
   "terms": { step: "terms", busy: false },

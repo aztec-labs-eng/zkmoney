@@ -252,7 +252,7 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
 done
 
 # ENABLE_NIX=1 compiles every package, and the pinned circuits' VKs, with Nix in Docker; codegen, the VK pins and the
-# copy below run on the host. See docs/conventions/noir-nix-build.md.
+# copy below run on the host. See internal-docs/conventions/noir-nix-build.md.
 if [[ "${ENABLE_NIX:-0}" == "1" ]]; then
   if [[ -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ]]; then
     echo "ERROR: ENABLE_NIX=1 is for development machines; CI and deployments compile on the host. Unset it."
@@ -282,7 +282,7 @@ fi
 
 # CI compiles no Noir package (.github/scripts/noir-compile-guard.sh); name the unpinned ones.
 if [[ ( -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ) && -z "${PIN_REBUILD:-}" && ${#PACKAGE_DIRS[@]} -gt 0 ]]; then
-  echo "::error title=Noir compile in CI::these Noir packages are not pinned, and CI compiles none: ${PACKAGE_DIRS[*]}. Pin them (docs/conventions/pinned-contracts.md)."
+  echo "::error title=Noir compile in CI::these Noir packages are not pinned, and CI compiles none: ${PACKAGE_DIRS[*]}. Pin them (internal-docs/conventions/pinned-contracts.md)."
   exit 1
 fi
 

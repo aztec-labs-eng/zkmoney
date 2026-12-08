@@ -1,6 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import {
   encodeRequestInline,
+  fixed,
   memoryStore,
   queries,
   requestAmountBucket,
@@ -68,15 +69,13 @@ function booted(network = { down: false }, events: [string, object?][] = []): Re
       visible: memoryStore(true).readonly,
       now: () => NOW,
     }),
-    wallet: { ready: async () => ({ node: {} }) },
+    wallet: fixed("wallet", { node: {} }),
     // The classes a short link's lookup reads: unreadable here, so the lookup never ends.
-    contractService: {
-      ready: async () => ({
-        getKnownClassIds: async () => {
-          throw new Error("node unreachable")
-        },
-      }),
-    },
+    contractService: fixed("contractService", {
+      getKnownClassIds: async () => {
+        throw new Error("node unreachable")
+      },
+    }),
   }
   return { page: page as never, rollupAddress: ROLLUP }
 }

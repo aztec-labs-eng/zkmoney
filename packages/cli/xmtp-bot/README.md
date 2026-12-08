@@ -11,9 +11,6 @@ is not consulted. The bot's tag is registered through the wallet's registration-
 its XMTP key is the bootstrap owner of the resulting OxideAccount, so wallets reach it by that
 address with no extra step.
 
-Plan: `docs/plans/2026-07-30-001-feat-xmtp-bot-web-counterparty-plan.md`. The original charter is
-`docs/brainstorms/2026-04-20-xmtp-test-counterparty-cli-requirements.md`.
-
 ## Prerequisites
 
 - The sandbox stack up (`cd packages/web-wallet && pnpm sandbox:up`)

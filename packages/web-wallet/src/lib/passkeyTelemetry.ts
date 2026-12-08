@@ -2,6 +2,7 @@ import {
   type CeremonyClock,
   type PasskeyClassification,
   type PasskeyEnvironment,
+  type PasskeyErrorPredicate,
   type PasskeyFlow,
   type PasskeyTelemetry,
   type PasskeyTelemetryOptions,
@@ -19,11 +20,23 @@ const SESSION_LOST: PasskeyClassification = { outcome: "failed", reason: "sessio
 const CODED = {
   "passkey.gateCancelled": { outcome: "cancelled", reason: "in_app_cancel" },
   "passkey.unasked": PASSKEY_MISMATCH,
+  "passkey.claimMismatch": PASSKEY_MISMATCH,
   "passkey.hintedKeyMismatch": PASSKEY_MISMATCH,
   "passkey.signerKeyMismatch": { outcome: "failed", reason: "signer_mismatch" },
+  "passkey.storedAddressMismatch": PASSKEY_MISMATCH,
+  "passkey.envelopeUnopened": { outcome: "failed", reason: "backup_envelope" },
   "account.noPasskeySession": SESSION_LOST,
   "account.sessionChanged": SESSION_LOST,
 } satisfies Partial<Record<ErrorCode, PasskeyClassification>>
+
+/** A backup its provider refused counts as an unsupported provider, as its card shows it. */
+const BACKUP_PROVIDER_REFUSED: PasskeyErrorPredicate = {
+  test: (error) =>
+    error instanceof WalletError &&
+    error.code === "passkey.backupRefused" &&
+    error.data?.kind === "provider",
+  classification: { outcome: "refused", reason: "provider_not_supported" },
+}
 
 const SIGNING_FLOWS: readonly PasskeyFlow[] = [
   "send",
@@ -65,15 +78,13 @@ export function createWalletPasskeys(send: PasskeyTelemetryOptions["send"]): Wal
     tracker: createPasskeyTelemetry({
       send,
       now: sinceLoad,
-      extraNames: {
-        PasskeyMismatchError: PASSKEY_MISMATCH,
-        StoredAddressMismatchError: PASSKEY_MISMATCH,
-        PasskeyEnvelopeError: { outcome: "failed", reason: "backup_envelope" },
-      },
-      extraPredicates: Object.entries(CODED).map(([code, classification]) => ({
-        test: (error) => error instanceof WalletError && error.code === code,
-        classification,
-      })),
+      extraPredicates: [
+        ...Object.entries(CODED).map(([code, classification]) => ({
+          test: (error: unknown) => error instanceof WalletError && error.code === code,
+          classification,
+        })),
+        BACKUP_PROVIDER_REFUSED,
+      ],
       fallbackProvider: () => providerSlugFor(lastEnvironment()?.aaguid),
       wallClock: () => (pageClock ? pageClock.now() : wallNow()),
       capabilities: () =>

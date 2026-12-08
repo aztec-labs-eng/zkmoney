@@ -4,7 +4,7 @@ import Security
 /// The key the wallet page encrypts its two databases with, as a Keychain item of this phone alone.
 /// iOS wraps a `WhenUnlockedThisDeviceOnly` item with the phone's own key in every backup, so a
 /// backup restored onto another phone, or a phone moved by transfer, carries databases nothing can
-/// read. The page then deletes them and syncs again (docs/mobile/README.md, "Where keys rest").
+/// read. The page then deletes them and syncs again (internal-docs/mobile/README.md, "Where keys rest").
 /// Its reads run off the main thread, as Apple asks of Keychain calls.
 enum StoreKey {
   private static var item: [String: Any] {

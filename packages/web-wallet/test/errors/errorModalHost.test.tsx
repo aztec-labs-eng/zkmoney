@@ -3,7 +3,7 @@
  * snapshot travels in its Copy and Report with none of the ceremony's secrets (privacy).
  */
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
-import { NoPrfError, passkeyDiagnosticsText, type PasskeyEnvironment } from "@obsidion/passkey-web"
+import { noPrf, passkeyDiagnosticsText, type PasskeyEnvironment } from "@obsidion/passkey-web"
 import { Network } from "@obsidion/core/constants"
 import { reportIncludesPasskey } from "@obsidion/wallet-features/errorCatalog.copy"
 import { act } from "react"
@@ -181,7 +181,7 @@ describe("the device a report says it came from", () => {
             prfFirstSalt: SALT_FIRST,
             prfSecondSalt: SALT_SECOND,
           })
-          throw new NoPrfError()
+          throw noPrf()
         })
         .catch((e: unknown) => e)
       return { credentialId, thrown, diagnostics: passkeyTelemetry.diagnostics(thrown) }

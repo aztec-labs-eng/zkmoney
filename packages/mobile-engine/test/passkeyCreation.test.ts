@@ -1,6 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
-  NoPrfError,
   bytesToHex,
   decodeUserHandle,
   encodeUserHandle,
@@ -117,7 +116,7 @@ describe("creating a passkey through the app", () => {
     const failed = await create(app({ create: registration(), read: bare }).ceremony).catch(
       (e: unknown) => e,
     )
-    expect(failed).toBeInstanceOf(NoPrfError)
+    expect(failed).toMatchObject({ code: "passkey.noPrf" })
     expect(passkeyWritten(failed)).toBe(true)
   })
 

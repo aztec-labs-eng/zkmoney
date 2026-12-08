@@ -1,4 +1,4 @@
-// Prove-side phase extractor (docs/plans/2026-06-03-001, U2). Pure.
+// Prove-side phase extractor (internal-docs/plans/2026-06-03-001, U2). Pure.
 //
 // Maps upstream `@aztec-labs/pxe` `ProvingTimings` (returned on `TxProvingResult.stats`)
 // to the benchmark's prove-side phase scalars. Splits `perFunction[]` by

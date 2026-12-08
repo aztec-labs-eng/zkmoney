@@ -41,11 +41,12 @@ async function manifestAt(maxFeePerGas: bigint) {
   )
 }
 
-/** The real wallet over a node whose L2 min fee is `feePerL2Gas`. */
+/** The real wallet over a node whose L2 min fee is `feePerL2Gas`, with no block yet. */
 function walletAt(feePerL2Gas: bigint): ObsidionWallet {
   const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
   const node = {
-    getPredictedMinFees: async () => [new GasFees(0n, feePerL2Gas)],
+    getCurrentMinFees: async () => new GasFees(0n, feePerL2Gas),
+    getBlockData: async () => undefined,
     getNodeInfo: async () => info,
   }
   const pxe = { sync: async () => {}, getSyncedBlockHeader: async () => ({}) }

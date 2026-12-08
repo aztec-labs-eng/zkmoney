@@ -1,5 +1,5 @@
 /**
- * The PXE patch's `maxTaggedLogsPerSync` (docs/conventions/dependency-patches.md) against the patched
+ * The PXE patch's `maxTaggedLogsPerSync` (internal-docs/conventions/dependency-patches.md) against the patched
  * `ContractSyncService`: a scope's sync hands each `sync_state` run at most that many of its tagged logs,
  * and runs `sync_state` again until every log is handed out. The fake executor stands in for
  * `sync_state`, which asks for its logs once a run, and yields as an ACVM run does. A failure here means
