@@ -10,8 +10,9 @@ import type { EngineClient } from "../logic/engineClient/engineClient"
 export const ARRIVAL_REFRESH_MS = 30_000
 
 /**
- * What a swapped withdrawal delivers for `ask`, read again every {@link ARRIVAL_REFRESH_MS}, or the
- * read's failure. A reply shows only for the ask it answered; a refresh keeps the last one meanwhile.
+ * What a swapped withdrawal delivers for `ask`, or the read's failure. Each read starts
+ * {@link ARRIVAL_REFRESH_MS} after the last one answers, so a late reply never covers a newer one. A
+ * reply shows only for the ask it answered; a refresh keeps the last one meanwhile.
  */
 export function useWithdrawArrival(
   engine: EngineClient,
@@ -27,15 +28,17 @@ export function useWithdrawArrival(
   useEffect(() => {
     if (!ask || !key) return
     let current = true
+    let timer: ReturnType<typeof setTimeout> | undefined
     const read = () =>
       void engine.request("quoteWithdrawalArrival", ask).then((r) => {
-        if (current) setReply(r.ok ? { key, arrival: r.value } : { key, failure: r.failure })
+        if (!current) return
+        setReply(r.ok ? { key, arrival: r.value } : { key, failure: r.failure })
+        timer = setTimeout(read, ARRIVAL_REFRESH_MS)
       })
     read()
-    const timer = setInterval(read, ARRIVAL_REFRESH_MS)
     return () => {
       current = false
-      clearInterval(timer)
+      clearTimeout(timer)
     }
     // `key` stands for `ask`, which a render builds afresh.
   }, [engine, key, attempt])

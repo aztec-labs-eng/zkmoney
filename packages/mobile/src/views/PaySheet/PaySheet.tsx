@@ -198,29 +198,33 @@ export function PaySheet({
     sent?.request.method === "withdraw" ? sent.request.params.coin : undefined,
   )
   const coin = withdrawCoin(offer?.coins, picked)
-  const request = payRequest(
-    "send",
-    {
-      amount,
-      note,
-      target: to.kind,
-      tag: toTag ? to.tag : "",
-      ...(asked && { requestId: asked.id }),
-      ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
-      ...(address && { address, coin }),
-      ...(fee && { fee }),
-    },
-    tag,
-    balance,
-  )
-  // A swapped withdrawal shows what arrives before it can be confirmed.
+  const swapped = !!coin && coin !== "DAI"
+  // An address offered no coin takes no withdrawal.
+  const request =
+    coin &&
+    payRequest(
+      "send",
+      {
+        amount,
+        note,
+        target: to.kind,
+        tag: toTag ? to.tag : "",
+        ...(asked && { requestId: asked.id }),
+        ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
+        ...(address && { address, coin }),
+        ...(fee && { fee }),
+      },
+      tag,
+      balance,
+    )
+  // A swapped withdrawal shows what arrives before it can be confirmed, until it is sent.
   const arriving = useWithdrawArrival(
     engine,
-    request?.method === "withdraw" && coin !== "DAI"
+    !sent && coin && coin !== "DAI" && request?.method === "withdraw"
       ? { address: request.params.address, amount: request.params.amount, coin }
       : undefined,
   )
-  const arrival = coin === "DAI" ? undefined : arriving.arrival
+  const { arrival } = arriving
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
   // holds still, so the confirm starts there.
   const edit = (next: { amount: string; note: string }) => {
@@ -392,18 +396,22 @@ export function PaySheet({
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request && (coin === "DAI" || !!arrival)}
+        ready={!!request && (!swapped || !!arrival)}
         onSubmit={onConfirm}
         footnote={
           demo
             ? copy.demo.note
-            : address && coin !== "DAI" && request
+            : coin && swapped && request
             ? arrival
               ? fill(copy.address.arrives, {
                   amount: coinAmount(arrival.atomic, arrival.decimals),
                   coin,
                   fee: feeText ?? "…",
                 })
+              : arrival === null
+              ? copy.address.swapBelowFee
+              : arriving.failure
+              ? fill(copy.address.note, { fee: feeText ?? "…" })
               : fill(copy.address.pricing, { coin })
             : address
             ? fill(copy.address.note, { fee: feeText ?? "…" })
@@ -419,17 +427,21 @@ export function PaySheet({
             {...(toTag && { tag: to.tag })}
           />
         )}
-        {offer && offer.coins.length > 1 && (
+        {offer && (offer.coins.length > 1 || offer.etherfi) && (
           <View style={styles.coins}>
-            <GroupLabel>{copy.address.arrivesAs}</GroupLabel>
-            <ChipRow>
-              {offer.coins.map((c) => (
-                <Chip key={c} label={c} active={c === coin} onPress={() => setPicked(c)} />
-              ))}
-            </ChipRow>
+            {offer.coins.length > 0 && (
+              <>
+                <GroupLabel>{copy.address.receiveAs}</GroupLabel>
+                <ChipRow>
+                  {offer.coins.map((c) => (
+                    <Chip key={c} label={c} active={c === coin} onPress={() => setPicked(c)} />
+                  ))}
+                </ChipRow>
+              </>
+            )}
             {offer.etherfi && (
               <Text variant="fine" tone="secondary">
-                {copy.address.etherfi}
+                {offer.coins.length > 0 ? copy.address.etherfi : copy.address.etherfiNone}
               </Text>
             )}
           </View>
@@ -441,7 +453,7 @@ export function PaySheet({
             onRetry={quoted.retry}
           />
         )}
-        {arriving.failure && coin !== "DAI" && (
+        {arriving.failure && (
           <FailureMessage
             failure={arriving.failure}
             reports={engine.reports}

@@ -25,7 +25,8 @@ export type WithdrawQuote =
       firstTime: boolean
       /**
        * What the address can receive, the default first. DAI alone where the deployment swaps
-       * nothing. An ether.fi Cash address gets USDC and USDT alone, the only coins ether.fi credits.
+       * nothing. An ether.fi Cash address gets USDC and USDT alone, the only coins ether.fi credits,
+       * so none where the deployment swaps nothing.
        */
       coins: WithdrawCoin[]
       /** The address is an ether.fi Cash account. */

@@ -21,7 +21,7 @@ test("takes 0x and 40 hex digits only", () => {
 })
 
 test("arrives as the coin picked while the address takes it, else the page's first", () => {
-  const cases: [string, Parameters<typeof withdrawCoin>, string][] = [
+  const cases: [string, Parameters<typeof withdrawCoin>, string | undefined][] = [
     ["before the page answers", [undefined, "USDC"], "DAI"],
     ["with nothing picked", [["DAI", "USDC", "USDT"]], "DAI"],
     ["with USDT picked", [["DAI", "USDC", "USDT"], "USDT"], "USDT"],
@@ -31,6 +31,7 @@ test("arrives as the coin picked while the address takes it, else the page's fir
       [["USDC", "USDT"], "DAI"],
       "USDC",
     ],
+    ["at an ether.fi Cash address where the page pays DAI alone", [[], "DAI"], undefined],
   ]
   for (const [name, args, coin] of cases) assert.equal(withdrawCoin(...args), coin, name)
 })

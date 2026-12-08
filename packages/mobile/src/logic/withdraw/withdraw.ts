@@ -6,10 +6,13 @@ export const isEthAddress = (text: string) => /^0x[0-9a-fA-F]{40}$/.test(text)
 
 /**
  * The coin a withdrawal arrives as: the one picked while the address takes it, else the first the
- * page offers, which is its default. DAI until the page answers.
+ * page offers, which is its default. DAI until the page answers, and none when it offers none.
  */
-export const withdrawCoin = (offered: readonly WithdrawCoin[] | undefined, picked?: WithdrawCoin) =>
-  picked && offered?.includes(picked) ? picked : offered?.[0] ?? "DAI"
+export const withdrawCoin = (
+  offered: readonly WithdrawCoin[] | undefined,
+  picked?: WithdrawCoin,
+): WithdrawCoin | undefined =>
+  !offered ? "DAI" : picked && offered.includes(picked) ? picked : offered[0]
 
 /** `0x7a3F…e21C`, as the Paper design's Send to yourself names an address. */
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`

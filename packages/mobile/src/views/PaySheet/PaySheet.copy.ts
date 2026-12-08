@@ -19,14 +19,19 @@ export const copy = {
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
     // Proposed copy, pending review: what a withdrawal arrives as, and what a swapped one delivers.
-    /** Over the coin chips. */
-    arrivesAs: "Arrives as",
+    /** Over the coin chips, as the web's withdrawal names its coin picker. */
+    receiveAs: "Receive as",
     /** Under the chips, for an ether.fi Cash address, which is offered USDC and USDT alone. */
     etherfi: "Only USDC or USDT reach an ether.fi Cash balance.",
+    /** For an ether.fi Cash address where the deployment pays DAI alone, so Send stays off. */
+    etherfiNone:
+      "Only USDC or USDT reach an ether.fi Cash balance, and neither can be sent here yet.",
     /** Under the button, `{amount}` in `{coin}` rounded down, for USDC or USDT. */
-    arrives: "About {amount} {coin} arrives. Includes a {fee} network fee.",
+    arrives: "About {amount} {coin} arrives after the {fee} network fee.",
     /** Under the button while the page prices `{coin}`. */
     pricing: "Checking the {coin} price…",
+    /** Under the button when the fee, read again for the price, leaves nothing to swap. */
+    swapBelowFee: "Enter more to cover the network fee",
   },
   link: {
     title: "Send a paylink",

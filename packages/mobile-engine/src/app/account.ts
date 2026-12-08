@@ -4,7 +4,7 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -16,7 +16,6 @@ import {
   derived,
   drawTag,
   etherfiDeps,
-  isEtherfiCash,
   isLogoutBlockedByRegistration,
   loadedRegistrations,
   registrationUiState,
@@ -64,7 +63,14 @@ import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
-import { arrivalCommit, quoteWithdrawal, quoteWithdrawalArrival } from "./withdraw"
+import {
+  arrivalCommit,
+  quoteWithdrawal,
+  quoteWithdrawalArrival,
+  savedEtherfi,
+  withdrawCoins,
+  type PayoutReads,
+} from "./withdraw"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -309,6 +315,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
     const withdrawReads = { config: ctx.page.config, chain: ctx.page.chain }
+    const payout: PayoutReads = {
+      arrival: (recipient, amountAtomic, coin) =>
+        arrivalCommit(withdrawReads, recipient, amountAtomic, coin),
+      coins: async (recipient) =>
+        withdrawCoins(await ctx.page.chain.oxideTuple.read(), await savedEtherfi(book, recipient)),
+    }
     return {
       ...payments,
       running: session.operations.running,
@@ -327,8 +339,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         decimals,
         book,
         madeLink: activity.madeLink,
-        arrival: (recipient, amountAtomic, coin) =>
-          arrivalCommit(withdrawReads, recipient, amountAtomic, coin),
+        payout,
       }),
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
@@ -341,22 +352,19 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           {
             chain: ctx.page.chain,
             withdrawals: session.withdrawals.list,
-            // An unanswered read says the address is not ether.fi's, as the web's sheet reads it.
-            etherfi: async (address) => {
-              const verdict = await bestEffort(
-                "unknown",
+            etherfi: {
+              book,
+              verdict: (address) =>
                 checkEtherfiAddress(
                   address,
                   etherfiDeps(ctx.page.config, () => ctx.page.chain.l1Client()),
                 ),
-              )
-              return !!verdict && isEtherfiCash(verdict.kind)
             },
           },
           to,
         ),
       quoteWithdrawalArrival: ({ amount, ...ask }) =>
-        quoteWithdrawalArrival(withdrawReads, ask, parseUnits(amount, decimals)),
+        quoteWithdrawalArrival(payout.arrival, ask, parseUnits(amount, decimals)),
       address: recipient.toString(),
       tag,
       kept: {
