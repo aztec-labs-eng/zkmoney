@@ -112,7 +112,7 @@ describe("searchResults", () => {
       activity: [],
       actions: ["addMoney"],
     })
-    expect(find("deposit 20 usd coin").intent).toEqual({ kind: "deposit", token: "usd coin" })
+    expect(find("deposit 20 usdt").intent).toEqual({ kind: "deposit", token: "usdt" })
     expect(find("deposit 20").intent).toBeUndefined()
     expect(find("deposits").intent).toBeUndefined()
   })
