@@ -18,7 +18,6 @@ export const copy = {
     note: "Includes a {fee} network fee.",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
-    // Proposed copy, pending review: what a withdrawal arrives as, and what a swapped one delivers.
     /** Under the coin picker, for an ether.fi Cash address, which is offered USDC and USDT alone. */
     etherfi: "Only USDC or USDT reach an ether.fi Cash balance.",
     /** For an ether.fi Cash address where the deployment pays DAI alone, so Send stays off. */
