@@ -29,6 +29,7 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../parts/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
@@ -110,14 +111,24 @@ export function ReceiveScreen() {
   // A link request counts once handed out: copied, shared or shown full screen. Codes re-mint
   // unseen, so minting is no measure.
   const counted = useRef<string | undefined>(undefined)
-  const handOut = () => {
-    if (!code || counted.current === code.requestId) return
-    counted.current = code.requestId
-    flow.handOut(code.requestId)
+  const handOut = (shown = code) => {
+    if (!shown || counted.current === shown.requestId) return
+    counted.current = shown.requestId
+    flow.handOut(shown.requestId)
     analytics.fireEvent("request_created", {
       source: "link",
-      amount_bucket: requestAmountBucket(code.amount),
+      amount_bucket: requestAmountBucket(shown.amount),
     })
+  }
+  /** Copies or shares the code for the form as typed, minting it first if it is still settling. */
+  const shareCode = async () => {
+    const settled = await flow.settle()
+    if (!settled) return
+    handOut(settled)
+    const link = shortRequestLink(session, settled)
+    link.publish()
+    const { url } = link.view.get()
+    await (phone ? share({ url, text: requestShareText(settled.amount) }) : copyLink({ url }))
   }
 
   const enterFull = () => {
@@ -292,11 +303,7 @@ export function ReceiveScreen() {
           <PrimaryGradientButton
             title={phone ? copy.shareLink : copied ? copy.copied : copy.copyLink}
             isDisabled={!code}
-            onClick={() => {
-              handOut()
-              shortLink.publish()
-              void (phone ? share() : copyLink())
-            }}
+            onClick={() => void shareCode()}
           />
           {scannerAvailable && (
             <TextLink trailingIcon="qr-scan" onClick={() => openScanner()}>

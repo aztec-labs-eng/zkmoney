@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { useLocation, useNavigate } from "react-router-dom"
+import { useNavigate } from "react-router-dom"
 import type { Address } from "viem"
 import { useStore } from "@obsidion/front-core/react"
 import { UNREAD, type ContactRow as ContactRowData } from "@obsidion/front-core"
@@ -29,21 +29,17 @@ import { RecipientSearch } from "../RecipientSearch/RecipientSearch"
 import styles from "./SendScreen.module.css"
 
 const RECENT_COUNT = 4
-
-/** The search text, kept in history state: Send remounts under the sheet a pick opens, and again on its way back. */
-type SendLocationState = { sendQuery?: string } | null
 const NO_ROWS: readonly ContactRowData[] = []
 
 /** Send entry: search a @tag or paste an address, send with a link, or pick someone recent. */
 export function SendScreen() {
   const navigate = useNavigate()
-  const location = useLocation()
   const back = useBack("/")
   const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
   const { contactActivity, device, voucherAvailable } = session
   const sources = useStore(contactActivity)
-  const [query, setQuery] = useState(() => (location.state as SendLocationState)?.sendQuery ?? "")
+  const [query, setQuery] = useState("")
   const searching = !!query.trim()
   const { rated, notUpgraded } = useContactListFacts()
   const latest = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
@@ -75,12 +71,7 @@ export function SendScreen() {
   // An Ethereum contact opens its page; everyone else, a typed @tag included, opens Send to them.
   const pick = (c: Pick<ContactRowData, "id" | "addressKind">) => {
     const base = `/contacts/${encodeURIComponent(c.id)}`
-    go(c.addressKind === "ethereum-l1" ? base : `${base}/send`)
-  }
-  const go = (path: string) => {
-    const state = { ...(location.state as object | null), sendQuery: query }
-    navigate(location, { replace: true, state })
-    navigate(path, { state: { sendQuery: query } })
+    navigate(c.addressKind === "ethereum-l1" ? base : `${base}/send`)
   }
   const sendToAddress = (recipient: Address, etherfi: boolean) =>
     guard("withdraw", () =>
@@ -99,7 +90,7 @@ export function SendScreen() {
           onQuery={setQuery}
           rated={rated}
           onContact={pick}
-          onTag={(tag) => go(`/contacts/${encodeURIComponent(tag)}/send`)}
+          onTag={(tag) => navigate(`/contacts/${encodeURIComponent(tag)}/send`)}
           onAddress={sendToAddress}
           onLink={openLink}
         />

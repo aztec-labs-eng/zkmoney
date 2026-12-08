@@ -223,7 +223,9 @@ button.zkm-privacy-rating:focus-visible {
   gap: var(--space-8);
   padding: 6px 0 var(--space-8);
 }
+/* The actions share the row, so it ends at the bubble's padding with no space after the last. */
 .zkm-payment-bubble__action {
+  flex: 1 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;

@@ -10,6 +10,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useMatch,
   useOutlet,
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./ui/scan/ScanNavigation"
@@ -306,7 +307,6 @@ function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
  */
 export function ContactRoute() {
   const location = useLocation()
-  const from = (location.state as { from?: string } | null)?.from
   const verdict = useActionVerdict(useSession(), "send", useDemoMode().active())
   const pay = useOutlet()
   if (pay && verdict === "upgrade")
@@ -317,8 +317,32 @@ export function ContactRoute() {
   if (pay && verdict === "moving") return <BalanceMovingScreen />
   return (
     <>
-      {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
+      {!(pay && overSend(location)) && <ContactDetailScreen />}
       {pay}
+    </>
+  )
+}
+
+/** A contact's Send opened from Send, not from the contact's page, sits over Send. */
+const overSend = (location: { state: unknown }) =>
+  (location.state as { from?: string } | null)?.from !== "detail"
+
+/**
+ * Send, and the contacts' routes it opens Send over, as one layout: Send stays mounted under the
+ * sheet a pick opens, so nothing behind it moves or reloads.
+ */
+function SendHost() {
+  const location = useLocation()
+  const verdict = useActionVerdict(useSession(), "send", useDemoMode().active())
+  const onSend = useMatch("/send") !== null
+  const contactSend = useMatch("/contacts/:idOrTag/send") !== null
+  const gated =
+    verdict === "upgrade" || verdict === "registering" || verdict === "name" || verdict === "moving"
+  const show = onSend || (contactSend && overSend(location) && !gated)
+  return (
+    <>
+      {show && <SendScreen />}
+      <Outlet />
     </>
   )
 }
@@ -558,7 +582,18 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           <Route path="receive" element={<ReceiveScreen />} />
                                         </Route>
                                         {/* A picker: each way out is gated on its own. */}
-                                        <Route path="send" element={<SendScreen />} />
+                                        <Route element={<SendHost />}>
+                                          <Route path="send" element={null} />
+                                          <Route
+                                            path="contacts/:idOrTag"
+                                            element={<ContactRoute />}
+                                          >
+                                            <Route
+                                              path="send"
+                                              element={<ContactPayScreen mode="send" />}
+                                            />
+                                          </Route>
+                                        </Route>
                                         <Route path="contacts" element={<ContactsScreen />} />
                                         <Route element={<ActionGate action="requests" />}>
                                           <Route
@@ -574,12 +609,6 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           <Route
                                             path="connect"
                                             element={<ConnectReceiveScreen />}
-                                          />
-                                        </Route>
-                                        <Route path="contacts/:idOrTag" element={<ContactRoute />}>
-                                          <Route
-                                            path="send"
-                                            element={<ContactPayScreen mode="send" />}
                                           />
                                         </Route>
                                         <Route element={<ActionGate action="deposit" />}>

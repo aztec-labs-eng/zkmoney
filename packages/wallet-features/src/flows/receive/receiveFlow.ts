@@ -81,6 +81,11 @@ export interface ReceiveFlow {
   requestContact(tag: string): Promise<void>
   /** The code was copied, shared or shown full screen: Requests lists it from now on. */
   handOut(requestId: string): void
+  /**
+   * The code for the form as typed: one still settling is minted now rather than after its pause,
+   * so a hand-out right after typing carries what was typed. Undefined until a code shows.
+   */
+  settle(): Promise<ReceiveCode | undefined>
   start(signal: AbortSignal): void
 }
 
@@ -124,13 +129,15 @@ export function openReceiveFlow(
     const amount = formAmount(s.amount)
     return v.code && amount !== null ? codeFormKey(amount, s.note) : undefined
   })
+  /** The last form write, settled either way. */
+  let submitted: Promise<void> = Promise.resolve()
   const submit = (key: string | undefined, signal: AbortSignal) => {
     if (key === undefined || key === screen.get().applied) return
     dispatch({ type: "submit", key })
     const { amount, note } = screen.get()
     const parsed = formAmount(amount)
     const form = { amountInput: parsed ? String(parsed) : "", noteInput: note }
-    void write((deps, now) => setCodeAmount(deps, form, now), signal).then(
+    submitted = write((deps, now) => setCodeAmount(deps, form, now), signal).then(
       () => dispatch({ type: "submitted" }),
       () => dispatch({ type: "submitFailed" }),
     )
@@ -178,6 +185,11 @@ export function openReceiveFlow(
     ),
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),
     setNote: (value) => dispatch({ type: "note", value }),
+    async settle() {
+      if (current) submit(typed.get(), current)
+      await submitted
+      return visits.visit.get().code
+    },
     handOut(requestId) {
       // Finishes after the screen goes: a link handed out stays listed.
       void bestEffort(
