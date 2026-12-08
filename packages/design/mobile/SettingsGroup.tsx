@@ -118,9 +118,11 @@ export function SettingSwitch({
   onChange(on: boolean): void
   disabled?: boolean
 }) {
+  const styles = useStyles()
   const { color } = usePalette()
   return (
     <Switch
+      style={styles.switch}
       accessibilityLabel={label}
       value={on}
       disabled={disabled}
@@ -149,6 +151,8 @@ const useStyles = themedStyles(({ color }) => ({
   },
   label: { flex: 1 },
   value: { flex: 1 },
+  // React Native's iOS switch aligns itself to the top of a row taller than it.
+  switch: { alignSelf: "center" },
   rule: {
     height: StyleSheet.hairlineWidth,
     marginLeft: space[16],
