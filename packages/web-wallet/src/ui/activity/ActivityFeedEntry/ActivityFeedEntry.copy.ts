@@ -22,6 +22,9 @@ export default {
     sweepNeeded: "Ready to add",
   },
   withTime: "{status} · {time}",
+  /** A request row's lead: who asked whom. */
+  askedYou: "Asked you",
+  youAsked: "You asked",
   // Proposed copy, pending review.
   view: "View",
   ethereum: "Ethereum",

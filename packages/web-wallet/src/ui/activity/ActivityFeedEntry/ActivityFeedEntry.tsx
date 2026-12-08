@@ -178,9 +178,7 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
     <ActivityFeedRow
       title={rowTitle(counterparty)}
       subtitle={fmt(copy.withTime, {
-        status: link
-          ? status
-          : fmt(copy.withTime, { status: rowCopy.badge.requested, time: status }),
+        status: link ? status : item.role === "incoming" ? copy.askedYou : copy.youAsked,
         time: rowTimestamp(item.ts, today),
       })}
       amount={rowFigure(amount).replace(/^[+-]/, "")}

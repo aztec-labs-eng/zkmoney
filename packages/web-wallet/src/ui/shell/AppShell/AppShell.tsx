@@ -480,7 +480,7 @@ export function SidebarLayout({
       variant="outline"
       icon="qr-code-line"
       ariaLabel={copy.receiveCode}
-      onClick={receive}
+      onClick={() => receive()}
     />
   )
 

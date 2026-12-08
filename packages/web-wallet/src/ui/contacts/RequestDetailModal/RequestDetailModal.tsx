@@ -221,10 +221,7 @@ export function RequestDetailModal({
                 <Icon name="share-box" size={16} color="currentColor" />
               </a>
             ) : (
-              <span className="ww-request-detail__hash">
-                --
-                <Icon name="share-box" size={16} color="currentColor" />
-              </span>
+              "--"
             )
           }
         />

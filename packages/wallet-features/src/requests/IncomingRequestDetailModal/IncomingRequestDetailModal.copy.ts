@@ -1,7 +1,9 @@
 export default {
   decline: "Decline",
   label: "Request",
-  youOwe: "You owe",
+  /** The sheet's title, as the Requests page words a request to you. */
+  title: "Asked you",
+  date: "Date",
   openChat: "Open chat with {tag}",
   notContact: "{handle} is not in your contacts",
   notContactWarning:
