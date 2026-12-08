@@ -2098,6 +2098,11 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     const line = () =>
       shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
     expect(detectedModal()?.textContent).toContain("Upgrading...")
+    // The notice waits for the proof, which starts once the passkey signed.
+    expect(line()).toBeUndefined()
+    await act(async () => {
+      await testOperations().apply(operation()!.operationId, { type: "proving", at: 1 })
+    })
     expect(line()).toBe("keep")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
     expect(line()).not.toBe("keep")

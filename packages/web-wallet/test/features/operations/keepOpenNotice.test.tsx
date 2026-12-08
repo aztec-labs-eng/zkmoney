@@ -62,10 +62,14 @@ afterEach(async () => {
 const notice = () => container.querySelector<HTMLElement>("[data-testid=keep-open-notice]")
 const line = () => notice()?.getAttribute("data-line") ?? null
 
-/** An operation, a send by default, that runs until `flow.end`. */
+/**
+ * An operation, a send by default, that runs until `flow.end`. Its proof has started, as it does
+ * once the passkey signed, unless `proving` is false.
+ */
 async function start(
   operationId: string,
   named: Pick<OperationInput, "flow" | "summary"> = { flow: "send", summary: "$25" },
+  proving = true,
 ) {
   let op: OperationHandle | undefined
   let end!: (err?: Error) => void
@@ -84,6 +88,7 @@ async function start(
     while (!op) await new Promise((r) => setTimeout(r, 0))
   })
   flow = { op: op!, end, done }
+  if (proving) await apply({ type: "proving", at: Date.now() })
 }
 
 const apply = (event: OperationEvent) =>
@@ -153,10 +158,19 @@ describe("KeepOpenNotice", () => {
     expect(notice()?.hasAttribute("popover")).toBe(false)
   })
 
-  it("keeps the tab from the start, through the proof and the hand-off, and is safe once sent", async () => {
-    await start("op-keep")
-    expect(line()).toBe("keep")
+  it("waits out the passkey, keeps the tab through the proof and the hand-off, and is safe once sent", async () => {
+    const { signing } = testSession().page.prover
+    await start("op-keep", undefined, false)
+    await act(async () => signing.start())
+    expect(line()).toBeNull()
+    await act(async () => signing.end())
+    expect(line()).toBeNull()
     await apply({ type: "proving", at: Date.now() })
+    expect(line()).toBe("keep")
+    await act(async () => signing.start())
+    expect(line()).toBeNull()
+    await act(async () => signing.end())
+    expect(line()).toBe("keep")
     await apply({ type: "handedOff", at: Date.now() })
     expect(line()).toBe("keep")
     await act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
