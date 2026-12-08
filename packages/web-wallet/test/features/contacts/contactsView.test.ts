@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Contact, ContactRow, InlineResolveResult } from "@obsidion/front-core"
+import { UNLABELED_L1_NAME } from "@obsidion/front-core/headless"
 import {
   addressKindLabel,
   PENDING_HANDSHAKE_LABEL,
@@ -56,6 +57,16 @@ describe("filterContacts", () => {
       "ze",
     ])
     expect(["a", "bc", "0x", "f", "de", "c00"].filter(shown)).toEqual([])
+  })
+
+  it("never matches the placeholder name an unnamed wallet stores", () => {
+    const unnamed = {
+      ...row("x", { name: UNLABELED_L1_NAME }),
+      addressKind: "ethereum-l1",
+      address: ETH_ADDR,
+    } as unknown as ContactRow
+    expect(filterContacts([unnamed], "wa")).toEqual([])
+    expect(filterContacts([unnamed], "11")).toEqual([unnamed])
   })
 })
 

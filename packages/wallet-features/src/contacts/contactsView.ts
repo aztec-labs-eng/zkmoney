@@ -56,15 +56,16 @@ export function addressMatches(address: string, query: string): boolean {
 }
 
 /**
- * Case-insensitive filter: a name or tag that holds the query, or a wallet address that starts or
- * ends with it. Empty query returns everything.
+ * Case-insensitive filter: a shown name or tag that holds the query, or a wallet address that starts
+ * or ends with it. The placeholder name an unnamed wallet stores is never matched. Empty query
+ * returns everything.
  */
 export function filterContacts(contacts: ContactRow[], query: string): ContactRow[] {
   const q = query.trim().replace(/^@/, "").toLowerCase()
   if (!q) return contacts
   return contacts.filter(
     (c) =>
-      c.name.toLowerCase().includes(q) ||
+      !!shownContactName(c)?.toLowerCase().includes(q) ||
       (c.addressKind === "ethereum-l1"
         ? addressMatches(c.address, q)
         : c.tag.toLowerCase().includes(q)),
