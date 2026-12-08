@@ -93,7 +93,8 @@ export function openVerifyFlow<Proof>(ports: VerifyPorts<Proof>): VerifyFlow {
     let proof: Proof
     try {
       const request = await ports.open(stashed(), signal)
-      if (signal.aborted) return
+      // The sheet went while the request opened: its proof rejects, and `fail` drops that.
+      if (signal.aborted) return void request.proof.catch(fail)
       bestEffortSync(
         "storage.unavailable",
         () => stash.set(REQUEST_STASH, request.resume),
