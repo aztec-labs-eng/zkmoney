@@ -54,55 +54,51 @@ or Dashlane. If you'd like to use a password manager you do not see on the list,
 Your account can have a backup passkey as well as the one you signed up with. Either one opens your
 wallet, on any device. If you lose one, sign in with the other.
 
-Keep the backup somewhere other than your sign-up passkey, so one loss can't take both. If your
-sign-up passkey is in Apple Passwords, for example, save the backup in 1Password, in Google Password
-Manager or on a security key. zk.money refuses a backup saved in the same place as your sign-up
+Keep the backup somewhere other than your sign-up passkey. If your  
+sign-up passkey is in Apple Passwords, for example, save the backup in 1Password, in Google
+Password  
+Manager or on a security key. zk.money refuses a backup saved in the same place as your sign-up  
 passkey.
 
-A password manager syncs your passkey to your other devices. A security key or Windows Hello keeps
-it on one device only. Either way, a backup gives you a second way in.
+**Settings > Passkeys** rates how well your account survives losing a passkey:
 
-**Settings > Passkeys** rates how well your account survives losing a passkey: **Poor** when your
-only passkey stays on one device, such as a security key; **Good** when your only passkey syncs
-through a password manager; **Excellent** when your account has a backup passkey.
+- **Poor** when your only passkey stays on one device, such as a security key.
+- **Good** when your only passkey syncs through a password manager.
 
-### Add one when you sign up
+- **Excellent** when your account has a backup passkey.
 
-Once your passkey is ready, zk.money offers a backup passkey. Choose **Add** and save it somewhere
-else. It's free during sign-up. You can skip it and add one later.
+### Add a backup passkey when you sign up
+
+During account creation you can add a back-up passkey. This is free, if you decide to add it later,
+this will incur network fees.
 
 ### Add one later
 
 In **Settings**, open **Passkeys** and choose **Add a backup passkey**.
 
-- Sign in with your first passkey. Only it can add a backup. Settings calls it your sign-up passkey.
-- Adding a backup later has a fee. zk.money shows the cost and how long it takes before you start,
-  and you need that much in your balance.
-- zk.money tells you if something has to finish first, such as a withdrawal or a Savings move.
-
-You save the backup passkey, then approve with your first passkey when asked. zk.money does the
-rest. Keep it open until it finishes.
+- You will need to have access to your current account passkey.
+- Adding a backup later has a fee, this is dependent on network fees, you will need this minimum
+  balance to add a backup.
+- All ongoing transactions, such as withdrawals, deposits or adding to savings must have completed
+  before you can add a backup.
+- Follow the instructions on the screen.
 
 ### Your account moves to a new address
 
 A backup passkey becomes part of your account, so adding one later gives your account a new address.
 zk.money moves your balance and your Savings there for you. Your tag stays the same.
 
-- Open paylinks are cancelled, and the money in them comes back to your balance.
+- Open paylinks are cancelled, and refunded.
 - Request links you made before stop working. Make new ones.
 - Sending, withdrawing, Savings and paylinks pause until the move finishes.
-- Other devices signed in to your wallet follow the move on their own.
 - Money sent later to your old address, such as to a deposit address you shared before, is still
-  yours. Open **Settings > Account history** and choose **Check for old funds** to move it. This
-  needs your first passkey.
+  accessible. Open **Settings > Account history** and choose **Check for old funds** to move it.
+  This needs your first passkey.
 
 ### Signing in with your backup
 
 Sign in as usual and pick your backup passkey. It opens the same wallet, with the same balance and
 Activity.
-
-If your backup is on a security key and you lose the key, your first passkey still opens the wallet.
-The same goes the other way round.
 
 ## Reaching your passkey
 
