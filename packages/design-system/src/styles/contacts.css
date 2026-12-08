@@ -221,7 +221,7 @@ button.zkm-privacy-rating:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
-  padding: 6px 0 var(--space-4);
+  padding: 6px 0 var(--space-8);
 }
 .zkm-payment-bubble__action {
   display: inline-flex;

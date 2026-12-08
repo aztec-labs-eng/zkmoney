@@ -2675,6 +2675,10 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
+/* A group label's link is secondary too: only a full heading's link is primary. */
+.zkm-section-header--muted .zkm-text-link {
+  color: var(--text-secondary);
+}
 
 .zkm-menu-row--tight {
   gap: var(--space-12);
@@ -2904,13 +2908,10 @@
   .zkm-notification-row__dot {
   opacity: 0;
 }
-/* No pointer to rest on the dot: the clear button stays in its place. */
+/* No pointer to rest on the row: a touch screen has no clear button, and Clear all clears. */
 @media (hover: none) {
   .zkm-notification-row__dismiss {
-    opacity: 1;
-  }
-  .zkm-notification-row:has(.zkm-notification-row__dismiss) .zkm-notification-row__dot {
-    opacity: 0;
+    display: none;
   }
 }
 .zkm-notification-row__open:focus-visible,

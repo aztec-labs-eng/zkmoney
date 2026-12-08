@@ -8,8 +8,8 @@ need, and at the trailing edge the time (11px) followed by its status. `status="
 6px green dot, `"pending"` a spinner for work still running. Both end at the row's padding.
 
 The clear button takes the dot's place while the pointer rests on it or it has keyboard focus, so it
-never pushes the dot or the spinner inward. On a touch screen, with no pointer to rest, it stays in
-the dot's place.
+never pushes the dot or the spinner inward. A touch screen, with no pointer to rest, shows no clear
+button: the panel's Clear all clears there.
 
 `onOpen` makes the row a button that opens what the notification is about. Without it the row is a
 status line, as a running send. Leave `onDismiss` off while the work runs: a live row leaves when it

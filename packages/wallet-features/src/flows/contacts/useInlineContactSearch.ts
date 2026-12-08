@@ -33,8 +33,14 @@ export function useInlineContactSearch(
   const read = useLookup(tag ?? undefined, session.page.chain.tagResolution, {
     delayMs: RESOLVE_DELAY_MS,
   })
-  // The last answer stays while the tag it answers, typed back, is read again.
-  const [last, setLast] = useState<{ tag: string; value: RegistryTagResolution }>()
+  // The last answer stays while the tag it answers, typed back, is read again. A field that mounts
+  // on a tag already read, as Send under the sheet a pick opens, starts on its cached answer.
+  const [last, setLast] = useState<{ tag: string; value: RegistryTagResolution } | undefined>(
+    () => {
+      const cached = tag ? session.page.chain.tagResolution(tag).get() : undefined
+      return tag && cached?.status === "ready" ? { tag, value: cached.value } : undefined
+    },
+  )
   if (!tag && last) setLast(undefined)
   if (tag && read.status === "answered" && (last?.tag !== tag || last.value !== read.value))
     setLast({ tag, value: read.value })
