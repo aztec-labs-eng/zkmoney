@@ -24,7 +24,13 @@ import { copy as activityCopy } from "../../logic/activity/activity.copy"
 import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
-import { checkAmount, payRequest, shownAmount, type TagCheck } from "../../logic/pay/pay"
+import {
+  arrivalAsk,
+  checkAmount,
+  payRequest,
+  shownAmount,
+  type TagCheck,
+} from "../../logic/pay/pay"
 import {
   linkStanding,
   payeeOf,
@@ -215,13 +221,11 @@ export function PaySheet({
       tag,
       balance,
     )
-  // A swapped withdrawal shows what arrives before it can be confirmed, until it is sent.
+  // A swapped withdrawal shows what arrives whenever the form shows, so a failed attempt can send again.
   const arriving = useEngineReply(
     engine,
     "quoteWithdrawalArrival",
-    !sent && coin && coin !== "DAI" && request?.method === "withdraw"
-      ? { address: request.params.address, amount: request.params.amount, coin }
-      : undefined,
+    arrivalAsk(request, waitingSince === undefined && !working),
     ARRIVAL_REFRESH_MS,
   )
   const arrival = arriving.value

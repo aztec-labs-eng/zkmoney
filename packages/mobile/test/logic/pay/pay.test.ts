@@ -6,6 +6,7 @@ import {
   afterPay,
   amountProblem,
   amountText,
+  arrivalAsk,
   checkAmount,
   contactRequest,
   EMPTY_FORM,
@@ -203,6 +204,19 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "createRequestLink",
     params: { amount: "5000.00" },
   })
+})
+
+test("the sheet prices a USDC or USDT withdrawal while its form shows, a failed attempt's included", () => {
+  const address = `0x${"ab".repeat(20)}`
+  const usdc = { method: "withdraw", params: { amount: "3.00", address, coin: "USDC" } } as const
+  assert.deepEqual(arrivalAsk(usdc, true), { amount: "3.00", address, coin: "USDC" })
+  const cases: [string, Parameters<typeof arrivalAsk>][] = [
+    ["while the payment runs", [usdc, false]],
+    ["for DAI", [{ method: "withdraw", params: { amount: "3.00", address } }, true]],
+    ["for a send", [{ method: "send", params: { amount: "3.00", tag: "bob" } }, true]],
+    ["for a form that cannot be sent", [undefined, true]],
+  ]
+  for (const [when, args] of cases) assert.equal(arrivalAsk(...args), undefined, when)
 })
 
 test("a form that cannot be sent asks for nothing", () => {
