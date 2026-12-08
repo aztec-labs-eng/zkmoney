@@ -11,6 +11,7 @@ import {
   upgradeStopText,
 } from "../../src/migration/upgradeCopy"
 import { errorCopy } from "../../src/cutover/cutoverCopy"
+import { codeCopy } from "../../src/errorCatalog"
 import catalogCopy from "../../src/errorCatalog.copy"
 
 describe("recipientNotUpgradedCopy.payHint", () => {
@@ -61,6 +62,21 @@ describe("a waiting upgrade", () => {
     })
     expect(upgradePhaseText(record)).toBe(
       [catalogCopy["migration.priceStale"], catalogCopy["migration.subsidyLow"]].join(" "),
+    )
+  })
+
+  it("reads each code as codeCopy gives it, pieces included, and skips a code with no words", () => {
+    const text = upgradePhaseText(
+      stopped({
+        phase: "waiting",
+        waitReason: ["migration.priceStale", "passkey.phoneUnreachable", "passkey.setUnread"],
+      }),
+    )
+    expect(text).toBe(
+      [
+        codeCopy({ code: "migration.priceStale" }),
+        codeCopy({ code: "passkey.phoneUnreachable" }),
+      ].join(" "),
     )
   })
 

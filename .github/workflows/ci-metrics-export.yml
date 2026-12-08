@@ -1,5 +1,5 @@
 # Sends one record per CI run attempt and per job to the shared OTLP collector, which feeds the
-# shared Grafana. See docs/ci-metrics.md.
+# shared Grafana. See internal-docs/ci-metrics.md.
 #
 # workflow_run runs this file from the default branch with access to secrets, so it checks out
 # only the default branch's exporter and passes event fields through env. It never checks out the

@@ -336,8 +336,8 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
 })
 
 /**
- * `vercel-build-deploy.sh` writes every allow-listed key into `.env.production` whether or not the
- * operator set it, so a deployed bundle sees `""` where a test would naturally pass `undefined`.
+ * Builds can contain explicit empty strings for endpoint overrides. This verifies they fall back
+ * to the endpoints from the profile.
  */
 describe("a deployed bundle's empty-string env", () => {
   const DEPLOYED = {

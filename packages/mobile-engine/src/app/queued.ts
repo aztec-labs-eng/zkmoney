@@ -1,5 +1,5 @@
 // The payment the app queues behind the last one, kept with the account's records so that a
-// restart of the page or the app that drops it can say so (docs/mobile/README.md, "Paying and
+// restart of the page or the app that drops it can say so (internal-docs/mobile/README.md, "Paying and
 // requesting").
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type Database, type ReadonlyStore } from "@obsidion/front-core/headless"

@@ -227,10 +227,10 @@ try {
       await window.ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
       return "unexpected credential"
     } catch (error) {
-      return error.name
+      return error.code ?? error.name
     }
   })
-  assert.equal(denied, "RelatedOriginPasskeyError")
+  assert.equal(denied, "passkey.relatedOrigin")
   console.log("PASS unapproved related origin reports a clear error")
 
   await visit(`https://localhost:${port}`)

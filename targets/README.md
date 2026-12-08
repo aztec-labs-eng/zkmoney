@@ -1,6 +1,6 @@
 # targets/ — non-secret deployment-target metadata
 
-One JSON file per deploy target. `@obsidion/deployctl` reads `dev`, `staging` and `prod`. The Oxide periphery's Terraform root, its deployer and its workflows read every target with an `oxidePeriphery` entry, `devnext` included. Playground deployments derive their identity from the deployment name; see the [runbook](../docs/named-deployments.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
+One JSON file per deploy target. `@obsidion/deployctl` reads `dev`, `staging` and `prod`. The Oxide periphery's Terraform root, its deployer and its workflows read every target with an `oxidePeriphery` entry, `devnext` included. Playground deployments derive their identity from the deployment name; see the [runbook](../internal-docs/named-deployments.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
 
 | Field          | Meaning                                                                 |
 | -------------- | ----------------------------------------------------------------------- |

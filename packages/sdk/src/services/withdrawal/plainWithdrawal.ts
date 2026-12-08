@@ -452,10 +452,7 @@ function assertVaultMove(
 }
 
 async function currentDeployment(service: ContractService): Promise<WithdrawalDeployment> {
-  const client = service.getOxideClient()
-  if (!client) throw new Error("A withdrawal requires its source deployment tuple")
-  await client.initialize()
-  const tuple = client.getCurrentTuple()
+  const tuple = await service.oxideTuple()
   if (!tuple) throw new Error("The withdrawal deployment is unavailable")
   return tuple
 }

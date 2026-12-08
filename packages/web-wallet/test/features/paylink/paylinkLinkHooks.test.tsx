@@ -43,7 +43,11 @@ const openSession = () => {
   })
   Object.defineProperty(session, "linkVouchers", {
     configurable: true,
-    value: linkVouchers(session.page.query, (fragment, token) => linkVoucherUses(fragment, token)),
+    value: linkVouchers(
+      session.page.query,
+      { wallet: session.wallet, contractService: session.contractService },
+      (fragment, token) => linkVoucherUses(fragment, token),
+    ),
   })
 }
 

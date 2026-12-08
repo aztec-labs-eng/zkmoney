@@ -1,6 +1,7 @@
 /** The hook's no-double-send guard: one announce per request, across remounts and racing taps. */
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
@@ -10,7 +11,7 @@ const h = vi.hoisted(() => ({
   announced: [] as string[],
 }))
 const wallet = { sendTx: h.sendTx }
-const account = { getAddress: () => "0xuser" }
+const account = { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`) }
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),

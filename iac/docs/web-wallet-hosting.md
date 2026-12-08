@@ -214,7 +214,7 @@ Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v
 
 ## PR previews
 
-A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).
+A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../internal-docs/architecture/delivery.md#pr-previews)).
 
 | Label | Backend | Hosts | Bucket |
 | --- | --- | --- | --- |

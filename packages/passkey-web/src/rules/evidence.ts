@@ -2,11 +2,7 @@ import type { PrfSlot } from "@obsidion/core/types"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "./laptopCreation.js"
 import type { OsFamily } from "../browser/userAgentInfo.js"
-import {
-  DeviceBoundPasskeyError,
-  NoPrfError,
-  SingleSaltProviderError,
-} from "../refusals/passkeyErrors.js"
+import { deviceBound, noPrf, singleSalt } from "../refusals/passkeyErrors.js"
 import { slotForAttachment } from "./slotRule.js"
 
 /** What one ceremony attested. Fields are never mixed across two ceremonies. */
@@ -44,7 +40,7 @@ function checkBackup(
 ): void {
   if (evidence.backupEligible === true) return
   if (evidence.backupEligible === false && exempt) return
-  throw new DeviceBoundPasskeyError({ localManagers })
+  throw deviceBound({ localManagers })
 }
 
 /**
@@ -64,7 +60,7 @@ export function prfOutputFor(
   const prfOutput = prfOf(evidence, slot)
   if (!prfOutput) {
     const other = slot === "first" ? evidence.prfSecond : evidence.prfFirst
-    throw other ? new SingleSaltProviderError({ localManagers }) : new NoPrfError({ localManagers })
+    throw other ? singleSalt({ localManagers }) : noPrf({ localManagers })
   }
   return prfOutput
 }
@@ -108,7 +104,7 @@ export function candidatesFrom(assertion: Evidence, osFamily?: OsFamily): PrfCan
   )
   const candidates = prfOutputsOf(assertion)
   if (!candidates.first && !candidates.second) {
-    throw new NoPrfError(osFamily === "ios" ? { signInOnIos: true } : {})
+    throw noPrf(osFamily === "ios" ? { signInOnIos: true } : {})
   }
   return candidates
 }

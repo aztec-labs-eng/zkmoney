@@ -6,7 +6,7 @@
  * the answer's PRF results become byte lengths.
  */
 
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
   type DevicePosture,
   type TouchSnapshot,
@@ -93,7 +93,7 @@ export type PasskeyDiagnostics = {
     reason?: PasskeyReason
     /** The thrown value's name, and the message of a browser exception. */
     error?: { name: string; message?: string }
-    /** A policy refusal's class, and its kind where it carries one. */
+    /** A refusal's code, or its class where it has no code, and its kind where it carries one. */
     refusal?: { class: string; kind?: string }
     /** Whether `request` and `response` belong to this outcome, not to an earlier attempt. */
     sameError: boolean
@@ -166,8 +166,12 @@ function errorOf(error: unknown): PasskeyDiagnostics["outcome"]["error"] {
   }
 }
 
+/** A refusal by its code and `data.kind` where it is a `WalletError`, else by its name and `kind`. */
 function refusalOf(error: unknown): PasskeyDiagnostics["outcome"]["refusal"] {
-  const { name, kind } = (error ?? {}) as { name?: unknown; kind?: unknown }
+  const { name, kind } =
+    error instanceof WalletError
+      ? { name: error.code, kind: error.data?.kind }
+      : ((error ?? {}) as { name?: unknown; kind?: unknown })
   const label = typeof name === "string" ? labelOf(name) : undefined
   if (!label) return undefined
   const kindLabel = typeof kind === "string" ? labelOf(kind) : undefined

@@ -1,5 +1,5 @@
--- Global name-uniqueness lock (registration-fee.md Campaign: "the claim server records the
--- reservation, refusing the name to anyone else"). domain_claims (002) keys on (key_id, name_hash)
+-- Global name-uniqueness lock: the claim server records the
+-- reservation, refusing the name to anyone else. domain_claims (002) keys on (key_id, name_hash)
 -- — one row per device+name — so two different keyIds can each hold a live claim for the SAME name;
 -- this table is the missing global lock, one row per name_hash regardless of who asks.
 --

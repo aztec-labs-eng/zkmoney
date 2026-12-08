@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WalletEngine
 
-/// The link the app holds for the wallet page (docs/mobile/README.md, "Links"). The same on
+/// The link the app holds for the wallet page (internal-docs/mobile/README.md, "Links"). The same on
 /// Android (`LinkInboxTest.kt`).
 final class LinkInboxTests: XCTestCase {
   private var clock: TimeInterval = 0

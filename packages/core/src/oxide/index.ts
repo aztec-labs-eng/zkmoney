@@ -655,56 +655,57 @@ export function oxideManifestDeployments(
   })
 }
 
-export interface LoadOxideManifestOpts {
+export interface LoadOxideManifestOpts extends OxideManifestPin, FetchOxideManifestOpts {
   /** The pinned manifest URL to fetch. */
   manifestUrl: string
+}
+
+/** The pinned entry a manifest read selects, and the network whose gate it passes. */
+export interface OxideManifestPin {
   portal: string
   /** MAINNET applies the prod-schema gate + entryPoint/ensDomain overlay; other networks bare-extract. */
   network: Network
   /** Deployment provenance; a different manifest gitSha does not block a read. */
   expectedGitSha?: string
+}
+
+export interface FetchOxideManifestOpts {
   /** Injectable fetch implementation; defaults to global fetch. */
   fetchImpl?: FetchFunction
   /** `no-cache` makes a deployment read revalidate with the host, so a host `max-age` cannot delay a change. */
   cache?: "no-cache"
 }
 
-/** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
-export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
-  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
+/** Fetch a manifest document, for the reads below to share. */
+export async function fetchOxideManifest(
+  manifestUrl: string,
+  opts: FetchOxideManifestOpts = {},
+): Promise<unknown> {
+  const load = opts.fetchImpl ?? fetch
+  const response = await (opts.cache ? load(manifestUrl, { cache: opts.cache }) : load(manifestUrl))
   if (!response.ok) {
     throw new WalletError(
       "config.unread",
-      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
+      `oxide manifest HTTP ${response.status} (${manifestUrl})`,
     )
   }
-  const { tuple } = extractPinnedOxideEnvTuple(await response.json(), opts, pinnedEntryPolicy(opts))
-  if (opts.network === Network.MAINNET) {
-    return Object.freeze({
-      ...tuple,
-      entryPoint: MAINNET_ENTRY_POINT,
-      ensDomain: MAINNET_ENS_DOMAIN,
-    })
-  }
-  return tuple
+  return response.json()
 }
 
-/** Fetch and validate a pinned Oxide manifest into the pinned deployment, with the same overlay and gate. */
-export async function loadOxideDeployment(
-  opts: LoadOxideManifestOpts,
-): Promise<PinnedOxideDeployment> {
-  const load = opts.fetchImpl ?? fetch
-  const response = await (opts.cache
-    ? load(opts.manifestUrl, { cache: opts.cache })
-    : load(opts.manifestUrl))
-  if (!response.ok) {
-    throw new WalletError(
-      "config.unread",
-      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
-    )
-  }
-  const pinned = pinnedOxideDeployment(await response.json(), opts, pinnedEntryPolicy(opts))
-  if (opts.network !== Network.MAINNET) return pinned
+/** A manifest's pinned tuple, validated, with the mainnet overlay: the tuple every direct consumer shares. */
+export function manifestTuple(manifest: unknown, pin: OxideManifestPin): OxideEnvTuple {
+  const { tuple } = extractPinnedOxideEnvTuple(manifest, pin, pinnedEntryPolicy(pin))
+  if (pin.network !== Network.MAINNET) return tuple
+  return Object.freeze({ ...tuple, entryPoint: MAINNET_ENTRY_POINT, ensDomain: MAINNET_ENS_DOMAIN })
+}
+
+/** A manifest's pinned deployment, validated, with the same overlay and gate as {@link manifestTuple}. */
+export function manifestDeployment(
+  manifest: unknown,
+  pin: OxideManifestPin,
+): PinnedOxideDeployment {
+  const pinned = pinnedOxideDeployment(manifest, pin, pinnedEntryPolicy(pin))
+  if (pin.network !== Network.MAINNET) return pinned
   const tuples = pinned.deployment.bridges.map(({ tuple }) =>
     Object.freeze({ ...tuple, entryPoint: MAINNET_ENTRY_POINT, ensDomain: MAINNET_ENS_DOMAIN }),
   ) as [OxideEnvTuple, ...OxideEnvTuple[]]
@@ -713,40 +714,18 @@ export async function loadOxideDeployment(
   return { ...pinned, deployment, pinned: deployment.bridges[index]! }
 }
 
-/**
- * Fetch and validate the oxide manifest's retired-rollup siblings of the pinned entry. A separate
- * fetch from {@link loadOxideManifestTuple} (not its cached result): callers that need both pay
- * two small requests rather than entangle this with the pinned-tuple cache every other consumer
- * shares.
- */
-export async function loadRetiredRollupSources(
-  opts: LoadOxideManifestOpts,
-): Promise<OxideEnvTuple[]> {
-  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
-  if (!response.ok) {
-    throw new WalletError(
-      "config.unread",
-      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
-    )
-  }
-  const manifest = await response.json()
-  const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
+/** A manifest's retired-rollup siblings of the pinned entry. */
+export function manifestRetiredRollupSources(
+  manifest: unknown,
+  pin: OxideManifestPin,
+): OxideEnvTuple[] {
+  const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, pin, pinnedEntryPolicy(pin))
   return retiredRollupSources(manifest, pinned)
 }
 
-async function fetchManifest(manifestUrl: string): Promise<unknown> {
-  const response = await fetch(manifestUrl)
-  if (!response.ok)
-    throw new WalletError(
-      "config.unread",
-      `oxide manifest HTTP ${response.status} (${manifestUrl})`,
-    )
-  return response.json()
-}
-
-/** Every bridge `manifestUrl` lists. A malformed entry is skipped. */
-export async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
-  return oxideManifestEntries(await fetchManifest(manifestUrl)).flatMap((entry) => {
+/** Every bridge a manifest lists. A malformed entry is skipped. */
+export function manifestBridges(manifest: unknown): OxideEnvTuple[] {
+  return oxideManifestEntries(manifest).flatMap((entry) => {
     try {
       return [parseDeployment(entry).tuple]
     } catch {
@@ -755,13 +734,14 @@ export async function loadManifestBridges(manifestUrl: string): Promise<OxideEnv
   })
 }
 
-/** Every deployment the profile's manifest lists. On mainnet one that fails the mainnet gate is left out. */
-export async function loadManifestDeployments(config: {
-  oxideProfile: Pick<OxideEnvProfile, "manifestUrl">
-  network: Network
-}): Promise<OxideDeployment[]> {
-  return oxideManifestDeployments(
-    await fetchManifest(config.oxideProfile.manifestUrl),
-    pinnedEntryPolicy({ network: config.network }),
-  )
+/** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
+export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
+  return manifestTuple(await fetchOxideManifest(opts.manifestUrl, opts), opts)
+}
+
+/** Fetch and validate a pinned Oxide manifest into the pinned deployment, with the same overlay and gate. */
+export async function loadOxideDeployment(
+  opts: LoadOxideManifestOpts,
+): Promise<PinnedOxideDeployment> {
+  return manifestDeployment(await fetchOxideManifest(opts.manifestUrl, opts), opts)
 }

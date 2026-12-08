@@ -195,6 +195,15 @@ export function awsOrMissing<T = Record<string, unknown>>(environment: string, a
   }
 }
 
+// The tier's config-service bucket, which serves the app manifest.
+export function manifestBucket(environment: string): string {
+  const name = `${targetPath(environment, 'ssmPrefix')}/facts/config-service/bucket`;
+  const value = aws<{ Parameter: { Value: string } }>(environment, ['ssm', 'get-parameter', '--name', name]).Parameter
+    .Value;
+  if (!value || value === 'NONE') throw new Error(`${name} names no bucket`);
+  return value;
+}
+
 export function checkAccount(environment: string): void {
   const expected = environmentFacts(environment).accountId;
   const actual = aws<{ Account: string }>(environment, ['sts', 'get-caller-identity']).Account;

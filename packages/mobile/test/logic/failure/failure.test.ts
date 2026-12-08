@@ -7,7 +7,7 @@ const WORDS = {
   unreachable: "offline",
   fallback: "fallback",
 }
-const REFUSAL = { name: "NoWalletForPasskeyError", message: "the wallet's own words" }
+const REFUSAL = { name: "passkey.noWallet", message: "the wallet's own words" }
 
 test("a failure is worded by its code, and an unknown code by the fallback", () => {
   assert.equal(failureWords({ code: "config.invalid" }, WORDS), "settings")

@@ -5,7 +5,7 @@ import WebKit
 import ZkmProverV6
 
 /// Makes a transaction's Chonk proof with the app's own barretenberg, in this process
-/// (docs/mobile/README.md, "Proving").
+/// (internal-docs/mobile/README.md, "Proving").
 enum ChonkProver {
   /// The proof in the two forms the page's `NativeProof` names.
   struct Proof: Sendable {
@@ -19,11 +19,11 @@ enum ChonkProver {
     let errorDescription: String?
   }
 
-  /// The figure is provisional (docs/mobile/README.md, "Proving").
+  /// The figure is provisional (internal-docs/mobile/README.md, "Proving").
   private static let lowMemoryFreeBytes = 1 << 30
 
   /// Normal mode on every phone: barretenberg 6.0.0's low memory mode takes as much memory as
-  /// normal mode, and more time (docs/mobile/native-prover.md, "Parity test"). Streamed proofs take
+  /// normal mode, and more time (internal-docs/mobile/native-prover.md, "Parity test"). Streamed proofs take
   /// normal mode, so the page proves in one go while low memory mode is on.
   static let lowMemory: Bool = {
     #if DEBUG

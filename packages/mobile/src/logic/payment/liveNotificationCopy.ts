@@ -81,7 +81,7 @@ export function endedCopy(
 
 /**
  * Tells `describe` the payment's Live Activity words each time they change, its outcome once it
- * ended, and null once the payment goes (docs/mobile/README.md, "Leaving the app"). Nothing until a
+ * ended, and null once the payment goes (internal-docs/mobile/README.md, "Leaving the app"). Nothing until a
  * payment runs. `contacts` names a withdrawal's saved wallet. Returns the stop.
  */
 export function followLiveNotificationCopy(

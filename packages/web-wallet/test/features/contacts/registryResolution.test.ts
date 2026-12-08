@@ -245,8 +245,15 @@ describe("web registry resolution binder", () => {
     state.manifestDown = true
     expect((await binder.resolveSignInTag("alice")).status).toBe("resolved")
 
-    state.recordRollupVersion = 3n
-    await expect(binder.resolveSignInTag("olduser")).rejects.toThrow(/503/)
+    // A minute on, the manifest the tuple came from is no longer reused, so the list reads it again.
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      vi.setSystemTime(Date.now() + 60_000)
+      state.recordRollupVersion = 3n
+      await expect(binder.resolveSignInTag("olduser")).rejects.toThrow(/503/)
+    } finally {
+      vi.useRealTimers()
+    }
   }, 30_000)
 
   it("verifyTag maps non-discoverable to null and surfaces the identity when resolved", async () => {
