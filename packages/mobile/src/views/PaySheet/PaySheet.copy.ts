@@ -18,6 +18,15 @@ export const copy = {
     note: "Includes a {fee} network fee.",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
+    // Proposed copy, pending review: what a withdrawal arrives as, and what a swapped one delivers.
+    /** Over the coin chips. */
+    arrivesAs: "Arrives as",
+    /** Under the chips, for an ether.fi Cash address, which is offered USDC and USDT alone. */
+    etherfi: "Only USDC or USDT reach an ether.fi Cash balance.",
+    /** Under the button, `{amount}` in `{coin}` rounded down, for USDC or USDT. */
+    arrives: "About {amount} {coin} arrives. Includes a {fee} network fee.",
+    /** Under the button while the page prices `{coin}`. */
+    pricing: "Checking the {coin} price…",
   },
   link: {
     title: "Send a paylink",

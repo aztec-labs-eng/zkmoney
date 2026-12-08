@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   dollars,
   exactDollars,
+  coinAmount,
   feeDollars,
   maxAmount,
   signed,
@@ -43,6 +44,10 @@ test("the home page sets a balance's cents apart from its dollars", () => {
     cents: ".89",
   })
   assert.deepEqual(splitCents("$0.00"), { whole: "$0", cents: ".00" })
+})
+
+test("names another coin's amount grouped and floored to the cent, with no dollar sign", () => {
+  assert.equal(coinAmount("1234567899", 6), "1,234.56")
 })
 
 test("MAX types the balance floored to the cent, with no sign or separators", () => {

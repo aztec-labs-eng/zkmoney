@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   isEthAddress,
   shortAddress,
+  withdrawCoin,
   l1WalletChat,
   l1WalletNameAsWord,
   l1WalletSpelled,
@@ -17,6 +18,21 @@ test("takes 0x and 40 hex digits only", () => {
   assert.equal(isEthAddress(ADDRESS.slice(0, -1)), false)
   assert.equal(isEthAddress(` ${ADDRESS}`), false)
   assert.equal(isEthAddress(`${ADDRESS.slice(0, -1)}g`), false)
+})
+
+test("arrives as the coin picked while the address takes it, else the page's first", () => {
+  const cases: [string, Parameters<typeof withdrawCoin>, string][] = [
+    ["before the page answers", [undefined, "USDC"], "DAI"],
+    ["with nothing picked", [["DAI", "USDC", "USDT"]], "DAI"],
+    ["with USDT picked", [["DAI", "USDC", "USDT"], "USDT"], "USDT"],
+    ["at an ether.fi Cash address", [["USDC", "USDT"]], "USDC"],
+    [
+      "with DAI picked for an address that turns out to be ether.fi's",
+      [["USDC", "USDT"], "DAI"],
+      "USDC",
+    ],
+  ]
+  for (const [name, args, coin] of cases) assert.equal(withdrawCoin(...args), coin, name)
 })
 
 test("keeps the first six characters and the last four", () => {

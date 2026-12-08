@@ -89,8 +89,10 @@ export type * from "./protocol/withdraw"
  * Version 27 adds `reportPageLoss`, which reports a page the phone ended while the kept account opened.
  * Version 28 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
  * the `savingsMove` Activity item, a move between the wallet and Savings.
+ * Version 29 lets a withdrawal arrive as USDC or USDT: `quoteWithdrawal` names the `coins` an
+ * address takes, `quoteWithdrawalArrival` prices a swapped one, and `withdraw` takes its `coin`.
  */
-export type ProtocolVersion = 28
+export type ProtocolVersion = 29
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

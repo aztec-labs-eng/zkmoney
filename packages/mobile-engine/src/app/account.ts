@@ -4,16 +4,19 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
   accountContacts,
+  checkEtherfiAddress,
   currentRegistration,
   derived,
   drawTag,
+  etherfiDeps,
+  isEtherfiCash,
   isLogoutBlockedByRegistration,
   loadedRegistrations,
   registrationUiState,
@@ -34,7 +37,7 @@ import {
 import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { defineChain, type Address, type PublicClient } from "viem"
+import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
@@ -61,7 +64,7 @@ import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
-import { quoteWithdrawal } from "./withdraw"
+import { arrivalCommit, quoteWithdrawal, quoteWithdrawalArrival } from "./withdraw"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -305,6 +308,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
+    const withdrawReads = { config: ctx.page.config, chain: ctx.page.chain }
     return {
       ...payments,
       running: session.operations.running,
@@ -323,6 +327,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         decimals,
         book,
         madeLink: activity.madeLink,
+        arrival: (recipient, amountAtomic, coin) =>
+          arrivalCommit(withdrawReads, recipient, amountAtomic, coin),
       }),
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
@@ -331,7 +337,26 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>
-        quoteWithdrawal({ chain: ctx.page.chain, withdrawals: session.withdrawals.list }, to),
+        quoteWithdrawal(
+          {
+            chain: ctx.page.chain,
+            withdrawals: session.withdrawals.list,
+            // An unanswered read says the address is not ether.fi's, as the web's sheet reads it.
+            etherfi: async (address) => {
+              const verdict = await bestEffort(
+                "unknown",
+                checkEtherfiAddress(
+                  address,
+                  etherfiDeps(ctx.page.config, () => ctx.page.chain.l1Client()),
+                ),
+              )
+              return !!verdict && isEtherfiCash(verdict.kind)
+            },
+          },
+          to,
+        ),
+      quoteWithdrawalArrival: ({ amount, ...ask }) =>
+        quoteWithdrawalArrival(withdrawReads, ask, parseUnits(amount, decimals)),
       address: recipient.toString(),
       tag,
       kept: {

@@ -1,10 +1,13 @@
-import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
   Button,
+  Chip,
+  ChipRow,
   Disc,
   GradientSpinner,
+  GroupLabel,
   haptic,
   Icon,
   NoteLine,
@@ -22,7 +25,7 @@ import {
   usePalette,
 } from "@obsidion/mobile-ds"
 import { copy as activityCopy } from "../../logic/activity/activity.copy"
-import { dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
+import { coinAmount, dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
 import { checkAmount, payRequest, shownAmount, type TagCheck } from "../../logic/pay/pay"
@@ -41,8 +44,9 @@ import {
 import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
+import { useWithdrawArrival } from "../../hooks/useWithdrawArrival"
 import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
-import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
+import { shortAddress, l1WalletAt, withdrawCoin } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -188,6 +192,12 @@ export function PaySheet({
   const quoted = useWithdrawQuote(engine, address)
   const fee = quoted.quote?.valid ? quoted.quote.fee : undefined
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
+  const offer = quoted.quote?.valid ? quoted.quote : undefined
+  /** The coin the person picked; the page's default until they pick one. */
+  const [picked, setPicked] = useState<WithdrawCoin | undefined>(
+    sent?.request.method === "withdraw" ? sent.request.params.coin : undefined,
+  )
+  const coin = withdrawCoin(offer?.coins, picked)
   const request = payRequest(
     "send",
     {
@@ -197,12 +207,20 @@ export function PaySheet({
       tag: toTag ? to.tag : "",
       ...(asked && { requestId: asked.id }),
       ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
-      ...(address && { address }),
+      ...(address && { address, coin }),
       ...(fee && { fee }),
     },
     tag,
     balance,
   )
+  // A swapped withdrawal shows what arrives before it can be confirmed.
+  const arriving = useWithdrawArrival(
+    engine,
+    request?.method === "withdraw" && coin !== "DAI"
+      ? { address: request.params.address, amount: request.params.amount, coin }
+      : undefined,
+  )
+  const arrival = coin === "DAI" ? undefined : arriving.arrival
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
   // holds still, so the confirm starts there.
   const edit = (next: { amount: string; note: string }) => {
@@ -374,11 +392,19 @@ export function PaySheet({
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request}
+        ready={!!request && (coin === "DAI" || !!arrival)}
         onSubmit={onConfirm}
         footnote={
           demo
             ? copy.demo.note
+            : address && coin !== "DAI" && request
+            ? arrival
+              ? fill(copy.address.arrives, {
+                  amount: coinAmount(arrival.atomic, arrival.decimals),
+                  coin,
+                  fee: feeText ?? "…",
+                })
+              : fill(copy.address.pricing, { coin })
             : address
             ? fill(copy.address.note, { fee: feeText ?? "…" })
             : toTag
@@ -393,11 +419,33 @@ export function PaySheet({
             {...(toTag && { tag: to.tag })}
           />
         )}
+        {offer && offer.coins.length > 1 && (
+          <View style={styles.coins}>
+            <GroupLabel>{copy.address.arrivesAs}</GroupLabel>
+            <ChipRow>
+              {offer.coins.map((c) => (
+                <Chip key={c} label={c} active={c === coin} onPress={() => setPicked(c)} />
+              ))}
+            </ChipRow>
+            {offer.etherfi && (
+              <Text variant="fine" tone="secondary">
+                {copy.address.etherfi}
+              </Text>
+            )}
+          </View>
+        )}
         {quoted.failure && (
           <FailureMessage
             failure={quoted.failure}
             reports={engine.reports}
             onRetry={quoted.retry}
+          />
+        )}
+        {arriving.failure && coin !== "DAI" && (
+          <FailureMessage
+            failure={arriving.failure}
+            reports={engine.reports}
+            onRetry={arriving.retry}
           />
         )}
       </AmountForm>
@@ -714,6 +762,7 @@ const useStyles = themedStyles(({ color }) => ({
   slow: { alignItems: "center", gap: space[2] },
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },
+  coins: { gap: space[8] },
   qr: {
     alignSelf: "center",
     padding: space[16],

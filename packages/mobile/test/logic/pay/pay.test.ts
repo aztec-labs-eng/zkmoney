@@ -185,6 +185,15 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "withdraw",
     params: { amount: "3.00", address },
   })
+  // DAI is the page's default, so only a swapped coin goes with it.
+  assert.deepEqual(payRequest("send", { ...withdraw, coin: "DAI" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address },
+  })
+  assert.deepEqual(payRequest("send", { ...withdraw, coin: "USDC" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address, coin: "USDC" },
+  })
   // A request leaves the balance alone, and may ask for any amount.
   assert.deepEqual(payRequest("request", form({ amount: "", tag: "bob" }), BOB), {
     method: "createRequestLink",

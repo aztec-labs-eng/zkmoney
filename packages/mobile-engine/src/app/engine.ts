@@ -54,6 +54,8 @@ import type {
   SignedInAccount,
   SignInStep,
   SignUpStep,
+  WithdrawArrival,
+  WithdrawArrivalAsk,
   WithdrawQuote,
   WithdrawTo,
 } from "../protocol"
@@ -120,8 +122,10 @@ export interface OpenedAccount extends Payments {
   kept: KeptAccount
   /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
-  /** What a withdrawal to an address costs, and whether the account sent there before. */
+  /** What a withdrawal to an address costs, the coins it takes, and whether the account sent there before. */
   quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
+  /** What a swapped withdrawal delivers now. */
+  quoteWithdrawalArrival(ask: WithdrawArrivalAsk): Promise<WithdrawArrival>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /**
@@ -214,7 +218,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 28
+const PROTOCOL: ProtocolVersion = 29
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -945,6 +949,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))

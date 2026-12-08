@@ -4,6 +4,7 @@ import type {
   EngineFailure,
   EngineReply,
   EngineRequests,
+  WithdrawCoin,
 } from "@obsidion/mobile-engine/protocol"
 import { decimalText, dollars } from "../amount/amount.ts"
 
@@ -32,6 +33,8 @@ export interface PayForm {
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
   fee?: string
+  /** What a withdrawal arrives as. DAI when absent. */
+  coin?: WithdrawCoin
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -135,7 +138,14 @@ export function payRequest(
     return form.address &&
       form.fee &&
       checkAmount(form.amount, { ...balance, atomic: form.fee }) === "over"
-      ? { method: "withdraw", params: { amount: payment.amount, address: form.address } }
+      ? {
+          method: "withdraw",
+          params: {
+            amount: payment.amount,
+            address: form.address,
+            ...(form.coin && form.coin !== "DAI" && { coin: form.coin }),
+          },
+        }
       : undefined
   // Only the tag the lookup found, and only while its text is the one on screen.
   return tag.status === "payable" && tag.typed === form.tag.trim()
