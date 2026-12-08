@@ -9,7 +9,7 @@ import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { contactOf, counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
 import { unseenRequest } from "../../logic/notifications/notifications"
-import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
+import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   PROTOCOL,
@@ -598,7 +598,7 @@ export function Root({
         !(over?.kind === "l1Wallet" && over.address.toLowerCase() === l1Wallet.toLowerCase())
       ? theirPage(
           l1WalletTitle(
-            l1WalletAt(account?.contacts?.l1Wallets, l1Wallet) ?? { address: l1Wallet },
+            l1WalletNamed(account?.contacts?.l1Wallets, account?.activity?.ensNames, l1Wallet),
           ),
           {
             kind: "l1Wallet",

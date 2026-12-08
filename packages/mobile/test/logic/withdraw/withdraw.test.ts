@@ -4,6 +4,7 @@ import {
   isEthAddress,
   shortAddress,
   l1WalletChat,
+  l1WalletNamed,
   l1WalletNameAsWord,
   l1WalletSpelled,
   l1WalletsNamed,
@@ -21,6 +22,20 @@ test("takes 0x and 40 hex digits only", () => {
 
 test("keeps the first six characters and the last four", () => {
   assert.equal(shortAddress(ADDRESS), "0x7a3F…C000")
+})
+
+test("names a wallet by its saved name, else its ENS name, else by none", () => {
+  const ens = { [ADDRESS.toLowerCase()]: "alice.eth" }
+  const saved = { address: ADDRESS, name: "Card" }
+  assert.deepEqual(l1WalletNamed([saved], ens, ADDRESS.toLowerCase()), {
+    address: ADDRESS.toLowerCase(),
+    name: "Card",
+  })
+  assert.deepEqual(l1WalletNamed([{ address: ADDRESS }], ens, ADDRESS), {
+    address: ADDRESS,
+    name: "alice.eth",
+  })
+  assert.deepEqual(l1WalletNamed(undefined, undefined, ADDRESS), { address: ADDRESS })
 })
 
 test("finds a wallet by any part of its name without its punctuation, the one spelled out first", () => {

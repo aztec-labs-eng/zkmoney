@@ -4,7 +4,7 @@ import { screenFor, type AppScreen } from "../../../src/logic/screen/screen.ts"
 import type { WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 
 const page = {
-  protocol: 32,
+  protocol: 33,
   build: "b",
   network: "sandbox",
   threads: true,
