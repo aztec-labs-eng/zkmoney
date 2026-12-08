@@ -39,7 +39,11 @@ function bridge() {
     return topics.get(key)!
   }
   let opened = 0
+  let asked = 0
+  let connected = Promise.resolve()
   const open = async (resume: string | undefined, signal: AbortSignal) => {
+    asked++
+    await connected
     const key = resume ?? `topic-${++opened}`
     const on = topic(key)
     const phone = memoryStore<PhoneStage | undefined>(undefined)
@@ -50,7 +54,13 @@ function bridge() {
         else if (on.answer) reject(new WalletError(on.answer.refused))
       }
       on.pages.add(hear)
-      signal.addEventListener("abort", () => on.pages.delete(hear), { once: true })
+      // As the browser's: the sheet going ends the request, and its proof rejects.
+      const stop = () => {
+        on.pages.delete(hear)
+        reject(signal.reason)
+      }
+      if (signal.aborted) stop()
+      else signal.addEventListener("abort", stop, { once: true })
       hear()
     })
     const request: VerifyRequest<Proof> = {
@@ -74,7 +84,15 @@ function bridge() {
       refuse: (code: ErrorCode) => tell({ answer: { refused: code } }),
     }
   }
-  return { open, phoneAt }
+  /** Holds each request after this until the returned call, as a bridge still connecting. */
+  const stall = () => {
+    let connect!: () => void
+    connected = new Promise<void>((resolve) => {
+      connect = resolve
+    })
+    return connect
+  }
+  return { open, phoneAt, stall, asked: () => asked }
 }
 
 /** A browser tab: its database, its session storage and zkPassport's bridge outlive a reload. */
@@ -181,4 +199,25 @@ describe("the verify flow", () => {
       expect(await sheet.url()).not.toBe(refused)
     },
   )
+
+  it("leaves no rejection unhandled when the sheet goes while the request opens", async () => {
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => void unhandled.push(reason)
+    process.on("unhandledRejection", onUnhandled)
+    try {
+      const browser = tab()
+      const connect = browser.bridge.stall()
+      const sheet = await page(browser)
+      await vi.waitFor(() => expect(browser.bridge.asked()).toBe(1))
+
+      sheet.shown.abort()
+      connect()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+
+      expect(unhandled).toEqual([])
+      expect(sheet.step()).toEqual({ kind: "requesting" })
+    } finally {
+      process.off("unhandledRejection", onUnhandled)
+    }
+  })
 })
