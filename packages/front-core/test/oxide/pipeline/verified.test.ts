@@ -107,6 +107,24 @@ describe("verified deposits on one token", () => {
     expect(await w.get(plain.address)).toBeUndefined()
   })
 
+  it("finds a verified deposit swept before the verified set came on", async () => {
+    const { w, plain, verified } = await announcedPair()
+    w.pay(verified.address, ONE, undefined, w.l1.head - 600n)
+    w.sweep(verified, 7n, { block: w.l1.head - 590n })
+    await w.pass({ scan: { verified: undefined } })
+    expect(await w.get(plain.address)).toMatchObject({ replayed: true })
+    expect(await w.get(verified.address)).toBeUndefined()
+
+    w.l1.head += 10n
+    const { claimed } = await w.pass()
+
+    expect(claimed).toMatchObject({ claimed: 1, complete: true })
+    expect(await w.get(verified.address)).toMatchObject({
+      phase: "claimed",
+      verified: { authorizations: [] },
+    })
+  })
+
   it("files both addresses of one salt when both are funded, and claims both credits", async () => {
     const { w, plain, verified } = await announcedPair()
     w.pay(plain.address, ONE)
