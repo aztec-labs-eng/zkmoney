@@ -16,6 +16,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   isAwaitingSweep,
   loadRecords,
+  memoryStore,
   sipaPaymentIndex,
   sweptSince,
   task,
@@ -109,6 +110,21 @@ export interface VerifiedFillDeps
    * which writes the credential (`issuedSince`). Each new value runs the Task again.
    */
   since: ReadonlyStore<number>
+}
+
+/**
+ * `verifiedFill`'s run for `since`: `running` once it commits to deriving and authorizing, `done`
+ * once it ends clean. A run that throws stays `running` while it backs off.
+ */
+export interface VerifiedFillRun {
+  since: number
+  state: "running" | "done"
+}
+
+/** The Task, and its newest run; undefined until a run for some `since` begins to commit or ends. */
+export interface VerifiedFill {
+  task: Task
+  fill: ReadonlyStore<VerifiedFillRun | undefined>
 }
 
 type OperationState = OperationRecord["state"] | undefined
@@ -479,23 +495,29 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
  * authorization. It runs when the Session opens and again as soon as an `issue` settles, never on a
  * hand-out, so no authorization tells when a deposit follows. Its run after an issue reads the
  * credential the issue wrote, which `readCredentialOnIssue` loads as the issue settles. A failed run
- * retries on its backoff; `verifiedAddresses` takes every later step.
+ * retries on its backoff; `verifiedAddresses` takes every later step. `fill` tells a waiting sheet
+ * whether the run for the current `since` may still hand it an address.
  */
-export function verifiedFill(deps: VerifiedFillDeps): Task {
+export function verifiedFill(deps: VerifiedFillDeps): VerifiedFill {
   const { session, store } = deps
   const { page } = session
-  return task("verifiedFill", {
+  const fill = memoryStore<VerifiedFillRun | undefined>(undefined)
+  const fillTask = task("verifiedFill", {
     needs: { wallet: deps.wallet, keys: deps.keys },
     after: POOL_AFTER,
     every: "once",
     on: { since: deps.since },
     backoff: BACKOFF,
     async run({ wallet, keys, since, signal }) {
+      const done = () => {
+        if (!signal.aborted) fill.set({ since, state: "done" })
+      }
       const routes = await deps.routes(signal)
-      if (!routes) return
+      if (!routes) return done()
       // No address is derived while no credential covers an authorization.
       const deadline = await deps.authorizedUntil(page.now(), signal)
-      if (deadline === undefined) return
+      if (deadline === undefined) return done()
+      fill.set({ since, state: "running" })
       // An address handed out since holds its place in the pool.
       await deps.fill(wallet, keys, since)
       const set = verifiedSipaSet(routes.bridge.tuple, routes)
@@ -508,6 +530,15 @@ export function verifiedFill(deps: VerifiedFillDeps): Task {
         if (fresh && inSipaPool(record, account, set, oldestDay, "verified"))
           await authorizeStep(deps, sends, routes, record, deadline, signal)
       }
+      done()
     },
   })
+  return { task: fillTask, fill: fill.readonly }
+}
+
+declare module "@obsidion/front-core/headless" {
+  interface SessionParts {
+    /** When the verified pool's fill counts from, and its newest run; null without a credential. */
+    verifiedFill: { since: ReadonlyStore<number>; fill: VerifiedFill["fill"] } | null
+  }
 }

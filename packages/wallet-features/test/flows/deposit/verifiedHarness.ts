@@ -221,7 +221,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     },
     since: issuedSince(operations.view, now()),
   })
-  const runtime = startRuntime([task, fill], {
+  const runtime = startRuntime([task, fill.task], {
     db,
     milestones: { after: async () => true, reached: () => true },
     visible,
@@ -242,7 +242,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     operations,
     run: () => runtime.wake(task),
     /** Settles once the fill's run at the Session's open ends: a wake beside the start joins it. */
-    opened: () => runtime.wake(fill),
+    opened: () => runtime.wake(fill.task),
     runtime,
     ready,
   }

@@ -967,15 +967,12 @@ export function sessionFront(
           findSentAuthorization(verifiedDeps, authorization, signal),
       }),
     })
+  const verifiedSince = issuedSince(session.operations.view, page.now())
   /** Fills the verified pool and first authorizes what it derives. */
-  const verifiedFillTask =
+  const verifiedPoolFill =
     verifiedDeps &&
     sipaAddresses &&
-    verifiedFill({
-      ...verifiedDeps,
-      fill: sipaAddresses.fillVerified,
-      since: issuedSince(session.operations.view, page.now()),
-    })
+    verifiedFill({ ...verifiedDeps, fill: sipaAddresses.fillVerified, since: verifiedSince })
   const { receiveVisits, receiveCodes } = core
   /** Whom Receive's code is for. The registrations load after the Session's tasks start. */
   const codeOwner = receiveOwner(session, page.networkId)
@@ -1102,7 +1099,7 @@ export function sessionFront(
       ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
       ...(verifiedTask ? [verifiedTask] : []),
-      ...(verifiedFillTask ? [verifiedFillTask] : []),
+      ...(verifiedPoolFill ? [verifiedPoolFill.task] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
@@ -1263,6 +1260,8 @@ export function sessionFront(
       savingsLine: work?.holding ?? NO_SAVINGS,
       /** The account's zkPassport credential; null for a visitor. */
       credential: work?.credential ?? null,
+      /** When the verified pool's fill counts from, and its newest run. */
+      verifiedFill: verifiedPoolFill && { since: verifiedSince, fill: verifiedPoolFill.fill },
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */
