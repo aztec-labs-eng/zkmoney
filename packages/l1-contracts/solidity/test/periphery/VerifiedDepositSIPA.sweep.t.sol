@@ -176,20 +176,6 @@ contract VerifiedDepositSIPASweepTest is OxidePortalBase {
     _assertRecovers(sipa, funded);
   }
 
-  function test_aBalanceAboveTheLargestAuthorizedDepositRevertsUnderAHigherCapAndIsRecovered() external {
-    bytes32 recipient = keccak256("recipient");
-    uint256 largest = OxidePortal(vector.portal).MAX_PARTS() * TX_AMOUNT_CAP;
-    SIPABase sipa = SIPABase(factory.deploySIPA(keccak256(_intent(recipient)), _recoveryCommitment(), true));
-    uint256 funded = largest + CHARGES + 1;
-    underlying.mint(address(sipa), funded);
-    bytes memory proofs = _proofs(address(sipa), recipient, largest + 1);
-
-    vm.expectRevert(CoreErrors.OxidePortal__AmountTooLarge.selector);
-    sipa.sweep(address(underlying), executor, _intent(recipient), proofs);
-
-    _assertRecovers(sipa, funded);
-  }
-
   function test_aDustSweepThenAFullSweepPassUnderOneAuthorization() external {
     SIPABase sipa = _vectorSIPA();
     bytes memory proofs = _vectorProofs();

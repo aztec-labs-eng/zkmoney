@@ -448,13 +448,16 @@ test("the mainnet gate holds a deployment with a forwarding table to a non-zero 
   )
 })
 
-const VERIFICATION = {
-  depositAuth: l2("d1"),
+const TIER_0 = {
+  tier: 0,
   credentials: l2("c1"),
   policyId: 0,
-  tier: 0,
   depositLimit: "20000000000000000000000",
 }
+const TIER_1 = { tier: 1, credentials: l2("c1"), policyId: 1, depositLimit: "50000" }
+const VERIFICATION = { depositAuth: l2("d1"), tiers: [TIER_0, TIER_1] }
+/** `VERIFICATION` listing `tiers`. */
+const withTiers = (...tiers) => ({ ...VERIFICATION, tiers })
 
 /** `twoBridges` with `verification` on the DAI bridge. */
 const withVerification = (verification = VERIFICATION) => {
@@ -463,7 +466,7 @@ const withVerification = (verification = VERIFICATION) => {
   return manifest
 }
 
-test("a bridge with verification parses and is found like any bridge", async () => {
+test("a bridge with verification parses with every tier and is found like any bridge", async () => {
   const mainnet = await loadOxideDeployment({
     manifestUrl: "https://oxide.example/manifest.json",
     portal: DAI_PORTAL,
@@ -493,9 +496,12 @@ test("a malformed verification fails its deployment", () => {
   for (const verification of [
     null,
     { ...VERIFICATION, depositAuth: l2("00") },
-    { ...VERIFICATION, credentials: `0x${"c1".repeat(20)}` },
-    { ...VERIFICATION, tier: -1 },
-    { ...VERIFICATION, depositLimit: "0" },
+    { depositAuth: l2("d1"), ...TIER_0 },
+    withTiers(),
+    withTiers(TIER_0, null),
+    withTiers({ ...TIER_0, credentials: `0x${"c1".repeat(20)}` }),
+    withTiers({ ...TIER_0, tier: -1 }),
+    withTiers(TIER_0, { ...TIER_1, depositLimit: "0" }),
   ]) {
     assert.throws(
       () => pinnedOxideDeployment(withVerification(verification), { portal: USDC_PORTAL }),
