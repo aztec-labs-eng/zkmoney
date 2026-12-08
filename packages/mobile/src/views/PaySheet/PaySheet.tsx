@@ -3,13 +3,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
   Button,
-  Chip,
-  ChipRow,
+  CoinIcon,
   Disc,
   GradientSpinner,
   GroupLabel,
   haptic,
   Icon,
+  ListRow,
   NoteLine,
   Pill,
   Qr,
@@ -21,6 +21,7 @@ import {
   space,
   StatusBadge,
   Text,
+  TextButton,
   themedStyles,
   usePalette,
 } from "@obsidion/mobile-ds"
@@ -429,14 +430,10 @@ export function PaySheet({
         )}
         {offer && (offer.coins.length > 1 || offer.etherfi) && (
           <View style={styles.coins}>
-            {offer.coins.length > 0 && (
+            {coin && (
               <>
                 <GroupLabel>{copy.address.receiveAs}</GroupLabel>
-                <ChipRow>
-                  {offer.coins.map((c) => (
-                    <Chip key={c} label={c} active={c === coin} onPress={() => setPicked(c)} />
-                  ))}
-                </ChipRow>
+                <CoinPicker coins={offer.coins} coin={coin} onPick={setPicked} />
               </>
             )}
             {offer.etherfi && (
@@ -766,6 +763,60 @@ function Ready({
   )
 }
 
+/**
+ * The coin a withdrawal arrives as, with the others the address takes under Change, as Add money
+ * picks its network.
+ */
+function CoinPicker({
+  coins,
+  coin,
+  onPick,
+}: {
+  coins: readonly WithdrawCoin[]
+  coin: WithdrawCoin
+  onPick(coin: WithdrawCoin): void
+}) {
+  const styles = useStyles()
+  const { color } = usePalette()
+  const [choosing, setChoosing] = useState(false)
+  const others = coins.filter((c) => c !== coin)
+  return (
+    <>
+      <ListRow
+        leading={<CoinIcon symbol={coin} chain="ethereum" size={40} />}
+        accessibilityLabel={coin}
+      >
+        <Text variant="label" style={styles.grow}>
+          {coin}
+        </Text>
+        {others.length > 0 && (
+          <TextButton
+            label={copy.address.change}
+            icon={choosing ? "chevron-up" : "chevron-down"}
+            onPress={() => setChoosing((open) => !open)}
+          />
+        )}
+      </ListRow>
+      {choosing && (
+        <View style={[styles.coinList, { backgroundColor: color.tile }]}>
+          {others.map((c) => (
+            <ListRow
+              key={c}
+              size="large"
+              leading={<CoinIcon symbol={c} chain="ethereum" size={32} />}
+              title={c}
+              onPress={() => {
+                onPick(c)
+                setChoosing(false)
+              }}
+            />
+          ))}
+        </View>
+      )}
+    </>
+  )
+}
+
 const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
   close: { alignItems: "flex-end" },
@@ -775,6 +826,8 @@ const useStyles = themedStyles(({ color }) => ({
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },
   coins: { gap: space[8] },
+  grow: { flex: 1 },
+  coinList: { borderRadius: radius[16], paddingHorizontal: space[8] },
   qr: {
     alignSelf: "center",
     padding: space[16],
