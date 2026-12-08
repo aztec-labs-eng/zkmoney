@@ -1,6 +1,6 @@
 /** Where the wallet's features come from at boot. No feature's data matters here. */
 import { describe, expect, it } from "vitest"
-import { loadWalletFeatures } from "../../src/config/walletFeatures"
+import { loadWalletFeatures } from "../src/features/walletFeatures.js"
 
 const PROFILE_URL = "https://cdn.mock.example/profiles/v6/current.json"
 const FEATURES_URL = "https://cdn.mock.example/features/v6/current.json"

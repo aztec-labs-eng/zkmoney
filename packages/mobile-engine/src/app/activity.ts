@@ -2,6 +2,7 @@
 import type { Network } from "@obsidion/core/constants"
 import {
   chainSeconds,
+  depositSender,
   derived,
   fulfillingReceive,
   isZeroAddress,
@@ -17,6 +18,7 @@ import {
   type ChainClock,
   type ContactRow,
   type Contacts,
+  type EnsNames,
   type FeedItem,
   type FeedSources,
   type LinkOrigins,
@@ -46,6 +48,7 @@ import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
+import { walletNames, type WalletNames } from "./ensNames"
 import type { ContactAsk } from "./requestNotices"
 import { savingsMoveRow, type SavingsFeedContext } from "./savings"
 
@@ -63,6 +66,13 @@ export interface ActivityDeps {
   links: LinkOrigins
   /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
+  /**
+   * Whether the profile names a bridge whose fills the page reads. Until a deposit's funding is read,
+   * it names no wallet: a bridge's relayer may have sent it.
+   */
+  readsFills: boolean
+  /** An Ethereum wallet's ENS primary name, which names it where the user saved no name. */
+  ensName: EnsNames
   /** The time, which ends a request that expires and moves a day's label. */
   clock: ReadonlyStore<number>
   /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
@@ -110,7 +120,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   // Each poll reads a new time, and only a new block's moves the seconds.
   const chainNowSec = derived([deps.chainClock], chainSeconds)
-  const read = derived(
+  const selected = derived(
     [deps.feed, deps.contacts.view, deps.registrations, chainNowSec, deps.savings] as const,
     (sources, book, { records }, nowSec, savings) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
@@ -122,21 +132,34 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         activeNetworkId: wallet.networkId,
         ...(nowSec !== undefined && { chainNowSec: nowSec }),
       })
-      const items = activityItems(
-        feed.items,
-        (hash) => `${explorer}${hash}`,
-        { rows: sources.rows.records, contacts },
-        (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
-        deps.links.origin,
-        savings.holdingPrices,
-      )
       const current = hydrated && !failed ? contacts : undefined
-      return { sources, book: book.records, contacts: current, feed, items }
+      return { sources, book: book.records, rows: contacts, contacts: current, feed, savings }
     },
   )
+  const names = walletNames(
+    derived([selected], ({ feed }) => activityWallets(feed.items, deps.readsFills), sameJson),
+    deps.ensName,
+  )
+  const read = derived([selected, names], (selection, ensNames) => {
+    const { sources, rows, feed, savings } = selection
+    const items = activityItems(
+      feed.items,
+      (hash) => `${explorer}${hash}`,
+      { rows: sources.rows.records, contacts: rows },
+      (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
+      deps.links.origin,
+      savings.holdingPrices,
+      { readsFills: deps.readsFills, names: ensNames },
+    )
+    return { ...selection, items, ensNames }
+  })
   const list = derived(
     [read],
-    ({ feed, items }): EngineActivity => ({ items, complete: feed.hydrated }),
+    ({ feed, items, ensNames }): EngineActivity => ({
+      items,
+      ...(Object.keys(ensNames).length > 0 && { ensNames }),
+      complete: feed.hydrated,
+    }),
     sameJson,
   )
   // ponytail: every chat is built again on each change and clock tick; build only the open
@@ -169,7 +192,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // someone outside them, as the web's Activity. Without the requests' payments, a paid one
   // would list.
   const asks = derived(
-    [read],
+    [selected],
     ({ sources, feed }): ContactAsk[] =>
       sources.requestsLoaded === false
         ? []
@@ -202,7 +225,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   )
 
   const asked = derived(
-    [read],
+    [selected],
     ({ sources }): string[] | undefined =>
       sources.requestsLoaded === false
         ? undefined
@@ -220,10 +243,10 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     asks,
     asked,
     madeLink(id) {
-      const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
+      const item = selected.get().feed.items.find((i) => i.kind === "link" && i.id === id)
       return item?.kind === "link" ? item.link : undefined
     },
-    arriving: derived([read], ({ feed }) => feed.arriving, sameArriving),
+    arriving: derived([selected], ({ feed }) => feed.arriving, sameArriving),
   }
 }
 
@@ -234,6 +257,28 @@ function fundingTx(record: SipaDeposit): Pick<ActivityItem, "tx"> {
   const hash = record.fundingTxHash
   const url = hash && l1TxUrl(record.l1ChainId, hash)
   return hash && url ? { tx: { hash, url } } : {}
+}
+
+/** The wallet that sent a deposit, as the web names it. None for an address nobody funded. */
+function depositWallet(
+  item: Extract<FeedItem, { kind: "deposit" }>,
+  readsFills: boolean,
+): string | undefined {
+  const { record, bridgeIn } = item
+  return record.phase === "resolved"
+    ? undefined
+    : depositSender(record, bridgeIn, readsFills)?.address
+}
+
+/** The Ethereum wallets the activity names: who sent each deposit, and each withdrawal's recipient. */
+function activityWallets(items: readonly FeedItem[], readsFills: boolean): string[] {
+  const wallets = items.flatMap((item) => {
+    if (item.kind === "deposit") return depositWallet(item, readsFills) ?? []
+    // As the activity: the page lists only plain withdrawals.
+    if (item.kind === "withdrawal" && !item.intent) return item.record.recipient
+    return []
+  })
+  return [...new Set(wallets.map((w) => w.toLowerCase()))].sort()
 }
 
 /** Who a transfer went to or came from, as the web wallet's rows name them. */
@@ -269,6 +314,8 @@ export function activityItems(
   webWallet?: string,
   /** Each holding's price by id, which values a Savings move's shares. */
   holdingPrices: ReadonlyMap<string, HoldingPrice> = new Map(),
+  /** Whether the page reads bridge fills, and the ENS names of the wallets the activity names. */
+  wallets: { readsFills: boolean; names: WalletNames } = { readsFills: false, names: {} },
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -317,6 +364,7 @@ export function activityItems(
       case "deposit": {
         const { record, tag } = item
         const row = depositRow(item, recordDecimals(record))
+        const from = depositWallet(item, wallets.readsFills)
         return [
           {
             ...base,
@@ -325,9 +373,7 @@ export function activityItems(
             ...labeled(row.statusLabel),
             ...fundingTx(record),
             kind: "deposit",
-            // As the web's chat: a resolved address was never funded.
-            ...(record.walletAddress &&
-              record.phase !== "resolved" && { from: record.walletAddress }),
+            ...(from && { from }),
             ...(tag && { tag }),
             // A direct deposit's key is no L1 address, and no sweep ever runs for it. The message
             // secret is half the recovery key, so without it the web can't recover the deposit yet.
@@ -357,7 +403,11 @@ export function activityItems(
             ...base,
             // When it was sent, then when its burn was mined, not when the release lands.
             ts: record.minedAt ?? record.startTime,
-            title: saved?.name ?? record.recipientAlias ?? shortenAddressSm(record.recipient),
+            title:
+              saved?.name ??
+              record.recipientAlias ??
+              wallets.names[to] ??
+              shortenAddressSm(record.recipient),
             amount: `-${usdFigure(record.amount)}`,
             ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
             ...onChain(record.l2TxHash),
