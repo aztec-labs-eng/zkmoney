@@ -7,7 +7,13 @@ export interface LinkRowProps {
   links: { label: string; onPress(): void }[]
 }
 
-/** Small links side by side, such as the landing's terms and privacy policy. They wrap onto more lines when larger text no longer fits one. */
+/**
+ * How far a link's tap target reaches past its text: around one line of micro text, the 44 points
+ * Apple asks for. Wrapped lines sit as far apart, so no link's reach covers another link's text.
+ */
+const REACH = { x: space[8], y: space[16] }
+
+/** Small links side by side, such as the way in's terms and privacy policy. They wrap onto more lines when larger text no longer fits one. */
 export function LinkRow({ links }: LinkRowProps) {
   return (
     <View style={styles.row}>
@@ -15,11 +21,11 @@ export function LinkRow({ links }: LinkRowProps) {
         <Pressable
           key={label}
           accessibilityRole="link"
-          hitSlop={space[8]}
+          hitSlop={{ top: REACH.y, bottom: REACH.y, left: REACH.x, right: REACH.x }}
           onPress={onPress}
           style={({ pressed }) => pressed && pressable.pressed}
         >
-          <Text variant="fine" tone="secondary">
+          <Text variant="micro" tone="secondary">
             {label}
           </Text>
         </Pressable>
@@ -34,6 +40,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "center",
     columnGap: space[24],
-    rowGap: space[8],
+    rowGap: REACH.y,
   },
 })

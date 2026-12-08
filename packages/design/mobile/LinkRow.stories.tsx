@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
+import { View } from "react-native"
 import { action } from "storybook/actions"
 import { LinkRow } from "./LinkRow"
 
@@ -17,3 +18,14 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Legal: Story = {}
+
+/** Too narrow for one line, as larger text makes the row: each link on a line of its own. */
+export const Wrapped: Story = {
+  decorators: [
+    (Story) => (
+      <View style={{ width: 160, alignSelf: "center" }}>
+        <Story />
+      </View>
+    ),
+  ],
+}
