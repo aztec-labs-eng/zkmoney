@@ -266,7 +266,7 @@ function fundingTx(record: SipaDeposit): Pick<ActivityItem, "tx"> {
  * for a bridge's fill with no bridge-in: a relayer sent its transfer. None for an address nobody
  * funded, and none for a direct migration deposit, which the upgrade made.
  */
-export function depositWallet(
+function depositWallet(
   item: Extract<FeedItem, { kind: "deposit" }>,
   readsFills: boolean,
 ): string | undefined {
@@ -277,7 +277,7 @@ export function depositWallet(
 }
 
 /** The Ethereum wallets the activity names: who sent each deposit, and each withdrawal's recipient. */
-export function activityWallets(items: readonly FeedItem[], readsFills: boolean): string[] {
+function activityWallets(items: readonly FeedItem[], readsFills: boolean): string[] {
   const wallets = items.flatMap((item) => {
     if (item.kind === "deposit") return depositWallet(item, readsFills) ?? []
     // As the activity: the page lists only plain withdrawals.

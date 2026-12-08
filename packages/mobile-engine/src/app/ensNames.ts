@@ -65,6 +65,8 @@ export function walletNames(
           off()
           for (const { off: stop } of followed.values()) stop()
           followed.clear()
+          // The next subscriber starts from no names, as `shown` does.
+          set({})
         }
       },
     },

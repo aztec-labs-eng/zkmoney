@@ -43,7 +43,7 @@ export function L1WalletScreen({ account, address, onBack, onSend, onRename, onO
           saved || chat.length > 0
             ? {
                 label: copy.rename,
-                onPress: () => onRename({ kind: "l1Wallet", address, name: name ?? "" }),
+                onPress: () => onRename({ kind: "l1Wallet", address, name: saved?.name ?? "" }),
               }
             : undefined
         }

@@ -537,7 +537,10 @@ describe("a withdrawal", () => {
         readsFills: false,
         names: { [L1_WALLET]: ensName },
       })[0]
-    expect(titled(withdrawal())).toMatchObject({ title: ensName, address: L1_WALLET })
+    const checksummed = L1_WALLET.toUpperCase().replace("0X", "0x") as `0x${string}`
+    const toChecksummed = withdrawal() as Extract<FeedItem, { kind: "withdrawal" }>
+    const sentTo = { ...toChecksummed, record: { ...toChecksummed.record, recipient: checksummed } }
+    expect(titled(sentTo)).toMatchObject({ title: ensName, address: checksummed })
     expect(titled(withdrawal(sentWith))).toMatchObject({ title: sentWith })
     expect(titled(withdrawal(), [saved(savedName)])).toMatchObject({ title: savedName })
   })
