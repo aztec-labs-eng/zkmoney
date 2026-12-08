@@ -254,11 +254,11 @@ export function savingsMoveRow(
   const { move, state } = item
   const price = prices.get(move.holdingId)
   const into = move.intoHoldingId === undefined ? undefined : prices.get(move.intoHoldingId)
+  const status = savingsMoveStatus(move, state)
   const side = (perspective: SavingsAccount) =>
     moveRow({ move, state, perspective, price, ...(into && { into }) })
   const main = side("main")
   const savings = side("savings")
-  const status = savingsMoveStatus(move, state)
   const eta = status?.kind === "moving" && timing && savingsMoveEta(move, item.burn, timing, now)
   const fee = dollars(moveFee(move, price, into))
   return {
