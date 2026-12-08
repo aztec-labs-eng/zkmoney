@@ -5,7 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { broadcasterSalt } from '../channel/derive_broadcaster_salt.js';
+import { publicReleasePrefix } from '../composer/publish_deployment_manifest.js';
+import { rootResources } from '../deployment/prepare_root_inputs.js';
+import { parameterPath } from '../lib/aws_param_helpers.js';
 import { oxideRoot, root } from '../lib/commands.js';
+import { deployEnvironment } from '../lib/environment.js';
+import { catalogPath } from '../lib/s3_catalog_store.js';
+import { peripheryStateKey } from '../lib/targets.js';
+import { etherplanMixer, unitScope } from '../lib/unit_id.js';
+import { ethpvars } from '../names/common.js';
 
 type Json = Record<string, unknown>;
 type RootIds = { ids: string[]; contracts: Record<string, { salt?: unknown; saltDerivation?: unknown; args?: unknown }> };
@@ -19,6 +28,50 @@ const oxide = JSON.parse(readFileSync(path.join(fixtures, 'oxide-c6806ecc-root.j
   contracts: RootIds['contracts'];
 };
 const bridgeKeys = Object.keys(inputs.bridges as Json).sort();
+
+test('permanent targets retain their channel plan, catalog, AWS, and manifest namespaces', async t => {
+  const main = path.join(root, 'etherplan/deployment');
+  const declared = new Set([...readFileSync(path.join(main, 'variables.ethp'), 'utf8')
+    .matchAll(/^variable "([A-Za-z0-9_]+)"/gm)].map(match => match[1]!));
+  const channelOnly = Object.fromEntries(
+    Object.entries(inputs).filter(([key]) => declared.has(key)).map(([key, value]) => [
+      key, typeof value === 'object' ? {} : value,
+    ]),
+  );
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'periphery-parity-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const vars = path.join(directory, 'root.ethpvars');
+  for (const [scope, target, tier, host, prefix, address, salt] of [
+    ['v6-dev', 'dev', 'dev', 'cdn.dev.zk.money', 'oxide-poc/v6-dev/',
+      '0xe00eeade5bd11fef8c4e636c4b6c8e2b867d9042', '0x1ffd8af1c8898bc8bb25fd7cd9480fa2e49172e6388e2ebdabc33c4710df402a'],
+    ['devnext', 'devnext', 'dev', 'cdn.dev.zk.money', 'oxide-poc/devnext/',
+      '0x3baf8157dbc12b19459b1168fa78cb203e219d71', '0x272e717e14838a72900bc8398573b5ed0ff6d1f8e95ac57a00766b27094ff3eb'],
+    ['v6-staging', 'staging', 'staging', 'cdn.staging.zk.money', 'oxide/v6-staging/',
+      '0x9236d4a72a4c872c1d1aafc3f5c07a255c472766', '0x304270ce627ecd94dc7bc0da66bf7271e1a30e7a9d4fcbe1a50f8bbbc3111624'],
+    ['v6-prod', 'prod', 'prod', 'cdn.zk.money', 'oxide/v6-prod/',
+      '0x5ece3b4ebe7137b1b6f92406de17d9816d585c1c', '0x025bdbfc09516718d61ad44a07a4274a0b391eafb4609d57c01ed19439744c70'],
+  ] as const) {
+    const destination = deployEnvironment(scope);
+    assert.equal(destination.domain, host, scope);
+    assert.equal(unitScope(destination.name, 'channel', 'chn-v6'), `${scope}/chn-v6`);
+    assert.equal(broadcasterSalt(destination.name, 'chn-v6'), salt, scope);
+    assert.equal(parameterPath(scope, undefined, 'RELEASE_BUCKET'), `/obsidion/${tier}/facts/oxide-periphery/${target}/records/bucket`);
+    assert.equal(parameterPath(scope, undefined, 'AZTEC_NODE_URL'), `/obsidion/${tier}/oxide-periphery/${target}/deploy/AZTEC_NODE_URL`);
+    assert.equal(peripheryStateKey(scope), `iac/envs/${target}/oxide-periphery/terraform.tfstate`);
+    assert.equal(catalogPath(scope, 'deployments/entry/dep-v1/current.json'), `${prefix}deployments/entry/dep-v1/current.json`);
+    assert.equal(`${publicReleasePrefix('6', scope, 'oxide-app')}/releases.json`, `manifest/v6/${scope}/apps/releases.json`);
+    writeFileSync(vars, ethpvars({
+      ...channelOnly,
+      chainId: destination.chain.chainId,
+      channels: { main: { mixer: etherplanMixer(destination.name, 'channel', 'chn-v6') } },
+    }));
+    const { spec, resources } = await rootResources(vars);
+    const id = spec.modules?.instances.find(item => item.path[0] === 'channel')?.resources.contract?.operationExecutor;
+    const contract = resources.find(item => item.id === id);
+    assert.equal(contract?.kind, 'contract', scope);
+    assert.equal(contract.address.toLowerCase(), address, scope);
+  }
+});
 // The modules that deploy and list the SIPA factory of each SIPA type, which oxide's earlier root did not have. The
 // comparisons leave them out.
 const factoryModules = ['nameCore', 'nameRow', 'forwardingRow'];

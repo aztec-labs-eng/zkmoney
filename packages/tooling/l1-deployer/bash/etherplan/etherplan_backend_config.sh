@@ -11,6 +11,20 @@ backend_environment=${TARGET_ENVIRONMENT:-$workspace}
   exit 2
 }
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# shellcheck source=bash/lib/targets.sh
+source "$root/bash/lib/targets.sh"
+output="$root/etherplan/$project/.etherplan/$workspace/backend.json"
+if resolved_periphery_selected "$backend_environment" || resolved_periphery_selected "$workspace"; then
+  [[ $backend_environment == "$workspace" ]] || {
+    echo 'Playground Etherplan workspace must match its periphery destination' >&2
+    exit 2
+  }
+  resolved=$(resolved_periphery_context backend "$workspace" "$project")
+  mkdir -p "$(dirname "$output")"
+  printf '%s\n' "$resolved" > "$output"
+  printf '%s\n' "$output"
+  exit 0
+fi
 config="$root/etherplan/.backend/$backend_environment.json"
 if [[ ! -f $config ]]; then
   [[ ${ETHERPLAN_REQUIRE_BACKEND:-0} != 1 ]] || {
@@ -22,8 +36,6 @@ fi
 
 # The backend file gives the region and confirmations. The facts of the target's iac/oxide-periphery root give the
 # Etherplan table, bucket and KMS key.
-# shellcheck source=bash/lib/targets.sh
-source "$root/bash/lib/targets.sh"
 facts="$(target_path "$backend_environment" factsPath)/etherplan" || {
   echo "No deploy target for $backend_environment" >&2
   exit 2
@@ -35,7 +47,6 @@ fact() {
 resolved=$(jq --arg tableName "$(fact table)" --arg bucket "$(fact bucket)" --arg kmsKeyId "$(fact kms-key-arn)" \
   '. + {tableName: $tableName, bucket: $bucket, kmsKeyId: $kmsKeyId}' "$config")
 
-output="$root/etherplan/$project/.etherplan/$workspace/backend.json"
 mkdir -p "$(dirname "$output")"
 if ! jq -e --arg project "$project" --arg environment "$workspace" '
   select((.region | type) == "string" and (.region | startswith("REPLACE_") | not)

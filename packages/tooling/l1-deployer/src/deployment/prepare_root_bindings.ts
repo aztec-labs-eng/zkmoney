@@ -260,7 +260,7 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     console.error(retained ? 'Root pins come from the completed root state' : 'Root pins are measured on a fork');
     const measured =
       retained ??
-      (await withPinFork(l1Rpc(), rpc =>
+      (await withPinFork(l1Rpc(environment), rpc =>
         measureRootPins(spec, resources, String(prepared.variables.portalOwner), rpc),
       ));
     bindings.features = measured.features;

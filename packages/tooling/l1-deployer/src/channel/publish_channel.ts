@@ -5,10 +5,9 @@ import { getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/c
 
 import { readFileSync } from 'node:fs';
 
-import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { bytes32, broadcasterArtifact, cleanCommit, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
-import { registryL2 } from '../lib/l2.js';
+import { l2Node, registryL2 } from '../lib/l2.js';
 import { type CatalogRef, catalogBytesRef, catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { type Candidate, publishRevision, s3Store, unchangedRevision } from '../lib/unit_record.js';
@@ -39,7 +38,7 @@ export async function publishChannel(
   const l2 = registryL2(chain.registryAddress, stringField(process.env.ROLLUP_VERSION, 'ROLLUP_VERSION'));
   const salt = broadcasterSalt(environment, id);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
+  const node = l2Node(environment);
   const executor = unitResource(unit, 'contract', 'operationExecutor');
   const { codeHash } = recordedDeploymentProof(executor, 'OperationExecutor');
   const broadcasterAddress = stringField(result.address, 'Broadcaster address', bytes32);
@@ -61,7 +60,6 @@ export async function publishChannel(
     derived.address.toString().toLowerCase() === broadcasterAddress.toLowerCase(),
     'Broadcaster address differs from the one its channel ID derives',
   );
-  const node = deploymentAztecNode(aztecUrl);
   const info = await node.getNodeInfo();
   requireValue(
     info.realProofs &&

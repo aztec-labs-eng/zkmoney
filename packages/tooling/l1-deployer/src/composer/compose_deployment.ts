@@ -8,7 +8,7 @@ import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHe
 import { namehash } from 'viem/ens';
 
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
-import { type BridgesFile, type OxideDeployment, bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
+import { type BridgesFile, type OxideDeployment, oxideDeployment, peripheryBridgesFile } from '../bridge/bridges_file.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
@@ -34,7 +34,8 @@ import {
   stringField,
 } from '../lib/commands.js';
 import { type ChainIdentity, deployEnvironment, environmentChain, requireSameL2 } from '../lib/environment.js';
-import { registryL2 } from '../lib/l2.js';
+import { l1Rpc, l2Node, registryL2, requirePlaygroundNodeL2 } from '../lib/l2.js';
+import { playgroundPeriphery } from '../lib/periphery_context.js';
 import { pcr0Hash } from '../lib/release_schema.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
@@ -368,8 +369,7 @@ export function parseRequest(deploymentId: string, type: string, refs: ComposeRe
 
 // The bridges file of an environment, from its saved copy when OXIDE_BRIDGES_FILE names one.
 export function environmentBridgesFile(environment: string): BridgesFile {
-  const url = bridgesFileUrl(deployEnvironment(environment).oxide.site);
-  return readBridgesFile(url, process.env.OXIDE_BRIDGES_FILE || undefined);
+  return peripheryBridgesFile(environment);
 }
 
 // Checks 1 to 6, 10 to 13 and 16 to 18: everything that reads only catalog records. Each record's parser checks
@@ -380,6 +380,7 @@ export function resolveRecords(
   operations: { bridgesFile?: (environment: string) => BridgesFile } = {},
 ): Records {
   const environment = store.environment;
+  const playground = playgroundPeriphery(environment);
   const chain = environmentChain(environment);
   const bridges: BridgeRecords[] = request.bridges.map(({ key, ref }) => {
     const bridge = readBridge(store, ref);
@@ -399,7 +400,19 @@ export function resolveRecords(
     bridges.every(({ bridge }) => bridge.bridgesFile.deploymentId === deploymentId),
     'the bridges of a deployment come from different deployments of the bridges file',
   );
-  const file = (operations.bridgesFile ?? environmentBridgesFile)(environment);
+  const file = (playground ? environmentBridgesFile : operations.bridgesFile ?? environmentBridgesFile)(environment);
+  if (playground) {
+    const { source } = playground;
+    requireValue(
+      deploymentId === source.deploymentId && first.rollupVersion === source.rollupVersion &&
+        bridges.length === Object.keys(source.bridges).length &&
+        bridges.every(({ key, bridge }) =>
+          key && source.bridges[key]?.bridgeId === bridge.id &&
+          equalHex(source.bridges[key]?.portal, bridge.portal) &&
+          bridge.bridgesFile.url === file.url && bridge.bridgesFile.sha256 === file.sha256),
+      'composer bridge records do not match the pinned playground source',
+    );
+  }
   const oxide = oxideDeployment(file, deploymentId);
   for (const { key, bridge } of bridges) {
     const listed = oxide.bridges[key!];
@@ -1136,7 +1149,7 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
       requireValue(BigInt(String(balance.before)) >= amount && BigInt(String(balance.after)) === 0n, 'test SIPA was not emptied');
     else requireValue(BigInt(String(balance.after)) > BigInt(String(balance.before)), 'Portal balance did not increase');
   }
-  const l2Receipt = await deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')).getTxReceipt(
+  const l2Receipt = await l2Node(records.environment).getTxReceipt(
     TxHash.fromString(stringField(deposit.l2TxHash, 'L2 broadcast transaction', /^0x[a-fA-F0-9]{64}$/)),
   );
   requireValue(
@@ -1201,10 +1214,15 @@ async function liveSmoke(records: Records, rpc: string, smoke: Json | undefined,
 
 // The gateway check replays the newest smoke's CCIP request; before a required smoke runs there is none to replay.
 export async function liveChecks(records: Records, store: Store, smoke?: Json, needsSmoke = false): Promise<LiveState> {
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
+  const playground = playgroundPeriphery(records.environment);
+  const rpc = playground ? l1Rpc(records.environment) : stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  const node = l2Node(records.environment);
   const warnings: string[] = [];
   for (const item of records.bridges) await liveBridge(records, item, rpc, warnings);
+  if (playground) {
+    requireEqual(cast(rpc, ['codehash', records.chain.registryAddress]), records.chain.registryCodeHash, 'Registry code hash');
+    await requirePlaygroundNodeL2(records.environment, records.bridges[0]!.bridge, node);
+  }
   liveFeatures(records, rpc);
   liveFees(records, rpc);
   liveTeeRegistry(records, rpc);
@@ -1314,7 +1332,7 @@ export async function composeDeployment(args: string[], operations = composeOper
     );
     const evidenceFile = path.join(smokeDirectory, 'smoke-evidence.json');
     smoke = record(parseJson(readFileSync(evidenceFile), evidenceFile), 'smoke evidence');
-    const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+    const rpc = playgroundPeriphery(environment) ? l1Rpc(environment) : stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
     await operations.verifySmokeEvidence(records, smoke, rpc);
     await operations.liveSmoke(records, rpc, smoke, live.warnings);
   }

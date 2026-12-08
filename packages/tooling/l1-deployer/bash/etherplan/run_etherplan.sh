@@ -68,6 +68,25 @@ resumed="$spec_dir/.etherplan/$workspace/resumed-plan"
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
 [[ -f $etherplan ]] || { echo 'Run pnpm install before running Etherplan' >&2; exit 2; }
+source "$repo_root/bash/lib/targets.sh"
+if resolved_periphery_selected "${TARGET_ENVIRONMENT:-$workspace}" || resolved_periphery_selected "$workspace"; then
+  if [[ $phase == apply || $phase == all ]]; then
+    echo 'Playground apply requires the protected owner apply path' >&2
+    exit 2
+  fi
+  if [[ $phase == plan ]]; then
+    [[ $spec_dir == "$repo_root/etherplan/deployment" && ${#variable_args[@]} -eq 0 ]] || {
+      echo 'Playground plans use only the variables pinned by the root inputs' >&2
+      exit 2
+    }
+    : "${PERIPHERY_ROOT_INPUTS:?PERIPHERY_ROOT_INPUTS is required to plan a playground}"
+    var_file=$(resolved_periphery_context root-inputs "$workspace" "$PERIPHERY_ROOT_INPUTS")
+    variable_args=(--var-file "$var_file")
+  fi
+  context=$(resolved_periphery_context destination "$workspace")
+  ETH_RPC_URL=$(jq -er '.l1RpcUrl' <<<"$context")
+  export ETH_RPC_URL
+fi
 : "${ETH_RPC_URL:?ETH_RPC_URL is required}"
 backend_args=()
 project=$(basename "$spec_dir")

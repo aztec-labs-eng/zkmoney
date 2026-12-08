@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path';
 import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
-import { type BridgesFile, bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
+import { type BridgesFile, oxideDeployment, peripheryBridgesFile } from '../bridge/bridges_file.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
@@ -22,13 +22,15 @@ import {
   run,
   stringField,
 } from '../lib/commands.js';
-import { deployEnvironment, environmentChain, environmentName } from '../lib/environment.js';
-import { l1Rpc, registryL2 } from '../lib/l2.js';
+import { environmentChain, environmentName } from '../lib/environment.js';
+import { l1Rpc, registryL2, requirePlaygroundNodeL2 } from '../lib/l2.js';
+import { playgroundPeriphery } from '../lib/periphery_context.js';
 import { bucketPattern } from '../lib/release_schema.js';
+import { sha256 } from '../lib/s3_catalog_store.js';
 import { type UnitKind, etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { accountsInputs } from '../names/accounts.js';
-import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
+import { ethpvars, liveCall, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
 import { prepareOwnerCallInputs } from './owner_call_inputs.js';
 import { readRootUnfinishedPlan } from './root_result.js';
@@ -106,19 +108,24 @@ export function rootSelection(selectionValue: unknown) {
 // The bridges file that a run reads, from its saved copy when the bindings name one. Every later step of a run reads
 // the copy that prepare_root_bindings saved, so the plan and the apply use the same bytes.
 export function rootBridgesFile(environment: string, bindings?: Record<string, unknown>): BridgesFile {
-  const url = bridgesFileUrl(record(deployEnvironment(environment).oxide, 'Oxide site').site as string);
-  if (!bindings?.bridgesFile) return readBridgesFile(url, process.env.OXIDE_BRIDGES_FILE || undefined);
-  const saved = record(bindings.bridgesFile, 'bridges file binding');
-  requireValue(saved.url === url, `the bindings read another bridges file than ${url}`);
-  const file = readBridgesFile(url, stringField(saved.file, 'bridges file copy'));
-  requireValue(file.sha256 === saved.sha256, 'the saved bridges file differs from the bindings');
-  return file;
+  return peripheryBridgesFile(environment, bindings?.bridgesFile ? record(bindings.bridgesFile, 'bridges file binding') : undefined);
 }
 
 // The values that every module of the root shares: the environment's L1 and Registry, and the L2, the Portal owner
 // and the bridges of the selected deployment of the bridges file, checked against the live chain.
-export function rootCommonInputs(selected: ReturnType<typeof rootSelection>, file: BridgesFile) {
+export async function rootCommonInputs(selected: ReturnType<typeof rootSelection>, file: BridgesFile) {
   const { environment, oxideDeploymentId, bridgeIds } = selected;
+  const playground = playgroundPeriphery(environment);
+  if (playground) {
+    const { source } = playground;
+    requireValue(
+      file.sha256 === source.snapshot.sha256 && file.url === source.bridgeManifestUrl &&
+        oxideDeploymentId === source.deploymentId &&
+        Object.keys(bridgeIds).length === Object.keys(source.bridges).length &&
+        Object.entries(source.bridges).every(([key, bridge]) => bridgeIds[key] === bridge.bridgeId),
+      'root selection does not match the pinned playground source',
+    );
+  }
   const chain = environmentChain(environment);
   const deployment = oxideDeployment(file, oxideDeploymentId);
   requireValue(deployment.chainId === chain.chainId, `${oxideDeploymentId} is on another L1 than ${environment}`);
@@ -129,7 +136,7 @@ export function rootCommonInputs(selected: ReturnType<typeof rootSelection>, fil
       return [key, bridge];
     }),
   );
-  const rpc = l1Rpc();
+  const rpc = l1Rpc(environment);
   requireValue(
     run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim() === String(chain.chainId),
     'L1 chain ID differs from the environment',
@@ -144,6 +151,23 @@ export function rootCommonInputs(selected: ReturnType<typeof rootSelection>, fil
     'Aztec Registry code hash differs from the environment',
   );
   const l2 = registryL2(chain.registryAddress, deployment.rollupVersion, rpc);
+  if (playground) {
+    for (const bridge of Object.values(bridges)) {
+      requireValue(liveCodeHash(bridge.portal, rpc).toLowerCase() === bridge.portalCodeHash.toLowerCase(),
+        `Portal ${bridge.portal} code differs from the bridge snapshot`);
+      for (const [signature, expected] of [
+        ['REGISTRY()(address)', chain.registryAddress],
+        ['ROLLUP()(address)', l2.rollup],
+        ['INBOX()(address)', l2.inbox],
+        ['OUTBOX()(address)', l2.outbox],
+        ['ROLLUP_VERSION()(uint256)', l2.rollupVersion],
+      ] as const) {
+        requireValue(liveCall(rpc, bridge.portal, signature).split(' ')[0]?.toLowerCase() === expected.toLowerCase(),
+          `Portal ${bridge.portal} ${signature} differs from the Registry rollup`);
+      }
+    }
+    await requirePlaygroundNodeL2(environment, l2);
+  }
   const common: RootCommon = {
     chainId: chain.chainId,
     registryAddress: chain.registryAddress,
@@ -223,7 +247,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   requireValue(bucketPattern.test(bucket), 'invalid records bucket');
   const store = s3Store(bucket, environment);
   const file = rootBridgesFile(environment, bindings);
-  const root = rootCommonInputs(parsed, file);
+  const root = await rootCommonInputs(parsed, file);
   const { common } = root;
   // The bridges' withdrawal executors pay the jar of the fees, as the forwarding tables do.
   const { jar } = feesJar(environment, feesId, common);
@@ -456,7 +480,7 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
       prepared.variables,
       spec,
       resources,
-      createPublicClient({ transport: http(l1Rpc()) }),
+      createPublicClient({ transport: http(l1Rpc(prepared.evidence.environment)) }),
       unfinished,
     );
     contents = ethpvars(prepared.variables);
@@ -487,6 +511,7 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
       ...prepared.evidence,
       sourceCommit,
       varFile: path.join(out, 'root.ethpvars'),
+      ...(playgroundPeriphery(prepared.evidence.environment) ? { varFileSha256: sha256(Buffer.from(contents)) } : {}),
     });
   } finally {
     rmSync(temporary, { recursive: true, force: true });

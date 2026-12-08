@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { parseJson, record, repoRoot, requireValue, stringField } from './commands.js';
+import { playgroundPeriphery } from './periphery_context.js';
 
 // The wallet's deploy targets with an Oxide periphery (targets/<target>.json `oxidePeriphery`): the Oxide environment,
 // the tier and the SSM paths of each, and the file that holds the periphery's settings (environment.ts). The deployer
@@ -52,6 +53,7 @@ function peripheryTarget(environment: string): PeripheryTarget {
 
 // The file of the target that deploys an Oxide environment, or undefined when no target deploys it.
 export function targetDocument(environment: string): Record<string, unknown> | undefined {
+  if (playgroundPeriphery(environment)) return undefined;
   const found = peripheryTargets().filter(target => target.oxideEnvironment === environment);
   requireValue(found.length <= 1, `${targetsDirectory} has no single target for ${environment}`);
   return found[0]?.document;
@@ -63,15 +65,18 @@ export function deployTargets(): DeployTarget[] {
 
 // The target that deploys an Oxide environment.
 export function deployTarget(environment: string): DeployTarget {
+  const playground = playgroundPeriphery(environment);
+  if (playground) return { target: playground.destination.scope, oxideEnvironment: environment, tier: 'dev' };
   const { target, oxideEnvironment, tier } = peripheryTarget(environment);
   return { target, oxideEnvironment, tier };
 }
 
 // An SSM path of the environment's target: its tier's ssmPrefix, factsPath or ssmPath.
 export function targetPath(environment: string, name: 'ssmPrefix' | 'factsPath' | 'ssmPath'): string {
-  return peripheryTarget(environment)[name];
+  return (playgroundPeriphery(environment)?.destination ?? peripheryTarget(environment))[name];
 }
 // The state key of the target's iac/oxide-periphery root, in its tier's state bucket (iac/oxide-periphery/README.md).
 export function peripheryStateKey(environment: string): string {
-  return `iac/envs/${deployTarget(environment).target}/oxide-periphery/terraform.tfstate`;
+  return playgroundPeriphery(environment)?.destination.stateKey ??
+    `iac/envs/${deployTarget(environment).target}/oxide-periphery/terraform.tfstate`;
 }

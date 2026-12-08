@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { hex64, parseJson, record, requireValue, run, stringField } from './commands.js';
-import { deployEnvironment } from './environment.js';
+import { deployEnvironment, peripheryContext } from './environment.js';
 
 export type CatalogRef = { path: string; sha256: string };
 
@@ -23,7 +23,7 @@ function runS3ApiJson(region: string, args: string[]): Record<string, unknown> {
 const catalogPathPattern = /^[A-Za-z0-9/._-]+$/;
 
 export function catalogPrefix(environment: string): string {
-  const prefix = deployEnvironment(environment).catalogPrefix;
+  const prefix = peripheryContext(environment).destination.catalogPrefix;
   requireValue(!prefix.includes('..'), 'invalid catalog prefix');
   return prefix;
 }

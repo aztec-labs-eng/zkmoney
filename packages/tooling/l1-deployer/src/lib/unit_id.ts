@@ -1,5 +1,5 @@
 import { requireValue, stringField } from './commands.js';
-import { deployEnvironment, environmentName } from './environment.js';
+import { environmentName, peripheryContext } from './environment.js';
 
 // One grammar for every unit ID: a lowercase DNS label, such as brg-v8 or brg-sky-v3.
 // The environment is not part of an ID; tooling combines the two wherever uniqueness needs both (see unitScope).
@@ -66,5 +66,5 @@ export function unitIdCommand(args: string[]): void {
   );
   requireValue((unitKinds as string[]).includes(kind), `unknown unit kind: ${kind}`);
   const unitKind = kind as UnitKind;
-  console.log(flag === '--mixer' ? etherplanMixer(deployEnvironment().name, unitKind, id) : parseUnitId(unitKind, id));
+  console.log(flag === '--mixer' ? etherplanMixer(peripheryContext().destination.scope, unitKind, id) : parseUnitId(unitKind, id));
 }

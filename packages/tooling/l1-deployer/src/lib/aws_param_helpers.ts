@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { repoRoot } from './commands.js';
+import { parseJson, record, repoRoot, stringField } from './commands.js';
+import { playgroundPeriphery } from './periphery_context.js';
 import { deployTarget, targetDocument, targetPath } from './targets.js';
 import { maxUnitIdLength, unitIdPattern } from './unit_id.js';
 
@@ -101,6 +102,8 @@ export function environmentFacts(environment: string | undefined): Account {
   if (!/^[a-z][a-z0-9-]*$/.test(environment ?? '')) {
     throw new Error('Set TARGET_ENVIRONMENT to the deployment environment');
   }
+  const playground = playgroundPeriphery(environment);
+  if (playground) return playground.destination;
   const target = targetDocument(environment!);
   if (!target) throw new Error(`targets/ has no target for ${environment}`);
   return { accountId: target.awsAccountId as string, region: target.awsRegion as string };
@@ -197,11 +200,23 @@ export function awsOrMissing<T = Record<string, unknown>>(environment: string, a
 
 // The tier's config-service bucket, which serves the app manifest.
 export function manifestBucket(environment: string): string {
+  if (playgroundPeriphery(environment)) {
+    return stringField(playgroundFoundation(environment).manifest_bucket, 'playground foundation manifest bucket',
+      /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/);
+  }
   const name = `${targetPath(environment, 'ssmPrefix')}/facts/config-service/bucket`;
   const value = aws<{ Parameter: { Value: string } }>(environment, ['ssm', 'get-parameter', '--name', name]).Parameter
     .Value;
   if (!value || value === 'NONE') throw new Error(`${name} names no bucket`);
   return value;
+}
+
+export function playgroundFoundation(environment: string): Record<string, unknown> {
+  checkAccount(environment);
+  const parameter = aws<{ Parameter: { Value: string } }>(environment, [
+    'ssm', 'get-parameter', '--name', '/obsidion/plyg/facts/foundation',
+  ]);
+  return record(parseJson(parameter.Parameter.Value, 'playground foundation'), 'playground foundation');
 }
 
 export function checkAccount(environment: string): void {

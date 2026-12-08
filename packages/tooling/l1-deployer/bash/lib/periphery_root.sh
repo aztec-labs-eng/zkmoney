@@ -18,6 +18,10 @@ periphery_init() {
     return 2
   }
   local bucket
+  if resolved_periphery_selected "$TARGET_ENVIRONMENT"; then
+    echo 'The permanent periphery Terraform root does not deploy playgrounds' >&2
+    return 2
+  fi
   periphery_target=$(target_field "$TARGET_ENVIRONMENT" target) || return 2
   periphery_tier=$(target_field "$TARGET_ENVIRONMENT" tier) || return 2
   # The tier's state bucket and the target's key (iac/oxide-periphery/README.md).

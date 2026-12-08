@@ -10,6 +10,7 @@ import { runLocalRoot } from './deployment/run_local_root.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
 import { root } from './lib/commands.js';
 import { selectL2 } from './lib/l2.js';
+import { peripheryContextCommand } from './lib/periphery_command.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
 import { unitIdCommand } from './lib/unit_id.js';
@@ -92,6 +93,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   relayer_start: startRelayer,
   relayer_check: checkRelayer,
   select_l2: selectL2,
+  periphery_context: peripheryContextCommand,
   unit_id: unitIdCommand,
 };
 

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { getAddress } from 'viem';
 
 import { address, bytes32, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
-import { rollupVersionPattern } from '../lib/environment.js';
+import { peripheryContext, rollupVersionPattern } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
 // Oxide's bridges file (ZKM-2240): the public list of an environment's bridges, under the deployment ID and label of
@@ -85,6 +85,47 @@ export function readBridgesFile(url: string, file?: string): BridgesFile {
   const value = record(parseJson(bytes, url), url);
   requireValue(value.schemaVersion === '5' && Array.isArray(value.deployments), `${url} is not a schema 5 bridges file`);
   return { url, sha256: sha256(bytes), bytes, value };
+}
+
+export function peripheryBridgesFile(environment: string, saved?: Record<string, unknown>): BridgesFile {
+  const context = peripheryContext(environment);
+  const url = context.kind === 'playground' ? context.source.bridgeManifestUrl : bridgesFileUrl(context.source.bridgeSite);
+  if (saved) requireValue(saved.url === url, `the bindings read another bridges file than ${url}`);
+  if (context.kind === 'playground') {
+    const snapshot = context.source.snapshot.path;
+    requireValue(realpathSync(snapshot) === snapshot, 'bridge snapshot must be staged beside its target');
+  }
+  const file = context.kind === 'playground'
+    ? readBridgesFile(url, context.source.snapshot.path)
+    : readBridgesFile(url, saved ? stringField(saved.file, 'bridges file copy') : process.env.OXIDE_BRIDGES_FILE || undefined);
+  if (saved) requireValue(file.sha256 === saved.sha256, 'the saved bridges file differs from the bindings');
+  if (context.kind === 'playground') {
+    const { source } = context;
+    requireValue(file.sha256 === source.snapshot.sha256, 'bridge snapshot SHA-256 mismatch');
+    const deployment = oxideDeployment(file, source.deploymentId);
+    const release = (file.value.deployments as Record<string, unknown>[]).find(item => item.deploymentId === deployment.deploymentId);
+    requireValue(
+      release?.deploymentType === 'oxide-bridge' &&
+        deployment.chainId === source.chain.chainId &&
+        deployment.rollupVersion === source.rollupVersion,
+      'bridge snapshot deployment does not match the resolved source',
+    );
+    for (const [key, bridge] of Object.entries(source.bridges)) {
+      const listed = deployment.bridges[key];
+      requireValue(
+        listed?.bridgeId === bridge.bridgeId && listed.portal.toLowerCase() === bridge.portal &&
+          !/^0x0{40}$/.test(bridge.portal),
+        `bridge snapshot row ${key} does not match the resolved source`,
+      );
+    }
+    const rows = Object.values(source.bridges);
+    requireValue(
+      new Set(rows.map(row => row.portal)).size === rows.length &&
+        new Set(rows.map(row => row.bridgeId)).size === rows.length,
+      'bridge snapshot repeats a wallet Portal or bridge ID',
+    );
+  }
+  return file;
 }
 
 // The deployment `deploymentId` of a bridges file, with every field zk.money's root and records read. Etherplan hashes

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { environmentsDirectory, parseJson, record, requireValue, stringField } from './commands.js';
+import { playgroundPeriphery } from './periphery_context.js';
 import { targetDocument } from './targets.js';
 
 // The chain an environment deploys to: one L1 and the Aztec Registry on it. Receipts record the L1 they were deployed
@@ -70,7 +71,11 @@ function environmentFacts(environment: string): Record<string, unknown> {
 // The chain identity checked in for one environment.
 export function environmentChain(name: unknown): ChainIdentity {
   const environment = stringField(name, 'environment', environmentName);
-  const chain = record(environmentFacts(environment).chain, `${environment} chain`);
+  return playgroundPeriphery(environment)?.source.chain ?? parseChain(environmentFacts(environment).chain, environment);
+}
+
+function parseChain(value: unknown, environment: string): ChainIdentity {
+  const chain = record(value, `${environment} chain`);
   requireValue(Number.isSafeInteger(chain.chainId) && (chain.chainId as number) > 0, `${environment} chain ID`);
   return {
     chainId: chain.chainId as number,
@@ -107,28 +112,61 @@ export function requireSameL2(a: Partial<L2Identity>, b: Partial<L2Identity>, me
   );
 }
 
-// The one way deployment commands learn their environment: TARGET_ENVIRONMENT, resolved against
-// the settings of the target that deploys it. There is no default.
-export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT): DeployEnvironment {
+export function peripheryContext(name: unknown = process.env.TARGET_ENVIRONMENT) {
   const environment = stringField(name, 'TARGET_ENVIRONMENT', environmentName);
+  const playground = playgroundPeriphery(environment);
+  if (playground) {
+    requireRegion(environment, playground.destination.region);
+    return {
+      kind: 'playground' as const,
+      ...playground,
+      policy: { ...playground.policy, allowUnprofitableRelayer: false, allowAccountsAdoption: false },
+    };
+  }
   const facts = environmentFacts(environment);
   const region = stringField(facts.region, `${environment} region`, /^[a-z]{2}-[a-z]+-[0-9]$/);
+  requireRegion(environment, region);
+  return {
+    kind: 'legacy' as const,
+    source: {
+      chain: parseChain(facts.chain, environment),
+      bridgeSite: stringField(record(facts.oxide, `${environment} oxide`).site, `${environment} Oxide site`, /^https:\/\/[^@]+\/$/),
+    },
+    destination: {
+      scope: environment,
+      region,
+      accountId: stringField(facts.accountId, `${environment} accountId`, /^[0-9]{12}$/),
+      cdnDomain: stringField(facts.domain, `${environment} domain`, /^[a-z0-9][a-z0-9.-]+$/),
+      catalogPrefix: stringField(facts.catalogPrefix, `${environment} catalog prefix`, /^[A-Za-z0-9/._-]+\/$/),
+    },
+    policy: {
+      allowUnprofitableRelayer: optionalBoolean(facts.allowUnprofitableRelayer, `${environment} allowUnprofitableRelayer`),
+      allowAccountsAdoption: optionalBoolean(facts.allowAccountsAdoption, `${environment} allowAccountsAdoption`),
+    },
+  };
+}
+
+function requireRegion(environment: string, region: string) {
   requireValue(
     !process.env.AWS_REGION || process.env.AWS_REGION === region,
     `AWS_REGION differs from the ${environment} region ${region}`,
   );
+}
+
+// The legacy settings shape, backed by the destination for names and the source for chain identity.
+export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT): DeployEnvironment {
+  const context = peripheryContext(name);
+  const { scope, region, accountId, cdnDomain, catalogPrefix } = context.destination;
   return {
-    name: environment,
+    name: scope,
     region,
-    accountId: stringField(facts.accountId, `${environment} accountId`, /^[0-9]{12}$/),
-    domain: stringField(facts.domain, `${environment} domain`, /^[a-z0-9][a-z0-9.-]+$/),
-    catalogPrefix: stringField(facts.catalogPrefix, `${environment} catalog prefix`, /^[A-Za-z0-9/._-]+\/$/),
-    chain: environmentChain(environment),
-    oxide: {
-      site: stringField(record(facts.oxide, `${environment} oxide`).site, `${environment} Oxide site`, /^https:\/\/[^@]+\/$/),
-    },
-    allowUnprofitableRelayer: optionalBoolean(facts.allowUnprofitableRelayer, `${environment} allowUnprofitableRelayer`),
-    allowAccountsAdoption: accountsAdoptionAllowed(environment),
+    accountId,
+    domain: cdnDomain,
+    catalogPrefix,
+    chain: context.source.chain,
+    oxide: { site: context.kind === 'legacy' ? context.source.bridgeSite : new URL('../../', context.source.bridgeManifestUrl).href },
+    allowUnprofitableRelayer: context.policy.allowUnprofitableRelayer,
+    allowAccountsAdoption: context.policy.allowAccountsAdoption,
   };
 }
 
@@ -136,12 +174,14 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
 // stages can check it without the AWS settings that deployEnvironment checks.
 export function accountsAdoptionAllowed(name: unknown): boolean {
   const environment = stringField(name, 'environment', environmentName);
+  if (playgroundPeriphery(environment)) return false;
   return optionalBoolean(environmentFacts(environment).allowAccountsAdoption, `${environment} allowAccountsAdoption`);
 }
 
 // Whether the hashed IDs of one seed share its seed file (seed_name.ts). It reads only the settings.
 export function sharedSeeds(name: unknown): boolean {
   const environment = stringField(name, 'environment', environmentName);
+  if (playgroundPeriphery(environment)) return false;
   return optionalBoolean(environmentFacts(environment).sharedSeeds, `${environment} sharedSeeds`);
 }
 

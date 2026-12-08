@@ -1,12 +1,23 @@
+import { L1ContractsNames } from '@aztec-labs/ethereum/l1-contract-addresses';
+import { Agent } from '@aztec-labs/foundation/json-rpc/undici';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 
 import { oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
 import { portalBindings } from '../bridge/prepare_bridge_inputs.js';
-import { rootPortalOwner } from '../deployment/prepare_root_inputs.js';
+import { environmentBridgesFile } from '../composer/compose_deployment.js';
+import { rootBridgesFile, rootPortalOwner } from '../deployment/prepare_root_inputs.js';
+import { l1Rpc, l2Node, requirePlaygroundNodeL2, selectL2 } from '../lib/l2.js';
+import { repoRoot } from '../lib/commands.js';
+import { peripheryContextCommand } from '../lib/periphery_command.js';
+import { catalogPath, parseCatalogRef } from '../lib/s3_catalog_store.js';
+import { peripheryStateKey, targetPath } from '../lib/targets.js';
+import { etherplanMixer } from '../lib/unit_id.js';
 
 const owner = '0x5ee9e77baa272deeb932edd917ede5457195b1a0';
 const ownerChecksummed = '0x5ee9E77BAA272dEEb932EDd917EDE5457195B1a0';
@@ -69,6 +80,239 @@ function parsed(listed: { portalOwner: string; portal: string }) {
 }
 
 const upper = (value: string) => `0x${value.slice(2).toUpperCase()}`;
+
+function stagePlayground(t: TestContext) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'playground-source-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const approval = JSON.parse(readFileSync(path.join(repoRoot, 'targets/playground-sources/global-dev.json'), 'utf8'));
+  const [sample] = bridgesFile({ portalOwner: owner, portal }).deployments;
+  const susds = { ...sample!.bridges[0]!, key: 'susds', bridgeId: 'brg-susds-v1', portal: `0x${'c'.repeat(40)}` };
+  const entry = { ...sample!, deploymentType: 'oxide-bridge', bridges: [...sample!.bridges, susds] };
+  const bytes = Buffer.from(`${JSON.stringify({ schemaVersion: '5', deployments: [entry] })}\n`);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const snapshot = path.join(directory, `bridge-${digest}.json`);
+  writeFileSync(snapshot, bytes);
+  const source = {
+    ...approval,
+    deploymentId: entry.deploymentId,
+    primaryPortal: portal,
+    rollupVersion: entry.rollupVersion,
+    bridges: entry.bridges.map(({ key, portal, bridgeId }) => ({ key, portal, bridgeId })),
+    snapshot: { file: path.basename(snapshot), sha256: digest },
+  };
+  const stage = (name: string, changed: Record<string, unknown> = {}) => {
+    const scope = `plyg-${name}`;
+    const file = path.join(directory, `${scope}.json`);
+    const prefix = `/obsidion/plyg/deployments/${name}`;
+    writeFileSync(file, JSON.stringify({
+      destination: {
+        environment: 'playground',
+        target: `playground/${name}`,
+        deployment: name,
+        scope,
+        profilePrefix: scope,
+        generation: 'v6',
+        awsAccountId: '537528034684',
+        awsRegion: 'eu-west-2',
+        domain: `${name}.plyg.zk.money`,
+        cdnDomain: `cdn.${name}.plyg.zk.money`,
+        resolverDomain: `resolver-${name}.plyg.zk.money`,
+        ssmPrefix: prefix,
+        peripherySsmPrefix: `${prefix}/periphery/`,
+        terraformRoot: 'playground/app',
+        stateBucket: 'zkmoney-tfstate-dev',
+        stateKey: `iac/envs/plyg/deployments/${name}/terraform.tfstate`,
+      },
+      source: { ...source, ...changed },
+      policy: { relayer: 'shared', resolverRequired: true, peripheryRecipe: { name: 'zk-money', walletBridgeKeys: ['dai', 'susds'] } },
+    }));
+    process.env.PERIPHERY_RESOLVED_TARGET = file;
+    return scope;
+  };
+  const variables = [
+    'PERIPHERY_RESOLVED_TARGET', 'OXIDE_BRIDGES_FILE', 'ETH_RPC_URL', 'PATH', 'TARGET_ENVIRONMENT',
+    'AZTEC_NODE_URL', 'PLAYGROUND_DEPLOY_AZTEC_NODE', 'GITHUB_ENV',
+  ] as const;
+  const before = variables.map(name => [name, process.env[name]] as const);
+  t.after(() => {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  delete process.env.PERIPHERY_RESOLVED_TARGET;
+  return { stage, bytes, digest, directory, snapshot, source };
+}
+
+test('root and composer share the approved playground snapshot, not a wallet override or another destination', t => {
+  const { stage, bytes, digest, directory, snapshot, source } = stagePlayground(t);
+  const bin = path.join(directory, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'aws'), `#!/usr/bin/env bash
+case "$1 $2 $4" in
+  'sts get-caller-identity eu-west-2') echo '{"Account":"537528034684"}' ;;
+  'ssm get-parameter /obsidion/plyg/facts/foundation')
+    cat <<'JSON'
+{"Parameter":{"Value":"{\\"etherplan\\":{\\"table_name\\":\\"test-table\\",\\"bucket\\":\\"test-bucket\\",\\"kms_key_arn\\":\\"arn:aws:kms:eu-west-2:537528034684:key/00000000-0000-0000-0000-000000000000\\"}}"}}
+JSON
+    ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o755 });
+  process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+  const configurations: unknown[] = [];
+  const log = t.mock.method(console, 'log', (value: string) => configurations.push(JSON.parse(value)));
+  assert.throws(() => rootBridgesFile('plyg-migr-a'), /PERIPHERY_RESOLVED_TARGET is required/);
+  process.env.OXIDE_BRIDGES_FILE = path.join(directory, 'wallet-override.json');
+  process.env.ETH_RPC_URL = 'https://wallet-override.example';
+  const a = stage('migr-a');
+  const binding = { url: source.bridgeManifestUrl, sha256: digest, file: path.join(directory, 'not-the-snapshot.json') };
+  assert.deepEqual(rootBridgesFile(a, { bridgesFile: binding }).bytes, bytes);
+  assert.deepEqual(environmentBridgesFile(a), rootBridgesFile(a));
+  assert.equal(l1Rpc(a), 'https://ethereum-sepolia-rpc.publicnode.com');
+  assert.throws(() => environmentBridgesFile('v6-dev'), /requires a plyg-/);
+  assert.throws(() => rootBridgesFile('plyg-migr-b'), /expected a run-scoped plyg-migr-b/);
+  assert.throws(() => rootBridgesFile(a, { bridgesFile: { ...binding, sha256: '0'.repeat(64) } }), /differs from the bindings/);
+  const pathA = catalogPath(a, `deployments/bridge/brg-v1/${digest}.json`);
+  assert.equal(pathA, `playgrounds/plyg-migr-a/deployments/bridge/brg-v1/${digest}.json`);
+  assert.equal(targetPath(a, 'ssmPath'), '/obsidion/plyg/deployments/migr-a/periphery');
+  assert.equal(peripheryStateKey(a), 'iac/envs/plyg/deployments/migr-a/terraform.tfstate');
+  assert.equal(etherplanMixer(a, 'bridge', 'brg-v1'), 'oxide/plyg-migr-a/brg-v1');
+  peripheryContextCommand(['backend', a, 'deployment']);
+  const b = stage('migr-b');
+  assert.deepEqual(environmentBridgesFile(b).bytes, bytes);
+  peripheryContextCommand(['backend', b, 'deployment']);
+  log.mock.restore();
+  const backend = {
+    kind: 'aws',
+    region: 'eu-west-2',
+    tableName: 'test-table',
+    bucket: 'test-bucket',
+    kmsKeyId: 'arn:aws:kms:eu-west-2:537528034684:key/00000000-0000-0000-0000-000000000000',
+    confirmations: 1,
+  };
+  assert.deepEqual(configurations, [a, b].map(environment => ({
+    ...backend,
+    scope: { project: 'deployment', environment, label: 'main' },
+  })));
+  assert.throws(() => parseCatalogRef({ path: pathA, sha256: digest }, b), /wrong environment/);
+  assert.equal(etherplanMixer(b, 'bridge', 'brg-v1'), 'oxide/plyg-migr-b/brg-v1');
+  stage('migr-a', { bridgeManifestUrl: 'https://wallet-override.example/releases.json' });
+  assert.throws(() => rootBridgesFile(a), /does not match the approved global-dev profile/);
+  stage('migr-a', { rollupVersion: '12' });
+  assert.throws(() => rootBridgesFile(a), /deployment does not match the resolved source/);
+  stage('migr-a', { snapshot: { ...source.snapshot, file: '../releases.json' } });
+  assert.throws(() => rootBridgesFile(a), /invalid bridge snapshot file/);
+  stage('migr-a');
+  const target = process.env.PERIPHERY_RESOLVED_TARGET!;
+  const wrongAccount = JSON.parse(readFileSync(target, 'utf8'));
+  wrongAccount.destination.awsAccountId = '999999999999';
+  writeFileSync(target, JSON.stringify(wrongAccount));
+  assert.throws(() => rootBridgesFile(a), /resolved periphery destination does not match/);
+  stage('migr-a');
+  writeFileSync(snapshot, Buffer.concat([bytes, Buffer.from(' ')]));
+  assert.throws(() => environmentBridgesFile(a), /bridge snapshot SHA-256 mismatch/);
+  assert.throws(() => rootBridgesFile(a), /bridge snapshot SHA-256 mismatch/);
+});
+
+test('planning requires the variable file bytes pinned by the playground root inputs', t => {
+  const { stage, digest, directory, snapshot, source } = stagePlayground(t);
+  const environment = stage('migr-a');
+  const varFile = path.join(directory, 'root.ethpvars');
+  const inputs = path.join(directory, 'inputs.json');
+  const variables = 'chainId = 11155111\n';
+  const varFileSha256 = createHash('sha256').update(variables).digest('hex');
+  const evidence = {
+    environment,
+    varFile,
+    varFileSha256,
+    externalBindings: { bridgesFile: { url: source.bridgeManifestUrl, sha256: digest, file: snapshot } },
+  };
+  writeFileSync(varFile, variables);
+  writeFileSync(inputs, JSON.stringify(evidence));
+  const printed: string[] = [];
+  t.mock.method(console, 'log', (value: string) => printed.push(value));
+  peripheryContextCommand(['root-inputs', environment, inputs]);
+  assert.deepEqual(printed, [varFile]);
+  writeFileSync(varFile, `${variables}\n`);
+  assert.throws(() => peripheryContextCommand(['root-inputs', environment, inputs]), /variable file SHA-256 mismatch/);
+  writeFileSync(inputs, JSON.stringify({ ...evidence, varFileSha256: undefined }));
+  assert.throws(() => peripheryContextCommand(['root-inputs', environment, inputs]), /root variable file SHA-256/);
+});
+
+test('preflight and commands authenticate at the protected deploy endpoint without exporting it', async t => {
+  const { stage, source, directory } = stagePlayground(t);
+  const environment = stage('migr-a');
+  process.env.TARGET_ENVIRONMENT = environment;
+  process.env.AZTEC_NODE_URL = 'https://wallet-override.example/';
+  process.env.PLAYGROUND_DEPLOY_AZTEC_NODE = JSON.stringify({ apiKey: 'test-key' });
+  assert.throws(() => l2Node(), /invalid PLAYGROUND_DEPLOY_AZTEC_NODE.url/);
+  const protectedUrl = 'https://deploy.example/aztec/test-path-token';
+  process.env.PLAYGROUND_DEPLOY_AZTEC_NODE = JSON.stringify({ url: protectedUrl, apiKey: 'test-key' });
+  const rollup = `0x${'1'.repeat(40)}`;
+  const l2 = { rollup, rollupVersion: source.rollupVersion };
+  let registry = source.l1.registryAddress;
+  let redirect = false;
+  const destinations: string[] = [];
+  t.mock.method(Agent.prototype, 'request', (async (request: {
+    origin: string;
+    path: string;
+    headers: string[];
+    body: Buffer;
+  }) => {
+    destinations.push(`${request.origin}${request.path}`);
+    assert.equal(request.headers[request.headers.indexOf('x-api-key') + 1], 'test-key');
+    const [{ id }] = JSON.parse(request.body.toString());
+    const l1ContractAddresses = Object.fromEntries(L1ContractsNames.map(name => [name, rollup]));
+    const body = {
+      jsonrpc: '2.0',
+      id,
+      result: {
+        nodeVersion: 'test',
+        l1ChainId: 11155111,
+        rollupVersion: Number(l2.rollupVersion),
+        l1ContractAddresses: { ...l1ContractAddresses, registryAddress: registry },
+        protocolContractAddresses: Object.fromEntries(
+          ['classRegistry', 'feeJuice', 'instanceRegistry', 'multiCallEntrypoint'].map(name => [name, `0x${'0'.repeat(63)}1`]),
+        ),
+        realProofs: true,
+        txsLimits: { gas: { daGas: 1, l2Gas: 1 } },
+      },
+    };
+    return {
+      statusCode: redirect ? 307 : 200,
+      headers: redirect ? { location: 'https://wallet-override.example/' } : {},
+      body: { text: async () => JSON.stringify([body]) },
+    };
+  }) as unknown as typeof Agent.prototype.request);
+  await requirePlaygroundNodeL2(environment, l2);
+  const { publishL2Broadcaster } = await import('../channel/deploy_l2_broadcaster.js');
+  t.mock.method(EmbeddedWallet, 'create', async (node: ReturnType<typeof l2Node>) => {
+    const info = await node.getNodeInfo();
+    assert.equal(info.l1ContractAddresses.registryAddress.toString().toLowerCase(), registry);
+    throw new Error('verified command client, no deployment');
+  });
+  await assert.rejects(publishL2Broadcaster('chn-v1'), /verified command client, no deployment/);
+  const cast = path.join(directory, 'cast');
+  writeFileSync(cast, `#!/usr/bin/env bash\n[[ $1 == call ]] || exit 2\nprintf '%s\\n' ${rollup}\n`, { mode: 0o755 });
+  process.env.PATH = `${directory}${path.delimiter}${process.env.PATH}`;
+  process.env.GITHUB_ENV = path.join(directory, 'github-env');
+  writeFileSync(process.env.GITHUB_ENV, 'EXISTING=value\n');
+  const output: string[] = [];
+  const diagnostics: string[] = [];
+  t.mock.method(console, 'log', (line: string) => output.push(line));
+  t.mock.method(console, 'error', (line: string) => diagnostics.push(line));
+  await selectL2(['--rollup-version', l2.rollupVersion]);
+  await selectL2(['--github-env', '--rollup-version', l2.rollupVersion]);
+  assert.deepEqual(output, [`export ROLLUP_VERSION='${l2.rollupVersion}'`]);
+  assert.equal(readFileSync(process.env.GITHUB_ENV, 'utf8'), `EXISTING=value\nROLLUP_VERSION=${l2.rollupVersion}\n`);
+  assert.deepEqual(diagnostics, Array<string>(2).fill(`ROLLUP_VERSION: ${l2.rollupVersion}`));
+  registry = `0x${'2'.repeat(40)}`;
+  await assert.rejects(requirePlaygroundNodeL2(environment, l2), /does not serve the source Registry/);
+  redirect = true;
+  await assert.rejects(l2Node().getNodeInfo(), /307/);
+  assert.deepEqual(destinations, Array<string>(6).fill(protectedUrl));
+});
 
 // Etherplan hashes constructor inputs as strings, so a root variable from the bridges file takes the form that Oxide's
 // root recorded: the Portal owner from Oxide's lowercase variable, the Portal from Etherplan's EIP-55 CREATE2 address.

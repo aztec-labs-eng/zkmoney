@@ -34,7 +34,13 @@ workspace=$environment
 }
 export TARGET_ENVIRONMENT=$environment
 export ETHERPLAN_REQUIRE_BACKEND=1
-variables=(--var-file "$(jq -er '.varFile' "$inputs")")
+source bash/lib/targets.sh
+if resolved_periphery_selected "$environment"; then
+  export PERIPHERY_ROOT_INPUTS=$inputs
+  variables=()
+else
+  variables=(--var-file "$(jq -er '.varFile' "$inputs")")
+fi
 
 case "$phase" in
   plan)
@@ -47,6 +53,10 @@ case "$phase" in
       "${variables[@]}"
     ;;
   apply)
+    if resolved_periphery_selected "$environment"; then
+      echo 'Playground apply requires the protected owner apply path' >&2
+      exit 2
+    fi
     # The saved plan can be the unfinished plan of an interrupted apply. The check applies to it too.
     node dist/cli.js check_root_plan "etherplan/deployment/.etherplan/$workspace/plan.json" "$inputs"
     key() { OWNER_KEYSTORE_JSON=$1 OWNER_KEYSTORE_PASSWORD=$2 bash bash/shared/decrypt_keystore.sh; }

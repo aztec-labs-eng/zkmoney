@@ -10,9 +10,9 @@ import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { readFileSync } from 'node:fs';
 
-import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { broadcasterArtifact, bytes32, requireValue } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
+import { l2Node } from '../lib/l2.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { broadcasterSalt } from './derive_broadcaster_salt.js';
 
@@ -39,8 +39,9 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
 // when it is already published there.
 export async function publishL2Broadcaster(channelId: string): Promise<Record<string, unknown>> {
   const id = parseUnitId('channel', channelId);
-  const salt = broadcasterSalt(deployEnvironment().name, id);
-  const nodeUrl = requiredEnv('AZTEC_NODE_URL');
+  const { name: environment } = deployEnvironment();
+  const salt = broadcasterSalt(environment, id);
+  const node = l2Node(environment);
   const local = localNetwork();
 
   const artifactFile = broadcasterArtifact;
@@ -53,7 +54,7 @@ export async function publishL2Broadcaster(channelId: string): Promise<Record<st
   const artifact = loadContractArtifact(compiled);
   requireValue(artifact.name === 'Broadcaster', `Expected Broadcaster artifact, found ${artifact.name}`);
 
-  const wallet = await EmbeddedWallet.create(deploymentAztecNode(nodeUrl), {
+  const wallet = await EmbeddedWallet.create(node, {
     ephemeral: true,
     pxe: { proverEnabled: !local },
   });

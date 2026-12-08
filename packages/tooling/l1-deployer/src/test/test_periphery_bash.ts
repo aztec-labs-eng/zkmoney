@@ -19,6 +19,14 @@ esac`,
   aws: `case "$1 $2" in
   'ecr describe-images') echo 'An error occurred (ImageNotFoundException) when calling the DescribeImages operation' >&2; exit 254 ;;
   'ecr get-login-password') echo password ;;
+  'ssm get-parameter')
+    [[ $6 == "$EXPECTED_BACKEND_FACTS/"* ]] || exit 2
+    case "\${6##*/}" in
+      table) echo example-table ;;
+      bucket) echo example-bucket ;;
+      kms-key-arn) echo example-key ;;
+      *) exit 2 ;;
+    esac ;;
   *) exit 2 ;;
 esac`,
   docker: `if [[ $1 == login ]]; then cat > /dev/null; exit 0; fi
@@ -57,6 +65,55 @@ function workspace(t: TestContext) {
 const output = (value: unknown, type: unknown) => ({ sensitive: false, type, value });
 const wrapped = (outputs: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(outputs).map(([name, value]) => [name, { value }]));
+
+test('permanent Etherplan backends still load their own facts, region, confirmations and scope', t => {
+  const w = workspace(t);
+  const project = `parity-${process.pid}`;
+  t.after(() => rmSync(path.join(root, 'etherplan', project), { recursive: true, force: true }));
+  for (const [environment, facts, confirmations] of [
+    ['devnext', '/obsidion/dev/facts/oxide-periphery/devnext', 1],
+    ['v6-dev', '/obsidion/dev/facts/oxide-periphery/dev', 1],
+    ['v6-prod', '/obsidion/prod/facts/oxide-periphery/prod', 3],
+    ['v6-staging', '/obsidion/staging/facts/oxide-periphery/staging', 1],
+  ] as const) {
+    const backend = w.run(['bash/etherplan/etherplan_backend_config.sh', project, environment], {
+      TARGET_ENVIRONMENT: environment,
+      EXPECTED_BACKEND_FACTS: `${facts}/etherplan`,
+    });
+    assert.equal(backend.status, 0, backend.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(backend.stdout.trim(), 'utf8')), {
+      kind: 'aws',
+      region: 'eu-west-2',
+      tableName: 'example-table',
+      bucket: 'example-bucket',
+      kmsKeyId: 'example-key',
+      confirmations,
+      scope: { project, environment, label: 'main' },
+    });
+  }
+});
+
+test('the permanent periphery Terraform root refuses playground workspaces', t => {
+  const w = workspace(t);
+  const init = w.run(['-c', 'source bash/lib/periphery_root.sh && periphery_init'], {
+    TARGET_ENVIRONMENT: 'plyg-migr-a',
+  });
+  assert.equal(init.status, 2, init.stderr);
+  assert.match(init.stderr, /permanent periphery Terraform root does not deploy playgrounds/);
+});
+
+test('Playground planning refuses variable overrides and requires root input evidence', t => {
+  const w = workspace(t);
+  const command = ['bash/etherplan/run_etherplan.sh', 'plan', 'etherplan/deployment', 'plyg-migr-a'];
+  for (const [flags, message] of [
+    [['--var', 'chainId=1'], /only the variables pinned by the root inputs/],
+    [[], /PERIPHERY_ROOT_INPUTS is required/],
+  ] as const) {
+    const result = w.run([...command, ...flags], { TARGET_ENVIRONMENT: 'plyg-migr-a' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+  }
+});
 
 const resolver = {
   environment: 'v6-staging',

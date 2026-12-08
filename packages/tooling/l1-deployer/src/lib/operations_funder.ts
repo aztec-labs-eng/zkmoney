@@ -23,9 +23,9 @@ import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, formatEther, http, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { deploymentAztecNode } from './aztec_node.js';
 import { bytes32, parseJson, record, requireValue, run, stringField } from './commands.js';
 import { deployEnvironment } from './environment.js';
+import { l2Node } from './l2.js';
 import { catalogPath } from './s3_catalog_store.js';
 import { waitForReceipt } from './l1_receipt.js';
 
@@ -189,7 +189,7 @@ export async function fundL2Account(args: string[]): Promise<void> {
   const environment = deployEnvironment();
   const bucket = stringField(process.env.RELEASE_BUCKET, 'RELEASE_BUCKET');
   const { secret, salt, initializerless } = l2AccountKeys(kind as L2AccountKind, secretValue(secretId));
-  const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
+  const node = l2Node(environment.name);
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true } });
   try {
     // The same derivations the registrar, the resolver watcher and the bridge deployments use for their accounts.
