@@ -264,7 +264,6 @@ describe("createPageChain", () => {
       ),
       tokenMetadata: reads.tokenMetadata(FEE_TOKEN),
       txAmountCap: reads.txAmountCap(PORTAL),
-      maxParts: reads.maxParts(PORTAL),
       currentTxAmountCap: reads.currentTxAmountCap,
       capacityKey: reads.capacityKey(FEE_TOKEN),
       portalDomain: reads.portalDomain(PORTAL),

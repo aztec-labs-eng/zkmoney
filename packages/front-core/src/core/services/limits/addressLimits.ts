@@ -28,7 +28,7 @@ export type AddressRoute = {
       swap: boolean
       feeAtomic?: bigint
       /**
-       * A verified address: `txAmountCap` is its ceiling (`verifiedDepositCeiling`), and the
+       * A verified address: `txAmountCap` is its ceiling, its verified deposit limit, and the
        * published limit does not apply.
        */
       verified?: boolean

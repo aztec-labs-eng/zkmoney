@@ -7,7 +7,7 @@ import type { VerifiedRoutes } from "../verified/verifiedRoutes"
 import {
   loadDepositDisplayFacts,
   type DepositDisplayFacts,
-  type DepositQuoteFacts,
+  type DepositTokenFacts,
   type DepositTokenOption,
 } from "./depositTokens"
 
@@ -33,7 +33,7 @@ export type VerifiedRoutesRead = (signal?: AbortSignal) => Promise<VerifiedRoute
  * refuses any coin but its route's own.
  */
 export async function loadRailDisplayFacts(
-  facts: DepositQuoteFacts,
+  facts: DepositTokenFacts,
   token: Pick<DepositTokenOption, "settlesIn"> | undefined,
   intent: SipaIntentName,
   rail: DepositQuoteRail,
@@ -49,7 +49,7 @@ export async function loadRailDisplayFacts(
 /** The quotes the deposit screen and the bridge-in sheet show, read again on every read. */
 export function depositQuotes(
   query: QueryFactory,
-  facts: DepositQuoteFacts,
+  facts: DepositTokenFacts,
   routes: VerifiedRoutesRead,
 ): DepositQuotes {
   const quote = query<[Address, SipaIntentName, DepositQuoteRail], DepositDisplayFacts>(

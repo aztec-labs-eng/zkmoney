@@ -1,9 +1,5 @@
 import { formatUnits } from "viem"
-import {
-  verifiedDepositCeiling,
-  verifiedDepositLimit,
-  type SipaDeposit,
-} from "@obsidion/front-core/headless"
+import { verifiedDepositLimit, type SipaDeposit } from "@obsidion/front-core/headless"
 import { formatPublicLimit } from "../../limits/publicLimitWords"
 
 /** What a recorded deposit's can't-be-swept copy measures it against. */
@@ -14,16 +10,15 @@ export interface DepositCeiling {
   limit?: string
 }
 
-/** What a verified deposit's ceiling reads: its tier's limit, and its portal's `MAX_PARTS()`. */
+/** What a verified deposit's ceiling reads: its tier's limit. */
 export interface VerifiedCeilingReads {
   tierLimit: bigint | undefined
-  maxParts: bigint
 }
 
 /**
- * A verified deposit's own ceiling, `verifiedDepositCeiling` of its `verifiedDepositLimit`, else
- * the row's cap. `decimals` are the row token's. Undefined until `rowCap`, `verified` and, for a
- * verified deposit, `decimals` are read.
+ * A verified deposit's own ceiling, its `verifiedDepositLimit`, else the row's cap. `decimals` are
+ * the row token's. Undefined until `rowCap` is read for a plain deposit, and until `verified` and
+ * `decimals` are read for a verified one.
  */
 export function selectDepositCeiling(
   record: Pick<SipaDeposit, "verified">,
@@ -32,9 +27,7 @@ export function selectDepositCeiling(
   verified: VerifiedCeilingReads | undefined,
 ): DepositCeiling {
   if (!record.verified) return { cap: rowCap }
-  const limit = verified && verifiedDepositLimit(record.verified, verified.tierLimit)
-  if (rowCap === undefined || !verified || limit === undefined || decimals === undefined)
-    return { cap: undefined }
-  const cap = verifiedDepositCeiling(limit, verified.maxParts, rowCap)
+  const cap = verified && verifiedDepositLimit(record.verified, verified.tierLimit)
+  if (cap === undefined || decimals === undefined) return { cap: undefined }
   return { cap, limit: formatPublicLimit(formatUnits(cap, decimals)) }
 }

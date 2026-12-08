@@ -1,8 +1,6 @@
-import type { Address } from "viem"
 import {
   selectVerifiedRoutes,
   UNREAD,
-  type ChainFacts,
   type SipaDeposit,
   type VerifiedPage,
 } from "@obsidion/front-core/headless"
@@ -15,9 +13,7 @@ import { selectDepositCeiling, type DepositCeiling } from "./depositCeiling"
  * `decimals` are the row token's.
  */
 export function useDepositCeiling(
-  session: Parameters<typeof useRowTxAmountCap>[0] & {
-    page: VerifiedPage & { chain: Pick<ChainFacts, "maxParts"> }
-  },
+  session: Parameters<typeof useRowTxAmountCap>[0] & { page: VerifiedPage },
   record: Pick<SipaDeposit, "verified">,
   rowToken: string | undefined,
   decimals: number | undefined,
@@ -29,10 +25,8 @@ export function useDepositCeiling(
     deployment.status === "ready"
       ? selectVerifiedRoutes(deployment.value.deployment, config.features.verifiedDeposits)
       : null
-  const maxParts = useStore(routes ? chain.maxParts(routes.bridge.portal as Address) : UNREAD)
-  const verified =
-    routes && maxParts.status === "ready"
-      ? { tierLimit: BigInt(routes.bridge.verification.depositLimit), maxParts: maxParts.value }
-      : undefined
+  const verified = routes
+    ? { tierLimit: BigInt(routes.bridge.verification.depositLimit) }
+    : undefined
   return selectDepositCeiling(record, rowCap, decimals, verified)
 }

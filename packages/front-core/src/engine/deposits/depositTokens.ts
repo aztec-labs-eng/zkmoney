@@ -13,7 +13,6 @@ import {
 import { readSipaPortalTerms, sipaIntentOf, sipaRowKey } from "@obsidion/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { verifiedSipaSet } from "../../oxide/sipaRows"
-import { verifiedDepositCeiling } from "../../core/services/limits/amountLimits"
 import type { VerifiedRoutes } from "../verified/verifiedRoutes"
 import { depositRows, depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import type { SipaFundingToken } from "../../oxide/sipaFunding"
@@ -194,15 +193,10 @@ export interface DepositDisplayFacts {
   /** The row's portal `TX_AMOUNT_CAP()`, base units. */
   txAmountCap: bigint
   /**
-   * On the verified rail, the most one deposit to a verified address credits, base units
-   * (`verifiedDepositCeiling`): it takes `txAmountCap`'s place.
+   * On the verified rail, the most one deposit to a verified address credits, base units: its
+   * tier's deposit limit. It takes `txAmountCap`'s place.
    */
   verifiedCeiling?: bigint
-}
-
-/** What a deposit quote reads: the deposit tokens' facts, and a portal's `MAX_PARTS()`. */
-export interface DepositQuoteFacts extends DepositTokenFacts {
-  chain: DepositTokenFacts["chain"] & Pick<ChainFacts, "maxParts">
 }
 
 /** The most one deposit `facts` quotes may credit, base units. */
@@ -216,7 +210,7 @@ export const depositCeiling = (
  * verified rail's routes, it is the verified factory's row, and the quote carries a verified address's ceiling.
  */
 export async function loadDepositDisplayFacts(
-  { config, chain }: DepositQuoteFacts,
+  { config, chain }: DepositTokenFacts,
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
   verified?: VerifiedRoutes,
@@ -252,9 +246,7 @@ export async function loadDepositDisplayFacts(
     txAmountCap: terms.txAmountCap,
   }
   if (!verified) return facts
-  const limit = BigInt(verified.bridge.verification.depositLimit)
-  const parts = await chain.maxParts(terms.portal).read()
-  return { ...facts, verifiedCeiling: verifiedDepositCeiling(limit, parts, terms.txAmountCap) }
+  return { ...facts, verifiedCeiling: BigInt(verified.bridge.verification.depositLimit) }
 }
 
 /** The symbol a funding in `token` settles in; `fallback` until the tokens are read, or for a token the table omits. */

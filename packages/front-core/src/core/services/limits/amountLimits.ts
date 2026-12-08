@@ -44,19 +44,6 @@ export type PublicLimitCheck = "within" | "over" | "valuation-unavailable"
 /** `credit-unknown`: the route swaps before crediting, so the credit is not known before sending. */
 export type ProtocolCeilingCheck = "within" | "over" | "credit-unknown"
 
-/**
- * The most one deposit to a verified address may credit: its `limit`, at most the `maxParts` parts
- * of `txAmountCap` the portal takes an authorized deposit in.
- */
-export function verifiedDepositCeiling(
-  limit: bigint,
-  maxParts: bigint,
-  txAmountCap: bigint,
-): bigint {
-  const parts = maxParts * txAmountCap
-  return limit < parts ? limit : parts
-}
-
 /** Rounds down to the smallest amount a user can type. */
 export function floorToTypeable(atomic: bigint, decimals: number): bigint {
   if (decimals <= AMOUNT_MAX_DECIMALS) return atomic

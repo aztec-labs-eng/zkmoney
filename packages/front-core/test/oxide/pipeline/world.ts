@@ -271,12 +271,6 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW], verifi
             abi: OxidePortalAbi,
             functionName: "TX_AMOUNT_CAP",
           }),
-        maxParts: (row) =>
-          l1.client.readContract({
-            address: row.portal,
-            abi: OxidePortalAbi,
-            functionName: "MAX_PARTS",
-          }),
         ...over,
       }),
     claim: (over: Partial<SipaClaimDeps> = {}) =>

@@ -460,12 +460,6 @@ export function sandboxDepositRail(
           abi: OxidePortalAbi,
           functionName: "TX_AMOUNT_CAP",
         }),
-      maxParts: (row) =>
-        publicClient.readContract({
-          address: row.portal,
-          abi: OxidePortalAbi,
-          functionName: "MAX_PARTS",
-        }),
       l1ChainId: foundry.id,
     })
     await claimSipaDeposits({

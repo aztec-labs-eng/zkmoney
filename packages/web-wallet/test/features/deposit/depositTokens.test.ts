@@ -3,7 +3,7 @@
  * The deposit picker and the accepted-token list come from the pinned table's rows: a manifest with another bridge,
  * and a table that lists it, add a token with no wallet change. The manifest and the L1 behind these tests are
  * fixtures served over fetch, read through the real manifest parser, table reader and route rule.
- * A verified quote reads the verified factory's row, and the ceiling its portal's `MAX_PARTS` sets.
+ * A verified quote reads the verified factory's row, and its ceiling is the bridge's verified limit.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, parseAbi, type Address, type Hex } from "viem"
@@ -30,8 +30,6 @@ const USD2_PORTAL = `0x${"b2".repeat(20)}` as Address
 /** The verified factory: its row on the table has a sweep tip of its own. */
 const VERIFIED_FACTORY = `0x${"f5".repeat(20)}` as Address
 const VERIFIED_SWEEP_TIP = 5n
-/** The most parts TEST's portal takes an authorized deposit in. */
-const MAX_PARTS = 3n
 const ERC20: Record<string, { symbol: string; decimals: number }> = {
   [TEST]: { symbol: "TEST", decimals: 18 },
   [USD2]: { symbol: "USD2", decimals: 6 },
@@ -44,7 +42,6 @@ const ROWS: Record<string, { portal: Address; sweepTip: bigint }> = {
 const L1 = parseAbi([
   "function rowFor(address token, address sipaFactory) view returns (address, address, uint128, uint128)",
   "function TX_AMOUNT_CAP() view returns (uint256)",
-  "function MAX_PARTS() view returns (uint256)",
   "function symbol() view returns (string)",
   "function decimals() view returns (uint8)",
 ])
@@ -100,8 +97,6 @@ function answer(call: { to: Address; data: Hex }): Hex {
   if (functionName === "TX_AMOUNT_CAP") {
     return encodeFunctionResult({ abi: L1, functionName, result: to === TEST_PORTAL ? 100n : 200n })
   }
-  if (functionName === "MAX_PARTS")
-    return encodeFunctionResult({ abi: L1, functionName, result: MAX_PARTS })
   const token = ERC20[to]
   if (!token) throw new Error(`no token at ${to}`)
   return functionName === "symbol"
@@ -305,7 +300,7 @@ describe("a verified quote", () => {
     })!
   }
 
-  it("prices the coin sent on the verified factory's row, its ceiling the portal's parts of the cap", async () => {
+  it("prices the coin sent on the verified factory's row, its ceiling the verified limit above the portal's cap", async () => {
     const facts = page("1000")
 
     await expect(
@@ -315,16 +310,8 @@ describe("a verified quote", () => {
       token: TEST,
       sweepFeeAtomic: VERIFIED_SWEEP_TIP,
       txAmountCap: 100n,
-      verifiedCeiling: MAX_PARTS * 100n,
+      verifiedCeiling: 1000n,
     })
-  })
-
-  it("takes the verified limit as its ceiling where it is below the portal's parts", async () => {
-    const facts = page("250")
-
-    await expect(
-      loadDepositDisplayFacts(facts, { settlesIn: TEST }, "deposit", await routes(facts)),
-    ).resolves.toMatchObject({ verifiedCeiling: 250n })
   })
 
   it("refuses a coin other than the route's own", async () => {

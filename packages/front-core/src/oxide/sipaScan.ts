@@ -62,7 +62,6 @@ import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-co
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
-import { verifiedDepositCeiling } from "../core/services/limits/amountLimits"
 import {
   deploymentSipaRoute,
   sipaIntentName,
@@ -213,8 +212,6 @@ export interface SipaScanDeps {
   verified?: SipaSetRows
   /** A row portal's `TX_AMOUNT_CAP()`. */
   txAmountCap: (row: SipaRow) => Promise<bigint>
-  /** A row portal's `MAX_PARTS()`. */
-  maxParts: (row: SipaRow) => Promise<bigint>
   l1ChainId: number
   /** The wallet's network, stamped on the records the pass creates. */
   networkId: string
@@ -403,12 +400,11 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     if (!caps.has(key)) caps.set(key, deps.txAmountCap(row))
     return caps.get(key)!
   }
-  const verifiedCeiling = async (row: SipaRow, rail: VerifiedRail) => {
+  const verifiedCeiling = async (rail: VerifiedRail) => {
     const limit = verifiedDepositLimit(rail, deps.verified?.depositLimit)
     if (limit === undefined)
       throw new WalletError("config.invalid", "no bridge names a verified deposit limit")
-    const [cap, parts] = await Promise.all([txAmountCap(row), deps.maxParts(row)])
-    return verifiedDepositCeiling(limit, parts, cap)
+    return limit
   }
   const fundingTokens = sipaRowFundingTokens(deps.rows)
   // A look-back taken because the history start failed to read is partial, so it marks nothing read.
@@ -1123,10 +1119,10 @@ interface SyncRunContext {
   /** A row portal's `TX_AMOUNT_CAP()`: the most one sweep may credit. */
   txAmountCap: (row: SipaRow) => Promise<bigint>
   /**
-   * The most a verified address's sweep may credit on `row`: its limit, up to the portal's
-   * `MAX_PARTS` caps, since the portal takes an authorized deposit in parts.
+   * The most a verified address's sweep may credit on any row: its `verifiedDepositLimit`. The
+   * portal takes an authorized deposit in as many `TX_AMOUNT_CAP` parts as it needs.
    */
-  verifiedCeiling: (row: SipaRow, rail: VerifiedRail) => Promise<bigint>
+  verifiedCeiling: (rail: VerifiedRail) => Promise<bigint>
   /** Every token a SIPA of `deps.rows` may be funded with; non-empty. */
   fundingTokens: SipaFundingToken[]
   /**
@@ -1798,7 +1794,7 @@ async function scanOne(due: DueScan): Promise<void> {
           rows.map(async (row) => {
             const [fee, cap] = await Promise.all([
               run.feeFor(factoryIntent, row, deps.store.get(sipaAddress) ?? record),
-              verified ? run.verifiedCeiling(row, verified) : run.txAmountCap(row),
+              verified ? run.verifiedCeiling(verified) : run.txAmountCap(row),
             ])
             return { row, fee, cap }
           }),

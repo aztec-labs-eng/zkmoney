@@ -19,7 +19,7 @@ export interface DepositLanding {
   depositFeeAtomic: bigint
   /**
    * The row's `TX_AMOUNT_CAP()`, in settlement-token units; undefined until read. On a `verified`
-   * address it is the address's ceiling (`verifiedDepositCeiling`).
+   * address it is the address's ceiling, its verified deposit limit.
    */
   txAmountCap?: bigint
   /** The deposit goes to a verified address: the published limit does not apply to it. */

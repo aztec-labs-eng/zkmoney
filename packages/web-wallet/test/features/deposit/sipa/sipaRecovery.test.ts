@@ -459,31 +459,29 @@ describe("unsweepableCopy", () => {
   })
 
   it.each([
-    ["its tier's limit", { tierLimit: 1_000n * 10n ** 18n, maxParts: 16n }, "2000", 1_000n],
-    [
-      "the parts its portal takes",
-      { tierLimit: 100_000n * 10n ** 18n, maxParts: 2n },
-      "12000",
-      10_332n,
-    ],
-  ])("measures a verified deposit against its own ceiling, set by %s", (_, reads, amount, most) => {
-    const r = record({ amount, fee: ONE_DAI, verified: { authorizations: [] } })
-    const facts = { amounts: depositAmounts(r), nativeEth: false }
-    const { cap, limit } = selectDepositCeiling(r, TX_AMOUNT_CAP, 18, reads)
-    expect(cap).toBe(most * 10n ** 18n)
-    const text = unsweepableCopy(r, { ...facts, txAmountCap: cap, limit })
-    // It names its own limit, where the plain row's cap would name the published one.
-    expect(text).not.toBe(unsweepableCopy(r, { ...facts, txAmountCap: TX_AMOUNT_CAP }))
-    expect(text).toContain(limit!)
-    expect(text).not.toContain(LIMIT_USD)
-  })
+    ["below", { tierLimit: 1_000n * 10n ** 18n }, "2000", 1_000n],
+    ["above", { tierLimit: 100_000n * 10n ** 18n }, "120000", 100_000n],
+  ])(
+    "measures a verified deposit against its tier's limit, %s its row's cap",
+    (_, reads, amount, most) => {
+      const r = record({ amount, fee: ONE_DAI, verified: { authorizations: [] } })
+      const facts = { amounts: depositAmounts(r), nativeEth: false }
+      const { cap, limit } = selectDepositCeiling(r, TX_AMOUNT_CAP, 18, reads)
+      expect(cap).toBe(most * 10n ** 18n)
+      const text = unsweepableCopy(r, { ...facts, txAmountCap: cap, limit })
+      // It names its own limit, where the plain row's cap would name the published one.
+      expect(text).not.toBe(unsweepableCopy(r, { ...facts, txAmountCap: TX_AMOUNT_CAP }))
+      expect(text).toContain(limit!)
+      expect(text).not.toContain(LIMIT_USD)
+    },
+  )
 
   it("measures a plain deposit against its row's cap, and a verified one only once its reads land", () => {
-    const reads = { tierLimit: 1_000n * 10n ** 18n, maxParts: 16n }
+    const reads = { tierLimit: 1_000n * 10n ** 18n }
     expect(selectDepositCeiling(record(), TX_AMOUNT_CAP, 18, reads)).toEqual({ cap: TX_AMOUNT_CAP })
     const verified = record({ verified: { authorizations: [] } })
     expect(selectDepositCeiling(verified, TX_AMOUNT_CAP, 18, undefined).cap).toBeUndefined()
-    expect(selectDepositCeiling(verified, undefined, 18, reads).cap).toBeUndefined()
+    expect(selectDepositCeiling(verified, TX_AMOUNT_CAP, undefined, reads).cap).toBeUndefined()
   })
 
   it("names the fee in the token sent", () => {
