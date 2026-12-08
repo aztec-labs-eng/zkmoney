@@ -14,7 +14,7 @@ interface Props {
 export function ReceiveSheet({ onYourself, onSomeoneElse, onClose }: Props) {
   return (
     <Sheet onClose={onClose}>
-      <SheetHead title={copy.title} onClose={onClose} />
+      <SheetHead title={copy.title} />
       <View style={styles.rows}>
         <ListRow
           leading={<Disc icon="person" shape="tile" size={size.optionMark} />}
