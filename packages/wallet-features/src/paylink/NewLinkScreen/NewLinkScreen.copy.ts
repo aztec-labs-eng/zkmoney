@@ -1,8 +1,7 @@
 export default {
   title: "Send via paylink",
-  /** The working beat's title, and its banner until the passkey is done. */
-  preparing: "Preparing your paylink…",
-  passkey: "Confirm with your passkey to create the paylink.",
+  /** The passkey sheet's title. */
+  creating: "Creating your paylink…",
   rows: {
     amount: "Amount",
     fee: "Fee",

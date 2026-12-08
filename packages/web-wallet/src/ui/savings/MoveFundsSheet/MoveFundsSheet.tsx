@@ -42,7 +42,6 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
-import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -200,12 +199,6 @@ export function MoveFundsSheet({
   const accepted = termsRow !== undefined && acceptedFor === termsRow.id
   const termsNeeded = (direction === "in" || intoRow !== undefined) && !accepted
   const left = useRef(false)
-  /** The move this sheet runs: its operation, and the cancel its build honors. */
-  const [running, setRunning] = useState<{ operationId: string; cancel: AbortController }>()
-  // The burn sequence seeds the burn's record just before the burn: past it a cancel is too late.
-  const seeded = useStore(session.withdrawals.list, ({ records }) =>
-    records.some((r) => r.operationId === running?.operationId),
-  )
   const outcome = useProvingOutcome("savings")
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
@@ -414,31 +407,20 @@ export function MoveFundsSheet({
     setRequoted(undefined)
     setPhase("working")
     const operationId = moveOperationId()
-    const cancel = new AbortController()
-    setRunning({ operationId, cancel })
     try {
       const moves = await session.moveCommands?.ready()
       if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
       if (intoFigures) {
         const toId = intoFigures.line.id
-        await moves.vaultSwap(
-          line.id,
-          toId,
-          quoted.amount,
-          operationId,
-          quoted.quote,
-          cancel.signal,
-        )
+        await moves.vaultSwap(line.id, toId, quoted.amount, operationId, quoted.quote)
       } else {
         const move = direction === "in" ? moves.add : moves.withdraw
-        await move(line.id, quoted.amount, operationId, quoted.quote, cancel.signal)
+        await move(line.id, quoted.amount, operationId, quoted.quote)
       }
       outcome.finish()
       if (!left.current) onClose()
     } catch (e) {
-      // A cancel taken after the burn went out stops nothing: what the burn then throws is shown.
-      const cancelled = cancel.signal.aborted && failureCodeOf(e) === "aborted"
-      if (cancelled || isPasskeyCancelled(e)) {
+      if (isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return
@@ -719,12 +701,7 @@ export function MoveFundsSheet({
         </>
       )}
 
-      {phase === "working" && (
-        <OperationHandOff
-          onLeave={leave}
-          onCancel={running && !seeded ? () => running.cancel.abort() : undefined}
-        />
-      )}
+      {phase === "working" && <OperationHandOff onLeave={leave} />}
     </Modal>
   )
 }

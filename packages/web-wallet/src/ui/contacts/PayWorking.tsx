@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { GradientSpinner } from "@obsidion/web-ds"
+import { IconLoader } from "@obsidion/web-ds"
 import { StageNote } from "../parts/flow/StageNote/StageNote"
 import copy from "@obsidion/wallet-features/contacts/PayWorking.copy"
 
@@ -10,39 +10,47 @@ import copy from "@obsidion/wallet-features/contacts/PayWorking.copy"
 export type PayWorkingBeat = "preparing" | "signing" | "proving"
 
 /**
- * `onCancel` is offered only while the caller can still honor it — each flow checks its cancel flag
- * once, at its first stage boundary — so a caller withholds it once that gate has passed. A card that
- * offered it keeps the button's space, so withdrawing it does not move the card. `label`
- * names what the preparing beat waits on when it is more than the transaction. `title` says what the
- * flow does, in place of each beat's words; `note` is a banner under it. `hint` is advice for the
- * passkey prompt, under the stage. The top notice, not the card, says to keep the tab open.
+ * The sheet that asks for the passkey: a loader around the key, the title and `description`, then a
+ * banner asking to confirm with the passkey until the ceremony is over. `title` says what the flow
+ * does; `note` replaces the banner's words, and `null` drops it for a beat with no passkey. `hint`
+ * is advice for the passkey prompt, under the banner. The top notice, not the sheet, says to keep
+ * the tab open.
+ *
+ * `onCancel` is for a long run that asks before it stops; it shows only on the first beat, and a
+ * sheet that offered it keeps the button's space, so withdrawing it does not move the sheet.
  */
 export function PayWorking({
   beat,
-  label,
   title,
+  description,
   note,
   onCancel,
   hint,
 }: {
   beat: PayWorkingBeat
-  label?: string
   title?: string
-  note?: string
+  description?: string
+  note?: string | null
   onCancel?: () => void
   hint?: ReactNode
 }) {
-  // Past the first beat the passkey sheet's own dismiss is the way out.
   const cancellable = !!onCancel && beat === "preparing"
   const [heldCancel, setHeldCancel] = useState(cancellable)
   if (cancellable && !heldCancel) setHeldCancel(true)
+  const proving = beat === "proving"
+  const banner = proving || note === null ? undefined : note ?? copy.passkey
   return (
     <div className="ww-pay__working">
-      <GradientSpinner size={32} />
-      <span className="ww-pay__stage">
-        {title ?? (beat === "preparing" && label ? label : copy.beats[beat])}
-      </span>
-      {note && <StageNote tone="wait">{note}</StageNote>}
+      <div className="ww-pay__status">
+        <IconLoader icon={proving ? "lock-shield" : "key"} />
+        <div className="ww-pay__status-text">
+          <span className="ww-pay__stage">
+            {title ?? (proving ? copy.beats.proving : copy.beats.preparing)}
+          </span>
+          {description && <span className="ww-pay__stage-detail">{description}</span>}
+        </div>
+      </div>
+      {banner && <StageNote tone="wait">{banner}</StageNote>}
       {hint}
       {heldCancel && (
         <button

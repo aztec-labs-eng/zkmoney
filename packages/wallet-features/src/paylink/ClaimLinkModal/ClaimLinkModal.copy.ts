@@ -3,10 +3,8 @@ export default {
   decline: "Decline",
   tryAgain: "Try again",
   close: "Close",
-  beats: {
-    building: "Preparing your claim…",
-  },
-  signing: "Confirm with passkey…",
+  /** The passkey sheet's title. */
+  working: "Claiming your payment…",
   title: "Claim your payment",
   acceptLead: "Accept to receive the money in your account",
   note: "Note",

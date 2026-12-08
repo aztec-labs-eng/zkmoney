@@ -1,6 +1,5 @@
 import {
   ConfirmationSheetDetailRow,
-  GradientSpinner,
   Icon,
   PrimaryGradientButton,
   StatusBadge,
@@ -197,20 +196,9 @@ export function ClaimLinkModal({
 export function ClaimProvingModal({ onLeave }: { onLeave: () => void }) {
   return (
     <Modal variant="create" label={copy.claiming}>
-      <OperationHandOff
-        onLeave={onLeave}
-        renderWorking={(passkey, child, hint) => (
-          <div className="ww-create-modal__body ww-claim-proving">
-            <div className="ww-claim-proving__status">
-              <GradientSpinner size={48} />
-              <span className="ww-claim-proving__label">
-                {passkey === "signing" ? copy.signing : child ?? copy.beats.building}
-              </span>
-              {hint}
-            </div>
-          </div>
-        )}
-      />
+      <div className="ww-create-modal__body">
+        <OperationHandOff onLeave={onLeave} title={copy.working} />
+      </div>
     </Modal>
   )
 }

@@ -126,10 +126,8 @@ export function ClaimToL1Modal({
   // The bridge burns DAI to its escrow, so the Ethereum route's asset plays no part there.
   const receiveAsset: WithdrawalReceiveAsset = route.kind === "ethereum" ? route.asset : "DAI"
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
-  const [stage, setStage] = useState<WithdrawStage>("building")
   /** The confirm's fresh bridge quote came back worse: the review shows it. */
   const [repriced, setRepriced] = useState(false)
-  const cancelled = useRef(false)
   const left = useRef(false)
   const submitting = useRef(false)
   // Another chain: the leg is planned at the burn.
@@ -247,10 +245,7 @@ export function ClaimToL1Modal({
     submitting.current = true
     outcome.start("building")
     setPhase("working")
-    setStage("building")
     setRepriced(false)
-    const cancellation = new WalletError("aborted", "Cancelled")
-    cancelled.current = false
     try {
       const bridgeQuote =
         bridgeChoice && bridgeAsk
@@ -280,17 +275,13 @@ export function ClaimToL1Modal({
               quote: bridgeQuote,
             },
         },
-        (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
-          outcome.updateStage(s)
-          setStage(s)
-        },
+        (s) => outcome.updateStage(s),
       )
       outcome.finish()
       // A confirm that ran no operation (the claim was already running) has nothing to hand off.
       if (!left.current) onClose()
     } catch (e) {
-      const userCancelled = e === cancellation || isPasskeyCancelled(e)
+      const userCancelled = isPasskeyCancelled(e)
       if (!userCancelled) actionFailed(analytics.fireEvent, "paylink:claim-l1", e)
       // Past the hand-off the caller's own surface reports the failure.
       if (left.current) return
@@ -697,18 +688,7 @@ export function ClaimToL1Modal({
         </>
       )}
 
-      {phase === "working" && (
-        <OperationHandOff
-          onLeave={leave}
-          onCancel={
-            stage === "building"
-              ? () => {
-                  cancelled.current = true
-                }
-              : undefined
-          }
-        />
-      )}
+      {phase === "working" && <OperationHandOff onLeave={leave} />}
     </Modal>
   )
 }

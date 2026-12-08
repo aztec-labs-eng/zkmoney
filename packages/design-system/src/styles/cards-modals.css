@@ -475,6 +475,28 @@
   }
 }
 
+/* An icon in a disc, with the spinner's arc turning on a faint track around it. */
+.zkm-icon-loader {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+.zkm-icon-loader > * {
+  grid-area: 1 / 1;
+}
+.zkm-icon-loader__track {
+  display: block;
+  stroke: rgba(var(--ink-rgb), 0.12);
+}
+.zkm-icon-loader__disc {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--text-primary);
+}
+
 .zkm-glass-row-card {
   display: flex;
   flex-direction: column;

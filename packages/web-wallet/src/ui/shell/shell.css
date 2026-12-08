@@ -2934,21 +2934,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-shell .ww-claim-modal__alt:disabled {
   opacity: 0.4;
 }
-/* Claim sheet: the beats before the notification row takes over. */
-.ww-claim-proving {
-  align-items: center;
-  gap: 40px;
-}
-.ww-claim-proving__status {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.ww-claim-proving__label {
-  font-size: 16px;
-  color: var(--text-secondary);
-}
 
 .ww-empty {
   flex: 1;
@@ -5723,17 +5708,39 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   color: var(--accent-pink);
 }
+/* The sheet that asks for the passkey: the loader, its words, then the passkey banner. */
 .ww-pay__working {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 8px 0;
+  gap: 24px;
   text-align: center;
 }
+.ww-pay__status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding-top: 8px;
+}
+.ww-pay__status-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
 .ww-pay__stage {
-  font-size: 14px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
   color: var(--text-primary);
+}
+.ww-pay__stage-detail {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
 }
 .ww-pay__cancel {
   width: 100%;

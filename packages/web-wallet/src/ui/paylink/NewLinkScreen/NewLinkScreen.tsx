@@ -1,4 +1,3 @@
-import { WalletError } from "@obsidion/core/errors"
 import { Modal } from "../../parts/Modal"
 import { useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -16,7 +15,6 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { useAnalytics } from "../../../lib/analytics"
-import type { CreateStage } from "@obsidion/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
@@ -96,10 +94,7 @@ export function NewLinkScreen() {
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
-  const [stage, setStage] = useState<CreateStage>("building")
   const [failedOnce, setFailedOnce] = useState(false)
-  // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
-  const cancelled = useRef(false)
   const left = useRef(false)
 
   useOpened(() => analytics.fireEvent("paylink_create_opened"))
@@ -156,30 +151,18 @@ export function NewLinkScreen() {
     if (failedOnce) analytics.fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
     setPhase("working")
-    setStage("building")
-    const cancellation = new WalletError("aborted", "Cancelled")
-    cancelled.current = false
     try {
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals. The CTA gates on `ready`, so deps is present here.
-      await createSponsoredLink(
-        deps!,
-        amount,
-        (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
-          outcome.updateStage(s)
-          setStage(s)
-        },
-        {
-          expiryDays,
-          memo: note.trim() || undefined,
-          senderTag,
-          voucher: voucher === true,
-        },
-      )
+      await createSponsoredLink(deps!, amount, (s) => outcome.updateStage(s), {
+        expiryDays,
+        memo: note.trim() || undefined,
+        senderTag,
+        voucher: voucher === true,
+      })
       outcome.finish()
     } catch (e) {
-      if (e === cancellation || isPasskeyCancelled(e)) {
+      if (isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return
@@ -215,18 +198,7 @@ export function NewLinkScreen() {
         onClose={phase === "working" ? undefined : back}
       >
         {phase === "working" ? (
-          <OperationHandOff
-            onLeave={leave}
-            title={copy.preparing}
-            note={copy.passkey}
-            onCancel={
-              stage === "building"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
-          />
+          <OperationHandOff onLeave={leave} title={copy.creating} />
         ) : (
           <>
             <PayModalChrome

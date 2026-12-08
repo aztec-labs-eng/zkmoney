@@ -83,7 +83,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     ),
   )
   const s = useStore(flow.state)
-  const { entry, lookupFailure, phase, stage, refused } = s
+  const { entry, lookupFailure, phase, refused } = s
 
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
@@ -127,12 +127,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
           <span className="ww-pay__title">{copy.requestSent}</span>
         </div>
       ) : phase === "working" && isSend ? (
-        <OperationHandOff
-          onLeave={flow.leave}
-          onCancel={stage === "resolving" ? flow.cancel : undefined}
-        />
+        <OperationHandOff onLeave={flow.leave} />
       ) : phase === "working" ? (
-        <PayWorking beat="preparing" label={copy.sendingRequest} />
+        <PayWorking beat="preparing" title={copy.sendingRequest} note={null} />
       ) : (
         <>
           <PayModalChrome

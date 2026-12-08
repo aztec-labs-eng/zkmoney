@@ -118,6 +118,7 @@ export {
   type GradientSpinnerProps,
   type ProgressSpinnerProps,
 } from "./components/Effects"
+export { IconLoader, type IconLoaderProps } from "./components/IconLoader"
 export { Toast, type ToastProps, type ToastKind } from "./components/Toast"
 export { PromoBanner, type PromoBannerProps } from "./components/PromoBanner"
 export {

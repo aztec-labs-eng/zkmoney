@@ -154,17 +154,6 @@ const moveQuote = (_holding: string, direction: string, amount: bigint) => ({
   read: async () => railQuote(await state.quote(direction, amount)),
   refresh: () => {},
 })
-/** A burn's record as the burn sequence seeds it, before the burn goes out. */
-const SEED = {
-  localId: "wdraw_seed",
-  networkId: "31337",
-  recipient: `0x${"e5".repeat(20)}`,
-  recipientProvenance: "saved-recipient",
-  amount: "10",
-  tokenSymbol: "DAI",
-  phase: "submitting",
-  startTime: 1,
-} as Parameters<Session["withdrawals"]["create"]>[0]
 /** The move in a test holds open, as the account's burn would: its operation, and its cancel. */
 let building: ((operationId: string, signal?: AbortSignal) => Promise<never>) | undefined
 /** The holding each move named, in order. */
@@ -868,45 +857,12 @@ describe("MoveFundsSheet, confirm step", () => {
     expect(links.map((a) => a.href)).toEqual(["https://docs.zk.money/terms", ...TERMS])
   })
 
-  it("cancels a move while it builds, and comes back to the review", async () => {
-    // As the account's burn refuses one cancelled before it proves.
-    building = (_operationId, signal) =>
-      new Promise<never>((_, reject) =>
-        signal?.addEventListener("abort", () => reject(new WalletError("aborted", "Cancelled"))),
-      )
+  it("offers no cancel while the move asks for the passkey", async () => {
+    building = () => new Promise<never>(() => {})
     await review()
     accept()
     await act(async () => button("Confirm move").click())
-    await act(async () => button("Cancel").click())
-    expect(button("Confirm move")).toBeTruthy()
-    expect(testErrors().report).not.toHaveBeenCalled()
-  })
-
-  it("shows a failure that follows a cancel taken too late to stop the burn", async () => {
-    building = (_operationId, signal) =>
-      new Promise<never>((_, reject) =>
-        signal?.addEventListener("abort", () => reject(new WalletError("move.overspent"))),
-      )
-    await review()
-    accept()
-    await act(async () => button("Confirm move").click())
-    await act(async () => button("Cancel").click())
-    expect(testErrors().report).toHaveBeenCalledTimes(1)
-  })
-
-  it("withholds the cancel once the move's burn is seeded: it is past stopping", async () => {
-    let operationId = ""
-    building = (id) => {
-      operationId = id
-      return new Promise<never>(() => {})
-    }
-    await review()
-    accept()
-    await act(async () => button("Confirm move").click())
-    expect(button("Cancel")).toBeTruthy()
-    await act(async () => {
-      await session.withdrawals.create({ ...SEED, operationId })
-    })
+    expect(button("Confirm move")).toBeUndefined()
     expect(button("Cancel")).toBeUndefined()
   })
 

@@ -1,8 +1,9 @@
 export default {
   beats: {
     preparing: "Preparing your payment…",
-    signing: "Confirm with passkey…",
     proving: "Making it private…",
   },
+  /** The banner while the passkey is asked for. */
+  passkey: "Confirm with your passkey to continue.",
   cancel: "Cancel",
 } as const
