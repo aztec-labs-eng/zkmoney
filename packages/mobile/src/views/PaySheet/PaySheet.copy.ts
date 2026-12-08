@@ -18,12 +18,8 @@ export const copy = {
     note: "Includes a {fee} network fee.",
     /** Under the amount, when it does not cover the fee. */
     belowFee: "Enter more than the {fee} fee",
-    // Proposed copy, pending review: what a withdrawal arrives as, and what a swapped one delivers.
-    /** Over the coin chips, as the web's withdrawal names its coin picker. */
-    receiveAs: "Receive as",
-    /** Opens the other coins the address takes, as Add money's network picker does. */
-    change: "Change",
-    /** Under the chips, for an ether.fi Cash address, which is offered USDC and USDT alone. */
+    // Proposed copy, pending review: what an ether.fi address takes, and what a swapped withdrawal delivers.
+    /** Under the coin picker, for an ether.fi Cash address, which is offered USDC and USDT alone. */
     etherfi: "Only USDC or USDT reach an ether.fi Cash balance.",
     /** For an ether.fi Cash address where the deployment pays DAI alone, so Send stays off. */
     etherfiNone:
