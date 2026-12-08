@@ -3,13 +3,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
   Button,
-  CoinIcon,
   Disc,
   GradientSpinner,
-  GroupLabel,
   haptic,
   Icon,
-  ListRow,
   NoteLine,
   Pill,
   Qr,
@@ -20,7 +17,6 @@ import {
   space,
   StatusBadge,
   Text,
-  TextButton,
   themedStyles,
   usePalette,
 } from "@obsidion/mobile-ds"
@@ -44,11 +40,11 @@ import {
 import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useCopy } from "../../hooks/useCopy"
-import { useWithdrawArrival } from "../../hooks/useWithdrawArrival"
-import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
+import { useEngineReply } from "../../hooks/useEngineReply"
 import { shortAddress, l1WalletAt, withdrawCoin } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
+import { CoinPicker } from "../CoinPicker/CoinPicker"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -99,6 +95,8 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
+/** How often a shown price is read again: the page's swap quotes go stale as often. */
+const ARRIVAL_REFRESH_MS = 30_000
 
 /** A request's amount is what paying it sends, as on the web; one that names none is typed. */
 const fixedAmount = (to: PayTo) => {
@@ -189,10 +187,10 @@ export function PaySheet({
   const toTag = to.kind === "tag"
   const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
-  const quoted = useWithdrawQuote(engine, address)
-  const fee = quoted.quote?.valid ? quoted.quote.fee : undefined
+  const quoted = useEngineReply(engine, "quoteWithdrawal", address ? { address } : undefined)
+  const fee = quoted.value?.valid ? quoted.value.fee : undefined
   const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
-  const offer = quoted.quote?.valid ? quoted.quote : undefined
+  const offer = quoted.value?.valid ? quoted.value : undefined
   /** The coin the person picked; the page's default until they pick one. */
   const [picked, setPicked] = useState<WithdrawCoin | undefined>(
     sent?.request.method === "withdraw" ? sent.request.params.coin : undefined,
@@ -218,13 +216,15 @@ export function PaySheet({
       balance,
     )
   // A swapped withdrawal shows what arrives before it can be confirmed, until it is sent.
-  const arriving = useWithdrawArrival(
+  const arriving = useEngineReply(
     engine,
+    "quoteWithdrawalArrival",
     !sent && coin && coin !== "DAI" && request?.method === "withdraw"
       ? { address: request.params.address, amount: request.params.amount, coin }
       : undefined,
+    ARRIVAL_REFRESH_MS,
   )
-  const { arrival } = arriving
+  const arrival = arriving.value
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
   // holds still, so the confirm starts there.
   const edit = (next: { amount: string; note: string }) => {
@@ -415,12 +415,7 @@ export function PaySheet({
         )}
         {offer && (offer.coins.length > 1 || offer.etherfi) && (
           <View style={styles.coins}>
-            {coin && (
-              <>
-                <GroupLabel>{copy.address.receiveAs}</GroupLabel>
-                <CoinPicker coins={offer.coins} coin={coin} onPick={setPicked} />
-              </>
-            )}
+            {coin && <CoinPicker coins={offer.coins} coin={coin} onPick={setPicked} />}
             {offer.etherfi && (
               <Text variant="fine" tone="secondary">
                 {offer.coins.length > 0 ? copy.address.etherfi : copy.address.etherfiNone}
@@ -712,60 +707,6 @@ function Ready({
   )
 }
 
-/**
- * The coin a withdrawal arrives as, with the others the address takes under Change, as Add money
- * picks its network.
- */
-function CoinPicker({
-  coins,
-  coin,
-  onPick,
-}: {
-  coins: readonly WithdrawCoin[]
-  coin: WithdrawCoin
-  onPick(coin: WithdrawCoin): void
-}) {
-  const styles = useStyles()
-  const { color } = usePalette()
-  const [choosing, setChoosing] = useState(false)
-  const others = coins.filter((c) => c !== coin)
-  return (
-    <>
-      <ListRow
-        leading={<CoinIcon symbol={coin} chain="ethereum" size={40} />}
-        accessibilityLabel={coin}
-      >
-        <Text variant="label" style={styles.grow}>
-          {coin}
-        </Text>
-        {others.length > 0 && (
-          <TextButton
-            label={copy.address.change}
-            icon={choosing ? "chevron-up" : "chevron-down"}
-            onPress={() => setChoosing((open) => !open)}
-          />
-        )}
-      </ListRow>
-      {choosing && (
-        <View style={[styles.coinList, { backgroundColor: color.tile }]}>
-          {others.map((c) => (
-            <ListRow
-              key={c}
-              size="large"
-              leading={<CoinIcon symbol={c} chain="ethereum" size={32} />}
-              title={c}
-              onPress={() => {
-                onPick(c)
-                setChoosing(false)
-              }}
-            />
-          ))}
-        </View>
-      )}
-    </>
-  )
-}
-
 const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
   beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
@@ -774,8 +715,6 @@ const useStyles = themedStyles(({ color }) => ({
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },
   coins: { gap: space[8] },
-  grow: { flex: 1 },
-  coinList: { borderRadius: radius[16], paddingHorizontal: space[8] },
   qr: {
     alignSelf: "center",
     padding: space[16],

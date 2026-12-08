@@ -1,9 +1,16 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { memoryStore, type WithdrawalRecord } from "@obsidion/front-core/headless"
+import {
+  memoryStore,
+  type QueryEntry,
+  type SwapKey,
+  type SwapQuote,
+  type WithdrawalRecord,
+} from "@obsidion/front-core/headless"
 import { getAddress, type Address } from "viem"
 import type { WithdrawCoin } from "../src/protocol"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  arrivalCommit,
   ETHERFI_READ_WAIT_MS,
   quoteWithdrawal,
   quoteWithdrawalArrival,
@@ -28,6 +35,9 @@ const TESTNET_DAI = getAddress(`0x${"0d".repeat(20)}`)
 const CASH = getAddress(`0x${"ca".repeat(20)}`)
 const SAVED = getAddress(`0x${"5a".repeat(20)}`)
 
+/** A page query entry that answers each read with `read`. */
+const answering = <T>(read: () => Promise<T>) => ({ read } as unknown as QueryEntry<T>)
+
 /** ether.fi knows `CASH` alone, and the book saves `SAVED` as an ether.fi Cash address. */
 const etherfi: EtherfiReads = {
   book: {
@@ -40,7 +50,8 @@ const etherfi: EtherfiReads = {
         },
       ] as never,
   },
-  verdict: async (address) => ({ kind: address === CASH ? "confirmed" : "rejected" }),
+  etherfiVerdict: (address) =>
+    answering(async () => ({ kind: address === CASH ? "confirmed" : "rejected" })),
 }
 
 /**
@@ -74,14 +85,14 @@ const unreachable: WithdrawQuoteDeps = {
   withdrawals: memoryStore({ records: [], hydrated: true }).readonly,
   etherfi: {
     book: { all: () => Promise.reject(new Error("read the book")) },
-    verdict: () => Promise.reject(new Error("read ether.fi")),
+    etherfiVerdict: () => answering(() => Promise.reject(new Error("read ether.fi"))),
   },
 }
 
 /** ether.fi's read fails, and the book fails to read. */
 const unanswered: EtherfiReads = {
   book: { all: () => Promise.reject(new Error("the book failed to read")) },
-  verdict: () => Promise.reject(new Error("both RPCs failed")),
+  etherfiVerdict: () => answering(() => Promise.reject(new Error("both RPCs failed"))),
 }
 
 afterEach(() => {
@@ -144,7 +155,7 @@ describe("quoteWithdrawal", () => {
       "mainnet DAI's deployment, to a saved ether.fi Cash address ether.fi fails to answer for",
       MAINNET_DAI,
       SAVED,
-      { ...etherfi, verdict: unanswered.verdict },
+      { ...etherfi, etherfiVerdict: unanswered.etherfiVerdict },
       { coins: ["USDC", "USDT"], etherfi: true },
     ],
     [
@@ -162,7 +173,7 @@ describe("quoteWithdrawal", () => {
 
   it("takes an address ether.fi answers for too late as not ether.fi's", async () => {
     vi.useFakeTimers()
-    const late = { ...etherfi, verdict: () => new Promise<never>(() => {}) }
+    const late = { ...etherfi, etherfiVerdict: () => answering(() => new Promise<never>(() => {})) }
     const quote = quoteWithdrawal(deps([], MAINNET_DAI, late), { address: CASH })
     await vi.advanceTimersByTimeAsync(ETHERFI_READ_WAIT_MS)
     const answered = await quote
@@ -229,5 +240,23 @@ describe("quoteWithdrawalArrival", () => {
     await expect(quoteWithdrawalArrival(noPrice, ask, BURN)).rejects.toMatchObject({
       code: "invariant",
     })
+  })
+})
+
+describe("arrivalCommit", () => {
+  const fee = { swapRelayerTip: 0n, floorAtomic: 25_000n } as SwapQuote["fee"]
+  /** The page's quotes: an estimate for `BURN` alone, as the fee leaves nothing of a smaller burn. */
+  const swapQuote = (key: SwapKey) =>
+    answering<SwapQuote>(async () =>
+      key.amountAtomic === BURN
+        ? { fee, estimate: { amountOut: PRICE.amountOut, decimals: PRICE.decimals } }
+        : { fee },
+    )
+
+  it.each([
+    ["the estimate with its swap's relayer tip", BURN, PRICE],
+    ["nothing when the fee leaves nothing to swap", 1n, undefined],
+  ])("commits to %s", async (_, amount, commit) => {
+    expect(await arrivalCommit(swapQuote, TO, amount, "USDC")).toEqual(commit)
   })
 })

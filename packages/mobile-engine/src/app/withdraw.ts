@@ -1,19 +1,21 @@
 // What a withdrawal to an address costs and delivers, before the person confirms it.
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  ACTIVE_SOURCE,
   isEtherfiCash,
   isEtherfiContact,
   routeFee,
-  simulateSwapForTuple,
   withdrawalExecutor,
   within,
   type Contacts,
   type EtherfiAddressVerdict,
   type ExecutorReads,
   type Loaded,
-  type PageChainConfig,
   type PageChainCore,
+  type QueryEntry,
   type ReadonlyStore,
+  type SwapKey,
+  type SwapQuote,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 import { withdrawalsTo } from "@obsidion/wallet-features/withdraw/addressFacts"
@@ -31,8 +33,8 @@ export const ETHERFI_READ_WAIT_MS = 5_000
 export interface EtherfiReads {
   /** The account's contact book, whose ether.fi rows the web saved or the person named. */
   book: Pick<Contacts, "all">
-  /** ether.fi's own answer for `address`. */
-  verdict(address: Address): Promise<EtherfiAddressVerdict>
+  /** The page's ether.fi verdicts, front-core's `etherfiVerdicts`, as the web's page keeps them. */
+  etherfiVerdict(address: Address): QueryEntry<EtherfiAddressVerdict>
 }
 
 /** Whether the book saves `address` as an ether.fi Cash address. A book that fails to read saves none. */
@@ -51,7 +53,7 @@ export async function isEtherfiAddress(reads: EtherfiReads, address: Address) {
   if (await savedEtherfi(reads.book, address)) return true
   const verdict = await bestEffort(
     "unknown",
-    within(reads.verdict(address), "ether.fi check", { ms: ETHERFI_READ_WAIT_MS }),
+    within(reads.etherfiVerdict(address).read(), "ether.fi check", { ms: ETHERFI_READ_WAIT_MS }),
   )
   return !!verdict && isEtherfiCash(verdict.kind)
 }
@@ -94,41 +96,42 @@ export async function quoteWithdrawal(
   return { valid: true, fee, firstTime, coins, ...(cash && { etherfi: true as const }) }
 }
 
-export interface WithdrawArrivalDeps {
-  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">
-  chain: WithdrawChain
-}
+/** The page's swap simulations, front-core's `swapQuotes`, as the web's page keeps them. */
+export type SwapQuoteRead = (key: SwapKey) => QueryEntry<SwapQuote>
 
 /**
- * What a withdrawal of `amountAtomic` to `recipient` pays out in `coin` now, read off the
- * stablecoin withdrawal executor as the web's route quote reads it, with no prover tip. Undefined
- * when the fee leaves nothing to swap.
+ * The swap route a withdrawal of `amountAtomic` to `recipient` arriving as `coin` prices, on the
+ * active deployment with no prover tip and no gas share. The sheet and the confirm read the same
+ * key, so the confirm commits to the quote the sheet showed while it is fresh.
+ */
+export const arrivalKey = (
+  recipient: Address,
+  amountAtomic: bigint,
+  coin: WithdrawCoin,
+): SwapKey => ({
+  source: ACTIVE_SOURCE,
+  output: coin,
+  amountAtomic,
+  recipient,
+  proverTip: 0n,
+  daiForGas: 0n,
+})
+
+/**
+ * What the withdrawal pays out in `coin`, as the web's confirm commits to its quote: the estimate,
+ * with the relayer tip its swap pays. Undefined when the fee leaves nothing to swap.
  */
 export async function arrivalCommit(
-  { config, chain }: WithdrawArrivalDeps,
+  swapQuote: SwapQuoteRead,
   recipient: Address,
   amountAtomic: bigint,
   coin: WithdrawCoin,
 ): Promise<SwapCommit | undefined> {
-  const tuple = await chain.oxideTuple.read()
-  const reads = {
-    config,
-    chain: {
-      ...chain,
-      swapSimulator: () => {
-        throw new WalletError("invariant", "the page sends no swap escrow")
-      },
-    },
-  }
-  const { fee, estimate } = await simulateSwapForTuple(
-    { output: coin, amountAtomic, recipient },
-    tuple,
-    reads,
-  )
-  return estimate && { relayerTip: fee.swapRelayerTip, ...estimate }
+  const { fee, estimate } = await swapQuote(arrivalKey(recipient, amountAtomic, coin)).read()
+  return estimate && { ...estimate, relayerTip: fee.swapRelayerTip }
 }
 
-/** Reads what a withdrawal pays out in a coin now: `arrivalCommit` over the page's reads. */
+/** Reads what a withdrawal pays out in a coin now: `arrivalCommit` over the page's quotes. */
 export type ArrivalRead = (
   recipient: Address,
   amountAtomic: bigint,
@@ -154,8 +157,8 @@ export async function quoteWithdrawalArrival(
 }
 
 /**
- * The swap a withdrawal arriving as `coin` commits to: none for DAI, else the price read as its
- * burn is built, as the web's confirm commits to its last quote. Refuses before any burn a coin the
+ * The swap a withdrawal arriving as `coin` commits to: none for DAI, else the page's quote, the one
+ * the sheet showed while it is fresh, as the web's confirm commits to its last quote. Refuses before any burn a coin the
  * address is not offered, and a swap the fee leaves nothing of.
  */
 export async function withdrawalSwap(

@@ -11,11 +11,9 @@ import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
   accountContacts,
-  checkEtherfiAddress,
   currentRegistration,
   derived,
   drawTag,
-  etherfiDeps,
   isLogoutBlockedByRegistration,
   loadedRegistrations,
   registrationUiState,
@@ -314,10 +312,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
-    const withdrawReads = { config: ctx.page.config, chain: ctx.page.chain }
     const payout: PayoutReads = {
       arrival: (recipient, amountAtomic, coin) =>
-        arrivalCommit(withdrawReads, recipient, amountAtomic, coin),
+        arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin),
       coins: async (recipient) =>
         withdrawCoins(await ctx.page.chain.oxideTuple.read(), await savedEtherfi(book, recipient)),
     }
@@ -352,14 +349,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           {
             chain: ctx.page.chain,
             withdrawals: session.withdrawals.list,
-            etherfi: {
-              book,
-              verdict: (address) =>
-                checkEtherfiAddress(
-                  address,
-                  etherfiDeps(ctx.page.config, () => ctx.page.chain.l1Client()),
-                ),
-            },
+            etherfi: { book, etherfiVerdict: ctx.page.etherfiVerdict },
           },
           to,
         ),
