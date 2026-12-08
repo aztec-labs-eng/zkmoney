@@ -129,6 +129,8 @@ export type SipaDepositEvent =
     }
   /** A verified step's Operation settled. */
   | { type: "verifiedSettled"; operationId: string }
+  /** A reorg dropped a settled verified step's tx: the step is owed again. */
+  | { type: "verifiedDropped"; operationId: string }
 
 /**
  * Phases with nothing left to observe: the deposit is credited (`claimed`), abandoned (`failed`), or
@@ -462,9 +464,9 @@ type VerifiedEvent = Extract<SipaDepositEvent, { type: `verified${string}` }>
 /**
  * A verified address's next authorizations, `undefined` when the event does not apply. A broadcast
  * goes under the newest authorized authorization, which a failed newer one leaves live, a settle
- * finds its step on any, and a step never reopens but for a landed broadcast that `record` was
- * swept after, which is sent again. A new authorization drops those past their deadline; an earlier
- * deadline than the newest's is a stale one.
+ * or a drop finds its step on any, and a step reopens only once a reorg drops its tx, or for a
+ * landed broadcast that `record` was swept after, which is sent again. A new authorization drops
+ * those past their deadline; an earlier deadline than the newest's is a stale one.
  */
 function verifiedTransition(
   record: SipaDeposit,
@@ -526,6 +528,24 @@ function verifiedTransition(
             return job.landed
               ? undefined
               : replaced(authorization, { ...authorization, [witness]: { ...job, landed: true } })
+        }
+      }
+      return undefined
+    }
+    case "verifiedDropped": {
+      for (const authorization of authorizations) {
+        if (authorization.operationId === event.operationId) {
+          if (!authorization.authorized) return undefined
+          const { authorized: _, ...unsent } = authorization
+          return replaced(authorization, unsent)
+        }
+        for (const witness of ["log", "outbox"] as const) {
+          const job = authorization[witness]
+          if (job?.operationId === event.operationId) {
+            if (!job.landed) return undefined
+            const { landed: _, ...open } = job
+            return replaced(authorization, { ...authorization, [witness]: open })
+          }
         }
       }
       return undefined
@@ -732,6 +752,7 @@ export function sipaDepositTransition(
         : undefined
     case "verifiedAuthorizing":
     case "verifiedBroadcasting":
+    case "verifiedDropped":
     case "verifiedSettled": {
       const verified = record.verified && verifiedTransition(record, record.verified, event, now)
       return verified ? { ...record, verified } : undefined

@@ -34,7 +34,8 @@ const bridge = (key: string, portal: string, byte: string) => ({
 function deployment({
   verified = true,
   feature = {},
-}: { verified?: boolean; feature?: object } = {}) {
+  table = TABLE,
+}: { verified?: boolean; feature?: object; table?: string } = {}) {
   const manifest = {
     schemaVersion: "5",
     deployments: [
@@ -45,7 +46,7 @@ function deployment({
         chainId: "31337",
         rollupVersion: "1",
         enclaveUrl: "http://localhost:5071/rpc",
-        forwardingTable: TABLE,
+        forwardingTable: table,
         bridges: [
           { ...bridge("dai", DAI_PORTAL, "d0"), ...(verified && { verification: VERIFICATION }) },
           bridge("usdc", l1("b1"), "e0"),
@@ -96,6 +97,8 @@ describe("selectVerifiedRoutes", () => {
       deployment({ feature: { contracts: { depositSIPAFactory: FACTORY } } }),
       PROFILE,
     ],
+    ["the forwarding table is the zero address", deployment({ table: l1("00") }), PROFILE],
+    ["the forwarding table is no address", deployment({ table: "0xtable" }), PROFILE],
   ])("is null when %s", (_, pinned, profile) => {
     expect(selectVerifiedRoutes(pinned, profile)).toBeNull()
   })

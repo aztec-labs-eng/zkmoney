@@ -52,20 +52,24 @@ describe("verified deposits on one token", () => {
     expect(await w.records()).toHaveLength(1)
   })
 
-  it("reads a filed verified address and its unrecorded plain address from the cursor on", async () => {
-    const { w, verified } = await announcedPair()
-    w.pay(verified.address, ONE)
-    w.sweep(verified, 7n)
-    await w.pass()
-    const read = w.l1.calls.length
-    w.l1.head += 10n
+  it.each(["plain", "verified"] as const)(
+    "reads a filed %s address and its unrecorded counterpart from the cursor on",
+    async (funded) => {
+      const pair = await announcedPair()
+      const { w } = pair
+      w.pay(pair[funded].address, ONE)
+      w.sweep(pair[funded], 7n)
+      await w.pass()
+      const read = w.l1.calls.length
+      w.l1.head += 10n
 
-    await w.scan()
+      await w.scan()
 
-    const ranges = w.l1.calls.slice(read).flatMap((c) => (c.range ? [c.range] : []))
-    expect(ranges).not.toEqual([])
-    expect(ranges.every(([from]) => from > w.l1.head - 1_000n)).toBe(true)
-  })
+      const ranges = w.l1.calls.slice(read).flatMap((c) => (c.range ? [c.range] : []))
+      expect(ranges).not.toEqual([])
+      expect(ranges.every(([from]) => from > w.l1.head - 1_000n)).toBe(true)
+    },
+  )
 
   it("finds and claims a funded verified address, and files no plain record", async () => {
     const { w, plain, verified } = await announcedPair()

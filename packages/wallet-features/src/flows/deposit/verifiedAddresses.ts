@@ -16,6 +16,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   isAwaitingSweep,
   loadRecords,
+  sipaPaymentIndex,
   sweptSince,
   task,
   verifiedSipaSet,
@@ -175,7 +176,9 @@ function authorizationDue(
 ): boolean {
   const fresh = record.verified!.authorizations.length === 0
   if (kept && (authorized ? authorized.deadline - now / 1000 < renewWithin : !fresh)) return true
-  if (!isAwaitingSweep(record)) return false
+  // A new payment to a swept address keeps the claimed sweep's index on the record, yet what it
+  // holds now has no sweep.
+  if (!isAwaitingSweep({ ...record, inboxIndex: sipaPaymentIndex(record) })) return false
   if (!authorized) return true
   const admits = BigInt(authorized.maxAmount)
   const credit = sweepCredit(record)
@@ -346,7 +349,10 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
   const { session, store } = deps
   const { operations, page } = session
 
-  /** Marks every step of a live authorization whose Operation settled. */
+  /**
+   * Marks every step of a live authorization whose Operation settled. A settled Operation fails
+   * only once a reorg drops its tx, and its step is then owed again.
+   */
   const settle = async (
     records: readonly SipaDeposit[],
     state: (id: string) => OperationState,
@@ -355,12 +361,15 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
     for (const record of records)
       for (const authorization of record.verified?.authorizations ?? []) {
         if (authorization.deadline * 1000 <= now) continue
-        for (const step of [authorization, authorization.log, authorization.outbox])
-          if (step && state(step.operationId) === "settled")
-            await store.apply(record.sipaAddress, {
-              type: "verifiedSettled",
-              operationId: step.operationId,
-            })
+        for (const step of [authorization, authorization.log, authorization.outbox]) {
+          if (!step) continue
+          const { operationId } = step
+          const at = state(operationId)
+          if (at === "settled")
+            await store.apply(record.sipaAddress, { type: "verifiedSettled", operationId })
+          else if (at === "failed")
+            await store.apply(record.sipaAddress, { type: "verifiedDropped", operationId })
+        }
       }
   }
 

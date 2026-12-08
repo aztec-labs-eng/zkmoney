@@ -12,6 +12,7 @@ import {
   chain,
   DAY_MS,
   derive,
+  dropped,
   funded,
   included,
   issue,
@@ -56,6 +57,30 @@ describe("verifiedAddresses", () => {
       ])
     },
   )
+
+  it.each([
+    ["its Outbox broadcast", OUTBOX, ["deposit"], ["authorize", "outbox", "outbox"]],
+    [
+      "its authorization and log broadcast",
+      LOG,
+      ["authorize", "deposit"],
+      ["authorize", "log", "authorize", "log"],
+    ],
+  ])("sends %s again once a reorg drops what had settled", async (_, held, flows, steps) => {
+    const world = chain()
+    world.state.held = held
+    const page = openPage(await pooled(), world)
+    await page.opened()
+    await page.run()
+    // The reorg layer reopens each Operation, and the chain then reads its tx dropped.
+    for (const { operationId, flow } of await loadRecords(page.operations.view))
+      if (flows.includes(flow)) await page.operations.apply(operationId, { type: "demoted" })
+    await page.operations.resolveSent(dropped)
+
+    await page.run()
+
+    expect(world.sent.map((s) => s.step)).toEqual(steps)
+  })
 
   it("reads a witness for a first broadcast ahead of two that wait for the Outbox", async () => {
     const world = chain()
@@ -240,7 +265,7 @@ describe("verifiedAddresses", () => {
     expect(world.to.slice(4)).toEqual([NEXT, NEXT])
   })
 
-  it.each<[string, Parameters<typeof funded>[1], string[]]>([
+  it.each<[string, Parameters<typeof funded>[1], string[], string?]>([
     ["restored from the chain", undefined, ["authorize", "log"]],
     [
       "whose authorization expired",
@@ -254,12 +279,18 @@ describe("verifiedAddresses", () => {
     ],
     // An authorization under the deadline its newest already has would admit no more.
     ["authorized today for less than it holds", { at: NOW - 60_000, maxAmount: 100n }, ["log"]],
+    [
+      "swept once and paid again after its authorization expired",
+      { at: NOW - 10 * DAY_MS, maxAmount: LIMIT },
+      ["authorize", "log"],
+      "7",
+    ],
   ])(
     "takes the due steps of a funded address outside the pool %s",
-    async (_, authorization, steps) => {
+    async (_, authorization, steps, claimed) => {
       const world = chain()
       world.state.held = LOG
-      const page = openPage(await funded(500n, authorization), world)
+      const page = openPage(await funded(500n, authorization, undefined, claimed), world)
 
       await page.run()
 

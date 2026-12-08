@@ -331,6 +331,10 @@ describe("sipaDepositTransition: a verified address", () => {
     type: "verifiedSettled",
     operationId,
   })
+  const dropped = (operationId: string): SipaDepositEvent => ({
+    type: "verifiedDropped",
+    operationId,
+  })
 
   it("is ready once a broadcast lands, each step done when its own Operation settles", () => {
     const steps: [SipaDepositEvent, string][] = [
@@ -392,6 +396,12 @@ describe("sipaDepositTransition: a verified address", () => {
       "a broadcast before its authorization settles",
       verified({ ...newest, authorized: undefined, log: undefined, outbox: undefined }),
       broadcasting("auth-2", "log", "x"),
+    ],
+    ["a dropped broadcast that never settled", both, dropped("outbox-2")],
+    [
+      "a dropped authorization that never settled",
+      verified({ ...newest, authorized: undefined, log: undefined, outbox: undefined }),
+      dropped("auth-2"),
     ],
     ["a repeated authorization", both, authorizing("auth-2", newest.deadline)],
     ["an authorization older than the newest", both, authorizing("auth-3")],
