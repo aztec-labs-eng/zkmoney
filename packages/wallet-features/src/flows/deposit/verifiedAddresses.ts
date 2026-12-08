@@ -2,9 +2,10 @@
  * Keeps the account's verified deposit addresses authorized where they need it: the ones
  * `selectVerifiedKept` names ahead of their deadline, and any other once it holds a balance no live
  * authorization admits. Each authorization is followed by the sweep broadcast of each witness L1
- * holds for it. Every step is a background Operation of its own, and is saved on the record in the
- * write that saves the Operation's hash, so a page that stops at any await resumes at the next step
- * and sends no step twice.
+ * holds for it, sent again after each sweep while the authorization lasts. Every step is a
+ * background Operation of its own, and is saved on the record in the write that saves the
+ * Operation's hash, so a page that stops at any await resumes at the next step and sends no step
+ * twice.
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -16,6 +17,7 @@ import {
   isAwaitingSweep,
   loadRecords,
   sipaPaymentIndex,
+  sweptSince,
   task,
   verifiedSipaSet,
   WalletError,
@@ -206,9 +208,14 @@ function nextStep(
     ? { until: authorized?.deadline }
     : undefined
   if (!authorized) return { authorize }
-  const jobs = [authorized.log, authorized.outbox]
-  if (jobs.some((job) => job && !job.landed && !ended(state(job.operationId)))) return { authorize }
-  return { authorize, witness: authorized.outbox?.landed ? undefined : authorized }
+  const { log, outbox } = authorized
+  if ([log, outbox].some((job) => job && !job.landed && !ended(state(job.operationId))))
+    return { authorize }
+  // A sweep executes the relayer's operation, so the next funding needs the broadcast again.
+  return {
+    authorize,
+    witness: outbox?.landed && !sweptSince(record, outbox) ? undefined : authorized,
+  }
 }
 
 /**
@@ -401,10 +408,13 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
             return { record, next: nextStep(record, state, now, rule) }
           })
         // Steps with no witness to read go first. Reads take turns between the addresses with no
-        // broadcast landed, which lead, and those that wait for their Outbox witness, which can
-        // take an epoch's proof or never come.
+        // broadcast landed, or swept since their last, which lead, and those that wait for their
+        // Outbox witness, which can take an epoch's proof or never come.
         const reading = steps.filter(({ next }) => next.witness)
-        const waits = ({ next }: (typeof steps)[number]) => (next.witness?.log?.landed ? 1 : 0)
+        const waits = ({ record, next }: (typeof steps)[number]) => {
+          const log = next.witness?.log
+          return log?.landed && !sweptSince(record, log) ? 1 : 0
+        }
         const order = [
           ...steps.filter((s) => !reading.includes(s)),
           ...interleaved(
@@ -432,7 +442,8 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
           const held = await deps.witness(authorization.operationId).read(signal)
           if (held.kind === "none") continue
           const job = authorization[held.kind]
-          if (job && (job.landed || !ended(state(job.operationId)))) continue
+          if (job && (job.landed ? !sweptSince(record, job) : !ended(state(job.operationId))))
+            continue
           if (held.kind === "log" && authorization.outbox) continue
           const txHash = ops.find((r) => r.operationId === authorization.operationId)?.txHash
           if (!txHash)

@@ -290,6 +290,27 @@ const fields = (
 export const derive = (store: Pick<SipaDeposits, "apply">, sipaAddress: string, nonce = 1) =>
   store.apply(sipaAddress, { type: "derived", fields: fields(sipaAddress, nonce) })
 
+/** The scan saw a sweep of `sipaAddress` that the portal numbered `inboxIndex`. */
+export const swept = (
+  store: Pick<SipaDeposits, "apply">,
+  sipaAddress: string,
+  inboxIndex: string,
+) =>
+  store.apply(sipaAddress, {
+    type: "observed",
+    fields: {
+      pendingSweeps: [
+        {
+          inboxIndex,
+          amount: "1",
+          messageKey: `0x${inboxIndex.padStart(64, "0")}`,
+          blockNumber: inboxIndex,
+          sweepTxHash: `0x${inboxIndex.padStart(64, "0")}`,
+        },
+      ],
+    },
+  })
+
 /**
  * A backend holding a verified address outside the pool that the scan found holding `credit` raw
  * units, with `authorization` made at `at` if given, derived by `sipaFactory`, and paid again after

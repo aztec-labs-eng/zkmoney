@@ -27,6 +27,7 @@ import {
   pooled,
   SIPA,
   stopPages,
+  swept,
 } from "./verifiedHarness"
 
 stopPages()
@@ -90,6 +91,11 @@ describe("verifiedAddresses", () => {
     for (let run = 0; run < 3; run++) await page.run()
 
     expect((await newest(page.store)).map((a) => a?.log?.landed)).toEqual([true, true, true])
+
+    // A sweep puts the last one back ahead of the two still waiting.
+    await swept(page.store, LAST, "7")
+    await page.run()
+    expect(world.to.slice(6)).toEqual([LAST])
   })
 
   it("reads a held Outbox witness in its first run beside two addresses whose log witness never comes", async () => {
@@ -328,6 +334,75 @@ describe("verifiedAddresses", () => {
     await restored.run()
 
     expect(world.sent.map((s) => s.step)).toEqual(["authorize", "log", "outbox"])
+  })
+
+  it("broadcasts again after each sweep, with the Outbox witness once it holds and the log one before", async () => {
+    const world = chain()
+    world.state.held = LOG
+    const page = openPage(await pooled(), world)
+    await page.opened()
+    await page.run()
+    await swept(page.store, SIPA, "7")
+    await page.run()
+    await page.run()
+    world.state.held = OUTBOX
+    await page.run()
+    await swept(page.store, SIPA, "9")
+    await page.run()
+    await page.run()
+
+    expect(world.sent).toEqual([
+      { step: "authorize" },
+      { step: "log", notify: true },
+      { step: "log", notify: false },
+      { step: "outbox", notify: false },
+      { step: "outbox", notify: false },
+    ])
+  })
+
+  it("sends no broadcast again while one is pending, nor twice across a reload", async () => {
+    const backend = await pooled()
+    const world = chain()
+    world.state.held = OUTBOX
+    const first = openPage(backend, world)
+    await first.opened()
+    await first.run()
+    await swept(first.store, SIPA, "7")
+    world.state.hangOn = "outbox"
+    void first.run()
+    await world.state.hung
+    first.runtime.stop()
+    world.state.hangOn = undefined
+
+    const second = openPage(backend, world)
+    await second.opened()
+    await second.run()
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "outbox", "outbox"])
+    await second.operations.resolveSent(included)
+    await second.run()
+    await second.run()
+
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "outbox", "outbox"])
+    expect(await second.ready()).toMatchObject({ kind: "ready" })
+  })
+
+  it("sends no broadcast again after the deadline", async () => {
+    const backend = await pooled()
+    const world = chain()
+    world.state.held = OUTBOX
+    const first = openPage(backend, world)
+    await first.opened()
+    await first.run()
+    await swept(first.store, SIPA, "7")
+    first.runtime.stop()
+    world.state.credential = null
+    world.state.now = verifiedDeadline(NOW) * 1000
+
+    const later = openPage(backend, world)
+    await later.opened()
+    await later.run()
+
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "outbox"])
   })
 
   it("broadcasts under the live authorization once its renewal failed and no credential covers another", async () => {

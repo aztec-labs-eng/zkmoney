@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import {
+  DAI,
   FEE,
   L2_TOKEN,
   PORTAL,
@@ -246,6 +247,31 @@ describe("verified deposits on one token", () => {
 
     expect(scanned.recoverable).toBe(0)
     expect((await w.get(sipa.address))?.phase).toBe("sweeping")
+  })
+
+  it("records and claims a second funding of a verified address after its first is claimed", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    const sipa = await w.announced(1, VERIFIED_SIPA)
+    w.pay(sipa.address, ONE, DAI, w.l1.head - 1_010n)
+    w.sweep(sipa, 7n, { block: w.l1.head - 1_000n })
+    await w.pass()
+    expect((await w.get(sipa.address))?.phase).toBe("claimed")
+
+    w.l1.head += 10n
+    w.pay(sipa.address, 2n * ONE, DAI, w.l1.head - 5n)
+    await w.pass()
+    expect((await w.get(sipa.address))?.phase).toBe("sweeping")
+    w.l1.head += 10n
+    w.sweep(sipa, 9n, { block: w.l1.head - 5n })
+    await w.pass()
+
+    expect((await w.get(sipa.address))?.phase).toBe("claimed")
+    expect(
+      w.l2.claims.map(({ l2Token, inboxIndex, amount }) => [l2Token, inboxIndex, amount]),
+    ).toEqual([
+      [L2_TOKEN, 7n, ONE - FEE],
+      [L2_TOKEN, 9n, 2n * ONE - FEE],
+    ])
   })
 
   it("leaves a verified funding above its limit to recovery", async () => {

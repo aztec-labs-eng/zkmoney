@@ -11,6 +11,7 @@ import type {
   SipaDeposit,
   SipaSweepRow,
   VerifiedAuthorization,
+  VerifiedBroadcast,
   VerifiedRail,
   VerifiedWitness,
 } from "./sipaDeposits"
@@ -432,16 +433,43 @@ function broadcastTransition(
   }
 }
 
+/** The newest inbox index of `record`'s sweeps, claimed or not. */
+export function newestSweep(
+  record: Pick<SipaDeposit, "inboxIndex" | "claimedInboxIndexes" | "pendingSweeps" | "sweeps">,
+): bigint | undefined {
+  const indexes = [
+    record.inboxIndex,
+    ...(record.claimedInboxIndexes ?? []),
+    ...(record.pendingSweeps ?? []).map((s) => s.inboxIndex),
+    ...(record.sweeps ?? []).map((s) => s.inboxIndex),
+  ]
+  let newest: bigint | undefined
+  for (const index of indexes)
+    if (index !== undefined && (newest === undefined || BigInt(index) > newest))
+      newest = BigInt(index)
+  return newest
+}
+
+/** Whether `record` was swept after `broadcast` was sent. */
+export function sweptSince(
+  record: Parameters<typeof newestSweep>[0],
+  broadcast: VerifiedBroadcast,
+): boolean {
+  const swept = newestSweep(record)
+  return swept !== undefined && (broadcast.after === undefined || swept > BigInt(broadcast.after))
+}
+
 type VerifiedEvent = Extract<SipaDepositEvent, { type: `verified${string}` }>
 
 /**
  * A verified address's next authorizations, `undefined` when the event does not apply. A broadcast
  * goes under the newest authorized authorization, which a failed newer one leaves live, a settle
- * or a drop finds its step on any, and a step reopens only once a reorg drops its tx. A new
- * authorization drops those past their deadline; an earlier deadline than the newest's is a stale
- * one.
+ * or a drop finds its step on any, and a step reopens only once a reorg drops its tx, or for a
+ * landed broadcast that `record` was swept after, which is sent again. A new authorization drops
+ * those past their deadline; an earlier deadline than the newest's is a stale one.
  */
 function verifiedTransition(
+  record: SipaDeposit,
   rail: VerifiedRail,
   event: VerifiedEvent,
   now: number,
@@ -476,13 +504,17 @@ function verifiedTransition(
       if (
         !target ||
         target.operationId !== event.authorization ||
-        job?.landed ||
+        (job?.landed && !sweptSince(record, job)) ||
         job?.operationId === operationId ||
         // A log witness is stale once an Outbox one exists.
         (witness === "log" && target.outbox)
       )
         return undefined
-      return replaced(target, { ...target, [witness]: { operationId } })
+      const after = newestSweep(record)
+      return replaced(target, {
+        ...target,
+        [witness]: { operationId, ...(after !== undefined && { after: after.toString() }) },
+      })
     }
     case "verifiedSettled": {
       for (const authorization of authorizations) {
@@ -722,7 +754,7 @@ export function sipaDepositTransition(
     case "verifiedBroadcasting":
     case "verifiedDropped":
     case "verifiedSettled": {
-      const verified = record.verified && verifiedTransition(record.verified, event, now)
+      const verified = record.verified && verifiedTransition(record, record.verified, event, now)
       return verified ? { ...record, verified } : undefined
     }
     default:
