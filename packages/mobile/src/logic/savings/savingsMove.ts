@@ -8,6 +8,7 @@ import type {
   SavingsMoveQuote,
 } from "@obsidion/mobile-engine/protocol"
 import { dollars, feeDollars, maxAmount, signed } from "../amount/amount.ts"
+import type { EnginePayment } from "../payment/payment.ts"
 import { fill, sentences } from "../fill/fill.ts"
 import { decimalAmount } from "../pay/pay.ts"
 import { copy } from "./savingsMove.copy.ts"
@@ -185,19 +186,33 @@ export const doneWords = (quote: SavingsMoveQuote, direction: MoveDirection) => 
 
 /**
  * The move the review confirms: the figure it showed, or MAX, at the price its quote read. None
- * while it can't go: unpriced, with a problem, or into Savings with the vault's terms unticked. A
- * move in names the vault whose terms the person ticked.
+ * while it can't go: unpriced, with a problem, or into Savings with the vault's terms unticked.
+ * `acceptedFor` is the vault whose terms the person ticked, since one provider's terms never stand
+ * for another's, as on the web.
  */
 export function moveRequest(
   ask: SavingsMoveAsk,
   quote: SavingsMoveQuote | undefined,
-  accepted: boolean,
+  acceptedFor: string | undefined,
 ): SavingsMove | undefined {
   if (!quote?.price || quote.problems.length > 0 || quote.direction !== ask.direction) return
   if (ask.direction === "out") return { ...ask, direction: "out" }
   const vault = quote.vault
-  return vault?.terms && accepted ? { ...ask, direction: "in", terms: vault.id } : undefined
+  return vault?.terms && acceptedFor === vault.id
+    ? { ...ask, direction: "in", terms: vault.id }
+    : undefined
 }
+
+/**
+ * Why the move failed: the page's reply, else Wallet's payment, which fails after a reply that
+ * sent it when the network later drops its burn.
+ */
+export const moveFailure = (
+  reply: EngineFailure | undefined,
+  payment: EnginePayment | undefined,
+): EngineFailure | undefined =>
+  reply ??
+  (payment?.kind === "moveSavings" && payment.step === "failed" ? payment.failure : undefined)
 
 /** The form can go on to its review: a figure above zero, or MAX, priced with no problem. */
 export const reviewable = (ask: SavingsMoveAsk, quote: SavingsMoveQuote | undefined) =>

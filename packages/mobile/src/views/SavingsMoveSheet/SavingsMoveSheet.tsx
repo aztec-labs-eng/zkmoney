@@ -36,6 +36,7 @@ import {
   feeNote,
   maxText,
   moveAsk,
+  moveFailure,
   moveFailureWords,
   moveRequest,
   movingWords,
@@ -97,7 +98,7 @@ export function SavingsMoveSheet({
   const mine = sent?.request.method === "moveSavings" ? sent : undefined
   const went = mine?.step === "asked" ? mine : undefined
   const waitingSince = mine && !went ? mine.confirmedAt : undefined
-  const { outcome, failure } = went?.result ?? {}
+  const { outcome, failure: refused } = went?.result ?? {}
   // A sheet shown again while its move runs opens on the review it was confirmed from.
   const [form, setForm] = useState<MoveForm>(() =>
     mine?.request.method === "moveSavings"
@@ -105,7 +106,8 @@ export function SavingsMoveSheet({
       : { amount, max: false },
   )
   const [step, setStep] = useState<"amount" | "review">(mine ? "review" : "amount")
-  const [accepted, setAccepted] = useState(false)
+  /** The vault whose terms the person ticked, which a quote for another vault leaves unticked. */
+  const [acceptedFor, setAcceptedFor] = useState<string>()
   /** The price the person confirmed, which the passkey's words and the move on its way show. */
   const [reviewed, setReviewed] = useState<SavingsMoveQuote>()
   /** The move as this ask last saw it, kept should iOS end the page, which empties its Stores. */
@@ -124,15 +126,16 @@ export function SavingsMoveSheet({
   useEffect(() => {
     if (ours) setLast(ours)
   }, [ours])
+  const seen = ours ?? last
+  const failure = went && moveFailure(refused, seen)
   // The page reads the price again after a refusal, so the review shows the new one.
   const { retry } = quoted
   useEffect(() => {
-    if (failure) retry()
-  }, [failure, retry])
+    if (refused) retry()
+  }, [refused, retry])
   const working = !!went && !went.result && !went.carried
   const onItsWay = !!went && !failure && (outcome?.kind === "sent" || !!went.carried)
   /** The network had the move's burn before it failed, so its money may have moved. */
-  const seen = ours ?? last
   const reached = !!seen && atNode(seen)
   // A form has nothing to move from.
   useEffect(() => {
@@ -150,7 +153,7 @@ export function SavingsMoveSheet({
     sends.clear()
     setStep("amount")
   }
-  const request = moveRequest(ask, quote, accepted)
+  const request = moveRequest(ask, quote, acceptedFor)
   const onConfirm = () => {
     if (!request) return
     setReviewed(quote)
@@ -205,8 +208,8 @@ export function SavingsMoveSheet({
           direction={direction}
           quote={shown}
           lines={lines}
-          accepted={accepted}
-          onAccept={setAccepted}
+          accepted={!!shown.vault && acceptedFor === shown.vault.id}
+          onAccept={(on) => setAcceptedFor(on ? shown.vault?.id : undefined)}
           onBack={back}
           onClose={onClose}
           ready={!!request}
@@ -222,6 +225,9 @@ export function SavingsMoveSheet({
                 general: fill(failureWords(failure, failureCopy), { tag: "" }),
               })}
             />
+          )}
+          {quoted.failure && (
+            <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
           )}
         </Review>
       </Sheet>

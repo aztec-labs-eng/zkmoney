@@ -9,6 +9,7 @@ import {
   feeNote,
   maxText,
   moveAsk,
+  moveFailure,
   moveFailureWords,
   moveRequest,
   movingWords,
@@ -183,11 +184,25 @@ test("the move on its way names what left and what lands", () => {
 
 test("a move in goes only with the vault's terms ticked, and names the vault it accepts", () => {
   const ask = moveAsk("in", { amount: "1000", max: false })
-  assert.equal(moveRequest(ask, IN, false), undefined)
-  assert.deepEqual(moveRequest(ask, IN, true), { ...ask, direction: "in", terms: "sky" })
-  assert.equal(moveRequest(ask, { ...IN, vault: { id: "sky" } }, true), undefined)
+  assert.equal(moveRequest(ask, IN, undefined), undefined)
+  assert.deepEqual(moveRequest(ask, IN, "sky"), { ...ask, direction: "in", terms: "sky" })
+  assert.equal(moveRequest(ask, { ...IN, vault: { id: "sky" } }, "sky"), undefined)
+  // Terms ticked for one vault never stand for another's.
+  assert.equal(moveRequest(ask, { ...IN, vault: { ...SKY, id: "fea-sky" } }, "sky"), undefined)
   const out = moveAsk("out", { amount: "500", max: false })
-  assert.deepEqual(moveRequest(out, OUT, false), { ...out, direction: "out" })
+  assert.deepEqual(moveRequest(out, OUT, undefined), { ...out, direction: "out" })
+})
+
+test("a move failed by the page's reply, or later by Wallet's payment once its burn is dropped", () => {
+  const refused = { code: "move.quoteChanged" }
+  const dropped = { code: "tx.dropped" }
+  const move = { kind: "moveSavings", amount: "25", move: "in", since: 1 } as const
+  const failed = { ...move, step: "failed", during: "sent", failure: dropped } as never
+  const sent = { ...move, step: "sent" } as never
+  assert.equal(moveFailure(refused as never, undefined), refused)
+  assert.equal(moveFailure(undefined, failed), dropped)
+  assert.equal(moveFailure(undefined, sent), undefined)
+  assert.equal(moveFailure(undefined, { ...(failed as object), kind: "send" } as never), undefined)
 })
 
 test("a move can't go unpriced, with a problem, or once the page offers only the other direction", () => {
@@ -202,7 +217,7 @@ test("a move can't go unpriced, with a problem, or once the page offers only the
     { ...IN, direction: "out" as const },
   ]) {
     assert.equal(reviewable(ask, quote), false)
-    assert.equal(moveRequest(ask, quote, true), undefined)
+    assert.equal(moveRequest(ask, quote, "sky"), undefined)
   }
 })
 
