@@ -22,6 +22,8 @@ import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-co
 import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
 
+import type { SipaEvent } from './sipa_event_calls.js';
+
 import {
   type Address,
   type Hex,
@@ -50,11 +52,11 @@ export interface SentAuthorization {
   txHash: TxHash;
 }
 
-/** A sweep broadcast and the witness that it carries. */
-export interface VerifiedSweepOperation {
-  operation: BroadcastL1Operation;
-  witness: AuthorizationWitness;
-}
+/**
+ * The witness that the authorization has on L1 now: none until its checkpoint is on L1, a checkpoint log witness until
+ * its epoch is proven, then an Outbox witness until the deadline.
+ */
+export type HeldWitness = { kind: 'none' } | { kind: 'log' | 'outbox'; witness: AuthorizationWitness };
 
 const WITNESS_PARAM = getAbiItem({ abi: OxidePortalAbi, name: 'authorizeDeposit' }).inputs[3];
 
@@ -74,31 +76,42 @@ export async function prepareVerifiedSipa(
   return { factory: args.factory, sipa, recipientCommitment, intentData, recoveryCommitment };
 }
 
-/**
- * The broadcast that sweeps `token` from the SIPA once it holds some: the factory's `deployAndSweep` with the
- * authorization and its witness, paying `operationExecutor` the sweep tip. Undefined while L1 has no root for the
- * authorization. A checkpoint log witness stops passing once its epoch is proven; build the broadcast again then, and
- * it carries an Outbox witness.
- */
-export async function buildVerifiedSweepOperation(args: {
+/** The `SIPA` event of a verified SIPA, which tells its account the salt. */
+export function verifiedSipaEvent(sipa: VerifiedSipa, salt: Fr): SipaEvent {
+  return { sharedSecretSalt: salt, resweepable: true, intentHash: keccak256(sipa.intentData) };
+}
+
+/** The witness that L1 holds now for `sent`. */
+export async function readVerifiedWitness(args: {
   chain: Parameters<typeof computeAuthorizationWitness>[0]['chain'];
   l1: { client: PublicClient; rollup: Address };
-  sipa: VerifiedSipa;
   sent: SentAuthorization;
-  token: Address;
-  operationExecutor: Address;
-}): Promise<VerifiedSweepOperation | undefined> {
-  const { sipa, sent, token } = args;
+}): Promise<HeldWitness> {
   const witness = await computeAuthorizationWitness({
     chain: args.chain,
     rollup: new RollupCheckpointLog(args.l1.client, args.l1.rollup),
-    txHash: sent.txHash,
-    leaf: authorizationLeaf(sent.domain, sent.authorization),
+    txHash: args.sent.txHash,
+    leaf: authorizationLeaf(args.sent.domain, args.sent.authorization),
   });
   if (!witness) {
-    return undefined;
+    return { kind: 'none' };
   }
-  const abiWitness = authorizationWitnessToAbi(witness);
+  return { kind: witness.fromOutbox ? 'outbox' : 'log', witness };
+}
+
+/**
+ * The operation that sweeps `token` from the SIPA once it holds some: the factory's `deployAndSweep` with the
+ * authorization and `witness`, paying `operationExecutor` the sweep tip.
+ */
+export function buildVerifiedSweepOperation(args: {
+  sipa: VerifiedSipa;
+  sent: SentAuthorization;
+  witness: AuthorizationWitness;
+  token: Address;
+  operationExecutor: Address;
+}): BroadcastL1Operation {
+  const { sipa, sent, token } = args;
+  const abiWitness = authorizationWitnessToAbi(args.witness);
   const proofs = encodeAbiParameters(
     [{ type: 'uint256' }, { type: 'uint256' }, WITNESS_PARAM],
     [sent.authorization.maxAmount, sent.authorization.deadline, { ...abiWitness, path: abiWitness.path as Hex[] }],
@@ -110,12 +123,9 @@ export async function buildVerifiedSweepOperation(args: {
   });
   const tokenAddress = EthAddress.fromString(token);
   return {
-    operation: {
-      target: EthAddress.fromString(sipa.factory),
-      payoutToken: tokenAddress,
-      calldata: Buffer.from(calldata.slice(2), 'hex'),
-      condition: L1OperationCondition.balance(tokenAddress, EthAddress.fromString(sipa.sipa)),
-    },
-    witness,
+    target: EthAddress.fromString(sipa.factory),
+    payoutToken: tokenAddress,
+    calldata: Buffer.from(calldata.slice(2), 'hex'),
+    condition: L1OperationCondition.balance(tokenAddress, EthAddress.fromString(sipa.sipa)),
   };
 }
