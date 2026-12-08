@@ -43,7 +43,7 @@ operation, so each send and each withdrawal needs a signature from one. There is
 and no privileged operator. The enclave registry on Ethereum registers any enclave that proves it
 runs the approved software on AWS Nitro hardware, any number may register, and nobody can stop you
 registering yours. You need an AWS account, an Ethereum account with gas, and command-line work, so
-it is not a button in the wallet, and AWS must still attest honestly. zk.money Desktop then points your
+it is not a button in the app, and AWS must still attest honestly. zk.money Desktop then points your
 wallet at your own enclave.
 
 **Every exit from the Aztec Network needs a signature from a live enclave registered on the
