@@ -15,6 +15,7 @@ export default {
     intro:
       "Scan the code with your phone's camera and follow the steps in zkPassport. Keep your passport ready.",
     codeLabel: "zkPassport request code",
+    openOnPhone: "On this phone? Open zkPassport",
     opening: "Opening the request",
     phone: {
       received: "Approve the request in zkPassport",
