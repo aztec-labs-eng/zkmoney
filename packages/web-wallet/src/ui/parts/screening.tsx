@@ -2,6 +2,7 @@ import { useCallback } from "react"
 import type { ScreeningReason } from "@obsidion/front-core"
 import { useLookup, useScreener, useScreenings } from "@obsidion/front-core/react"
 import { useAnalytics } from "../../lib/analytics"
+import copy from "./screening.copy"
 import { Opened } from "./useScreenFlow"
 
 /** The flow a blocked verdict reports to analytics. */
@@ -103,7 +104,7 @@ export function ScreeningNotice({
             onClick={onRetry}
             style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
           >
-            Retry
+            {copy.retry}
           </span>
         </span>
       )}

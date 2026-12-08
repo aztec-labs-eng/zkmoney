@@ -209,7 +209,7 @@ export class ContractService {
   /** Snapshot ∪ oxide overlay; every address read goes through this one map. */
   private async configAddressMap(): Promise<ReadonlyMap<ContractName, AztecAddress>> {
     const addresses = this.configAddresses
-    const tuple = await this.resolveOxideTuple()
+    const tuple = await this.oxideTuple()
     if (!tuple) return addresses
     const overlaid = new Map(addresses)
     overlaid.set(DEFAULT_CONTRACTS.oxideToken, AztecAddress.fromStringUnsafe(tuple.l2Token))
@@ -252,17 +252,13 @@ export class ContractService {
   }
 
   /**
-   * The oxide env-registry client for this instance, or null when no profile
-   * applies (sandbox, deploy mode, explicit opt-out). Construction is lazy and
-   * never fetches — consumers drive the lifecycle via initialize() (front-core
-   * provider, relayer boot) and refresh() (failure / foreground / interval
-   * triggers). Direct tuple consumers (TEE connect paths) must take enclaveUrl
-   * AND portal from ONE getCurrentTuple() snapshot. The client extracts under
-   * the shared pinned-entry policy: on mainnet the strict prod manifest schema
-   * + the fatal same-sha gitSha, so a wrong manifest fails closed rather than
-   * degrading to empty address rows with real funds.
+   * The oxide env-registry client for this instance, or null when no profile applies (sandbox,
+   * deploy mode, explicit opt-out). Built lazily and never fetches by itself: `oxideTuple()`
+   * alone starts it. It extracts under the shared pinned-entry policy: on mainnet the strict prod
+   * manifest schema, so a wrong manifest fails closed rather than degrading to empty address rows
+   * with real funds.
    */
-  public getOxideClient(): OxideEnvRegistryClient | null {
+  private getOxideClient(): OxideEnvRegistryClient | null {
     if (!this.oxideProfile) return null
     if (!this.oxideClient) {
       this.oxideClient = new OxideEnvRegistryClient({
@@ -278,14 +274,13 @@ export class ContractService {
   }
 
   /**
-   * Resolve the currently applicable oxide tuple for read-time overlays.
-   * Ensures the client lifecycle has started (idempotent, never throws) so
-   * boot-time readers that never call initialize() themselves, such as
-   * ens-gateway, still inherit manifest values per process start. No
-   * profile → null without constructing anything (sandbox path
-   * stays byte-for-byte identical to pre-overlay behavior).
+   * The pinned oxide tuple for read-time overlays: the caller's `oxideTuple` reader when it gives
+   * one, which fails when the read fails. Otherwise the service's own client, which only this
+   * method starts (idempotent, never throws), so backend services inherit manifest values per
+   * process start. No profile → null without constructing anything.
    */
-  private async resolveOxideTuple(): Promise<OxideEnvTuple | null> {
+  public async oxideTuple(): Promise<OxideEnvTuple | null> {
+    if (this.options.oxideTuple) return this.options.oxideTuple()
     if (!this.oxideProfile) return null
     const client = this.getOxideClient()!
     await client.initialize()
@@ -297,7 +292,7 @@ export class ContractService {
     if (contract !== DEFAULT_CONTRACTS.oxideToken) {
       return undefined
     }
-    const tuple = await this.resolveOxideTuple()
+    const tuple = await this.oxideTuple()
     return tuple ? AztecAddress.fromStringUnsafe(tuple.l2Token) : undefined
   }
 
@@ -326,7 +321,7 @@ export class ContractService {
         `No L1 addresses found for network "${this.network}" — a local ledger states none`,
       )
     }
-    const tuple = await this.resolveOxideTuple()
+    const tuple = await this.oxideTuple()
 
     if (!tuple) {
       // A profile never carried token/portal, so nothing supplies them without a tuple. On mainnet

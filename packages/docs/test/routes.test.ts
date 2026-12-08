@@ -1,0 +1,212 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { afterEach, describe, expect, it } from "vitest"
+import sidebars from "../sidebars"
+import { FAQ_DOC_FILE, faqVisible, writeFaqDoc } from "../src/content"
+import { DOWNLOAD_NAV_GROUP, docNav, docPages, downloadPageHref } from "../src/docs"
+import { showDrafts } from "../src/env"
+import type { FaqEntry } from "../src/faq"
+
+const CONTENT_DIR = fileURLToPath(new URL("../content", import.meta.url))
+
+/** The FAQ route and its sidebar entry exist only while this build renders at least one entry. */
+const FAQ_LIVE = faqVisible(CONTENT_DIR, { showDrafts: showDrafts(process.env) })
+const PAGES = docPages({ faq: FAQ_LIVE })
+
+const EXPECTED_ROUTES = [
+  "/docs",
+  ...(FAQ_LIVE ? ["/docs/faq"] : []),
+  "/docs/get-started",
+  "/docs/passkeys",
+  "/docs/deposit",
+  "/docs/receive-and-send",
+  "/docs/withdraw",
+  "/docs/savings",
+  "/docs/settings",
+  "/docs/limits",
+  "/docs/trust",
+  "/docs/privacy",
+  "/docs/exit",
+  "/docs/glossary",
+  "/docs/desktop",
+  "/docs/how-it-works",
+  "/docs/run-an-enclave",
+  "/docs/cli",
+  "/privacy-policy",
+  "/terms",
+]
+
+const EXPECTED_NAV = [
+  { group: "Overview", labels: ["Overview", ...(FAQ_LIVE ? ["FAQ"] : [])] },
+  {
+    group: "Using zk.money",
+    labels: [
+      "Get started",
+      "Passkeys",
+      "Deposit",
+      "Receive and send",
+      "Withdraw",
+      "Savings",
+      "Settings",
+    ],
+  },
+  {
+    group: "About the system",
+    labels: ["Limits", "Trust model", "Privacy", "Exiting zk.money", "Glossary"],
+  },
+  {
+    group: "Run zk.money locally",
+    labels: [
+      "Download the desktop app",
+      "How to run the desktop app",
+      "How the desktop app works",
+      "How to run an enclave",
+      "zkmoney CLI",
+    ],
+  },
+  { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
+]
+
+const DRAFT: FaqEntry = { id: "a", status: "draft", question: "Draft?", answer: "Hidden." }
+const PUBLISHED: FaqEntry = { id: "b", status: "published", question: "Live?", answer: "Shown." }
+
+function markdownOf(id: string): string {
+  return readFileSync(join(CONTENT_DIR, `${id}.md`), "utf8")
+}
+
+describe("the page table", () => {
+  it("serves exactly the published routes, in order", () => {
+    expect(PAGES.map((page) => page.path)).toEqual(EXPECTED_ROUTES)
+  })
+
+  it("titles every page", () => {
+    for (const page of PAGES) expect(page.title.length).toBeGreaterThan(0)
+  })
+
+  it("lists every committed page in content/, and nothing else, so no page exists unlisted", () => {
+    const files = readdirSync(CONTENT_DIR)
+      .filter((name) => name.endsWith(".md") && name !== FAQ_DOC_FILE)
+      .map((name) => name.slice(0, -".md".length))
+    const ids = PAGES.map((page) => page.id).filter((id) => id !== "faq")
+    expect(ids.sort()).toEqual(files.sort())
+  })
+})
+
+describe("the FAQ page", () => {
+  let dir: string | undefined
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true })
+    dir = undefined
+  })
+
+  function contentWith(entries: FaqEntry[]): string {
+    dir = mkdtempSync(join(tmpdir(), "faq-"))
+    writeFileSync(join(dir, "faq.json"), JSON.stringify(entries))
+    return dir
+  }
+
+  it("sits under Overview, right after the index, when it exists", () => {
+    const pages = docPages({ faq: true })
+    expect(pages[1]).toMatchObject({
+      id: "faq",
+      path: "/docs/faq",
+      nav: { group: "Overview", label: "FAQ" },
+    })
+    expect(docPages({ faq: false }).map((page) => page.id)).not.toContain("faq")
+  })
+
+  it("is not written on a production build while no entry is published", () => {
+    const content = contentWith([DRAFT])
+    writeFileSync(join(content, FAQ_DOC_FILE), "stale")
+    expect(writeFaqDoc(content, { showDrafts: false })).toBe(false)
+    expect(existsSync(join(content, FAQ_DOC_FILE))).toBe(false)
+  })
+
+  it("renders only the published entries on a production build", () => {
+    const content = contentWith([DRAFT, PUBLISHED])
+    expect(writeFaqDoc(content, { showDrafts: false })).toBe(true)
+    const md = readFileSync(join(content, FAQ_DOC_FILE), "utf8")
+    expect(md).toContain("## Live?")
+    expect(md).not.toContain("Draft?")
+    expect(md).not.toContain("dlw-doc-draft")
+  })
+
+  it("renders drafts under a label on a preview build, even when every entry is a draft", () => {
+    const content = contentWith([DRAFT])
+    expect(writeFaqDoc(content, { showDrafts: true })).toBe(true)
+    expect(readFileSync(join(content, FAQ_DOC_FILE), "utf8")).toContain(
+      '## Draft? <span class="dlw-doc-draft">Draft</span>',
+    )
+  })
+})
+
+describe("the sidebar", () => {
+  const nav = docNav(PAGES, downloadPageHref("production"))
+
+  it("groups the pages in order", () => {
+    expect(
+      nav.map((group) => ({ group: group.group, labels: group.items.map((item) => item.label) })),
+    ).toEqual(EXPECTED_NAV)
+  })
+
+  it("lists every page, because nav is not optional", () => {
+    const ids = nav
+      .flatMap((group) => group.items)
+      .flatMap((item) => (item.kind === "doc" ? [item.id] : []))
+    expect(ids).toEqual(PAGES.map((page) => page.id))
+  })
+
+  it("sends the download item to the download host of the build's environment", () => {
+    for (const [target, href] of [
+      ["production", "https://download.zk.money/"],
+      ["staging", "https://download.staging.zk.money/"],
+      ["preview", "/"],
+    ] as const) {
+      const item = docNav(PAGES, downloadPageHref(target)).find(
+        (group) => group.group === DOWNLOAD_NAV_GROUP,
+      )?.items[0]
+      expect(item).toEqual({ kind: "link", href, label: "Download the desktop app" })
+    }
+  })
+
+  it("is what sidebars.ts gives Docusaurus", () => {
+    const categories = (sidebars.docs as { label: string; items: { label: string }[] }[]).map(
+      (category) => ({
+        group: category.label,
+        labels: category.items.map((item) => item.label),
+      }),
+    )
+    expect(categories).toEqual(EXPECTED_NAV)
+  })
+})
+
+describe("the markdown", () => {
+  const pathsToIds = new Map(PAGES.map((page) => [page.path, page.id]))
+  const anchorsOf = (markdown: string) =>
+    [...markdown.matchAll(/<span id="([^"]+)"><\/span>/g)].map((match) => match[1])
+  const committed = PAGES.filter((page) => page.id !== "faq")
+
+  it("has no internal link that leads nowhere", () => {
+    for (const page of committed) {
+      for (const [, link] of markdownOf(page.id).matchAll(/\]\((\/[^)\s#]*)[^)\s]*\)/g)) {
+        expect(pathsToIds.has(link), `${page.path} links to ${link}`).toBe(true)
+      }
+    }
+  })
+
+  it("names an anchor that the target page carries", () => {
+    for (const page of committed) {
+      const markdown = markdownOf(page.id)
+      for (const [, path, fragment] of markdown.matchAll(/\]\((\/[^)\s#]*)?#([^)\s]+)\)/g)) {
+        const target = path ? pathsToIds.get(path) : page.id
+        expect(target, `${page.path} links to ${path ?? ""}#${fragment}`).toBeDefined()
+        expect(
+          anchorsOf(markdownOf(target!)),
+          `${page.path} links to ${path ?? ""}#${fragment}`,
+        ).toContain(fragment)
+      }
+    }
+  })
+})

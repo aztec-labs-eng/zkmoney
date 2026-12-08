@@ -70,7 +70,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { RevertingSweepError, UnprofitableSweepError } from "../oxide/tip/l1OperationQuote.js"
+import { RevertingSweepError } from "../oxide/tip/l1OperationQuote.js"
 import { isIntentDeployArgs } from "./sipa/sipaGeneration.js"
 import {
   assertSubsidySweepsSipa,
@@ -220,8 +220,7 @@ export class RotationRouteNotLiveError extends Error {
 export const backupSweepRefused = (err: unknown): boolean =>
   err instanceof RotationRouteNotLiveError ||
   err instanceof SupersededImplementationError ||
-  err instanceof RevertingSweepError ||
-  err instanceof UnprofitableSweepError
+  err instanceof RevertingSweepError
 
 /** A read the structural check needs did not complete. Not a mismatch: the record is unjudged. */
 export class VerificationUnavailableError extends Error {
@@ -775,7 +774,7 @@ export type UserOpSignatureCheck =
  * Checks a user-op signature as `OxideAccount._rawSignatureValidation` does: the key index word,
  * then OpenZeppelin's `WebAuthn.verify` with user verification required over `userOpHash` as the
  * challenge. Mirrored because no oxide package exports the check off-chain; the sandbox suite runs
- * the same vectors through the account and this function, and `docs/account/README.md` names the
+ * the same vectors through the account and this function, and `internal-docs/account/README.md` names the
  * owner of the mirror.
  */
 export function verifyWebAuthnUserOpSignature(

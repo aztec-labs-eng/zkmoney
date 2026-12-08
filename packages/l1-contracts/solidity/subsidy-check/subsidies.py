@@ -1,6 +1,6 @@
 """zk.money's subsidy registry: the subsidies under src, the forge evidence that each one needs, and the rules that
-zk.money's subsidy check adds to Oxide's registry (vendor/oxide/l1-contracts/subsidy-check/registry.py), which defines a
-subsidy and the evidence that every one needs. The check fails, as well as for Oxide's reasons, when:
+zk.money's subsidy check adds to the engine in registry.py, which defines a subsidy and the evidence that every one
+needs. The check fails, as well as for the engine's reasons, when:
 
 - a tested subsidy does not name the farm-safety property (`FARM_SAFETY`): one fuzz test over each caller shape and
   one fixed test of each shape, from test/subsidy-check/subsidies/SubsidyFarmSafety.sol. A subsidy in
@@ -22,7 +22,6 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 L1 = HERE.parent
-sys.path.insert(0, str(L1.parents[2] / "vendor" / "oxide" / "l1-contracts" / "subsidy-check"))
 sys.path.insert(0, str(HERE))
 
 import flows  # noqa: E402

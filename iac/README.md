@@ -2,7 +2,7 @@
 
 Terraform for everything zk.money runs in AWS. Start here if you need to change infrastructure, deploy by hand, or operate a tier.
 
-For how the pieces fit together at runtime, read [System architecture](../docs/architecture/README.md) first.
+For how the pieces fit together at runtime, read [System architecture](../internal-docs/architecture/README.md) first.
 
 ## At a glance
 
@@ -35,7 +35,7 @@ Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, pro
 
 The app root takes one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
 
-Playground supports multiple isolated test deployments on an independent foundation. See [Playground deployments](../docs/named-deployments.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
+Playground supports multiple isolated test deployments on an independent foundation. See [Playground deployments](../internal-docs/named-deployments.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
 
 ## Repository rename to zkmoney
 
@@ -133,9 +133,9 @@ pnpm deployctl infra deploy --target staging --dry-run  # same as prepare
 
 | Task | Go to |
 | --- | --- |
-| Understand the system | [Architecture overview](../docs/architecture/README.md) |
-| See every hostname and how a request reaches a service | [Edge and network](../docs/architecture/edge-and-network.md) |
-| Understand CI, deploys and release | [Delivery](../docs/architecture/delivery.md) |
+| Understand the system | [Architecture overview](../internal-docs/architecture/README.md) |
+| See every hostname and how a request reaches a service | [Edge and network](../internal-docs/architecture/edge-and-network.md) |
+| Understand CI, deploys and release | [Delivery](../internal-docs/architecture/delivery.md) |
 | Stand up a tier in an empty account | [Stand up a tier](docs/stand-up-a-tier.md) |
 | Tail logs, open a DB tunnel, roll back, rotate a secret | [Operations cookbook](docs/operations.md) |
 | Run account-service, zkmoney-api or the JWK cron | [Service runbooks](docs/services.md) |

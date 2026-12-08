@@ -33,7 +33,7 @@ variable "operationExecutorCodeHash" {
 
 variable "bridges" {
   type = any
-  description = "One field for each bridge key, with the variables of the bridge module: mixer, the underlying token, the withdrawal price feed, the pinned runtimes, the Portal address with its runtime hash from Oxide's bridges file, plainWithdrawalExecutorFee, fpcBeneficiary and nullable fpcInputToken."
+  description = "One field for each bridge key, with the variables of the bridge module: mixer, the underlying token, the withdrawal price feed, the pinned runtimes, the Portal address with its runtime hash from Oxide's bridges file, plainWithdrawalExecutorFee, fpcBeneficiary, which is null for a bridge without an FPC funder, and nullable fpcInputToken. The pinned runtimes are those of executors that pay the jar of the fees."
 }
 
 variable "channels" {
@@ -46,9 +46,14 @@ variable "accounts" {
   description = "Zero or one field, with mixer, owner, domainOwner, accountFactoryCodeHash, accountImplementationCodeHash, previousAccountMetadataRegistry and existing. existing is null, or it gives the contracts that the accounts adopt: nameRegistry, nameRegistryCodeHash, accountMetadataRegistry, accountMetadataRegistryCodeHash, accountFactory."
 }
 
+variable "fees" {
+  type = any
+  description = "One field, main, with the variables of the fees module."
+}
+
 variable "forwardingTables" {
   type = any
-  description = "One field for each table, with mixer, owner, initialBeneficiary, previousBeneficiary and beneficiaryBridge. beneficiaryBridge is the key of the bridge whose FPC funder is the beneficiary. initialBeneficiary is fixed at the first deployment of the table."
+  description = "One field for each table, with mixer, owner, initialBeneficiary and previousBeneficiary. The beneficiary is the jar of the fees. initialBeneficiary is fixed at the first deployment of the table."
 }
 
 variable "nameCores" {
@@ -89,11 +94,6 @@ variable "multistepFeatures" {
 variable "skyFeatures" {
   type = any
   description = "Zero or one field, with the variables of the sky module, sUsdsBridge and daiBridge. daiBridge is the key of the DAI bridge. When it is null, daiPortal and daiPortalCodeHash give the DAI Portal of another deployment."
-}
-
-variable "feePoolFeatures" {
-  type = any
-  description = "Zero or one field, with the variables of the fee-pool module."
 }
 
 variable "forwardingRows" {

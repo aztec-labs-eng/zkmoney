@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { type PasskeyRefusalCode, WalletError } from "@obsidion/core/errors"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -11,7 +12,7 @@ import {
 } from "../../src/ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "../../src/browser/devicePosture.js"
 import { timerClock } from "../support/clock.js"
-import * as policyErrors from "../../src/refusals/passkeyErrors.js"
+import { laptopRefused, noPrf } from "../../src/refusals/passkeyErrors.js"
 import {
   type PasskeyClassification,
   type PasskeyErrorContext,
@@ -243,110 +244,107 @@ const none: PasskeyErrorContext = { issued: false, answered: false }
 const issued: PasskeyErrorContext = { issued: true, answered: false }
 const answered: PasskeyErrorContext = { issued: true, answered: true }
 
+/**
+ * Every refusal code the policy raises, so a new one without a reason fails to compile. A backup
+ * passkey's refusal, new or picked, is reported by the backup events, never through this
+ * classifier, and a claim's mismatch is the front's own.
+ */
+const POLICY_REASONS: Record<
+  Exclude<
+    PasskeyRefusalCode,
+    "passkey.backupRefused" | "passkey.existingBackupRefused" | "passkey.claimMismatch"
+  >,
+  string
+> = {
+  "passkey.securityKeyRequired": "security_key_required",
+  "passkey.phoneRequired": "phone_required",
+  "passkey.localPasskeyRequired": "local_passkey_required",
+  "passkey.deviceBound": "not_synced",
+  "passkey.securityKeyNoPrf": "security_key_no_prf",
+  "passkey.creationIncomplete": "incomplete_creation",
+  "passkey.noPrf": "no_prf",
+  "passkey.singleSalt": "single_salt_provider",
+  "passkey.providerUnsupported": "provider_not_supported",
+  "passkey.noWallet": "no_wallet_for_passkey",
+  "passkey.phoneUnreachable": "phone_unreachable",
+  "passkey.credentialRotated": "rotated_credential",
+  "passkey.ambiguous": "ambiguous_passkey",
+  "passkey.relatedOrigin": "related_origin",
+  // Built with no kind here; its own kinds are checked below.
+  "passkey.laptopRefused": "provider_unnamed",
+}
+
 describe("classifyPasskeyError", () => {
   let errors: Awaited<ReturnType<typeof ceremonyErrors>>
   beforeAll(async () => {
     errors = await ceremonyErrors()
   })
 
-  it("refuses every policy error with its own reason", () => {
-    const expected: Record<string, string> = {
-      SecurityKeyRequiredError: "security_key_required",
-      PhoneRequiredError: "phone_required",
-      LocalPasskeyRequiredError: "local_passkey_required",
-      DeviceBoundPasskeyError: "not_synced",
-      SecurityKeyNoPrfError: "security_key_no_prf",
-      IncompleteCreationError: "incomplete_creation",
-      NoPrfError: "no_prf",
-      SingleSaltProviderError: "single_salt_provider",
-      UnsupportedProviderError: "provider_not_supported",
-      NoWalletForPasskeyError: "no_wallet_for_passkey",
-      PhoneUnreachableError: "phone_unreachable",
-      RotatedCredentialError: "rotated_credential",
-      AmbiguousPasskeyError: "ambiguous_passkey",
-      RelatedOriginPasskeyError: "related_origin",
-      // Built with an unknown kind here; its own kinds are checked below.
-      LaptopPasskeyRefusedError: "provider_unnamed",
-    }
-    // Every refusal class the policy exports, so a new one without a reason fails here. A backup
-    // passkey's refusal, new or picked, is reported by the backup events, never through this
-    // classifier.
-    const refusals = (Object.values(policyErrors) as unknown[]).filter(
-      (value) =>
-        typeof value === "function" &&
-        value.prototype instanceof policyErrors.PasskeyPolicyError &&
-        value !== policyErrors.BackupPasskeyRefusedError &&
-        value !== policyErrors.ExistingBackupRefusedError,
-    ) as (new (arg: string) => policyErrors.PasskeyPolicyError)[]
-    expect(refusals.map((Refusal) => new Refusal("manager").name).sort()).toEqual(
-      Object.keys(expected).sort(),
-    )
-    for (const Refusal of refusals) {
-      const error = new Refusal("manager")
-      expect(classifyPasskeyError(error, none)).toEqual({
-        outcome: "refused",
-        reason: expected[error.name],
-      })
+  it("refuses every policy refusal with its own reason", () => {
+    for (const [code, reason] of Object.entries(POLICY_REASONS)) {
+      const error = new WalletError(code as PasskeyRefusalCode)
+      expect(classifyPasskeyError(error, none)).toEqual({ outcome: "refused", reason })
     }
   })
 
   it("reads a laptop refusal's reason from its kind", () => {
     const reasons = {
       "apple": "apple_below_floor",
+      "apple-withdrawn": "apple_below_floor",
       "unnamed": "provider_unnamed",
       "windows-hello": "provider_unnamed",
       "not-local": "local_route_mismatch",
     } as const
     for (const [kind, reason] of Object.entries(reasons)) {
-      const error = new policyErrors.LaptopPasskeyRefusedError(kind as keyof typeof reasons, [
-        "gpm",
-      ])
+      const error = laptopRefused(kind as keyof typeof reasons, ["gpm"])
       expect(classifyPasskeyError(error, answered)).toEqual({ outcome: "refused", reason })
     }
     // A kind the vocabulary does not know still counts as a refusal.
-    const odd = new policyErrors.LaptopPasskeyRefusedError("apple", ["gpm"])
-    Object.assign(odd, { kind: "something-new" })
+    const odd = new WalletError("passkey.laptopRefused", undefined, {
+      data: { kind: "something-new" },
+    })
     expect(classifyPasskeyError(odd, answered)).toEqual({
       outcome: "refused",
       reason: "provider_unnamed",
     })
   })
 
-  it("takes the front's own names and tests", () => {
-    class StoredAddressMismatchError extends Error {
-      override name = "StoredAddressMismatchError"
-    }
+  it("takes the front's own tests", () => {
+    const stored = new WalletError("passkey.storedAddressMismatch")
     const mismatch: PasskeyClassification = { outcome: "refused", reason: "passkey_mismatch" }
     const context: PasskeyErrorContext = {
       ...answered,
-      extraNames: {
-        StoredAddressMismatchError: mismatch,
-        SessionChangedError: { outcome: "failed", reason: "session_lost" },
-      },
       extraPredicates: [
+        {
+          test: (e) => e instanceof WalletError && e.code === "passkey.storedAddressMismatch",
+          classification: mismatch,
+        },
         { test: (e) => (e as Error).message === "wrong credential", classification: mismatch },
       ],
     }
-    expect(classifyPasskeyError(new StoredAddressMismatchError("x"), context)).toEqual(mismatch)
+    expect(classifyPasskeyError(stored, context)).toEqual(mismatch)
     expect(classifyPasskeyError(new Error("wrong credential"), context)).toEqual(mismatch)
-    expect(classifyPasskeyError(new StoredAddressMismatchError("x"), answered)).toEqual({
+    expect(classifyPasskeyError(stored, answered)).toEqual({
       outcome: "failed",
       reason: "after_prompt",
     })
   })
 
-  it("keeps the policy's names ahead of the front's, and the front's ahead of the browser's", () => {
+  it("keeps the policy's refusals ahead of the front's tests, and the front's ahead of the browser's", () => {
     const context: PasskeyErrorContext = {
       ...answered,
-      extraNames: { NoPrfError: { outcome: "failed", reason: "session_lost" } },
       extraPredicates: [
+        {
+          test: (e) => e instanceof WalletError && e.code === "passkey.noPrf",
+          classification: { outcome: "failed", reason: "session_lost" },
+        },
         {
           test: (e) => (e as Error).name === "NotAllowedError",
           classification: { outcome: "cancelled", reason: "in_app_cancel" },
         },
       ],
     }
-    expect(classifyPasskeyError(new policyErrors.NoPrfError(), context)).toEqual({
+    expect(classifyPasskeyError(noPrf(), context)).toEqual({
       outcome: "refused",
       reason: "no_prf",
     })
@@ -359,8 +357,11 @@ describe("classifyPasskeyError", () => {
   it("skips a front's test that throws, and a classification off the list", () => {
     const context = {
       ...issued,
-      extraNames: { TypeError: { outcome: "refused", reason: "prompt_closed" } },
       extraPredicates: [
+        {
+          test: (e: unknown) => (e as Error).name === "TypeError",
+          classification: { outcome: "refused", reason: "prompt_closed" },
+        },
         {
           test: () => {
             throw new Error("bad test")
@@ -574,21 +575,23 @@ describe("every mapped value is in the vocabulary", () => {
       refused: PASSKEY_REFUSAL_REASONS,
       failed: PASSKEY_FAILURE_REASONS,
     }
-    const names = [
-      ...Object.keys(policyErrors),
-      "NotAllowedError",
-      "AbortError",
-      "InvalidStateError",
-      "SecurityError",
-      "NotSupportedError",
-      "ConstraintError",
-      "UnknownError",
-      "TypeError",
-      "toString",
+    const thrown = [
+      ...Object.keys(POLICY_REASONS).map((code) => new WalletError(code as PasskeyRefusalCode)),
+      ...[
+        "NotAllowedError",
+        "AbortError",
+        "InvalidStateError",
+        "SecurityError",
+        "NotSupportedError",
+        "ConstraintError",
+        "UnknownError",
+        "TypeError",
+        "toString",
+      ].map((name) => ({ name })),
     ]
-    for (const name of names) {
+    for (const error of thrown) {
       for (const context of [none, issued, answered]) {
-        const result = classifyPasskeyError({ name }, context)
+        const result = classifyPasskeyError(error, context)
         if (!result) continue
         listed("outcome", result.outcome)
         expect(reasons[result.outcome]).toContain(result.reason)

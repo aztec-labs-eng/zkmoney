@@ -48,7 +48,7 @@ function backendProxies(target: Setting, mounts: Record<string, string>) {
     // localhost stand-in — default is their production tier, which serves every chain (Sepolia
     // included) and is where our API keys are issued; each tier only accepts its own keys (the
     // other 403s at the API gateway), so PREDICATE_TARGET must match where the key was issued. A
-    // deployed slot fronts it via the vercel.json rewrite instead.
+    // deployed slot uses the CloudFront service proxy.
     "/svc/predicate": {
       target: target("PREDICATE_TARGET", "https://api.predicate.io"),
       changeOrigin: true,
@@ -197,7 +197,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
     define: {
       "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
       "__BUILD_COMMIT__": JSON.stringify(resolveBuildCommit(env)),
-      // The kv-store patch's test switch (docs/conventions/dependency-patches.md): only an E2E
+      // The kv-store patch's test switch (internal-docs/conventions/dependency-patches.md): only an E2E
       // build keeps it, so no other bundle can turn it on.
       ...(env.VITE_E2E_WALLET_HOOK === "true"
         ? {}

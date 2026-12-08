@@ -1,45 +1,17 @@
 {
-  "extraKnownMarketplaces": {
-    "claude-plugins-official": {
-      "source": {
-        "source": "github",
-        "repo": "anthropics/claude-plugins-official"
-      },
-      "autoUpdate": true
-    },
-    "knowledge-work-plugins": {
-      "source": {
-        "source": "github",
-        "repo": "anthropics/knowledge-work-plugins"
-      },
-      "autoUpdate": true
-    },
-    "aztec-labs": {
-      "source": {
-        "source": "github",
-        "repo": "aztec-labs-eng/skills"
-      },
-      "autoUpdate": true
-    }
-  },
   "enabledPlugins": {
     "figma@claude-plugins-official": true,
     "frontend-design@claude-plugins-official": true,
-    "code-review@claude-plugins-official": true,
-    "github@claude-plugins-official": true,
-    "design@knowledge-work-plugins": true,
-    "engineering@knowledge-work-plugins": true,
-    "sf@aztec-labs": true
+    "github@claude-plugins-official": true
   },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Write",
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/docs-style-guide.sh\"",
-            "statusMessage": "Applying docs style guide"
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/pr-create-check.mjs\""
           }
         ]
       }

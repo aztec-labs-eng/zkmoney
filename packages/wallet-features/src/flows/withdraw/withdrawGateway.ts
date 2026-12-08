@@ -11,7 +11,7 @@
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffortSync, toFailure } from "@obsidion/core/errors"
+import { bestEffortSync, isPasskeyRefusal, toFailure, type Failure } from "@obsidion/core/errors"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
@@ -371,6 +371,16 @@ export interface BurnInput<R extends BurnResult> {
 }
 
 /**
+ * What a withdrawal that never went out keeps. A passkey refusal keeps `withdrawal.failed`, with
+ * its own code as the detail: a stored failure has no data, so it couldn't pick the refusal's words.
+ */
+export function withdrawalFailure(err: unknown): Failure {
+  return err instanceof WalletError && isPasskeyRefusal(err.code)
+    ? { code: "withdrawal.failed", detail: err.code }
+    : toFailure(err, "withdrawal.failed")
+}
+
+/**
  * The one burn sequence behind every L2→L1 exit. Seeds the withdrawal record and runs the burn,
  * which saves its hash on the record before the node takes it. A burn that may still land is
  * returned unmined, left to the chain and the tracker (`result` absent). One a node refused because
@@ -430,7 +440,7 @@ export async function runBurn<R extends BurnResult>(
     if (flowCancelled(session.page.platform)(err)) {
       await bestEffort("unknown", store.remove(localId))
     } else {
-      const failed = { phase: "failed", failure: toFailure(err, "withdrawal.failed") } as const
+      const failed = { phase: "failed", failure: withdrawalFailure(err) } as const
       await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
     }
     throw err

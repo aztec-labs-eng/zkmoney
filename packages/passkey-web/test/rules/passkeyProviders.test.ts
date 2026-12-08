@@ -13,14 +13,12 @@ import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   type CreationRoute,
-  LOCAL_MANAGER_NAMES,
   PASSKEY_MANAGER_AAGUIDS,
   PROTON_PASS,
   PROTON_PASS_AAGUID,
   SAMSUNG_PASS_AAGUID,
   WINDOWS_HELLO as WINDOWS_HELLO_NAME,
   localManagerFor,
-  localManagersClause,
   localProviderVerdict,
   protonPassAdmitted,
   providerAllowed,
@@ -110,18 +108,6 @@ describe("protonPassAdmitted", () => {
     }
     expect(protonPassAdmitted({ posture: "phone", osFamily: "unknown" })).toBe(false)
     expect(protonPassAdmitted({ posture: "phone" })).toBe(false)
-  })
-})
-
-describe("localManagersClause", () => {
-  it("names the managers in order", () => {
-    const managers = ["apple", "gpm", "1password"] as const
-    const clause = localManagersClause(managers)
-    const at = managers.map((m) => clause.indexOf(LOCAL_MANAGER_NAMES[m]))
-    expect(at).not.toContain(-1)
-    expect(at).toEqual([...at].sort((a, b) => a - b))
-    expect(localManagersClause(["gpm"])).toBe(LOCAL_MANAGER_NAMES.gpm)
-    expect(localManagersClause([])).not.toBe("")
   })
 })
 

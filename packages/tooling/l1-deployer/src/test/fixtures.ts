@@ -427,3 +427,53 @@ export function addFeature(
 ) {
   return catalog.addRecord(featureUnit, id, featureCandidate(catalog, id, bridges, overrides));
 }
+
+// A fees seed, and a fees record.
+export const feesSeed = {
+  rollupVersion: onChain.rollupVersion,
+  claimFpc: { classId: hex('a', 64), salt: hex('b', 64), passwordHash: hex('c', 64) },
+  feeAsset: { address: hex('1', 40), codeHash: hex('1', 64) },
+  pool: {
+    minFundableBalance: '100000000000000000000',
+    amountPerPeriod: '100000000000000000000',
+    period: '86400',
+    idleTimeout: '31536000',
+    activeUntil: '4102444800',
+    reserve: '0',
+  },
+  converter: {
+    factoryAddress: hex('2', 40),
+    factoryCodeHash: hex('2', 64),
+    ethUsdFeedAddress: hex('3', 40),
+    ethUsdFeedCodeHash: hex('3', 64),
+    targetUsd: '50000000000000000000',
+  },
+};
+
+export const feesContract = (digit: string) => ({
+  address: hex(digit, 40),
+  codeHash: hex(digit, 64),
+  deployment: { blockNumber: '1', transactionHash: hex(digit, 64), blockHash: hex('9', 64), codeHash: hex(digit, 64) },
+  created: [],
+});
+
+export function feesCandidate(overrides: Json = {}): TestCandidate {
+  return {
+    stage: 'deployed',
+    requires: {},
+    sourceCommit: 'a'.repeat(40),
+    ...onChain,
+    owner: hex('4', 40),
+    fpcBeneficiary: hex('d', 64),
+    seed: feesSeed,
+    seedSha256: 'b'.repeat(64),
+    contracts: {
+      feeJarThresholdSetter: feesContract('5'),
+      feePool: feesContract('6'),
+      fpcFunderFeePool: feesContract('7'),
+    },
+    jar: hex('8', 40),
+    releaser: hex('9', 40),
+    ...overrides,
+  };
+}

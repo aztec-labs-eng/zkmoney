@@ -266,6 +266,10 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
       )
     }
   }
+  config.passkeyHostname =
+    config.hostname === "wallet.zk.money" && config.passkeyRpId === "auth.zk.money"
+      ? config.passkeyRpId
+      : undefined
   config.startPath = normalizeStartPath(config.startPath)
   config.certificateDays = Number(config.certificateDays || 3650)
   // With a localhost hostname the port is part of the origin (and of the storage

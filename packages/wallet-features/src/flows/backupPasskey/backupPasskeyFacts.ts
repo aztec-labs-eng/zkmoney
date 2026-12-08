@@ -15,6 +15,7 @@ import {
   WITHDRAWAL_TERMINAL_PHASES,
   type BackupAddQuote,
   type BackupLinkHold,
+  type Chain,
   type ChunkFit,
   type OperationRecord,
   type PaylinkRecord,
@@ -116,12 +117,8 @@ type ChainReadsSession = KeyedSession &
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
   session: ChainReadsSession,
-  signal?: AbortSignal,
+  { wallet, contractService }: Chain,
 ): Promise<ChainReads & { token: string }> {
-  const [wallet, contractService] = await Promise.all([
-    session.wallet.ready(signal),
-    session.contractService.ready(signal),
-  ])
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "wallet locked")
   const { config, chain } = session.page
@@ -149,18 +146,25 @@ export async function readChainReads(
 }
 
 /**
- * The entry's chain reads for an account at Main Account's balance: a deposit that lands changes
- * the spend shape, so a new balance is a new read. Every subscribe reads again, unless a read is
- * already out, which it shares.
+ * The entry's chain reads for an account at Main Account's balance, once the wallet and the
+ * contract service are built: a deposit that lands changes the spend shape, so a new balance is a
+ * new read. Every subscribe reads again, unless a read is already out, which it shares.
  */
 export const backupChainReads = (
   query: QueryFactory,
   session: ChainReadsSession,
-): Query<[account: string, balance: bigint | undefined], ChainReads & { token: string }> =>
-  query<[account: string, balance: bigint | undefined], ChainReads & { token: string }>(
-    "backupChainReads",
-    { load: (_account, _balance, signal) => readChainReads(session, signal), stale: 0 },
-  )
+): Query<[account: string, balance: bigint | undefined], ChainReads & { token: string }> => {
+  const needs = { wallet: session.wallet, contractService: session.contractService }
+  return query<
+    [account: string, balance: bigint | undefined],
+    ChainReads & { token: string },
+    typeof needs
+  >("backupChainReads", {
+    needs,
+    load: (_account, _balance, _signal, chain) => readChainReads(session, chain),
+    stale: 0,
+  })
+}
 
 /**
  * The open paylinks `account` made that the add takes back among `links`, each funded as its

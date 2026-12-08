@@ -25,7 +25,7 @@ Buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `ob
 
 A wrong `-var environment` for your credentials fails at once: a postcondition in `environment.tf` compares the caller's account with the tier's.
 
-CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app` selected, or when `Deploy zkMoney` runs with `infra` selected ([Delivery](../../docs/architecture/delivery.md)).
+CI applies this root when `CD — App Tier IAC` is dispatched with `staging_app` selected, or when `Deploy zkMoney` runs with `infra` selected ([Delivery](../../internal-docs/architecture/delivery.md)).
 
 ## What it creates
 
