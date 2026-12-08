@@ -130,11 +130,9 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
         lookUpShortLink(
           page,
           short.seed,
-          async (seed, s) => {
-            const wallet = await page.wallet.ready(s)
-            const contractService = await page.contractService.ready(s)
-            return resolveShortRequest(wallet.node, contractService, seed)
-          },
+          { wallet: page.wallet, contractService: page.contractService },
+          (seed, _signal, { wallet, contractService }) =>
+            resolveShortRequest(wallet.node, contractService, seed),
           lookup.signal,
         ),
         "a short request link's lookup",
