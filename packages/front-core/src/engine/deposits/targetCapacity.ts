@@ -46,11 +46,15 @@ export interface TargetCapacity {
   retry: () => void
 }
 
-/** The eligibility of `required` against the target's bucket; unknown targets stay non-affirmative. */
+/**
+ * The eligibility of `required` against the target's bucket; unknown targets stay non-affirmative.
+ * `ceiling`, a verified address's, takes the place of the portal's `TX_AMOUNT_CAP()`.
+ */
 export function targetEligibility(
   capacity: TargetCapacity,
   required: RequiredCredit,
   now: number,
+  ceiling?: bigint,
 ): CapacityEligibility {
   const { store, state, unknown } = capacity
   if (unknown) return unknown
@@ -60,6 +64,7 @@ export function targetEligibility(
     required,
     now,
     staleAfterMs: store.policy.staleAfterMs,
+    ...(ceiling !== undefined && { txAmountCap: ceiling }),
   })
 }
 
