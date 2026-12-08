@@ -2,12 +2,12 @@
 
 Your passkey is your zk.money account. This page has six parts:
 
-- [Signing Key and Secret Key](#signing-and-secret-keys): what each key does.
-- [Which Passkeys Providers are Supported](#which-passkeys-providers-are-supported).
-- [Backup Passkeys](#backup-passkeys): a second passkey that also opens your wallet.
-- [Reaching your Passkey](#reaching-your-passkey) on each device.
-- [Problems at Sign-up](#sign-up-problems).
-- [Problems at Sign-in](#sign-in-problems).
+- [Signing key and secret key](#signing-and-secret-keys): what each key does.
+- [Supported passkey managers](#which-passkeys-work).
+- [Backup passkeys](#backup-passkeys): a second passkey that also opens your wallet.
+- [Reaching your passkey](#reaching-your-passkey) on each device.
+- [Problems at sign-up](#sign-up-problems).
+- [Problems at sign-in](#sign-in-problems).
 
 ## <span id="signing-and-secret-keys"></span>Signing key and secret key
 
@@ -21,7 +21,7 @@ Your passkey unlocks the keys to your wallet. Each does a different job:
   unique to your passkey. When you add a backup passkey, zk.money locks a copy of this key on
   Ethereum that only the backup can access.
 
-## <span id="which-passkeys-providers-are-supported"></span>Which Passkeys Providers are Supported
+## <span id="which-passkeys-work"></span>Supported passkey managers
 
 zk.money works with a passkey saved in:
 
@@ -43,18 +43,16 @@ zk.money works with a passkey saved in:
   - Ledger Nano S, Nano S Plus, Nano X, Nano Gen5, Flex or Stax, with Ledger's Security Key app
 
 zk.money doesn't support other passkey managers yet, such as Bitwarden, LastPass or Dashlane. If
-you'd like to use a password manager you do not see on the list, tell us at [bugs@obsidion.xyz].
+you'd like to use a password manager you do not see on the list, tell us at [bugs@obsidion.xyz](mailto:bugs@obsidion.xyz).
 
 ## <span id="backup-passkeys"></span>Backup passkeys
 
 Your account can have a backup passkey as well as the one you signed up with. Either one opens your
 wallet, on any device. If you lose one, sign in with the other.
 
-Keep the backup somewhere other than your sign-up passkey. If your  
-sign-up passkey is in Apple Passwords, for example, save the backup in 1Password, in Google
-Password  
-Manager or on a security key. zk.money refuses a backup saved in the same place as your sign-up  
-passkey.
+Keep the backup somewhere other than your sign-up passkey. If your sign-up passkey is in Apple
+Passwords, for example, save the backup in 1Password, in Google Password Manager or on a security
+key. zk.money refuses a backup saved in the same place as your sign-up passkey.
 
 **Settings > Passkeys** rates how well your account survives losing a passkey:
 
@@ -64,16 +62,15 @@ passkey.
 
 ### <span id="backup-at-sign-up"></span>Add a backup passkey when you sign up
 
-During account creation you can add a back-up passkey. This is free, if you decide to add it later,
-this will incur network fees.
+During account creation you can add a backup passkey. It is free now. If you add one later, you
+pay a network fee.
 
 ### <span id="backup-later"></span>Add one later
 
 In **Settings**, open **Passkeys** and choose **Add a backup passkey**.
 
 - You will need to have access to your current account passkey.
-- Adding a backup later has a fee, this is dependent on network fees, you will need this minimum
-  balance to add a backup.
+- Adding a backup later costs a network fee, so your balance needs to cover it.
 - All ongoing transactions, such as withdrawals, deposits or adding to savings must have completed
   before you can add a backup.
 - Follow the instructions on the screen.
@@ -86,7 +83,7 @@ zk.money moves your balance and your Savings there for you. Your tag stays the s
 - Open paylinks are cancelled, and refunded.
 - Request links you made before stop working. Make new ones.
 - Sending, withdrawing, Savings and paylinks pause until the move finishes.
-- Money sent later to your old address, such as to a deposit address you shared before, is still
+- Funds sent later to your old address, such as to a deposit address you shared before, is still
   accessible. Open **Settings > Account history** and choose **Check for old funds** to move it.
   This needs your first passkey.
 
@@ -108,7 +105,7 @@ For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
 If zk.money refuses your passkey, the message on screen says what went wrong and what to try. Most
 problems have one of these fixes:
 
-- **Use a supported passkey manager.** See [Which passkeys work](#which-passkeys-work).
+- **Use a supported passkey manager.** See [Supported passkey managers](#which-passkeys-work).
 - **Ignore other password managers.** If one pops up, close it and use your browser's own prompt.
 - **Use your phone.** Choose the phone option and scan the QR code.
 - **Update your browser or device.** On a Mac, sign-up needs Safari 26 or Firefox 139 or later. On
@@ -119,17 +116,17 @@ A refused sign-up may still save a passkey. See
 
 ### <span id="save-somewhere-else"></span>Apple Passwords didn't work
 
-On a Mac, Apple Passwords can hold a wallet's passkey only on macOS 15 or later. Update macOS, or  
+On a Mac, Apple Passwords can hold a wallet's passkey only on macOS 15 or later. Update macOS, or
 save the passkey with another provider.
 
 ### <span id="leftover-passkey"></span>Removing Stale or Unused Passkeys
 
-When a sign-up/ adding a back-up fails, your passkey provider may still save the passkey. This
+When a sign-up or a backup passkey add fails, your passkey provider may still save the passkey. This
 passkey however does not access any zk.money accounts, so it can be deleted. Look for an entry named
 **auth.zk.money** and delete the correct passkey.
 
 If you used a security key, such as a YubiKey, the passkey is saved on the key itself. Delete it
-with the key OEM app, such as
+with the key maker's app, such as
 [Yubico Authenticator](https://docs.yubico.com/software/yubikey/tools/authenticator/auth-guide/fido2.html).
 Don't reset the key to clear it: a reset deletes every passkey on the key, including the one that
 opens your wallet.
