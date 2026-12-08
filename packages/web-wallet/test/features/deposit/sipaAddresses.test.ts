@@ -22,6 +22,7 @@ import {
   createSipaAddresses,
   sipaPoolDeployment,
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { selectVerifiedReady } from "@obsidion/wallet-features/flows/deposit/verifiedReady"
 import { defaultConfig, testPage } from "../../support/page"
 
 const NODE_DOWN = new Error("node down")
@@ -60,11 +61,16 @@ const record = (address: string, broadcast?: SipaBroadcast): SipaDeposit => ({
   ...(broadcast && { broadcast }),
 })
 
-/** A verified pool address at its step: `ready` once a broadcast of its authorization landed. */
-const verified = (address: string, step: "publishing" | "ready"): SipaDeposit => {
+const DAY_MS = 86_400_000
+
+/**
+ * A verified pool address at its step, `ready` once a broadcast of its authorization landed, whose
+ * authorization ends in `days`.
+ */
+const verified = (address: string, step: "publishing" | "ready", days = 1): SipaDeposit => {
   const authorization: VerifiedAuthorization = {
     operationId: `authorize_${address}`,
-    deadline: Math.floor(Date.now() / 1000) + 86_400,
+    deadline: Math.floor((Date.now() + days * DAY_MS) / 1000),
     maxAmount: "1000",
     authorized: true,
     log: { operationId: `log_${address}`, ...(step === "ready" && { landed: true as const }) },
@@ -128,10 +134,13 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
     wake,
     verified: { set: async () => VERIFIED_SET },
   })
-  return { addresses, getBlock, wake, wallet, keys }
+  return { addresses, getBlock, wake, wallet, keys, store }
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 describe("depositAddress", () => {
   it("hands out a landed pooled address under the deployment's ENS name, and wakes the pool", async () => {
@@ -176,20 +185,71 @@ describe("depositAddress", () => {
     expect(getBlock).not.toHaveBeenCalled()
   })
 
-  it("hands out on the verified rail only an address that takes deposits, and only once", async () => {
-    const ready = "0x00000000000000000000000000000000000000e1"
-    const { addresses, getBlock } = await addressesOver([
-      verified("0x00000000000000000000000000000000000000e2", "publishing"),
-      pooled("0x00000000000000000000000000000000000000e3", "landed"),
-      verified(ready, "ready"),
-    ])
+  describe("on the verified rail", () => {
+    const first = "0x00000000000000000000000000000000000000e1"
+    const next = "0x00000000000000000000000000000000000000e4"
+    type Over = Awaited<ReturnType<typeof addressesOver>>
+    const view = async ({ addresses }: Over) =>
+      (await addresses.depositAddress("alice", { rail: "verified" }))?.address.toLowerCase()
+    /** What the screen reads for the rail once the fill is done, which names the hand-out's address. */
+    const screen = ({ store }: Over) =>
+      selectVerifiedReady(store.view.get(), ACCOUNT, VERIFIED_SET, Date.now(), {
+        since: 0,
+        fill: { since: 0, state: "done" },
+        standing: { kind: "valid", validUntil: Date.now() / 1000 + 30 * 86_400 },
+        operations: { records: [] },
+      })
 
-    const handed = await addresses.depositAddress("alice", { rail: "verified" })
+    it("hands out only an address that takes deposits, again at each view, and wakes nothing", async () => {
+      const over = await addressesOver([
+        verified("0x00000000000000000000000000000000000000e2", "publishing"),
+        pooled("0x00000000000000000000000000000000000000e3", "landed"),
+        verified(first, "ready"),
+        { ...verified(next, "ready"), startTime: 2 },
+      ])
 
-    expect(handed).toMatchObject({ name: "alice", source: "pool" })
-    expect(handed?.address.toLowerCase()).toBe(ready)
-    expect(await addresses.depositAddress("alice", { rail: "verified" })).toBeNull()
-    expect(getBlock).not.toHaveBeenCalled()
+      const handed = await over.addresses.depositAddress("alice", { rail: "verified" })
+
+      expect(handed).toMatchObject({ name: "alice", source: "pool" })
+      expect(handed?.address.toLowerCase()).toBe(first)
+      expect(await view(over)).toBe(first)
+      expect(screen(over)).toMatchObject({ kind: "ready", address: first })
+      expect(over.wake).not.toHaveBeenCalled()
+      expect(over.getBlock).not.toHaveBeenCalled()
+    })
+
+    it("hands out the pool's next address once funds reach the one shown", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      const over = await addressesOver([
+        verified(first, "ready"),
+        { ...verified(next, "ready"), startTime: 2 },
+      ])
+      expect(await view(over)).toBe(first)
+
+      vi.setSystemTime(Date.now() + 60_000)
+      await over.store.apply(first, { type: "observed", fields: { amount: "5" } })
+
+      expect(screen(over)).toMatchObject({ kind: "ready", address: next })
+      expect(await view(over)).toBe(next)
+      expect(await view(over)).toBe(next)
+    })
+
+    it("offers a handed-out address no more once its authorization ends, then none", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      const over = await addressesOver([
+        verified(first, "ready", 1),
+        { ...verified(next, "ready", 3), startTime: 2 },
+      ])
+      expect(await view(over)).toBe(first)
+
+      vi.setSystemTime(Date.now() + 2 * DAY_MS)
+      expect(screen(over)).toMatchObject({ kind: "ready", address: next })
+      expect(await view(over)).toBe(next)
+
+      vi.setSystemTime(Date.now() + 2 * DAY_MS)
+      expect(screen(over)).toEqual({ kind: "none" })
+      expect(await view(over)).toBeUndefined()
+    })
   })
 
   it("hands neither rail's pooled address out on the other", async () => {

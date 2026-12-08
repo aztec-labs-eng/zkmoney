@@ -2,9 +2,10 @@
  * The account's own deposit addresses: the one writer of `derived` and `shown`. Each view hands out
  * an address nobody was shown, so senders paying this wallet cannot be linked to each other by a
  * shared address: a pooled one broadcast in the background, else a pool fill still proving, else a
- * fresh derivation. `SipaSelfResolver` derives the address from a key only this wallet holds, and
- * the address, its slot and its owed broadcast save in one write before it is handed out; the
- * broadcasts task then proves the broadcast that tells the relayer it exists.
+ * fresh derivation. A verified view shows the last one handed out again until funds reach it.
+ * `SipaSelfResolver` derives the address from a key only this wallet holds, and the address, its
+ * slot and its owed broadcast save in one write before it is handed out; the broadcasts task then
+ * proves the broadcast that tells the relayer it exists.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -27,7 +28,9 @@ import {
   broadcastJobs,
   deriveSelfSipaKey,
   findOwnSlot,
+  isUnfundedSipaDeposit,
   loadRecords,
+  newestSweep,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
   selfDeployment,
@@ -53,6 +56,7 @@ import {
   l1PublicClient,
   requireTupleField,
   sipaOriginOf,
+  verifiedReadiness,
   type Page,
 } from "@obsidion/front-core/headless"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
@@ -117,6 +121,55 @@ export function inSipaPool(
     record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
     (!table || table.toLowerCase() === tuple.forwardingTable?.toLowerCase())
   )
+}
+
+/**
+ * Whether `record` is one of `account`'s verified addresses under `set`: the verified factory
+ * derived it. Both rails share the table, so its factory is what names the set.
+ */
+export function onVerifiedSet(record: SipaDeposit, account: string, set: OxideEnvTuple): boolean {
+  const factory = record.origin?.sipaFactory
+  return (
+    !!record.verified &&
+    record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
+    (!factory || factory.toLowerCase() === set.depositSIPAFactory?.toLowerCase())
+  )
+}
+
+/** The verified address last handed out to `account` under `set`. */
+export function newestVerifiedShown(
+  records: readonly SipaDeposit[],
+  account: string,
+  set: OxideEnvTuple,
+): SipaDeposit | undefined {
+  return records.reduce<SipaDeposit | undefined>((newest, r) => {
+    const at = onVerifiedSet(r, account, set) ? r.verified?.shownAt : undefined
+    return at !== undefined && at > (newest?.verified?.shownAt ?? -1) ? r : newest
+  }, undefined)
+}
+
+const poolAge = (r: SipaDeposit) => r.broadcast?.createdAt ?? r.startTime
+
+/**
+ * The verified address the rail offers `account` under `set` at `now`, ms: the last one handed out
+ * while it takes deposits and no funds have reached it, so a second view shows it again, else the
+ * oldest pooled one that takes deposits. Once funded, the next view gets another, so L1 does not
+ * see one address funded twice.
+ */
+export function verifiedOffer(
+  records: readonly SipaDeposit[],
+  account: string,
+  set: OxideEnvTuple,
+  now: number,
+): SipaDeposit | undefined {
+  const ready = (r: SipaDeposit) => verifiedReadiness(r, now).status === "ready"
+  const shown = newestVerifiedShown(records, account, set)
+  if (shown && isUnfundedSipaDeposit(shown) && newestSweep(shown) === undefined && ready(shown))
+    return shown
+  const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
+  return records
+    .filter((r) => inSipaPool(r, account, set, oldestDay, "verified") && ready(r))
+    .sort((a, b) => poolAge(a) - poolAge(b))[0]
 }
 
 /**
@@ -354,15 +407,12 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     tuple: OxideEnvTuple,
     maxAgeMs: number,
     filling: boolean,
-    rail: SipaPoolRail = "main",
   ) => {
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
-    // The store hands a verified address out only once it takes deposits.
-    const proving = (r: SipaDeposit) => (r.verified || r.broadcast?.state === "landed" ? 0 : 1)
-    const age = (r: SipaDeposit) => r.broadcast?.createdAt ?? r.startTime
+    const proving = (r: SipaDeposit) => (r.broadcast?.state === "landed" ? 0 : 1)
     const pool = (await loadRecords(store.view))
-      .filter((r) => inSipaPool(r, account, tuple, oldestDay, rail) && (filling || !proving(r)))
-      .sort((a, b) => proving(a) - proving(b) || age(a) - age(b))
+      .filter((r) => inSipaPool(r, account, tuple, oldestDay) && (filling || !proving(r)))
+      .sort((a, b) => proving(a) - proving(b) || poolAge(a) - poolAge(b))
     return store.handOut(
       pool.map((r) => r.sipaAddress),
       deps.page.now(),
@@ -428,8 +478,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * A single-use deposit address for this wallet, never one shown before. On the main rail a fresh
    * derivation waits for the unlocked account's keys, until `signal` aborts, and owes the broadcasts
    * task a proof; `publishingLimit` refuses one with `deposit.addressesPublishing`. On the verified
-   * rail it is a pooled address that takes deposits, else null: nothing derives, proves or wakes
-   * there, so no step of another address follows it.
+   * rail it is the address `verifiedOffer` names, else null: nothing derives, proves or wakes there,
+   * so no step of another address follows a hand-out.
    */
   function depositAddress(tag: string, opts: { rail: "verified" }): Promise<DepositAddress | null>
   function depositAddress(tag: string, opts?: MainRailOptions): Promise<DepositAddress>
@@ -442,12 +492,14 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     const account = deps.identity.get().value?.address
     if (opts?.rail === "verified") {
       const set = await deps.verified?.set()
-      const pooled =
-        account &&
-        set &&
-        (await handOutPooled(account, set, SIPA_POOL_MAX_AGE_MS, false, "verified"))
-      if (!pooled) return null
-      return { address: getAddress(pooled.sipaAddress), name, source: "pool" }
+      const now = deps.page.now()
+      const offer =
+        account && set && verifiedOffer(await loadRecords(store.view), account, set, now)
+      if (!offer) return null
+      // One shown before is shown again and writes nothing.
+      if (offer.verified?.shownAt === undefined && !(await store.handOut([offer.sipaAddress], now)))
+        return null
+      return { address: getAddress(offer.sipaAddress), name, source: "pool" }
     }
     const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
     if (pooled) {

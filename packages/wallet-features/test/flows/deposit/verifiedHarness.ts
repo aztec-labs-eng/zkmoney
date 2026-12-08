@@ -43,6 +43,7 @@ import {
 import {
   credentialDeadline,
   REAUTHORIZE_SECONDS,
+  selectCredential,
   verifiedDeadline,
 } from "../../../src/verified/credential"
 
@@ -115,6 +116,8 @@ export function chain() {
     credential: A_MONTH as HeldCredential | null,
     /** The addresses the pool's next fills derive, one each. */
     fills: [] as string[],
+    /** A fill that derives an address waits on this before its run authorizes the address. */
+    afterDerive: Promise.resolve() as Promise<void>,
     /** How long each send waits for its proving slot, ms: the clock moves on by it. */
     slotWait: 0,
     /** Every read of this fails until it is cleared. */
@@ -213,13 +216,16 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     renewWithin: REAUTHORIZE_SECONDS,
     l1ChainId: 31337,
   })
+  const since = issuedSince(operations.view, now())
   const fill = verifiedFill({
     ...deps,
     fill: async () => {
       const next = world.read("fill", () => world.state.fills.shift())
-      if (next) await derive(store, next)
+      if (!next) return
+      await derive(store, next)
+      await world.state.afterDerive
     },
-    since: issuedSince(operations.view, now()),
+    since,
   })
   const runtime = startRuntime([task, fill.task], {
     db,
@@ -230,12 +236,19 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     sinceLoad: () => performance.now(),
   })
   stops.push(() => runtime.stop(), readOnIssue)
+  /** What the deposit screen shows for the verified rail, under the credential as last read. */
   const ready = async () =>
     selectVerifiedReady(
       store.view.get(),
       ACCOUNT,
       verifiedSipaSet(ROUTES.bridge.tuple, ROUTES),
       now(),
+      {
+        since: since.get(),
+        fill: fill.fill.get(),
+        standing: selectCredential(await credential.read(), Math.floor(now() / 1000)),
+        operations: operations.view.get(),
+      },
     )
   return {
     store,
