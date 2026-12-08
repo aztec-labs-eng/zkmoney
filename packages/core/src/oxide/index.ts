@@ -20,6 +20,7 @@ import type {
   OxideFeature,
   OxideTokenImmutablesData,
   OxideVerification,
+  OxideVerificationTier,
 } from "../types/index.js"
 import {
   bridgeByToken,
@@ -363,10 +364,31 @@ export function parseDeployment(entry: Record<string, unknown>): {
   return { tuple: Object.freeze(tuple), timestampMs }
 }
 
-/** A bridge's `verification`, as Oxide's deployer writes it. A malformed one fails the bridge. */
+/**
+ * A bridge's `verification`, as Oxide's deployer writes it, with every tier it lists. A malformed
+ * one, one with no tier, or one with a malformed tier fails the bridge.
+ */
 function parseVerification(value: unknown): Readonly<OxideVerification> | undefined {
   if (value === undefined) return undefined
   const field = "verification"
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
+  }
+  const { tiers } = value
+  if (!Array.isArray(tiers) || tiers.length === 0) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field}.tiers must be a non-empty array`,
+    )
+  }
+  return Object.freeze({
+    depositAuth: requireNonZeroL2Address(value.depositAuth, `${field}.depositAuth`),
+    tiers: Object.freeze(
+      tiers.map((tier: unknown, i) => parseVerificationTier(tier, `${field}.tiers[${i}]`)),
+    ),
+  })
+}
+
+function parseVerificationTier(value: unknown, field: string): Readonly<OxideVerificationTier> {
   if (!isRecord(value)) {
     throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
   }
@@ -380,10 +402,9 @@ function parseVerification(value: unknown): Readonly<OxideVerification> | undefi
     return n
   }
   return Object.freeze({
-    depositAuth: requireNonZeroL2Address(value.depositAuth, `${field}.depositAuth`),
+    tier: index("tier"),
     credentials: requireNonZeroL2Address(value.credentials, `${field}.credentials`),
     policyId: index("policyId"),
-    tier: index("tier"),
     depositLimit: requirePattern(value.depositLimit, /^[1-9]\d*$/, `${field}.depositLimit`),
   })
 }
