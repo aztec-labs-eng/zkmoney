@@ -46,8 +46,10 @@ import { useFundingCapacity } from "@obsidion/wallet-features/flows/deposit/useF
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { LimitNotice } from "../../limits/publicLimit"
+import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPill"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { FundStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
@@ -125,6 +127,7 @@ export function DepositFromWalletModal({
   onChangeOrigin,
   onBack,
   onChangeWallet,
+  onIncreaseLimit,
   start,
 }: {
   l1: ReturnType<typeof useL1Wallet>
@@ -180,11 +183,14 @@ export function DepositFromWalletModal({
   onBack?: () => void
   /** Opens the flow's wallet picker from the From row. */
   onChangeWallet?: () => void
+  /** Opens the verify sheet from the over-limit notice, where an account can raise its limit. */
+  onIncreaseLimit?: () => void
   /** Where it opens, in place of the form. */
   start?: FundStart
 }) {
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const session = useSession()
+  const verifyEntry = useVerifyEntry(session, token.address)
   const txAmountCap = useRowTxAmountCap(session, token.settlesIn)
   const depositTokens = useDepositTokens(session)
   const { page } = session
@@ -516,6 +522,11 @@ export function DepositFromWalletModal({
               maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
               onUseMaximum={maximum && !fixedAmount ? () => enterAmount(maximum) : undefined}
               onAboutLimits={() => setAboutLimits(true)}
+              extra={
+                onIncreaseLimit && (
+                  <IncreaseLimitPill standing={verifyEntry?.standing} onClick={onIncreaseLimit} />
+                )
+              }
             />
           )}
           <FundingCapacityPanel
