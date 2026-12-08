@@ -118,7 +118,7 @@ problems have one of these fixes:
 - **Update your browser or device.** On a Mac, sign-up needs Safari 26 or Firefox 139 or later. On
   an iPhone, it needs iOS 18.4 or later.
 
-A failed sign-up may still save a passkey. See [Delete an unused passkey](#leftover-passkey) before
+A refused sign-up may still save a passkey. See [A passkey is left over](#leftover-passkey) before
 you try again.
 
 ### <span id="save-somewhere-else"></span>Apple Passwords didn't work
@@ -126,17 +126,42 @@ you try again.
 On a Mac, Apple Passwords can hold a wallet's passkey only on macOS 15 or later. Update macOS, or
 save the passkey in another manager or on your phone.
 
-### <span id="leftover-passkey"></span>Delete an unused passkey
+### <span id="leftover-passkey"></span>A passkey is left over
 
-When a sign-up fails, or adding a backup passkey fails, your passkey manager may still save the
-passkey. That passkey doesn't open a wallet, so you can delete it. Look for an entry named
-**auth.zk.money** (some managers show **zk.money**), and delete it the way your passkey manager's
-help describes. On a security key, delete only that passkey with the maker's app. Don't reset the
-key: a reset deletes every passkey on it.
+A website cannot reliably delete a passkey, so a refused sign-up usually leaves one behind. The
+passkey from the refused attempt opens nothing and is safe to delete. It is saved wherever the
+prompt that answered saved it: the phone you scanned with, the security key you used, or this
+computer when the message said a manager on this computer saved it. If you are not sure one was
+saved, check there.
 
-Take care if you see more than one zk.money entry. Your wallet's passkeys are the ones that finished
-setting up. If you can't tell them apart, keep them all: an extra entry does no harm, but deleting
-the wrong one loses your wallet.
+Look for **auth.zk.money** in the list; some managers show it as zk.money. The leftover is the entry
+made at the time of the refused sign-up. If you signed up successfully after it, the entry from that
+later sign-up is your wallet's passkey: keep it, and keep any zk.money passkey you sign in with.
+Delete an entry only when you are sure it came from the refused attempt; if you cannot tell them
+apart, leave both. A spare entry only clutters the list, while deleting the wrong one loses the
+wallet. Deleting the leftover before you sign up again keeps the browser's list to the passkey that
+works.
+
+- **Apple Passwords.** On an iPhone or iPad, open the Passwords app, tap Passkeys, tap the entry,
+  tap Edit, then Delete Passkey. On iOS 17, it is under **Settings > Passwords**. On a Mac, open the
+  Passwords app, click All, select the entry, click Edit, then Delete Passkey. On macOS 14, it is
+  under **System Settings > Passwords**.
+- **Google Password Manager.** On an Android phone, open Chrome, tap **⋮ > Settings > Google
+  Password Manager > Passkeys**, tap the entry, then Delete. On an iPhone or iPad, the list is in
+  Chrome under **⋯ > Password Manager**. On a computer, open Chrome, choose **⋮ > Passwords and
+  autofill > Google Password Manager**, open the entry and choose Delete.
+- **1Password.** In the 1Password app or browser extension, open the item, choose Edit, remove the
+  passkey field, then Save. If the item holds nothing else, delete the item.
+- **Bitwarden.** In the web app, browser extension or desktop app, open the item, choose Edit,
+  select the delete icon beside the Passkey field, confirm, then Save.
+- **Windows Hello.** On Windows 11, open **Settings > Accounts > Passkeys**, then **… > Delete
+  passkey** beside the entry.
+- **A security key.** For a YubiKey, open Yubico Authenticator on a computer or an Android phone
+  (the iPhone version has no passkey list), choose Passkeys, unlock with the key's PIN, open the
+  entry and choose Delete passkey. For another maker's key, use that maker's app to delete the one
+  passkey; a key's "reset" wipes every passkey on it.
+- **Another passkey manager.** Open its list of passkeys or logins, search for auth.zk.money, and
+  delete that entry.
 
 ## <span id="sign-in-problems"></span>Problems at sign-in
 
@@ -174,8 +199,8 @@ The passkey you used doesn't open a wallet.
 - **You picked a different passkey.** Choose **Show passkeys** and pick another, or type your tag so
   zk.money asks for the right one.
 - **You signed up recently.** Until your tag is active, sign in on the browser you signed up on.
-- **It's from a failed sign-up.** That passkey opens nothing. See
-  [Delete an unused passkey](#leftover-passkey).
+- **It's left over from a refused sign-up.** That passkey opens nothing. See
+  [A passkey is left over](#leftover-passkey).
 - **You're on a Mac.** See [Your Mac's passkey does not open your wallet](#mac-wrong-key).
 
 ### <span id="auth-unreachable"></span>"Passkeys unavailable on this site"
