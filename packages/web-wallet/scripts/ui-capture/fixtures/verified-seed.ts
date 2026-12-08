@@ -17,10 +17,14 @@ const DAY = 86_400
 const STEPS = ["authorizing", "publishing", "ready", "lapsed", "recoverable"] as const
 type VerifiedStep = (typeof STEPS)[number]
 
+/** A pooled verified address, for a screen open on a coin the verified route does not take. */
+const POOLED = `0x${"e1".repeat(20)}`
+
 /**
  * `?verifiedFixture=<step>`, with a credential fixture: the account's verified address, the demo's
  * deposit address, its authorization at that step. A `lapsed` one is past its deadline, and a
- * `recoverable` one was sent 60,000 DAI, over its ceiling.
+ * `recoverable` one was sent 60,000 DAI, over its ceiling. With `?coin=` naming a coin other than
+ * the route's DAI, the demo's address is a plain one, and the verified address waits in the pool.
  */
 export function verifiedFixture(): VerifiedStep | null {
   const name = new URLSearchParams(location.search).get("verifiedFixture")
@@ -38,6 +42,8 @@ export async function seedVerifiedAddress(session: Session, step: VerifiedStep):
   if (!routes || !account)
     throw new WalletError("invariant", "the verified fixture needs the route and an account")
   const now = Date.now()
+  const coin = new URLSearchParams(location.search).get("coin")
+  const onRoute = !coin || coin.toUpperCase() === "DAI"
   const deadline = Math.floor(now / 1000) + (step === "lapsed" ? -DAY : 5 * DAY)
   const landed = step === "ready" || step === "lapsed" || step === "recoverable"
   const sent = step === "recoverable" && {
@@ -54,7 +60,7 @@ export async function seedVerifiedAddress(session: Session, step: VerifiedStep):
   const record = {
     networkId: DEMO_NETWORK_ID,
     l1ChainId: session.page.config.l1ChainId,
-    sipaAddress: SIPA,
+    sipaAddress: onRoute ? SIPA : POOLED,
     recipientL2Address: account,
     messageSecret: `0x${"0b".repeat(32)}`,
     recipientHash: `0x${"0c".repeat(32)}`,
@@ -80,7 +86,7 @@ export async function seedVerifiedAddress(session: Session, step: VerifiedStep):
         },
       ],
       // The sheet showed it once it took deposits.
-      ...(landed && { shownAt: now }),
+      ...(landed && onRoute && { shownAt: now }),
     },
   } as unknown as SipaDepositFields
   await session.sipaDeposits.adopt(record)
