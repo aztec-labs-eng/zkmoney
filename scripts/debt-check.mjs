@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
 import { addedTo, layoutFolders } from "./debt-check-layout.mjs"
+import { packageDirs, packagePath } from "./debt-check-mocks.mjs"
 import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
 import { readTree } from "./storeMap.mjs"
 
@@ -105,8 +106,8 @@ const RULES = [
     match:
       /(toThrow|toBe|toEqual|toContain|toMatch|toHaveTextContent)\(\s*["'`][^"'`]*\s[^"'`]*["'`]/,
   },
-  // An edit to a mock the base already had is not a new one: the same module, where git moved it,
-  // or a module that took code from one the test already mocked.
+  // An edit to a mock the base already had is not a new one: the same module, where git moved it
+  // or its package took a new name, or a module that took code from one the test already mocked.
   {
     name: "vi-mock",
     why: why("Pass an in-memory fake of the module's public interface instead of mocking it", "Testing strategy"),
@@ -115,7 +116,7 @@ const RULES = [
     edit: (f, text, next) => {
       const spec = mockSpec(text, next)
       if (spec === undefined) return false
-      const target = resolveMock(spec, f, headFiles)
+      const target = packagePath(resolveMock(spec, f, headFiles), headPackages)
       return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
   },
@@ -177,6 +178,10 @@ const diff = git("diff", "-U0", "--diff-filter=AMRD", `${mergeBase}..HEAD`, "--"
 const tree = (rev) => new Set(git("ls-tree", "-r", "--name-only", rev).split("\n"))
 const baseFiles = tree(mergeBase)
 const headFiles = tree("HEAD")
+const packagesAt = (rev) =>
+  packageDirs(git("grep", "-E", '^  "name": "', rev, "--", "packages/**/package.json").split("\n"))
+const basePackages = packagesAt(mergeBase)
+const headPackages = packagesAt("HEAD")
 const renames = new Map()
 for (const row of git("log", "--reverse", "-M", "--name-status", "--format=", `${mergeBase}..HEAD`)
   .split("\n")
@@ -205,7 +210,7 @@ const flushRemoved = () => {
   removed.forEach((text, i) => {
     const spec = mockSpec(text, removed[i + 1])
     if (spec === undefined) return
-    const target = resolveMock(spec, oldFile, baseFiles)
+    const target = packagePath(resolveMock(spec, oldFile, baseFiles), basePackages)
     removedMocks.add(`${file} ${renames.get(target) ?? target}`)
   })
   removed = []
