@@ -59,7 +59,7 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Why**: an ACVM run's memory only grows, so one `sync_state` run over every log of a large first sync outgrows the iOS app's wallet page. On Théo's staging account, OxideToken's first `sync_state` gets 260 logs from 39 tagging secrets and grows the ACVM heap 58 → 106 → 203 → 396 → 783 MB. iOS ends the page at its 2,048 MB limit (`JETSAM_REASON_MEMORY_PERPROCESSLIMIT`): eight pages died at 1,405 to 1,653 MB, and every retry repeats the same run (MOB-134).
 - **Gate**: `maxTaggedLogsPerSync`, unset by default, which gives a run every log as the unpatched package does. Only mobile-engine's `boot.ts` sets it (64), so the web wallet's sync is unchanged.
 - **Test**: `packages/sdk/test/pxe/maxTaggedLogsPerSync.test.ts` fails when the `ContractSyncService` hunks stop applying, and `packages/sdk/test/pxe/maxTaggedLogsPerSync.sandbox.test.ts`, which finds every note of a sync with five times the cap's logs, fails when the oracle hunk does.
-- **Upstream**: an aztec-node issue proposing the same setting, not filed yet.
+- **Upstream**: the proposal for the same setting was shared with the team on 2026-12-08 instead of being filed as an aztec-node issue. An issue gets filed when this is upstreamed.
 - **Owner and removal**: madztheo, through the upstream issue. Drop the hunks and the `boot.ts` setting when the pinned PXE bounds the tagged logs one `sync_state` run is given.
 
 ## `@aztec-labs/kv-store@6.0.0`
