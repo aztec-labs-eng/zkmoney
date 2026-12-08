@@ -10,6 +10,7 @@ import { SheetScroll } from "./sheetScroll"
 import { Text } from "./Text"
 import { usePalette } from "./theme"
 import { layer, radius, size, space } from "./tokens"
+import { keepTagsWhole } from "./wholeTags"
 
 export interface SheetHeadProps {
   title: string
@@ -83,8 +84,8 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
         ) : (
           mark && <View style={styles.mark}>{mark}</View>
         )}
-        <Text variant="title" align="center" accessibilityRole="header">
-          {title}
+        <Text variant="title" align="center" accessibilityRole="header" accessibilityLabel={title}>
+          {keepTagsWhole(title)}
         </Text>
         {subtitle && (
           <Text tone="secondary" align="center">
