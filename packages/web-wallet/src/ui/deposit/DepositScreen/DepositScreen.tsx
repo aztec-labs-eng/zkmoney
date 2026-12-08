@@ -94,6 +94,9 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
+import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPill"
+import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
+import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
 import {
   openDepositScreenFlow,
   type DepositScreenInputs,
@@ -272,6 +275,12 @@ function DepositScreenBody({
   const step = screen.awaiting ? "awaiting" : "address"
 
   const target = useStore(steps.target)
+  const [verifying, setVerifying] = useState(false)
+  // A target's deposit is a fixed ask, so no limit asks to be raised.
+  const verifyEntry = useVerifyEntry(session, token.address)
+  const increaseLimit = !target && (
+    <IncreaseLimitPill standing={verifyEntry?.standing} onClick={() => setVerifying(true)} />
+  )
   const { handOut } = steps
   const handedOut = useStore(handOut.state)
   // A start that holds the address back as creating or capped.
@@ -486,14 +495,17 @@ function DepositScreenBody({
         />
       }
       action={
-        checkAgain && (
-          <CheckAgainPill
-            clock={session.page}
-            checking={capacityEligibility.kind === "checking"}
-            onClick={capacity.retry}
-            testId="funding-capacity-retry"
-          />
-        )
+        <>
+          {checkAgain && (
+            <CheckAgainPill
+              clock={session.page}
+              checking={capacityEligibility.kind === "checking"}
+              onClick={capacity.retry}
+              testId="funding-capacity-retry"
+            />
+          )}
+          {increaseLimit}
+        </>
       }
     />
   )
@@ -879,6 +891,7 @@ function DepositScreenBody({
         }}
         onSendFailed={() => steps.shut("sent")}
         onFeeChanged={quote.refresh}
+        onIncreaseLimit={target ? undefined : () => setVerifying(true)}
         onApproving={(submission) =>
           holds.apply({
             type: "held",
@@ -948,6 +961,9 @@ function DepositScreenBody({
           settlementSymbol={settlement.symbol}
           onClose={() => setAboutLimits(undefined)}
         />
+      )}
+      {verifying && verifyEntry && (
+        <VerifySheet ports={verifyEntry.ports} onClose={() => setVerifying(false)} />
       )}
     </>
   )
