@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { savingsFigure, savingsMoves } from "../../../src/logic/savings/savings.ts"
+import { earnedFigure, savingsFigure, savingsMoves } from "../../../src/logic/savings/savings.ts"
 
 test("Savings' figure climbs until every vault is read, and is absent before its first", () => {
   const balance = { atomic: "12406800000", decimals: 6 }
@@ -39,4 +39,16 @@ test("Savings' page lists the newest moves alone, as many as it shows", () => {
     savingsMoves(items, 3).map(({ id }) => id),
     ["m1", "m2", "m3"],
   )
+})
+
+test("What Savings earned shows + over a gain, - under a loss and no sign at zero, green only for a gain", () => {
+  assert.deepEqual(earnedFigure({ atomic: "46800000", decimals: 6 }), {
+    text: "+$46.80",
+    gain: true,
+  })
+  assert.deepEqual(earnedFigure({ atomic: "-1200000", decimals: 6 }), {
+    text: "-$1.20",
+    gain: false,
+  })
+  assert.deepEqual(earnedFigure({ atomic: "0", decimals: 6 }), { text: "$0.00", gain: false })
 })
