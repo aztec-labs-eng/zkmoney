@@ -6,7 +6,6 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
-import { MAX_PARTS } from "./fakeL1"
 import {
   FEE,
   L2_TOKEN,
@@ -260,13 +259,14 @@ describe("verified deposits on one token", () => {
     expect((await w.get(sipa.address))?.phase).toBe("recoverable")
   })
 
-  it("holds a verified funding to the portal's parts when its limit is above them", async () => {
-    const w = await pipelineWorld(undefined, { ...VERIFIED, depositLimit: 20n * ONE })
+  it("holds a verified funding to its limit alone, however many portal caps it spans", async () => {
+    const limit = 20n * ONE
+    const w = await pipelineWorld(undefined, { ...VERIFIED, depositLimit: limit })
     w.l1.caps.set(PORTAL.toLowerCase(), ONE)
     const within = await w.announced(1, VERIFIED_SIPA)
     const above = await w.announced(2, VERIFIED_SIPA)
-    w.pay(within.address, MAX_PARTS * ONE + FEE)
-    w.pay(above.address, MAX_PARTS * ONE + FEE + 1n)
+    w.pay(within.address, limit + FEE)
+    w.pay(above.address, limit + FEE + 1n)
 
     const scanned = await w.scan()
 
