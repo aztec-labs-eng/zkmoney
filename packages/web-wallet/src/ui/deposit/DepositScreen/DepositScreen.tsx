@@ -35,7 +35,10 @@ import {
 } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
-import { targetBridge } from "@obsidion/wallet-features/flows/registration/targetBridge"
+import {
+  targetBridge,
+  targetHeldBack,
+} from "@obsidion/wallet-features/flows/registration/targetBridge"
 import { RegistrationAskLine } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
@@ -288,7 +291,7 @@ function DepositScreenBody({
   const paused = !!shown?.paused
   const sending = !!shown?.sending
   // Nothing copies, scans or funds an address that waits on its broadcast, on paused registrations,
-  // or on a transfer this wallet sent it.
+  // or on a transfer or bridge-in this wallet sent it.
   const unoffered = withheld || paused || sending
   const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
@@ -676,18 +679,20 @@ function DepositScreenBody({
           sentCoin.symbol,
         )
       : undefined
-  const bridgeRecipient = async () =>
-    (shown?.address as Address | undefined) ??
-    ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
-  // A bridge-in to an owed registration's address lands its ask, in decimals every landing coin reads.
-  const targetLanding =
-    target &&
-    targetBridge(target, {
-      coin: Math.min(...coins.map((c) => c.decimals)),
-      settlement: tokens.settlement.decimals,
-    })
+  const bridgeRecipient = async () => {
+    // Read again at send: a payment that landed since the sheet opened holds the address.
+    const latest = steps.target.get()
+    if (latest && targetHeldBack(latest)) return undefined
+    return (
+      (shown?.address as Address | undefined) ??
+      ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
+    )
+  }
+  // A bridge-in to an owed registration's address lands its ask.
+  const targetLanding = target && targetBridge(target, tokens.settlement.decimals)
   // It is offered once that is priced, to an address nothing holds back.
-  const registrationBridge = !!targetLanding && tagConfirmed && offering && !unoffered
+  const registrationBridge =
+    !!target && !!targetLanding && tagConfirmed && offering && !targetHeldBack(target)
   // The desktop launcher signs Ethereum sends only, through its helper page.
   const canBridge = !!bridge && !!bridgeIn && !bridgeMode && (!owed || registrationBridge)
   const bridgeChains = canBridge && bridge ? bridge.chains : []
@@ -779,7 +784,7 @@ function DepositScreenBody({
       <p>{pausedCopy.notice}</p>
     </div>
   )
-  // A transfer this wallet sent the address may still land: nothing new is asked until it does.
+  // A transfer or bridge-in this wallet sent the address may still land: nothing new is asked until it does.
   const sendingBlock = sending && (
     <div className="ww-deposit__unresolved" role="status" data-testid="deposit-transfer-pending">
       <b>{walletSendCopy.stages.confirming}</b>

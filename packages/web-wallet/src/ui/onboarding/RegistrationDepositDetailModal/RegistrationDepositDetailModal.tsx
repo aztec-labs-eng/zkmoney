@@ -131,7 +131,13 @@ export function RegistrationDepositDetailModal({
   // A bridge's relayer sent a fill: the bridge-in names who paid.
   const funder =
     funding &&
-    registrationFunder(funding.from, rail, bridged, readsBridgeFills(session.page.config))
+    registrationFunder(
+      funding.from,
+      record.sipaAddress,
+      rail,
+      bridged,
+      readsBridgeFills(session.page.config),
+    )
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   const now = useStore(session.page.wallClock)

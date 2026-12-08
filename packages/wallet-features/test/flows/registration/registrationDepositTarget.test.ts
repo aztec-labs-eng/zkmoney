@@ -195,12 +195,12 @@ describe("registrationDepositTarget", () => {
         depositor: `0x${"a1".repeat(20)}`,
         recipient: SIPA,
         symbol: "USDC",
-        inputAmount: "21",
-        outputAmount: "20",
-        fee: "1",
-        inputDecimals: 18,
+        inputAmount: "21000000",
+        outputAmount: "20000000",
+        fee: "1000000",
+        inputDecimals: 6,
         outputSymbol: "USDC",
-        outputDecimals: 18,
+        outputDecimals: 6,
         status: "pending",
         startTime: now,
         originTxHash: `0x${"b1".repeat(32)}`,
@@ -219,9 +219,9 @@ describe("registrationDepositTarget", () => {
     // Filled, until the address shows what landed.
     expect(target.get()?.address.sending).toBe(true)
     await db.write(async (w) =>
-      w.put(`acct/sipaDeposits/${sipaDepositId(SIPA)}`, rail("landed", "20")),
+      w.put(`acct/sipaDeposits/${sipaDepositId(SIPA)}`, rail("landed", "20000000000000000000")),
     )
-    expect(target.get()).toMatchObject({ held: 20n, address: { sending: false } })
+    expect(target.get()).toMatchObject({ held: 20n * 10n ** 18n, address: { sending: false } })
     unsubscribe()
   })
 })

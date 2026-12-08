@@ -3,25 +3,38 @@
  * to the ask itself, never to what is left of it.
  */
 import { formatUnits } from "viem"
+import { swappedFloor } from "@obsidion/front-core/headless"
 import type { DepositTarget } from "../../sipa/depositTarget"
 
 /**
- * What a bridge-in to a target's address lands, decimal in a coin of `decimals.coin`, and the fee
- * its sweep takes, decimal in the settlement coin. It lands the whole ask, rounded up so it never
- * lands short: the sweep floors each coin on its own, and the coin a bridge lands need not be the one
- * the address holds. Undefined until the ask and fee are priced, and once the address holds the ask.
+ * Whether a bridge-in must not pay the target's address now: something holds the address back, or it
+ * already holds the ask.
+ */
+export function targetHeldBack(target: Pick<DepositTarget, "address" | "ask" | "held">): boolean {
+  const { withheld, paused, sending } = target.address
+  const { ask, held } = target
+  return (
+    !!(withheld || paused || sending) || (ask !== undefined && held !== undefined && held >= ask)
+  )
+}
+
+/**
+ * What a bridge-in to a target's address lands and the fee its sweep takes, both decimal in the
+ * settlement coin's dollars, which every landing coin counts one to one. It lands the whole ask: the
+ * sweep floors each coin on its own, and the coin a bridge lands need not be the one the address
+ * holds. A landing that swaps into the settlement coin is judged on the least the swap may settle, so
+ * it lands at least the floor that swap needs. The amount rounds up to the cent. Undefined until the
+ * ask and fee are priced. `decimals` is the settlement coin's.
  */
 export function targetBridge(
-  target: Pick<DepositTarget, "ask" | "fee" | "held">,
-  decimals: { coin: number; settlement: number },
+  target: Pick<DepositTarget, "ask" | "fee" | "floor">,
+  decimals: number,
 ): { amount: string; fee: string } | undefined {
-  const { ask, fee, held } = target
+  const { ask, fee, floor } = target
   if (ask === undefined || fee === undefined) return undefined
-  if (held !== undefined && held >= ask) return undefined
-  const unit = 10n ** BigInt(decimals.settlement)
-  const landed = (ask * 10n ** BigInt(decimals.coin) + unit - 1n) / unit
-  return {
-    amount: formatUnits(landed, decimals.coin),
-    fee: formatUnits(fee, decimals.settlement),
-  }
+  const swapped = floor === undefined ? 0n : swappedFloor(floor)
+  const settled = swapped > ask ? swapped : ask
+  const cent = 10n ** BigInt(decimals - 2)
+  const landed = ((settled + cent - 1n) / cent) * cent
+  return { amount: formatUnits(landed, decimals), fee: formatUnits(fee, decimals) }
 }

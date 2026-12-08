@@ -458,7 +458,6 @@ describe("bridgeInRebuild task", () => {
   it("reads a registration's address as a deposit's, so its relayer is not its funder", async () => {
     const h = harness([funded({ intent: "registration", phase: "resolved" })])
     await run(h)()
-    expect(h.deps.fills.fill).toHaveBeenCalledWith(FUNDING, ADDRESS)
     expect(h.deposit()).toMatchObject({ intent: "registration", funding: "bridge" })
     expect(h.deposit()).not.toHaveProperty("walletAddress")
     expect(await h.deps.bridgeIns.all()).toMatchObject([

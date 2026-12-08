@@ -64,6 +64,12 @@ export function settledBalance(
   return (amount * (10_000n - SIPA_SWAP_MAX_SLIPPAGE_BPS)) / 10_000n
 }
 
+/** The least a swapped token must hold, in row units, for {@link settledBalance} to reach `floor`. */
+export function swappedFloor(floor: bigint): bigint {
+  const kept = 10_000n - SIPA_SWAP_MAX_SLIPPAGE_BPS
+  return (floor * 10_000n + kept - 1n) / kept
+}
+
 /** A token a SIPA may hold, priced on the row its sweep settles on. */
 export interface SipaFundingRoute {
   token: SipaFundingToken

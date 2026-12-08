@@ -1,4 +1,5 @@
 import type { BridgeInRecord } from "../../core/services/crossChain/types"
+import { bridgeInPaying } from "./bridgeIns"
 import type { SipaDeposit } from "./sipaDeposits"
 
 /** A plain deposit or a registration's, either of which a bridge may have funded. */
@@ -30,16 +31,20 @@ export const depositFunder = (
     : record.fundingFromAddress ?? record.walletAddress
 
 /**
- * Who sent a registration's deposit: `from`, the sender of the first transfer into its address,
- * unless that transfer was a bridge's fill, which a relayer sent. Then the bridge-in that filled it
- * names the depositor. Unknown while the funding is unread.
+ * Who sent the deposit to a registration's `address`: the depositor of a bridge-in from this wallet
+ * that pays it, else `from`, the sender of the first transfer into it, unless that transfer was a
+ * bridge's fill, which a relayer sent. Then the bridge-in that filled it names the depositor. Unknown
+ * while the funding is unread.
  */
 export function registrationFunder(
   from: string,
+  address: string,
   deposit: Pick<SipaDeposit, "intent" | "direct" | "funding" | "fundingTxHash"> | undefined,
-  bridgeIns: readonly Pick<BridgeInRecord, "fillTxHash" | "depositor">[],
+  bridgeIns: readonly BridgeInRecord[],
   readsFills: boolean,
 ): string | undefined {
+  const paying = bridgeInPaying(bridgeIns, address)
+  if (paying) return paying.depositor
   if (!readsFills) return from
   if (!deposit || fundingUnread(deposit, readsFills)) return undefined
   if (deposit.funding !== "bridge") return from

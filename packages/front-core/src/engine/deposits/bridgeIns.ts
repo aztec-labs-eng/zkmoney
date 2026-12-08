@@ -183,8 +183,8 @@ export const bridgePaymentHold = (
   )?.id
 
 /**
- * How long a fill may land before its address shows it: the address's balance is read every few
- * seconds while a screen watches it.
+ * How long a fill may take to show at its address: the address's balance is read every few seconds
+ * while a screen watches it.
  */
 export const FILL_SHOWN_MS = 2 * 60_000
 
