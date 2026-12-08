@@ -89,8 +89,11 @@ export type * from "./protocol/withdraw"
  * Version 27 adds `reportPageLoss`, which reports a page the phone ended while the kept account opened.
  * Version 28 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
  * the `savingsMove` Activity item, a move between the wallet and Savings.
+ * Version 32 drops the `tagPurchase` Activity item: a deposit that registered the account's @tag
+ * is one row with what reached the balance, as the web's activity is since main's #5093. Versions
+ * 29 to 31 were held by open PRs when it landed.
  */
-export type ProtocolVersion = 28
+export type ProtocolVersion = 32
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
