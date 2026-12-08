@@ -14,12 +14,17 @@ export type Tab =
 
 /**
  * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Every other page,
- * Activity included, opens over the tab it was opened from.
+ * Activity included, opens over the tab it was opened from. Savings shows while the page says so.
  */
-export type BarTab = "accounts" | "wallet"
+export type BarTab = "accounts" | "wallet" | "savings"
 
 /** Whether `tab` is one of the tab bar's, whose page has no page under it. */
-export const isBarTab = (tab: Tab): tab is BarTab => tab === "accounts" || tab === "wallet"
+export const isBarTab = (tab: Tab): tab is BarTab =>
+  tab === "accounts" || tab === "wallet" || tab === "savings"
+
+/** The tab bar's tabs in its order: Savings last, while it shows. */
+export const barTabs = (savings: boolean): readonly BarTab[] =>
+  savings ? ["accounts", "wallet", "savings"] : ["accounts", "wallet"]
 
 /** A page that Contacts opens over. Requests opens over Contacts alone. */
 export type Opener = Exclude<Tab, "contacts" | "requests">

@@ -8,8 +8,11 @@ import { themedStyles, usePalette } from "./theme"
 export interface StatusPillProps {
   label: string
   icon?: IconName
-  /** The words' and the icon's color: `warn` for a wait, `bad` for a failure. */
-  tone?: "control" | "warn" | "bad"
+  /**
+   * The words' and the icon's color: `warn` for a wait, `bad` for a failure. `pending`, money on its
+   * way, takes an activity row's pending badge colors, its fill included.
+   */
+  tone?: "control" | "warn" | "bad" | "pending"
   /** What it says still runs: a spinner leads, in the icon's place. */
   busy?: boolean
 }
@@ -17,10 +20,20 @@ export interface StatusPillProps {
 /** A capsule of status, Pill's with an icon or a spinner before its words: Connecting to zk.money. */
 export function StatusPill({ label, icon, tone = "control", busy }: StatusPillProps) {
   const styles = useStyles()
-  const { color } = usePalette()
-  const ink = tone === "control" ? color.textSecondary : color[tone]
+  const { color, tone: tones } = usePalette()
+  const ink =
+    tone === "control"
+      ? color.textSecondary
+      : tone === "pending"
+      ? tones.pending.glyph
+      : color[tone]
   return (
-    <View style={styles.pill} accessible accessibilityLabel={label} accessibilityState={{ busy }}>
+    <View
+      style={[styles.pill, tone === "pending" && { backgroundColor: tones.pending.fill }]}
+      accessible
+      accessibilityLabel={label}
+      accessibilityState={{ busy }}
+    >
       {busy ? (
         <GradientSpinner size={size.badgeLeadIcon} />
       ) : (
