@@ -288,7 +288,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       nodeUrl: ctx.nodeUrl,
       links: ctx.page.platform.links,
       contacts: book,
-      readsFills: readsBridgeFills(ctx.page.config),
+      // Until the features document is read, the page can't tell a bridge's fill from a transfer.
+      readsFills: readsBridgeFills(ctx.page.config) || ctx.page.config.featuresUnread,
       ensName: ctx.page.chain.ensName,
       clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { readFeatures } from "../src/app/features"
+import { bootFeatures } from "../src/app/features"
 
 const SPOKE_POOL = `0x${"a2".repeat(20)}`
 const PROFILE = "https://cdn.test/profiles/v1/current.json"
@@ -39,31 +39,39 @@ const serving =
     })
   }
 
-describe("readFeatures", () => {
+describe("bootFeatures", () => {
+  const FEATURES_URL = "https://cdn.test/features/v1/current.json"
+  const boot = (
+    fetchImpl: typeof fetch,
+    profileUrl = PROFILE,
+    expected: { profileId: string; network: "testnet" } = EXPECTED,
+  ) => {
+    const warnings: string[] = []
+    const booted = bootFeatures({ profileUrl, expected, fetchImpl }, (w) => warnings.push(w))
+    return booted.then((read) => ({ ...read, warnings }))
+  }
+
   it("reads the bridge's spoke pool from the features document beside the profile", async () => {
     const asked: string[] = []
-    const warnings: string[] = []
-    const features = await readFeatures(
-      PROFILE,
-      EXPECTED,
-      (w) => warnings.push(w),
-      serving({ "https://cdn.test/features/v1/current.json": document }, asked),
-    )
-    expect(asked).toEqual(["https://cdn.test/features/v1/current.json"])
-    expect(features.across?.spokePool).toBe(SPOKE_POOL)
-    expect(warnings).toEqual([])
+    const booted = await boot(serving({ [FEATURES_URL]: document }, asked))
+    expect(asked).toEqual([FEATURES_URL])
+    expect(booted).toMatchObject({ unread: false, warnings: [] })
+    expect(booted.features.across?.spokePool).toBe(SPOKE_POOL)
   })
 
-  it("turns every feature off, and says so, when the document is unreachable or another profile's", async () => {
-    const warnings: string[] = []
-    const warn = (w: string) => warnings.push(w)
-    expect(await readFeatures(PROFILE, EXPECTED, warn, serving({}))).toEqual({})
-    const otherProfile = { "https://cdn.test/features/v1/current.json": document }
-    const other = { ...EXPECTED, profileId: "mock-other-v1" }
-    expect(await readFeatures(PROFILE, other, warn, serving(otherProfile))).toEqual({})
-    expect(await readFeatures("https://cdn.test/wallet.json", EXPECTED, warn, serving({}))).toEqual(
-      {},
-    )
-    expect(warnings).toHaveLength(3)
+  it("turns every feature off when the store is unreachable, and says a bridge may have sent a deposit", async () => {
+    const booted = await boot(serving({}))
+    expect(booted).toMatchObject({ features: {}, unread: true })
+    expect(booted.warnings).toHaveLength(1)
+  })
+
+  it("turns every feature off for another profile's document or a profile with none beside it", async () => {
+    const other = await boot(serving({ [FEATURES_URL]: document }), PROFILE, {
+      ...EXPECTED,
+      profileId: "mock-other-v1",
+    })
+    expect(other).toMatchObject({ features: {}, unread: false })
+    const none = await boot(serving({}), "https://cdn.test/wallet.json")
+    expect(none).toMatchObject({ features: {}, unread: false })
   })
 })

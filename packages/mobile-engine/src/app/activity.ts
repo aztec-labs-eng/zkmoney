@@ -2,7 +2,7 @@
 import type { Network } from "@obsidion/core/constants"
 import {
   chainSeconds,
-  depositFunder,
+  depositSender,
   derived,
   fulfillingReceive,
   isZeroAddress,
@@ -259,20 +259,15 @@ function fundingTx(record: SipaDeposit): Pick<ActivityItem, "tx"> {
   return hash && url ? { tx: { hash, url } } : {}
 }
 
-/**
- * The wallet that sent a deposit, as the web's deposit sheet names it: the depositor of the bridge-in
- * that paid it, else the sender of its funding transfer. None while that funding is unread, and none
- * for a bridge's fill with no bridge-in: a relayer sent its transfer. None for an address nobody
- * funded, and none for a direct migration deposit, which the upgrade made.
- */
+/** The wallet that sent a deposit, as the web names it. None for an address nobody funded. */
 function depositWallet(
   item: Extract<FeedItem, { kind: "deposit" }>,
   readsFills: boolean,
 ): string | undefined {
   const { record, bridgeIn } = item
-  if (record.phase === "resolved") return undefined
-  if (bridgeIn) return bridgeIn.depositor
-  return record.direct ? undefined : depositFunder(record, readsFills)
+  return record.phase === "resolved"
+    ? undefined
+    : depositSender(record, bridgeIn, readsFills)?.address
 }
 
 /** The Ethereum wallets the activity names: who sent each deposit, and each withdrawal's recipient. */

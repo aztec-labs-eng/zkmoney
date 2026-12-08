@@ -16,6 +16,7 @@ import {
   chainClock,
   claimReversalReports,
   ensContactNames,
+  l1EnsClient,
   createClaims,
   createXmtpCatchUp,
   derived,
@@ -216,14 +217,17 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
  * `profile` names and orders the tokens a deposit address takes, the vaults its Savings portals
  * define, and the holdings Savings lists, with each holding's words, as the profile has them. Its
- * `features` are the features document's, which name the bridge whose fills fund a deposit.
+ * `features` are the features document's, which name the bridge whose fills fund a deposit, and
+ * `featuresUnread` says that document's store could not be reached.
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
  */
 export function mobilePage(
   page: Page,
-  profile: Pick<DepositTokensConfig, "assets" | "portals"> & SavingsProfile & FillDetectorConfig,
+  profile: Pick<DepositTokensConfig, "assets" | "portals"> &
+    SavingsProfile &
+    FillDetectorConfig & { featuresUnread: boolean },
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
   screener: AddressScreener,
@@ -236,9 +240,7 @@ export function mobilePage(
       client: page.chain.l1Client,
       now,
       bridgeChainClient: refuse("bridge chain"),
-      // As the web's: the L1 names its wallets where its chain has ENS.
-      ensClient: () =>
-        config.l1Chain.contracts?.ensUniversalResolver ? page.chain.l1Client() : null,
+      ensClient: () => l1EnsClient(config),
       recordedRowToken: refuse("recorded SIPA row"),
     },
     page.chain,

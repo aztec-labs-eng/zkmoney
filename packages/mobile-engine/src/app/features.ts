@@ -1,32 +1,41 @@
 // The features document the page boots with.
 import {
-  featuresUrlOf,
-  fetchFeaturesDocument,
+  loadWalletFeatures,
   type Features,
-  type ProfileNetwork,
+  type LoadWalletFeaturesInput,
 } from "@obsidion/config-client"
 
+/** How long the boot waits for the features document. */
+export const FEATURES_TIMEOUT_MS = 5_000
+
+/** The features the page runs with, and whether it could not tell which the profile names. */
+export interface BootFeatures {
+  features: Features
+  /**
+   * The document's store could not be reached, so whether the profile names a bridge is unknown.
+   * A deposit then names no wallet until its funding is read: a bridge's relayer may have sent it.
+   */
+  unread: boolean
+}
+
 /**
- * The features document beside the profile, as the web wallet reads it. The app bakes no copy, so a
- * failed read turns every feature off and the boot goes on.
+ * The features document beside the profile, read as the web reads it. The app bakes no copy, so a
+ * failed read turns every feature off, and the boot goes on.
  */
-export async function readFeatures(
-  profileUrl: string,
-  expected: { profileId: string; network: ProfileNetwork },
+export async function bootFeatures(
+  input: Omit<LoadWalletFeaturesInput, "baked" | "forceBaked">,
   warn: (message: string) => void,
-  fetchImpl?: typeof fetch,
-): Promise<Features> {
-  const url = featuresUrlOf(profileUrl)
-  if (!url) {
-    warn(`no features document beside ${profileUrl}: every feature is off`)
-    return {}
-  }
+): Promise<BootFeatures> {
   try {
-    const { features, rejected } = await fetchFeaturesDocument(url, { expected, fetchImpl })
+    const { features, issue, rejected } = await loadWalletFeatures({
+      timeoutMs: FEATURES_TIMEOUT_MS,
+      ...input,
+    })
+    if (issue) warn(`features document not read (${issue.code}): every feature is off`)
     for (const { id, reason } of rejected) warn(`feature ${id} is off: ${reason}`)
-    return features
+    return { features, unread: issue?.code === "UNREACHABLE" }
   } catch (e) {
     warn(`features document not read, every feature is off: ${String(e)}`)
-    return {}
+    return { features: {}, unread: true }
   }
 }

@@ -105,6 +105,7 @@ describe("mobilePage", () => {
       holdings: ["steakusdc"],
       holdingCopy: {},
       features: {},
+      featuresUnread: false,
     }
     const { chain } = mobilePage(page, profile, "1", {} as never, {} as never)
     const { holdings } = await chain.holdings.read()
@@ -128,7 +129,13 @@ describe("mobilePage", () => {
       holdingCopy: {},
     }
     const configOf = (features: { across?: { spokePool?: string } }) =>
-      mobilePage(page, { ...profile, features }, "1", {} as never, {} as never).config
+      mobilePage(
+        page,
+        { ...profile, features, featuresUnread: false },
+        "1",
+        {} as never,
+        {} as never,
+      ).config
     expect(readsBridgeFills(configOf({ across: { spokePool: address("5c") } }))).toBe(true)
     expect(readsBridgeFills(configOf({}))).toBe(false)
   })

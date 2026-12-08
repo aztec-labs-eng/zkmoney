@@ -29,7 +29,7 @@ import { mobilePlatform, refuse } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
-import { readFeatures } from "./features"
+import { bootFeatures } from "./features"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
 import { heardTurns } from "./sendTurns"
@@ -75,9 +75,8 @@ export async function bootWallet(
   })
   const oxide = assertProfilePolicy(profile, network)
   // Read beside the node and L1 checks, so the requests overlap.
-  const features = readFeatures(
-    profileUrl,
-    { profileId: profile.profile.profileId, network },
+  const features = bootFeatures(
+    { profileUrl, expected: { profileId: profile.profile.profileId, network } },
     (message) => log.warn(message),
   )
   const { portal } = oxide
@@ -182,6 +181,7 @@ export async function bootWallet(
       ),
     )
     const wallet = await engine.wallet.ready()
+    const { features: served, unread: featuresUnread } = await features
     const shared = mobilePage(
       engine,
       {
@@ -189,7 +189,8 @@ export async function bootWallet(
         portals: profile.version.portals,
         holdings: profile.version.holdings,
         holdingCopy: profile.version.holdingCopy ?? {},
-        features: await features,
+        features: served,
+        featuresUnread,
       },
       profile.profile.shared.rollupVersion,
       node,
