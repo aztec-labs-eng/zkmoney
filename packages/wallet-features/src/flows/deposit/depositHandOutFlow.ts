@@ -23,7 +23,10 @@ export const PUBLISHING_LIMIT = 2
 
 interface HandOut {
   address?: ShownAddress
-  /** The hand-out in flight, and the most it may derive: limit 0 reads the pool only. */
+  /**
+   * The hand-out in flight, and the most it may derive: limit 0 reads the pool only. Unset while a
+   * hand-out waits on the rail.
+   */
   running?: { limit: number; run: Promise<boolean> }
   /** Refused while too many shown addresses still publish. */
   capped: boolean
@@ -171,7 +174,8 @@ export function openDepositHandOutFlow(
     const { handle, addresses, verified } = source()
     const on = rail.get()
     if (railWaits(on)) {
-      set({ waiting: Math.max(state.get().waiting ?? limit, limit) })
+      // A hand-out chained on a settled run lets it go, so the rail's change can wake it.
+      set({ running: undefined, waiting: Math.max(state.get().waiting ?? limit, limit) })
       return screen?.aborted ? Promise.resolve(false) : awaitRail()
     }
     if (on.kind === "verified") {
@@ -199,7 +203,8 @@ export function openDepositHandOutFlow(
 
   /**
    * The held address, else one from the pool, else, past limit 0, a fresh one. A call that may derive
-   * more than the run in flight holds the hand-out from then until its own run starts.
+   * more than the run in flight holds the hand-out from then until its own run starts or it waits
+   * on the rail.
    */
   const handOut = (limit = PUBLISHING_LIMIT): Promise<boolean> => {
     const { address, running } = state.get()

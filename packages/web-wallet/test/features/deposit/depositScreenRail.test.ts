@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 import { pinnedOxideDeployment, type SipaIntentName } from "@obsidion/core/oxide"
 import type { HeldCredential } from "@obsidion/sdk"
 import {
@@ -346,6 +347,25 @@ describe("the deposit screen's rail", () => {
     const left = gone.flow.handOut.handOut()
     gone.abort.abort()
     await expect(left).resolves.toBe(false)
+  })
+
+  it("settles a tap during the open's pool read with the verified address once it is ready", async () => {
+    let refuse!: (e: unknown) => void
+    const addresses = {
+      depositAddress: vi.fn(() => new Promise<DepositAddress>((_, reject) => (refuse = reject))),
+    }
+    const { flow, records } = screen(verifiedRail(), { addresses })
+    expect(flow.handOut.state.get().running).toBeDefined()
+    records.set({ records: [pooled("authorizing")] })
+    const tapped = flow.handOut.handOut()
+    // The plain pool is empty.
+    refuse(new WalletError("deposit.addressesPublishing"))
+    await settled()
+
+    records.set({ records: [pooled("ready")] })
+
+    await vi.waitFor(() => expect(shownAddress(flow)).toBe(VERIFIED))
+    await expect(tapped).resolves.toBe(true)
   })
 
   it("quotes a shown verified address in the coin sent, on its own rail", async () => {
