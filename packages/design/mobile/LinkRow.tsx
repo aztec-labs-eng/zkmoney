@@ -8,8 +8,9 @@ export interface LinkRowProps {
 }
 
 /**
- * How far a link's tap target reaches past its text: around one line of micro text, the 44 points
- * Apple asks for. Wrapped lines sit as far apart, so no link's reach covers another link's text.
+ * How far a link's tap target reaches past its text. Above and below one line of micro text, it
+ * makes the link at least the 44 points tall Apple asks for. Wrapped lines sit twice as far apart,
+ * so the reaches of two links meet between them instead of overlapping.
  */
 const REACH = { x: space[8], y: space[16] }
 
@@ -40,6 +41,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "center",
     columnGap: space[24],
-    rowGap: REACH.y,
+    rowGap: REACH.y * 2,
   },
 })
