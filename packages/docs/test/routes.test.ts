@@ -19,6 +19,7 @@ const EXPECTED_ROUTES = [
   "/docs",
   ...(FAQ_LIVE ? ["/docs/faq"] : []),
   "/docs/get-started",
+  "/docs/passkeys",
   "/docs/deposit",
   "/docs/receive-and-send",
   "/docs/withdraw",
@@ -26,7 +27,6 @@ const EXPECTED_ROUTES = [
   "/docs/settings",
   "/docs/limits",
   "/docs/trust",
-  "/docs/passkeys",
   "/docs/privacy",
   "/docs/exit",
   "/docs/glossary",
@@ -42,11 +42,19 @@ const EXPECTED_NAV = [
   { group: "Overview", labels: ["Overview", ...(FAQ_LIVE ? ["FAQ"] : [])] },
   {
     group: "Using zk.money",
-    labels: ["Get started", "Deposit", "Receive and send", "Withdraw", "Savings", "Settings"],
+    labels: [
+      "Get started",
+      "Passkeys",
+      "Deposit",
+      "Receive and send",
+      "Withdraw",
+      "Savings",
+      "Settings",
+    ],
   },
   {
     group: "About the system",
-    labels: ["Limits", "Trust model", "Passkeys", "Privacy", "Exiting zk.money", "Glossary"],
+    labels: ["Limits", "Trust model", "Privacy", "Exiting zk.money", "Glossary"],
   },
   {
     group: "Run zk.money locally",

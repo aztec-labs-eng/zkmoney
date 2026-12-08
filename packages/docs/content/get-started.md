@@ -6,16 +6,16 @@ You can think of your account as consisting of a passkey and a tag name, like `b
 
 A passkey is a credential that your device or password manager holds. You unlock it with your face,
 your fingerprint, a PIN, or a security key. It is what proves the wallet is yours, and it should
-never be given out. It gives you two keys, one for your funds and one for your privacy; see
-[Your two keys](/docs/passkeys#two-keys).
+never be given out. It unlocks a signing key for your funds and a secret key for your privacy; see
+[Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
 
 zk.money works with a passkey saved in Apple Passwords, Google Password Manager, 1Password or
 Proton Pass, in Windows Hello on Windows 11, in Samsung Pass when you sign up on a Samsung Galaxy
 phone, or kept on a YubiKey 5, Trezor or Ledger security key. [Passkeys](/docs/passkeys) explains how to reach yours on each device and what to do
 when it does not work.
 
-If you lose every device and credential that can produce your passkey, you lose the wallet. There is
-no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
+If you lose your passkey and have no [backup passkey](/docs/passkeys#backup-passkeys), you lose the
+wallet. There is no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
 
 ## Your tag
 
@@ -62,10 +62,12 @@ Reserved names are the only exception. Every other tag is first come, first serv
    later, or 1Password), your phone through a QR code, or a security key. See
    [Reaching your passkey](/docs/passkeys#reaching-your-passkey). On a phone, you confirm with your
    face or fingerprint, or tap your security key.
-4. You send the first deposit zk.money asks for, in USDC, USDT or DAI, and pay the Ethereum
+4. zk.money offers an optional [backup passkey](/docs/passkeys#backup-passkeys): a second passkey,
+   that also opens your wallet.
+5. You send the first deposit zk.money asks for, in USDC, USDT or DAI, and pay the Ethereum
    network fee on it. Before you send, the deposit screen shows what it covers: the tag price
    (**Waived** for a free tag), the network funding and your opening balance.
-5. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
+6. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
    it takes longer.
 
 ## Troubleshooting failed sign-ups
@@ -90,7 +92,8 @@ Keeping your passkey is keeping your wallet. No one in the system can restore it
 Do these things today:
 
 - Make sure your passkey provider syncs your passkey to more than one device.
-- If your passkey is on a security key, keep the key safe. It holds the only copy.
+- Add a [backup passkey](/docs/passkeys#backup-passkeys), kept somewhere other than your first one.
+  This matters most when your passkey is on a security key, which holds its only copy.
 - Test the sign-in on a second device before you put in a large amount.
 - Keep your passkey provider account safe. That account is now the root of your wallet.
 

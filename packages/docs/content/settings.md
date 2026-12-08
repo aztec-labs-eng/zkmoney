@@ -41,7 +41,7 @@ or sent ETH there.
    version**. Choose **Continue**. zk.money checks that the address is one of this wallet's deposit
    addresses and that it holds that token.
 2. **Enter the Ethereum address that should receive the funds**, and connect the Ethereum wallet
-   that will pay the gas. On zk.money Desktop, the app opens a page in your regular browser for
+   that will pay the gas. zk.money Desktop opens a page in your regular browser for
    this step; see [How to run the desktop app](/docs/desktop).
 3. **Confirm the transaction in your Ethereum wallet.** The recovery moves the token you
    named, and any token zk.money accepts for deposits that is still at the address, in one
@@ -89,4 +89,4 @@ What may not come back:
 - **Settings** on this browser, including the requests toggle above and any custom endpoints,
   return to their defaults.
 
-On zk.money Desktop, deleting the app's data folder has the same effect.
+On zk.money Desktop, deleting the desktop app's data folder has the same effect.
