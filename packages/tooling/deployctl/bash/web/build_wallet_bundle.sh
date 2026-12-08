@@ -25,6 +25,14 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export VITE_NODE_URL="${NODE_URL:?Set NODE_URL or PLYG_V6_NODE_URL for playground}"
   export VITE_V5_ARCHIVE_NODE_URL="${V5_ARCHIVE_NODE_URL:?Set V5_ARCHIVE_NODE_URL or PLYG_V5_ARCHIVE_NODE_URL for playground}"
   export VITE_ZKMONEY_API_URL=""
+  # A card sandbox this deployment's wallet calls across origins (docs/named-deployments.md).
+  if [ "${PLYG_CARD_ENABLED:-}" = true ]; then
+    export VITE_CARD_ENABLED=true VITE_CARD_SANDBOX=true
+    export VITE_CARD_API_URL="${PLYG_CARD_API_URL:?Set PLYG_CARD_API_URL with PLYG_CARD_ENABLED}"
+    export VITE_CARD_CONTROL_URL="${PLYG_CARD_CONTROL_URL:-}"
+    export VITE_CARD_REGISTRY="${PLYG_CARD_REGISTRY:-}"
+    export VITE_CARD_SERVICE_ACCOUNT="${PLYG_CARD_SERVICE_ACCOUNT:-}"
+  fi
 fi
 DIST="packages/web-wallet/dist"
 SOURCE_MAPS="packages/web-wallet/dist-source-maps"

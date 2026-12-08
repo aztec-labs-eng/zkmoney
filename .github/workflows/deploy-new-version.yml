@@ -59,6 +59,23 @@ on:
         required: false
         type: boolean
         default: false
+      # A playground wallet's card sandbox (build_wallet_bundle.sh); no other target reads these.
+      card_enabled:
+        required: false
+        type: boolean
+        default: false
+      card_api_url:
+        required: false
+        type: string
+      card_control_url:
+        required: false
+        type: string
+      card_registry:
+        required: false
+        type: string
+      card_service_account:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       target:
@@ -330,6 +347,12 @@ jobs:
             ${{ inputs.target == 'prod' && 'production' || startsWith(inputs.target, 'playground/')
             && 'playground' || inputs.target }}
           VITE_APP_VERSION: ${{ github.sha }}
+          # A playground wallet's card sandbox; build_wallet_bundle.sh bakes it for playground alone.
+          PLYG_CARD_ENABLED: ${{ inputs.card_enabled }}
+          PLYG_CARD_API_URL: ${{ inputs.card_api_url }}
+          PLYG_CARD_CONTROL_URL: ${{ inputs.card_control_url }}
+          PLYG_CARD_REGISTRY: ${{ inputs.card_registry }}
+          PLYG_CARD_SERVICE_ACCOUNT: ${{ inputs.card_service_account }}
           # Contract artifacts ship without their debug data (vite.config.ts).
           STRIP_CONTRACT_DEBUG: "true"
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}

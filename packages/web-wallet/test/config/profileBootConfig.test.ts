@@ -199,6 +199,39 @@ describe("profile mode", () => {
     expect(config.card).toEqual(card)
   })
 
+  it("names a deployed card sandbox by the build's settings, whatever the profile says", async () => {
+    const sandbox = {
+      VITE_CARD_ENABLED: "true",
+      VITE_CARD_SANDBOX: "true",
+      VITE_CARD_API_URL: "https://card-api.example/",
+      VITE_CARD_CONTROL_URL: "https://card-control.example",
+      VITE_CARD_REGISTRY: "",
+      VITE_CARD_SERVICE_ACCOUNT: "",
+    }
+    const cardOf = async (env: Record<string, string>) =>
+      (await boot({ ...PROFILE_ENV, ...env }, serve(sandboxProfile()))).config.card
+    const deployed = {
+      cardholderApiUrl: "https://card-api.example",
+      cardVaultsUrl: "https://card-api.example/card",
+      waitlistUrl: "https://card-api.example",
+      sandbox: true,
+      controlUrl: "https://card-control.example",
+    }
+    expect(await cardOf(sandbox)).toEqual(deployed)
+    const vault = { registry: `0x${"1".repeat(64)}`, cardServiceAccount: `0x${"2".repeat(64)}` }
+    expect(
+      await cardOf({
+        ...sandbox,
+        VITE_CARD_REGISTRY: vault.registry,
+        VITE_CARD_SERVICE_ACCOUNT: vault.cardServiceAccount,
+      }),
+    ).toEqual({ ...deployed, vault })
+    // Neither the card flag alone nor the sandbox settings without it show the card program.
+    expect(await cardOf({ ...sandbox, VITE_CARD_SANDBOX: "" })).toBeUndefined()
+    expect(await cardOf({ ...sandbox, VITE_CARD_ENABLED: "" })).toBeUndefined()
+    expect(await cardOf({ ...sandbox, VITE_CARD_API_URL: "" })).toBeUndefined()
+  })
+
   it("gives the card vault addresses only when the profile names both", async () => {
     const registry = `0x${"1".repeat(64)}`
     const cardServiceAccount = `0x${"2".repeat(64)}`

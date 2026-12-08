@@ -11,9 +11,12 @@ import { useSession } from "../../../session/session"
 import styles from "../card.module.css"
 import copy from "./CardSandboxTools.copy"
 
-/** The control routes of the false card provider (vendor/zkmoney-card), at the dev server's mount. */
-async function control(path: string, body: object): Promise<Record<string, unknown>> {
-  const response = await fetch(`/svc/card-control${path}`, {
+/** The dev server's mount of the control routes, for a profile's local sandbox. */
+const CONTROL_MOUNT = "/svc/card-control"
+
+/** One control route of the false card provider (vendor/zkmoney-card), under `origin`. */
+async function post(origin: string, path: string, body: object): Promise<Record<string, unknown>> {
+  const response = await fetch(`${origin}${path}`, {
     method: "POST",
     body: JSON.stringify(body),
   })
@@ -49,6 +52,8 @@ export function CardSandboxTools({
   current: Card | undefined
 }) {
   const { page } = useSession()
+  const control = (path: string, body: object) =>
+    post(page.config.card?.controlUrl ?? CONTROL_MOUNT, path, body)
   const device = useStore(page.device)
   const step = useStore(flow.state, (s) => s.step)
   const verifying = useStore(flow.state, (s) => s.busy === "verify")

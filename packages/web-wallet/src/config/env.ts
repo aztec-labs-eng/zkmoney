@@ -149,7 +149,7 @@ export type WebWalletConfig = {
   portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
-  /** The card program. Absent unless `VITE_CARD_ENABLED=true` and the profile names a cardholder API. */
+  /** The card program. Absent unless `VITE_CARD_ENABLED=true` and the profile or the build names a cardholder API. */
   card?: CardConfig
 }
 
@@ -158,8 +158,10 @@ export interface CardConfig {
   cardholderApiUrl: string
   cardVaultsUrl: string
   waitlistUrl: string
-  /** The local sandbox's services: the wallet names its caller with the sandbox header. */
+  /** A card sandbox's services: the wallet names its caller with the sandbox header. */
   sandbox: boolean
+  /** The control routes of a deployed card sandbox. Absent: the dev server's `/svc/card-control` mount. */
+  controlUrl?: string
   /** The Aztec addresses that each card vault needs. Absent: the profile names none. */
   vault?: { registry: string; cardServiceAccount: string }
 }
@@ -504,15 +506,20 @@ function customDigest({ url, provenance }: { url: string; provenance: EndpointPr
   return provenance.isDefault ? undefined : endpointDigest(tryNormalizeEndpoint(url) ?? url)
 }
 
-/** The card program, behind the build flag `VITE_CARD_ENABLED` (off by default) and the profile's three card services. */
+/**
+ * The card program, behind the build flag `VITE_CARD_ENABLED` (off by default). The profile names its
+ * three card services; a build with `VITE_CARD_SANDBOX=true` names a deployed card sandbox instead.
+ */
 function cardConfig(
   env: Record<string, string | undefined>,
   boot: WalletProfileBoot,
 ): CardConfig | undefined {
+  if (env.VITE_CARD_ENABLED !== "true") return undefined
+  const deployed = deployedCardSandbox(env)
+  if (deployed) return deployed
   const { cardholderApiUrl, cardVaultsUrl, waitlistUrl, cardSandbox, cardRegistry } = boot.version
   const { cardServiceAccount } = boot.version
-  if (env.VITE_CARD_ENABLED !== "true" || !cardholderApiUrl || !cardVaultsUrl || !waitlistUrl)
-    return undefined
+  if (!cardholderApiUrl || !cardVaultsUrl || !waitlistUrl) return undefined
   return {
     cardholderApiUrl: sameOrigin(cardholderApiUrl, "/svc/card"),
     cardVaultsUrl: sameOrigin(cardVaultsUrl, "/svc/card-vaults"),
@@ -520,6 +527,36 @@ function cardConfig(
     sandbox: cardSandbox === true,
     ...(cardRegistry &&
       cardServiceAccount && { vault: { registry: cardRegistry, cardServiceAccount } }),
+  }
+}
+
+/**
+ * A deployed card sandbox, which a playground build names by `VITE_CARD_SANDBOX=true` and the origin
+ * of its cardholder API. The page calls it across origins, so the sandbox must allow the wallet's
+ * origin. Its API also registers vaults, under `/card`, and it has no waitlist: a join there fails.
+ * Mainnet refuses the setting, since the sandbox trusts the address a caller names.
+ */
+function deployedCardSandbox(env: Record<string, string | undefined>): CardConfig | undefined {
+  if (env.VITE_CARD_SANDBOX !== "true") return undefined
+  if (resolveNetwork(env) === Network.MAINNET) {
+    throw new WalletError(
+      "config.invalid",
+      "VITE_CARD_SANDBOX=true names callers by the sandbox header — not valid on mainnet",
+    )
+  }
+  const origin = (url: string | undefined) => (url ? new URL(url).origin : undefined)
+  const api = origin(env.VITE_CARD_API_URL)
+  if (!api) return undefined
+  const control = origin(env.VITE_CARD_CONTROL_URL)
+  const registry = env.VITE_CARD_REGISTRY
+  const cardServiceAccount = env.VITE_CARD_SERVICE_ACCOUNT
+  return {
+    cardholderApiUrl: api,
+    cardVaultsUrl: `${api}/card`,
+    waitlistUrl: api,
+    sandbox: true,
+    ...(control && { controlUrl: control }),
+    ...(registry && cardServiceAccount && { vault: { registry, cardServiceAccount } }),
   }
 }
 

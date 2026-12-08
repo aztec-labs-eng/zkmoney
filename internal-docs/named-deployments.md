@@ -59,6 +59,10 @@ Workstation commands use the same scripts. Export `MANIFEST_AZTEC_VERSION=v6`, `
 
 Set the playground GitHub environment secret `WEB_WALLET_L1_RPC_URL` to a browser-safe L1 RPC that allows the wallet origin. Workstation builds accept `VITE_L1_RPC_URL` or `WEB_WALLET_L1_RPC_URL`, in that order; without either, they use the target's public RPC fallback. The build and bundle assertion resolve the same browser endpoint. The backend's `common/L1_RPC_URL` stays independent and is never used as a browser fallback.
 
+## Card sandbox
+
+A playground wallet can show the Card section against a deployed card sandbox. Dispatch `Deploy Playground` with `card_enabled` and `card_api_url`, the origin of the sandbox's cardholder API. `card_control_url` names the origin of its control routes, which the Card screen's sandbox tools call. `card_registry` and `card_service_account` are the Aztec addresses each card vault needs; without both, vault calls are refused. The build bakes them as `VITE_CARD_ENABLED`, `VITE_CARD_SANDBOX`, `VITE_CARD_API_URL`, `VITE_CARD_CONTROL_URL`, `VITE_CARD_REGISTRY` and `VITE_CARD_SERVICE_ACCOUNT`; a web-wallet-only run changes them. The wallet calls the sandbox across origins with the sandbox header, so the sandbox must allow the deployment's wallet origin. No other target reads these inputs, and a mainnet build refuses `VITE_CARD_SANDBOX`.
+
 ## Same-origin migration
 
 Deploy and fund a v5 wallet from a v5 source commit. Then deploy v6 with the same deployment name, its v6 Oxide selection, active node, and v5 archive endpoint. The origin, passkey RP, backend data, generated secrets, and infrastructure state remain the same. Generation-specific config profiles and contract recovery state stay separate. The first v6 profile captures an immutable reference to that deployment's promoted v5 profile when present; a fresh deployment starts without a predecessor. Later publishes retain the captured reference.

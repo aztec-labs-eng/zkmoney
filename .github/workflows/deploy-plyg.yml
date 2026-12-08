@@ -41,6 +41,26 @@ on:
       web_wallet:
         type: boolean
         default: true
+      card_enabled:
+        description: "Card flows against a card sandbox (needs card_api_url)"
+        type: boolean
+        default: false
+      card_api_url:
+        description: "Origin of the card sandbox's cardholder API"
+        required: false
+        type: string
+      card_control_url:
+        description: "Origin of the card sandbox's control routes"
+        required: false
+        type: string
+      card_registry:
+        description: "Card registry, an Aztec address (empty: no card vaults)"
+        required: false
+        type: string
+      card_service_account:
+        description: "Card service account, an Aztec address (empty: no card vaults)"
+        required: false
+        type: string
 permissions:
   contents: read
   id-token: write
@@ -59,3 +79,8 @@ jobs:
       contracts: ${{ inputs.contracts }}
       backend: ${{ inputs.backend }}
       web_wallet: ${{ inputs.web_wallet }}
+      card_enabled: ${{ inputs.card_enabled }}
+      card_api_url: ${{ inputs.card_api_url }}
+      card_control_url: ${{ inputs.card_control_url }}
+      card_registry: ${{ inputs.card_registry }}
+      card_service_account: ${{ inputs.card_service_account }}
