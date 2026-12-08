@@ -64,7 +64,6 @@ passkey.
 
 - **Poor** when your only passkey stays on one device, such as a security key.
 - **Good** when your only passkey syncs through a password manager.
-
 - **Excellent** when your account has a backup passkey.
 
 ### Add a backup passkey when you sign up
@@ -102,122 +101,29 @@ Activity.
 
 ## Reaching your passkey
 
-zk.money uses your browser's standard passkey prompt, so it works the same way as on any other site. [passkeys.dev](https://passkeys.dev) explains how passkeys work across devices and security keys. If the prompt goes wrong, see [Problems at sign-up](#sign-up-problems).
+zk.money uses your browser's standard passkey prompt, so it works the same way as on any other site.
+[passkeys.dev](https://passkeys.dev) explains how passkeys work across devices and security keys. If
+the prompt goes wrong, see [Problems at sign-up](#sign-up-problems).
 
 For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
 
-## Problems at sign-up
+### Problems at sign-up
 
-When zk.money refuses a passkey at sign-up, the passkey may already have been saved. See
-[A passkey is left over](#leftover-passkey) before you try again.
+If [zk.money](http://zk.money) refuses your passkey, the message on screen says what went wrong and
+what to try. Most problems have one of these fixes:
 
-### "That passkey provider isn't supported"
+- **Use a supported passkey manager.** See Which passkeys work.
+- **Ignore other password managers.** If one pops up, close it and use your browser's own prompt.
+- **Use your phone.** Choose the phone option and scan the QR code.
+- **Update your browser or device.** On a Mac, sign-up needs Safari 26 or Firefox 139 or later. On
+  an iPhone, it needs iOS 18.4 or later.
 
-The passkey was saved in a manager zk.money does not accept. Pick one from
-[Which passkeys work](#which-passkeys-work) and sign up again. Samsung Pass works only on a Galaxy
-phone: open zk.money there and sign up.
+A refused sign-up may still save a passkey. See A passkey is left over before you try again.
 
-Bitwarden's browser extension answers every passkey request on a computer, whatever you pick, so the
-message says how to keep it out: in the extension's settings, add the site's address the message
-names (for example wallet.zk.money) to Bitwarden's excluded domains, then sign up again. The
-browser's own prompt then opens instead.
+#### Apple Passwords didn't work
 
-### "Use your phone or a security key"
-
-You picked your phone or a security key, and the passkey was saved on the computer instead, often by
-a password manager's browser extension. Sign up again, pick **Your phone** or **Security key**
-(**Your phone or a security key** in Safari and Firefox), and dismiss any password manager that pops
-up on the computer. Where the sheet offers **This computer** or **1Password**, you can pick that
-instead. On Windows or Linux you can also sign up in Google Chrome, which can save the passkey on
-the computer in Google Password Manager. If Bitwarden saved it, see
-["That passkey provider isn't supported"](#provider-refused) for how to keep it out.
-
-### "Save the passkey somewhere else"
-
-You picked **This computer**, **This Mac** or **1Password**, but the manager that took the passkey
-can't hold a wallet's passkey here: Apple Passwords on a Mac on macOS 14 or earlier, which gives no
-secret key at all (update macOS to use it); or a manager the browser didn't name, which is how some
-password managers' browser extensions answer. Sign up again and pick one of the managers the card
-names, dismissing any other password manager's pop-up, or choose **Use my phone**, which brings the
-sheet back with your phone picked. The passkey that was saved stays in that manager; see
-[A passkey is left over](#leftover-passkey).
-
-### "This passkey can't be backed up"
-
-The passkey was saved somewhere that keeps it on one device only, so losing that device would lose
-the wallet. Use a password manager that syncs, or a security key.
-
-### "Try a different passkey manager"
-
-Your passkey manager did not give zk.money your secret key. Use another one from
-[Which passkeys work](#which-passkeys-work).
-
-### "Use this phone or a security key"
-
-You signed up on a phone, and another phone answered. Sign up again and save the passkey on this
-phone, or use a security key you plug in or tap.
-
-### "Keep using the same security key"
-
-You picked a security key, and the passkey came from somewhere else. Sign up again with the key you
-started with, and keep it in place until it finishes.
-
-### "This browser couldn't finish"
-
-The browser did not return everything zk.money needs from your new passkey. Try again, update Safari
-or use Chrome, or sign up on your phone.
-
-### "This device can't use that security key"
-
-The security key gave no secret key on this device. Known causes: an iPhone older than iOS 26.4, a
-YubiKey Bio, or an Android phone with out-of-date Google Play services. Update the device, or use a
-YubiKey 5 on another device.
-
-### "Update this browser, or use Chrome"
-
-On a Mac, signing up needs Safari 26 or later, or Firefox 139 or later. Older versions can still
-sign in. Safari 26.4 or later and Firefox 153 or later can also save the passkey on the Mac with no
-QR code: in Apple Passwords on macOS 15 or later, or in 1Password. Safari updates apart from macOS,
-in **System Settings > General > Software Update**. Or sign up in Chrome, or on your phone. On an
-iPhone, zk.money needs iOS 18.4 or later, and shows a warning on older versions. Update iOS in
-Settings, or use another device.
-
-### A passkey is left over
-
-A website cannot reliably delete a passkey, so a refused sign-up usually leaves one behind. The
-passkey from the refused attempt opens nothing and is safe to delete. It is saved wherever the
-prompt that answered saved it: the phone you scanned with, the security key you used, or this
-computer when the message said a manager on this computer saved it. If you are not sure one was
-saved, check there.
-
-Look for **auth.zk.money** in the list; some managers show it as zk.money. The leftover is the entry
-made at the time of the refused sign-up. If you signed up successfully after it, the entry from that
-later sign-up is your wallet's passkey: keep it, and keep any zk.money passkey you sign in with.
-Delete an entry only when you are sure it came from the refused attempt; if you cannot tell them
-apart, leave both. A spare entry only clutters the list, while deleting the wrong one loses the
-wallet. Deleting the leftover before you sign up again keeps the browser's list to the passkey that
-works.
-
-- **Apple Passwords.** On an iPhone or iPad, open the Passwords app, tap Passkeys, tap the entry,
-  tap Edit, then Delete Passkey. On iOS 17, it is under **Settings > Passwords**. On a Mac, open the
-  Passwords app, click All, select the entry, click Edit, then Delete Passkey. On macOS 14, it is
-  under **System Settings > Passwords**.
-- **Google Password Manager.** On an Android phone, open Chrome, tap **⋮ > Settings > Google
-  Password Manager > Passkeys**, tap the entry, then Delete. On an iPhone or iPad, the list is in
-  Chrome under **⋯ > Password Manager**. On a computer, open Chrome, choose **⋮ > Passwords and
-  autofill > Google Password Manager**, open the entry and choose Delete.
-- **1Password.** In the 1Password app or browser extension, open the item, choose Edit, remove the
-  passkey field, then Save. If the item holds nothing else, delete the item.
-- **Bitwarden.** In the web app, browser extension or desktop app, open the item, choose Edit,
-  select the delete icon beside the Passkey field, confirm, then Save.
-- **Windows Hello.** On Windows 11, open **Settings > Accounts > Passkeys**, then **… > Delete
-  passkey** beside the entry.
-- **A security key.** For a YubiKey, open Yubico Authenticator on a computer or an Android phone
-  (the iPhone version has no passkey list), choose Passkeys, unlock with the key's PIN, open the
-  entry and choose Delete passkey. For another maker's key, use that maker's app to delete the one
-  passkey; a key's "reset" wipes every passkey on it.
-- **Another passkey manager.** Open its list of passkeys or logins, search for auth.zk.money, and
-  delete that entry.
+On a Mac, Apple Passwords can hold a wallet's passkey only on macOS 15 or later. Update macOS, or
+save the passkey in another manager or on your phone.
 
 ## Problems at sign-in
 
