@@ -11,7 +11,6 @@ import {
   Pill,
   Qr,
   radius,
-  RoundButton,
   Sheet,
   SheetHead,
   size,
@@ -235,7 +234,7 @@ export function PaySheet({
     onConfirmed?.()
     sends.pay(request)
   }
-  // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
+  // A close in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
     if (sends.cancel()) onClose()
   }
@@ -262,14 +261,7 @@ export function PaySheet({
     }
     return (
       <Sheet onClose={onClose}>
-        <Ready
-          amount={paid}
-          url={link}
-          demo={demo}
-          standing={standing.kind}
-          paused={paused}
-          onClose={onClose}
-        />
+        <Ready amount={paid} url={link} demo={demo} standing={standing.kind} paused={paused} />
       </Sheet>
     )
   }
@@ -299,14 +291,7 @@ export function PaySheet({
         {held ? (
           <Held what={what} onSend={sends.sendAnyway} onCancel={cancel} />
         ) : (
-          <Wait
-            beat="landing"
-            since={waitingSince}
-            what={what}
-            paused={false}
-            demo={demo}
-            onClose={cancel}
-          />
+          <Wait beat="landing" since={waitingSince} what={what} paused={false} demo={demo} />
         )}
       </Sheet>
     )
@@ -420,7 +405,6 @@ export function Wait({
   what,
   paused,
   demo,
-  onClose,
 }: {
   beat: WaitBeat
   /** When the beat began. */
@@ -429,7 +413,6 @@ export function Wait({
   paused: boolean
   /** The demo runs: its passkey step is simulated, and says so. */
   demo: boolean
-  onClose?(): void
 }) {
   const styles = useStyles()
   const { color } = usePalette()
@@ -450,18 +433,6 @@ export function Wait({
   }, [beat, title])
   return (
     <View style={styles.wait}>
-      {onClose && (
-        <View style={styles.close}>
-          <RoundButton
-            icon="close"
-            iconSize={18}
-            size={size.sheetButton}
-            label={copy.wait.close}
-            onPress={onClose}
-            glass
-          />
-        </View>
-      )}
       <View
         style={styles.beat}
         accessible
@@ -520,16 +491,6 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
   }, [])
   return (
     <View style={styles.wait}>
-      <View style={styles.close}>
-        <RoundButton
-          icon="close"
-          iconSize={18}
-          size={size.sheetButton}
-          label={copy.wait.close}
-          onPress={onCancel}
-          glass
-        />
-      </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, what)}>
         <Disc icon="alert" tone="bad" size={size.waitMark} />
         <Text variant="heading" align="center">
@@ -574,16 +535,6 @@ function Unsent({
   }, [])
   return (
     <View style={styles.wait}>
-      <View style={styles.close}>
-        <RoundButton
-          icon="close"
-          iconSize={18}
-          size={size.sheetButton}
-          label={copy.wait.close}
-          onPress={onClose}
-          glass
-        />
-      </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>
         <Disc icon="alert" tone="bad" size={size.waitMark} />
         <Text variant="heading" align="center">
@@ -600,6 +551,7 @@ function Unsent({
       )}
       <View style={styles.submit}>
         <Button title={tryAgain} onPress={onRetry} />
+        <Button buttonStyle="secondary" title={copy.unsent.close} onPress={onClose} />
       </View>
     </View>
   )
@@ -615,7 +567,6 @@ function Ready({
   demo,
   standing,
   paused,
-  onClose,
 }: {
   amount: string
   url: string
@@ -628,7 +579,6 @@ function Ready({
   standing: Exclude<LinkStanding["kind"], "unsent">
   /** The phone ended the app's background time while the paylink still proved or sent. */
   paused: boolean
-  onClose(): void
 }) {
   const styles = useStyles()
   const { copied, copyText } = useCopy()
@@ -672,7 +622,6 @@ function Ready({
             <StatusBadge label={activityCopy.status.pending} tone="pending" />
           )
         }
-        onClose={onClose}
       />
       <View style={styles.qr}>
         <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
@@ -708,7 +657,6 @@ function Ready({
 
 const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
-  close: { alignItems: "flex-end" },
   beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
   report: { alignItems: "center" },
   slow: { alignItems: "center", gap: space[2] },
