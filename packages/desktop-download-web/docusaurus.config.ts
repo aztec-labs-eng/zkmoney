@@ -12,7 +12,7 @@ import sitePlugin from "./src/sitePlugin"
 import { DOWNLOAD_ORIGIN, SITE_ORIGIN } from "./src/site"
 
 const CONTENT_DIR = fileURLToPath(new URL("./content", import.meta.url))
-// Inter, self-hosted, for body text. Headings stay in the design system's Sen.
+// Inter, self-hosted, for the docs' text and headings. The brand and the download page keep Sen.
 const INTER_CSS = createRequire(import.meta.url).resolve("@fontsource-variable/inter")
 
 const target = buildTarget(process.env)

@@ -1,6 +1,7 @@
 /* docs.zk.money and download.zk.money. Tokens and the Sen font come from the design system
-   (styles.css); Docusaurus's Infima theme reads them here. Body text is Inter, which reads better
-   than Sen in long pages; headings and the brand stay in Sen. The site is dark only. */
+   (styles.css); Docusaurus's Infima theme reads them here. The docs' text and headings are Inter,
+   which reads better than Sen in long pages; the brand and the download page stay in Sen. The site
+   is dark only. */
 
 html[data-theme="dark"] {
   /* The docs' accent is the design system's primary text color, as it always was: white active
@@ -18,7 +19,8 @@ html[data-theme="dark"] {
   --ifm-heading-color: var(--text-primary, #fdfdfd);
   --ifm-font-family-base: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     sans-serif;
-  --ifm-heading-font-family: var(--font-display);
+  --ifm-heading-font-family: var(--ifm-font-family-base);
+  --ifm-heading-font-weight: 600;
   --ifm-font-family-monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ifm-link-color: var(--text-primary, #fdfdfd);
   --ifm-link-hover-color: var(--text-primary, #fdfdfd);
@@ -74,6 +76,7 @@ html[data-theme="dark"] {
 .markdown h1:first-child,
 .markdown > h1 {
   --ifm-h1-font-size: 32px;
+  letter-spacing: -0.02em;
 }
 
 .markdown > h2 {
