@@ -95,6 +95,7 @@ import {
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
 import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPill"
+import { TabLine } from "../../operations/TabLine"
 import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
 import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
 import {
@@ -963,7 +964,11 @@ function DepositScreenBody({
         />
       )}
       {verifying && verifyEntry && (
-        <VerifySheet ports={verifyEntry.ports} onClose={() => setVerifying(false)} />
+        <VerifySheet
+          ports={verifyEntry.ports}
+          issuingLine={(id) => <TabLine operationId={id} />}
+          onClose={() => setVerifying(false)}
+        />
       )}
     </>
   )

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import {
   GradientSpinner,
   Icon,
@@ -14,15 +15,19 @@ import { errorMessage } from "../../../errors/catalog"
 import { Modal } from "../Modal"
 import { StyledQr } from "../StyledQr"
 import { useScreenFlow } from "../useScreenFlow"
-import { TabLine } from "../../operations/TabLine"
 import styles from "./VerifySheet.module.css"
 
-/** The zkPassport scan that gives the account its credential, from the request to its `issue`. */
+/**
+ * The zkPassport scan that gives the account its credential, from the request to its `issue`.
+ * `issuingLine` is what the caller shows under the issuing step for the operation's `operationId`.
+ */
 export function VerifySheet<Proof>({
   ports,
+  issuingLine,
   onClose,
 }: {
   ports: VerifyPorts<Proof>
+  issuingLine: (operationId: string) => ReactNode
   onClose: () => void
 }) {
   const flow = useScreenFlow({ ports }, (latest) => openVerifyFlow(latest().ports))
@@ -52,7 +57,7 @@ export function VerifySheet<Proof>({
         {step.kind === "issuing" && (
           <>
             <Working line={copy.verify.issuing} />
-            <TabLine operationId={step.operationId} />
+            {issuingLine(step.operationId)}
           </>
         )}
         {step.kind === "done" && (

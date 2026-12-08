@@ -23,6 +23,7 @@ import { ContractAddressesModal } from "./ContractAddressesModal"
 import { PasskeysSheet } from "../backupPasskey/PasskeysSheet/PasskeysSheet"
 import { PasskeysRow } from "../backupPasskey/PasskeysRow/PasskeysRow"
 import { CredentialRow } from "../verified/CredentialRow/CredentialRow"
+import { TabLine } from "../operations/TabLine"
 import { VerifySheet } from "../parts/VerifySheet/VerifySheet"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
@@ -380,7 +381,11 @@ export function SettingsScreen() {
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
       )}
       {modal === "verify" && verifyEntry && (
-        <VerifySheet ports={verifyEntry.ports} onClose={() => setModal(undefined)} />
+        <VerifySheet
+          ports={verifyEntry.ports}
+          issuingLine={(id) => <TabLine operationId={id} />}
+          onClose={() => setModal(undefined)}
+        />
       )}
       {modal === "endpoints" && (
         <EndpointsModal session={session} config={config} onClose={() => setModal(undefined)} />
