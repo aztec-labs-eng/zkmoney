@@ -1,9 +1,10 @@
-import type { IconName } from "@obsidion/mobile-ds"
+import type { IconName, TextTone } from "@obsidion/mobile-ds"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Card,
   CrossFade,
   Disc,
+  Divider,
   GlyphShimmer,
   Icon,
   opacity,
@@ -14,6 +15,7 @@ import {
   Text,
   usePalette,
 } from "@obsidion/mobile-ds"
+import { totalValue, type SavingsAccount } from "../../logic/accounts/accounts"
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { BalanceHead } from "../BalanceHead/BalanceHead"
@@ -35,6 +37,10 @@ interface Props {
   onSend(): void
   /** Opens Wallet's tab. */
   onWallet(): void
+  /** Savings, once the page reports it: its row shows under the Wallet's, and Total value adds it up. */
+  savings?: SavingsAccount
+  /** Opens Savings' tab. Without it, the Savings row is not a button. */
+  onSavings?(): void
 }
 
 /**
@@ -51,6 +57,8 @@ export function AccountsScreen({
   onReceive,
   onSend,
   onWallet,
+  savings,
+  onSavings,
 }: Props) {
   const wallet = account?.balance ?? (guest ? GUEST : undefined)
   return (
@@ -58,7 +66,7 @@ export function AccountsScreen({
       <BalanceHead
         label={copy.total}
         spoken={copy.total}
-        figure={wallet}
+        figure={totalValue(wallet, savings)}
         guest={guest}
         hidden={hidden}
         onHide={onHide}
@@ -80,6 +88,20 @@ export function AccountsScreen({
             hidden={hidden}
             onPress={onWallet}
           />
+          {savings && (
+            <>
+              <Divider />
+              <AccountLine
+                icon="chart-line-up"
+                name={copy.savings}
+                note={savings.earning}
+                noteTone="good"
+                figure={savings.value}
+                hidden={hidden}
+                onPress={onSavings}
+              />
+            </>
+          )}
         </Card>
       </View>
     </>
@@ -97,6 +119,7 @@ function AccountLine({
   icon,
   name,
   note,
+  noteTone = "secondary",
   figure,
   hidden,
   onPress,
@@ -104,10 +127,12 @@ function AccountLine({
   icon: IconName
   name: string
   note: string
+  noteTone?: TextTone
   /** Absent until it is read. */
   figure?: Figure
   hidden: boolean
-  onPress(): void
+  /** Without it, the row is not a button and has no chevron. */
+  onPress?(): void
 }) {
   const { color } = usePalette()
   const text = figure && dollars(figure.atomic, figure.decimals)
@@ -115,16 +140,17 @@ function AccountLine({
   const incomplete = !!figure && !figure.complete
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={`${name}, ${note}, ${spoken}`}
       accessibilityState={{ busy: !figure?.complete }}
+      disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [styles.line, pressed && styles.pressed]}
     >
       <Disc icon={icon} size={DISC} shape="tile" />
       <View style={styles.text}>
         <Text variant="label">{name}</Text>
-        <Text variant="caption" tone="secondary">
+        <Text variant="caption" tone={noteTone}>
           {note}
         </Text>
       </View>
@@ -146,7 +172,7 @@ function AccountLine({
           </GlyphShimmer>
         </CrossFade>
       )}
-      <Icon name="chevron-right" size={CHEVRON} color={color.textPrimary} />
+      {onPress && <Icon name="chevron-right" size={CHEVRON} color={color.textPrimary} />}
     </Pressable>
   )
 }

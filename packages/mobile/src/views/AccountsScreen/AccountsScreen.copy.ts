@@ -4,6 +4,7 @@ export const copy = {
   /** The title over the list of accounts. */
   accounts: "Accounts",
   wallet: { name: "Wallet", note: "Available to spend" },
+  savings: "Savings",
   /** An account's figure while the eye hides it, and what VoiceOver says for it. */
   hidden: "$••••••",
   hiddenSpoken: "Hidden",

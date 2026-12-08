@@ -4,7 +4,7 @@ import type { EngineBalance } from "@obsidion/mobile-engine/protocol"
 const tenTo = (power: number) => BigInt(`1${"0".repeat(power)}`)
 
 /** Whole base units in cents, floored, so a figure is never more than the account holds. */
-function cents(atomic: string, decimals: number): bigint {
+export function cents(atomic: string, decimals: number): bigint {
   return (BigInt(atomic) * 100n) / tenTo(decimals)
 }
 
