@@ -250,23 +250,13 @@ export function PaySheet({
     if (standing.kind === "unsent") {
       return (
         <Sheet onClose={onClose}>
-          <Unsent
-            failure={standing.failure}
-            reports={engine.reports}
-            onRetry={retry}
-          />
+          <Unsent failure={standing.failure} reports={engine.reports} onRetry={retry} />
         </Sheet>
       )
     }
     return (
       <Sheet onClose={onClose}>
-        <Ready
-          amount={paid}
-          url={link}
-          demo={demo}
-          standing={standing.kind}
-          paused={paused}
-        />
+        <Ready amount={paid} url={link} demo={demo} standing={standing.kind} paused={paused} />
       </Sheet>
     )
   }
