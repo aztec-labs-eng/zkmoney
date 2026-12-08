@@ -2025,7 +2025,7 @@ async function scanOne(due: DueScan): Promise<void> {
     run.record(() =>
       observe(deps, sipaAddress, {
         phase: "pendingClaim",
-        ...sipaSweepFields(sipaLedgerEntry(row, left)),
+        ...(latest ? sipaSweepFields(sipaLedgerEntry(row, left)) : {}),
       }),
     )
     result.pendingSettlement += 1
