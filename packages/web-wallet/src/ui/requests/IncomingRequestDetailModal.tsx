@@ -78,7 +78,7 @@ export function IncomingRequestDetailModal({
         {fromNonContact && <ConfirmationSheetDetailRow label={copy.from} value={handle} />}
         <ConfirmationSheetDetailRow
           label={copy.status}
-          value={<StatusBadge label={copy.unpaid} badgeStyle="awaitingClaim" />}
+          value={<StatusBadge label={copy.unpaid} badgeStyle="awaitingClaim" clock={false} />}
         />
         {!fromNonContact && <ConfirmationSheetDetailRow label={copy.to} value={handle} />}
         {request.note && <ConfirmationSheetDetailRow label={copy.note} value={request.note} />}

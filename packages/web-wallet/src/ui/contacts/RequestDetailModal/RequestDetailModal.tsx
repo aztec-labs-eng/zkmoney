@@ -9,6 +9,8 @@ import {
   avatarColors,
   Icon,
   PrimaryGradientButton,
+  StatusBadge,
+  type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
 import { l2TxUrl } from "../../../lib/explorer"
@@ -34,14 +36,11 @@ import { errorMessage } from "../../../errors/catalog"
 /** How deep each step sits, so a step back swaps the other way. */
 const STEP_DEPTH = { detail: 0, confirm: 1, cancelled: 2 } as const
 
-const STATUS_VIEW: Record<
-  PaymentRequest["status"],
-  { label: string; icon: string; color: string }
-> = {
-  pending: { label: copy.status.pending, icon: "clock", color: "var(--accent-gold)" },
-  fulfilled: { label: copy.status.fulfilled, icon: "check", color: "#2ecc71" },
-  declined: { label: copy.status.declined, icon: "x", color: "var(--accent-pink)" },
-  cancelled: { label: copy.status.cancelled, icon: "x", color: "var(--accent-pink)" },
+const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: StatusBadgeStyle }> = {
+  pending: { label: copy.status.pending, badge: "awaitingClaim" },
+  fulfilled: { label: copy.status.fulfilled, badge: "paid" },
+  declined: { label: copy.status.declined, badge: "failed" },
+  cancelled: { label: copy.status.cancelled, badge: "cancelled" },
 }
 
 /** The one confirm sheet every request-cancel path goes through. */
@@ -197,7 +196,6 @@ export function RequestDetailModal({
       />
 
       <div className="ww-review-card">
-        <ConfirmationSheetDetailRow label={copy.rows.type} value={copy.rows.receive} />
         <ConfirmationSheetDetailRow
           label={copy.rows.amount}
           value={usdBalance(String(row.amount))}
@@ -228,12 +226,7 @@ export function RequestDetailModal({
         <div className={styles.reviewCardDivider} />
         <ConfirmationSheetDetailRow
           label={copy.rows.status}
-          value={
-            <span className={styles.requestDetailStatus} style={{ color: status.color }}>
-              <Icon name={status.icon} size={16} color="currentColor" />
-              {status.label}
-            </span>
-          }
+          value={<StatusBadge label={status.label} badgeStyle={status.badge} clock={false} />}
         />
       </div>
 
@@ -259,6 +252,11 @@ export function RequestDetailModal({
           onClick={flow.confirm}
         >
           {copy.cancel.action}
+        </button>
+      )}
+      {openChat && pathname !== chatPath && (
+        <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openChat}>
+          {copy.seeAll}
         </button>
       )}
     </Modal>,

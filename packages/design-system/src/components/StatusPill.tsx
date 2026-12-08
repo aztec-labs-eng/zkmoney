@@ -60,11 +60,13 @@ const BADGE_CLOCK: Record<StatusBadgeStyle, boolean> = {
 export interface StatusBadgeProps {
   label: string
   badgeStyle: StatusBadgeStyle
+  /** False drops the clock a waiting style trails, for a detail sheet's text-only status. */
+  clock?: boolean
   className?: string
 }
 
 /** Tiny colored capsule under a row amount (Pending / Unclaimed / You owe / Failed / Cancelled). */
-export function StatusBadge({ label, badgeStyle, className }: StatusBadgeProps) {
+export function StatusBadge({ label, badgeStyle, clock = true, className }: StatusBadgeProps) {
   const color = BADGE_COLORS[badgeStyle]
   return (
     <span
@@ -72,7 +74,7 @@ export function StatusBadge({ label, badgeStyle, className }: StatusBadgeProps) 
       style={{ color, background: `color-mix(in srgb, ${color} 3%, transparent)` }}
     >
       <span>{label}</span>
-      {BADGE_CLOCK[badgeStyle] && <Icon name="clock" size={12} />}
+      {clock && BADGE_CLOCK[badgeStyle] && <Icon name="clock" size={12} />}
     </span>
   )
 }

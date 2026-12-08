@@ -1,13 +1,7 @@
 .reviewCardDivider {
   border-top: 1px solid var(--border-hairline);
 }
-/* Request detail modal: colored status + hash rows, red cancel pill, cancel-confirm art card. */
-.requestDetailStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-}
+/* Request detail modal: the red cancel pill and the cancel-confirm art card. */
 :global(.ww-shell) .dangerBtn {
   width: 100%;
   padding: 16px;
