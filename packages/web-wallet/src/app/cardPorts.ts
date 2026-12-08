@@ -4,6 +4,7 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   fixed,
   httpCardholderService,
+  DEPLOYED_SANDBOX_KYC_PROOF,
   SANDBOX_KYC_PROOF,
   unavailableCardIdentity,
   unavailableCardVaults,
@@ -45,7 +46,13 @@ export function httpCardPorts(
     ),
     identity: fixed(
       "cardIdentity",
-      card.sandbox ? { proof: async () => SANDBOX_KYC_PROOF } : unavailableCardIdentity(),
+      card.sandbox
+        ? {
+            // A build for a deployed sandbox names its API (VITE_CARD_API_URL); the local one does not.
+            proof: async () =>
+              import.meta.env.VITE_CARD_API_URL ? DEPLOYED_SANDBOX_KYC_PROOF : SANDBOX_KYC_PROOF,
+          }
+        : unavailableCardIdentity(),
     ),
   }
 }

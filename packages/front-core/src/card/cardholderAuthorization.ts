@@ -20,3 +20,9 @@ export function cardholderAuthorization(
  * test fixture). Only a sandbox profile reaches it; the sandbox contract test checks it still holds.
  */
 export const SANDBOX_KYC_PROOF = "valid-proof-of-the-api-fixture"
+
+/**
+ * The proof the false KYC verifier of a deployed card sandbox accepts (`PROOF` of the card repo's
+ * `e2e/sandbox/start.ts`). It differs from the fixture proof above, which the local sandbox takes.
+ */
+export const DEPLOYED_SANDBOX_KYC_PROOF = "sandbox-proof"
