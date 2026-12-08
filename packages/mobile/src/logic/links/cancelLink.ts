@@ -1,5 +1,6 @@
 import type { EngineFailure, EngineReply } from "@obsidion/mobile-engine/protocol"
 import {
+  atNode,
   holdsNext,
   paymentSince,
   sheetBeat,
@@ -26,12 +27,6 @@ export interface CancelAsked {
   at: number
   reply?: EngineReply<"cancelPaylink">
 }
-
-/** The node has the cancel's transaction, so it may land whatever the page replied. */
-const atNode = (payment: EnginePayment) =>
-  payment.step === "sent" ||
-  payment.step === "settled" ||
-  (payment.step === "failed" && payment.during === "sent")
 
 /**
  * The cancel sheet's step. Until the node has the cancel, the page's reply says how it ended: the

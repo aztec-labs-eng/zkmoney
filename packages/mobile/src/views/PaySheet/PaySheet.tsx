@@ -1,5 +1,5 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
 import {
   Button,
@@ -27,13 +27,15 @@ import type { EngineClient, WalletAccount } from "../../logic/engineClient/engin
 import { fill, sentences } from "../../logic/fill/fill"
 import { checkAmount, payRequest, shownAmount, type TagCheck } from "../../logic/pay/pay"
 import {
-  linkConfirmation,
+  linkStanding,
   payeeOf,
   paymentSince,
   shownLink,
   sheetBeat,
   slowFor,
   spendable,
+  type EnginePayment,
+  type LinkStanding,
   type SheetBeat,
 } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
@@ -176,8 +178,8 @@ export function PaySheet({
     : openingForm(to)
   const [amount, setAmount] = useState(opening.amount)
   const [note, setNote] = useState(opening.note)
-  /** The link this ask showed, kept should iOS end the page, which empties its Stores. */
-  const [shown, setShown] = useState<string>()
+  /** The payment as this ask last saw it, kept should iOS end the page, which empties its Stores. */
+  const [last, setLast] = useState<EnginePayment>()
   // A payment confirmed now goes after the last one, out of what that one leaves.
   const balance = spendable(account.balance, payment)
   const toTag = to.kind === "tag"
@@ -212,12 +214,11 @@ export function PaySheet({
   /** The confirmed payment's amount, which its wait and link show. */
   const paid = shownAmount(sent ? sent.request.params.amount : amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
-  // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
-  const early = shownLink(ours)
   useEffect(() => {
-    if (early) setShown(early)
-  }, [early])
-  const link = outcome?.kind === "link" ? outcome.url : early ?? shown
+    if (ours) setLast(ours)
+  }, [ours])
+  // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
+  const link = outcome?.kind === "link" ? outcome.url : shownLink(ours ?? last)
   // A form has nothing to send from. A link stays, since the person may have shared it already.
   useEffect(() => {
     if (signedOut && !outcome && !working && !link) onClose()
@@ -225,7 +226,7 @@ export function PaySheet({
 
   // The paylink didn't go through after its link showed: the form again, with its amount and note.
   const retry = () => {
-    setShown(undefined)
+    setLast(undefined)
     sends.clear()
   }
   // The page takes no payment until the last one has landed, so the store asks for this one then.
@@ -240,13 +241,18 @@ export function PaySheet({
   }
 
   if (link) {
-    const confirmation = linkConfirmation(ours)
-    // A failed reply after the link showed: the page failed it, or iOS ended the page.
-    if (confirmation === "failed" || failure) {
+    const standing = linkStanding({
+      payment: ours,
+      last,
+      failure,
+      linked: outcome?.kind === "link",
+    })
+    // Nothing moved: it failed before the node had it, or the node dropped it.
+    if (standing.kind === "unsent") {
       return (
         <Sheet onClose={onClose}>
           <Unsent
-            failure={ours?.step === "failed" ? ours.failure : failure}
+            failure={standing.failure}
             reports={engine.reports}
             onRetry={retry}
             onClose={onClose}
@@ -260,7 +266,7 @@ export function PaySheet({
           amount={paid}
           url={link}
           demo={demo}
-          pending={confirmation === "pending"}
+          standing={standing.kind}
           paused={paused}
           onClose={onClose}
         />
@@ -607,7 +613,7 @@ function Ready({
   amount,
   url,
   demo,
-  pending,
+  standing,
   paused,
   onClose,
 }: {
@@ -615,25 +621,37 @@ function Ready({
   url: string
   /** A demo paylink, which opens nothing. */
   demo: boolean
-  /** The network has not confirmed it yet, so it can't be claimed yet. */
-  pending: boolean
+  /**
+   * Pending until the network confirms it, so it can't be claimed yet. Unknown while the page that
+   * loaded after the last one went away has not said where it stands.
+   */
+  standing: Exclude<LinkStanding["kind"], "unsent">
   /** The phone ended the app's background time while the paylink still proved or sent. */
   paused: boolean
   onClose(): void
 }) {
   const styles = useStyles()
   const { copied, copyText } = useCopy()
+  const unknown = standing === "unknown"
+  const title = unknown ? copy.ready.unknown.title : copy.ready.title
   const lead = fill(copy.ready.lead, { amount })
   const shown = url.replace(/^https?:\/\//, "")
-  const line = demo ? copy.demo.ready.note : pending ? copy.ready.pending : copy.ready.note
-  // Said again when the network confirms it, as the line under the buttons changes then.
+  const line = demo
+    ? copy.demo.ready.note
+    : { pending: copy.ready.pending, confirmed: copy.ready.note, unknown: copy.ready.unknown.line }[
+        standing
+      ]
+  // Said again as it changes, such as when the network confirms it.
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead} ${line}`)
-  }, [lead, line])
-  // Once, as the link shows: not again when the network confirms it.
+    AccessibilityInfo.announceForAccessibility(sentences(title, lead, line))
+  }, [title, lead, line])
+  // Once, as the link shows: not again when the network confirms it, nor while nobody can say it went.
+  const felt = useRef(false)
   useEffect(() => {
+    if (unknown || felt.current) return
+    felt.current = true
     haptic("success")
-  }, [])
+  }, [unknown])
   const onShare = async () => {
     try {
       await Share.share({
@@ -647,9 +665,13 @@ function Ready({
   return (
     <>
       <SheetHead
-        title={copy.ready.title}
+        title={title}
         subtitle={lead}
-        mark={pending && <StatusBadge label={activityCopy.status.pending} tone="pending" />}
+        mark={
+          standing !== "confirmed" && (
+            <StatusBadge label={activityCopy.status.pending} tone="pending" />
+          )
+        }
         onClose={onClose}
       />
       <View style={styles.qr}>
