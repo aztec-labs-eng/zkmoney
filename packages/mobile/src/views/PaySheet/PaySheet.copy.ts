@@ -70,6 +70,15 @@ export const copy = {
     note: "If it isn't claimed, cancel it from Activity to get your money back.",
     /** Under the buttons in place of `note` until the paylink is in a block, as the web wallet says. */
     pending: "The link can be claimed once the network confirms it.",
+    /**
+     * While nobody can say yet whether the paylink went, because the wallet page went away before
+     * it replied: `title` in place of the sheet's, and `line` in place of the line under the
+     * buttons.
+     */
+    unknown: {
+      title: "Paylink pending",
+      line: "Wait for it to finish before you create another paylink.",
+    },
   },
   /** The demo's words: its payments run on sample funds, and nothing is sent. */
   demo: {
