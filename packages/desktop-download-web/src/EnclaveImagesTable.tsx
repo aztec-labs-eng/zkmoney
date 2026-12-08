@@ -16,9 +16,9 @@ function ImageLinks({ row, sources }: { row: ImageRow; sources: EnclaveSources }
 }
 
 /**
- * The live table of enclave images, mounted by DocView into the page's `data-enclave-images`
- * placeholder. It reads the wallet's pinned portal, oxide's manifest and oxide's public image list
- * in the browser, so it is current without a docs rebuild.
+ * The live table of enclave images, rendered by src/theme/MDXComponents.tsx in place of the page's
+ * `data-enclave-images` placeholder. It reads the wallet's pinned portal, oxide's manifest and
+ * oxide's public image list in the browser, so it is current without a docs rebuild.
  */
 export function EnclaveImages() {
   const sources = ENCLAVE_SOURCES

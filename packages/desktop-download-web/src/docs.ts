@@ -1,228 +1,123 @@
-import docsCliMd from "../content/cli.md?raw"
-import docsDepositMd from "../content/deposit.md?raw"
-import docsDesktopMd from "../content/desktop.md?raw"
-import docsFaqJson from "../content/faq.json?raw"
-import docsGetStartedMd from "../content/get-started.md?raw"
-import docsGlossaryMd from "../content/glossary.md?raw"
-import docsHowItWorksMd from "../content/how-it-works.md?raw"
-import docsIndexMd from "../content/index.md?raw"
-import docsLimitsMd from "../content/limits.md?raw"
-import docsPasskeysMd from "../content/passkeys.md?raw"
-import docsPrivacyMd from "../content/privacy.md?raw"
-import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
-import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
-import docsRunAnEnclaveMd from "../content/run-an-enclave.md?raw"
-import docsSavingsMd from "../content/savings.md?raw"
-import docsSettingsMd from "../content/settings.md?raw"
-import docsTermsMd from "../content/terms.md?raw"
-import docsTrustMd from "../content/trust.md?raw"
-import docsExitMd from "../content/exit.md?raw"
-import docsWithdrawMd from "../content/withdraw.md?raw"
-import { SHOW_DRAFTS } from "./env"
-import { type FaqEntry, type FaqRenderOptions, faqMarkdown, parseFaq, visibleFaq } from "./faq"
+import type { BuildTarget } from "./buildTarget"
 
+/** One page of the docs: a markdown file in content/, served at its own route. */
 export type DocPage = {
-  /** Browser-tab title. */
+  /** The file in content/, without `.md`. Docusaurus calls this the doc id. */
+  id: string
+  /** The route the page is served at. */
+  path: string
+  /** Browser-tab title, in full. */
   title: string
-  /** Markdown source with repo-relative doc links rewritten to page routes. */
-  markdown: string
   /** Where the page sits in the sidebar. Required, so no page can exist unlisted. */
   nav: { group: string; label: string }
 }
 
-export type Route =
-  { kind: "download" } | { kind: "doc"; path: string; page: DocPage } | { kind: "not-found" }
+/** The FAQ's doc id. Its markdown is written from content/faq.json at build time (src/content.ts). */
+export const FAQ_DOC_ID = "faq"
 
-export type NavItem = {
-  path: string
-  group: string
-  label: string
-  /** Leaves the docs: the download page is served from its own host, and has no sidebar. */
-  external?: true
+/** The sidebar group the "Download the desktop app" link opens. */
+export const DOWNLOAD_NAV_GROUP = "Run zk.money locally"
+export const DOWNLOAD_NAV_LABEL = "Download the desktop app"
+
+/**
+ * Every page the site serves, in sidebar order. content/ is the only source of prose; this table
+ * gives each file its route, its title and its sidebar entry, and docusaurus.config.ts and
+ * sidebars.ts read it, so there is one list.
+ *
+ * The FAQ exists only while at least one entry renders: every entry on a preview build, `published`
+ * ones otherwise (src/faq.ts). With none, it has no route and no sidebar link.
+ */
+export function docPages({ faq }: { faq: boolean }): DocPage[] {
+  return [
+    {
+      id: "index",
+      path: "/docs",
+      title: "zk.money documentation",
+      nav: { group: "Overview", label: "Overview" },
+    },
+    ...(faq
+      ? [
+          {
+            id: FAQ_DOC_ID,
+            path: "/docs/faq",
+            title: "FAQ — zk.money",
+            nav: { group: "Overview", label: "FAQ" },
+          },
+        ]
+      : []),
+    page("get-started", "Get started", "Using zk.money"),
+    page("deposit", "Deposit", "Using zk.money"),
+    page("receive-and-send", "Receive and send", "Using zk.money"),
+    page("withdraw", "Withdraw", "Using zk.money"),
+    page("savings", "Savings", "Using zk.money"),
+    page("settings", "Settings", "Using zk.money"),
+    page("limits", "Limits", "About the system"),
+    page("trust", "Trust model", "About the system"),
+    page("passkeys", "Passkeys", "About the system"),
+    page("privacy", "Privacy", "About the system"),
+    page("exit", "Exiting zk.money", "About the system", "Exiting zk.money"),
+    page("glossary", "Glossary", "About the system"),
+    page("desktop", "How to run the desktop app", DOWNLOAD_NAV_GROUP),
+    page("how-it-works", "How the desktop app works", DOWNLOAD_NAV_GROUP),
+    page("run-an-enclave", "How to run an enclave", DOWNLOAD_NAV_GROUP),
+    page("cli", "zkmoney CLI", DOWNLOAD_NAV_GROUP),
+    // Top level, not under /docs: the Privacy Policy's own text sends readers to
+    // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.
+    {
+      id: "privacy-policy",
+      path: "/privacy-policy",
+      title: "Privacy Policy — zk.money",
+      nav: { group: "Legal", label: "Privacy Policy" },
+    },
+    {
+      id: "terms",
+      path: "/terms",
+      title: "Terms of Use — zk.money",
+      nav: { group: "Legal", label: "Terms of Use" },
+    },
+  ]
 }
+
+function page(id: string, label: string, group: string, title = `${label} — zk.money`): DocPage {
+  return { id, path: `/docs/${id}`, title, nav: { group, label } }
+}
+
+/** A sidebar entry: a page by its doc id, or the link that leaves for the download host. */
+export type NavItem =
+  | { kind: "doc"; id: string; label: string }
+  | { kind: "link"; href: string; label: string }
 export type NavGroup = { group: string; items: NavItem[] }
 
 /**
- * Every page the site serves, in sidebar order. Every entry is product documentation written in
- * this package; content/ is the only source.
- *
- * The FAQ is structured entries in content/faq.json, rendered to markdown by src/faq.ts. Its route
- * exists only while at least one entry renders — every entry on a preview build, `published` ones
- * otherwise. With none, the page is not-found and the sidebar has no link, which keeps the rule
- * that no page can exist unlisted.
+ * The sidebar, derived from the page table. The download page is served from its own host, so its
+ * entry is a link that leaves the docs, first in its group.
  */
-export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Record<string, DocPage> {
-  return {
-    "/docs": {
-      title: "zk.money documentation",
-      markdown: docsIndexMd,
-      nav: { group: "Overview", label: "Overview" },
-    },
-    ...(visibleFaq(faq, faqOptions).length > 0
-      ? {
-          "/docs/faq": {
-            title: "FAQ — zk.money",
-            markdown: faqMarkdown(faq, faqOptions),
-            nav: { group: "Overview", label: "FAQ" },
-          },
-        }
-      : {}),
-    "/docs/get-started": {
-      title: "Get started — zk.money",
-      markdown: docsGetStartedMd,
-      nav: { group: "Using zk.money", label: "Get started" },
-    },
-    "/docs/deposit": {
-      title: "Deposit — zk.money",
-      markdown: docsDepositMd,
-      nav: { group: "Using zk.money", label: "Deposit" },
-    },
-    "/docs/receive-and-send": {
-      title: "Receive and send — zk.money",
-      markdown: docsReceiveAndSendMd,
-      nav: { group: "Using zk.money", label: "Receive and send" },
-    },
-    "/docs/withdraw": {
-      title: "Withdraw — zk.money",
-      markdown: docsWithdrawMd,
-      nav: { group: "Using zk.money", label: "Withdraw" },
-    },
-    "/docs/savings": {
-      title: "Savings — zk.money",
-      markdown: docsSavingsMd,
-      nav: { group: "Using zk.money", label: "Savings" },
-    },
-    "/docs/settings": {
-      title: "Settings — zk.money",
-      markdown: docsSettingsMd,
-      nav: { group: "Using zk.money", label: "Settings" },
-    },
-    "/docs/limits": {
-      title: "Limits — zk.money",
-      markdown: docsLimitsMd,
-      nav: { group: "About the system", label: "Limits" },
-    },
-    "/docs/trust": {
-      title: "Trust model — zk.money",
-      markdown: docsTrustMd,
-      nav: { group: "About the system", label: "Trust model" },
-    },
-    "/docs/passkeys": {
-      title: "Passkeys — zk.money",
-      markdown: docsPasskeysMd,
-      nav: { group: "About the system", label: "Passkeys" },
-    },
-    "/docs/privacy": {
-      title: "Privacy — zk.money",
-      markdown: docsPrivacyMd,
-      nav: { group: "About the system", label: "Privacy" },
-    },
-    "/docs/exit": {
-      title: "Exiting zk.money",
-      markdown: docsExitMd,
-      nav: { group: "About the system", label: "Exiting zk.money" },
-    },
-    "/docs/glossary": {
-      title: "Glossary — zk.money",
-      markdown: docsGlossaryMd,
-      nav: { group: "About the system", label: "Glossary" },
-    },
-    "/docs/desktop": {
-      title: "How to run the desktop app — zk.money",
-      markdown: docsDesktopMd,
-      nav: { group: "Run zk.money locally", label: "How to run the desktop app" },
-    },
-    "/docs/how-it-works": {
-      title: "How the desktop app works — zk.money",
-      markdown: docsHowItWorksMd,
-      nav: { group: "Run zk.money locally", label: "How the desktop app works" },
-    },
-    "/docs/run-an-enclave": {
-      title: "How to run an enclave — zk.money",
-      markdown: docsRunAnEnclaveMd,
-      nav: { group: "Run zk.money locally", label: "How to run an enclave" },
-    },
-    "/docs/cli": {
-      title: "zkmoney CLI — zk.money",
-      markdown: docsCliMd,
-      nav: { group: "Run zk.money locally", label: "zkmoney CLI" },
-    },
-    // Top level, not under /docs: the Privacy Policy's own text sends readers to
-    // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.
-    "/privacy-policy": {
-      title: "Privacy Policy — zk.money",
-      markdown: docsPrivacyPolicyMd,
-      nav: { group: "Legal", label: "Privacy Policy" },
-    },
-    "/terms": {
-      title: "Terms of Use — zk.money",
-      markdown: docsTermsMd,
-      nav: { group: "Legal", label: "Terms of Use" },
-    },
-  }
-}
-
-const DOCS_PREFIX = "docs."
-const DOWNLOAD_PREFIX = "download."
-
-function isDocsHost(hostname: string): boolean {
-  return hostname.startsWith(DOCS_PREFIX)
-}
-
-/** The browser's hostname; empty under the prerender, which has no location. */
-export function currentHostname(): string {
-  return globalThis.location?.hostname ?? ""
-}
-
-export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaqJson), {
-  showDrafts: SHOW_DRAFTS,
-})
-
-/**
- * The site's whole route table. The CDN serves not-found.html for any path without a prerendered
- * file, so this function — not the CDN — decides what a path renders, and an unknown path says so. One deploy
- * serves an environment's download host and its docs host; the docs host puts the docs index at
- * its root.
- */
-export function resolveRoute(pathname: string, hostname: string): Route {
-  // A fragment names a place inside a page, so it never takes part in choosing one.
-  const requested = pathname.replace(/#.*$/, "").replace(/\/+$/, "") || "/"
-  const path = requested === "/" && isDocsHost(hostname) ? "/docs" : requested
-  if (path === "/") return { kind: "download" }
-  if (!Object.hasOwn(DOC_PAGES, path)) return { kind: "not-found" }
-  return { kind: "doc", path, page: DOC_PAGES[path] }
-}
-
-/** The download host beside a docs host: docs.zk.money and docs.staging.zk.money each have one. */
-export function downloadPageHref(hostname: string): string {
-  return isDocsHost(hostname)
-    ? `https://${DOWNLOAD_PREFIX}${hostname.slice(DOCS_PREFIX.length)}/`
-    : "/"
-}
-
-/** The group the download page joins: it is the first thing you do to run zk.money yourself. */
-const DOWNLOAD_NAV_GROUP = "Run zk.money locally"
-
-/**
- * The sidebar, derived from the route table, so the two can never disagree — plus the download
- * page, which is a page of this deploy served from the other host rather than a docs route.
- */
-export function docNav(hostname: string): NavGroup[] {
-  const items: NavItem[] = Object.entries(DOC_PAGES).map(([path, page]) => ({
-    path,
-    group: page.nav.group,
-    label: page.nav.label,
+export function docNav(pages: DocPage[], downloadHref: string): NavGroup[] {
+  const items: (NavItem & { group: string })[] = pages.map((p) => ({
+    kind: "doc",
+    id: p.id,
+    label: p.nav.label,
+    group: p.nav.group,
   }))
-  // First in its group, and only there: the group's position comes from the pages around it.
   const at = items.findIndex((item) => item.group === DOWNLOAD_NAV_GROUP)
   items.splice(at < 0 ? items.length : at, 0, {
-    path: downloadPageHref(hostname),
+    kind: "link",
+    href: downloadHref,
+    label: DOWNLOAD_NAV_LABEL,
     group: DOWNLOAD_NAV_GROUP,
-    label: "Download the desktop app",
-    external: true,
   })
   return [...new Set(items.map((item) => item.group))].map((group) => ({
     group,
-    items: items.filter((item) => item.group === group),
+    items: items.filter((item) => item.group === group).map(({ group: _, ...item }) => item),
   }))
+}
+
+/**
+ * The download host of the environment a build is for. One deploy serves an environment's download
+ * and docs hosts, so a preview build, served from one origin, links its own root.
+ */
+export function downloadPageHref(target: BuildTarget): string {
+  if (target === "production") return "https://download.zk.money/"
+  if (target === "staging") return "https://download.staging.zk.money/"
+  return "/"
 }

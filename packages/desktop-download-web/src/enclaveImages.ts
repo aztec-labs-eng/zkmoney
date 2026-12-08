@@ -11,7 +11,7 @@ import { useEffect, useState } from "react"
  *   `<imagesUrl>/<eifSha256>/oxide-tee.eif` and `<imagesUrl>/<eifSha256>/measurements.json`.
  *
  * The build picks the network: a production build reads mainnet, and every other build
- * (staging, local) reads testnet. See `__ENCLAVE_NETWORK__` in vite.config.ts.
+ * (staging, local) reads testnet. See `__ENCLAVE_NETWORK__` in src/sitePlugin.ts.
  */
 export type EnclaveSources = {
   network: "mainnet" | "testnet"
