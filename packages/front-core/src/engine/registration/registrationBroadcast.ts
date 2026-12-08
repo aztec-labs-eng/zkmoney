@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { getOxideToken } from "../../oxide/oxideTokenContract"
 /**
- * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
+ * D3a: publish a registration SIPA to relayers. It rides the
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
  * for itself and spends the rail's only use.
  *

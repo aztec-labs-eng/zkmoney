@@ -192,7 +192,7 @@ test("a deposit shows money in, before and after the page knows its net", () => 
   assert.equal(signedFigure(deposit("Detecting…")), "Detecting…")
 })
 
-test("a deposit that registered the tag reads Registration, and the tag's purchase names the tag", () => {
+test("a deposit that registered the tag reads Registration", () => {
   const registered: ActivityItem = {
     ...at,
     title: "@ada",
@@ -206,26 +206,6 @@ test("a deposit that registered the tag reads Registration, and the tag's purcha
   // Its own state shows while it has one.
   const crediting = rowView({ ...registered, pending: true, label: "Crediting" })
   assert.deepEqual(crediting.status, { label: "Crediting", tone: "pending" })
-
-  const purchase: ActivityItem = {
-    ...at,
-    title: "Tag purchase",
-    direction: "out",
-    amount: "-$2.50",
-    kind: "tagPurchase",
-    tag: "ada",
-  }
-  const row = rowView(purchase)
-  assert.deepEqual(row.status, { label: "@ada", tone: "paid" })
-  assert.deepEqual(row.mark, { icon: "arrow-up-right", tone: "debit" })
-  assert.deepEqual(row.avatar, { icon: "at" })
-  assert.deepEqual(sheetHead(purchase), {
-    title: "Tag purchase",
-    subtitle: fill(copy.subtitle, { tag: "ada" }),
-  })
-  assert.deepEqual(sheetStatus(purchase), { label: copy.status.completed, tone: "paid" })
-  assert.equal(matches(purchase, "Sent"), true)
-  assert.equal(matches(purchase, "Received"), false)
 })
 
 test("the filters split sent from received, and pending from the rest", () => {

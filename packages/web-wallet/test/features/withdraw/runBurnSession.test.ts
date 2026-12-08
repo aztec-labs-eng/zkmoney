@@ -71,6 +71,11 @@ it.each([
     new Error(INACTIVE),
     { code: "withdrawal.failed", detail: INACTIVE },
   ],
+  [
+    "records a passkey refusal as withdrawal.failed, its code kept as the detail",
+    new WalletError("passkey.relatedOrigin"),
+    { code: "withdrawal.failed", detail: "passkey.relatedOrigin" },
+  ],
 ])("a burn that never went out %s", async (_case, thrown, failure) => {
   const session = openTestSession({ auth: {}, wallet: { networkId: "0xnet", node: {} } })
   const burning = runOperation(

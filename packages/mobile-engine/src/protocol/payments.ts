@@ -59,7 +59,7 @@ export type PaymentRunningStep =
  * The payment the page runs, or ran last, as far as only the page knows it: its steps before its
  * Operation holds the transaction's hash, a paylink's address, and a failure its Operation never
  * recorded. The app joins it with the account's Operations, which say how the transaction ended
- * (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and leaves
+ * (internal-docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and leaves
  * no payment.
  */
 export interface PaymentRun {
@@ -104,7 +104,7 @@ export interface PaymentRun {
 
 /**
  * A payment the person confirmed while the last one waited for its block. The app asks the page
- * for it once that one lands (docs/mobile/README.md, "Paying and requesting").
+ * for it once that one lands (internal-docs/mobile/README.md, "Paying and requesting").
  */
 export interface QueuedPayment {
   kind: BusyWork

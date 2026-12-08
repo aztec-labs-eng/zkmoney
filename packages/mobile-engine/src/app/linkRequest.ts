@@ -1,4 +1,4 @@
-// The request link the app opened last, as the request sheet reads it (docs/mobile/README.md,
+// The request link the app opened last, as the request sheet reads it (internal-docs/mobile/README.md,
 // "Paying a request link"). The page runs the web's checks of it, wallet-features' request landing
 // flow, and the app pays a request that passes them with `send`.
 import { WalletError } from "@obsidion/core/errors"
@@ -130,11 +130,9 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
         lookUpShortLink(
           page,
           short.seed,
-          async (seed, s) => {
-            const wallet = await page.wallet.ready(s)
-            const contractService = await page.contractService.ready(s)
-            return resolveShortRequest(wallet.node, contractService, seed)
-          },
+          { wallet: page.wallet, contractService: page.contractService },
+          (seed, _signal, { wallet, contractService }) =>
+            resolveShortRequest(wallet.node, contractService, seed),
           lookup.signal,
         ),
         "a short request link's lookup",

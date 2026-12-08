@@ -62,7 +62,7 @@ describe("signIn", () => {
         key,
         chain: chain({ ...(await accountOf(key)), l2Address: `0x${"cd".repeat(32)}` }),
       }),
-      refusal: { name: "NoWalletForPasskeyError" },
+      refusal: { code: "passkey.noWallet" },
     },
     {
       // The account is registered, so a name claim would give it a second name.
@@ -84,12 +84,12 @@ describe("signIn", () => {
     {
       name: "another passkey than the account's",
       world: async (key: Passkey) => ({ key: passkey(), chain: chain(await accountOf(key)) }),
-      refusal: { name: "NoWalletForPasskeyError" },
+      refusal: { code: "passkey.noWallet" },
     },
     {
       name: "a passkey that returns no PRF",
       world: async () => ({ key: passkey({ prf: false }), chain: chain() }),
-      refusal: { name: "NoPrfError" },
+      refusal: { code: "passkey.noPrf" },
     },
     {
       name: "an answer without user verification",
@@ -197,7 +197,7 @@ describe("signIn of a new account whose @tag still registers", () => {
   ])("refuses $name", async ({ world }) => {
     const { key, held } = await world(signedUp())
     await expect(signIn(chain(undefined, held), key.assert())).rejects.toMatchObject({
-      name: "NoWalletForPasskeyError",
+      code: "passkey.noWallet",
     })
   })
 })
@@ -279,6 +279,6 @@ describe("signIn with an account still on the previous version", () => {
   ])("keeps this rollup's refusal when $name", async ({ read }) => {
     const key = passkey()
     const refused = signIn(await read(key), key.assert())
-    await expect(refused).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
+    await expect(refused).rejects.toMatchObject({ code: "passkey.noWallet" })
   })
 })

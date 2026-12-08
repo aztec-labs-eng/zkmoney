@@ -1,4 +1,4 @@
-// The Stores the app reads and the actions it calls by name (docs/mobile/README.md, "The bridge").
+// The Stores the app reads and the actions it calls by name (internal-docs/mobile/README.md, "The bridge").
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"

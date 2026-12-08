@@ -205,7 +205,7 @@ export async function withClaimRetry<T>(
   }
 }
 
-/** The name-policy 409: the name is reserved by another user (registration-fee.md Campaign). */
+/** The name-policy 409: the name is reserved by another user. */
 export function isNameReserved(err: unknown): boolean {
   const data = accountServiceRefusal(err)
   return Number(data?.status) === 409 && data?.reason === "name_reserved"

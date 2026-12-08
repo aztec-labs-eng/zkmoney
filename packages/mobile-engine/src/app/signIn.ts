@@ -4,7 +4,6 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple, PrfSlot } from "@obsidion/core/types"
 import {
-  PasskeyEnvelopeError,
   answeringKey,
   claimedTag,
   collectingDeriver,
@@ -20,8 +19,6 @@ import {
   type OxideL1Reader,
 } from "@obsidion/front-core/headless"
 import {
-  AmbiguousPasskeyError,
-  NoWalletForPasskeyError,
   candidatePubkeys,
   candidatesFrom,
   decodeUserHandle,
@@ -114,8 +111,8 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
 
 /** This rollup holds no account for the passkey, or one it can't confirm. */
 const opensNoAccountHere = (error: unknown) =>
-  error instanceof NoWalletForPasskeyError ||
-  (error instanceof WalletError && error.code === "identity.unverified")
+  error instanceof WalletError &&
+  (error.code === "passkey.noWallet" || error.code === "identity.unverified")
 
 /**
  * The retired rollup the passkey's account still names, if any. Each master key the passkey's PRF
@@ -172,7 +169,7 @@ async function signInHere(
       (await backupAccount(chain, assertion, pubkeys)) ??
       heldAccount(chain, assertion, candidates, pubkeys)
     )
-  if (installed.kind === "ambiguous") throw new AmbiguousPasskeyError()
+  if (installed.kind === "ambiguous") throw new WalletError("passkey.ambiguous")
   if (installed.kind === "incomplete") throw unreadKeys()
   return registered(
     chain,
@@ -203,14 +200,15 @@ async function backupAccount(
   const answer = answeringKey(read.keys, assertion.credentialId)
   if (answer?.by !== "hash" || answer.key.parsed.kind !== "envelope-prefixed") return undefined
   const { pubkeyHex, parsed } = answer.key
-  if (!pubkeys.includes(pubkeyHex)) throw new NoWalletForPasskeyError()
+  if (!pubkeys.includes(pubkeyHex)) throw new WalletError("passkey.noWallet")
   const opened = await openMasterKey({
     envelope: parsed.envelope,
     prf: prfOutputsOf(assertion),
     account: read.account,
     credentialId: assertion.credentialId,
   }).catch((e: unknown) => {
-    if (e instanceof PasskeyEnvelopeError) throw new WalletError("account.unlockFailed", e.message)
+    if (e instanceof WalletError && e.code === "passkey.envelopeUnopened")
+      throw new WalletError("account.unlockFailed", e.message)
     throw e
   })
   const slot = envelopeSlot(parsed.envelope)
@@ -243,9 +241,9 @@ async function registered(
       names: [decodeUserHandle(assertion.userHandle)],
     },
   )
-  if (step.kind === "ambiguous") throw new AmbiguousPasskeyError()
+  if (step.kind === "ambiguous") throw new WalletError("passkey.ambiguous")
   if (step.kind === "unverified") throw unverifiedIdentity(step.accounts)
-  if (step.kind !== "claimed") throw new NoWalletForPasskeyError()
+  if (step.kind !== "claimed") throw new WalletError("passkey.noWallet")
   const { key, identity: claim, tag } = step
   const name = (typed: string | undefined) => claimedTag([typed], chain.ensDomain, claim.nameHash)
   return { msk: key.msk, address: key.address, pubkeyHex, passkeys, ...(tag && { tag }), name }
@@ -274,7 +272,7 @@ async function heldAccount(
   pubkeys: readonly string[],
 ): Promise<SignedIn> {
   const tag = decodeUserHandle(assertion.userHandle)
-  if (!tag || chain.held.length === 0) throw new NoWalletForPasskeyError()
+  if (!tag || chain.held.length === 0) throw new WalletError("passkey.noWallet")
   const steps = await Promise.all(
     pubkeys.map(async (pubkeyHex) => ({
       pubkeyHex,
@@ -304,11 +302,11 @@ async function heldAccount(
   )
   const opened = steps.filter(({ step }) => step.kind !== "unknown")
   if (opened.length > 1 || opened.some(({ step }) => step.kind === "ambiguous"))
-    throw new AmbiguousPasskeyError()
+    throw new WalletError("passkey.ambiguous")
   const [match] = opened
   if (match?.step.kind === "unverified") throw unverifiedIdentity(match.step.accounts)
   // An account the Registry names lists its keys on Ethereum, and this passkey's is not among them.
-  if (match?.step.kind !== "unclaimed") throw new NoWalletForPasskeyError()
+  if (match?.step.kind !== "unclaimed") throw new WalletError("passkey.noWallet")
   const { msk, address } = match.step.key
   const { pubkeyHex } = match
   return { msk, address, pubkeyHex, passkeys: [pubkeyHex], tag, name: () => undefined }

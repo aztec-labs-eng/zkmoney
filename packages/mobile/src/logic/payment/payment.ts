@@ -29,7 +29,7 @@ export const INCLUDED_WAIT_MS = 5 * 60_000
 
 /**
  * The payment the account runs, or the last it ran, from its request until its transaction is in a
- * block (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and
+ * block (internal-docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and
  * leaves no payment.
  */
 export type EnginePayment = {

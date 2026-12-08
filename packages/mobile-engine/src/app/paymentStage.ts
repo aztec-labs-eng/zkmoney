@@ -1,5 +1,5 @@
 // The payment the page runs, as far as only the page knows it: the app joins it with the account's
-// Operations (docs/mobile/README.md, "Paying and requesting").
+// Operations (internal-docs/mobile/README.md, "Paying and requesting").
 import { derived, memoryStore, type ReadonlyStore, type Store } from "@obsidion/front-core/headless"
 import type { BusyWork, EngineFailure, PaymentRun } from "../protocol"
 

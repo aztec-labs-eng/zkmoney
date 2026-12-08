@@ -135,8 +135,8 @@ describe("a restarted sign-up's existing backup", () => {
   it("is never another account's passkey: the master key is not sealed to it", async () => {
     const { otherAccount, pick } = await signedUp()
     await expect(pick(otherAccount.credentialId)).rejects.toMatchObject({
-      name: "ExistingBackupRefusedError",
-      kind: "other-account",
+      code: "passkey.existingBackupRefused",
+      data: { kind: "other-account" },
     })
   })
 })

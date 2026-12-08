@@ -7,18 +7,10 @@ import { decimalInput, floorToCents } from "../parts/format"
 import { Modal } from "../parts/Modal"
 import { useDomLayoutEffect } from "../parts/useDomEffect"
 import { useSession } from "../../session/session"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
-
-/** A tenth of a percent at `RATE_SCALE`. */
-const TENTH_PERCENT = RATE_SCALE / 1000n
-
-/** `5.5%` from a yearly rate at `RATE_SCALE`, to the nearest tenth. */
-export function apyPercent(rate: bigint): string {
-  const tenths = (rate + TENTH_PERCENT / 2n) / TENTH_PERCENT
-  return `${tenths / 10n}.${tenths % 10n}%`
-}
 
 /** A yearly rate at `RATE_SCALE` from what a user typed as a percent: `3.8`, `3.8%`, `3,8`; clamped 0–100. */
 export function parseApyPercent(text: string): bigint {

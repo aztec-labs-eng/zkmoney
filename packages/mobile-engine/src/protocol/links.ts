@@ -1,7 +1,7 @@
 /**
  * Links that reach the app: a URL the phone opened the app with, or a scanned or pasted one. The
  * page reads each one and keeps a paylink's fragment, a bearer secret, in its own memory: the app
- * gets an id (docs/mobile/README.md, "Claiming a paylink").
+ * gets an id (internal-docs/mobile/README.md, "Claiming a paylink").
  */
 import type { EngineFailure } from "../protocol"
 
@@ -56,7 +56,7 @@ export type LinkClaimRun =
 
 /**
  * The paylink the app opened last, as the page reads it: the `linkClaim` Store. The fragment never
- * crosses, only what the link's reads found (docs/mobile/README.md, "Claiming a paylink").
+ * crosses, only what the link's reads found (internal-docs/mobile/README.md, "Claiming a paylink").
  */
 export interface LinkClaim {
   /** The id `openLink` or `readScan` gave the link. */
@@ -107,7 +107,7 @@ export type RequestProblem = "expired" | "wrongNetwork" | "wrongToken"
 
 /**
  * The request link the app opened last, as the page reads it: the `linkRequest` Store. The page runs
- * the web's checks of it, and a request that passes them is paid with `send` (docs/mobile/README.md,
+ * the web's checks of it, and a request that passes them is paid with `send` (internal-docs/mobile/README.md,
  * "Paying a request link").
  */
 export interface LinkRequest {

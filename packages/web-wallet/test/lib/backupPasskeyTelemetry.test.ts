@@ -74,6 +74,9 @@ const key = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
 
 type Loaded = Awaited<ReturnType<typeof load>>
 
+/** The tab's passkey request goes nowhere: these adds open no sheet. */
+const noRequest = () => {}
+
 /** One add through the driver on `fake`, with `after` standing in for the rest of the add step. */
 function add(
   loaded: Loaded,
@@ -85,6 +88,7 @@ function add(
   return loaded.telemetry.trackBackupPasskeyAdd(
     loaded.analytics,
     clock,
+    noRequest,
     async (_browser, observe) => {
       const made = await loaded.policy.runBackupPasskeyCreation(ceremony, {
         posture: "laptop",
@@ -132,7 +136,7 @@ describe("trackBackupPasskeyAdd", () => {
   it("reports a refusal with the passkey that was refused and why", async () => {
     const loaded = await load()
     const error = await add(loaded, { route: "local", aaguid: WINDOWS_HELLO }).catch((e) => e)
-    expect(error).toBeInstanceOf(loaded.policy.BackupPasskeyRefusedError)
+    expect(error).toMatchObject({ code: "passkey.backupRefused" })
     expect(rows("backup_passkey_add")).toEqual([
       {
         outcome: "refused",
@@ -140,6 +144,25 @@ describe("trackBackupPasskeyAdd", () => {
         device_bound: false,
         prf_at_create: true,
         reason: "provider",
+      },
+    ])
+  })
+
+  it("reports an existing backup's refusal with why", async () => {
+    const loaded = await load()
+    const refused = loaded.policy.existingBackupRefused("sign-up")
+    await expect(
+      add(loaded, { route: "local", aaguid: APPLE_ICLOUD_AAGUID }, () => {
+        throw refused
+      }),
+    ).rejects.toBe(refused)
+    expect(rows("backup_passkey_add")).toEqual([
+      {
+        outcome: "refused",
+        provider: "icloud_keychain",
+        device_bound: false,
+        prf_at_create: true,
+        reason: "sign-up",
       },
     ])
   })
@@ -176,7 +199,7 @@ describe("trackBackupPasskeyAdd", () => {
       },
     }
     const error = await telemetry
-      .trackBackupPasskeyAdd(analytics, clock, () => Promise.reject(hostile))
+      .trackBackupPasskeyAdd(analytics, clock, noRequest, () => Promise.reject(hostile))
       .catch((e: unknown) => e)
     expect(error).toBe(hostile)
     expect(rows("backup_passkey_add")).toEqual([{ outcome: "failed", provider: "unknown" }])
@@ -270,9 +293,7 @@ describe("backupPasskeyOutcomeFor", () => {
       "cancelled",
     )
     expect(telemetry.backupPasskeyOutcomeFor(new DOMException("x", "AbortError"))).toBe("cancelled")
-    expect(telemetry.backupPasskeyOutcomeFor(new policy.BackupPasskeyRefusedError("no-prf"))).toBe(
-      "refused",
-    )
+    expect(telemetry.backupPasskeyOutcomeFor(policy.backupRefused("no-prf"))).toBe("refused")
     expect(telemetry.backupPasskeyOutcomeFor(new Error("x"))).toBe("failed")
     expect(telemetry.backupPasskeyOutcomeFor("x")).toBe("failed")
   })
@@ -316,7 +337,7 @@ describe("the backup ceremony", () => {
 
     const addOn = (ceremony?: import("@obsidion/passkey-web").PasskeyCeremony) =>
       loaded.tracker.track({ ceremony: "create", flow: "onboarding" }, () =>
-        loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, clock, (own, observe) =>
+        loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, clock, noRequest, (own, observe) =>
           loaded.policy.runBackupPasskeyCreation(ceremony ?? own, {
             posture: "laptop",
             rpId: "localhost",
@@ -376,15 +397,19 @@ describe("the backup ceremony", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
 
     await expect(
-      loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, clock, (ceremony, observe) =>
-        loaded.policy.runBackupPasskeyCreation(ceremony, {
-          posture: "laptop",
-          rpId: "localhost",
-          rpName: "zk.money",
-          userName: "@alice",
-          challengeForChained: () => new Uint8Array(32),
-          observe,
-        }),
+      loaded.telemetry.trackBackupPasskeyAdd(
+        loaded.analytics,
+        clock,
+        noRequest,
+        (ceremony, observe) =>
+          loaded.policy.runBackupPasskeyCreation(ceremony, {
+            posture: "laptop",
+            rpId: "localhost",
+            rpName: "zk.money",
+            userName: "@alice",
+            challengeForChained: () => new Uint8Array(32),
+            observe,
+          }),
       ),
     ).rejects.toMatchObject({ code: "passkey.unsupportedAlgorithm" })
     expect(rows("backup_passkey_add")).toEqual([
