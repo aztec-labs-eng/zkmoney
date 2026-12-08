@@ -19,6 +19,8 @@ import type {
   OxideEnvTuple,
   OxideFeature,
   OxideTokenImmutablesData,
+  OxideVerification,
+  OxideVerificationTier,
 } from "../types/index.js"
 import {
   bridgeByToken,
@@ -357,7 +359,54 @@ export function parseDeployment(entry: Record<string, unknown>): {
   }
   const prior = parsePriorSipaGenerations(entry, timestampMs)
   if (prior.length) tuple.priorSipaGenerations = prior
+  const verification = parseVerification(entry.verification)
+  if (verification) tuple.verification = verification
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+/**
+ * A bridge's `verification`, as Oxide's deployer writes it, with every tier it lists. A malformed
+ * one, one with no tier, or one with a malformed tier fails the bridge.
+ */
+function parseVerification(value: unknown): Readonly<OxideVerification> | undefined {
+  if (value === undefined) return undefined
+  const field = "verification"
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
+  }
+  const { tiers } = value
+  if (!Array.isArray(tiers) || tiers.length === 0) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field}.tiers must be a non-empty array`,
+    )
+  }
+  return Object.freeze({
+    depositAuth: requireNonZeroL2Address(value.depositAuth, `${field}.depositAuth`),
+    tiers: Object.freeze(
+      tiers.map((tier: unknown, i) => parseVerificationTier(tier, `${field}.tiers[${i}]`)),
+    ),
+  })
+}
+
+function parseVerificationTier(value: unknown, field: string): Readonly<OxideVerificationTier> {
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
+  }
+  const index = (key: "policyId" | "tier"): number => {
+    const n = value[key]
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: ${field}.${key} must be a non-negative integer`,
+      )
+    }
+    return n
+  }
+  return Object.freeze({
+    tier: index("tier"),
+    credentials: requireNonZeroL2Address(value.credentials, `${field}.credentials`),
+    policyId: index("policyId"),
+    depositLimit: requirePattern(value.depositLimit, /^[1-9]\d*$/, `${field}.depositLimit`),
+  })
 }
 
 function parseTokenImmutables(
