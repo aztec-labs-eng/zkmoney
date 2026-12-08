@@ -209,7 +209,7 @@ export async function registrationMessageStatus(
 /**
  * Block until the rollup imports the message (a few L1 blocks after the registry sends it), its
  * reads waiting on `pace`. aztec.js's `waitForL1ToL2MessageReady` at the latest tip, with its
- * TimeoutError past `timeoutSeconds`: docs/conventions/dependency-patches.md.
+ * TimeoutError past `timeoutSeconds`: internal-docs/conventions/dependency-patches.md.
  */
 export async function waitForRegistrationMessage(
   node: RegistrationMessageNode,

@@ -774,7 +774,7 @@ export type UserOpSignatureCheck =
  * Checks a user-op signature as `OxideAccount._rawSignatureValidation` does: the key index word,
  * then OpenZeppelin's `WebAuthn.verify` with user verification required over `userOpHash` as the
  * challenge. Mirrored because no oxide package exports the check off-chain; the sandbox suite runs
- * the same vectors through the account and this function, and `docs/account/README.md` names the
+ * the same vectors through the account and this function, and `internal-docs/account/README.md` names the
  * owner of the mirror.
  */
 export function verifyWebAuthnUserOpSignature(

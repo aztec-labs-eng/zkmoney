@@ -4,22 +4,23 @@
  * block mid-snapshot.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { ObsidionWallet, type ObsidionWalletOptions } from "../../src/obsidion/ObsidionWallet.js"
 import { BaseWallet } from "@aztec-labs/wallet-sdk/base-wallet"
 
 function header(block: number) {
   return { hash: async () => new Fr(block), globalVariables: { blockNumber: block } }
 }
 
-function makeStubWallet() {
+function makeStubWallet(opts?: ObsidionWalletOptions) {
   const stubPxe = {
     sync: vi.fn(async () => {}),
     executeUtility: vi.fn(async () => ({})),
     getSyncedBlockHeader: vi.fn(async () => header(0)),
   }
-  const wallet = new ObsidionWallet(stubPxe as never, {} as never, "0xrollup")
+  const wallet = new ObsidionWallet(stubPxe as never, {} as never, "0xrollup", opts)
   return { wallet, stubPxe }
 }
 
@@ -169,13 +170,36 @@ describe("ObsidionWallet early sync", () => {
   })
 
   it("serves reads at its anchor while it is fresh, then they sync again", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     const { wallet, stubPxe } = makeStubWallet()
     wallet.syncAhead()
     await wallet.executeUtility({} as never, {} as never)
     await wallet.getSnapshot(async () => 1n)
     expect(stubPxe.sync).toHaveBeenCalledTimes(1)
-    vi.advanceTimersByTime(5_001)
+    await vi.advanceTimersByTimeAsync(5_001)
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(2)
+  })
+
+  it("a read that follows a wake syncs again, however fresh the early sync", async () => {
+    const pace = createPace({ signalled: true })
+    const { wallet, stubPxe } = makeStubWallet({ pace })
+    wallet.syncAhead()
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    pace.wake()
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(2)
+  })
+
+  it("a wake that comes while the early sync runs leaves each read its own sync", async () => {
+    const pace = createPace({ signalled: true })
+    const { wallet, stubPxe } = makeStubWallet({ pace })
+    let land = () => {}
+    stubPxe.sync.mockImplementationOnce(() => new Promise<void>((resolve) => (land = resolve)))
+    wallet.syncAhead()
+    pace.wake()
+    land()
     await wallet.executeUtility({} as never, {} as never)
     expect(stubPxe.sync).toHaveBeenCalledTimes(2)
   })
