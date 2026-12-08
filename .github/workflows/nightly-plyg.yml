@@ -1,0 +1,94 @@
+# Deploys playground/nightly once a day when Oxide's v6-dev nightly entry or main changed since
+# what it serves; a manual run always deploys. A failure posts to #obsidion-ci.
+# See docs/named-deployments.md#nightly-playground.
+name: Nightly Playground
+
+on:
+  schedule:
+    # Oxide's nightly starts at 02:00 UTC and normally finishes by 03:30.
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-plyg
+  cancel-in-progress: false
+
+env:
+  OXIDE_APPS: https://v6-dev.oxide.dev.zk.money/v6/v6-dev/apps
+  OXIDE_MANIFEST_URL: https://v6-dev.oxide.dev.zk.money/v6/v6-dev/releases.json
+  PROFILE_URL: https://cdn.nightly.plyg.zk.money/profiles/v6/current.json
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+      portal: ${{ steps.decide.outputs.portal }}
+      manifest_url: ${{ env.OXIDE_MANIFEST_URL }}
+      inputs: ${{ steps.decide.outputs.inputs }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+            /.nvmrc
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Compare Oxide's entry and main with what the playground serves
+        id: decide
+        env:
+          MAIN_SHA: ${{ github.sha }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          VENDOR_PIN="$(git rev-parse HEAD:vendor/oxide)" node .github/scripts/nightly-plyg.mjs decide
+
+  deploy:
+    needs: decide
+    if: needs.decide.outputs.deploy == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-new-version.yml
+    secrets: inherit
+    with:
+      target: playground/nightly
+      oxide_manifest_url: ${{ needs.decide.outputs.manifest_url }}
+      oxide_portal: ${{ needs.decide.outputs.portal }}
+      manifest_aztec_version: v6
+
+  notify:
+    needs: [decide, deploy]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+            /.nvmrc
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Post to #obsidion-ci
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          FAILURE:
+            ${{ needs.decide.result == 'failure' && 'could not read the Oxide entry or the served
+            profile' || format('the deploy failed ({0})', needs.decide.outputs.inputs) }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node .github/scripts/nightly-plyg.mjs notify
