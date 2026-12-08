@@ -1,5 +1,6 @@
 import {
   assetUsd,
+  holdingUsd,
   moveInLine,
   moveLines,
   type HoldingRowView,
@@ -24,6 +25,8 @@ export interface SavingsMoveInput {
   savings: SavingsLine
   /** The line the move goes through, as `moveLine` picks it. */
   picked: SavingsLineFigures | undefined
+  /** The line a swap moves the shares into; undefined for a move between Main and Savings. */
+  into: SavingsLineFigures | undefined
   /** Main's DAI; undefined until read this Session. */
   main: bigint | undefined
   /** Main's per-transaction cap, which a move in's DAI meets. */
@@ -50,6 +53,10 @@ export interface SavingsMoveDraft {
   feeOnTop: boolean
   /** The burn can be priced: it moves something the source holds, into a vault that takes funds. */
   priceable: boolean
+  /** The decimals of the asset the quote's vault side is in: a swap's destination's, else the line's. */
+  assetDecimals: number | undefined
+  /** What a swap's burn is worth in dollars, at the source's price; undefined for any other move. */
+  swapValue: bigint | undefined
 }
 
 /** Why a move can't go, in the order a front shows them, one at a time. */
@@ -119,9 +126,15 @@ function figuresOf(input: SavingsMoveInput) {
 
 /** MAX, the burn for the typed figure or MAX, and whether the burn can be priced. */
 export function savingsMoveDraft(input: SavingsMoveInput): SavingsMoveDraft {
-  const { available, max, burn, feeOnTop, overspent, unworded } = figuresOf(input)
+  const { position, available, max, burn, feeOnTop, overspent, unworded } = figuresOf(input)
+  const { picked, into } = input
   const priceable = burn !== undefined && burn > 0n && !overspent && !unworded
-  return { available, max, burn, feeOnTop, priceable }
+  const assetDecimals = into
+    ? into.price?.assetDecimals
+    : position?.assetDecimals ?? picked?.price?.assetDecimals
+  const swapValue =
+    into && picked?.price && burn !== undefined ? holdingUsd(burn, picked.price) : undefined
+  return { available, max, burn, feeOnTop, priceable, assetDecimals, swapValue }
 }
 
 /**

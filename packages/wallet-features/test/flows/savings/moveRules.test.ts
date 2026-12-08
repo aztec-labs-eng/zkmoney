@@ -22,12 +22,20 @@ const figures = (id: string, position: SavingsPosition | null): SavingsLineFigur
   ({ line: { id } as HoldingLine, shares: position?.shares, position } as SavingsLineFigures)
 const VAULT = figures("fea-sky", POSITION)
 const SAVINGS: SavingsLine = { lines: [VAULT], hydrated: true, sharesReadAt: new Map() }
+/** `VAULT` with its price read: one share redeems 1.05 of its asset. */
+const PRICED = {
+  ...VAULT,
+  price: { sharePrice: (105n * ONE) / 100n, shareDecimals: 18, assetDecimals: 18 },
+} as SavingsLineFigures
+/** A vault of a 6-decimal asset with no shares held. */
+const USDC = { ...figures("fea-usdc", null), price: { assetDecimals: 6 } } as SavingsLineFigures
 
 /** A move in through `VAULT`, whose terms have words, from a Main holding $50. */
 const input = (over: Partial<SavingsMoveInput> = {}): SavingsMoveInput => ({
   direction: "in",
   savings: SAVINGS,
   picked: VAULT,
+  into: undefined,
   main: 50n * ONE,
   mainCap: undefined,
   sharesCap: undefined,
@@ -75,6 +83,16 @@ describe("savingsMoveDraft", () => {
       { ...OUT, picked: figures("fea-sky", null), amount: 20n * ONE },
       { available: undefined, max: undefined, burn: undefined },
     ],
+    [
+      "quotes a swap in its destination's asset, worth its burn at the source's price",
+      { ...OUT, picked: PRICED, into: USDC, terms: { words: {} }, amount: 21n * ONE },
+      { burn: 20n * ONE, assetDecimals: 6, swapValue: 21n * ONE },
+    ],
+    [
+      "quotes a move in before its shares are read in the line's asset",
+      { picked: USDC, amount: 20n * ONE },
+      { burn: 20n * ONE, assetDecimals: 6, swapValue: undefined },
+    ],
   ] as const)("%s", (_, over, draft) => {
     expect(savingsMoveDraft(input(over))).toMatchObject(draft)
   })
@@ -104,6 +122,28 @@ describe("savingsMoveProblems", () => {
       { main: 5500n * ONE, amount: 6000n * ONE },
       IDLE,
       [{ kind: "overspent" }, { kind: "limit", limit: "public" }],
+    ],
+    [
+      "the shortfall as this vault's, while another vault holds shares",
+      {
+        ...OUT,
+        savings: { ...SAVINGS, lines: [VAULT, figures("fea-usdc", POSITION)] },
+        amount: 200n * ONE,
+      },
+      IDLE,
+      [{ kind: "overVault" }],
+    ],
+    [
+      "the fee on top that takes the quote past Main",
+      { amount: 49n * ONE },
+      answered(51n * ONE),
+      [{ kind: "feeOverspent", amount: 51n * ONE }],
+    ],
+    [
+      "the public limit the fee on top takes the quote past",
+      { main: 6000n * ONE, amount: 4990n * ONE },
+      answered(5010n * ONE),
+      [{ kind: "limit", limit: "public" }],
     ],
     [
       "the per-burn maximum on a move out's shares, then its refused price in dollars",

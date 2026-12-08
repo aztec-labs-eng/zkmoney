@@ -3,7 +3,6 @@ import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   bestEffort,
-  holdingUsd,
   savingsVaultSwapGain,
   UNREAD,
   type SavingsDirection,
@@ -154,7 +153,6 @@ export function MoveFundsSheet({
   const row = picked && holdingRow(picked, holdingCopy)
   const through = moveLines(savings, direction)
   const choices = through.map((figures) => holdingRow(figures, holdingCopy))
-  const position = picked?.position ?? null
   // The vaults a move out of the line can swap into, as the engine offers them.
   const targets = useStore(session.vaultSwapTargets, (all) =>
     direction === "out" && line ? all.get(line.id) ?? NO_TARGETS : NO_TARGETS,
@@ -165,9 +163,6 @@ export function MoveFundsSheet({
   const intoRow = intoFigures && holdingRow(intoFigures, holdingCopy)
   // The vault whose terms the move accepts: the one a move in or a switch puts funds into.
   const termsRow = direction === "in" ? row : intoRow
-  const assetDecimals = intoFigures
-    ? intoFigures.price?.assetDecimals
-    : position?.assetDecimals ?? picked?.price?.assetDecimals
   const savingsCap = useStore(
     line ? session.page.chain.txAmountCap(line.held.portal as Address) : UNREAD,
     (state) => (state.status === "ready" ? state.value : undefined),
@@ -212,6 +207,7 @@ export function MoveFundsSheet({
     direction,
     savings,
     picked,
+    into: intoFigures,
     main: wallet.readThisSession ? wallet.main?.atomic ?? 0n : undefined,
     mainCap: txAmountCap,
     sharesCap: savingsCap,
@@ -219,7 +215,15 @@ export function MoveFundsSheet({
     amount: valueAtomic,
     maxed,
   }
-  const { available, max, burn: burnAtomic, feeOnTop, priceable } = savingsMoveDraft(moveInput)
+  const {
+    available,
+    max,
+    burn: burnAtomic,
+    feeOnTop,
+    priceable,
+    assetDecimals,
+    swapValue,
+  } = savingsMoveDraft(moveInput)
   // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
   // balance, so a move out leaves no share behind and a move in none of the DAI past the cent.
   const maxAmount = max === undefined ? undefined : floorToCents(max, DEFAULT_DECIMALS)
@@ -227,10 +231,6 @@ export function MoveFundsSheet({
   // The lines are in the request: a quote of one route never prices another.
   const lineId = line?.id
   const intoId = intoFigures?.line.id
-  const swapValue =
-    intoId !== undefined && picked?.price && burnAtomic !== undefined
-      ? holdingUsd(burnAtomic, picked.price)
-      : undefined
   const request = useMemo<MovePriceRequest | undefined>(
     () =>
       lineId === undefined || burnAtomic === undefined || !priceable || assetDecimals === undefined
