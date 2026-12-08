@@ -519,7 +519,7 @@ const PREFIX = "acct/sipaDeposits"
 export const sipaCursorKey = (portal: string, recipient: string) =>
   `acct/sipaCursor/${portal.toLowerCase()}/${recipient.toLowerCase()}`
 
-/** The earlier SIPA sets the recipient's cursors were read with. */
+/** The earlier and verified SIPA sets the recipient's cursors were read with. */
 export const sipaSetsKey = (recipient: string) => `acct/sipaSets/${recipient.toLowerCase()}`
 
 /**
