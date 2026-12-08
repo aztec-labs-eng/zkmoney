@@ -45,7 +45,7 @@
     "id": "seed-phrase-and-lost-passkey",
     "status": "published",
     "question": "Is there a seed phrase? What if I lose my passkey?",
-    "answer": "No seed phrase, and no separate key to write down. Your [keys](/docs/passkeys#signing-and-secret-keys) come from your passkey. When you sign in, the wallet works out your secret key and keeps it, unencrypted, in your browser's storage until you sign out, so a refresh, a new tab or closing the browser does not ask for your passkey again. The secret key shows your balance and history, but it cannot move your funds; see [Trust model](/docs/trust). A password manager that syncs your passkey keeps a copy on your other devices. You can also add a [backup passkey](/docs/passkeys#backup-passkeys): a second passkey, kept somewhere else, that opens the same wallet. If you lose a device, signing in with either passkey on a [supported setup](/docs/passkeys#which-passkeys-work) gets you back into your wallet. If every passkey on your account is gone, no one can reconstruct them."
+    "answer": "No seed phrase, your passkey is your key. If your password manager syncs it, your other devices keep a copy. You can also add a [backup passkey](/docs/passkeys#backup-passkeys). If you lose a device, sign in with either passkey on a [supported setup](/docs/passkeys#which-passkeys-work). If you lose every passkey, no one can recover your wallet."
   },
   {
     "id": "browser-cannot-find-passkey",
