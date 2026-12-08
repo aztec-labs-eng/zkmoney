@@ -10,7 +10,7 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
-import { VERIFIED_TIER, VERIFIED_TIER_LIMIT } from '@oxide/end-to-end/dest/src/test_utils/portal/verified_deposit.js';
+import { VERIFIED_TIER, VERIFIED_TIER_LIMIT } from '@oxide/end-to-end/dest/src/test_utils/portal/authorized_deposit.js';
 import { RollupCheckpointLog } from '@oxide/l1-contracts/rollup_checkpoint_log.js';
 import { DepositAuthContract } from '@oxide/noir-contracts.js/DepositAuth';
 import { StubCredentialsContract } from '@oxide/noir-contracts.js/StubCredentials';
@@ -107,8 +107,10 @@ export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
 
   const { contract: credentials } = await StubCredentialsContract.deploy(wallet).send({ from: user });
   const { contract: depositAuth } = await DepositAuthContract.deploy(wallet, user).send({ from: user });
-  // eslint-disable-next-line camelcase
-  await depositAuth.methods.add_tier({ credentials: credentials.address, policy_id: 0 }).send({ from: user });
+  await depositAuth.methods
+    // eslint-disable-next-line camelcase
+    .add_tier(VERIFIED_TIER, { credentials: credentials.address, policy_id: 0 })
+    .send({ from: user });
   const portal = await new PortalFactory(rollupSetup).deployPortal({
     mintAmount: FUNDS,
     depositAuth: depositAuth.address,
