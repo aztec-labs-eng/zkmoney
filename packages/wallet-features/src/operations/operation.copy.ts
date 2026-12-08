@@ -56,9 +56,9 @@ export default {
       busy: "Waiting for your deposit address",
     },
     "request-link": {
-      live: "Publishing",
-      settled: "Request link ready",
-      failed: "Request link not published",
+      live: "Creating",
+      settled: "Request link created",
+      failed: "Request link not created",
       busy: "Waiting for your request link",
     },
     "migration": {

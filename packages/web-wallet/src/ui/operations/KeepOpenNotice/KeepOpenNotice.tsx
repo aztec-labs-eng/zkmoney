@@ -1,5 +1,5 @@
 import { SAFE_SHOWN_MS } from "@obsidion/wallet-features/operations/operations"
-import { useRef, type CSSProperties } from "react"
+import { useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import { fmt } from "../../../lib/fmt"
 import { useOpenSession, useSession } from "../../../session/session"
@@ -47,7 +47,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   const subject = keep ? fmt(copy.doing, { live, summary }).trim() : copy.done[flow] ?? copy.sent
   const hint = keep
     ? fmt(phone ? copy.keepPhone : copy.keep, { place, until: copy.until[flow] ?? copy.untilSent })
-    : fmt(copy.safe, { summary, place })
+    : fmt(copy.safe, { summary })
   // Over a sheet it joins the top layer, raised again whenever another sheet opens on top.
   const over = sheets > 0
   const inline = !!slot && !over
@@ -59,33 +59,73 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     el.showPopover()
   }, [over, sheets, notice?.line])
 
-  const body = notice && (
-    <div
-      ref={tab}
-      className={[styles.tab, inline && styles.inline, phone && styles.phone]
-        .filter(Boolean)
-        .join(" ")}
-      popover={over ? "manual" : undefined}
-      data-testid="keep-open-notice"
-      data-line={notice.line}
-      title={`${subject} · ${hint}`}
-      style={keep ? undefined : shown}
-      aria-hidden
-    >
-      <span className={styles.buddy} />
-      <span className={styles.text}>
-        <strong>{subject}</strong>
-        <span className={styles.ask}>{hint}</span>
-      </span>
-      {keep && <span className={styles.progress} />}
-    </div>
-  )
+  // On a desktop the tab takes its room in the top bar but is drawn fixed to the window's top edge,
+  // so it stays put while the page overscrolls. A copy holds the room; a bar too narrow for it
+  // gives it a line of its own, and there it stays in place.
+  const anchor = useRef<HTMLDivElement>(null)
+  const [pin, setPin] = useState<{ left: number; width: number }>()
+  const pinnable = inline && !phone
+  useDomLayoutEffect(() => {
+    const el = anchor.current
+    if (!pinnable || !el) return setPin(undefined)
+    const place = () => {
+      const r = el.getBoundingClientRect()
+      const wrapped = !!el.closest(".zkm-top-bar--banner-wrapped")
+      setPin((was) =>
+        wrapped
+          ? undefined
+          : was?.left === r.left && was.width === r.width
+          ? was
+          : { left: r.left, width: r.width },
+      )
+    }
+    place()
+    if (typeof ResizeObserver === "undefined") return
+    const watch = new ResizeObserver(place)
+    watch.observe(el)
+    watch.observe(document.documentElement)
+    return () => watch.disconnect()
+  }, [pinnable, notice?.line, subject, hint])
+  const pinned = pinnable && pin !== undefined
+
+  const tabOf = (role: "tab" | "room") =>
+    notice && (
+      <div
+        ref={role === "room" || (inline && !pinned) ? anchor : tab}
+        className={[
+          styles.tab,
+          inline && styles.inline,
+          phone && styles.phone,
+          role === "room" && styles.room,
+          role === "tab" && pinned && styles.pinned,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        popover={role === "tab" && over ? "manual" : undefined}
+        data-testid={role === "tab" ? "keep-open-notice" : undefined}
+        data-line={notice.line}
+        title={`${subject} · ${hint}`}
+        style={{
+          ...(keep ? undefined : shown),
+          ...(role === "tab" && pinned ? { left: pin.left, width: pin.width } : undefined),
+        }}
+        aria-hidden
+      >
+        <span className={styles.buddy} />
+        <span className={styles.text}>
+          <strong>{subject}</strong>
+          <span className={styles.ask}>{hint}</span>
+        </span>
+        {keep && <span className={styles.progress} />}
+      </div>
+    )
   return (
     <>
       <p className={styles.announce} aria-live="polite">
         {notice && `${subject}. ${hint}`}
       </p>
-      {body && (inline ? createPortal(body, slot) : body)}
+      {notice && inline && createPortal(tabOf(pinned ? "room" : "tab"), slot)}
+      {notice && (!inline || pinned) && tabOf("tab")}
     </>
   )
 }

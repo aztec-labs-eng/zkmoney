@@ -6,17 +6,19 @@ export default {
   /** A page the phone suspends stops proving, as a closed one does. */
   keepPhone: "Keep this {place} open and on screen until it's {until}.",
   /** What the keep line waits for, by flow; `untilSent` for any flow not listed. */
-  until: { "paylink-create": "created" } as Readonly<Record<string, string>>,
+  until: { "paylink-create": "created", "request-link": "created" } as Readonly<
+    Record<string, string>
+  >,
   untilSent: "sent",
-  /** Once it is sent, beside its summary, e.g. "$24.00 to @ada. You can close this tab." */
-  safe: "{summary}. You can close this {place}.",
+  /** Once it is sent, beside its word, e.g. "Sent · $24.00 to @ada." */
+  safe: "{summary}.",
   /** The word for sent, by flow; `sent` for any flow not listed. */
   sent: "Sent",
   done: {
     "paylink-create": "Created",
     "paylink-claim": "Claimed",
     "paylink-reclaim": "Recovered",
-    "request-link": "Published",
+    "request-link": "Created",
   } as Readonly<Record<string, string>>,
   /** The browser tab's title, read off the tab strip. */
   tabTitle: {

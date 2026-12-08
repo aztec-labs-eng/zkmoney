@@ -15,6 +15,12 @@ export default {
     out: "Move to Wallet",
     route: "Move money",
   },
+  /** The passkey sheet's title, by the move's way. */
+  working: {
+    in: "Adding to Savings…",
+    out: "Moving to Wallet…",
+    route: "Moving money…",
+  },
   from: "From",
   to: "To",
   amountFrom: "Amount to move from {account}",

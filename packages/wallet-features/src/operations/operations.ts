@@ -237,9 +237,9 @@ export function selectTabLine(
 export const SAFE_SHOWN_MS = 4000
 
 /**
- * Whether the user's part is over: no passkey prompt is up, and a proof this page runs has started,
- * which it does only once its passkey signed. Until then the passkey has the user's attention, so
- * the keep-open notice waits.
+ * Whether the user's part is over: no passkey prompt is up, and an operation this page runs was
+ * handed off as its sheet closed, or its proof started, which it does only once its passkey signed.
+ * Until then the sheet has the user's attention, so the keep-open notice waits.
  */
 export function userPartOver(
   records: readonly OperationRecord[],
@@ -248,9 +248,16 @@ export function userPartOver(
 ): boolean {
   if (signing.started > signing.ended) return false
   return records.some(
-    (r) => !r.background && live.has(r.operationId) && r.provingStartedAt !== undefined,
+    (r) =>
+      !r.background &&
+      live.has(r.operationId) &&
+      (r.provingStartedAt !== undefined ||
+        (r.handedOffAt !== undefined && !SHEET_STAYS.has(r.flow))),
   )
 }
+
+/** Flows whose sheet stays open after the hand-off, for approvals still to come. */
+const SHEET_STAYS: ReadonlySet<string> = new Set(["migration", "migration-arrival", "backup-move"])
 
 /** The operation the keep-open notice last followed, and when it first showed it sent. */
 export interface KeepOpenShown {

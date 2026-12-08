@@ -220,13 +220,11 @@ describe("KeepOpenNotice", () => {
         expect(stems(summary).filter((s) => stems(live).includes(s))).toEqual([])
         expect(said.textContent).toBe(fmt(copy.doing, { live, summary }))
         expect(document.title).toBe(fmt(copy.tabTitle.keep, { live }))
-        const until = kind === "paylink-create" ? "created" : "sent"
+        const until = copy.until[kind] ?? copy.untilSent
         expect(said.nextElementSibling?.textContent).toBe(fmt(copy.keep, { place: "page", until }))
       } else {
         expect(said.textContent).toBe(copy.done[kind] ?? copy.sent)
-        expect(said.nextElementSibling?.textContent).toBe(
-          fmt(copy.safe, { summary, place: "page" }),
-        )
+        expect(said.nextElementSibling?.textContent).toBe(fmt(copy.safe, { summary }))
         expect(document.title).toBe(copy.tabTitle.safe)
       }
     },

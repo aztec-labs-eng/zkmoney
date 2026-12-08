@@ -701,7 +701,9 @@ export function MoveFundsSheet({
         </>
       )}
 
-      {phase === "working" && <OperationHandOff onLeave={leave} />}
+      {phase === "working" && (
+        <OperationHandOff onLeave={leave} title={copy.working[intoFigures ? "route" : direction]} />
+      )}
     </Modal>
   )
 }
