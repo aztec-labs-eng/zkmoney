@@ -13,6 +13,7 @@ import {
   Disc,
   Divider,
   Icon,
+  Menu,
   MoreButton,
   opacity,
   type PageDotsProps,
@@ -28,6 +29,7 @@ import { rowWhen, savingsRowView } from "../../logic/activity/activity"
 import { dollars } from "../../logic/amount/amount"
 import { fill } from "../../logic/fill/fill"
 import {
+  earnedFigure,
   SAVINGS_MOVES,
   savingsFigure,
   savingsMoves,
@@ -72,7 +74,7 @@ export function SavingsScreen({
   const rows = savingsMoves(activity?.items ?? [], ROWS)
   const now = Date.now()
   const shown = (text: string) => (hidden ? copy.hidden : text)
-  const earned = savings?.earned && `+${dollars(savings.earned.atomic, savings.earned.decimals)}`
+  const earned = savings?.earned && earnedFigure(savings.earned)
   const arriving = savings?.arriving && dollars(savings.arriving.atomic, savings.arriving.decimals)
   return (
     <>
@@ -123,8 +125,8 @@ export function SavingsScreen({
           <Text variant="caption" tone="secondary">
             {copy.earned}
           </Text>
-          <Text variant="section" tone={earned && !hidden ? "good" : "primary"}>
-            {earned ? shown(earned) : copy.noValue}
+          <Text variant="section" tone={earned?.gain && !hidden ? "good" : "primary"}>
+            {earned ? shown(earned.text) : copy.noValue}
           </Text>
         </View>
       </Card>
@@ -181,13 +183,17 @@ export function SavingsScreen({
   )
 }
 
-/** A vault Savings lists: its mark, its name over its yearly rate, its figure and its terms. */
+/**
+ * A vault Savings lists: its mark, its name over its yearly rate, its figure and its terms. Terms
+ * opens its one document, or a menu of them when the provider has several, such as Sky's Terms of
+ * Use and User Risks.
+ */
 function VaultLine({ line, hidden }: { line: EngineSavingsLine; hidden: boolean }) {
   const { color } = usePalette()
   const name = line.name ?? copy.unnamed
   const rate = line.rateText && fill(copy.yearly, { rate: line.rateText })
   const figure = line.balance && dollars(line.balance.atomic, line.balance.decimals)
-  const terms = line.terms[0]
+  const [terms, ...more] = line.terms
   return (
     <View style={styles.line}>
       <Disc icon="bank" size={DISC} shape="tile" tone="control" />
@@ -211,21 +217,44 @@ function VaultLine({ line, hidden }: { line: EngineSavingsLine; hidden: boolean 
             <SkeletonBlock {...skeleton.amount} />
           </Shimmer>
         )}
-        {terms && (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={fill(copy.termsOf, { name })}
-            hitSlop={space[8]}
-            onPress={() => void Linking.openURL(terms.url)}
-            style={({ pressed }) => [styles.terms, pressed && styles.pressed]}
+        {terms && more.length > 0 ? (
+          <Menu
+            label={fill(copy.termsOf, { name })}
+            actions={line.terms.map(({ label, url }) => ({
+              icon: "doc.text",
+              label,
+              onPress: () => void Linking.openURL(url),
+            }))}
           >
-            <Text variant="captionMed" style={{ color: color.action }}>
-              {copy.terms}
-            </Text>
-            <Icon name="share-box" size={TERMS_ICON} color={color.action} />
-          </Pressable>
+            <TermsFace />
+          </Menu>
+        ) : (
+          terms && (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={fill(copy.termsOf, { name })}
+              hitSlop={space[8]}
+              onPress={() => void Linking.openURL(terms.url)}
+              style={({ pressed }) => pressed && styles.pressed}
+            >
+              <TermsFace />
+            </Pressable>
+          )
         )}
       </View>
+    </View>
+  )
+}
+
+/** A vault's Terms, in the action color with the mark of a page that opens outside the app. */
+function TermsFace() {
+  const { color } = usePalette()
+  return (
+    <View style={styles.terms}>
+      <Text variant="captionMed" style={{ color: color.action }}>
+        {copy.terms}
+      </Text>
+      <Icon name="share-box" size={TERMS_ICON} color={color.action} />
     </View>
   )
 }
