@@ -337,10 +337,14 @@ test("loadOxideManifestTuple rejects two Across features for one bridge", async 
 test("loadOxideManifestTuple reads the pinned bridge's verification", async () => {
   const verification = {
     depositAuth: `0x${"d1".repeat(32)}`,
-    credentials: `0x${"c1".repeat(32)}`,
-    policyId: 0,
-    tier: 0,
-    depositLimit: "20000000000000000000000",
+    tiers: [
+      {
+        tier: 0,
+        credentials: `0x${"c1".repeat(32)}`,
+        policyId: 0,
+        depositLimit: "20000000000000000000000",
+      },
+    ],
   }
   const manifest = manifestV5WithFeatures({}, { verification })
 

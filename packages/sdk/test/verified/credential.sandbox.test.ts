@@ -34,8 +34,10 @@ describe("a zkPassport credential's reads", () => {
     ).send(send)
     credentials = contract.address
     const excluded = [...EXCLUDED.map(packed), ...Array(16 - EXCLUDED.length).fill(0)]
-    await contract.methods.create_policy!(30 * DAY_SECONDS, false, 0, 0n, excluded).send(send)
+    // `create_policy` takes the next policy ID, and a fresh contract's first is 0.
     policyId = 0
+    const duration = 30 * DAY_SECONDS
+    await contract.methods.create_policy!(policyId, duration, false, 0, 0n, excluded).send(send)
   }, TIMEOUT)
 
   it(
