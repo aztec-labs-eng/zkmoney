@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Exports one completed GitHub Actions run attempt to the OTLP collector. See docs/ci-metrics.md.
+// Exports one completed GitHub Actions run attempt to the OTLP collector. See internal-docs/ci-metrics.md.
 import { parseArgs } from "node:util"
 
 import { request } from "./http.mjs"
@@ -92,7 +92,9 @@ async function main() {
   }
   const dryRun = values["dry-run"]
   if (!dryRun && !env.CI_OTEL_TOKEN) {
-    console.log("::warning::CI_OTEL_TOKEN is not set; nothing was sent. See docs/ci-metrics.md.")
+    console.log(
+      "::warning::CI_OTEL_TOKEN is not set; nothing was sent. See internal-docs/ci-metrics.md.",
+    )
     return
   }
   const records = await collect({

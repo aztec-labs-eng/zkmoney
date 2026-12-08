@@ -11,7 +11,7 @@ export type HeldWork = BusyWork | "shareRequestLink"
 
 /**
  * The work the page runs now that iOS would pause with the app, so a screen asks the person to keep
- * the app open (docs/mobile/README.md, "Leaving the app").
+ * the app open (internal-docs/mobile/README.md, "Leaving the app").
  */
 export interface EngineBusy {
   /** In the order it started. */

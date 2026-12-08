@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the app asks a passkey with, read from the `passkey.json` that the page's build writes
-/// beside the page (docs/mobile/README.md, "Signing in").
+/// beside the page (internal-docs/mobile/README.md, "Signing in").
 struct PasskeyRequest: Decodable {
   let rpId: String
   /// The wallet's two PRF salts, each named by the slot a passkey answers it in.

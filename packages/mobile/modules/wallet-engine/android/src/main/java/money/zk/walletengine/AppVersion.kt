@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * The app's version and build number, from its package: `versionName` and `longVersionCode`.
  * Settings shows them, and the page asks for them with the platform, for the error reports it sends
- * (docs/mobile/README.md, "The bridge"). The same on iOS (`AppVersion.swift`).
+ * (internal-docs/mobile/README.md, "The bridge"). The same on iOS (`AppVersion.swift`).
  */
 internal data class AppVersion(val version: String, val build: String) {
   /** As the module's `appVersion` returns it. */

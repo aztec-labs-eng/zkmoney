@@ -9,7 +9,7 @@ argument-hint: <package dir, e.g. packages/front-core>
 
 The goal is **fewer tests**. Delete only tests that add no coverage: `analyze.py` lists them, and `remove_tests.py` refuses any other. Among those, delete every test whose rule another test already asserts, and keep a test only for a rule no other test asserts. Coverage must not drop.
 
-Change test files only. A test that passes only through a `vi.mock` of the wallet's own modules goes in the report as debt for the slice that owns its code. That slice moves the logic into the engine, or into its feature in `wallet-features`, and tests it in node with fakes, as the guidelines' [Testing strategy](../../../docs/conventions/wallet-architecture.md#testing-strategy) says. An audit that adds code and keeps most tests has failed.
+Change test files only. A test that passes only through a `vi.mock` of the wallet's own modules goes in the report as debt for the slice that owns its code. That slice moves the logic into the engine, or into its feature in `wallet-features`, and tests it in node with fakes, as the guidelines' [Testing strategy](../../../internal-docs/conventions/wallet-architecture.md#testing-strategy) says. An audit that adds code and keeps most tests has failed.
 
 The target is `$ARGUMENTS`: one package directory with Vitest suites. Packages tested with `node --test` (such as `packages/core`) need a different hook, so stop and say so.
 
@@ -29,7 +29,7 @@ Done when you have a list of `vitest` configs to measure, the reason for each on
 
 ## 2. Mirror src in folders
 
-If `test/` is flat, group the test files into folders that mirror `src/`: one folder per `src` area, plus `app/` for entry-point and boot tests. Keep `harness/`, `fixtures/` and global setup files at the top. Move with `git mv`, then add one `../` to every relative path in the moved files: imports, `vi.mock` paths, `new URL(..., import.meta.url)`, and `resolve(__dirname, ...)`. Grep `docs/` and the CI config for the old paths.
+If `test/` is flat, group the test files into folders that mirror `src/`: one folder per `src` area, plus `app/` for entry-point and boot tests. Keep `harness/`, `fixtures/` and global setup files at the top. Move with `git mv`, then add one `../` to every relative path in the moved files: imports, `vi.mock` paths, `new URL(..., import.meta.url)`, and `resolve(__dirname, ...)`. Grep `internal-docs/` and the CI config for the old paths.
 
 Done when each suite passes with the same test count as before the move.
 

@@ -6,7 +6,8 @@ import {
   type SheetAction,
   type SheetShellProps,
 } from "@obsidion/web-ds"
-import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
+import { WalletError } from "@obsidion/core/errors"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { useSession } from "../../../../session/session"
 import { useSubmit } from "../../../parts/hooks"
 import { useDomEffect } from "../../../parts/useDomEffect"
@@ -24,14 +25,17 @@ import {
 } from "@obsidion/wallet-features/backupPasskey/failedSheet"
 import { sendFailureReport } from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
 
+const backupRefused = (error: unknown): boolean =>
+  error instanceof WalletError && error.code === "passkey.backupRefused"
+
 function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title" | "lead"> {
   switch (kind) {
     case "closed":
       return copy.closed
-    case "refused":
-      return error instanceof BackupPasskeyRefusedError
-        ? { title: error.copy.title, lead: error.copy.fix }
-        : copy.tooLong
+    case "refused": {
+      const title = backupRefused(error) && errorCopy(error, "title")
+      return title ? { title, lead: errorCopy(error, "fix") } : copy.tooLong
+    }
     case "changed":
       return copy.changed
     case "fees":
@@ -55,7 +59,7 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
   useDomEffect(() => sheet.current?.focus(), [])
 
   const place = placeUnder(screen.under)
-  const { kind, primary, secondary } = failedSheet(screen, platform)
+  const { kind, primary, secondary } = failedSheet(screen)
   const { title, lead } = wordsOf(kind, failure.error)
   const moves: Record<SheetMove, Omit<SheetAction, "testId">> = {
     retry: {
@@ -124,8 +128,7 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
             {charged && <FactBox facts={[{ label: copy.charged, value: copy[failure.charged] }]} />}
             {failure.leftover && (
               <InfoBox title={copy.cleanup}>
-                {(failure.error instanceof BackupPasskeyRefusedError &&
-                  failure.error.copy.cleanup) ||
+                {(backupRefused(failure.error) && errorCopy(failure.error, "cleanup")) ||
                   panelCopy.leftoverPasskey}
               </InfoBox>
             )}

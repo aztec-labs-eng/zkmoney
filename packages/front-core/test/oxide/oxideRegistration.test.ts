@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Deposit-gated registration (registration-fee.md): the D2 registration-SIPA payload encoding and
+ * Deposit-gated registration: the D2 registration-SIPA payload encoding and
  * the session that commits a record. Collaborators are faked at their boundaries over a real store.
  */
 

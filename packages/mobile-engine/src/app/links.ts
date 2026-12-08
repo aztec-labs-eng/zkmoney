@@ -1,9 +1,10 @@
 // The links that reach the page: a URL the phone opened the app with, or a scanned or pasted one
-// (docs/mobile/README.md, "Claiming a paylink" and "Paying a request link").
+// (internal-docs/mobile/README.md, "Claiming a paylink" and "Paying a request link").
 import {
   memoryStore,
   normalizeTag,
   parsePayLink,
+  type Needs,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import { LINK_CLASS_REFUSAL } from "@obsidion/sdk"
@@ -127,14 +128,15 @@ const refusal = (e: unknown) =>
  * The full fragment a short link stands for, read with wallet-features' `openShortLinkFlow` until
  * the link's create lands, as the web's short link screens read it. Undefined once refused.
  */
-export function lookUpShortLink(
+export function lookUpShortLink<N extends Needs>(
   page: MobilePage,
   seed: Uint8Array,
-  find: ShortLinkDeps["find"],
+  needs: N,
+  find: ShortLinkDeps<N>["find"],
   signal: AbortSignal,
 ) {
   return new Promise<string | undefined>((resolve) => {
-    const flow = openShortLinkFlow({ page, seed, find, refusal }, () => ({ open: resolve }))
+    const flow = openShortLinkFlow({ page, seed, needs, find, refusal }, () => ({ open: resolve }))
     const stop = flow.refused.subscribe(() => resolve(undefined))
     signal.addEventListener("abort", () => {
       stop()

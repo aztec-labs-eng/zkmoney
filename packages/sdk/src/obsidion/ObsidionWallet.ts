@@ -31,6 +31,7 @@ import {
   getStubEcdsaAccountContractArtifact,
 } from "@aztec-labs/accounts/ecdsa/stub/lazy"
 import { getPXEConfig, type PXEConfig } from "@aztec-labs/pxe/config"
+import { WASMSimulator } from "@aztec-labs/simulator/client"
 import {
   createPXE as createPXELazy,
   type NotesFilter,
@@ -158,7 +159,10 @@ export interface ObsidionWalletOptions {
    * taken.
    */
   chainInfo?: WalletChainInfo
-  /** The page's: every receipt wait reads on it. Plain timers when absent. */
+  /**
+   * The page's: every receipt wait reads on it, and the early sync's anchor ages on it. Plain timers
+   * when absent.
+   */
   pace?: Pick<Pace, "wait" | "mark">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
@@ -264,6 +268,8 @@ export async function readNetworkId(
 
 /** Reads of one snapshot before it gives up on an anchor that keeps moving. */
 const SNAPSHOT_READ_ATTEMPTS = 3
+/** How long an early sync's anchor serves reads: the transfer scan's own cadence. */
+const EARLY_SYNC_FRESH_MS = 5_000
 
 /** The longest a send waits for the last send's tx. If it lands later, the chain rejects the send. */
 const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
@@ -337,6 +343,8 @@ export type LazySyncTarget = () => Promise<ContractSyncTarget | undefined>
 export interface SnapshotOpts {
   assumeSynced?: boolean
   fresh?: boolean
+  /** Runs first, at the read's anchor, so the PXE work it does syncs nothing of its own. */
+  prepare?: () => Promise<void>
 }
 
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
@@ -358,7 +366,7 @@ export class ObsidionWallet extends BaseWallet {
   private readonly contractServiceFactory: ContractServiceFactory | undefined
   private builtContractService: ContractService | undefined
 
-  /** What every receipt wait reads on. */
+  /** What every receipt wait reads on, and what the early sync's anchor ages on. */
   public readonly pace: Pick<Pace, "wait" | "mark">
   /** Grants the anchor pin to one send at a time. */
   private readonly prover: SendTurns
@@ -390,12 +398,14 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Stores `token`'s immutables in this PXE, once per token, from the artifact `contractService` finds
-   * on this wallet's rollup. A failed store is not kept. Without a source, nothing is stored.
+   * Stores `token`'s immutables in this PXE, once per token, from `artifact`, else the artifact
+   * `contractService` finds on this wallet's rollup. A failed store is not kept. Without a source,
+   * nothing is stored.
    */
   async ensureTokenImmutablesStored(
     contractService: ContractService,
     token: AztecAddress,
+    artifact?: ContractArtifact,
   ): Promise<void> {
     const source = this.tokenImmutables
     if (!source) return
@@ -403,12 +413,10 @@ export class ObsidionWallet extends BaseWallet {
     let stored = this.storedTokenImmutables.get(key)
     if (!stored) {
       const pending = (async () => {
-        const artifact = await contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oxideToken,
-          token,
-          this,
-        )
-        await registerOxideTokenWithArtifact(this, artifact, await source(token), token)
+        const tokenArtifact =
+          artifact ??
+          (await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken, token, this))
+        await registerOxideTokenWithArtifact(this, tokenArtifact, await source(token), token)
       })()
       this.storedTokenImmutables.set(key, pending)
       pending.catch(() => {
@@ -429,11 +437,12 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Whether network fees are above `maxFeePerGas`, the fee-per-gas the current ClaimFPC sponsors at,
-   * so every sponsored tx would fail now.
+   * Whether the node would refuse a batch that declares `maxFeePerGas`, the fee-per-gas the current
+   * ClaimFPC sponsors at. The node admits a tx only when its max fees cover the block's, so this
+   * reads the fee a tx must cover now and not a prediction of later slots.
    */
   async sponsoredFeesAboveCap(maxFeePerGas: bigint): Promise<boolean> {
-    const fees = await this.getMinFees()
+    const fees = await getBlockBaseMaxFees(this.node)
     return fees.feePerDaGas > maxFeePerGas || fees.feePerL2Gas > maxFeePerGas
   }
 
@@ -461,7 +470,12 @@ export class ObsidionWallet extends BaseWallet {
     // Rollup-keyed default so restarts reuse the cache; tests pass their own for isolation.
     pxeConfig.dataDirectory ??= `pxe-${networkId}`
 
-    const pxe = await createPXELazy(node, pxeConfig, options)
+    // The simulator's wasm loads while the PXE opens, not at the first simulation after it.
+    const simulator = options.simulator ? undefined : new WASMSimulator()
+    const [pxe] = await Promise.all([
+      createPXELazy(node, pxeConfig, simulator ? { ...options, simulator } : options),
+      simulator?.init(),
+    ])
     return new ObsidionWallet(pxe, node, networkId, walletOpts)
   }
 
@@ -814,7 +828,9 @@ export class ObsidionWallet extends BaseWallet {
   //   - `simulateTx` and the read paths below: one sync on entry, unless a send is in flight.
   //     That sync moves the anchor only in steps (`syncPXEStepped`).
   //   - proves outside `sendTx` (test wallets): `proveTxWithProgress`'s `sync` flag.
-  // No boot-time sync.
+  //   - boot: one early sync (`syncAhead`), whose anchor the boot's reads run at while it is
+  //     fresh, so the block sync runs while the rest of the boot does. It ages on the wallet's
+  //     pace, as a poll of the chain does: a read that a wake starts syncs for itself.
   //
   // ANCHOR PIN: adopting a newer anchor block wipes the PXE's contract-sync cache and forces the
   // next execution to re-run full note discovery (tens of seconds on a populated account). It
@@ -865,6 +881,29 @@ export class ObsidionWallet extends BaseWallet {
       return read()
     }
   }
+  /** The early sync, settled with whether its anchor still serves reads. */
+  private earlySync?: Promise<() => boolean>
+
+  /**
+   * Starts a PXE sync now. Once it lands, reads run at its anchor instead of syncing again, until
+   * one {@link Pace.wait} of {@link EARLY_SYNC_FRESH_MS} ends: that long on timers, and at a wake,
+   * one that came while it synced included, since the chain may have moved past its anchor. A
+   * failed one leaves each read its own sync.
+   */
+  syncAhead(): void {
+    const since = this.pace.mark()
+    this.earlySync = this.pxe.sync().then(
+      () => {
+        this.anchorMovedAt = Date.now()
+        let fresh = true
+        void this.pace.wait(EARLY_SYNC_FRESH_MS, undefined, since).then(() => {
+          fresh = false
+        })
+        return () => fresh
+      },
+      () => () => false,
+    )
+  }
 
   /** Whether the chain has a block past the anchor. False when the node does not answer. */
   private async anchorBehindTip(): Promise<boolean> {
@@ -888,14 +927,17 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Syncs when the anchor is stale (`anchorStale`), or at once when `fresh` or soon after a send.
-   * Skips the sync while `pinned` holds. It checks `pinned` again after the node answers, since a
-   * send can start in between.
+   * Skips the sync while `pinned` holds, and while the early sync runs or its anchor is fresh
+   * (`syncAhead`), unless the read names a tx. It checks `pinned` again after the node answers,
+   * since a send can start in between.
    */
   private async syncPXEStepped(
     pinned: () => boolean,
     { fresh = false, readsTx }: { fresh?: boolean; readsTx?: TxHash } = {},
   ): Promise<void> {
     if (pinned()) return
+    const early = await this.earlySync
+    if (early?.() && !readsTx) return
     if (!fresh && Date.now() >= this.followTipUntil && !(await this.anchorStale(readsTx))) return
     if (!pinned()) await this.moveAnchor()
   }
@@ -948,6 +990,7 @@ export class ObsidionWallet extends BaseWallet {
    * Events plus a projection at one anchor. Throws if the anchor moved in between (a send's entry
    * sync can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
    * entry sync, for a caller reading several ranges at the anchor its first read adopted.
+   * `prepare` runs first, at the same anchor, so the PXE work it does syncs nothing of its own.
    */
   async getPrivateEventsSnapshot<T, P>(
     eventDef: EventMetadataDefinition,
@@ -956,6 +999,7 @@ export class ObsidionWallet extends BaseWallet {
     opts: SnapshotOpts = {},
   ): Promise<{ events: PrivateEvent<T>[]; projection: P; anchorBlock: number }> {
     const { value, anchorBlock } = await this.readAtOneAnchor(async () => {
+      await opts.prepare?.()
       const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
       return { events, projection: await readProjection() }
     }, opts)

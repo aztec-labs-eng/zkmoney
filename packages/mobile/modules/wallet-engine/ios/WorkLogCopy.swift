@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the `work` log says, in Release too: what the app told the Live Activity, the background
-/// task's start and end, and the page's work while the app is away (docs/mobile/README.md, "Leaving
+/// task's start and end, and the page's work while the app is away (internal-docs/mobile/README.md, "Leaving
 /// the app"). Steps and outcomes only, never the words, so each line logs as public.
 enum WorkLogCopy {
   static let storesWhileAway = "the page posted its Stores in the background"

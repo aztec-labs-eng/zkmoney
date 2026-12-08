@@ -143,19 +143,26 @@ function ShortRequestLookup({
         navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
     },
     (latest) =>
-      openShortLinkFlow(
-        {
-          page: session.page,
-          seed,
-          find: async (linkSeed, signal) =>
-            resolveShortRequest(
-              node,
-              contracts ? await session.contractService.ready(signal) : bundledLinkLocator,
-              linkSeed,
-            ),
-        },
-        latest,
-      ),
+      contracts
+        ? openShortLinkFlow(
+            {
+              page: session.page,
+              seed,
+              needs: { contractService: session.contractService },
+              find: (linkSeed, _signal, { contractService }) =>
+                resolveShortRequest(node, contractService, linkSeed),
+            },
+            latest,
+          )
+        : openShortLinkFlow(
+            {
+              page: session.page,
+              seed,
+              needs: {},
+              find: (linkSeed) => resolveShortRequest(node, bundledLinkLocator, linkSeed),
+            },
+            latest,
+          ),
   )
   return <BootSplash />
 }

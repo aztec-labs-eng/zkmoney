@@ -1,5 +1,5 @@
 /**
- * Bootstrap-key request auth — the sole `/domain/sign` gate (registration-fee.md). The wallet's own
+ * Bootstrap-key request auth — the sole `/domain/sign` gate. The wallet's own
  * bootstrap key signs the request preimage directly; there is no session mint or device-registration
  * step, since the client already holds this key from wallet creation.
  *
@@ -11,7 +11,7 @@
  * repointed at a different request.
  *
  * This is a REQUEST-AUTH signature only, distinct from the on-chain `consentSig` the Registry's
- * `register()` verifies over the registration record (registration-fee.md §SIPA).
+ * `register()` verifies over the registration record.
  */
 
 import { recoverAddress } from "viem"

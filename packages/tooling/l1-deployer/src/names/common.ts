@@ -104,10 +104,10 @@ export function publishNamesPlan(args: string[]): void {
 }
 
 // The contracts a plan may deploy once. After that a new address would orphan what lives in them: every name and
-// account in the accounts contracts, and every SIPA factory that pins the forwarding table. A change to them needs a
-// new ID.
+// account in the accounts contracts, every SIPA factory that pins the forwarding table, and the fee jar, which pays
+// one FeePool through one setter. A change to them needs a new ID.
 const permanentContracts: Partial<
-  Record<'accounts' | 'name-core' | 'forwarding-table', { ids: string[]; reason: string }>
+  Record<'accounts' | 'name-core' | 'forwarding-table' | 'fees', { ids: string[]; reason: string }>
 > = {
   accounts: {
     ids: ['contract:nameRegistry', 'contract:accountFactory'],
@@ -118,11 +118,15 @@ const permanentContracts: Partial<
     ids: ['contract:forwardingTable'],
     reason: 'every SIPA factory pins the table, so a new table needs a new forwarding-table ID',
   },
+  fees: {
+    ids: ['contract:feePool', 'contract:feeJarThresholdSetter'],
+    reason: 'the jar pays this FeePool through this setter, so changing them needs a new fees ID',
+  },
 };
 
 // Fails when a plan would replace a permanent contract that an earlier apply deployed.
 export function requirePermanentContracts(
-  project: 'accounts' | 'name-core' | 'forwarding-table',
+  project: 'accounts' | 'name-core' | 'forwarding-table' | 'fees',
   resources: Json[],
 ): void {
   const permanent = permanentContracts[project];

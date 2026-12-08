@@ -9,7 +9,7 @@ export const LONG_SYNC_MS = 30_000
 
 /** Why the last sign-in ended without an account. */
 export type WayInError =
-  /** The passkey opens no wallet: passkey-web's `NoWalletForPasskeyError`. */
+  /** The passkey opens no wallet: the `passkey.noWallet` refusal. */
   | { kind: "noWallet"; failure: EngineFailure }
   /** The passkey's account is still on the previous version, which `webWallet` upgrades. */
   | { kind: "notUpgraded"; webWallet: string; failure: EngineFailure }
@@ -56,7 +56,7 @@ function errorOf(failure: EngineFailure): WayInError {
   if (failure.notUpgraded) {
     return { kind: "notUpgraded", webWallet: failure.notUpgraded.webWallet, failure }
   }
-  if (failure.refusal?.name === "NoWalletForPasskeyError") return { kind: "noWallet", failure }
+  if (failure.refusal?.name === "passkey.noWallet") return { kind: "noWallet", failure }
   if (failure.code === "passkey.none") return { kind: "noPasskey", failure }
   if (failure.unreachable) return { kind: "offline", failure }
   return { kind: "failed", failure }

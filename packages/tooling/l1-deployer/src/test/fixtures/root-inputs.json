@@ -247,8 +247,7 @@
       "mixer": "oxide/v6-prod/ftb-v6a",
       "owner": "0x9999999999999999999999999999999999999999",
       "initialBeneficiary": "0x2222222222222222222222222222222222222222",
-      "previousBeneficiary": null,
-      "beneficiaryBridge": "dai"
+      "previousBeneficiary": null
     }
   },
   "forwardingRows": {
@@ -731,9 +730,9 @@
       "skyEscrowFactoryImplementationCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999"
     }
   },
-  "feePoolFeatures": {
-    "feepool": {
-      "mixer": "oxide/v6-prod/fea-fee-pool",
+  "fees": {
+    "main": {
+      "mixer": "oxide/v6-prod/fee-v6",
       "rollup": "0x4444444444444444444444444444444444444444",
       "fundedFpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
       "feeAssetAddress": "0x1212121212121212121212121212121212121212",
@@ -743,7 +742,17 @@
       "period": "86400",
       "idleTimeout": "31536000",
       "activeUntil": "1798329600",
-      "reserve": "100000000000000000000000"
+      "reserve": "100000000000000000000000",
+      "feeJarFactoryAddress": "0xdddddddddddddddddddddddddddddddddddddddd",
+      "feeJarFactoryCodeHash": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "ethUsdFeedAddress": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "ethUsdFeedCodeHash": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "feeJarTargetUsd": "50000000000000000000",
+      "feeJarOwner": "0x000000000000000000000000000000000000dEaD",
+      "feeJarClosedThreshold": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+      "feeJarSalt": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "feeJar": "0xffffffffffffffffffffffffffffffffffffffff",
+      "feeJarReleaser": "0xcccccccccccccccccccccccccccccccccccccccc"
     }
   }
 }

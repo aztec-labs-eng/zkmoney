@@ -15,7 +15,7 @@ describe("linkVouchers", () => {
   it("fails a read still out at its deadline, and keeps its late answer out", async () => {
     let answer!: (uses: number) => void
     const read = vi.fn(() => new Promise<number>((resolve) => (answer = resolve)))
-    const entry = linkVouchers(pageQuery(), read)("frag", undefined, 12_000)
+    const entry = linkVouchers(pageQuery(), {}, read)("frag", undefined, 12_000)
     const off = entry.subscribe(() => {})
     await vi.advanceTimersByTimeAsync(12_000)
     expect(entry.get().status).toBe("failed")
@@ -28,7 +28,7 @@ describe("linkVouchers", () => {
 
   it("lets go of a read's deadline once a refresh aborts the read", async () => {
     const read = vi.fn(() => new Promise<number>(() => {}))
-    const entry = linkVouchers(pageQuery(), read)("frag", undefined, 12_000)
+    const entry = linkVouchers(pageQuery(), {}, read)("frag", undefined, 12_000)
     const off = entry.subscribe(() => {})
     await flush()
     const waits = vi.getTimerCount()
@@ -43,7 +43,7 @@ describe("linkVouchers", () => {
 describe.each([
   [
     "linkVouchers",
-    (read: () => Promise<never>) => linkVouchers(pageQuery(), read)("frag", "0xt", 12_000),
+    (read: () => Promise<never>) => linkVouchers(pageQuery(), {}, read)("frag", "0xt", 12_000),
   ],
   ["newLinkVouchers", (read: () => Promise<never>) => newLinkVouchers(pageQuery(), read)],
 ] as const)("%s", (_, entryOf) => {

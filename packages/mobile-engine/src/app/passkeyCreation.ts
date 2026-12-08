@@ -9,7 +9,7 @@ import {
 /**
  * A new passkey for `name`, under the web wallet's rules on a phone: passkey-web's
  * `runPasskeyCreation` checks the route, the provider and the backup flag, and reads the PRF again
- * when the creation gave none (docs/mobile/README.md, "Creating a passkey").
+ * when the creation gave none (internal-docs/mobile/README.md, "Creating a passkey").
  */
 export function createPasskey(
   ceremony: PasskeyCeremony,

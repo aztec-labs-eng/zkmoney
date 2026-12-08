@@ -6,6 +6,7 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { upgradeBatchStep, type UpgradeBatchItem } from "@obsidion/front-core"
 import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
+import copy from "@obsidion/wallet-features/migration/UpgradeBatchDetailModal.copy"
 import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { useStore } from "@obsidion/front-core/react"
@@ -39,7 +40,7 @@ export function UpgradeBatchDetailModal({
   return (
     <Modal
       variant="create"
-      label="Upgrade transfer details"
+      label={copy.label}
       className="ww-sheet ww-sheet--detail"
       onBack={onBack}
       onClose={onClose}
@@ -54,12 +55,12 @@ export function UpgradeBatchDetailModal({
         <small>{whenLabel(batch.startTime, today)}</small>
       </div>
       <div className="ww-sheet__facts">
-        <DepositFact label="Status">
+        <DepositFact label={copy.status}>
           <DepositStatusValue {...batchStatus(batch)} />
         </DepositFact>
         {batch.tx && (
           <DepositHashFact
-            label="Sent in"
+            label={copy.sentIn}
             hash={batch.tx}
             url={l2TxUrl(config.network, config.nodeUrl, batch.tx)}
           />
