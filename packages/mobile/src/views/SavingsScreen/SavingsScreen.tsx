@@ -15,7 +15,6 @@ import {
   Icon,
   MoreButton,
   opacity,
-  type PageDotsProps,
   Shimmer,
   skeleton,
   SkeletonBlock,
@@ -33,7 +32,7 @@ import {
   savingsMoves,
   type SavingsMove,
 } from "../../logic/savings/savings"
-import { BalanceHead } from "../BalanceHead/BalanceHead"
+import { BalanceHead, type BalancePage, type BalancePager } from "../BalanceHead/BalanceHead"
 import { copy } from "./SavingsScreen.copy"
 
 interface Props {
@@ -45,12 +44,29 @@ interface Props {
   hidden: boolean
   onHide(hidden: boolean): void
   /** The tab bar's tabs, as dots under the figure. */
-  pager: PageDotsProps
+  pager: BalancePager
   onOpen(item: SavingsMove): void
   /** Opens Activity. */
   onViewAll(): void
   /** Opens Add to Savings and Move to Wallet, which show while `SAVINGS_MOVES` is on. */
   moves?: { onAdd(): void; onMoveOut(): void }
+}
+
+/** Savings' head: what Savings holds, with the money on its way in under it. */
+export function savingsHead(savings: EngineSavings | undefined, hidden: boolean): BalancePage {
+  const arriving = savings?.arriving && dollars(savings.arriving.atomic, savings.arriving.decimals)
+  return {
+    label: copy.label,
+    spoken: copy.label,
+    figure: savingsFigure(savings),
+    note: arriving && (
+      <StatusPill
+        tone="pending"
+        icon="circle-notch"
+        label={fill(copy.arriving, { amount: hidden ? copy.hidden : arriving })}
+      />
+    ),
+  }
 }
 
 /**
@@ -73,26 +89,9 @@ export function SavingsScreen({
   const now = Date.now()
   const shown = (text: string) => (hidden ? copy.hidden : text)
   const earned = savings?.earned && `+${dollars(savings.earned.atomic, savings.earned.decimals)}`
-  const arriving = savings?.arriving && dollars(savings.arriving.atomic, savings.arriving.decimals)
   return (
     <>
-      <BalanceHead
-        label={copy.label}
-        spoken={copy.label}
-        figure={savingsFigure(savings)}
-        hidden={hidden}
-        onHide={onHide}
-        note={
-          arriving && (
-            <StatusPill
-              tone="pending"
-              icon="circle-notch"
-              label={fill(copy.arriving, { amount: shown(arriving) })}
-            />
-          )
-        }
-        pager={pager}
-      >
+      <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
         {SAVINGS_MOVES && moves && (
           <View style={styles.actions}>
             <View style={styles.action}>
