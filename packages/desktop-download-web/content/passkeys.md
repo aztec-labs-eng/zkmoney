@@ -102,57 +102,7 @@ Activity.
 
 ## Reaching your passkey
 
-**On a phone**, use the passkey saved on that phone, or a security key. Plug the key in, or hold it
-to the phone, only after the browser asks for it. A key that is already plugged in may not be found.
-
-**On a computer, at sign-up**, zk.money asks **Where should your passkey live?** and lists the
-places this browser can use. Pick one, then choose **Continue**:
-
-- **1Password**, shown when the 1Password browser extension is recognized and the browser can use
-  1Password.
-- **This computer** (**This Mac** on a Mac), a password manager on the computer itself where
-  zk.money knows it reads the passkey right: Google Password Manager in Chrome (on Windows, a Mac or
-  Linux, signed in to your Google account), or Apple Passwords on a Mac on macOS 15 or later, in
-  Chrome, Edge, Brave, Safari 26.4 or later or Firefox 153 or later. On a Mac where the sheet shows
-  no **1Password** option, it also names 1Password: the Mac asks where to save the passkey, and the
-  1Password app can take it there. If a password manager's extension pops up, dismiss it and use the
-  browser's own prompt.
-- **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there. If
-  this computer can't reach a phone, zk.money shows its own QR code instead. Scan it to open
-  zk.money on your phone and sign up there.
-- **Security key**: a YubiKey 5, Trezor or Ledger you plug in or tap. Open **About security keys**
-  under it first: the key keeps the only copy of your passkey.
-
-While the passkey is being created, whichever option you picked, a red line above the button or
-spinner asks you to close a browser extension's own pop-up if one opens and to use the native
-passkey prompt. It shows when the sheet has recognized an extension zk.money cannot use.
-
-Safari and Firefox can't be asked to open their prompt on a phone or on a security key, so there the
-two are one option, **Your phone or a security key**, and you pick the device in the browser's
-prompt. In Firefox on Windows, after picking **Your phone or a security key**, choose "iPhone, iPad
-or Android device" for your phone, or "Security key", not Windows Hello. Where the computer can't
-reach a phone, the two stay apart and **Your phone** shows zk.money's own QR code.
-
-1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
-Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see
-[1Password on a computer: use the browser extension](#1password-extension)). On Windows or Linux, in
-a browser where 1Password's extension works for zk.money, the sheet asks you to install it and
-reload the page when no extension answers. With another manager's extension, Chrome still offers
-**This computer** with Google Password Manager; Edge, Brave and other Chromium browsers offer your
-phone or a security key. On a Mac the 1Password app can also save the passkey as the Mac's passkey
-provider: choose **This Mac**, then pick 1Password when the Mac asks where to save it. In Firefox
-153 or later that is the way, and if the Mac doesn't offer 1Password, use your phone. In the other
-Mac browsers, with the 1Password extension recognized, you can choose **1Password** instead. Other
-browsers and other Macs use the phone or a key. On macOS 15 or later, updating an older Safari or
-Firefox may let you save the passkey on the Mac with no QR code.
-
-**On a computer, at sign-in**, the browser offers whatever it can reach:
-
-- a copy of your passkey on this computer: Apple Passwords on a Mac, Google Password Manager in a
-  Chrome signed in to the same Google account, the 1Password browser extension, or the 1Password app
-  as the Mac's passkey provider
-- your phone, through the QR code
-- a security key
+zk.money uses your browser's standard passkey prompt, so it works the same way as on any other site. [passkeys.dev](https://passkeys.dev) explains how passkeys work across devices and security keys. If the prompt goes wrong, see [Problems at sign-up](#sign-up-problems).
 
 For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
 
