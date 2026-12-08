@@ -298,6 +298,12 @@ variable "enable_config_service" {
   type        = bool
 }
 
+variable "share_cors_policy" {
+  description = "The config service uses the response headers policy of the address registry, which has the same CORS answer, in place of its own. Saves one of the 20 policies an account holds."
+  type        = bool
+  default     = false
+}
+
 variable "enable_account_service_profile" {
   description = "Feed account-service its chain id, L1 RPC, Registry and RegistrationController from a config profile instead of the OXIDE_ACCOUNT_* env/SSM values. Requires enable_config_service."
   type        = bool

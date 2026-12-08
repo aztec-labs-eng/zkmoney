@@ -20,3 +20,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "cors_policy_id" {
+  description = "A CloudFront response headers policy with the same CORS answer (any origin, GET/HEAD/OPTIONS) to use in place of one of this module's own. null makes one. An account holds 20 such policies, and a playground deployment with its own makes three."
+  type        = string
+  default     = null
+}

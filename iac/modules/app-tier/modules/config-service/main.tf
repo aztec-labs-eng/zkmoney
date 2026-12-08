@@ -46,6 +46,8 @@ resource "aws_cloudfront_origin_access_control" "this" {
 # Profiles are public unauthenticated JSON fetched by wallets on many origins
 # (wallet hosts, localhost dev), so `*` is the right allow-list.
 resource "aws_cloudfront_response_headers_policy" "cors" {
+  count = var.cors_policy_id == null ? 1 : 0
+
   name    = "${var.bucket_name}-cors"
   comment = "CORS for ${var.bucket_name}"
 
@@ -112,7 +114,7 @@ resource "aws_cloudfront_distribution" "this" {
 
     cache_policy_id            = aws_cloudfront_cache_policy.this.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.cors_s3.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.cors.id
+    response_headers_policy_id = coalesce(var.cors_policy_id, one(aws_cloudfront_response_headers_policy.cors[*].id))
   }
 
   restrictions {
@@ -149,4 +151,10 @@ data "aws_iam_policy_document" "bucket" {
 resource "aws_s3_bucket_policy" "this" {
   bucket = aws_s3_bucket.this.id
   policy = data.aws_iam_policy_document.bucket.json
+}
+
+# The policy got a count with cors_policy_id; a state from before keeps its policy.
+moved {
+  from = aws_cloudfront_response_headers_policy.cors
+  to   = aws_cloudfront_response_headers_policy.cors[0]
 }
