@@ -4,6 +4,7 @@ import type {
   EngineFailure,
   EngineReply,
   EngineRequests,
+  WithdrawArrivalAsk,
   WithdrawCoin,
 } from "@obsidion/mobile-engine/protocol"
 import { decimalText, dollars } from "../amount/amount.ts"
@@ -114,6 +115,19 @@ export type PayRequest =
   | Asked<"withdraw">
   | Asked<"createPaylink">
   | Asked<"createRequestLink">
+
+/**
+ * The price the pay sheet reads for `request`: a withdrawal that arrives as USDC or USDT, while the
+ * form shows. That is before a confirm, and again once an attempt failed or its passkey closed.
+ */
+export function arrivalAsk(
+  request: PayRequest | undefined,
+  formShown: boolean,
+): WithdrawArrivalAsk | undefined {
+  if (!formShown || request?.method !== "withdraw") return undefined
+  const { address, amount, coin } = request.params
+  return coin && coin !== "DAI" ? { address, amount, coin } : undefined
+}
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
 export function payRequest(
