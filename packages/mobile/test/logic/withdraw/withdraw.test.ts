@@ -3,7 +3,9 @@ import { test } from "node:test"
 import {
   isEthAddress,
   shortAddress,
+  withdrawCoin,
   l1WalletChat,
+  l1WalletNamed,
   l1WalletNameAsWord,
   l1WalletSpelled,
   l1WalletsNamed,
@@ -19,8 +21,38 @@ test("takes 0x and 40 hex digits only", () => {
   assert.equal(isEthAddress(`${ADDRESS.slice(0, -1)}g`), false)
 })
 
+test("arrives as the coin picked while the address takes it, else the page's first", () => {
+  const cases: [string, Parameters<typeof withdrawCoin>, string | undefined][] = [
+    ["before the page answers", [undefined, "USDC"], "DAI"],
+    ["with nothing picked", [["DAI", "USDC", "USDT"]], "DAI"],
+    ["with USDT picked", [["DAI", "USDC", "USDT"], "USDT"], "USDT"],
+    ["at an ether.fi Cash address", [["USDC", "USDT"]], "USDC"],
+    [
+      "with DAI picked for an address that turns out to be ether.fi's",
+      [["USDC", "USDT"], "DAI"],
+      "USDC",
+    ],
+    ["at an ether.fi Cash address where the page pays DAI alone", [[], "DAI"], undefined],
+  ]
+  for (const [name, args, coin] of cases) assert.equal(withdrawCoin(...args), coin, name)
+})
+
 test("keeps the first six characters and the last four", () => {
   assert.equal(shortAddress(ADDRESS), "0x7a3F…C000")
+})
+
+test("names a wallet by its saved name, else its ENS name, else by none", () => {
+  const ens = { [ADDRESS.toLowerCase()]: "alice.eth" }
+  const saved = { address: ADDRESS, name: "Card" }
+  assert.deepEqual(l1WalletNamed([saved], ens, ADDRESS.toLowerCase()), {
+    address: ADDRESS.toLowerCase(),
+    name: "Card",
+  })
+  assert.deepEqual(l1WalletNamed([{ address: ADDRESS }], ens, ADDRESS), {
+    address: ADDRESS,
+    name: "alice.eth",
+  })
+  assert.deepEqual(l1WalletNamed(undefined, undefined, ADDRESS), { address: ADDRESS })
 })
 
 test("finds a wallet by any part of its name without its punctuation, the one spelled out first", () => {

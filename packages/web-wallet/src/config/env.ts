@@ -3,6 +3,7 @@ import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
   assertProfilePolicy,
   createArtifactCatalog,
+  loadWalletFeatures,
   parseNetwork,
   retiredRollupNodes,
   resolveWalletProfile,
@@ -28,7 +29,6 @@ import { CLAIM_FPC_FUNDING, l1ChainIdForNetwork, PASSKEY_RP_NAME } from "@obsidi
 import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl } from "./hostProfileUrl"
-import { loadWalletFeatures } from "./walletFeatures"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
 import type { Chain } from "viem/chains"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"

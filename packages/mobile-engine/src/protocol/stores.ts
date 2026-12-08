@@ -6,7 +6,7 @@ import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
 import type { EngineSavings } from "./savings"
-import type { WithdrawTo } from "./withdraw"
+import type { WithdrawCoin, WithdrawTo } from "./withdraw"
 
 /**
  * A user transaction's Operation, as the app reads it: the fields of front-core's `OperationRecord`
@@ -111,7 +111,8 @@ export interface BridgedActions {
   cancelPaylink: { params: { id: string }; result: Sent }
   /**
    * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
-   * oxide's relayer pays on L1, less its fee. It asks for one signature.
+   * oxide's relayer pays on L1, less its fee. A `coin` other than DAI is swapped on release, at
+   * a minimum just under the page's quote when the burn is built. It asks for one signature.
    */
-  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo; result: Sent }
+  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo & { coin?: WithdrawCoin }; result: Sent }
 }

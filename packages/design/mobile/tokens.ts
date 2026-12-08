@@ -300,6 +300,8 @@ export const skeleton = {
 export const motion = {
   /** A skeleton giving way to what it stood in for. */
   crossFade: 300,
+  /** The page dots' page fading into the next with Reduce Motion, in place of the slide. */
+  pageFade: 180,
   /** A Shimmer's light crossing it, and then resting off its far side before it crosses again. */
   shimmerSweep: 1500,
   shimmerRest: 500,

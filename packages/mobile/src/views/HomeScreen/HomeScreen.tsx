@@ -2,7 +2,8 @@ import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { ReactNode } from "react"
 import { useMoneyReceivedHaptic } from "../../hooks/useMoneyReceivedHaptic"
 import type { PaymentRow } from "../../logic/payment/payment"
-import { BalanceHead } from "../BalanceHead/BalanceHead"
+import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
+import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
@@ -17,8 +18,6 @@ interface Props {
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
-  /** No account yet, by the person's choice: the figure is $0, with a line on how to start. */
-  guest?: boolean
   /** Send waits for the balance. */
   send: boolean
   /** The row of a payment Wallet carries, until the page lists its transfer. */
@@ -29,6 +28,16 @@ interface Props {
   onSend(): void
   onOpen(item: ActivityItem): void
   onViewAll(): void
+  /** The tab bar's tabs, as dots under the balance. */
+  pager: BalancePager
+}
+
+/** Wallet's head: the wallet's balance, or a guest's $0 with a line on how to start. */
+export function walletHead(
+  account: WalletAccount | undefined,
+  guest: boolean | undefined,
+): BalancePage {
+  return { label: copy.wallet, spoken: copy.balance, figure: account?.balance, guest }
 }
 
 /**
@@ -45,7 +54,6 @@ export function HomeScreen({
   onHide,
   notice,
   receive,
-  guest,
   send,
   payment,
   open,
@@ -53,22 +61,14 @@ export function HomeScreen({
   onSend,
   onOpen,
   onViewAll,
+  pager,
 }: Props) {
   useMoneyReceivedHaptic(account?.activity, open)
   return (
     <>
-      <BalanceHead
-        label={copy.wallet}
-        spoken={copy.balance}
-        figure={account?.balance}
-        guest={guest}
-        hidden={hidden}
-        onHide={onHide}
-        receive={receive}
-        send={send}
-        onReceive={onReceive}
-        onSend={onSend}
-      />
+      <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
+        <ReceiveSend receive={receive} send={send} onReceive={onReceive} onSend={onSend} />
+      </BalanceHead>
       {notice}
       <HomeTransactions
         activity={account?.activity}

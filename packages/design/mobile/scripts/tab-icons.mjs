@@ -11,6 +11,7 @@ import { redesignIcons } from "../../core/src/icons.ts"
 const glyphs = {
   "home": "house",
   "wallet": "wallet",
+  "chart-line-up": "chart-line-up",
   "history-clock": "clock-counter-clockwise",
 }
 /** The icon's size in points, which both platforms' tab bars draw it at. */

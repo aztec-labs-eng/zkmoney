@@ -1,8 +1,18 @@
-import type { ActivityItem, EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineL1Wallet, WithdrawCoin } from "@obsidion/mobile-engine/protocol"
 import { chatLines, type ChatLine } from "../contacts/contacts.ts"
 
 /** An Ethereum address as pasted: 0x and 40 hex digits. `quoteWithdrawal` checks its checksum. */
 export const isEthAddress = (text: string) => /^0x[0-9a-fA-F]{40}$/.test(text)
+
+/**
+ * The coin a withdrawal arrives as: the one picked while the address takes it, else the first the
+ * page offers, which is its default. DAI until the page answers, and none when it offers none.
+ */
+export const withdrawCoin = (
+  offered: readonly WithdrawCoin[] | undefined,
+  picked?: WithdrawCoin,
+): WithdrawCoin | undefined =>
+  !offered ? "DAI" : picked && offered.includes(picked) ? picked : offered[0]
 
 /** `0x7a3F…e21C`, as the Paper design's Send to yourself names an address. */
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
@@ -14,6 +24,16 @@ export const l1WalletTitle = (l1Wallet: EngineL1Wallet) =>
 /** The saved wallet at `address`, whatever its case. */
 export const l1WalletAt = (l1Wallets: readonly EngineL1Wallet[] | undefined, address: string) =>
   l1Wallets?.find((w) => w.address.toLowerCase() === address.toLowerCase())
+
+/** The wallet at `address` as the app names it: its saved name, else its ENS name. */
+export function l1WalletNamed(
+  l1Wallets: readonly EngineL1Wallet[] | undefined,
+  ensNames: Readonly<Record<string, string>> | undefined,
+  address: string,
+): EngineL1Wallet {
+  const name = l1WalletAt(l1Wallets, address)?.name ?? ensNames?.[address.toLowerCase()]
+  return { address, ...(name && { name }) }
+}
 
 /** Letters and digits only, so "etherfi" finds "ether.fi Cash". */
 const folded = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")

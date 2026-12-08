@@ -17,7 +17,7 @@ import {
   Text,
   TextButton,
 } from "@obsidion/mobile-ds"
-import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
+import { useEngineReply } from "../../hooks/useEngineReply"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -40,10 +40,11 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
   /** The text came from Paste, so it is checked at once. */
   const [pasted, setPasted] = useState(false)
   const address = text.trim()
-  const { quote, failure, retry } = useWithdrawQuote(
-    engine,
-    isEthAddress(address) ? address : undefined,
-  )
+  const {
+    value: quote,
+    failure,
+    retry,
+  } = useEngineReply(engine, "quoteWithdrawal", isEthAddress(address) ? { address } : undefined)
   const valid = isEthAddress(address) && quote?.valid !== false
   // A typed address gets words only once it is as long as one, or holds what none holds.
   const invalid =
