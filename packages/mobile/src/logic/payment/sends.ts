@@ -141,7 +141,7 @@ export function followSends(
       follow()
     },
     cancel() {
-      // An X tapped in the frame the payment went finds it gone.
+      // A close in the frame the payment went finds it gone.
       if (queue && !queue.cancel()) return false
       stop(true)
       return true

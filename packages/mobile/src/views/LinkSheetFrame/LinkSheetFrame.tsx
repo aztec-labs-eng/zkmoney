@@ -39,7 +39,6 @@ export function LinkSheetFrame({ title, subtitle, note, onClose, children }: Pro
         title={title}
         subtitle={subtitle}
         mark={<Disc icon="link" size={size.optionMark} />}
-        onClose={onClose}
       />
       {note && <NoteLine icon="chat-bubble" label={fill(copy.note, { note })} spoken={note} tile />}
       <View style={styles.body}>{children}</View>
