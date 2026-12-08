@@ -146,6 +146,27 @@ export function parsePriorSipaGenerations(
   return Object.freeze(prior)
 }
 
+/**
+ * The earlier SIPA sets of a bridge that later deployments keep, newest first: the latest listing's own, then every set
+ * of the `earlier` listings, given newest first. A deployment that keeps the bridge starts its own record, but the
+ * addresses handed out under an earlier deployment still commit to that deployment's sets.
+ */
+export function keptPriorSipaGenerations(
+  latest: OxideEnvTuple,
+  earlier: readonly OxideEnvTuple[],
+): readonly SipaGeneration[] {
+  const current = generationOf(latest)
+  const seen = new Set(current ? [generationKey(current)] : [])
+  const prior: SipaGeneration[] = []
+  for (const generation of [latest, ...earlier].flatMap(sipaGenerations)) {
+    const key = generationKey(generation)
+    if (seen.has(key)) continue
+    seen.add(key)
+    prior.push(Object.freeze(generation))
+  }
+  return Object.freeze(prior)
+}
+
 /** Every SIPA set of the tuple's deployment: the current one first, then earlier ones, newest first. */
 export function sipaGenerations(tuple: OxideEnvTuple): SipaGeneration[] {
   const current = generationOf(tuple)

@@ -185,7 +185,8 @@ export interface OxideEnvTuple {
   timestamp: string
   /**
    * The entry's `deployedAt` — when this deployment came into existence. Republishing advances
-   * `timestamp` and leaves this alone, so an L1 scan for the deployment starts here.
+   * `timestamp` and leaves this alone, so an L1 scan for the deployment starts here. A pinned bridge
+   * that later deployments keep takes its first deployment's.
    */
   deployedAt: string
   /** The number of the L1 block the deployment's own transactions start at, as a decimal string. */
@@ -306,7 +307,10 @@ export interface OxideEnvTuple {
   fpcFunder?: string
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
-  /** The SIPA contract sets earlier publishes of this entry served, newest first. */
+  /**
+   * The SIPA contract sets earlier publishes of this entry served, newest first. A pinned bridge that
+   * later deployments keep also takes the sets of the deployments that listed it before.
+   */
   priorSipaGenerations?: readonly SipaGeneration[]
 }
 

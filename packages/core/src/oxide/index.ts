@@ -26,7 +26,7 @@ import {
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
-import { parsePriorSipaGenerations } from "./sipaGenerations.js"
+import { keptPriorSipaGenerations, parsePriorSipaGenerations } from "./sipaGenerations.js"
 import {
   L1_ADDRESS,
   L2_ADDRESS,
@@ -175,15 +175,29 @@ export function assertProdOxideTuple(
 
 /**
  * The manifest's entries, one per portal, in document order. Schema v4 entries are already per portal. A schema v5
- * deployment lists its bridges, and each bridge reads as the deployment's fields plus its own.
+ * deployment lists its bridges, and each bridge reads as the deployment's fields plus its own. A bridge kept in a later
+ * deployment reads from the latest deployment that lists it.
  */
 export function oxideManifestEntries(manifest: unknown): Record<string, unknown>[] {
-  return oxideManifestGroups(manifest).flat()
+  const groups = oxideManifestGroups(manifest)
+  return latestEntries(groups, latestListings(groups))
+}
+
+function latestEntries(
+  groups: Record<string, unknown>[][],
+  latest: Map<string, number>,
+): Record<string, unknown>[] {
+  return groups.flatMap((group, i) =>
+    group.filter(
+      (entry) => typeof entry.portal !== "string" || latest.get(entry.portal.toLowerCase()) === i,
+    ),
+  )
 }
 
 /**
  * The manifest's deployments, each as its bridges' per-portal entries, in document order. A schema v4 entry is a
- * deployment of one bridge.
+ * deployment of one bridge. A schema v5 bridge kept in a later deployment is listed under each deployment that keeps
+ * it, so its portal is in each of their groups.
  */
 export function oxideManifestGroups(manifest: unknown): Record<string, unknown>[][] {
   if (!isRecord(manifest)) {
@@ -207,12 +221,14 @@ export function oxideManifestGroups(manifest: unknown): Record<string, unknown>[
     }
     return entry
   })
-  requireUnique(deployments, "label")
-  const groups =
-    manifest.schemaVersion === "4"
-      ? deployments.map((entry) => [entry])
-      : deployments.map(bridgeEntries)
-  requireUnique(groups.flat(), "portal")
+  requireUnique(deployments, "label", "deployments")
+  if (manifest.schemaVersion === "4") {
+    requireUnique(deployments, "portal", "deployments")
+    return deployments.map((entry) => [entry])
+  }
+  const groups = deployments.map(bridgeEntries)
+  groups.forEach((group, i) => requireUnique(group, "portal", `deployments[${i}].bridges`))
+  requireKeptBridgesAgree(groups)
   return groups
 }
 
@@ -231,7 +247,11 @@ function bridgeEntries(deployment: Record<string, unknown>, i: number): Record<s
   })
 }
 
-function requireUnique(entries: Record<string, unknown>[], key: "portal" | "label"): void {
+function requireUnique(
+  entries: Record<string, unknown>[],
+  key: "portal" | "label",
+  path: string,
+): void {
   const seen = new Map<string, number>()
   entries.forEach((entry, i) => {
     const value = entry[key]
@@ -240,15 +260,118 @@ function requireUnique(entries: Record<string, unknown>[], key: "portal" | "labe
     const first = seen.get(id)
     if (first !== undefined) {
       throw new OxideManifestValidationError(
-        `oxide env registry: deployments[${first}] and deployments[${i}] share ${key} ${value}`,
+        `oxide env registry: ${path}[${first}] and ${path}[${i}] share ${key} ${value}`,
       )
     }
     seen.set(id, i)
   })
 }
 
+/**
+ * The tuple fields a Portal fixes for its whole life: its chain and rollup, its tokens, and the bridge factory that built
+ * it. Each deployment that lists the Portal lists the same values. Its other fields may change when a deployment is
+ * republished, or when a new bridge record reuses the Portal, and a kept bridge is read from its latest deployment.
+ */
+const PORTAL_FIXED_FIELDS = [
+  "chainId",
+  "rollupVersion",
+  "token",
+  "underlying",
+  "l2Token",
+  "pcr0",
+  "certManager",
+  "nitroValidator",
+] as const satisfies readonly (keyof OxideEnvTuple)[]
+
+/**
+ * A bridge kept in a later deployment is listed under each deployment that keeps it. Its listings must agree on the
+ * {@link PORTAL_FIXED_FIELDS}, in any case, since each is an address, a hash or a number. Only a repeated portal's
+ * listings are parsed.
+ */
+function requireKeptBridgesAgree(groups: Record<string, unknown>[][]): void {
+  const seen = new Map<string, { i: number; entry: Record<string, unknown> }>()
+  groups.forEach((group, i) => {
+    for (const entry of group) {
+      if (typeof entry.portal !== "string") continue
+      const portal = entry.portal.toLowerCase()
+      const first = seen.get(portal)
+      if (!first) {
+        seen.set(portal, { i, entry })
+        continue
+      }
+      const a = parseDeployment(first.entry).tuple
+      const b = parseDeployment(entry).tuple
+      const field = PORTAL_FIXED_FIELDS.find(
+        (name) => a[name]?.toLowerCase() !== b[name]?.toLowerCase(),
+      )
+      if (field !== undefined) {
+        throw new OxideManifestValidationError(
+          `oxide env registry: deployments[${first.i}] and deployments[${i}] list portal ${entry.portal} with different ${field}`,
+        )
+      }
+    }
+  })
+}
+
+/**
+ * Each portal's latest deployment, by group index: the one with the greatest `deployedAt`, and the later one in
+ * document order on a tie. The publisher orders deployments by ID, so document order is not the order they were made in.
+ */
+function latestListings(groups: Record<string, unknown>[][]): Map<string, number> {
+  const latest = new Map<string, { i: number; entry: Record<string, unknown> }>()
+  groups.forEach((group, i) => {
+    for (const entry of group) {
+      if (typeof entry.portal !== "string") continue
+      const portal = entry.portal.toLowerCase()
+      const prior = latest.get(portal)
+      if (!prior || deployedAtMs(prior.entry) <= deployedAtMs(entry)) {
+        latest.set(portal, { i, entry })
+      }
+    }
+  })
+  return new Map([...latest].map(([portal, { i }]) => [portal, i]))
+}
+
+function deployedAtMs(entry: Record<string, unknown>): number {
+  return requireIsoTimestamp(entry.deployedAt, "deployedAt").ms
+}
+
 function samePortal(entry: Record<string, unknown>, portal: string): boolean {
   return typeof entry.portal === "string" && entry.portal.toLowerCase() === portal.toLowerCase()
+}
+
+/** The index of the latest deployment that lists `portal`. Absent ⇒ throws naming the pin and every available portal. */
+function pinnedGroupIndex(groups: Record<string, unknown>[][], portal: string): number {
+  const latest = latestListings(groups)
+  const at = latest.get(portal.toLowerCase())
+  if (at === undefined) throw missingPin(latestEntries(groups, latest), portal)
+  return at
+}
+
+/**
+ * The pinned bridge's tuple from its latest deployment, `groups[at]`, with what the deployments that listed it before
+ * hold: their SIPA sets, since the addresses handed out under them commit to those sets, and when the bridge was first
+ * listed.
+ */
+function withEarlierListings(
+  groups: Record<string, unknown>[][],
+  at: number,
+  tuple: OxideEnvTuple,
+): OxideEnvTuple {
+  const earlier = groups
+    .flatMap((group, i) =>
+      i === at ? [] : group.filter((entry) => samePortal(entry, tuple.portal)),
+    )
+    .map((entry) => parseDeployment(entry).tuple)
+    .sort((a, b) => Date.parse(b.deployedAt) - Date.parse(a.deployedAt))
+  const earliest = earlier.at(-1)
+  if (!earliest) return tuple
+  const prior = keptPriorSipaGenerations(tuple, earlier)
+  return Object.freeze({
+    ...tuple,
+    deployedAt: earliest.deployedAt,
+    ...(prior.length ? { priorSipaGenerations: prior } : {}),
+  })
 }
 
 /** The entry pinned by portal. Absent ⇒ throws naming the pin and every available portal. */
@@ -554,13 +677,22 @@ function sameLineage(entry: Record<string, unknown>, pinned: OxideEnvTuple): boo
   )
 }
 
-/** The pinned entry as a tuple. With `opts`, the mainnet gate holds its whole deployment, every bridge and the table. */
+/**
+ * The pinned bridge's tuple, with what its earlier listings hold ({@link withEarlierListings}). With `opts`, the
+ * mainnet gate holds its whole deployment, every bridge and the table.
+ */
 export function extractPinnedOxideEnvTuple(
   manifest: unknown,
   profile: Pick<OxideEnvProfile, "portal">,
   opts?: ExtractOxideEnvTupleOptions,
 ): { tuple: OxideEnvTuple; timestampMs: number } {
-  if (!opts) return parseDeployment(selectDeployment(manifest, { portal: profile.portal }))
+  if (!opts) {
+    const groups = oxideManifestGroups(manifest)
+    const at = pinnedGroupIndex(groups, profile.portal)
+    const pinned = groups[at]!.find((entry) => samePortal(entry, profile.portal))!
+    const { tuple, timestampMs } = parseDeployment(pinned)
+    return { tuple: withEarlierListings(groups, at, tuple), timestampMs }
+  }
   const { pinned, timestampMs } = pinnedOxideDeployment(manifest, profile, opts)
   return { tuple: pinned.tuple, timestampMs }
 }
@@ -573,8 +705,9 @@ export interface PinnedOxideDeployment {
 }
 
 /**
- * The deployment that lists the pinned portal, every bridge parsed. With `opts`, each bridge passes the mainnet gate
- * and the deployment passes {@link assertProdOxideDeployment}.
+ * The latest deployment that lists the pinned portal, every bridge parsed. The pinned bridge also carries what its
+ * earlier listings hold ({@link withEarlierListings}). With `opts`, each bridge passes the mainnet gate and the
+ * deployment passes {@link assertProdOxideDeployment}.
  */
 export function pinnedOxideDeployment(
   manifest: unknown,
@@ -582,16 +715,18 @@ export function pinnedOxideDeployment(
   opts?: ExtractOxideEnvTupleOptions,
 ): PinnedOxideDeployment {
   const groups = oxideManifestGroups(manifest)
-  const group = groups.find((entries) => entries.some((entry) => samePortal(entry, profile.portal)))
-  if (!group) throw missingPin(groups.flat(), profile.portal)
+  const at = pinnedGroupIndex(groups, profile.portal)
+  const group = groups[at]!
   const parsed = group.map(parseDeployment)
-  const tuples = parsed.map(({ tuple }) => tuple) as [OxideEnvTuple, ...OxideEnvTuple[]]
+  const index = group.findIndex((entry) => samePortal(entry, profile.portal))
+  const tuples = parsed.map(({ tuple }, i) =>
+    i === index ? withEarlierListings(groups, at, tuple) : tuple,
+  ) as [OxideEnvTuple, ...OxideEnvTuple[]]
   const deployment = deploymentOfTuples(tuples)
   if (opts) {
     for (const tuple of tuples) assertProdOxideTuple(tuple, opts)
     assertProdOxideDeployment(deployment, opts)
   }
-  const index = group.findIndex((entry) => samePortal(entry, profile.portal))
   return { deployment, pinned: deployment.bridges[index]!, timestampMs: parsed[index]!.timestampMs }
 }
 

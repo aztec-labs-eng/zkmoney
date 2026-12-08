@@ -101,6 +101,32 @@ test("schema 5: bridges share their deployment's label; two bridges on one porta
   assert.match(l.stderr, /share label dep-1/)
 })
 
+test("schema 5: passes on a bridge kept in a later deployment, listed before it", () => {
+  const listing = (label, deployedAt, other) => ({
+    label,
+    deployedAt,
+    updatedAt: deployedAt,
+    chainId: "1",
+    rollupVersion: "7",
+    enclaveUrl: "https://enclave.example/rpc",
+    accountFactory: FACTORY,
+    bridges: [
+      { key: "dai", portal: PORTAL, token: "0x" + "8".repeat(40), l2Token: "0x" + "9".repeat(64) },
+      { key: "usdc", portal: other, token: "0x" + "a".repeat(40), l2Token: "0x" + "b".repeat(64) },
+    ],
+  })
+  const kept = {
+    schemaVersion: "5",
+    deployments: [
+      listing("dep-2", "2026-11-20T00:00:00.000Z", "0x" + "7".repeat(40)),
+      listing("dep-1", "2026-10-26T00:00:00.000Z", OTHER_PORTAL),
+    ],
+  }
+  const r = run(kept, { OXIDE_PORTAL: PORTAL })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, new RegExp(FACTORY))
+})
+
 test("refuses to run without OXIDE_PORTAL", () => {
   const r = run(v4())
   assert.equal(r.status, 1)
