@@ -41,6 +41,9 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/flows/backupPasskey/accountHistory.ts", "account-history.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
+      ["../../front-core/src/engine/verified/verifiedCredential.ts", "credential.ts"],
+      ["../../wallet-features/src/flows/verified/credentialIssue.ts", "credential-issue.ts"],
+      ["platform/zkPassport.ts", "zk-passport.ts"],
       ["../../front-core/src/engine/paylinks/ticketOffer.ts", "golden-ticket-offer.ts"],
     ].map(([source, fixture]) => [
       path.join(walletDir, "src", source),
@@ -78,6 +81,10 @@ export function flowFixturePlugin(walletDir) {
   const rotationReaders = new Set(
     ["ui/backupPasskey/PasskeysModal.tsx"].map((file) => path.join(walletDir, "src", file)),
   )
+  const verifyFlowPorts = path.join(
+    walletDir,
+    "../wallet-features/src/flows/verified/verifyFlowPorts.ts",
+  )
   return {
     name: "wallet-ui-flow-fixtures",
     enforce: "pre",
@@ -97,6 +104,19 @@ export function flowFixturePlugin(walletDir) {
         owner === path.join(walletDir, "../wallet-features/src/flows/backupPasskey/accountKeys.ts")
       ) {
         return path.join(fixtures, "passkey-keys.ts")
+      }
+      // The credential Query and the verify flow's request read the chain through the credential
+      // fixture's reads, and the request gets its signer from the signer kit fixture.
+      if (
+        source === "@obsidion/sdk" &&
+        (owner ===
+          path.join(walletDir, "../front-core/src/engine/verified/verifiedCredential.ts") ||
+          owner === verifyFlowPorts)
+      ) {
+        return path.join(fixtures, "credential-read.ts")
+      }
+      if (source === "@obsidion/front-core/headless" && owner === verifyFlowPorts) {
+        return path.join(fixtures, "signer-kit.ts")
       }
       // The session's front prices a move and a swap through the savings fixture, and the bell reads
       // the backup fixture's saved attempt through the account's rotation records.
