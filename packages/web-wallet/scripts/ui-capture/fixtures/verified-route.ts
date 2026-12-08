@@ -12,10 +12,15 @@ export const verifiedTuple = (tuple: OxideEnvTuple): OxideEnvTuple => ({
   verification: {
     // L2 addresses are field elements, so each leads with a small byte.
     depositAuth: `0x0d${"d1".repeat(31)}`,
-    credentials: `0x0c${"c1".repeat(31)}`,
-    policyId: 0,
-    tier: 1,
-    depositLimit: "50000000000000000000000",
+    // The wallet takes tier 0, so a bridge without it has no verified route.
+    tiers: [
+      {
+        tier: 0,
+        credentials: `0x0c${"c1".repeat(31)}`,
+        policyId: 0,
+        depositLimit: "50000000000000000000000",
+      },
+    ],
   },
   features: [
     ...(tuple.features ?? []),
