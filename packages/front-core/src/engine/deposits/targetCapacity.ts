@@ -7,6 +7,7 @@ import type { SipaPortalTerms } from "@obsidion/sdk"
 import { admitDeposit, type DepositAdmission } from "../../core/services/limits/depositAdmission"
 import { NOMINAL_USD_VALUATION } from "../../core/services/limits/amountLimits"
 import {
+  authorizedEligibility,
   evaluateCapacityEligibility,
   type CapacityEligibility,
   type RequiredCredit,
@@ -48,7 +49,7 @@ export interface TargetCapacity {
 
 /**
  * The eligibility of `required` against the target's bucket; unknown targets stay non-affirmative.
- * `ceiling`, a verified address's, takes the place of the portal's `TX_AMOUNT_CAP()`.
+ * A verified address's `ceiling` alone holds a deposit to it: no bucket meters one.
  */
 export function targetEligibility(
   capacity: TargetCapacity,
@@ -56,6 +57,8 @@ export function targetEligibility(
   now: number,
   ceiling?: bigint,
 ): CapacityEligibility {
+  if (ceiling !== undefined)
+    return authorizedEligibility(required.status === "known" ? required.atomic : undefined, ceiling)
   const { store, state, unknown } = capacity
   if (unknown) return unknown
   if (!store || !state) return { kind: "checking" }
@@ -64,7 +67,6 @@ export function targetEligibility(
     required,
     now,
     staleAfterMs: store.policy.staleAfterMs,
-    ...(ceiling !== undefined && { txAmountCap: ceiling }),
   })
 }
 

@@ -13,6 +13,8 @@ export default {
     minimum: "Minimum deposit",
     aboutLimit: "About the deposit limit",
     now: "Limit right now",
+    // Proposed: a verified address's ceiling, which no shared capacity meters.
+    perDeposit: "Limit per deposit",
     nowValue: "{limit} incl. fees",
     unchecked: "Could not check",
     aboutCapacity: "About network capacity",

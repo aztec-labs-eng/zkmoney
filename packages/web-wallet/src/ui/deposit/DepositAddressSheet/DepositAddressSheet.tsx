@@ -185,6 +185,7 @@ export function DepositAddressSheet({
   arriving,
   swapInto,
   limitNow,
+  perDeposit,
   limits,
   capacityNote,
   arrivalMinutes,
@@ -235,8 +236,10 @@ export function DepositAddressSheet({
   arriving?: string
   /** The settlement token a spotted amount is swapped into, when the coin is not it. */
   swapInto?: Pick<DepositTokenOption, "symbol">
-  /** The `$` figure that fits right now, on the limits row. */
+  /** The `$` figure on the limits row: what fits right now, or a ceiling with `perDeposit`. */
   limitNow: string
+  /** `limitNow` is a verified address's ceiling, which no shared capacity meters. */
+  perDeposit?: boolean
   /** The limits drawer's rows; no drawer without them. */
   limits?: ReactNode
   /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
@@ -519,7 +522,7 @@ export function DepositAddressSheet({
               >
                 <span>{copy.limits}</span>
                 <b>
-                  {fmt(copy.limitNow, { limit: limitNow })}
+                  {fmt(perDeposit ? copy.limitPerDeposit : copy.limitNow, { limit: limitNow })}
                   <Icon name={limitsOpen ? "chevron-up" : "chevron-down"} size={12} />
                 </b>
               </button>

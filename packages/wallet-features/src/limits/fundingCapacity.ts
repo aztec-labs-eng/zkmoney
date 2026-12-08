@@ -117,6 +117,9 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
       return blocked(copy.CAPACITY_UNAVAILABLE)
     case "unsupported":
       return blocked(copy.CAPACITY_NOT_CHECKABLE, undefined, false)
+    case "authorized":
+      // A verified address's ceiling is its limit, named by the amount form: no bucket meters it.
+      return { tone: "ok", canFund: true, offerRetry: false }
     case "exceeds-operation-cap":
       // The amount form names this limit; refill cannot help, so nothing is added here.
       return { tone: "blocked", canFund: false, offerRetry: false }

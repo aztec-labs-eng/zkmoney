@@ -16,6 +16,7 @@ import {
   type FundingMode,
 } from "../../limits/fundingCapacity"
 import {
+  authorizedEligibility,
   depositCapacityStore,
   fundingEligibility,
   UNREAD,
@@ -57,7 +58,10 @@ export function useFundingCapacity(
     sentSymbol: string
     minimumAtomic?: bigint
     unknownCapacity?: UnknownCapacityPolicy
-    /** A verified address's ceiling, base units: it takes the one-transaction cap's place. */
+    /**
+     * A verified address's ceiling, base units: its only limit, as the portal leaves an authorized
+     * deposit out of shared capacity.
+     */
     ceiling?: bigint
   },
 ): FundingCapacity {
@@ -81,14 +85,15 @@ export function useFundingCapacity(
   )
 
   const eligibility: CapacityEligibility =
-    store && state
+    input.ceiling !== undefined
+      ? authorizedEligibility(exactCredit ? amountAtomic : undefined, input.ceiling)
+      : store && state
       ? fundingEligibility({
           state,
           required,
           now: page.now(),
           staleAfterMs: store.policy.staleAfterMs,
           unknownCapacity: input.unknownCapacity,
-          txAmountCap: input.ceiling,
         })
       : keyFailed
       ? { kind: "unavailable", error: new Error("capacity key unavailable") }

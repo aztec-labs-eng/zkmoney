@@ -454,6 +454,8 @@ function DepositScreenBody({
     exactCredit: !swap,
   })
   const capacityKnown = capacityEligibility.kind === "amount-unknown"
+  // A verified address's ceiling is its limit: no shared capacity meters it.
+  const authorized = capacityEligibility.kind === "authorized"
   // No figure fits a swap: the settlement credited is set by the swap.
   const fitsNow =
     !swap && capacityKnown && !capacityEligibility.zero
@@ -498,12 +500,15 @@ function DepositScreenBody({
       }
     />
   )
-  /** The address sheet re-reads the limit in place; the privacy step leaves it to About limits. */
+  /**
+   * The address sheet re-reads the limit in place; the privacy step leaves it to About limits. A
+   * verified address's row is its ceiling, which no capacity read changes.
+   */
   const limitRow = (checkAgain: boolean) => (
     <LimitsRow
-      label={depositCopy.limits.now}
+      label={authorized ? depositCopy.limits.perDeposit : depositCopy.limits.now}
       value={
-        capacityKnown
+        capacityKnown || authorized
           ? fmt(depositCopy.limits.nowValue, { limit: limitNow })
           : capacityEligibility.kind === "checking"
           ? depositCopy.quotePending
@@ -511,16 +516,24 @@ function DepositScreenBody({
       }
       testId="deposit-limit-now"
       info={
-        <InfoButton
-          label={depositCopy.limits.aboutCapacity}
-          testId="about-capacity-link"
-          outline
-          onClick={() => setAboutLimits("capacity")}
-        />
+        authorized ? (
+          <InfoButton
+            label={depositCopy.limits.aboutLimit}
+            outline
+            onClick={() => setAboutLimits("limit")}
+          />
+        ) : (
+          <InfoButton
+            label={depositCopy.limits.aboutCapacity}
+            testId="about-capacity-link"
+            outline
+            onClick={() => setAboutLimits("capacity")}
+          />
+        )
       }
       action={
         <>
-          {checkAgain && (
+          {checkAgain && !authorized && (
             <CheckAgainPill
               clock={session.page}
               checking={capacityEligibility.kind === "checking"}
@@ -862,6 +875,7 @@ function DepositScreenBody({
       arriving={arriving}
       swapInto={sentCoin.swapped ? settlementOf(tokens, sentCoin) : undefined}
       limitNow={limitNow}
+      perDeposit={authorized}
       limits={limitsDrawer}
       capacityNote={capacityNote}
       arrivalMinutes={arrivalMinutes}

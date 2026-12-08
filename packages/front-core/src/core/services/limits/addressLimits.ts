@@ -173,6 +173,7 @@ export function addressShareDecision(
     case "exceeds-available":
       return "block"
     case "fits":
+    case "authorized":
       return "allow"
     case "amount-unknown":
       if (eligibility.zero) return "warn-zero"

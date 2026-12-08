@@ -6,7 +6,6 @@ import {
   type RequiredCredit,
 } from "../../src/oxide/portalCapacityEligibility"
 import type { PortalCapacityKey, PortalCapacityState } from "../../src/oxide/portalCapacityStore"
-import { verifiedDepositCeiling } from "../../src/core/services/limits/amountLimits"
 
 const E18 = 10n ** 18n
 const NOW = Date.UTC(2026, 8, 25, 12)
@@ -152,12 +151,6 @@ describe("evaluateCapacityEligibility", () => {
     })
     expect(evaluate(loading, amount(CAP + 1n)).kind).toBe("checking")
     expect(evaluate(fresh(), amount(CAP), NOW, CAP - 1n).kind).toBe("exceeds-operation-cap")
-  })
-
-  it("fits an amount above the read's operation cap and within a verified address's ceiling", () => {
-    const ceiling = verifiedDepositCeiling(20_000n * E18, 16n, CAP)
-    expect(evaluate(fresh(), amount(CAP + 1n), NOW, ceiling).kind).toBe("fits")
-    expect(evaluate(fresh(), amount(ceiling + 1n), NOW, ceiling).kind).toBe("exceeds-operation-cap")
   })
 
   it("refuses an amount in another token or with other decimals instead of converting it", () => {
