@@ -576,8 +576,8 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     // Every row's portal is observed in one pass, so the pass is read through the earliest of their
     // cursors. A portal with none, such as a row the table added, has unread history on every SIPA,
     // so the pass backfills them all, and the portal gets a cursor only once that backfill is whole.
-    // An earlier SIPA set the cursors were not read with adds addresses with unread history the
-    // same way.
+    // An earlier or verified SIPA set the cursors were not read with adds addresses with unread
+    // history the same way.
     const portals = [...new Set(deps.rows.map((row) => row.portal.toLowerCase()))] as Address[]
     const [cursors, readSets] = await Promise.all([
       Promise.all(
@@ -588,8 +588,9 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       ),
       deps.db.get(sipaSetsKey(recipient)),
     ])
-    // Only events derive earlier-set addresses, so only a discovery pass backfills a new set.
-    const sets = priorSetsKey(tuple)
+    // Only events derive earlier-set and verified addresses, so only a discovery pass backfills a
+    // new set.
+    const sets = setsKey(tuple, verified)
     const newSets = deps.discover && (readSets ?? "") !== sets
     const cursor =
       cursors.some((c) => c === undefined) || newSets
@@ -804,19 +805,25 @@ async function directAnnouncementOf(
     : undefined
 }
 
-/** The earlier SIPA sets of `tuple` as one value. */
-function priorSetsKey(tuple: OxideEnvTuple): string {
-  return (tuple.priorSipaGenerations ?? [])
-    .map((g) =>
-      [
-        g.sipaFactory,
-        g.forwardingTable,
-        g.depositSIPAImplementation,
-        g.registrationSIPAImplementation,
-      ].join(":"),
-    )
-    .join(",")
-    .toLowerCase()
+/** The SIPA sets read beside `tuple`'s own, its earlier ones and the verified one, as one value. */
+function setsKey(tuple: OxideEnvTuple, verified: SipaSet | undefined): string {
+  const v = verified?.deps.tuple
+  const verifiedSet = v
+    ? ";verified:" +
+      [v.depositSIPAFactory, v.forwardingTable, v.depositSIPAImplementation].join(":")
+    : ""
+  return (
+    (tuple.priorSipaGenerations ?? [])
+      .map((g) =>
+        [
+          g.sipaFactory,
+          g.forwardingTable,
+          g.depositSIPAImplementation,
+          g.registrationSIPAImplementation,
+        ].join(":"),
+      )
+      .join(",") + verifiedSet
+  ).toLowerCase()
 }
 
 /**
@@ -1495,8 +1502,9 @@ async function planEvent(
     owner: deps.store.get(primary),
     /**
      * The record whose window this event's reads start from: the owner, else the recorded
-     * counterpart. The two are read in every pass since that record was filed, so they share its
-     * history, and an unrecorded address does not read the whole history again each pass.
+     * counterpart. Every discovery pass since the sets key named the verified set read the two
+     * together, so they share its history, and an unrecorded address does not read the whole
+     * history again each pass.
      */
     windowOwner:
       deps.store.get(primary) ?? (pair?.counterpart ? deps.store.get(pair.counterpart) : null),
