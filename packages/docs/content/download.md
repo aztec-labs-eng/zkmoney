@@ -1,6 +1,6 @@
 # Download the desktop app
 
-zk.money Desktop is the same wallet that you use on the zk.money website, opened with the same passkey. The only difference is that the app is served from your own computer, rather than from the zk.money web domain.
+zk.money Desktop is the same wallet that you use on the zk.money website, opened with the same passkey. The only difference is that the desktop app is served from your own computer, rather than from the zk.money web domain.
 
 ## Installers
 
@@ -15,7 +15,7 @@ Each link downloads the latest release from zk.money's GitHub releases page.
 
 Older versions and release notes are on the [GitHub releases page](https://github.com/aztec-labs-eng/zkmoney/releases).
 
-The app needs Google Chrome. It opens the wallet in the Chrome you already have installed.
+The desktop app needs Google Chrome. It opens the wallet in the Chrome you already have installed.
 
 ## Before you open it
 
