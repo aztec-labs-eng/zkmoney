@@ -218,4 +218,6 @@ library Errors {
 
   error EthUsdMinOut__InvalidPrice(int256 answer);
   error EthUsdMinOut__StalePrice(uint256 updatedAt);
+
+  error VerifiedDepositSIPA__NotResweepable();
 }
