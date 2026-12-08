@@ -1,4 +1,4 @@
-# @obsidion/desktop-download-web
+# @obsidion/docs
 
 The download page for the desktop wallet, served at **download.zk.money**, and the product docs, served by the same deploy at **docs.zk.money** (on staging, `download.staging.zk.money` and `docs.staging.zk.money`). A static [Docusaurus](https://docusaurus.io/) site, dark only, themed from `@obsidion/web-ds` tokens, with self-hosted Inter for the docs and Sen for the brand and the download page.
 

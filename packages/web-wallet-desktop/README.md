@@ -4,7 +4,7 @@ An Electron launcher that lets a user run the zk.money web wallet entirely on th
 with the passkeys they registered on the hosted wallet still working.
 
 This README is for developers building and releasing the app. The user-facing docs live with the
-download site, in `packages/desktop-download-web/content/`: `desktop.md` is the user guide
+download site, in `packages/docs/content/`: `desktop.md` is the user guide
 (published at `download.zk.money/docs/desktop`) and `how-it-works.md` explains the origin trick
 (published at `/docs/how-it-works`). Edits there go live on the next page deploy.
 
@@ -96,7 +96,7 @@ degrade in these ways:
 
 - **Ethereum RPC, Aztec node (plus its API key), and enclave URLs — the wallet's own endpoint editor.**
   The wallet keeps them in this Chrome profile's storage, exactly as on the web
-  (`docs/web-wallet/custom-endpoints.md`), and every place the web wallet offers its editor works
+  (`internal-docs/web-wallet/custom-endpoints.md`), and every place the web wallet offers its editor works
   here too: Settings, the pill and card link before sign-in, and "Change endpoints" on a boot error.
   The launcher neither stores nor injects them; endpoint keys an earlier release saved in
   `endpoints.json` are ignored and dropped on the next save, so users re-enter them once. None of
@@ -227,12 +227,12 @@ earlier approval can still send after a refusal or supersede, so its reported ha
 `window.__ZKMONEY_DESKTOP_BRIDGE__.capabilities`, and the wallet refuses a checked send on a launcher
 without it.
 
-To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../docs/account/web-passkey-rps.md).
+To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOSTNAME`, supply that tier's endpoints and rerun `pnpm build:web`. Startup checks the launcher against the bundle metadata. Production page hostname `wallet.zk.money` and RP `auth.zk.money` are deliberately different; see the [browser RP runbook](../../internal-docs/account/web-passkey-rps.md).
 
 ## Security notes
 
 User-facing caveats (single window, per-profile state, per-platform passkey availability) live in
-`desktop-download-web/content/desktop.md`. The developer-relevant ones:
+`packages/docs/content/desktop.md`. The developer-relevant ones:
 
 - **The local bundle executes under the production origin.** Treat packaging, signing, and
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
@@ -323,8 +323,8 @@ Users can get installers from the GitHub releases page or [download.zk.money](ht
 See the [website deployment runbook](../../iac/websites/README.md#download-and-docs) for hosting details.
 
 One maintenance note: the download-verification commands live in two places —
-`packages/desktop-download-web/content/desktop.md` ("Verifying your download", the canonical copy)
-and `packages/desktop-download-web/src/platform.ts` — and must stay identical.
+`packages/docs/content/desktop.md` ("Verifying your download", the canonical copy)
+and `packages/docs/src/platform.ts` — and must stay identical.
 
 ## Follow-ups
 

@@ -4,7 +4,7 @@ title: zk.money Documentation Index
 
 # zk.money documentation index
 
-This index lists every document in `docs/`. Package READMEs sit beside their code, and the infrastructure runbooks sit with the Terraform under [`iac/`](../iac/README.md). To run the local stack, use the [`run` skill](../.claude/skills/run/SKILL.md).
+This index lists every document in `internal-docs/`. The product docs served at docs.zk.money are in [`packages/docs/content`](../packages/docs/content/). Package READMEs sit beside their code, and the infrastructure runbooks sit with the Terraform under [`iac/`](../iac/README.md). To run the local stack, use the [`run` skill](../.claude/skills/run/SKILL.md).
 
 The copy of a document in this repository is authoritative. Some documents also live in the ZKPassport Notion hub "zk.money protocol docs". If you change one of them and have no Notion access, say in the PR that someone must sync the change to Notion.
 
@@ -62,7 +62,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 ## Security
 
-- [`SECURITY.md`](SECURITY.md): how to report a suspected security vulnerability privately.
+- [`SECURITY.md`](../SECURITY.md): how to report a suspected security vulnerability privately.
 
 ## Conventions
 
