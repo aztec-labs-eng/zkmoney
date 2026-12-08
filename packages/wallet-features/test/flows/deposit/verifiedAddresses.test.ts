@@ -10,6 +10,7 @@ import { verifiedDeadline } from "../../../src/verified/credential"
 import {
   chain,
   derive,
+  dropped,
   included,
   issue,
   LAST,
@@ -51,6 +52,30 @@ describe("verifiedAddresses", () => {
       ])
     },
   )
+
+  it.each([
+    ["its Outbox broadcast", OUTBOX, ["deposit"], ["authorize", "outbox", "outbox"]],
+    [
+      "its authorization and log broadcast",
+      LOG,
+      ["authorize", "deposit"],
+      ["authorize", "log", "authorize", "log"],
+    ],
+  ])("sends %s again once a reorg drops what had settled", async (_, held, flows, steps) => {
+    const world = chain()
+    world.state.held = held
+    const page = openPage(await pooled(), world)
+    await page.opened()
+    await page.run()
+    // The reorg layer reopens each Operation, and the chain then reads its tx dropped.
+    for (const { operationId, flow } of await loadRecords(page.operations.view))
+      if (flows.includes(flow)) await page.operations.apply(operationId, { type: "demoted" })
+    await page.operations.resolveSent(dropped)
+
+    await page.run()
+
+    expect(world.sent.map((s) => s.step)).toEqual(steps)
+  })
 
   it("reads a witness for a first broadcast ahead of two that wait for the Outbox", async () => {
     const world = chain()

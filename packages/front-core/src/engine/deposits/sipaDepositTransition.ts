@@ -128,6 +128,8 @@ export type SipaDepositEvent =
     }
   /** A verified step's Operation settled. */
   | { type: "verifiedSettled"; operationId: string }
+  /** A reorg dropped a settled verified step's tx: the step is owed again. */
+  | { type: "verifiedDropped"; operationId: string }
 
 /**
  * Phases with nothing left to observe: the deposit is credited (`claimed`), abandoned (`failed`), or
@@ -434,8 +436,9 @@ type VerifiedEvent = Extract<SipaDepositEvent, { type: `verified${string}` }>
 
 /**
  * A verified address's next authorizations, `undefined` when the event does not apply. Only the
- * newest authorization moves, and a step never reopens. A new authorization drops those past their
- * deadline; an earlier deadline than the newest's is a stale one.
+ * newest authorization moves, and a step reopens only once a reorg drops its tx. A new
+ * authorization drops those past their deadline; an earlier deadline than the newest's is a stale
+ * one.
  */
 function verifiedTransition(
   rail: VerifiedRail,
@@ -489,6 +492,23 @@ function verifiedTransition(
           return job.landed
             ? undefined
             : replaced({ ...newest, [witness]: { ...job, landed: true } })
+      }
+      return undefined
+    }
+    case "verifiedDropped": {
+      if (!newest) return undefined
+      if (newest.operationId === event.operationId) {
+        if (!newest.authorized) return undefined
+        const { authorized: _, ...unsent } = newest
+        return replaced(unsent)
+      }
+      for (const witness of ["log", "outbox"] as const) {
+        const job = newest[witness]
+        if (job?.operationId === event.operationId) {
+          if (!job.landed) return undefined
+          const { landed: _, ...open } = job
+          return replaced({ ...newest, [witness]: open })
+        }
       }
       return undefined
     }
@@ -694,6 +714,7 @@ export function sipaDepositTransition(
         : undefined
     case "verifiedAuthorizing":
     case "verifiedBroadcasting":
+    case "verifiedDropped":
     case "verifiedSettled": {
       const verified = record.verified && verifiedTransition(record.verified, event, now)
       return verified ? { ...record, verified } : undefined
