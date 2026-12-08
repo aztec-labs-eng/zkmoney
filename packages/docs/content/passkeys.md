@@ -43,9 +43,7 @@ zk.money works with a passkey saved in:
   - Ledger Nano S, Nano S Plus, Nano X, Nano Gen5, Flex or Stax, with Ledger's Security Key app
 
 zk.money doesn't support other passkey managers yet, such as Bitwarden, LastPass or Dashlane. If
-you'd like to use a password manager you do not see on the list, tell us at [ADDRESS].
-
-// TODO: BEFORE PUBLISH GET THIS ADDRESS
+you'd like to use a password manager you do not see on the list, tell us at [bugs@obsidion.xyz].
 
 ## <span id="backup-passkeys"></span>Backup passkeys
 
