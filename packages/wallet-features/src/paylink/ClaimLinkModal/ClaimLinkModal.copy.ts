@@ -6,6 +6,8 @@ export default {
   /** The passkey sheet's title. */
   working: "Claiming your payment…",
   title: "Claim your payment",
+  /** The title once the link names its sender. */
+  titleFrom: "Claim your payment from @{tag}",
   acceptLead: "Accept to receive the money in your account",
   note: "Note",
   date: "Date",

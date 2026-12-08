@@ -9,6 +9,7 @@ import { useSession, useOpenSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../parts/format"
 import { Modal } from "../parts/Modal"
+import { fmt } from "../../lib/fmt"
 import { BalanceSkeleton, TextSkeleton } from "../parts/Skeletons"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
@@ -87,7 +88,9 @@ export function ClaimLinkModal({
             link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>
           )}
           <div className="ww-claim-modal__copy">
-            <span className="ww-claim-modal__title">{copy.title}</span>
+            <span className="ww-claim-modal__title">
+              {link.senderTag ? fmt(copy.titleFrom, { tag: link.senderTag }) : copy.title}
+            </span>
             <span className="ww-claim-modal__sub">
               {closed
                 ? closed

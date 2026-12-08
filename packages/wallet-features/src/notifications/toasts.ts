@@ -10,25 +10,15 @@ export function toastKey(entry: NotificationEntry): string {
 }
 
 /**
- * The user's own flows whose success is already shown: the balance shows a deposit, send,
- * withdrawal or Savings move, and the top notice says a paylink or request link is created.
+ * A success already shown lists in the bell without a toast: the top notice says each of the user's
+ * own operations is done, and the balance shows it. A failure always toasts.
  */
-const SHOWN_FLOWS: ReadonlySet<string> = new Set([
-  "send",
-  "deposit",
-  "withdraw",
-  "savings",
-  "paylink-create",
-  "request-link",
-])
-
-/** A success already shown ({@link SHOWN_FLOWS}) lists in the bell without a toast. A failure always toasts. */
 export function selfEvidentSuccess(entry: NotificationEntry): boolean {
   if (entry.severity !== "success") return false
   const { about } = entry
   switch (about.kind) {
     case "operation":
-      return SHOWN_FLOWS.has(about.record.flow)
+      return true
     case "bridgeEnded":
       return about.outcome === "done" && !about.migration
     case "bridgeInEnded":

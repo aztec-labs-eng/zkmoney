@@ -125,7 +125,9 @@
   border-bottom: 0;
   border-radius: 4px 4px 0 0;
   background: none;
-  animation: none;
+  /* The smiling eyes blink too, squeezing down onto their base. */
+  transform-origin: bottom;
+  animation: blink 1.8s infinite;
 }
 .tab[data-line="safe"] .buddy::before {
   left: 5px;

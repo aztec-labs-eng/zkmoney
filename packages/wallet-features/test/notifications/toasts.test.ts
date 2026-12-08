@@ -56,7 +56,7 @@ describe("freshToasts", () => {
     expect(freshToasts([entry({})], new Set(), 11)).toEqual([])
   })
 
-  it("leaves the user's own send to the bell's list, but toasts its failure and other flows", () => {
+  it("leaves the user's own send to the bell's list, but toasts its failure", () => {
     const own = (flow: string, severity: NotificationEntry["severity"]) =>
       entry({
         id: `op:${flow}`,
@@ -65,7 +65,6 @@ describe("freshToasts", () => {
       })
     expect(freshToasts([own("send", "success")], new Set(), 0)).toEqual([])
     expect(freshToasts([own("send", "error")], new Set(), 0)).toHaveLength(1)
-    expect(freshToasts([own("paylink-claim", "success")], new Set(), 0)).toHaveLength(1)
   })
 
   it("leaves a success already shown to the bell's list, for each of the user's own flows", () => {
@@ -82,12 +81,15 @@ describe("freshToasts", () => {
       "savings",
       "paylink-create",
       "request-link",
+      "paylink-claim",
+      "paylink-claim-l1",
+      "paylink-reclaim",
+      "migration",
+      "backup-move",
     ]) {
       expect(freshToasts([own(flow, "success")], new Set(), 0)).toEqual([])
       expect(freshToasts([own(flow, "error")], new Set(), 0)).toHaveLength(1)
     }
-    for (const flow of ["paylink-claim", "paylink-reclaim", "migration"])
-      expect(freshToasts([own(flow, "success")], new Set(), 0)).toHaveLength(1)
   })
 
   it("toasts once a live row from before the bell that settles while it watches", () => {
