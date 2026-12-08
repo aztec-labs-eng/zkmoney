@@ -9,9 +9,12 @@ export function usdFigureGrouped(display: string): string {
   return grouped.startsWith("<") ? `<$${grouped.slice(1)}` : `$${grouped}`
 }
 
-/** `$5,000`: the published per-operation limit. */
-export function formatPublicLimit(): string {
-  return usdFigureGrouped(String(PUBLIC_TX_LIMIT_USD))
+/**
+ * `$5,000`: the published per-operation limit, or `ceiling` where one takes its place: a verified
+ * address's, a decimal display of a coin counted as $1.
+ */
+export function formatPublicLimit(ceiling?: string): string {
+  return usdFigureGrouped(ceiling ?? String(PUBLIC_TX_LIMIT_USD))
 }
 
 export const DEPOSIT_LIMIT_BASIS = "sent, including fees"
@@ -21,13 +24,17 @@ export function nominalValuationNote(symbol: string): string {
   return `The limit counts 1 ${symbol} as $1. This is a fixed rate, not a market price.`
 }
 
+/** A deposit address's limit line, naming `ceiling` where one takes the published limit's place. */
+export const depositLimitLine = (ceiling?: string): string =>
+  `Deposit limit: ${formatPublicLimit(ceiling)} incl. fees`
+
 /**
  * The limit in the words of the amount it counts. A fresh-address withdrawal is two burns, each its
  * own withdrawal under the limit.
  */
 export const LIMIT_LINE: Record<"address" | "eachWithdrawal", string> = {
   eachWithdrawal: `Max per withdrawal: ${formatPublicLimit()} incl. fees`,
-  address: `Deposit limit: ${formatPublicLimit()} incl. fees`,
+  address: depositLimitLine(),
 }
 
 export type LimitProblem = "public" | "protocol" | "valuation"

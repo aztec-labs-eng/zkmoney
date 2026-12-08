@@ -46,4 +46,14 @@ export default {
   copyAgain: "Copy address again",
   limits: "Limits and fees",
   limitNow: "Up to {limit} right now",
+  // Proposed: what the sheet says of a verified address.
+  verified: {
+    limit: "Up to {limit} per deposit.",
+    limitUntil: "Up to {limit} per deposit. This address takes deposits until {date}.",
+    /** Why the address is not here yet, by how far its preparation has got. */
+    waiting: {
+      authorizing: "Your verified address is being authorized. This can take a few minutes.",
+      publishing: "Your verified address is being published. This can take a few minutes.",
+    },
+  },
 } as const

@@ -1,8 +1,10 @@
 /** What the deposit screen shows, from its flow's state. */
+import { formatUnits } from "viem"
 import {
   holdArrival,
   permittedAccount,
   selectSipaDeposit,
+  verifiedReadiness,
   type DepositDisplayFacts,
   type DepositQuoteRail,
   type QueryState,
@@ -11,6 +13,10 @@ import {
   type UnresolvedSend,
   type UnresolvedSendState,
 } from "@obsidion/front-core/headless"
+import { formatDateLabel } from "../../dateLabels"
+import sheetCopy from "../../deposit/DepositAddressSheet/DepositAddressSheet.copy"
+import { fmt } from "../../fmt"
+import { formatPublicLimit } from "../../limits/publicLimitWords"
 import { recordRail, takesDeposits, type DepositRail } from "./depositRail"
 import type {
   AccountWait,
@@ -154,4 +160,30 @@ export const selectRecipientTakes = (
 ): boolean => {
   const record = selectSipaDeposit(records, recipient)
   return recordRail(record) === rail && takesDeposits(record, now)
+}
+
+/** Why the sheet has no address yet while the verified rail prepares one; unset otherwise. */
+export function selectVerifiedWaiting(rail: DepositRail): string | undefined {
+  if (rail.kind !== "verified" || rail.ready.kind === "ready") return undefined
+  return sheetCopy.verified.waiting[rail.ready.kind]
+}
+
+/**
+ * What the sheet says of the most a deposit to verified `address` credits, its `ceiling` in base
+ * units of a coin of `decimals`, and, while it takes deposits at `now`, ms, until when. Unset for
+ * an address that is not verified.
+ */
+export function selectVerifiedLimitLine(
+  records: Pick<RecordSet<SipaDeposit>, "records">,
+  address: string,
+  ceiling: { atomic: bigint; decimals: number },
+  now: number,
+): string | undefined {
+  const record = selectSipaDeposit(records, address)
+  if (!record?.verified) return undefined
+  const limit = formatPublicLimit(formatUnits(ceiling.atomic, ceiling.decimals))
+  const readiness = verifiedReadiness(record, now)
+  if (readiness.status !== "ready") return fmt(sheetCopy.verified.limit, { limit })
+  const date = formatDateLabel(readiness.deadline * 1000, now)
+  return fmt(sheetCopy.verified.limitUntil, { limit, date })
 }
