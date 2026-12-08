@@ -250,7 +250,12 @@ export function PaySheet({
     if (standing.kind === "unsent") {
       return (
         <Sheet onClose={onClose}>
-          <Unsent failure={standing.failure} reports={engine.reports} onRetry={retry} />
+          <Unsent
+            failure={standing.failure}
+            reports={engine.reports}
+            onRetry={retry}
+            onClose={onClose}
+          />
         </Sheet>
       )
     }
@@ -313,6 +318,7 @@ export function PaySheet({
         title={title}
         subtitle={subtitle}
         mark={demo && <Pill label={copy.demo.pill} />}
+        onClose={onClose}
         amount={amount}
         onAmount={(next) => edit({ amount: next, note })}
         editable={fixed === undefined}
@@ -511,10 +517,12 @@ function Unsent({
   failure,
   reports,
   onRetry,
+  onClose,
 }: {
   failure?: EngineFailure
   reports: Reports
   onRetry(): void
+  onClose(): void
 }) {
   const styles = useStyles()
   const { failedLink: title, failedBody: body, tryAgain } = noticeCopy
@@ -543,6 +551,7 @@ function Unsent({
       )}
       <View style={styles.submit}>
         <Button title={tryAgain} onPress={onRetry} />
+        <Button buttonStyle="secondary" title={copy.unsent.close} onPress={onClose} />
       </View>
     </View>
   )

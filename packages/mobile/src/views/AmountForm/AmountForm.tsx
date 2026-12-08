@@ -9,6 +9,7 @@ interface Props {
   subtitle?: string
   /** Over the title, such as the demo's pill. */
   mark?: ReactNode
+  onClose(): void
   amount: string
   /** Takes the amount as typed, less what an amount is not written with. */
   onAmount(amount: string): void
@@ -41,6 +42,7 @@ export function AmountForm({
   title,
   subtitle,
   mark,
+  onClose,
   amount,
   onAmount,
   editable = true,
@@ -57,7 +59,7 @@ export function AmountForm({
   const problem = amountProblem(amount)
   return (
     <>
-      <SheetHead title={title} subtitle={subtitle} mark={mark} />
+      <SheetHead title={title} subtitle={subtitle} mark={mark} onClose={onClose} />
       <AmountField
         label={copy.amount}
         value={amount}

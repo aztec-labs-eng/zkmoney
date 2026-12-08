@@ -19,36 +19,41 @@ export interface SheetHeadProps {
   /** Makes the mark a button; VoiceOver reads its label, since the mark shows no text. */
   markAction?: { label: string; onPress(): void }
   onBack?(): void
+  /**
+   * Floats a close button in the head's top corner, for a sheet with an input, which a stray swipe
+   * would close with what was typed. It takes no room: the words keep clear of it.
+   */
+  onClose?(): void
 }
 
 /**
- * A sheet's head: back on a row of its own, then a mark, the title and the line under it. In a `Sheet`
- * that scrolls, the row rises toward the sheet's top and stays there, so back stays in view while the
- * rest scrolls under it, as when the keyboard scrolls the sheet to its end. From iOS 26 back is Liquid
- * Glass over what scrolls. Earlier iOS and Android set it on a strip of the sheet's color that fades
- * out below it with rounded corners.
+ * A sheet's head: back on a row of its own, then a mark, the title and the line under it, and close
+ * floating in its top corner. In a `Sheet` that scrolls, back and close rise toward the sheet's top
+ * and stay there, so they stay in view while the rest scrolls under them, as when the keyboard
+ * scrolls the sheet to its end. From iOS 26 back is Liquid Glass over what scrolls. Earlier iOS and
+ * Android set it on a strip of the sheet's color that fades out below it with rounded corners.
  */
-export function SheetHead({ title, subtitle, mark, markAction, onBack }: SheetHeadProps) {
+export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
   const { color } = usePalette()
   const scroll = useContext(SheetScroll)
-  const pinned = useMemo(
+  const rise = useMemo(
     () =>
-      scroll && [
-        styles.pinned,
-        {
-          backgroundColor: liquidGlass ? undefined : color.sheet,
-          transform: [
-            {
-              translateY: scroll.interpolate({
-                inputRange: [LIFT, LIFT + 1],
-                outputRange: [0, 1],
-                extrapolateLeft: "clamp",
-              }),
-            },
-          ],
-        },
-      ],
-    [scroll, color.sheet],
+      scroll && {
+        transform: [
+          {
+            translateY: scroll.interpolate({
+              inputRange: [LIFT, LIFT + 1],
+              outputRange: [0, 1],
+              extrapolateLeft: "clamp",
+            }),
+          },
+        ],
+      },
+    [scroll],
+  )
+  const pinned = useMemo(
+    () => rise && [styles.pinned, { backgroundColor: liquidGlass ? undefined : color.sheet }, rise],
+    [rise, color.sheet],
   )
   return (
     <View style={styles.head}>
@@ -65,7 +70,7 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack }: SheetHe
           {scroll && !liquidGlass && <Fade color={color.sheet} />}
         </Animated.View>
       )}
-      <View style={styles.words}>
+      <View style={[styles.words, onClose && styles.clear]}>
         {markAction ? (
           <Pressable
             accessibilityRole="button"
@@ -87,6 +92,18 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack }: SheetHe
           </Text>
         )}
       </View>
+      {onClose && (
+        <Animated.View style={[styles.close, rise]}>
+          <RoundButton
+            icon="close"
+            iconSize={18}
+            size={size.sheetButton}
+            label={copy.close}
+            onPress={onClose}
+            glass
+          />
+        </Animated.View>
+      )}
     </View>
   )
 }
@@ -117,7 +134,7 @@ function Fade({ color }: { color: string }) {
   )
 }
 
-/** How far a scrolled sheet's back rises into its top padding before it stays put. */
+/** How far a scrolled sheet's back and close rise into its top padding before they stay put. */
 const LIFT = space[12]
 
 /** A fade's corner: the square outside a card's rounded corner. */
@@ -136,5 +153,7 @@ const styles = StyleSheet.create({
   cornerStart: { position: "absolute", left: 0, top: 0 },
   cornerEnd: { position: "absolute", right: 0, top: 0, transform: [{ scaleX: -1 }] },
   words: { alignItems: "center", gap: space[4] },
+  clear: { paddingHorizontal: size.sheetButton + space[8] },
+  close: { position: "absolute", top: 0, right: 0, zIndex: layer.raised },
   mark: { marginBottom: space[12] },
 })

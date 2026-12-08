@@ -7,7 +7,7 @@ const meta = {
   title: "Sheets & Modals/SheetHead",
   component: SheetHead,
   parameters: { backgrounds: { default: "sheet" } },
-  args: { title: "Send via paylink", mark: <Disc icon="link" /> },
+  args: { title: "Send via paylink", mark: <Disc icon="link" />, onClose: action("close") },
 } satisfies Meta<typeof SheetHead>
 
 export default meta
