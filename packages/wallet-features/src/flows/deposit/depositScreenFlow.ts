@@ -1,12 +1,15 @@
 /** The deposit screen's flow: its sheets, the wallet steps it holds, and the router's start. */
 import type { Address } from "viem"
-import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { PinnedOxideDeployment, SipaIntentName } from "@obsidion/core/oxide"
+import type { HeldCredential } from "@obsidion/sdk"
 import {
+  derived,
   isTagPresentationPending,
   memoryStore,
   unresolvedSendState,
   userFlowActive,
   type DepositDisplayFacts,
+  type DepositQuoteRail,
   type DepositTokenOption,
   type IdentityView,
   type ProvingState,
@@ -19,13 +22,18 @@ import {
   type Page,
   type SavedL1Wallet,
   type L1Wallet,
+  type OperationRecord,
+  type QueryState,
+  type VerifiedDepositsProfile,
   type WalletPlatform,
   amountBucket,
   clockPasses,
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
-import type { MainRailAddresses } from "./sipaAddresses"
+import { sameRail, selectDepositRail, type DepositRail, type DepositRailReads } from "./depositRail"
+import type { MainRailAddresses, VerifiedRailAddresses } from "./sipaAddresses"
+import type { VerifiedFillRun } from "./verifiedAddresses"
 import {
   depositScreenTransition,
   walletWaitOutcome,
@@ -37,7 +45,13 @@ import {
   type DepositScreenState,
   type DepositSheet,
 } from "./depositScreenTransition"
-import { selectDemoAddress, selectDepositHold, selectPoolRead } from "./depositScreenView"
+import {
+  selectAddressTakesDeposits,
+  selectDemoAddress,
+  selectDepositHold,
+  selectPoolRead,
+  selectQuoteRail,
+} from "./depositScreenView"
 import { settledInCoin, type DepositTarget, type ShownAddress } from "../../sipa/depositTarget"
 import type { WalletKind } from "../../deposit/depositStart"
 
@@ -61,6 +75,21 @@ export interface DepositScreenInputs {
   leave: () => void
 }
 
+/** The verified rail's hand-out and what its choice reads, for an account that may deposit there. */
+export interface DepositScreenVerified {
+  addresses: VerifiedRailAddresses
+  deployment: ReadonlyStore<QueryState<PinnedOxideDeployment>>
+  /** The features document's `verifiedDeposits`. */
+  profile: VerifiedDepositsProfile | undefined
+  credential: ReadonlyStore<QueryState<HeldCredential | null>>
+  /** When the verified pool's fill counts from, ms, and its newest run. */
+  since: ReadonlyStore<number>
+  fill: ReadonlyStore<VerifiedFillRun | undefined>
+  operations: ReadonlyStore<RecordSet<OperationRecord>>
+  /** The Page's coarse clock, ms: an address's readiness moves on with it. */
+  wallClock: ReadonlyStore<number>
+}
+
 export interface DepositScreenDeps {
   l1Wallet: Pick<L1Wallet, "view">
   /** Where the screen reports, and the hand-out's clock. */
@@ -72,8 +101,12 @@ export interface DepositScreenDeps {
   passedAt?: ReadonlyStore<number | undefined>
   /** Whether the wallet owes its registration deposit. */
   owed: ReadonlyStore<boolean>
-  /** The quote of the row a token settles on, for an intent: the page's `depositQuote`. */
-  quotes: (token: Address, intent: SipaIntentName) => QueryEntry<DepositDisplayFacts>
+  /** The quote of the row a token settles on, for an intent and a rail: the page's `depositQuote`. */
+  quotes: (
+    token: Address,
+    intent: SipaIntentName,
+    rail?: DepositQuoteRail,
+  ) => QueryEntry<DepositDisplayFacts>
   /** The registration's address, shown in place of a handed-out one. */
   target: ReadonlyStore<DepositTarget | undefined>
   /** The account the screen hands out for, and its claims: none while its name is being claimed. */
@@ -81,6 +114,8 @@ export interface DepositScreenDeps {
   registrations: RegistrationReads
   /** The account's address source. */
   sipaAddresses: MainRailAddresses | null
+  /** The verified rail; none for a visitor, or where the account's credential is not read. */
+  verified?: DepositScreenVerified
   /** A demo page's fixture address for a name, shown in place of a handed-out one. */
   demoDepositAddress?: (tag: string) => ShownAddress
   /** The page's proofs: the pool is not read while a user flow runs. */
@@ -96,6 +131,8 @@ export interface DepositScreenFlow {
   start(signal: AbortSignal): void
   /** The screen's address. */
   handOut: Omit<ReturnType<typeof openDepositHandOutFlow>, "start">
+  /** The rail the screen hands out on, and how far its verified address is. */
+  rail: ReadonlyStore<DepositRail>
   /** The shown address, watched for a send from elsewhere while no sheet tracks its funds. */
   watched(): string | undefined
   /** The picked coin's quote: its row's, for a registration's deposit while one is owed. */
@@ -149,6 +186,7 @@ export function openDepositScreenFlow(
     identity,
     registrations,
     sipaAddresses,
+    verified,
     demoDepositAddress,
     prover,
     holds,
@@ -157,20 +195,53 @@ export function openDepositScreenFlow(
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
   const claiming = () => isTagPresentationPending(registrations, identity.get().value)
-  /** The account, and its address source once its name is settled. */
+  /** The account, and its address sources once its name is settled. */
   const source = (): HandOutSource => {
     const { value } = identity.get()
+    const settled = !claiming()
     return {
       handle: value?.handle,
       account: value?.address,
-      addresses: (!claiming() && sipaAddresses) || undefined,
+      addresses: (settled && sipaAddresses) || undefined,
+      verified: (settled && verified?.addresses) || undefined,
     }
   }
+  // Without the verified rail the choice reads nothing, so no clock moves it.
+  const wallClock = verified?.wallClock ?? memoryStore(0).readonly
+  const railReads: ReadonlyStore<DepositRailReads | undefined> = verified
+    ? derived(
+        [
+          verified.deployment,
+          verified.credential,
+          verified.since,
+          verified.fill,
+          verified.operations,
+        ],
+        (deployment, credential, since, fill, operations) => ({
+          deployment,
+          profile: verified.profile,
+          credential,
+          since,
+          fill,
+          operations,
+        }),
+      )
+    : memoryStore<DepositRailReads | undefined>(undefined).readonly
+  /** The rail the next hand-out takes; a registration's deposit is always plain. */
+  const rail = derived(
+    [records, state, owed, identity, wallClock, railReads],
+    (all, s, isOwed, id, now, reads): DepositRail =>
+      isOwed
+        ? { kind: "plain" }
+        : selectDepositRail(all, id.value?.address, s.token.address, now, reads),
+    sameRail,
+  )
   const handOut = openDepositHandOutFlow(
     () => ({ sheetOpen: state.get().sheet?.kind === "address" }),
     source,
     records,
     platform,
+    rail,
   )
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
@@ -187,7 +258,14 @@ export function openDepositScreenFlow(
   const reported = new Set<string>()
   let owing = false
 
-  const quote = () => quotes(state.get().token.settlesIn, owed.get() ? "registration" : "deposit")
+  const quote = () => {
+    const token = state.get().token.settlesIn
+    const intent = owed.get() ? "registration" : "deposit"
+    // The plain quote keeps its key without the rail.
+    return selectQuoteRail(records.get(), shown()?.address, rail.get()) === "verified"
+      ? quotes(token, intent, "verified")
+      : quotes(token, intent)
+  }
   /** The quote the screen shows, followed while it shows so each failed read is reported once. */
   let quoted: { entry: QueryEntry<DepositDisplayFacts>; off: () => void } | undefined
   const followQuote = () => {
@@ -231,9 +309,10 @@ export function openDepositScreenFlow(
     const s = state.get()
     if (s.sheet?.kind !== "address") return
     const address = shown()
-    const { running, capped } = handOut.state.get()
+    const { running, capped, waiting } = handOut.state.get()
     const holding = s.start?.address === "creating" || s.start?.address === "capped"
-    if (!address) return void (!running && !capped && !holding && shut("address"))
+    const coming = running || capped || holding || waiting !== undefined
+    if (!address) return void (!coming && shut("address"))
     if (target.get() || reported.has(address.address)) return
     reported.add(address.address)
     platform.telemetry.event("deposit_address_shown", { address_source: address.source })
@@ -323,6 +402,7 @@ export function openDepositScreenFlow(
     state: state.readonly,
     target,
     handOut,
+    rail,
     watched,
     quote,
     start(signal) {
@@ -338,6 +418,8 @@ export function openDepositScreenFlow(
       const offs = [
         state.subscribe(followQuote),
         owed.subscribe(followQuote),
+        handOut.state.subscribe(followQuote),
+        rail.subscribe(followQuote),
         l1Wallet.view.subscribe(settle),
         state.subscribe(sheet),
         handOut.state.subscribe(sheet),
@@ -362,8 +444,17 @@ export function openDepositScreenFlow(
     sender: (saved) => dispatch({ type: "sender", saved }),
     pick: (step) => dispatch({ type: "picking", step }),
     open(sheet) {
+      const address = shown()
       // A withheld address is never funded: its broadcast lands first. Nor is a paused one.
-      if (sheet.kind === "fund" && (shown()?.withheld || shown()?.paused)) return
+      if (sheet.kind === "fund" && (address?.withheld || address?.paused)) return
+      // Nor is a verified one past its deadline.
+      const funds = sheet.kind === "fund" || sheet.kind === "bridge"
+      if (
+        funds &&
+        address &&
+        !selectAddressTakesDeposits(records.get(), address.address, clock.now())
+      )
+        return
       dispatch({ type: "open", sheet })
     },
     shut,

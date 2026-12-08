@@ -2,12 +2,17 @@
 import {
   holdArrival,
   permittedAccount,
+  selectSipaDeposit,
+  verifiedReadiness,
   type DepositDisplayFacts,
+  type DepositQuoteRail,
   type QueryState,
+  type RecordSet,
   type SipaDeposit,
   type UnresolvedSend,
   type UnresolvedSendState,
 } from "@obsidion/front-core/headless"
+import type { DepositRail } from "./depositRail"
 import type {
   AccountWait,
   DepositEntry,
@@ -120,3 +125,26 @@ export const selectEntry = (
   startKey: string | undefined,
 ): DepositEntry | undefined =>
   s.entry ?? (startKey !== undefined && startKey !== s.startHandled ? {} : undefined)
+
+/**
+ * Whether the screen's `address` takes deposits at `now`, ms: a verified one only while an
+ * authorization of it is ready, so none is funded past its deadline.
+ */
+export function selectAddressTakesDeposits(
+  records: Pick<RecordSet<SipaDeposit>, "records">,
+  address: string,
+  now: number,
+): boolean {
+  const record = selectSipaDeposit(records, address)
+  return !record?.verified || verifiedReadiness(record, now).status === "ready"
+}
+
+/** The rail the screen's quote is for: the shown address's, else the one it will hand out on. */
+export function selectQuoteRail(
+  records: Pick<RecordSet<SipaDeposit>, "records">,
+  shown: string | undefined,
+  rail: DepositRail,
+): DepositQuoteRail {
+  if (shown) return selectSipaDeposit(records, shown)?.verified ? "verified" : "plain"
+  return rail.kind === "verified" ? "verified" : "plain"
+}

@@ -8,19 +8,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
-import type { SipaIntentName } from "@obsidion/core/oxide"
+import { pinnedOxideDeployment, type SipaIntentName } from "@obsidion/core/oxide"
+import type { HeldCredential } from "@obsidion/sdk"
 import {
   createProver,
   createUnresolvedSends,
   memoryBackend,
   memoryStore,
   openDatabase,
+  selectVerifiedRoutes,
   service,
   unresolvedSendState,
+  verifiedSipaSet,
   type DepositDisplayFacts,
   type DepositTokenOption,
   type IdentityView,
+  type OperationRecord,
   type PendingRegistrationRecord,
+  type QueryState,
   type RecordSet,
   type SipaDeposit,
   type UnresolvedSend,
@@ -31,8 +36,13 @@ import {
   type DepositScreenDeps,
   type DepositScreenFlow,
   type DepositScreenInputs,
+  type DepositScreenVerified,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import type { MainRailAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import {
+  sipaPoolDeployment,
+  type MainRailAddresses,
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import type { VerifiedFillRun } from "@obsidion/wallet-features/flows/deposit/verifiedAddresses"
 import {
   depositScreenStart,
   type DepositScreenState,
@@ -111,6 +121,9 @@ type WorldOptions = Partial<DepositScreenInputs> & {
   /** A demo page's fixture address for the name: SHOWN unless the case unsets it. */
   demo?: ShownAddress
   addresses?: MainRailAddresses
+  verified?: DepositScreenVerified
+  /** The rail's records as the screen opens. */
+  records?: SipaDeposit[]
   /** Over a settled name, no user flow and no saved send unless the case says. */
   account?: Partial<Pick<DepositScreenDeps, "registrations" | "prover" | "holds">>
 }
@@ -120,11 +133,22 @@ function world(
   options: WorldOptions = {},
   owing = false,
 ) {
-  const { target, demo, addresses, account, ...inputs } = { demo: SHOWN, ...options }
+  const {
+    target,
+    demo,
+    addresses,
+    verified,
+    account,
+    records: held,
+    ...inputs
+  } = {
+    demo: SHOWN,
+    ...options,
+  }
   const shownTarget = memoryStore(target)
   const wallet = memoryStore<L1WalletView>(disconnected)
   const seconds = memoryStore(0)
-  const records = memoryStore<{ records: readonly SipaDeposit[] }>({ records: [] })
+  const records = memoryStore<{ records: readonly SipaDeposit[] }>({ records: held ?? [] })
   const passedAt = memoryStore<number | undefined>(undefined)
   const owed = memoryStore(owing)
   /** The quote reads the flow and the screen start, in order, for the case to answer. */
@@ -187,6 +211,7 @@ function world(
         }).readonly,
       },
       sipaAddresses: addresses ?? null,
+      verified,
       demoDepositAddress: demo && (() => demo),
       prover: createProver({ now: () => 0 }).state,
       holds: memoryStore<RecordSet<UnresolvedSend>>({ records: [], loaded: true, failed: false })
@@ -879,6 +904,221 @@ describe("the pool read on open", () => {
     await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
   })
+})
+
+describe("the deposit screen's rail", () => {
+  const FEATURE = "fea-verified"
+  const PORTAL = `0x${"a9".repeat(20)}`
+  const PROFILE = { oxide: { verified: FEATURE }, domain: "zk.money" }
+  /** A deployment whose DAI bridge takes verified deposits. */
+  const DEPLOYMENT = pinnedOxideDeployment(
+    {
+      schemaVersion: "5",
+      deployments: [
+        {
+          label: "sandbox",
+          deployedAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          chainId: "31337",
+          rollupVersion: "1",
+          enclaveUrl: "http://localhost:5071/rpc",
+          forwardingTable: `0x${"fb".repeat(20)}`,
+          bridges: [
+            {
+              key: "dai",
+              bridgeId: "brg-dai",
+              token: DAI.address,
+              portal: PORTAL,
+              l2Token: `0x${"d0".repeat(32)}`,
+              verification: {
+                depositAuth: `0x${"d1".repeat(32)}`,
+                credentials: `0x${"c1".repeat(32)}`,
+                policyId: 0,
+                tier: 1,
+                depositLimit: "50000000000000000000000",
+              },
+            },
+          ],
+          features: {
+            [FEATURE]: {
+              project: "verified",
+              bridges: { dai: "brg-dai" },
+              contracts: {
+                depositSIPAFactory: `0x${"5f".repeat(20)}`,
+                depositSIPAFactoryImplementation: `0x${"5e".repeat(20)}`,
+              },
+            },
+          },
+        },
+      ],
+    },
+    { portal: PORTAL },
+  )
+  const ROUTES = selectVerifiedRoutes(DEPLOYMENT.deployment, PROFILE)!
+  const VERIFIED = `0x${"e1".repeat(20)}` as Hex
+  const PLAIN = `0x${"e2".repeat(20)}` as Hex
+  const deadline = Math.floor(Date.now() / 1000) + 5 * 86_400
+  const VALID: HeldCredential = { validUntil: deadline + 30 * 86_400 }
+  /** The account's pooled verified address, its authorization sent or its broadcast landed. */
+  const pooled = (step: "authorizing" | "ready") =>
+    ({
+      sipaAddress: VERIFIED,
+      recipientL2Address: L2,
+      amount: "0",
+      phase: "resolved",
+      startTime: 1,
+      slot: {
+        day: Math.floor(Date.now() / 86_400_000),
+        nonce: 1,
+        deployment: sipaPoolDeployment(verifiedSipaSet(ROUTES.bridge.tuple, ROUTES)),
+      },
+      verified: {
+        authorizations: [
+          {
+            operationId: "authorize",
+            deadline,
+            maxAmount: "1000",
+            ...(step === "ready" && {
+              authorized: true,
+              log: { operationId: "log", landed: true },
+            }),
+          },
+        ],
+      },
+    } as unknown as SipaDeposit)
+  const ready = <T>(value: T): QueryState<T> => ({ status: "ready", value, refreshing: false })
+
+  /** The verified rail's reads as the case sets them: a valid credential and a fill that is done. */
+  function verifiedRail() {
+    const credential = memoryStore<QueryState<HeldCredential | null>>(ready(VALID))
+    const fill = memoryStore<VerifiedFillRun | undefined>({ since: 0, state: "done" })
+    const wallClock = memoryStore(Date.now())
+    const depositAddress = vi.fn(
+      async (): Promise<DepositAddress | null> => ({
+        address: VERIFIED,
+        name: "alice",
+        source: "pool",
+      }),
+    )
+    const verified: DepositScreenVerified = {
+      addresses: { depositAddress },
+      deployment: memoryStore(ready(DEPLOYMENT)).readonly,
+      profile: PROFILE,
+      credential: credential.readonly,
+      since: memoryStore(0).readonly,
+      fill: fill.readonly,
+      operations: memoryStore<RecordSet<OperationRecord>>({
+        records: [],
+        loaded: true,
+        failed: false,
+      }).readonly,
+      wallClock: wallClock.readonly,
+    }
+    return { verified, credential, fill, wallClock, depositAddress }
+  }
+  /** A main rail whose pool holds PLAIN. */
+  const plainPool = () => ({
+    depositAddress: vi.fn(
+      async (): Promise<DepositAddress> => ({ address: PLAIN, name: "alice", source: "pool" }),
+    ),
+  })
+  const shownAddress = (flow: DepositScreenFlow) => flow.handOut.state.get().address?.address
+
+  it("hands out the verified address once it is ready, and a plain one when none is prepared", async () => {
+    const rail = verifiedRail()
+    const addresses = plainPool()
+    const preparing = world(
+      {},
+      { demo: undefined, addresses, verified: rail.verified, records: [pooled("authorizing")] },
+    )
+    preparing.flow.coin("DAI")
+    await settled()
+    expect(preparing.flow.state.get().sheet).toEqual({ kind: "address" })
+    expect(shownAddress(preparing.flow)).toBeUndefined()
+
+    preparing.records.set({ records: [pooled("ready")] })
+    await vi.waitFor(() => expect(shownAddress(preparing.flow)).toBe(VERIFIED))
+    expect(addresses.depositAddress).not.toHaveBeenCalled()
+
+    const none = world(
+      {},
+      { demo: undefined, addresses: plainPool(), verified: verifiedRail().verified },
+    )
+    none.flow.coin("DAI")
+    await vi.waitFor(() => expect(shownAddress(none.flow)).toBe(PLAIN))
+  })
+
+  it("never swaps a shown address when the rail turns", async () => {
+    const rail = verifiedRail()
+    const { flow, records } = world(
+      {},
+      { demo: undefined, addresses: plainPool(), verified: rail.verified },
+    )
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(shownAddress(flow)).toBe(PLAIN))
+
+    records.set({ records: [pooled("ready")] })
+    await settled()
+
+    expect(flow.rail.get()).toMatchObject({ kind: "verified", ready: { kind: "ready" } })
+    expect(shownAddress(flow)).toBe(PLAIN)
+    expect(rail.depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("hands out a plain address once a fill it waited on ends with nothing to offer", async () => {
+    const rail = verifiedRail()
+    rail.fill.set({ since: 0, state: "running" })
+    const { flow } = world({}, { demo: undefined, addresses: plainPool(), verified: rail.verified })
+    flow.coin("DAI")
+    await settled()
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    expect(shownAddress(flow)).toBeUndefined()
+
+    rail.fill.set({ since: 0, state: "done" })
+
+    await vi.waitFor(() => expect(shownAddress(flow)).toBe(PLAIN))
+  })
+
+  it("hands out nothing while the credential is unread, then the verified address over the plain pool's", async () => {
+    const rail = verifiedRail()
+    rail.credential.set({ status: "pending", refreshing: false })
+    const addresses = plainPool()
+    const { flow } = world(
+      {},
+      { demo: undefined, addresses, verified: rail.verified, records: [pooled("ready")] },
+    )
+    flow.coin("DAI")
+    await settled()
+    expect(shownAddress(flow)).toBeUndefined()
+    expect(addresses.depositAddress).not.toHaveBeenCalled()
+
+    rail.credential.set(ready(VALID))
+
+    await vi.waitFor(() => expect(shownAddress(flow)).toBe(VERIFIED))
+    expect(addresses.depositAddress).not.toHaveBeenCalled()
+  })
+
+  it.each(["fund", "bridge"] as const)(
+    "opens no %s sheet over a shown verified address once its deadline passes",
+    async (kind) => {
+      const rail = verifiedRail()
+      const { flow, seconds } = world(
+        {},
+        { demo: undefined, verified: rail.verified, records: [pooled("ready")] },
+      )
+      flow.coin("DAI")
+      await vi.waitFor(() => expect(shownAddress(flow)).toBe(VERIFIED))
+      flow.open({ kind })
+      expect(flow.state.get().sheet).toEqual({ kind })
+      flow.coin("DAI")
+
+      seconds.set(deadline * 1000)
+      flow.open({ kind })
+
+      expect(flow.state.get().sheet).toEqual({ kind: "address" })
+      expect(shownAddress(flow)).toBe(VERIFIED)
+    },
+  )
 })
 
 describe("what holds new funding", () => {
