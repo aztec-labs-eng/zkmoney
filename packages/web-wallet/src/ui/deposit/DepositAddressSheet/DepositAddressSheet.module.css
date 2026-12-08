@@ -189,6 +189,19 @@
 .row > b > span {
   white-space: nowrap;
 }
+/* A full-width pill under the rows. */
+.footer {
+  display: flex;
+}
+.footer:empty {
+  display: none;
+}
+.footer > :global(.zkm-btn-reset.ww-deposit-sheet__check) {
+  flex: 1;
+  justify-content: center;
+  padding-block: 10px;
+  font-size: 12px;
+}
 @media (max-width: 640px) {
   /* The card spans the sheet so the address fits one line. */
   .card {
