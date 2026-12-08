@@ -15,6 +15,7 @@
     "@docusaurus/preset-classic": "3.10.2",
     "@docusaurus/theme-classic": "3.10.2",
     "@easyops-cn/docusaurus-search-local": "0.55.3",
+    "@fontsource-variable/inter": "^5.3.1",
     "@mdx-js/react": "^3.1.0",
     "@obsidion/web-ds": "workspace:*",
     "clsx": "^2.1.1",

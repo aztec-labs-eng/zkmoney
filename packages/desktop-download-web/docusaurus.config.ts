@@ -1,3 +1,4 @@
+import { createRequire } from "node:module"
 import { relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import type * as Preset from "@docusaurus/preset-classic"
@@ -11,6 +12,8 @@ import sitePlugin from "./src/sitePlugin"
 import { DOWNLOAD_ORIGIN, SITE_ORIGIN } from "./src/site"
 
 const CONTENT_DIR = fileURLToPath(new URL("./content", import.meta.url))
+// Inter, self-hosted, for body text. Headings stay in the design system's Sen.
+const INTER_CSS = createRequire(import.meta.url).resolve("@fontsource-variable/inter")
 
 const target = buildTarget(process.env)
 if (target === "production") assertNoReviewComments(CONTENT_DIR)
@@ -73,6 +76,7 @@ const config: Config = {
         blog: false,
         theme: {
           customCss: [
+            INTER_CSS,
             "../design-system/fonts/fonts.css",
             "../design-system/src/styles/styles.css",
             "./src/css/custom.css",
