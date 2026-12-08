@@ -3,6 +3,7 @@
  * real credential Query, with the sends, the witness, the credential's read and the pool's fill
  * faked at their ports.
  */
+import { formatUnits, type Address } from "viem"
 import { afterEach, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createPace } from "@obsidion/core/cadence"
@@ -21,7 +22,9 @@ import {
   verifiedSipaSet,
   type MemoryBackend,
   type Operations,
+  type SipaDepositFields,
   type SipaDeposits,
+  type SipaOrigin,
   type VerifiedRoutes,
 } from "@obsidion/front-core/headless"
 import type { AuthorizationWitness, HeldCredential, HeldWitness } from "@obsidion/sdk"
@@ -31,22 +34,26 @@ import {
   verifiedFill,
   type VerifiedSends,
 } from "../../../src/flows/deposit/verifiedAddresses"
-import { selectVerifiedReady } from "../../../src/flows/verified/verifiedReady"
+import { selectVerifiedReady } from "../../../src/flows/deposit/verifiedReady"
 import {
   CREDENTIAL_FLOW,
   issuedSince,
   readCredentialOnIssue,
 } from "../../../src/flows/verified/verifyFlow"
-import { credentialDeadline } from "../../../src/verified/credential"
+import {
+  credentialDeadline,
+  REAUTHORIZE_SECONDS,
+  verifiedDeadline,
+} from "../../../src/verified/credential"
 
-const DAY_MS = 86_400_000
+export const DAY_MS = 86_400_000
 export const NOW = Date.UTC(2026, 11, 3, 12)
 const ACCOUNT = `0x${"0a".repeat(32)}`
 export const SIPA = "0x00000000000000000000000000000000000000c1"
 export const NEXT = "0x00000000000000000000000000000000000000c2"
 export const LAST = "0x00000000000000000000000000000000000000c3"
 const PORTAL = "0x00000000000000000000000000000000000000a9"
-const LIMIT = 1_000n
+export const LIMIT = 1_000n
 
 const TABLE = "0x00000000000000000000000000000000000000f9"
 
@@ -95,6 +102,8 @@ const NODE_DOWN = new Error("node down")
  */
 export function chain() {
   const sent: { step: string; notify?: boolean }[] = []
+  /** The address of each send in `sent`. */
+  const to: string[] = []
   let count = 0
   let hung!: () => void
   const state = {
@@ -127,11 +136,13 @@ export function chain() {
   }
   const hash = () => `0x${(++count).toString(16).padStart(64, "0")}`
   const sends: VerifiedSends = {
-    async authorize(_record, _routes, _deadline, attempt) {
+    async authorize(record, _routes, _deadline, attempt) {
+      to.push(record.sipaAddress)
       await attempt.onTxHash(hash(), LIMIT)
       await mined("authorize")
     },
-    async broadcast(_record, _routes, { witness, notify }, attempt) {
+    async broadcast(record, _routes, { witness, notify }, attempt) {
+      to.push(record.sipaAddress)
       await attempt.onTxHash(hash())
       await mined(witness.kind, notify)
     },
@@ -141,7 +152,7 @@ export function chain() {
     if (state.down === what) throw NODE_DOWN
     return value()
   }
-  return { sent, sends, state, read }
+  return { sent, to, sends, state, read }
 }
 
 /** What stops each page the test opened. */
@@ -199,6 +210,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
         return world.state.heldBy[authorization] ?? world.state.held
       },
     }),
+    renewWithin: REAUTHORIZE_SECONDS,
     l1ChainId: 31337,
   })
   const fill = verifiedFill({
@@ -218,7 +230,13 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     sinceLoad: () => performance.now(),
   })
   stops.push(() => runtime.stop(), readOnIssue)
-  const ready = async () => selectVerifiedReady(store.view.get(), ACCOUNT, now())
+  const ready = async () =>
+    selectVerifiedReady(
+      store.view.get(),
+      ACCOUNT,
+      verifiedSipaSet(ROUTES.bridge.tuple, ROUTES),
+      now(),
+    )
   return {
     store,
     operations,
@@ -230,36 +248,108 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
   }
 }
 
-/** Puts `sipaAddress` in the pool, as a fill does. */
-export const derive = (store: Pick<SipaDeposits, "apply">, sipaAddress: string) =>
-  store.apply(sipaAddress, {
-    type: "derived",
+/** What an address `sipaFactory` derived on the deployment's table commits to. */
+const originBy = (sipaFactory: string): SipaOrigin => ({
+  protocol: "factory",
+  sipaFactory: sipaFactory as Address,
+  implementation: ROUTES.depositImplementation as Address,
+  intentHash: `0x${"11".repeat(32)}`,
+  resweepable: true,
+  recoveryAccount: "0x00000000000000000000000000000000000000ee",
+  recoveryCommitment: `0x${"22".repeat(32)}`,
+  accountFactory: "0x00000000000000000000000000000000000000ac",
+  forwardingTable: TABLE,
+})
+
+const fields = (
+  sipaAddress: string,
+  nonce: number,
+  sipaFactory = ROUTES.sipaFactory,
+): SipaDepositFields => ({
+  sipaAddress: sipaAddress as never,
+  origin: originBy(sipaFactory),
+  recipientL2Address: ACCOUNT,
+  messageSecret: `0x0${nonce}`,
+  recipientHash: "0x02",
+  recoveryAddress: "",
+  l1ChainId: 31337,
+  networkId: "0xnet",
+  amount: "0",
+  tokenSymbol: "DAI",
+  phase: "resolved",
+  startTime: NOW,
+  slot: {
+    day: Math.floor(NOW / DAY_MS),
+    nonce,
+    deployment: sipaPoolDeployment(verifiedSipaSet(ROUTES.bridge.tuple, ROUTES)),
+  },
+  verified: { authorizations: [] },
+})
+
+/** Puts `sipaAddress` in the pool at slot `nonce`, as a fill does. */
+export const derive = (store: Pick<SipaDeposits, "apply">, sipaAddress: string, nonce = 1) =>
+  store.apply(sipaAddress, { type: "derived", fields: fields(sipaAddress, nonce) })
+
+/**
+ * A backend holding a verified address outside the pool that the scan found holding `credit` raw
+ * units, with `authorization` made at `at` if given, derived by `sipaFactory`, and paid again after
+ * its claimed sweep numbered `claimed`, if given.
+ */
+export async function funded(
+  credit: bigint,
+  authorization?: { at: number; maxAmount: bigint },
+  sipaFactory?: string,
+  claimed?: string,
+): Promise<MemoryBackend> {
+  const backend = memoryBackend()
+  let now = authorization?.at ?? NOW
+  const db = openDatabase(backend)
+  const store = createSipaDeposits({ db, account: true, now: () => now })
+  const { slot: _, ...restored } = fields(SIPA, 1, sipaFactory)
+  await store.apply(SIPA, {
+    type: "discovered",
+    fields: { ...restored, phase: "broadcast", replayed: true },
+  })
+  if (authorization) {
+    const deadline = verifiedDeadline(authorization.at)
+    const operationId = "authorize_earlier"
+    const maxAmount = authorization.maxAmount.toString()
+    await store.apply(SIPA, {
+      type: "verifiedAuthorizing",
+      authorization: { operationId, deadline, maxAmount },
+    })
+    await store.apply(SIPA, { type: "verifiedSettled", operationId })
+    const operations = createOperations({ db, now: () => now })
+    await operations.begin({ operationId, flow: "authorize", summary: "authorize" })
+    await operations.apply(operationId, { type: "sent", txHash: `0x${"0e".repeat(32)}` })
+    await operations.apply(operationId, { type: "settled", at: now })
+  }
+  now = NOW
+  if (claimed)
+    await store.apply(SIPA, {
+      type: "claimed",
+      sweep: { inboxIndex: claimed, sweepTxHash: `0x${"5e".repeat(32)}`, netAmount: "1" },
+    })
+  // As the scan writes a payment: one to a claimed address clears what described the claimed one.
+  await store.apply(SIPA, {
+    type: "observed",
     fields: {
-      sipaAddress: sipaAddress as never,
-      recipientL2Address: ACCOUNT,
-      messageSecret: "0x01",
-      recipientHash: "0x02",
-      recoveryAddress: "",
-      l1ChainId: 31337,
-      networkId: "0xnet",
-      amount: "0",
-      tokenSymbol: "DAI",
-      phase: "resolved",
-      startTime: NOW,
-      slot: {
-        day: Math.floor(NOW / DAY_MS),
-        nonce: 1,
-        deployment: sipaPoolDeployment(verifiedSipaSet(ROUTES.bridge.tuple, ROUTES)),
-      },
-      verified: { authorizations: [] },
+      phase: "sweeping",
+      amount: formatUnits(credit, 18),
+      tokenDecimals: 18,
+      fee: "0",
+      ...(claimed ? { endTime: undefined, netAmount: undefined, sweepTxHash: undefined } : {}),
     },
   })
+  return backend
+}
 
 /** A backend holding the pool's verified addresses, SIPA alone by default, as fills leave them. */
 export async function pooled(...addresses: string[]): Promise<MemoryBackend> {
   const backend = memoryBackend()
   const store = createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW })
-  for (const address of addresses.length ? addresses : [SIPA]) await derive(store, address)
+  for (const [i, address] of (addresses.length ? addresses : [SIPA]).entries())
+    await derive(store, address, i + 1)
   return backend
 }
 
@@ -272,7 +362,7 @@ export async function issue(operations: Operations, world: ReturnType<typeof cha
   await operations.apply(operationId, { type: "settled", at: world.state.now })
 }
 
-/** Each pooled address's newest authorization, in the order the Store lists them. */
+/** Each address's newest authorization, in the order the Store lists them. */
 export async function newest(store: Pick<SipaDeposits, "view">) {
   return (await loadRecords(store.view)).map((r) => r.verified?.authorizations.at(-1))
 }

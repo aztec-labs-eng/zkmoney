@@ -4,6 +4,9 @@ import type { HeldCredential } from "@obsidion/sdk"
 const DAY_MS = 24 * 60 * 60_000
 const DAY_SECONDS = 24 * 60 * 60
 
+/** Under this much time left, in seconds, a kept verified address is authorized again. */
+export const REAUTHORIZE_SECONDS = 2 * DAY_SECONDS
+
 /** What the account's credential is good for at a moment. */
 export type CredentialStanding =
   /** None, or it expired: a verified deposit needs a scan first. */

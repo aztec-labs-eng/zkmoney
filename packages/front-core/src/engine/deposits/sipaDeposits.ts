@@ -430,15 +430,17 @@ export function verifiedReadiness(
 }
 
 /**
- * The most a verified address's deposit may credit, raw units of its portal's token: what its newest
- * authorization admits, else `tierLimit`, the limit of the bridge's verification tier.
+ * The most one sweep of a verified address may credit, raw units of its portal's token:
+ * `tierLimit`, what an authorization of its tier admits, since the wallet authorizes the address
+ * again for a balance its own authorizations do not cover; else its newest authorization's. The
+ * portal takes it in parts, so no single portal cap applies.
  */
 export function verifiedDepositLimit(
   verified: VerifiedRail,
   tierLimit: bigint | undefined,
 ): bigint | undefined {
   const newest = verified.authorizations.at(-1)
-  return newest ? BigInt(newest.maxAmount) : tierLimit
+  return tierLimit ?? (newest && BigInt(newest.maxAmount))
 }
 
 /**

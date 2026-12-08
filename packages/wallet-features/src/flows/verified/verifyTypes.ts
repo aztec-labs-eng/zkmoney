@@ -17,14 +17,6 @@ export type VerifyStep =
   | { kind: "done" }
   | { kind: "failed"; code: ErrorCode }
 
-/** What the deposit screen shows for the verified rail. */
-export type VerifiedReady =
-  | { kind: "none" }
-  | { kind: "authorizing" }
-  | { kind: "publishing" }
-  /** `deadline` is when the authorization ends, in unix seconds. */
-  | { kind: "ready"; address: string; deadline: number }
-
 /** What the verify flow takes from outside; it only passes the proof from one to the other. */
 export interface VerifyPorts<Proof> {
   /** Opens a request, or the one `resume` names. Aborting `signal` stops listening to it. */
