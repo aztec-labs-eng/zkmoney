@@ -19,13 +19,13 @@
  * over the size cap all collapse to a single opaque `request.linkInvalid` `WalletError` — no
  * partial packet ever escapes. Expiry is checked SOFT at the UI, never here.
  *
- * Lives in `@obsidion/front-core` (pure transform, only strings/numbers — no
- * `Fr`/`Point`), NOT in `@obsidion/sdk`.
+ * Lives in `@zkmoney/front-core` (pure transform, only strings/numbers — no
+ * `Fr`/`Point`), NOT in `@zkmoney/sdk`.
  */
 
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
-import { plainText } from "@obsidion/core/text"
+import { plainText } from "@zkmoney/core/text"
 import { WalletError } from "../../engine/errors"
 
 /* -------------------------------------------------------------------------- */

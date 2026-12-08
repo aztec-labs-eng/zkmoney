@@ -1,12 +1,12 @@
 import { useMemo } from "react"
-import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
+import { buildRequestShareUrl, type PaymentRequest } from "@zkmoney/front-core"
 import {
   ConfirmationSheetDetailRow,
   GradientText,
   Icon,
   PrimaryGradientButton,
   StatusBadge,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { requestAmountLabel, rowTimestamp } from "../parts/format"
 import { useLinkSharing } from "../parts/hooks"
 import { Modal } from "../parts/Modal"
@@ -14,14 +14,14 @@ import {
   linkExpiryLabel,
   requestShareStatus,
   requestShareText,
-} from "@obsidion/wallet-features/requests/shareView"
+} from "@zkmoney/wallet-features/requests/shareView"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
-import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
-import { useStore } from "@obsidion/front-core/react"
+import { requestLinkOrigin } from "@zkmoney/wallet-features/flows/requests/requestLinkCreation"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "../../session/session"
-import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+import { useShortRequestLink } from "@zkmoney/wallet-features/flows/requests/useShortRequestLink"
 import { fmt } from "../../lib/fmt"
-import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
+import paylinkCopy from "@zkmoney/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted

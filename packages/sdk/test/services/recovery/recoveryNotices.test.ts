@@ -16,7 +16,7 @@ import {
   recoveryKey,
   RECOVERY_LOG_FIELDS,
 } from "../../../src/services/recovery/recoveryEntries.js"
-import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS } from "@zkmoney/contracts"
 import { classOnlyAddresses } from "../../../src/services/helpers/contractClasses.js"
 import { bundledNoticeboard } from "../../../src/services/noticeboard/noticeboard.js"
 import {

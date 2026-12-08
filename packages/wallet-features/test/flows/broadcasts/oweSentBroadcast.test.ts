@@ -12,7 +12,7 @@ import {
   memoryBackend,
   openDatabase,
   type OwedBroadcast,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { broadcastOperation } from "../../../src/flows/broadcasts/broadcastOperation"
 import { oweSentBroadcast, ownBroadcast } from "../../../src/flows/broadcasts/oweSentBroadcast"
 

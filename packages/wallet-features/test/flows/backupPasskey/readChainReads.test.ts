@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The entry's chain reads, which need the session's keys. */
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
+import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
-import { fixed, type KeyedSession } from "@obsidion/front-core/headless"
+import { fixed, type KeyedSession } from "@zkmoney/front-core/headless"
 import { readChainReads } from "../../../src/flows/backupPasskey/backupPasskeyFacts"
 
 describe("readChainReads", () => {

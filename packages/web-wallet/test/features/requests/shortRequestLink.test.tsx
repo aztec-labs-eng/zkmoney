@@ -13,8 +13,8 @@ const h = vi.hoisted(() => ({
 const wallet = { sendTx: h.sendTx }
 const account = { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`) }
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   shortLinksEnabled: async () => h.enabled,
@@ -29,14 +29,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   },
 }))
 
-const { decodeLinkFragment } = await import("@obsidion/sdk")
+const { decodeLinkFragment } = await import("@zkmoney/sdk")
 const { requestLinkOrigin } = await import(
-  "@obsidion/wallet-features/flows/requests/requestLinkCreation"
+  "@zkmoney/wallet-features/flows/requests/requestLinkCreation"
 )
 const { useShortRequestLink } = await import(
-  "@obsidion/wallet-features/flows/requests/useShortRequestLink"
+  "@zkmoney/wallet-features/flows/requests/useShortRequestLink"
 )
-const { sessionShortLinks } = await import("@obsidion/wallet-features/flows/requests/shortLinks")
+const { sessionShortLinks } = await import("@zkmoney/wallet-features/flows/requests/shortLinks")
 const { useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 

@@ -24,10 +24,10 @@ const CTX = {
 }
 
 const { useLinkVoucher, useLinkWithdrawal } = await import(
-  "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+  "@zkmoney/wallet-features/flows/paylink/usePaylinkDeps"
 )
 const { openTestSession } = await import("../../support/session")
-const { linkVouchers } = await import("@obsidion/front-core/headless")
+const { linkVouchers } = await import("@zkmoney/front-core/headless")
 
 /**
  * A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. Its

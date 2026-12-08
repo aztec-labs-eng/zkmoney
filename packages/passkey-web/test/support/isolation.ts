@@ -1,5 +1,5 @@
 /**
- * What the built package may reach: its own files, `@obsidion/core` and `@noble/curves`. Anything
+ * What the built package may reach: its own files, `@zkmoney/core` and `@noble/curves`. Anything
  * else in an emitted specifier, a specifier that cannot be read, and any `Buffer` is a leak into a
  * consumer that has neither a node polyfill nor the sdk chain. The emitted files are parsed with
  * the TypeScript compiler, so comments, strings and regexes cannot hide or fake a reference.
@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, resolve, sep } from "node:path"
 import ts from "typescript"
 
-export const ALLOWED_PACKAGES: readonly string[] = ["@obsidion/core", "@noble/curves"]
+export const ALLOWED_PACKAGES: readonly string[] = ["@zkmoney/core", "@noble/curves"]
 
 export type IsolationFinding = { file: string; problem: string }
 

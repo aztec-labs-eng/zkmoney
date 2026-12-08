@@ -1,5 +1,5 @@
-import { clockPasses, type Page } from "@obsidion/front-core"
-import type { CeremonyClock } from "@obsidion/passkey-web"
+import { clockPasses, type Page } from "@zkmoney/front-core"
+import type { CeremonyClock } from "@zkmoney/passkey-web"
 
 /** A passkey ceremony's clock: the Page's, each wait ending on the first tick at or past its time. */
 export const ceremonyClock = (page: Pick<Page, "now" | "seconds">): CeremonyClock => ({

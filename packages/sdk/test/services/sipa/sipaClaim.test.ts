@@ -15,13 +15,13 @@ import {
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
-import { encodeDeploySIPA, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
+import { encodeDeploySIPA, type SipaDeployArgs } from "@zkmoney/l1-contracts/sipa_factory.js"
 import {
   encodeIntentDeploySIPA,
   type IntentSipaDeployArgs,
-} from "@obsidion/l1-contracts/intent_sipa.js"
-import { encodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"
-import { encodeSweep, type SweepArgs } from "@obsidion/l1-contracts/sipa.js"
+} from "@zkmoney/l1-contracts/intent_sipa.js"
+import { encodeRegistrationProofs } from "@zkmoney/l1-contracts/intent.js"
+import { encodeSweep, type SweepArgs } from "@zkmoney/l1-contracts/sipa.js"
 import {
   buildRegistrationSweepCall,
   buildSipaRecoverCall,
@@ -38,7 +38,7 @@ import {
   readSipaHoldingsAtHead,
   readSipaFundingStatus,
 } from "../../../src/services/sipa/sipaClaim.js"
-import { OxideTokenContract } from "@obsidion/contracts"
+import { OxideTokenContract } from "@zkmoney/contracts"
 
 const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
 const TX_HASH = `0x${"ab".repeat(32)}` as Hex

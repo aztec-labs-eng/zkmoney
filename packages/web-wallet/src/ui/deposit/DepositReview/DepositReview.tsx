@@ -1,10 +1,10 @@
 import type { ReactNode } from "react"
-import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, PrimaryGradientButton } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import flowStyles from "../../parts/flow/flow.module.css"
 import { Hops, MoveReview, type MoveHop, type MoveRoute } from "../../parts/MoveReview/MoveReview"
 import { WalletCallout } from "../WalletCallout/WalletCallout"
-import copy from "@obsidion/wallet-features/deposit/DepositReview/DepositReview.copy"
+import copy from "@zkmoney/wallet-features/deposit/DepositReview/DepositReview.copy"
 
 export interface DepositReviewProps {
   /** The coin over the title. */

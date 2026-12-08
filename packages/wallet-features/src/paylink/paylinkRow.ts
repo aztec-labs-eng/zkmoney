@@ -1,4 +1,4 @@
-import type { PaylinkRowKind, PaylinkRowState } from "@obsidion/front-core/headless"
+import type { PaylinkRowKind, PaylinkRowState } from "@zkmoney/front-core/headless"
 import copy from "./paylinkRow.copy"
 
 /** A paylink row's name, by front-core's `PaylinkRowView.kind`. */

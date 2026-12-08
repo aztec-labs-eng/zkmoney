@@ -1,4 +1,4 @@
-import type { PrfSlot } from "@obsidion/core/types"
+import type { PrfSlot } from "@zkmoney/core/types"
 import type {
   PasskeyAnswerEvidence,
   PasskeyAssertResult,

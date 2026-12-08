@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The deposit form's L1 balance polls only while subscribed and the page shows. */
 import { describe, expect, it } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries, type L1TokenBalance, l1Balances } from "@obsidion/front-core"
+import { createPace } from "@zkmoney/core/cadence"
+import { memoryStore, queries, type L1TokenBalance, l1Balances } from "@zkmoney/front-core"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const holds = (raw: bigint) => ({ raw } as L1TokenBalance)

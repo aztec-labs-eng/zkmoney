@@ -18,7 +18,7 @@ import {
   type SqliteStateStore,
   openSqliteStateStore,
   runRelayer,
-} from '@obsidion/oxide-relayer/index.js';
+} from '@zkmoney/oxide-relayer/index.js';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';

@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { pad, toHex, type Address, type Hex } from "viem"
-import type { WithdrawalRecord } from "@obsidion/front-core"
-import { WalletError } from "@obsidion/core/errors"
+import type { WithdrawalRecord } from "@zkmoney/front-core"
+import { WalletError } from "@zkmoney/core/errors"
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const TYPED = `0x${"55".repeat(20)}` as Address
@@ -54,8 +54,8 @@ const h = vi.hoisted(() => ({
   bridgeActive: { current: false },
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   L1SwapEscrowReader: class {
     constructor(public client: unknown, public config: unknown) {}
     async tokenBalance() {
@@ -82,20 +82,20 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/withdrawGateway", () => 
   sessionSwapRecoverer: h.sessionSwapRecoverer,
 }))
 
-const { swapExitReasonFor } = await import("@obsidion/front-core")
+const { swapExitReasonFor } = await import("@zkmoney/front-core")
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-type Session = import("@obsidion/front-core").Session
+type Session = import("@zkmoney/front-core").Session
 afterEach(closeTestSession)
 const { executeSwapWithdrawal, recoverStablecoinPayout, recoverSwapWithdrawal, SWAP_EXIT_RAILS } =
-  await import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
+  await import("@zkmoney/wallet-features/flows/withdraw/swapRecovery")
 const {
   SWAP_ESCROW_RECOVERY_DEADLINE_S,
   SWAP_STUCK_THRESHOLD_MS,
   deriveSwapEscrowRecoverySalt,
   runSwapEscrowRecovery: runRecoveryForReal,
-} = await import("@obsidion/front-core")
-const { planSwapOnWithdraw } = await import("@obsidion/sdk")
+} = await import("@zkmoney/front-core")
+const { planSwapOnWithdraw } = await import("@zkmoney/sdk")
 
 /** The front-core runners the exits call, as the suite's fakes. */
 const RAILS = {

@@ -2,7 +2,7 @@ import { fileURLToPath } from "url"
 import { resolve } from "path"
 import { S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient } from "@aws-sdk/client-cloudfront"
-import { type FeaturesDocument, parseFeaturesDocument } from "@obsidion/config-client"
+import { type FeaturesDocument, parseFeaturesDocument } from "@zkmoney/config-client"
 import { checkFeatureChains } from "./checkFeatureChains.ts"
 import { checkOxideRoles, fetchProfileTarget, loadFeaturesFile } from "./features.ts"
 import {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { LIVE_WITHDRAWAL_PHASES, type WithdrawalPhase } from "@obsidion/front-core/headless"
+import { LIVE_WITHDRAWAL_PHASES, type WithdrawalPhase } from "@zkmoney/front-core/headless"
 import { WITHDRAWAL_PHASE_COPY } from "../../src/withdraw/withdrawalPhase"
 
 const PHASES = Object.keys(WITHDRAWAL_PHASE_COPY) as WithdrawalPhase[]

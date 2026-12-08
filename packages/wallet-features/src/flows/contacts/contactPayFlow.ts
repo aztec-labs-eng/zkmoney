@@ -23,7 +23,7 @@ import {
   type RegistryTagResolution,
   type Transaction,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import { findContactEntry } from "../../contacts/contactsView"
 import { fireRequestOpened } from "../requestOpened"

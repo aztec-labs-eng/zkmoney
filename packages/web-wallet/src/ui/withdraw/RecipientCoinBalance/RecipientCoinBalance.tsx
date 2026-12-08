@@ -1,10 +1,10 @@
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import type { Address } from "viem"
 import { useSession } from "../../../session/session"
 import { CoinBalance } from "../../deposit/CoinBalance/CoinBalance"
-import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { withdrawCoinRead } from "@obsidion/wallet-features/flows/withdraw/withdrawCoinBalance"
+import { readValue } from "@zkmoney/wallet-features/deposit/coinBalance"
+import type { BridgeOutChain } from "@zkmoney/wallet-features/flows/withdraw/bridgeOutQuote"
+import { withdrawCoinRead } from "@zkmoney/wallet-features/flows/withdraw/withdrawCoinBalance"
 
 /** The recipient's balance of what a withdraw picker row lands. */
 export function RecipientCoinBalance({

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
-import type { SipaDeposit } from "@obsidion/front-core"
+import type { SipaDeposit } from "@zkmoney/front-core"
 import {
   createClaimSweepReporter,
   createSyncFailureReporter,
-} from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+} from "@zkmoney/wallet-features/flows/deposit/sipaTasks"
 
 function record(over: Partial<SipaDeposit>): SipaDeposit {
   return {

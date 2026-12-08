@@ -1,10 +1,10 @@
 import { chunk } from '@aztec-labs/foundation/collection';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 
-import { depositTokenBalanceRead } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { classifyL1Operation } from '@obsidion/l1-contracts/l1_operation_kind.js';
-import { L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+import { depositTokenBalanceRead } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { classifyL1Operation } from '@zkmoney/l1-contracts/l1_operation_kind.js';
+import { L1OperationConditionKind } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { MULTICALL3_ADDRESS } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 
 import { type ContractFunctionParameters, type PublicClient, parseAbi } from 'viem';
 

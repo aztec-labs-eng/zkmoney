@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
 import { recoverableRails, selectMoveRecoverable } from "../../../src/core/services/moves/openMoves"

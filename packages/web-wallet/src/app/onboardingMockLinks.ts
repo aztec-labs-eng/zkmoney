@@ -1,4 +1,4 @@
-import type { PhoneReach, SheetReopen } from "@obsidion/passkey-web"
+import type { PhoneReach, SheetReopen } from "@zkmoney/passkey-web"
 
 /** The browsers a sign-up mock's `&browser=` stands in. */
 export const MOCK_BROWSERS = [

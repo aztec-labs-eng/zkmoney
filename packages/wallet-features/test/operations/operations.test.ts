@@ -4,8 +4,8 @@
  * notice say is read off the same records.
  */
 import { beforeEach, describe, expect, it } from "vitest"
-import { TxInFlightError, WalletError } from "@obsidion/core/errors"
-import { ProvingStage } from "@obsidion/core/types"
+import { TxInFlightError, WalletError } from "@zkmoney/core/errors"
+import { ProvingStage } from "@zkmoney/core/types"
 import {
   createOperations,
   createProver,
@@ -15,7 +15,7 @@ import {
   userFlowActive,
   type MemoryBackend,
   type OperationRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   currentOperation,
   runBackgroundOperation,

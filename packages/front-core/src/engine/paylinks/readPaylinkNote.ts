@@ -1,5 +1,5 @@
-import { bestEffort, WalletError } from "@obsidion/core/errors"
-import type { PaylinkNoteView, PaylinkParams, PaylinkService } from "@obsidion/sdk"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
+import type { PaylinkNoteView, PaylinkParams, PaylinkService } from "@zkmoney/sdk"
 
 /**
  * The escrow note behind a paylink — the amount the claim row shows. The link's own amount

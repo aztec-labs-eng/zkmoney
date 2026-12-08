@@ -1,4 +1,4 @@
-import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, PrimaryGradientButton } from "@zkmoney/design-system"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import { walletStoreIsPersistent } from "../../../platform/storage/walletStorage"

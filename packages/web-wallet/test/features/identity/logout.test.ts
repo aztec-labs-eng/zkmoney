@@ -5,7 +5,7 @@ import { openTestSession } from "../../support/session"
 
 import type { ErrorModalPayload } from "../../../src/errors/errorModal"
 import { onReported } from "../../support/errors"
-import { logout } from "@obsidion/wallet-features/flows/identity/logout"
+import { logout } from "@zkmoney/wallet-features/flows/identity/logout"
 import { setIdentity, savedIdentity } from "../../support/identity"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
@@ -16,7 +16,7 @@ import {
   testCore,
   openedTestSession,
 } from "../../support/page"
-import { createSignupStash, memoryStore, openPageTasks, type Leaving } from "@obsidion/front-core"
+import { createSignupStash, memoryStore, openPageTasks, type Leaving } from "@zkmoney/front-core"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 
 const page = testPage(undefined, { profileRollupVersion: "r", features: {} } as never)

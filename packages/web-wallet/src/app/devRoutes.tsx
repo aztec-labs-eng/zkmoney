@@ -7,8 +7,8 @@
  */
 import { createContext, useContext, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { WalletError } from "@obsidion/core/errors"
-import type { ChainIdentity } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { ChainIdentity } from "@zkmoney/core/types"
 import { Link, useLinkClickHandler, useParams } from "react-router-dom"
 import { useDemoMode } from "../dev/demoFlag"
 import { useSession } from "../session/session"

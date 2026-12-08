@@ -1,7 +1,7 @@
 /** A SIPA set's factories by type, and what its forwarding table keys rows by. */
-import { sipaFactoryFor, type SipaIntentName } from "@obsidion/core/oxide"
-import type { SipaGeneration } from "@obsidion/core/types"
-import { SipaIntent, type IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
+import { sipaFactoryFor, type SipaIntentName } from "@zkmoney/core/oxide"
+import type { SipaGeneration } from "@zkmoney/core/types"
+import { SipaIntent, type IntentSipaDeployArgs } from "@zkmoney/l1-contracts/intent_sipa.js"
 
 export { SipaIntent as OxideSipaIntent }
 import type { Address } from "viem"

@@ -7,8 +7,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
-import { WalletError } from "@obsidion/core/errors"
-import type { SipaIntentName } from "@obsidion/core/oxide"
+import { WalletError } from "@zkmoney/core/errors"
+import type { SipaIntentName } from "@zkmoney/core/oxide"
 import {
   createProver,
   createUnresolvedSends,
@@ -24,33 +24,33 @@ import {
   type RecordSet,
   type SipaDeposit,
   type UnresolvedSend,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   COPIED_MS,
   openDepositScreenFlow,
   type DepositScreenDeps,
   type DepositScreenFlow,
   type DepositScreenInputs,
-} from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import type { SipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+} from "@zkmoney/wallet-features/flows/deposit/depositScreenFlow"
+import type { SipaAddresses } from "@zkmoney/wallet-features/flows/deposit/sipaAddresses"
 import {
   depositScreenStart,
   type DepositScreenState,
-} from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
+} from "@zkmoney/wallet-features/flows/deposit/depositScreenTransition"
 import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
   selectQuote,
-} from "@obsidion/wallet-features/flows/deposit/depositScreenView"
+} from "@zkmoney/wallet-features/flows/deposit/depositScreenView"
 import type {
   DepositAddress,
   DepositTarget,
   ShownAddress,
-} from "@obsidion/wallet-features/sipa/depositTarget"
-import type { SavedL1Wallet } from "@obsidion/front-core"
-import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
-import type { L1WalletView } from "@obsidion/front-core"
+} from "@zkmoney/wallet-features/sipa/depositTarget"
+import type { SavedL1Wallet } from "@zkmoney/front-core"
+import type { SentDeposit } from "@zkmoney/wallet-features/deposit/sentDepositRecord"
+import type { L1WalletView } from "@zkmoney/front-core"
 import { testPlatform } from "../../support/page"
 import { testQuery } from "../../support/query"
 

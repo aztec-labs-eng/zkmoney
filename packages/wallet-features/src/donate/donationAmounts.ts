@@ -1,7 +1,7 @@
 /** A donation's amounts in the withdrawal token's base units: its presets, a link's `?amount=` and Other. */
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { QueryState } from "@obsidion/front-core/headless"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import type { QueryState } from "@zkmoney/front-core/headless"
 
 /** The whole dollars a donor picks from, and the one a page opens on when its link names none. */
 export const DONATION_PRESETS = [10n, 50n, 100n] as const

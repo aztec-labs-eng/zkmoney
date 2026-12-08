@@ -95,7 +95,7 @@ const PACKAGES = [
   "oxide-client",
   "telemetry",
 ]
-// Oxide's bridge e2e harness, which only @obsidion/app-e2e imports. It reads the generated @oxide/noir-contracts.js, so
+// Oxide's bridge e2e harness, which only @zkmoney/app-e2e imports. It reads the generated @oxide/noir-contracts.js, so
 // only `build:e2e-harness` builds it, after the E2E runtime (sandbox-env's scripts/e2e-world/prepare.sh).
 const E2E_HARNESS = ["deploy-lib", "snapshot-service", "end-to-end"]
 // Oxide's deployer, whose `run_local_bridges --prebuilt` deploys the bridges of the local sandbox and the E2E world.

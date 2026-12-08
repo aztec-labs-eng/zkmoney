@@ -8,8 +8,8 @@
  * phase, intent or feed item kind fails the build until someone decides how it is reported.
  */
 import { formatUnits } from "viem"
-import { PaylinkActionEnum, displayTokenSymbol } from "@obsidion/core/constants"
-import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
+import { PaylinkActionEnum, displayTokenSymbol } from "@zkmoney/core/constants"
+import type { SIPADepositPhase, WithdrawalPhase } from "@zkmoney/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
 import type { PaylinkRecord } from "../../../engine/paylinks/paylinkTransition"
 import { fundingKeys, isLinkFunding } from "../../../engine/paylinks/paylinks"

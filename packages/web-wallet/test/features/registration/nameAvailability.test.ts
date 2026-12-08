@@ -1,9 +1,9 @@
 // @vitest-environment node
 /** The tag probe over the real account-service client, with `fetch` standing in for the service. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
+import { memoryStore } from "@zkmoney/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import type { PageChain } from "@zkmoney/wallet-features/flows/pageChain"
 import {
   drawTag,
   nameCheck,
@@ -13,7 +13,7 @@ import {
   type NameKey,
   type ProbePage,
   type TagField,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { answered, testQuery } from "../../support/query"
 

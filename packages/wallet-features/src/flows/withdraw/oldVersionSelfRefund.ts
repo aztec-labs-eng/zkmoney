@@ -5,8 +5,8 @@
  * open. The channel's `target` takes the tip, as in `selfFinalize`.
  */
 import { toHex, type Address, type Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import type {
   OldVersionRefund,
   OldVersionWithdrawal,
@@ -15,7 +15,7 @@ import type {
   PageChainConfig,
   RefundedMoves,
   WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { usdAtomicFloor } from "../../format"
 import {
   noteOldVersionWithdrawn,

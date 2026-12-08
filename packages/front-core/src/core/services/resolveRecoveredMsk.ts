@@ -1,6 +1,6 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PrfSlot } from "@obsidion/core/types"
-import type { RecoverPasskeyResult } from "@obsidion/sdk"
+import type { PrfSlot } from "@zkmoney/core/types"
+import type { RecoverPasskeyResult } from "@zkmoney/sdk"
 import { selectRecoveredMsk } from "./selectRecoveredMsk"
 
 /**

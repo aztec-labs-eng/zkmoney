@@ -8,7 +8,7 @@
  * false finalize / no leak).
  */
 import { describe, it, expect, beforeEach } from "vitest"
-import type { BenchmarkSample, SimFunctionTiming } from "@obsidion/core/types"
+import type { BenchmarkSample, SimFunctionTiming } from "@zkmoney/core/types"
 import {
   benchmarkRegistry,
   type ProveLegContribution,

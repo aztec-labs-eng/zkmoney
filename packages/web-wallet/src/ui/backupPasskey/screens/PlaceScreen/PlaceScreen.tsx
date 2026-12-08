@@ -1,12 +1,12 @@
-import { BACKUP_ADD_SHEET_COPY, windowsHelloBackupWarning } from "@obsidion/passkey-web"
-import { SheetShell } from "@obsidion/web-ds"
+import { BACKUP_ADD_SHEET_COPY, windowsHelloBackupWarning } from "@zkmoney/passkey-web"
+import { SheetShell } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { BackupPlaceChoices } from "../../../identity/BackupPlaceChoices/BackupPlaceChoices"
 import { KeyWarningLine, StepsNote } from "../../../identity/PhoneSteps"
-import { reportPlaceChosen } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/PlaceScreen/PlaceScreen.copy"
+import { reportPlaceChosen } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/PlaceScreen/PlaceScreen.copy"
 
 const picker = BACKUP_ADD_SHEET_COPY
 

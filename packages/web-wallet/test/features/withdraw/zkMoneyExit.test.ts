@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
+import { createPace } from "@zkmoney/core/cadence"
+import { WITHDRAW_RELAYER_TIP as TIP } from "@zkmoney/core/constants"
 
 type Refund = { ids: string[]; usd: string; l1TxHash?: string }
 type Record = { id: string; refunds: Refund[]; phase: string; feeUsd: string }
@@ -14,8 +14,8 @@ const m = vi.hoisted(() => ({
   producing: vi.fn(),
   unread: false,
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   FrozenMetadataMigrationSource: class {},
   // One batch per candidate that moves at least the minimum.
   planFrozenSelfRefunds: (o: { candidates: { amount: string }[]; minimumAmount: bigint }) =>
@@ -53,8 +53,8 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", 
   setProducingOldVersionWithdrawal: m.producing,
 }))
 
-const { FrozenMetadataMigrationSource } = await import("@obsidion/sdk")
-const { zkMoneyExit } = await import("@obsidion/wallet-features/flows/withdraw/zkMoneyExit")
+const { FrozenMetadataMigrationSource } = await import("@zkmoney/sdk")
+const { zkMoneyExit } = await import("@zkmoney/wallet-features/flows/withdraw/zkMoneyExit")
 
 const TO = `0x${"12".repeat(20)}` as const
 

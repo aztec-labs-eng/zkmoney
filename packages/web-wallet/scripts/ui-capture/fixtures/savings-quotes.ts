@@ -1,11 +1,11 @@
-import * as actual from "@obsidion/front-core/headless"
+import * as actual from "@zkmoney/front-core/headless"
 import {
   savingsFixture,
   savingsQuote,
   savingsVaultSwapQuote,
   savingsVaultSwapTargets,
 } from "./savings-seed"
-export * from "@obsidion/front-core/headless"
+export * from "@zkmoney/front-core/headless"
 
 type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
+import { AZTEC_API_KEY_HEADER } from "@zkmoney/core/constants"
 import { createNode } from "../../src/node/createNode.js"
 
 afterEach(() => {

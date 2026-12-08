@@ -8,8 +8,8 @@ import type {
   PortalCapacityStore,
   QueryEntry,
   RequiredCredit,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   fundingCapacityView,
   type FundingCapacityView,
@@ -20,7 +20,7 @@ import {
   fundingEligibility,
   UNREAD,
   type UnknownCapacityPolicy,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 export interface FundingCapacity {
   view: FundingCapacityView

@@ -5,7 +5,7 @@ import {
   openDatabase,
   memoryStore,
   type StoredRequest,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   announceOutgoingRequest,
   declineIncomingRequest,

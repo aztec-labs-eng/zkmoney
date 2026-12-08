@@ -10,7 +10,7 @@ import {
   DEFAULT_CONTRACTS,
   getSimulatedAlphaAccountArtifact,
   type ContractName,
-} from "@obsidion/contracts"
+} from "@zkmoney/contracts"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import {
   SimulationOverrides,
@@ -95,7 +95,7 @@ import {
   type PayloadFinalizer,
 } from "./stagedExecution.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
-import { ProvingStage, type OriginalFlowKind, type TxKind } from "@obsidion/core/types"
+import { ProvingStage, type OriginalFlowKind, type TxKind } from "@zkmoney/core/types"
 import {
   proveTxWithProgress,
   readPerfLogFlag,
@@ -117,7 +117,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
-import { createPace, type Pace } from "@obsidion/core/cadence"
+import { createPace, type Pace } from "@zkmoney/core/cadence"
 import { serialTurns, type SendProgress, type SendTurns } from "./sendTurns.js"
 import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"

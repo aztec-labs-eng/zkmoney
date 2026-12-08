@@ -24,9 +24,9 @@ import {
   knownRegistrations,
   type Page,
   type ReadonlyStore,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
-import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import type { ContractService, ObsidionAccount, ObsidionWallet } from "@zkmoney/sdk"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import type { DetectionDeps, DetectionStores } from "../registration/registrationDetection"
 import { buildPageDetectionDeps } from "../registration/registrationFront"

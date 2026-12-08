@@ -3,13 +3,13 @@
  * carries the operation. The flow decides when (`openHandOffFlow`).
  */
 import { useImperativeHandle, type ReactNode, type Ref } from "react"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   openHandOffFlow,
   type HandOffUntil,
-} from "@obsidion/wallet-features/flows/operations/handOffFlow"
-import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
-import copy from "@obsidion/wallet-features/operations/OperationHandOff.copy"
+} from "@zkmoney/wallet-features/flows/operations/handOffFlow"
+import { flowCopy } from "@zkmoney/wallet-features/operations/operationCopy"
+import copy from "@zkmoney/wallet-features/operations/OperationHandOff.copy"
 import { PayWorking, type PayWorkingBeat } from "../../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"

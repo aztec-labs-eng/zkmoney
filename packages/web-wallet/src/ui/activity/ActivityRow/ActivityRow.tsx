@@ -1,5 +1,5 @@
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import {
   ActivityListRow,
   GradientInitialAvatar,
@@ -7,7 +7,7 @@ import {
   avatarColors,
   type IconName,
   type StatusLabel,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import {
   depositDetailId,
   isSettledSipaPhase,
@@ -20,26 +20,26 @@ import {
   type WithdrawalExit,
   type WithdrawalRecord,
   bridgeInReturned,
-} from "@obsidion/front-core"
-import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
-import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
-import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
-import { useEnsName, useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+} from "@zkmoney/front-core"
+import processingReasonCopy from "@zkmoney/wallet-features/deposit/processingReason.copy"
+import withdrawalPhaseCopy from "@zkmoney/wallet-features/withdraw/withdrawalPhase.copy"
+import { WITHDRAWAL_PHASE_COPY } from "@zkmoney/wallet-features/withdraw/withdrawalPhase"
+import { useEnsName, useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
-import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
+import remindCopy from "@zkmoney/wallet-features/contacts/remind.copy"
+import { contactDisplayName } from "@zkmoney/wallet-features/contacts/contactsView"
 import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
-import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
-import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
+import { paylinkRowShareUrl } from "@zkmoney/wallet-features/flows/shortLinks"
+import { upgradeRunTitle } from "@zkmoney/wallet-features/migration/upgradeCopy"
+import { bridgeInPaid } from "@zkmoney/wallet-features/deposit/bridgeInView"
+import { bridgeTokenLabel } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import { upgradeRunAccount } from "@zkmoney/wallet-features/flows/migration/upgradeRunAccount"
 import {
   oldVersionRefundOffer,
   withdrawalSent,
-} from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
+} from "@zkmoney/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useL1Links } from "../../parts/detailRows"
 import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"

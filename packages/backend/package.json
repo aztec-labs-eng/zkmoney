@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/backend",
+  "name": "@zkmoney/backend",
   "version": "1.0.0",
   "private": true,
   "description": "The shared image recipe for the backend services: Dockerfile.service and images.json.",

@@ -7,7 +7,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { ClaimFPCContract } from "@obsidion/contracts"
+import { ClaimFPCContract } from "@zkmoney/contracts"
 import { readPublicImmutable } from "../../../src/utils/publicImmutable.js"
 import { TIMEOUT } from "../../utils/index.js"
 import {

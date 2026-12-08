@@ -9,8 +9,8 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { toFailure, WalletError } from "@obsidion/core/errors"
-import type { ExecutorHolding, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
+import { toFailure, WalletError } from "@zkmoney/core/errors"
+import type { ExecutorHolding, OxideBridge, SkyEscrowHolding } from "@zkmoney/core/oxide"
 import {
   bestEffort,
   conflictingPendingTx,
@@ -28,7 +28,7 @@ import {
   type MovesAccount,
   type Store,
   type Withdrawals,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   buildBurnReleaseArgs,
   createWithdrawEventSource,
@@ -36,7 +36,7 @@ import {
   WithdrawFinalizationError,
   type TxHashCallback,
   type VaultMoveBurn,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   createTestClient,
   createWalletClient,

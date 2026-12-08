@@ -10,7 +10,7 @@ import {
   type RegistrationEvent,
   type RegistrationStart,
   registrationFunnel,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { ONBOARDING_EVENT_PROPS } from "../../../../backend/zkmoney-api/src/routes/events"
 import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 

@@ -1,5 +1,5 @@
 /** What the bridge-in sheet shows of its quote, from its flow's state. */
-import type { BridgeInQuote } from "@obsidion/front-core/headless"
+import type { BridgeInQuote } from "@zkmoney/front-core/headless"
 import { addDollars, bridgeCharged, bridgeDollarFee, bridgeFeeUsd } from "./bridgeChains"
 import type { BridgeInState } from "./bridgeInTransition"
 

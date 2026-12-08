@@ -11,24 +11,24 @@ import {
   ACROSS_EVM_DESTINATIONS,
   type AcrossBridgeRoute,
   buildAcrossBridgeOnWithdraw,
-} from '@obsidion/app-client/withdraw_escrows/across_bridge.js';
-import { finalizationRequestOf } from '@obsidion/app-client/withdrawal_finalization_request.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { AcrossBridgeEscrowAbi } from '@obsidion/l1-contracts/abis/AcrossBridgeEscrow.js';
+} from '@zkmoney/app-client/withdraw_escrows/across_bridge.js';
+import { finalizationRequestOf } from '@zkmoney/app-client/withdrawal_finalization_request.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { AcrossBridgeEscrowAbi } from '@zkmoney/l1-contracts/abis/AcrossBridgeEscrow.js';
 import {
   MockAcrossSpokePoolAbi,
   MockAcrossSpokePoolBytecode,
-} from '@obsidion/l1-contracts/abis/MockAcrossSpokePool.js';
-import { MockCurve3PoolAbi, MockCurve3PoolBytecode } from '@obsidion/l1-contracts/abis/MockCurve3Pool.js';
+} from '@zkmoney/l1-contracts/abis/MockAcrossSpokePool.js';
+import { MockCurve3PoolAbi, MockCurve3PoolBytecode } from '@zkmoney/l1-contracts/abis/MockCurve3Pool.js';
 import {
   ACROSS_INPUT_TOKEN_DECIMALS,
   deployAcrossBridgeEscrowFactory,
   predictAcrossBridgeEscrowAddress,
-} from '@obsidion/l1-contracts/across_bridge_on_withdraw.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { findEscrowExecutionTx } from '@obsidion/l1-contracts/escrow.js';
-import { computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+} from '@zkmoney/l1-contracts/across_bridge_on_withdraw.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { findEscrowExecutionTx } from '@zkmoney/l1-contracts/escrow.js';
+import { computeL1OperationId } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@zkmoney/oxide-relayer/index.js';
 import { type Address, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

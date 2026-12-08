@@ -1,6 +1,6 @@
 /**
  * The oxide env tuple for a deploy target, sdk-free so deploy tooling can load it without the
- * @obsidion/sdk build. `deployContracts` runs ContractService with the
+ * @zkmoney/sdk build. `deployContracts` runs ContractService with the
  * oxide overlay deliberately disabled (the run's own deployments are its source of truth), so the
  * manifest is loaded here rather than through `ContractService.oxideTuple()`. Every network takes the
  * `OXIDE_MANIFEST_URL`/`OXIDE_PORTAL` pair from its caller — a URL, or a local path for a manifest
@@ -11,9 +11,9 @@
  * rails point.
  */
 import { readFileSync } from "node:fs"
-import type { Network } from "@obsidion/core/constants"
-import { feeTokenBridge, pinnedOxideDeployment } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { Network } from "@zkmoney/core/constants"
+import { feeTokenBridge, pinnedOxideDeployment } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 export interface OxideTupleForDeploy {
   tuple: OxideEnvTuple

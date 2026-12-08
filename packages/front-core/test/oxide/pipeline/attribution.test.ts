@@ -2,8 +2,8 @@
 /** Who funded an address, how a pass derives it, and a second payment to a claimed one. */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
-import type { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
 import { DAI, FEE, FUNDER, pipelineWorld, PORTAL, salt, TABLE, TUPLE, USDC } from "./world"
 

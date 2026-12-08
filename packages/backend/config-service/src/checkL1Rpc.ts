@@ -1,7 +1,7 @@
 import { fileURLToPath } from "url"
 import { resolve } from "path"
-import { isSupportedVersion, type ConfigProfile } from "@obsidion/config-client"
-import { assertL1RpcSimulates } from "@obsidion/core/oxide"
+import { isSupportedVersion, type ConfigProfile } from "@zkmoney/config-client"
+import { assertL1RpcSimulates } from "@zkmoney/core/oxide"
 import { loadProfileFile } from "./profiles.ts"
 
 /**

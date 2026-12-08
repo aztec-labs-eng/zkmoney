@@ -1,7 +1,7 @@
 /** The clients an ether.fi check reads: the factory on Ethereum mainnet, and on Optimism. */
 import { createPublicClient, http } from "viem"
 import { mainnet, optimism } from "viem/chains"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import type { PageChainConfig } from "../page/pageChain"
 import type { EtherfiCheckDeps, EtherfiReader } from "./etherfiCheck"
 

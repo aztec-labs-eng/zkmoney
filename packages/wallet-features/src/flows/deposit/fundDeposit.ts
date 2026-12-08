@@ -3,8 +3,8 @@
  * already showing, and the one writer of `fundingSent`. The deposit lands in the L2 balance through
  * the SIPA pipeline.
  */
-import type { Pace } from "@obsidion/core/cadence"
-import { bestEffort } from "@obsidion/core/errors"
+import type { Pace } from "@zkmoney/core/cadence"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -15,7 +15,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   WalletError,
   type SipaDeposit,
@@ -29,7 +29,7 @@ import {
   type L1Exits,
   type PageChainConfig,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 import copy from "../../deposit/fundDeposit.copy"

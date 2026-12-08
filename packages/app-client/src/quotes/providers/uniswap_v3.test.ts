@@ -1,5 +1,5 @@
-import { ETH } from '@obsidion/l1-contracts/multi_step/index.js';
-import { DAI, USDC, WETH } from '@obsidion/l1-contracts/multi_step/test_fixtures.js';
+import { ETH } from '@zkmoney/l1-contracts/multi_step/index.js';
+import { DAI, USDC, WETH } from '@zkmoney/l1-contracts/multi_step/test_fixtures.js';
 
 import { describe, expect, it } from 'vitest';
 

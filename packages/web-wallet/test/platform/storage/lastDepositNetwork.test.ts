@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { memoryBackend, openDatabase } from "@obsidion/front-core"
+import { memoryBackend, openDatabase } from "@zkmoney/front-core"
 import { deviceState } from "../../../src/platform/storage/deviceKeys"
 import {
   lastDepositNetwork,

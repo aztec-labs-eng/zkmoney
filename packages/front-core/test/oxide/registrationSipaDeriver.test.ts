@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 const h = vi.hoisted(() => ({
   readSipaResolverOperatorEvents: vi.fn(),
@@ -11,8 +11,8 @@ const h = vi.hoisted(() => ({
   ),
   predictSIPA: vi.fn(async (): Promise<Address> => "0x00000000000000000000000000000000000000a2"),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   readSipaResolverOperatorEvents: h.readSipaResolverOperatorEvents,
   readRegistrationSIPAImplementation: h.readRegistrationSIPAImplementation,
 }))

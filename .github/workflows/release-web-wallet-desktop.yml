@@ -138,7 +138,7 @@ jobs:
       - name: Save compiled packages
         run: node .github/scripts/noir-cache.mjs save
 
-      - name: Build @obsidion deps
+      - name: Build @zkmoney deps
         env:
           # A frozen-source migration proves with these; the wallet refuses a stub.
           OXIDE_REFUND_CIRCUITS: required
@@ -170,7 +170,7 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
-          # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
+          # Registration asks in 18-dp DAI; unset falls back to @zkmoney/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}

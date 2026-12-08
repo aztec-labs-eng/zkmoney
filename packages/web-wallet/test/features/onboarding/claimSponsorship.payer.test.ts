@@ -10,8 +10,8 @@ const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.h
   registerSponsorFpc: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   claimFpcPolicySponsorsAnyCall: () => true,
   loadClaimFpcPolicy,
   registerSponsorFpc,
@@ -23,11 +23,11 @@ import {
   type SponsorAccounts,
   claimSponsorContext,
   noteSubscribed,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { answered } from "../../support/query"
-import { RAIL_REGISTERED } from "@obsidion/sdk"
+import { RAIL_REGISTERED } from "@zkmoney/sdk"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
 const REGISTERED = { name: "ClaimFPC:registered" }

@@ -5,8 +5,8 @@
  * before the quote answers commits Standard.
  */
 import { useState } from "react"
-import type { RegistrationSchedule } from "@obsidion/core/types"
-import { goldenTicketCoverage } from "@obsidion/front-core/headless"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
+import { goldenTicketCoverage } from "@zkmoney/front-core/headless"
 import {
   useSpeedChoice,
   useSpeedOutcome,

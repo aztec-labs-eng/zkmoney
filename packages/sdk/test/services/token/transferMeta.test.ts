@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { MAX_TAG_LENGTH, TRANSFER_META_LEN, emptyTransferMeta } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH, TRANSFER_META_LEN, emptyTransferMeta } from "@zkmoney/core/constants"
 import {
   buildTransferMeta,
   buildTransferMetaForSend,

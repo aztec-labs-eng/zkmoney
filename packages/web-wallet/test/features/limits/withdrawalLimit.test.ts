@@ -9,7 +9,7 @@ import {
   withdrawalLimitProblem,
   withdrawalLimitRefusal,
   withdrawalMaxAtomic,
-} from "@obsidion/wallet-features/limits/withdrawalLimit"
+} from "@zkmoney/wallet-features/limits/withdrawalLimit"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import { errorMessage } from "../../../src/errors/catalog"
 

@@ -10,7 +10,7 @@ import {
   type Transaction,
   type UpgradeBatchItem,
   type UpgradePricing,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   freshToasts,

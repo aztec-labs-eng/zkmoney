@@ -6,15 +6,15 @@ import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 
-import type { BroadcasterContract } from '@obsidion/contracts';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { PlainWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/abis/PlainWithdrawalSubsidy.js';
-import { StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/abis/StablecoinWithdrawalSubsidy.js';
+import type { BroadcasterContract } from '@zkmoney/contracts';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
+import { PlainWithdrawalSubsidyAbi } from '@zkmoney/l1-contracts/abis/PlainWithdrawalSubsidy.js';
+import { StablecoinWithdrawalSubsidyAbi } from '@zkmoney/l1-contracts/abis/StablecoinWithdrawalSubsidy.js';
 import {
   DEFAULT_FLASHBOTS_BLOCK_RANGE,
   type PendingL1Operation,
   type SqliteStateStore,
-} from '@obsidion/oxide-relayer/index.js';
+} from '@zkmoney/oxide-relayer/index.js';
 import { type Address, type Hex, getContract } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { expect } from 'vitest';

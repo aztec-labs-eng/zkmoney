@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 const h = vi.hoisted(() => ({
   open: vi.fn(),
@@ -9,8 +9,8 @@ const h = vi.hoisted(() => ({
   nodes: new Map<string, string>(),
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   detectHistoricDeployments: vi.fn(),
   loadTeeSigner: vi.fn(),
   TokenService: {},
@@ -21,7 +21,7 @@ vi.mock("../../src/platform/sourceGeneration", () => ({
 }))
 
 const { sourceChain } = await import("../../src/platform/sourceChain")
-const { isReadableSource } = await import("@obsidion/wallet-features/flows/migration/historicTokenContext")
+const { isReadableSource } = await import("@zkmoney/wallet-features/flows/migration/historicTokenContext")
 
 const tuple = (portal: string, rollupVersion: string) =>
   ({ portal, rollupVersion } as OxideEnvTuple)

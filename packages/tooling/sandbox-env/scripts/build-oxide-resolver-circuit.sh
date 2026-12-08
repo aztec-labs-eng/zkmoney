@@ -2,8 +2,8 @@
 # Verifies the PINNED resolver_circuit is internally consistent: the Solidity verifier regenerated from the pinned vk
 # matches the committed PinnedResolverVerifier.sol. The resolver-service proves against this circuit on every resolve
 # and the on-chain verifier is real, so a silent drift between the pinned vk and the pinned verifier would revert every
-# on-chain resolve with no earlier signal. The circuit and its vk are pinned in @obsidion/contracts and the verifier in
-# @obsidion/l1-contracts (internal-docs/conventions/pinned-contracts.md), so this gate only re-derives the verifier with the bb
+# on-chain resolve with no earlier signal. The circuit and its vk are pinned in @zkmoney/contracts and the verifier in
+# @zkmoney/l1-contracts (internal-docs/conventions/pinned-contracts.md), so this gate only re-derives the verifier with the bb
 # that proves at runtime and diffs it against the committed one.
 #
 # Usage: verifies only when the pinned vk or verifier changed since the last verify; --force always verifies.
@@ -34,7 +34,7 @@ fi
 
 echo "== verifying resolver_circuit pin =="
 
-# The verifier is only reproducible under the bb that proves at runtime, @obsidion/resolver-proof's bb.js; any other
+# The verifier is only reproducible under the bb that proves at runtime, @zkmoney/resolver-proof's bb.js; any other
 # bb version can emit a different verifier template, so it reports a divergence that isn't one. Skip loudly when that
 # bb is not the one installed: verifying with the wrong bb would fail closed on a non-problem and take the whole stack
 # down with it, which is strictly worse than not verifying.
@@ -49,7 +49,7 @@ BB_DIR="${BB_DIR:-$(node -e "
   console.log(dir);
 " 2>/dev/null || true)}"
 if [[ -z "$BB_DIR" || ! -f "$BB_DIR/dest/node/bin/index.js" ]]; then
-  echo "== SKIP: resolver_circuit pin unverified — @obsidion/resolver-proof's @aztec-foundation/bb.js is not installed. =="
+  echo "== SKIP: resolver_circuit pin unverified — @zkmoney/resolver-proof's @aztec-foundation/bb.js is not installed. =="
   echo "   To verify here: pnpm install, or set BB_DIR to that bb.js package dir."
   exit 0
 fi

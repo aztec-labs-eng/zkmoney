@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
-import type { PortalCapacitySnapshot, SipaPortalTerms } from "@obsidion/sdk"
+import type { PortalCapacitySnapshot, SipaPortalTerms } from "@zkmoney/sdk"
 
 import type { RecordSet } from "../../src/engine/store/persistentStore"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import { memoryStore, type ReadonlyStore } from "../../src/engine/store/store"
 import { createClock } from "../../src/engine/store/clock"
 import { sipaSweepAllowed } from "../../src/core/services/deposits/sipaProcessing"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   createPortalCapacityRegistry,
   type PortalCapacityKey,
@@ -15,7 +15,7 @@ import {
 import { queries } from "../../src/engine/runtime/query"
 import { createSipaProcessingObserver } from "../../src/oxide/sipaProcessingObserver"
 import type { SipaRecordRoute } from "../../src/oxide/sipaRoute"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
 
 const E18 = 10n ** 18n
 const CHAIN = 11155111

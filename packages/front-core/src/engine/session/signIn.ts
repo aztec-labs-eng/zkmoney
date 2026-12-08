@@ -5,7 +5,7 @@
  * again when its key needs settling, and commits the key the step names.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PrfSlot } from "@obsidion/core/types"
+import type { PrfSlot } from "@zkmoney/core/types"
 import type { Address, Hex } from "viem"
 import {
   resolveRecoveredMsk,

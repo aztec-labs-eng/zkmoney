@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@obsidion/core/constants"
+import { WEB_PASSKEY_PRODUCTION_ORIGINS } from "@zkmoney/core/constants"
 import { assertWebPasskeyBuild, selectWebPasskeyRpId } from "../../src/rules/relyingParty.js"
 
 const configInvalid = expect.objectContaining({ code: "config.invalid" })

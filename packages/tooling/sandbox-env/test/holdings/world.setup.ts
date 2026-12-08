@@ -2,7 +2,7 @@
 // this process, stand in for the running sandbox's.
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { sharedProgress } from "@obsidion/e2e-harness/suite-client"
+import { sharedProgress } from "@zkmoney/e2e-harness/suite-client"
 import { afterAll } from "vitest"
 import { startE2EWorld } from "../../scripts/e2e-world/world.js"
 

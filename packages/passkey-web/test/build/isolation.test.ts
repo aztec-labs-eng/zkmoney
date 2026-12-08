@@ -1,5 +1,5 @@
 /**
- * The built output reaches only its own files, `@obsidion/core` and `@noble/curves`, and never
+ * The built output reaches only its own files, `@zkmoney/core` and `@noble/curves`, and never
  * the node `Buffer`. Reads `dist/`, so `pnpm build` comes first.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -38,9 +38,9 @@ describe("the checker", () => {
     const dir = emitted({
       "index.js": 'export * from "./policy/a.js"\nexport { p256 } from "@noble/curves/p256"\n',
       "index.d.ts":
-        'import type { PrfSlot } from "@obsidion/core/types"\nexport declare const s: PrfSlot\nexport declare const t: import("@obsidion/core/types").PrfSlot\n',
+        'import type { PrfSlot } from "@zkmoney/core/types"\nexport declare const s: PrfSlot\nexport declare const t: import("@zkmoney/core/types").PrfSlot\n',
       "policy/a.js":
-        'import { MSK_PRF_SALT } from "@obsidion/core/constants"\nimport { b } from "../ceremony/b.js"\n// Buffer is only mentioned here, and import(x) too\nexport const a = "Buffer" + `${b}`\nexport const load = () => import("./c.js")\n',
+        'import { MSK_PRF_SALT } from "@zkmoney/core/constants"\nimport { b } from "../ceremony/b.js"\n// Buffer is only mentioned here, and import(x) too\nexport const a = "Buffer" + `${b}`\nexport const load = () => import("./c.js")\n',
       "ceremony/b.js": "export const b = /Buffer[\"']/.test('x')\n",
     })
     expect(checkIsolation(dir)).toEqual([])
@@ -73,8 +73,8 @@ describe("the checker", () => {
   it.each([
     [
       "a contracts import",
-      'import { x } from "@obsidion/contracts"\n',
-      /allowlist: @obsidion\/contracts/,
+      'import { x } from "@zkmoney/contracts"\n',
+      /allowlist: @zkmoney\/contracts/,
     ],
     [
       "an @oxide import",

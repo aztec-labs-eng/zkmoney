@@ -1,6 +1,6 @@
-import { toFailure, WalletError } from "@obsidion/core/errors"
-import { isPaylinkAlreadySpentRevert } from "@obsidion/front-core/headless"
-import { isSpendEnvelopeRefusal, PreauthorizationMismatchError } from "@obsidion/sdk"
+import { toFailure, WalletError } from "@zkmoney/core/errors"
+import { isPaylinkAlreadySpentRevert } from "@zkmoney/front-core/headless"
+import { isSpendEnvelopeRefusal, PreauthorizationMismatchError } from "@zkmoney/sdk"
 
 /**
  * A move send's failure as the rotation flow reads it, converted where the send is made. A covered

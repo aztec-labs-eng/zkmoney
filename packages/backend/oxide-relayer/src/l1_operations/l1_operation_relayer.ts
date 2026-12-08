@@ -4,13 +4,13 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { RunningPromise } from '@aztec-labs/foundation/running-promise';
 
-import type { OperationExecutorVersion } from '@obsidion/app-client/l1_operation_quote.js';
-import type { SanctionsList } from '@obsidion/watcher-lib/sanctions';
+import type { OperationExecutorVersion } from '@zkmoney/app-client/l1_operation_quote.js';
+import type { SanctionsList } from '@zkmoney/watcher-lib/sanctions';
 
 import type { PublicClient } from 'viem';
 
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
+import type { PriceOracle } from '@zkmoney/app-client/price_oracle/price_oracle.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { StateStore } from '../state/types.js';
 import { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';

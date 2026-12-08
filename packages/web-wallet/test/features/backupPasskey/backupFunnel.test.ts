@@ -7,11 +7,11 @@ import {
   openDatabase,
   operationIndex,
   type BackupRotationRecord,
-} from "@obsidion/front-core"
-import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
-import type { OpenEntryBlock } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { BackupAddState } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import type { PreviousMoveOutcome } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
+} from "@zkmoney/front-core"
+import type { AccountHistory } from "@zkmoney/wallet-features/flows/backupPasskey/accountHistory"
+import type { OpenEntryBlock } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyEntry"
+import type { BackupAddState } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import type { PreviousMoveOutcome } from "@zkmoney/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import { createdRecord, sent as funding } from "../../support/backupAdd"
 import { currentSession } from "../../../src/session/currentSession"
 
@@ -27,7 +27,7 @@ const { telemetry } = (await import("../../../src/app/browserHost")).browserHost
   testErrors().report,
 )
 const { backupTransitions, reportAddChecked, reportAddTapped, reportDelayed, reportMoveEnded } =
-  await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")
+  await import("@zkmoney/wallet-features/flows/backupPasskey/backupFunnel")
 
 /** Each event sent, as `[event, props]`, without the viewport every event carries. */
 const sent = () =>

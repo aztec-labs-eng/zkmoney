@@ -3,7 +3,7 @@
  * request-id generation, wallet/network lookups, persistence, sharing UI, and
  * amount/expiry display formatting from the returned row.
  */
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync } from "@zkmoney/core/errors"
 import { encodePacked, keccak256, type Address } from "viem"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
 import type { StoredRequest } from "../../engine/messaging/requests"

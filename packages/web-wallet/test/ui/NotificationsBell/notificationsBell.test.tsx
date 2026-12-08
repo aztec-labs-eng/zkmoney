@@ -8,8 +8,8 @@ import {
   type Namespace,
   type NotificationEntry,
   type Session,
-} from "@obsidion/front-core"
-import type { ObsidionAccount } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { switchSession, type PageSessionDeps } from "../../../src/session/session"
 import { NotificationsBell } from "../../../src/ui/shell/NotificationsBell/NotificationsBell"

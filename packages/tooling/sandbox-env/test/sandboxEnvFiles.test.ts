@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@zkmoney/core/constants"
 import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,

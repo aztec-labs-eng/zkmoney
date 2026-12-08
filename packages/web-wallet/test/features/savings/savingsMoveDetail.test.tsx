@@ -8,9 +8,9 @@ import {
   type MoveQuote,
   type MoveRecord,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   Icon: () => null,
   ActivityListRow: ({
     counterparty,

@@ -6,8 +6,8 @@ import {
   assertAcrossOutputTokenDecimals,
   encodeAcrossBridgeEscrowArgs,
   encodeAcrossBridgeEscrowDeploy,
-} from '@obsidion/l1-contracts/across_bridge_on_withdraw.js';
-import { MAINNET_USDC, MAINNET_USDT } from '@obsidion/l1-contracts/deposit_tokens.js';
+} from '@zkmoney/l1-contracts/across_bridge_on_withdraw.js';
+import { MAINNET_USDC, MAINNET_USDT } from '@zkmoney/l1-contracts/deposit_tokens.js';
 
 import type { AcrossFees } from './across_api.js';
 import {

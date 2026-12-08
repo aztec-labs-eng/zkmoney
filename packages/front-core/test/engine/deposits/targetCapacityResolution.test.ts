@@ -3,7 +3,7 @@
  * capacity is unknown while no store is named.
  */
 import { describe, expect, it } from "vitest"
-import type { SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@zkmoney/sdk"
 import { portalCapacityKey } from "../../../src/oxide/portalCapacityStore"
 import type { QueryState } from "../../../src/engine/runtime/query"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"

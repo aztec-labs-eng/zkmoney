@@ -4,7 +4,7 @@ import {
   ONEPASSWORD_AAGUID,
   YUBIKEY_5_NFC_AAGUID,
   ZERO_AAGUID,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import { describe, expect, it } from "vitest"
 import type { PasskeyCreateResult } from "../../src/ceremony/passkeyCeremony.js"
 import {

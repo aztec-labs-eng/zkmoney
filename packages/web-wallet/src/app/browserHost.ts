@@ -2,8 +2,8 @@
  * The host the page's platform carries for the wallet's flows, built over this app's session
  * holder, screens and copy, which `platform/` cannot import.
  */
-import type { Pace } from "@obsidion/core/cadence"
-import type { L1Exits, Page, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
+import type { Pace } from "@zkmoney/core/cadence"
+import type { L1Exits, Page, PlatformErrors, PlatformL1Wallet } from "@zkmoney/front-core"
 import {
   bytesToBase64Url,
   currentDevicePosture,
@@ -24,15 +24,15 @@ import {
   signInKeyChoices,
   base64UrlToBytes,
   renamePasskey,
-} from "@obsidion/passkey-web"
-import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
-import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
-import { toFailure, WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/passkey-web"
+import { requestLinkOrigin } from "@zkmoney/wallet-features/flows/requests/requestLinkCreation"
+import logoutCopy from "@zkmoney/wallet-features/identity/logout.copy"
+import { toFailure, WalletError } from "@zkmoney/core/errors"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
 import { registrationAsks } from "./askRules"
 import { e2ePaylinkGraceSeconds, zkMoneyLinkHostEnabled } from "../config/features"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorCopy } from "@zkmoney/wallet-features/errorCatalog"
 import { errorMessage } from "../errors/catalog"
 import { reportEnv } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"

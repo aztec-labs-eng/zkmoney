@@ -7,7 +7,7 @@ import {
   memoryStore,
   type ProvingProgress,
   type ReadonlyStore,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** Signature attempts the line accompanies before it stops by itself. */
 export const HINT_SHOWINGS = 3

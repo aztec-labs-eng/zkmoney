@@ -3,11 +3,11 @@ import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { THREE_POOL_SWAP_MAX_SLIPPAGE_BPS } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { predictEscrowAddressLocally } from '@obsidion/l1-contracts/escrow.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { plainWithdrawalNetAmount } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { THREE_POOL_SWAP_MAX_SLIPPAGE_BPS } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { predictEscrowAddressLocally } from '@zkmoney/l1-contracts/escrow.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { plainWithdrawalNetAmount } from '@zkmoney/l1-contracts/plain_withdrawal_executor.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 
 import type { Hex } from 'viem';
 

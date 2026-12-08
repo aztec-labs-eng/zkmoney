@@ -1,6 +1,6 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { Database } from "@obsidion/front-core"
-import { appleRefusedHere, extensionAnswersPasskeys } from "@obsidion/passkey-web"
+import { WalletError } from "@zkmoney/core/errors"
+import type { Database } from "@zkmoney/front-core"
+import { appleRefusedHere, extensionAnswersPasskeys } from "@zkmoney/passkey-web"
 import { updateLocalRefusals } from "../storage/deviceKeys"
 
 /**

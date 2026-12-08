@@ -1,14 +1,14 @@
 // @vitest-environment node
 /** The tag pick sheets' flow, over the real availability probe with the account service stubbed. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { composeWireNameHash, createSignupStash } from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
-import type { ProbePage } from "@obsidion/front-core"
+import { composeWireNameHash, createSignupStash } from "@zkmoney/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import type { PageChain } from "@zkmoney/wallet-features/flows/pageChain"
+import type { ProbePage } from "@zkmoney/front-core"
 import {
   openTagPickFlow,
   type TagPickDeps,
-} from "@obsidion/wallet-features/flows/registration/tagPickFlow"
+} from "@zkmoney/wallet-features/flows/registration/tagPickFlow"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { fakeTabStash } from "../../support/tabStash"
 import { answered, testQuery } from "../../support/query"

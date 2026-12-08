@@ -5,7 +5,7 @@ import {
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { AccountState, WebAuthnData } from "../../types"
 import type { Database, Write } from "../store/database"
 import type { Sourced } from "../store/legacyStore"

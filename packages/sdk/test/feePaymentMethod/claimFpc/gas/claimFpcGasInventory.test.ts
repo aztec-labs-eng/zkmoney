@@ -27,8 +27,8 @@ import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { GasFees } from "@aztec-labs/stdlib/gas"
-import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
-import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
+import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@zkmoney/contracts"
+import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@zkmoney/core/constants"
 import {
   CLAIM_FPC_BATCH_CAPS,
   claimFpcBatchGas,

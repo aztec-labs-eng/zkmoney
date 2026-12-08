@@ -19,7 +19,7 @@ import {
   amountBucket,
   type PlatformTelemetry,
   type TelemetryProps,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"

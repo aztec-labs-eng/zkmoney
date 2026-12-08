@@ -2,7 +2,7 @@
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import copy from "@obsidion/wallet-features/activity/OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice.copy"
+import copy from "@zkmoney/wallet-features/activity/OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice.copy"
 import { OldVersionWithdrawalsNotice } from "../../../src/ui/activity/OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { pageRoot } from "../../support/page"
 

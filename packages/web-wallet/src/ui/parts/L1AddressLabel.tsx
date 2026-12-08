@@ -1,4 +1,4 @@
-import { useEnsName } from "@obsidion/front-core/react"
+import { useEnsName } from "@zkmoney/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { fmt } from "../../lib/fmt"

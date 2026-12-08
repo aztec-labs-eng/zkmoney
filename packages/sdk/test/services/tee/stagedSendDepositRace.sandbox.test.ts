@@ -15,9 +15,9 @@ import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import { emptyTransferMeta } from "@obsidion/core/constants"
-import type { FrozenDepositDescriptor } from "@obsidion/core/types"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
+import { emptyTransferMeta } from "@zkmoney/core/constants"
+import type { FrozenDepositDescriptor } from "@zkmoney/core/types"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import {
   computeIntentsOnlyAuthWitHash,

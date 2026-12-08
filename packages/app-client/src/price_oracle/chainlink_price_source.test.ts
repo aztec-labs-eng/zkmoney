@@ -1,4 +1,4 @@
-import { MAINNET_CHAIN_ID, MAINNET_WBTC, MAINNET_WETH } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { MAINNET_CHAIN_ID, MAINNET_WBTC, MAINNET_WETH } from '@zkmoney/l1-contracts/deposit_tokens.js';
 import { ETH_USD_FEED_DECIMALS, priceFeedForChainId } from '../eth_usd_price_feed.js';
 import { addressKey } from './address_key.js';
 

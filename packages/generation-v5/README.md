@@ -1,11 +1,11 @@
-# @obsidion/generation-v5
+# @zkmoney/generation-v5
 
 The Aztec v5 source generation: wallet code built for Aztec 5.2.0 that the v6 web wallet loads to read and refund a frozen v5 deployment. See [metadata migration](../../internal-docs/state-migration/metadata-migration.md#source-proof-systems).
 
 ## Build
 
 1. Install the v5 toolchain: `aztec-up install 5.2.0`.
-2. Run `pnpm --filter @obsidion/generation-v5 build:bundle`.
+2. Run `pnpm --filter @zkmoney/generation-v5 build:bundle`.
 
 The build checks out the wallet commit in `source.json` at `.source/`, extracts the pinned Noir artifacts there, builds it with the v5 toolchain, and writes the bundle and its manifest to `dist/`. It compiles no Noir. Set `GENERATION_V5_SOURCE` to build in another checkout of that commit, and `AZTEC_V5_HOME` to use a toolchain outside `~/.aztec/versions/5.2.0`.
 
@@ -22,7 +22,7 @@ To move the wallet pin, change `walletCommit` to a v5 commit. In a checkout of t
 
 ## Check
 
-The manifest holds the sha256 of every bundle file. `pnpm --filter @obsidion/generation-v5 check:bundle` checks `dist/` against it. It also checks that the manifest records the pinned wallet commit, this checkout's protocol and the hash of this checkout's bundle inputs. Nothing fixes the bundle's content in git.
+The manifest holds the sha256 of every bundle file. `pnpm --filter @zkmoney/generation-v5 check:bundle` checks `dist/` against it. It also checks that the manifest records the pinned wallet commit, this checkout's protocol and the hash of this checkout's bundle inputs. Nothing fixes the bundle's content in git.
 
 ## Publication
 

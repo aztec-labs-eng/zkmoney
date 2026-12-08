@@ -2,7 +2,7 @@
 // manifest (schema v4 and v5, read as one self-contained entry per portal, or as the pinned deployment's bridges in
 // `./deployment.ts`). Lives in the leaf
 // package so every consumer shares one canonical path with zero `@aztec/*` runtime weight:
-//   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
+//   - `@zkmoney/contracts` OxideEnvRegistryClient (the runtime tuple client)
 //   - front-core's compatibility export (wallet-side fetch seam)
 //   - account-service's loader (backend-side; cannot take front-core's weight)
 //

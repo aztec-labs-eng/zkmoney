@@ -1,6 +1,6 @@
 /** What the visitor page offers from its reads, the one place its ticket and voucher rules live. */
 import { describe, expect, it } from "vitest"
-import type { GoldenTicketOffer, QueryState } from "@obsidion/front-core/headless"
+import type { GoldenTicketOffer, QueryState } from "@zkmoney/front-core/headless"
 import { visitorChoice, type VisitorReads } from "../../src/paylink/visitorChoice"
 
 const TICKET: GoldenTicketOffer = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }

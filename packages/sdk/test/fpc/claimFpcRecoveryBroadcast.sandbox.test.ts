@@ -17,8 +17,8 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { bytesToHex, getAddress, keccak256, toBytes, type Hex } from "viem"
 import { generatePrivateKey } from "viem/accounts"
-import { buildSipaDeployAndSweepOperation } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
-import { BroadcasterContract } from "@obsidion/contracts"
+import { buildSipaDeployAndSweepOperation } from "@zkmoney/l1-contracts/sipa_sweep_operation.js"
+import { BroadcasterContract } from "@zkmoney/contracts"
 import {
   SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,

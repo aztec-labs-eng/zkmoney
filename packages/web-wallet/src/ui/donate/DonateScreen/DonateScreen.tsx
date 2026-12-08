@@ -4,37 +4,37 @@
  */
 import { useState } from "react"
 import { useSearchParams } from "react-router-dom"
-import { useStore } from "@obsidion/front-core/react"
-import type { DonationLink } from "@obsidion/sdk"
+import { useStore } from "@zkmoney/front-core/react"
+import type { DonationLink } from "@zkmoney/sdk"
 import {
   IN_APP_UP_FRONT_COPY,
   currentIsXInAppBrowser,
   type InAppUpFront,
-} from "@obsidion/passkey-web"
-import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
+} from "@zkmoney/passkey-web"
+import { Icon, PrimaryGradientButton, TextField } from "@zkmoney/design-system"
 import {
   DONATION_PRESETS,
   dollarsAtomic,
   wholeDollars,
-} from "@obsidion/wallet-features/donate/donationAmounts"
-import { donationWithdraw, openDonateFlow } from "@obsidion/wallet-features/flows/donate/donateFlow"
+} from "@zkmoney/wallet-features/donate/donationAmounts"
+import { donationWithdraw, openDonateFlow } from "@zkmoney/wallet-features/flows/donate/donateFlow"
 import {
   donateBlock,
   donateStart,
   selectDonationMax,
   type DonateLimits,
-} from "@obsidion/wallet-features/flows/donate/donateTransition"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { usdWhole } from "@obsidion/wallet-features/format"
+} from "@zkmoney/wallet-features/flows/donate/donateTransition"
+import type { BridgeOutChain } from "@zkmoney/wallet-features/flows/withdraw/bridgeOutQuote"
+import { usdWhole } from "@zkmoney/wallet-features/format"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { BrandLockup } from "../../parts/BrandLockup"
 import { Modal } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useTxAmountCap } from "@zkmoney/wallet-features/flows/token/useTxAmountCap"
 import { OpenInBrowser } from "../../identity/OpenInBrowser/OpenInBrowser"
 import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
-import copy from "@obsidion/wallet-features/donate/DonateScreen/DonateScreen.copy"
+import copy from "@zkmoney/wallet-features/donate/DonateScreen/DonateScreen.copy"
 import styles from "./DonateScreen.module.css"
 
 /** A donation lands on Ethereum: the Withdraw flow offers no bridge. */

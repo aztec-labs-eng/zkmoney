@@ -1,4 +1,4 @@
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
@@ -8,7 +8,7 @@ import {
   SwapOnWithdrawSimulator,
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { keyedService } from "../runtime/service"
 import { findBlockAtTime } from "../../oxide/deploymentScanRange"
 import { requireTupleField } from "../registration/registrationFacts"

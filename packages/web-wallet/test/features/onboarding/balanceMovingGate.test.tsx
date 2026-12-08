@@ -3,7 +3,7 @@ import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import type { BackupRotationRecord } from "@obsidion/front-core"
+import type { BackupRotationRecord } from "@zkmoney/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 import {
@@ -35,17 +35,17 @@ vi.mock("../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen", () =
 }))
 
 const { ActionGate, ContactRoute } = await import("../../../src/App")
-const { useActionState } = await import("@obsidion/wallet-features/flows/useActionGate")
-const { openActionGuard } = await import("@obsidion/wallet-features/flows/actionGuard")
+const { useActionState } = await import("@zkmoney/wallet-features/flows/useActionGate")
+const { openActionGuard } = await import("@zkmoney/wallet-features/flows/actionGuard")
 const { openMigrationDialog } = await import(
-  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+  "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
 )
 const { useScreenFlow } = await import("../../../src/ui/parts/useScreenFlow")
 const { useBalanceMovingPause } = await import(
-  "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
+  "@zkmoney/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 )
-const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
-const { checkUpgradeLock } = await import("@obsidion/wallet-features/flows/migration/upgradeLock")
+const { setUpgradeStatus } = await import("@zkmoney/wallet-features/flows/migration/upgradeStatus")
+const { checkUpgradeLock } = await import("@zkmoney/wallet-features/flows/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]
 
 const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)

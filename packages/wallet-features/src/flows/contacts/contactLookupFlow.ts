@@ -9,7 +9,7 @@ import {
   type RecordSet,
   type Session,
   type StoredContact,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { findContactEntry } from "../../contacts/contactsView"
 import { lookUpUnsavedContact } from "./unsavedContact"
 import {

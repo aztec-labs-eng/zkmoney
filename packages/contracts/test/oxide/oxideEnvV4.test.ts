@@ -9,8 +9,8 @@ import {
   parseDeployment,
   pinnedEntryPolicy,
   selectDeployment,
-} from "@obsidion/core/oxide"
-import { Network } from "@obsidion/core/constants"
+} from "@zkmoney/core/oxide"
+import { Network } from "@zkmoney/core/constants"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixture = JSON.parse(readFileSync(resolve(here, "fixtures/manifest.v4.json"), "utf8"))

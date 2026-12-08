@@ -1,6 +1,6 @@
 /** The `holdings` command line, parsed. Amounts stay as typed: the token's decimals scale them. */
 import { parseArgs } from "node:util"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { isAddress, parseUnits, type Address } from "viem"
 
 export type Command = { alias: string } & (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 import {
   CHAIN_TO_CBOR,
   FORMAT_TO_CBOR,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // A task's bounded backoff: its tries, its give-up, and its count across a reload.
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createCatchUp } from "../../../src/engine/store/catchUp"
 import { openDatabase } from "../../../src/engine/store/database"

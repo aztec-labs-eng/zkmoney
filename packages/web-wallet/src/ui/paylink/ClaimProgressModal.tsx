@@ -1,22 +1,22 @@
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import {
   swapWithdrawalAmounts,
   withdrawalOutput,
   withdrawalAmounts,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
-import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { GradientText, Icon, TopNavIconButton } from "@zkmoney/design-system"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1Links, whenLabel } from "../parts/detailRows"
 import { shortAddr, tokenAmount, usdFigure, shortL1Addr } from "../parts/format"
 import { Modal } from "../parts/Modal"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { withdrawalStatus } from "../withdraw/WithdrawalDetailModal"
-import { withdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { withdrawalReceiveAsset } from "@zkmoney/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
-import chainsCopy from "@obsidion/wallet-features/chains.copy"
-import copy from "@obsidion/wallet-features/paylink/ClaimProgressModal/ClaimProgressModal.copy"
+import chainsCopy from "@zkmoney/wallet-features/chains.copy"
+import copy from "@zkmoney/wallet-features/paylink/ClaimProgressModal/ClaimProgressModal.copy"
 
 const SETTLED_TITLE: Partial<Record<WithdrawalRecord["phase"], string>> = copy.title
 

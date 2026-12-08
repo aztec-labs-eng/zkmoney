@@ -1,5 +1,5 @@
 /** The words of a Savings move's time note. */
-import type { SavingsMoveEta } from "@obsidion/front-core/headless"
+import type { SavingsMoveEta } from "@zkmoney/front-core/headless"
 import { etaLabel } from "../withdraw/withdrawalSpeed"
 
 /** "about 25 min", to follow other words. */

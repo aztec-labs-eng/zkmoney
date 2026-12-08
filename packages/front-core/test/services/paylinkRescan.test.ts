@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@zkmoney/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ScannedTransferEvent } from "@obsidion/sdk"
+import type { ScannedTransferEvent } from "@zkmoney/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"

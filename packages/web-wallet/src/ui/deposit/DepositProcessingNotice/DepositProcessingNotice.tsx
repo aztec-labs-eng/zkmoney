@@ -3,14 +3,14 @@
  * same headline. "Check again" re-reads the deposit's own portal; it never sweeps or recovers anything.
  */
 import { useState, type ReactNode } from "react"
-import type { SipaProcessingState } from "@obsidion/front-core"
+import type { SipaProcessingState } from "@zkmoney/front-core"
 import { whenLabel } from "../../parts/detailRows"
-import { processingCopy } from "@obsidion/wallet-features/deposit/processingCopy"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { processingCopy } from "@zkmoney/wallet-features/deposit/processingCopy"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/deposit/DepositProcessingNotice/DepositProcessingNotice.copy"
+import copy from "@zkmoney/wallet-features/deposit/DepositProcessingNotice/DepositProcessingNotice.copy"
 import styles from "./DepositProcessingNotice.module.css"
 
 export function DepositProcessingNotice({

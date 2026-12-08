@@ -19,7 +19,7 @@ import {
   type TestTokenContract,
   type ClaimFPCContract,
   claimFpcOverheadGas,
-} from "@obsidion/contracts"
+} from "@zkmoney/contracts"
 import {
   SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
   type ClaimFpcMeasuredTx,

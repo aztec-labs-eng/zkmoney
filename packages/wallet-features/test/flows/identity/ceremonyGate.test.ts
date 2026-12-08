@@ -4,7 +4,7 @@
  * is refused where no phone is reachable, and a cancel or the screen's end ends a held call as a cancel.
  */
 import { describe, expect, it } from "vitest"
-import { memoryStore, type PasskeyPolicy } from "@obsidion/front-core/headless"
+import { memoryStore, type PasskeyPolicy } from "@zkmoney/front-core/headless"
 import {
   isGateCancelled,
   openCeremonyGate,

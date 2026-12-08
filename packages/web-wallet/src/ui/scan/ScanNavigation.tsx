@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { WalletError } from "@obsidion/core/errors"
-import type { ScanDestination } from "@obsidion/wallet-features/scan/scanHandoff"
+import { WalletError } from "@zkmoney/core/errors"
+import type { ScanDestination } from "@zkmoney/wallet-features/scan/scanHandoff"
 import { useDomEffect } from "../parts/useDomEffect"
 
 const NavigationContext = createContext<((destination: ScanDestination) => void) | null>(null)

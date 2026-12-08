@@ -1,12 +1,12 @@
 // The wallet's terms for a payout the stablecoin withdrawal executor swaps: where it swaps, the `minOut` buffer under
 // its quote, and the quote itself, which oxide-client reads off the executor.
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import {
   quoteStablecoinWithdrawal,
   type StablecoinWithdrawalQuote,
-} from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
+} from "@zkmoney/app-client/executors/stablecoin_withdrawal_quote.js"
 import type { Address, PublicClient } from "viem"
 import { bufferedMinOut } from "../holdings/moveQuote.js"
 

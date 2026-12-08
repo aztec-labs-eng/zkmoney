@@ -1,7 +1,7 @@
 // The registration machine's collaborators, faked at their boundaries, over a real store.
-import { createPace } from "@obsidion/core/cadence"
-import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
-import type { PasskeyFacts } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID } from "@zkmoney/core/constants"
+import type { PasskeyFacts } from "@zkmoney/sdk"
 import { vi } from "vitest"
 import { type Address, type Hex, zeroAddress } from "viem"
 import { openDatabase } from "../../src/engine/store/database"
@@ -25,7 +25,7 @@ import type {
   RegistrationDepositReader,
   RegistrationDerivation,
 } from "../../src/oxide/oxideRegistration"
-import type { RegistrationIntent } from "@obsidion/core/types"
+import type { RegistrationIntent } from "@zkmoney/core/types"
 
 export const MSK = { toString: () => `0x${"ab".repeat(32)}` }
 export const REGISTRY = "0x10ec7842a2c21f1c74ba180f4ee63fc0fc3ac8e5" as Address

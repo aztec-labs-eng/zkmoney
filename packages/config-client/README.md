@@ -1,6 +1,6 @@
-# @obsidion/config-client
+# @zkmoney/config-client
 
-The config-profile contract every consumer shares: the schema that defines a profile document, the client that fetches and resolves one, and the mapping from a profile into the snapshot `ContractService` consumes. It holds a vocabulary, not a service — zero runtime logic beyond those three jobs, and no workspace dependency but `@obsidion/core`.
+The config-profile contract every consumer shares: the schema that defines a profile document, the client that fetches and resolves one, and the mapping from a profile into the snapshot `ContractService` consumes. It holds a vocabulary, not a service — zero runtime logic beyond those three jobs, and no workspace dependency but `@zkmoney/core`.
 
 The documents themselves, the dev server, and the publish tooling live in `packages/backend/config-service`, which imports this package like any other consumer. **That README is the normative reference for the document shape and the publishing contract**; this one covers the package.
 
@@ -8,7 +8,7 @@ The documents themselves, the dev server, and the publish tooling live in `packa
 
 The monorepo's chain is `core → contracts → sdk → front-core → wallet-features → web-wallet`, each layer free to import the ones below it. This package is **beside** that chain: it sits directly on `core` (plus zod), and nothing in the chain imports it.
 
-That placement is load-bearing. `contracts` must stay ignorant of the profile vocabulary — `ContractService` takes a plain `ContractServiceConfig` snapshot that `@obsidion/core/types` declares, and `toContractServiceConfig` is the single place profile keys become that snapshot. The obvious home for a fetch client would be `front-core`, where every other HTTP client belongs, but `front-core` sits *above* `contracts`, so the contracts layer's own composition root could never reach it.
+That placement is load-bearing. `contracts` must stay ignorant of the profile vocabulary — `ContractService` takes a plain `ContractServiceConfig` snapshot that `@zkmoney/core/types` declares, and `toContractServiceConfig` is the single place profile keys become that snapshot. The obvious home for a fetch client would be `front-core`, where every other HTTP client belongs, but `front-core` sits *above* `contracts`, so the contracts layer's own composition root could never reach it.
 
 **Import rules:**
 
@@ -28,14 +28,14 @@ This is not precedent for putting HTTP clients outside `front-core`. It is the o
 
 ## Network constants are pinned to core, not derived from it
 
-`PROFILE_NETWORKS` and `NETWORK_L1_CHAIN_IDS` restate values `@obsidion/core/constants` also carries (`Network`, `L1_CHAIN_ID_BY_NETWORK`). Restating them is deliberate: these literals are a **wire contract**. They govern what a document already published to a bucket, and read by already-shipped binaries, is allowed to contain — so they should move by a deliberate schema change, never by silently following an app constant, which would retroactively invalidate documents that were valid when published.
+`PROFILE_NETWORKS` and `NETWORK_L1_CHAIN_IDS` restate values `@zkmoney/core/constants` also carries (`Network`, `L1_CHAIN_ID_BY_NETWORK`). Restating them is deliberate: these literals are a **wire contract**. They govern what a document already published to a bucket, and read by already-shipped binaries, is allowed to contain — so they should move by a deliberate schema change, never by silently following an app constant, which would retroactively invalidate documents that were valid when published.
 
 Silent *divergence* is the real hazard, since it would leave the validator and the wallet disagreeing about the same network. `test/schema.test.ts` pins the two together, so drift is a failing test to resolve on purpose rather than a gap nobody sees.
 
 ## Commands
 
 ```shell
-pnpm build            # builds @obsidion/core first, then tsc -b
+pnpm build            # builds @zkmoney/core first, then tsc -b
 pnpm test             # vitest
 pnpm typecheck:test   # typecheck the suite
 ```

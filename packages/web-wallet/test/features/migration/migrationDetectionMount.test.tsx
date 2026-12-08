@@ -1,16 +1,16 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
-import type { MigrationSourceQuote } from "@obsidion/sdk"
-import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
+import type { HistoricResidualSummary } from "@zkmoney/wallet-features/flows/migration/historicResiduals"
+import type { MigrationSourceQuote } from "@zkmoney/sdk"
+import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@zkmoney/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
-import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
-import { chooseCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
-import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import upgradeCopy from "@zkmoney/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import { chooseCopy } from "@zkmoney/wallet-features/cutover/cutoverCopy"
+import catalogCopy from "@zkmoney/wallet-features/errorCatalog.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { testAnalytics } from "../../support/analytics"
 import { testDemo } from "../../support/demo"
@@ -69,13 +69,13 @@ const notes = vi.hoisted(() => ({
     remove(id: string): void
     dismiss(id: string): void
   },
-  bell: undefined as unknown as import("@obsidion/front-core").Notifications,
+  bell: undefined as unknown as import("@zkmoney/front-core").Notifications,
 }))
 vi.mock("../../../src/session/session", async (importOriginal) => {
   const { useOpenSession } = await importOriginal<typeof import("../../../src/session/session")>()
-  const core = await import("@obsidion/front-core")
+  const core = await import("@zkmoney/front-core")
   const { notificationText } = await import(
-    "@obsidion/wallet-features/flows/notifications/notificationText"
+    "@zkmoney/wallet-features/flows/notifications/notificationText"
   )
   const bell = core.createNotifications({
     db: core.openDatabase(core.memoryBackend()),
@@ -170,7 +170,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
         subscribe: () => () => {},
       },
       platform: {
-        passkey: { isCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled },
+        passkey: { isCancelled: (await import("@zkmoney/passkey-web")).isPasskeyCancelled },
         storage: (await import("../../../src/platform/storage/platformStorage")).platformStorage,
         errors: { report: h.report },
         telemetry: {
@@ -179,7 +179,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
         },
         now: () => Date.now(),
       },
-      pace: (await import("@obsidion/core/cadence")).createPace(),
+      pace: (await import("@zkmoney/core/cadence")).createPace(),
       reloadLater: (h.reloadLater = core.memoryStore(false)),
       // Savings held at the portals sUSDS sources move into; one sUSDS is worth 1.2 DAI.
       chain: {
@@ -230,8 +230,8 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
   }
   return { useOpenSession, useSession: () => session }
 })
-vi.mock("@obsidion/front-core", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@obsidion/front-core")>()
+vi.mock("@zkmoney/front-core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@zkmoney/front-core")>()
   return {
     ...real,
     checkSpentViaPaylinkService: () => async () => new Map(),
@@ -239,7 +239,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   PrimaryGradientButton: ({
     title,
@@ -274,8 +274,8 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   PaylinkService: class {},
   TokenService: { create: h.tokenCreate },
 }))
@@ -327,7 +327,7 @@ vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPend
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
 vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@obsidion/wallet-features/flows/migration/freezeWatch")
+    typeof import("@zkmoney/wallet-features/flows/migration/freezeWatch")
   >()),
   watchForFreeze: (_config: unknown, _tuples: unknown, onFrozen: () => void) => {
     freeze.onFrozen = onFrozen
@@ -357,25 +357,25 @@ const { MigrationDetectionMount, RECORD_CHECK_WAIT_MS } = await import(
   "../../../src/ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 )
 const { openMigrationDialog, useUpgradeStatus } = await import(
-  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+  "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
 )
 const { KeepOpenNotice } = await import("../../../src/ui/operations/KeepOpenNotice/KeepOpenNotice")
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope } = await import(
-  "@obsidion/wallet-features/flows/migration/oldVersionBalance"
+  "@zkmoney/wallet-features/flows/migration/oldVersionBalance"
 )
 const { useOldVersionHoldings } = await import(
-  "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
+  "@zkmoney/wallet-features/flows/migration/useOldVersionHoldings"
 )
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
 /** The page the upgrade's marks and lock read, over the suite's current config. */
 const lockPage = () => ({ config: h.config, platform: { storage: platformStorage } })
-const { loadRecords, selectEntry } = await import("@obsidion/front-core")
+const { loadRecords, selectEntry } = await import("@zkmoney/front-core")
 /** The lock's reads, over the session's rotation marks. */
 const lockSession = () => ({ page: lockPage(), rotationMarks: mockedSession().rotationMarks })
 const { acquireUpgradeLock, upgradeLock } = await import(
-  "@obsidion/wallet-features/flows/migration/upgradeLock"
+  "@zkmoney/wallet-features/flows/migration/upgradeLock"
 )
-const { resetApprovals } = await import("@obsidion/wallet-features/flows/migration/approvalGate")
+const { resetApprovals } = await import("@zkmoney/wallet-features/flows/migration/approvalGate")
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,

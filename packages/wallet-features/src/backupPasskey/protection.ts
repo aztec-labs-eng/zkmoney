@@ -1,5 +1,5 @@
 /** The account's protection, as Settings' Passkeys row and the Passkeys sheet's card show it. */
-import type { QueryState } from "@obsidion/front-core/headless"
+import type { QueryState } from "@zkmoney/front-core/headless"
 import type { AccountKeys } from "../flows/backupPasskey/accountKeys"
 
 import {

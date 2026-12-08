@@ -18,8 +18,8 @@ import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,
   CLAIM_FPC_MAX_FEE_PER_GAS,
-} from "@obsidion/core/constants"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+} from "@zkmoney/core/constants"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
 import {
   CLAIM_FPC_GATE_NONE,
   KIND_BY_ADDRESS,
@@ -29,7 +29,7 @@ import {
   buildClaimFpcPolicy,
   gateSelector,
   getBroadcasterArtifact,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   CLAIM_FPC_RAILS,
   CLAIM_FPC_RAIL_REGISTRATION_BROADCAST,

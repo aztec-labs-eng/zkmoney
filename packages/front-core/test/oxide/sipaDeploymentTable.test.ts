@@ -1,13 +1,13 @@
 /** An address committed to an earlier table still finds a bridge the pinned deployment has since replaced. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
-import type { OxideDeployment } from "@obsidion/core/oxide"
+import { Network } from "@zkmoney/core/constants"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
 import type { ChainFactsConfig } from "../../src/oxide/chainFacts"
 import { chainDeps } from "./chainFactsDeps"
 
 const h = vi.hoisted(() => ({ readDeploymentTable: vi.fn() }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   readDeploymentTable: h.readDeploymentTable,
 }))
 

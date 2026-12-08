@@ -1,14 +1,14 @@
 // The sweep fee and the schedule as session queries: read once something asks, retried on their
 // backoff while subscribed or at once, and built for a visitor's session too.
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries } from "@obsidion/front-core"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import { createPace } from "@zkmoney/core/cadence"
+import { memoryStore, queries } from "@zkmoney/front-core"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   registrationPricing,
   retryPricing,
-} from "@obsidion/wallet-features/flows/registration/registrationPricing"
+} from "@zkmoney/wallet-features/flows/registration/registrationPricing"
 import { askRules } from "../../../src/app/askRules"
 import { namespaceOf, switchSession } from "../../../src/session/session"
 import { testPage, closeTestSession } from "../../support/page"

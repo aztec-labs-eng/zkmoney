@@ -7,13 +7,13 @@ import {
   Network,
   SERVICE_PORTS,
   WALLET_TOKEN_SYMBOL,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import {
   deploymentHoldings,
   feeTokenBridge,
   oxideManifestGroups,
   pinnedOxideDeployment,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -21,7 +21,7 @@ import {
   NETWORK_L1_CHAIN_IDS,
   formatProfileIssues,
   parseConfigProfile,
-} from "@obsidion/config-client"
+} from "@zkmoney/config-client"
 import { createPublicClient, erc20Abi, http, type Address } from "viem"
 import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 

@@ -3,7 +3,7 @@
  * the first sponsored batch subscribes with.
  */
 import type { NameClaimRecord, NameClaims } from "../account/nameClaims"
-import { readNameClaimLog } from "@obsidion/sdk"
+import { readNameClaimLog } from "@zkmoney/sdk"
 import type { Address, PublicClient } from "viem"
 
 /** The subject of a cache write: which account to read the log from, and who to file it under. */

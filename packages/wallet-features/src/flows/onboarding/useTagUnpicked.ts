@@ -3,8 +3,8 @@ import type {
   Session,
   SignupStash,
   WalletPlatform,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { tagUnpicked } from "../../onboarding/tagUnpicked"
 
 /** What the drawn tag's draft reads: the identity, the device's passkey map, the signup and the page. */

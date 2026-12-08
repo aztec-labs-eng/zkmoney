@@ -6,10 +6,10 @@ import {
   SwapRoute,
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
-} from '@obsidion/l1-contracts/swap_on_withdraw.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { decodePlainWithdrawalPayload } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+} from '@zkmoney/l1-contracts/swap_on_withdraw.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { decodePlainWithdrawalPayload } from '@zkmoney/l1-contracts/plain_withdrawal_executor.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 
 import { describe, expect, it, vi } from 'vitest';
 import type { PublicClient } from 'viem';

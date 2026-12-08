@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { RegisteredTeeSigner, TokenService } from "@obsidion/sdk"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
+import type { RegisteredTeeSigner, TokenService } from "@zkmoney/sdk"
 import { fixed, valueOf, type Service } from "../../../src/engine/runtime/service"
 import { memoryStore, type Store } from "../../../src/engine/store/store"
 import { openTeeSigner, openToken } from "../../../src/engine/runtime/token"

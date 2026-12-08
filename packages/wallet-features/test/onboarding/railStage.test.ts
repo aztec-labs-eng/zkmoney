@@ -5,7 +5,7 @@ import {
   type PendingRegistrationRecord,
   type SipaDeposit,
   type SipaProcessingState,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { railStage } from "../../src/onboarding/SecureNameNoticeCard/railStage"
 
 const SIPA = "0x00000000000000000000000000000000000000c3"

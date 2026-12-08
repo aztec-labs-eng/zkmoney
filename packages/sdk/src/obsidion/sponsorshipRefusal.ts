@@ -1,6 +1,6 @@
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
-import type { ContractService } from "@obsidion/contracts"
-import { bestEffort, WalletError, type SponsorshipRefusalCode } from "@obsidion/core/errors"
+import type { ContractService } from "@zkmoney/contracts"
+import { bestEffort, WalletError, type SponsorshipRefusalCode } from "@zkmoney/core/errors"
 import { RAIL_REGISTERED } from "../feePaymentMethod/claimFpc/rails.js"
 import { loadClaimFpcPolicyAt } from "../services/claimFpc/claimSponsor.js"
 

@@ -1,4 +1,4 @@
-import type { Store } from "@obsidion/front-core"
+import type { Store } from "@zkmoney/front-core"
 import { openEndpointsHold } from "../../../session/endpointsHold"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 

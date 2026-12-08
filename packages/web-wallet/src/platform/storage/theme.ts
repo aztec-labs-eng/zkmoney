@@ -1,6 +1,6 @@
 /** The wallet's color theme, which index.html applies from device storage before first paint. */
-import { bestEffortSync } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import { bestEffortSync } from "@zkmoney/core/errors"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core"
 import { deviceStorage } from "./rollupStorage"
 
 export const THEMES = ["dark", "light"] as const

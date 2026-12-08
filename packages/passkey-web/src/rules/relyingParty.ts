@@ -1,5 +1,5 @@
-import { WEB_PASSKEY_PRODUCTION_ORIGINS, WEB_PASSKEY_RP_IDS } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { WEB_PASSKEY_PRODUCTION_ORIGINS, WEB_PASSKEY_RP_IDS } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 
 export type WebPasskeyEnvironment = keyof typeof WEB_PASSKEY_RP_IDS | "playground"
 export type WebPasskeyEnv = {

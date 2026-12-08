@@ -4,8 +4,8 @@ import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { foundry } from "viem/chains"
 import type { Address, Hex } from "viem"
-import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { L1_RPC_URL } from "@obsidion/core/constants"
+import { MintableTokenAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { L1_RPC_URL } from "@zkmoney/core/constants"
 import {
   buildWithdrawFinalizationCall,
   WithdrawFinalizationError,

@@ -11,7 +11,7 @@ import {
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { ContractName, ContractService } from "@obsidion/contracts"
+import type { ContractName, ContractService } from "@zkmoney/contracts"
 import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import type {
   DepositSpendMetadata,

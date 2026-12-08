@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient } from "viem"
 import { withdrawalReads } from "../../../src/engine/withdrawals/executorReads"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { queries } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
 

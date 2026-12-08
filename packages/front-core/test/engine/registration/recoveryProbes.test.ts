@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
-import type { AccountRecord } from "@obsidion/sdk"
+import type { AccountRecord } from "@zkmoney/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { recoverAddress, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"

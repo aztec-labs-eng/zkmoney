@@ -1,4 +1,4 @@
-import { StepTracker, type TrackerStep } from "@obsidion/web-ds"
+import { StepTracker, type TrackerStep } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import copy from "./MoveSteps.copy"
 import styles from "./MoveSteps.module.css"

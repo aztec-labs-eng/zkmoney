@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the relayer (@obsidion/oxide-relayer, packages/backend/oxide-relayer) against the local SANDBOX only. It
+# Runs the relayer (@zkmoney/oxide-relayer, packages/backend/oxide-relayer) against the local SANDBOX only. It
 # submits broadcast L1 operations, which release L2->L1 withdrawals through the portal, or through the stablecoin
 # withdrawal subsidy to the portal. The resolver service sweeps SIPA deposits. This script is sandbox tooling and has
 # no production path.

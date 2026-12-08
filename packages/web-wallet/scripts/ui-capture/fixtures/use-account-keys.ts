@@ -1,7 +1,7 @@
-import { useStore } from "@obsidion/front-core/react"
-import * as actual from "@obsidion/wallet-features/flows/backupPasskey/useAccountKeys"
+import { useStore } from "@zkmoney/front-core/react"
+import * as actual from "@zkmoney/wallet-features/flows/backupPasskey/useAccountKeys"
 import { backupFixture } from "./backup-passkey"
-export * from "@obsidion/wallet-features/flows/backupPasskey/useAccountKeys"
+export * from "@zkmoney/wallet-features/flows/backupPasskey/useAccountKeys"
 
 /**
  * The Passkeys sheet's key read. The capture never builds the wallet or the contract service, and

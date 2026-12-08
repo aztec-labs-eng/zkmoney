@@ -1,28 +1,28 @@
 import type { ReactNode } from "react"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   GradientSpinner,
   GradientText,
   Icon,
   PrimaryGradientButton,
   TopNavIconButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import coinsArt from "../../../assets/onboarding/past-user-coins.webp"
 import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
 import { Modal } from "../../parts/Modal"
 import { shortL1Addr } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
+import type { ChosenNameClaim } from "@zkmoney/wallet-features/flows/registration/chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
-import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
-import { openVerifyPastUserFlow } from "@obsidion/wallet-features/flows/registration/verifyPastUserFlow"
+import { usePastUserCheck } from "@zkmoney/wallet-features/flows/registration/usePastUserCheck"
+import { openVerifyPastUserFlow } from "@zkmoney/wallet-features/flows/registration/verifyPastUserFlow"
 import { l1Account } from "../../../session/l1Wallet"
 import { lookupPastUser } from "../../../platform/pastUser/pastUserProver"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/registration/VerifyPastUserModal/VerifyPastUserModal.copy"
-import { WalletError } from "@obsidion/core/errors"
+import copy from "@zkmoney/wallet-features/registration/VerifyPastUserModal/VerifyPastUserModal.copy"
+import { WalletError } from "@zkmoney/core/errors"
 import { errorMessage } from "../../../errors/catalog"
 
 function Close({ onClick }: { onClick: () => void }) {

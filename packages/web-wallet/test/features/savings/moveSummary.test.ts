@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import type { HoldingPrice } from "@obsidion/front-core"
+import type { HoldingPrice } from "@zkmoney/front-core"
 import { fmt } from "../../../src/lib/fmt"
-import { moveSummary } from "@obsidion/wallet-features/flows/savings/moveSummary"
-import copy from "@obsidion/wallet-features/savings/moveSummary.copy"
+import { moveSummary } from "@zkmoney/wallet-features/flows/savings/moveSummary"
+import copy from "@zkmoney/wallet-features/savings/moveSummary.copy"
 
 describe("moveSummary", () => {
   const ONE = 10n ** 18n

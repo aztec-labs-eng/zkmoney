@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { decodePaylinkInline } from "@obsidion/sdk"
-import type { Contact } from "@obsidion/front-core/headless"
+import { decodePaylinkInline } from "@zkmoney/sdk"
+import type { Contact } from "@zkmoney/front-core/headless"
 import { scanPayload } from "../../../src/flows/scan/scanPayload"
 import {
   CONNECT_LINK,

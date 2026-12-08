@@ -2,7 +2,7 @@
 // An upgraded device's Savings moves, as the base build wrote them (`savingsStore.base.json`), read
 // by the moves store and the replay. The base build's historic import had carried two retired
 // rollup's moves into the same database.
-import { deploymentHoldings, oxideManifestDeployments } from "@obsidion/core/oxide"
+import { deploymentHoldings, oxideManifestDeployments } from "@zkmoney/core/oxide"
 import { isAddressEqual, type Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
 import { replayPass } from "../../src/core/services/moves/replayMoves"

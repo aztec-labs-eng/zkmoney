@@ -16,12 +16,12 @@ const t0 = performance.now()
 const world = await startWorld()
 const { l1, node, nodeUrl } = world
 
-// Read at module load by @obsidion/core/constants and the test helpers, so set before any of them is imported.
+// Read at module load by @zkmoney/core/constants and the test helpers, so set before any of them is imported.
 process.env.AZTEC_NODE_URL = nodeUrl
 process.env.SANDBOX_L1_RPC_URL = l1.url
 process.env.L1_RPC_URL = l1.url
 // L1_RPC_URL.LOCAL is a literal, not read from the environment.
-const constants = await import("@obsidion/core/constants")
+const constants = await import("@zkmoney/core/constants")
 ;(constants.L1_RPC_URL as { LOCAL: string }).LOCAL = l1.url
 ;(globalThis as { __lightNode?: unknown }).__lightNode = node
 ;(globalThis as { __lightWorld?: LightWorld }).__lightWorld = world

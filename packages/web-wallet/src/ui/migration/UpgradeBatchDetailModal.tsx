@@ -3,14 +3,14 @@
  * froze, so nothing here comes off the balance. The migration executor deposits it straight into
  * the new version's portal, with no tip and no deposit address, and that deposit is its arrival.
  */
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { upgradeBatchStep, type UpgradeBatchItem } from "@obsidion/front-core"
-import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
-import copy from "@obsidion/wallet-features/migration/UpgradeBatchDetailModal.copy"
-import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { upgradeBatchStep, type UpgradeBatchItem } from "@zkmoney/front-core"
+import { upgradeStepLabel } from "@zkmoney/wallet-features/migration/upgradeStep"
+import copy from "@zkmoney/wallet-features/migration/UpgradeBatchDetailModal.copy"
+import { GradientText, Icon, type StatusBadgeStyle } from "@zkmoney/design-system"
 import { formatUnits } from "viem"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { useSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { Modal } from "../parts/Modal"

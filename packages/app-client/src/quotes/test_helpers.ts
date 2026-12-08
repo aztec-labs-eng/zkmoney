@@ -1,5 +1,5 @@
-import { type Step, adapters } from '@obsidion/l1-contracts/multi_step/index.js';
-import { DAI, USDC, USDS, WETH } from '@obsidion/l1-contracts/multi_step/test_fixtures.js';
+import { type Step, adapters } from '@zkmoney/l1-contracts/multi_step/index.js';
+import { DAI, USDC, USDS, WETH } from '@zkmoney/l1-contracts/multi_step/test_fixtures.js';
 
 import { afterEach, beforeEach, type MockInstance, vi } from 'vitest';
 import { type Address, type PublicClient, getAddress } from 'viem';

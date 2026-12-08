@@ -2,19 +2,19 @@ import { errorMessage } from "../../errors/catalog"
 import { Modal } from "../parts/Modal"
 import { useMemo, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import {
   type SavedL1Wallet,
   swapFloorAtomic,
   withdrawalFeeDisplay,
   paylinkWindowRevert,
-} from "@obsidion/front-core"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { useLookup, useStore } from "@obsidion/front-core/react"
-import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
+import { useLookup, useStore } from "@zkmoney/front-core/react"
+import { useOptionalStore } from "@zkmoney/wallet-features/flows/useOptionalStore"
+import { isPasskeyCancelled } from "@zkmoney/passkey-web"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useAnalytics } from "../../lib/analytics"
@@ -31,24 +31,24 @@ import { FASTER_BLOCKED_COPY, SpeedRow } from "../withdraw/speedChoice"
 import {
   useSpeedChoice,
   useSpeedOutcome,
-} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
+} from "@zkmoney/wallet-features/flows/withdraw/useSpeedChoice"
 import {
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,
-} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+} from "@zkmoney/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
-import { tokenLabel } from "@obsidion/wallet-features/format"
-import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import { tokenLabel } from "@zkmoney/wallet-features/format"
+import type { WithdrawStage } from "@zkmoney/wallet-features/flows/withdraw/withdrawGateway"
 import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
-import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
-import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
+import quoteCopy from "@zkmoney/wallet-features/withdraw/withdrawQuote.copy"
+import { claimWindowRevertCode } from "@zkmoney/wallet-features/paylink/claimWindowRevert"
+import type { PaymentLink } from "@zkmoney/wallet-features/paylink/types"
+import { closedLinkMessage } from "@zkmoney/wallet-features/paylink/claimWindow"
 import {
   useCurrentOperation,
   useUserFlowActive,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
-import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
+import { busyLabelOf } from "@zkmoney/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
 import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { Warning } from "../parts/Warning"
@@ -56,24 +56,24 @@ import { LimitReason } from "../limits/publicLimit"
 import {
   withdrawalLimitProblem,
   withdrawalLimitRefusal,
-} from "@obsidion/wallet-features/limits/withdrawalLimit"
-import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+} from "@zkmoney/wallet-features/limits/withdrawalLimit"
+import { useTxAmountCap } from "@zkmoney/wallet-features/flows/token/useTxAmountCap"
 import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
 import { PickerList } from "../parts/PickerList/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import type { ClaimToL1Choice } from "@obsidion/wallet-features/flows/paylink/claimFlow"
-import claimCopy from "@obsidion/wallet-features/paylink/ClaimToL1Modal/ClaimToL1Modal.copy"
-import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
-import chainsCopy from "@obsidion/wallet-features/chains.copy"
+import type { ClaimToL1Choice } from "@zkmoney/wallet-features/flows/paylink/claimFlow"
+import claimCopy from "@zkmoney/wallet-features/paylink/ClaimToL1Modal/ClaimToL1Modal.copy"
+import withdrawCopy from "@zkmoney/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
+import chainsCopy from "@zkmoney/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
-import type { BridgeOutChoice } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { openClaimRouteFlow } from "@obsidion/wallet-features/flows/paylink/claimRouteFlow"
+import type { BridgeOutChoice } from "@zkmoney/wallet-features/flows/withdraw/bridgeOut"
+import type { BridgeOutChain } from "@zkmoney/wallet-features/flows/withdraw/bridgeOutQuote"
+import { openClaimRouteFlow } from "@zkmoney/wallet-features/flows/paylink/claimRouteFlow"
 import {
   claimBridgeChoice,
   claimBridgeCovers,
   selectClaimBridge,
-} from "@obsidion/wallet-features/flows/paylink/claimBridgeView"
+} from "@zkmoney/wallet-features/flows/paylink/claimBridgeView"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 

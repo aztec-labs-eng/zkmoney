@@ -2,8 +2,8 @@ import { act, createElement } from "react"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import { closeTestSession, pageRoot } from "../support/page"
 import { setIdentity } from "../support/identity"
-import type { WalletAction as Action } from "@obsidion/wallet-features/actionGate"
-import { loadRecords, memoryStore } from "@obsidion/front-core"
+import type { WalletAction as Action } from "@zkmoney/wallet-features/actionGate"
+import { loadRecords, memoryStore } from "@zkmoney/front-core"
 
 vi.mock(
   "../../../wallet-features/src/flows/registration/useOpenRegistration",
@@ -19,14 +19,14 @@ vi.mock("../../../wallet-features/src/flows/registration/useSponsoredRailPending
   useSponsoredRailPending: () => false,
 }))
 
-const { useActionState } = await import("@obsidion/wallet-features/flows/useActionGate")
-const { openActionGuard } = await import("@obsidion/wallet-features/flows/actionGuard")
+const { useActionState } = await import("@zkmoney/wallet-features/flows/useActionGate")
+const { openActionGuard } = await import("@zkmoney/wallet-features/flows/actionGuard")
 const { openMigrationDialog } = await import(
-  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+  "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
 )
 const { useScreenFlow } = await import("../../src/ui/parts/useScreenFlow")
-const { claimVerdictNow } = await import("@obsidion/wallet-features/flows/claimVerdict")
-const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
+const { claimVerdictNow } = await import("@zkmoney/wallet-features/flows/claimVerdict")
+const { setUpgradeStatus } = await import("@zkmoney/wallet-features/flows/migration/upgradeStatus")
 const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
 const { platformStorage } = await import("../../src/platform/storage/platformStorage")
@@ -44,7 +44,7 @@ describe("starting an action from a press", () => {
   // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
   beforeEach(async () => {
     const { checkUpgradeLock } = await import(
-      "@obsidion/wallet-features/flows/migration/upgradeLock"
+      "@zkmoney/wallet-features/flows/migration/upgradeLock"
     )
     await checkUpgradeLock(lockPage, "0xabc")
   })
@@ -104,7 +104,7 @@ describe("starting an action from a press", () => {
 
   it("holds a press while an upgrade here holds the lock, whatever the record reads", async () => {
     const { acquireUpgradeLock } = await import(
-      "@obsidion/wallet-features/flows/migration/upgradeLock"
+      "@zkmoney/wallet-features/flows/migration/upgradeLock"
     )
     await acquireUpgradeLock(lockPage, "0xabc")
     recordNames("current")

@@ -1,5 +1,5 @@
-import { createPace } from "@obsidion/core/cadence"
-import { memoryBackend, memoryStore, openDatabase, queries } from "@obsidion/front-core"
+import { createPace } from "@zkmoney/core/cadence"
+import { memoryBackend, memoryStore, openDatabase, queries } from "@zkmoney/front-core"
 
 /** A page's query factory over its own timers, always visible; its clock follows faked time. */
 export const testQuery = () =>

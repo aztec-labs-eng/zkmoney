@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ProfileBackground } from "@obsidion/web-ds"
+import { ProfileBackground } from "@zkmoney/design-system"
 
 const meta = {
   title: "Backgrounds/ProfileBackground",

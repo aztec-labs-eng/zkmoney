@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import vm from "node:vm"
 import { describe, expect, it } from "vitest"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 
 const template = readFileSync(
   fileURLToPath(

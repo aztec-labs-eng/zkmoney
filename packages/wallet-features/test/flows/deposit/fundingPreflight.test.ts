@@ -4,16 +4,16 @@
  * lets it through.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { WalletError } from "@obsidion/core/errors"
+import { createPace } from "@zkmoney/core/cadence"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   createPortalCapacityStore,
   memoryStore,
   queries,
   type PortalCapacityStore,
   type RequiredCredit,
-} from "@obsidion/front-core/headless"
-import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@zkmoney/sdk"
 import {
   runFundingPreflight,
   PROCEED_READ_WAIT_MS,

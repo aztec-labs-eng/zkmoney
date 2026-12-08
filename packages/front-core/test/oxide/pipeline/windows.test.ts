@@ -2,7 +2,7 @@
 /** Observation windows: a SIPA reads its history once, then rides its portal's cursor. */
 import { describe, expect, it, vi } from "vitest"
 import { erc20Abi, formatUnits, type Abi } from "viem"
-import type { WalletError } from "@obsidion/core/errors"
+import type { WalletError } from "@zkmoney/core/errors"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import { isUnfundedSipaDeposit } from "../../../src/engine/deposits/sipaDepositTransition"
 import { sipaCursorKey, type SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"

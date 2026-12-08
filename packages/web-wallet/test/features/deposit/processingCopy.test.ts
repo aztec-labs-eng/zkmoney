@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
-import type { SipaProcessingState } from "@obsidion/front-core"
-import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
+import type { SipaProcessingState } from "@zkmoney/front-core"
+import processingReasonCopy from "@zkmoney/wallet-features/deposit/processingReason.copy"
 import {
   capacityAmount,
   heldDepositLine,
   processingCopy,
-} from "@obsidion/wallet-features/deposit/processingCopy"
+} from "@zkmoney/wallet-features/deposit/processingCopy"
 
 const E18 = 10n ** 18n
 const AT = Date.UTC(2026, 8, 25, 12)

@@ -3,7 +3,7 @@
 // its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { createChainReads } from "../../src/oxide/chainReads"
 import { chainCore, chainReadsDeps } from "./chainFactsDeps"
 

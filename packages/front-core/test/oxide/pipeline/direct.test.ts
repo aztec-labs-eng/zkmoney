@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address } from "viem"
-import { directAnnouncementIntentHash } from "@obsidion/sdk"
+import { directAnnouncementIntentHash } from "@zkmoney/sdk"
 import {
   directDepositKey,
   sipaCursorKey,

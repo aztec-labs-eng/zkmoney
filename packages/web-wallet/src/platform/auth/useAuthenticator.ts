@@ -7,16 +7,16 @@ import {
   WalletError,
   type Page,
   type Service,
-} from "@obsidion/front-core"
-import { Network } from "@obsidion/core/constants"
+} from "@zkmoney/front-core"
+import { Network } from "@zkmoney/core/constants"
 import {
   BrowserPasskeyCeremony,
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   DEFAULT_CEREMONY_TIMING,
   type PasskeyCeremony,
   type TabRequestSink,
-} from "@obsidion/passkey-web"
-import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
+} from "@zkmoney/passkey-web"
+import { AUTH_TYPE, type ObsidionWallet } from "@zkmoney/sdk"
 import { writeDeviceKeys } from "../storage/deviceKeys"
 import { ceremonyClock } from "./ceremonyClock"
 import {

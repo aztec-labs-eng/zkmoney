@@ -3,7 +3,7 @@
  * is encoded to topics and the portal's `WithdrawalOrRefund` logs are decoded exactly as on L1.
  */
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { StablecoinWithdrawalExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import {
   type Hex,
   type PublicClient,
@@ -16,7 +16,7 @@ import {
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
-import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
+import { MAINNET_WETH } from "@zkmoney/app-client/executors/stablecoin_withdrawal_quote.js"
 import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
 import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
 

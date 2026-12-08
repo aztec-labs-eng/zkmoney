@@ -20,7 +20,7 @@ import type {
 } from "../../src/oxide/index.js"
 import type { OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { profileExecutionPayload } from "../utils/bench/profiler.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@zkmoney/core/constants"
 
 export type OxideTokenTeeTestContext = {
   wallet: ObsidionWalletTest

@@ -1,4 +1,4 @@
-import { stablecoinPayoutDecimals } from "@obsidion/sdk"
+import { stablecoinPayoutDecimals } from "@zkmoney/sdk"
 import { formatUnits, parseUnits } from "viem"
 import type { WithdrawalRecord } from "./types"
 

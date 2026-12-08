@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { SheetDragHandle } from "@obsidion/web-ds"
+import { SheetDragHandle } from "@zkmoney/design-system"
 
 const meta = {
   title: "Foundations/SheetDragHandle",

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { TextField, type TextFieldProps } from "@obsidion/web-ds"
+import { TextField, type TextFieldProps } from "@zkmoney/design-system"
 
 const meta = {
   title: "Forms/TextField",

@@ -6,8 +6,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { PublicClient } from "viem"
-import { Network } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { Network } from "@zkmoney/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { resolveTagViaRegistry } from "../../src/oxide/registryTagResolution"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"

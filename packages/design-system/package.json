@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/web-ds",
+  "name": "@zkmoney/design-system",
   "version": "0.1.0",
   "private": true,
   "description": "zk.money web design system + Storybook (source of truth; synced to claude.ai/design)",

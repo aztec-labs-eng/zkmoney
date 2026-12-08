@@ -1,4 +1,4 @@
-import type { PaylinkParams } from "@obsidion/sdk"
+import type { PaylinkParams } from "@zkmoney/sdk"
 import { linkIdentity } from "../../../engine/paylinks/paylinks"
 
 /** Stable recovery key for the escrow: a hash of the secret, so storage never contains it. */

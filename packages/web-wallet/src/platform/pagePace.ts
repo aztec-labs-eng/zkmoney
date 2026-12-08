@@ -4,7 +4,7 @@
  * waits for its `__obsidionWakePolls` and a viem receipt wait polls at its interval. Any other
  * build, or an e2e page with no world, keeps a live network's timers.
  */
-import { createPace, type Pace } from "@obsidion/core/cadence"
+import { createPace, type Pace } from "@zkmoney/core/cadence"
 
 type WorldGlobals = {
   __OBSIDION_POLL_MAX_MS?: number

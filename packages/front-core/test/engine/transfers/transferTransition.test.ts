@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { QueueStatus } from "@obsidion/core/constants"
+import { QueueStatus } from "@zkmoney/core/constants"
 import {
   keepOwned,
   transferTransition,

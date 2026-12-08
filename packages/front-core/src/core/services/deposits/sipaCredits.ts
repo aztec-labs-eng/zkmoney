@@ -1,5 +1,5 @@
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import type { SipaDeposit, SIPASweep } from "../../../engine/deposits/sipaDeposits"
 
 /** One payment an address took: the record as it reads for that payment. */

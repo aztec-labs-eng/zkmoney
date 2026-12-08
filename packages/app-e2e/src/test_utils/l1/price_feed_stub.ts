@@ -2,8 +2,8 @@ import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { priceFeedForChainId } from '@obsidion/app-client/eth_usd_price_feed.js';
-import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from '@obsidion/l1-contracts/abis/MockV3Aggregator.js';
+import { priceFeedForChainId } from '@zkmoney/app-client/eth_usd_price_feed.js';
+import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from '@zkmoney/l1-contracts/abis/MockV3Aggregator.js';
 import { type Address, type Hex, numberToHex } from 'viem';
 
 /** What the relayer assumes every ETH/USD feed answers with; the stub must match. */

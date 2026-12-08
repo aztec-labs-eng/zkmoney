@@ -8,7 +8,7 @@ import {
   migrationSources,
   oxideManifestEntries,
   pinnedOxideDeployment,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import {
   newestPortal,
   nextSandboxLabel,

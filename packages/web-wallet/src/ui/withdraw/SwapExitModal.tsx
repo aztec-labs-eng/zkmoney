@@ -8,10 +8,10 @@
  * approved on a helper page in the user's default browser. The recovery's destination is typed and
  * starts as the withdrawal's own recipient — the address the user already chose to be paid at.
  */
-import type { Pace } from "@obsidion/core/cadence"
-import { displayTokenSymbol } from "@obsidion/core/constants"
+import type { Pace } from "@zkmoney/core/cadence"
+import { displayTokenSymbol } from "@zkmoney/core/constants"
 import { useState } from "react"
-import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
+import exitCopy from "@zkmoney/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
 import { isAddress, type Address, type Hex } from "viem"
 import {
   escrowLeg,
@@ -24,10 +24,10 @@ import {
   type L1ExitStage,
   withdrawKind,
   lapTimer,
-} from "@obsidion/front-core"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+} from "@zkmoney/front-core"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
+import { truncateMiddle } from "@zkmoney/wallet-features/truncateMiddle"
+import { isPasskeyCancelled } from "@zkmoney/passkey-web"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -35,8 +35,8 @@ import {
   Spinner,
   TextField,
   TopNavIconButton,
-} from "@obsidion/web-ds"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+} from "@zkmoney/design-system"
+import { l1ChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { Modal } from "../parts/Modal"
 import { useAnalytics } from "../../lib/analytics"
@@ -47,7 +47,7 @@ import { ScreeningNotice, useScreenedAddress } from "../parts/screening"
 import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "../../session/session"
 import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
@@ -57,15 +57,15 @@ import {
   recoverStablecoinPayout,
   recoverSwapWithdrawal,
   type MoveSendWatch,
-} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
-import type { SwapExitReason } from "@obsidion/front-core"
+} from "@zkmoney/wallet-features/flows/withdraw/swapRecovery"
+import type { SwapExitReason } from "@zkmoney/front-core"
 import {
   escrowHeldSymbol,
   unswappableCopy,
-} from "@obsidion/wallet-features/withdraw/unswappableCopy"
+} from "@zkmoney/wallet-features/withdraw/unswappableCopy"
 import { fmt, fmtNodes } from "../../lib/fmt"
-import type { WalletPromptToken } from "@obsidion/front-core"
-import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+import type { WalletPromptToken } from "@zkmoney/front-core"
+import promptCopy from "@zkmoney/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"

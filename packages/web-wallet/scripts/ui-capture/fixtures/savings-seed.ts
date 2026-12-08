@@ -17,7 +17,7 @@ import {
   VAULT_PROJECT,
   VAULT_ROLES,
   type PinnedOxideDeployment,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import {
   balanceScope,
   executorRoutes,
@@ -29,7 +29,7 @@ import {
   type MoveDirection,
   type MoveQuote,
   type Session,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import {
   DEMO_WITHDRAWAL_FEE,
@@ -37,7 +37,7 @@ import {
   installL1RpcStub,
   type RpcHandler,
 } from "../../../src/dev/fakeL1Rpc"
-import { moveRails } from "@obsidion/wallet-features/flows/savings/movesSession"
+import { moveRails } from "@zkmoney/wallet-features/flows/savings/movesSession"
 import { fixtureState } from "./control"
 import { field, ROLLUP, TX_HASH } from "./data"
 

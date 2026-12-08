@@ -5,9 +5,9 @@
  * fault, never the default RPC's provider key.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { WalletError } from "@obsidion/core/errors"
-import type { ChainIdentity } from "@obsidion/core/types"
-import type { PortalIdentityCall } from "@obsidion/sdk"
+import type { WalletError } from "@zkmoney/core/errors"
+import type { ChainIdentity } from "@zkmoney/core/types"
+import type { PortalIdentityCall } from "@zkmoney/sdk"
 import type { PublicClient } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../../support/demo"
@@ -24,8 +24,8 @@ const h = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   readPortalChainIdentity: (...args: unknown[]) => h.readPortal(...args),
 }))
 
@@ -98,7 +98,7 @@ const l1 = {} as PublicClient
 
 let consoleError: ReturnType<typeof vi.spyOn>
 
-const identityErrors = () => import("@obsidion/front-core")
+const identityErrors = () => import("@zkmoney/front-core")
 const wrongChain = async () => {
   const { PortalIdentityMismatchError } = await identityErrors()
   return new PortalIdentityMismatchError({ field: "l1RpcChainId", expected: L1.l1ChainId, got: 1 })

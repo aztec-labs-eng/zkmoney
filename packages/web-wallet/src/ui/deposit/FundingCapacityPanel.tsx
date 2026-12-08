@@ -1,9 +1,9 @@
 import type { ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { InfoButton } from "../parts/InfoButton/InfoButton"
-import type { FundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
-import { CAPACITY_CHECKING } from "@obsidion/wallet-features/limits/limitsCopy"
-import copy from "@obsidion/wallet-features/deposit/FundingCapacityPanel.copy"
+import type { FundingCapacityView } from "@zkmoney/wallet-features/limits/fundingCapacity"
+import { CAPACITY_CHECKING } from "@zkmoney/wallet-features/limits/limitsCopy"
+import copy from "@zkmoney/wallet-features/deposit/FundingCapacityPanel.copy"
 
 const TONE_ICON: Record<FundingCapacityView["tone"], string | undefined> = {
   ok: "check-circle",

@@ -1,4 +1,4 @@
-import { RATE_SCALE } from "@obsidion/front-core/headless"
+import { RATE_SCALE } from "@zkmoney/front-core/headless"
 
 /** A tenth of a percent at `RATE_SCALE`. */
 const TENTH_PERCENT = RATE_SCALE / 1000n

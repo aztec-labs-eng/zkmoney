@@ -10,13 +10,13 @@
  */
 
 import { formatUnits, type Hash, type Hex } from "viem"
-import type { Holding } from "@obsidion/core/oxide"
-import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import type { Holding } from "@zkmoney/core/oxide"
+import { SkyRoute } from "@zkmoney/app-client/sky/sky_savings.js"
 import {
   acrossBridgeRoute,
   type ScannedWithdrawEvent,
   type WithdrawEventSource,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { syncCatchUp } from "../../../engine/store/catchUp"
 import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import type { OnNetwork } from "../../../types/networkStamp"

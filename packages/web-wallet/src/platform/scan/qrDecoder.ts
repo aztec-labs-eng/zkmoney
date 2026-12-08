@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import { within } from "@obsidion/front-core"
+import { WalletError } from "@zkmoney/core/errors"
+import { within } from "@zkmoney/front-core"
 
 /** How long a frame's decode may take before the worker counts as hung and goes. */
 const DECODE_TIMEOUT_MS = 10_000

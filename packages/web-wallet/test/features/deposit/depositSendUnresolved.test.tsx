@@ -3,10 +3,10 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { passThroughScreener } from "@obsidion/front-core"
-import { ScreeningProvider } from "@obsidion/front-core/react"
+import { passThroughScreener } from "@zkmoney/front-core"
+import { ScreeningProvider } from "@zkmoney/front-core/react"
 import type { Hex } from "viem"
-import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import { COPIED_MS } from "@zkmoney/wallet-features/flows/deposit/depositScreenFlow"
 import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -118,7 +118,7 @@ const { setIdentity } = await import("../../support/identity")
 const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
 import { shortL1Addr } from "../../../src/ui/parts/format"
 import { whenLabel } from "../../../src/ui/parts/detailRows"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"

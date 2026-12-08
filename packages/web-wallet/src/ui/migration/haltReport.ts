@@ -1,4 +1,4 @@
-import type { MetadataMigrationRecord } from "@obsidion/front-core"
+import type { MetadataMigrationRecord } from "@zkmoney/front-core"
 import { useState } from "react"
 import { reportEnv } from "../../errors/errorModal"
 import { sendErrorReport } from "../../errors/shareErrorReport"

@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The checks a backup's flow makes over this session's keys and records before it reads or sends. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { BackupRotationRecord, KeyedSession } from "@obsidion/front-core/headless"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type { BackupRotationRecord, KeyedSession } from "@zkmoney/front-core/headless"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import {
   backupFlowDeps,

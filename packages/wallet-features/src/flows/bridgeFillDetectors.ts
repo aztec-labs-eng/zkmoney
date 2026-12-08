@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import { acrossFills, type BridgeFillDetector } from "@obsidion/front-core/headless"
+import { acrossFills, type BridgeFillDetector } from "@zkmoney/front-core/headless"
 
 /** What the detectors read of the profile: its Across bridge's spoke pool. */
 export interface FillDetectorConfig {

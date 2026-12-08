@@ -21,7 +21,7 @@ import {
   readPlainWithdrawalFee,
   SwapOnWithdrawSimulator,
 } from "../../src/index.js"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import {
   setupTest,
   getChainTimestamp,

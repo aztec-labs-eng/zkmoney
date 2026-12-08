@@ -8,21 +8,21 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex, PublicClient } from "viem"
 import { describe, expect, it } from "vitest"
-import { bytesToHex, runExistingBackupAssertion } from "@obsidion/passkey-web"
+import { bytesToHex, runExistingBackupAssertion } from "@zkmoney/passkey-web"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 import { accountOf, serviceOver, signInHooks } from "../support/freshBrowserSignIn"
 import { defaultConfig } from "../support/page"
 
 const { composeWireNameHash, createRegistrationSipaDeriver, deriveRegistrationAddress } =
-  await import("@obsidion/front-core")
+  await import("@zkmoney/front-core")
 const {
   ContractService,
   DEFAULT_CONTRACTS,
   ObsidionAccountContractManager,
   alphaPasskeySet,
   getHardcodedArtifact,
-} = await import("@obsidion/sdk")
-const { computeSIPAAddress } = await import("@obsidion/l1-contracts/sipa_factory.js")
+} = await import("@zkmoney/sdk")
+const { computeSIPAAddress } = await import("@zkmoney/l1-contracts/sipa_factory.js")
 
 signInHooks()
 

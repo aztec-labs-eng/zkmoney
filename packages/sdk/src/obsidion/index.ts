@@ -48,7 +48,7 @@ export {
   normalizeFunctionName,
   NON_ALLOWLISTED,
 } from "./benchmark/simFunctionExtract.js"
-export type { OriginalFlowKind, TxKind } from "@obsidion/core/types"
+export type { OriginalFlowKind, TxKind } from "@zkmoney/core/types"
 // Pending-tx store interface + in-memory default.
 export {
   CLOCK_SKEW_MARGIN_MS,
@@ -61,8 +61,8 @@ export {
 } from "./pending/index.js"
 // ObsidionWalletTest is NOT barrel-exported: it imports @aztec-labs/pxe/server (Node.js-only)
 // which pulls lmdb/native binaries into browser bundles. Import it directly where needed:
-//   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"
+//   import { ObsidionWalletTest } from "@zkmoney/sdk/obsidion/ObsidionWalletTest.js"
 
 // ObsidionWalletBackend is NOT barrel-exported for the same reason (imports @aztec-labs/pxe/server).
 // Backend services should import directly:
-//   import { ObsidionWalletBackend } from "@obsidion/sdk/obsidion/ObsidionWalletBackend.js"
+//   import { ObsidionWalletBackend } from "@zkmoney/sdk/obsidion/ObsidionWalletBackend.js"

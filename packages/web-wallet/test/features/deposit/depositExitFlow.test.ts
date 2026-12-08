@@ -7,14 +7,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { closeTestSession } from "../../support/page"
 import type { Address, Hex } from "viem"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   memoryStore,
   type PendingRegistrationRecord,
   type SipaDeposit,
   type SipaProcessingState,
-} from "@obsidion/front-core"
-import { phoneRequired } from "@obsidion/passkey-web"
+} from "@zkmoney/front-core"
+import { phoneRequired } from "@zkmoney/passkey-web"
 import type { ErrorModalPayload } from "../../../src/errors/errorModal"
 import { onReported } from "../../support/errors"
 import { errorMessage } from "../../../src/errors/catalog"
@@ -24,10 +24,10 @@ import {
   type DepositExitDeps,
   type DepositExitInputs,
   type ExitAction,
-} from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
+} from "@zkmoney/wallet-features/flows/deposit/depositExitFlow"
 import { signInDeps } from "../../../src/app/signInDeps"
 import { askRules } from "../../../src/app/askRules"
-import { gateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { gateCancelled } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"
 

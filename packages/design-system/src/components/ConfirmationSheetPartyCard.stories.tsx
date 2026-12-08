@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ConfirmationSheetPartyCard, GradientInitialAvatar } from "@obsidion/web-ds"
+import { ConfirmationSheetPartyCard, GradientInitialAvatar } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/ConfirmationSheetPartyCard",

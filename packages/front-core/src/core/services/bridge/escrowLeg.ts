@@ -3,7 +3,7 @@
  * move. Every escrow extends oxide's `EscrowBase`, so runs and recoveries share one shape; only
  * each factory's `Args` differ, and each kind's module owns them.
  */
-import type { SkyEscrowArgs } from "@obsidion/app-client/sky/sky_savings.js"
+import type { SkyEscrowArgs } from "@zkmoney/app-client/sky/sky_savings.js"
 import {
   buildEscrowRecoverCall,
   type AcrossBridgeEscrowArgs,
@@ -11,7 +11,7 @@ import {
   type BridgeOutToken,
   type SwapEscrowCall,
   type SwapEscrowCommitment,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { isAddressEqual, type Address, type Hex } from "viem"
 import { acrossEscrow } from "./acrossEscrowLeg"
 import { skyEscrow } from "./skyEscrowLeg"

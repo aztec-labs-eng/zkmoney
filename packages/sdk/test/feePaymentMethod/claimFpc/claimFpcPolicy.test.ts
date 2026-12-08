@@ -2,7 +2,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import { describe, expect, it } from "vitest"
-import type { ContractService } from "@obsidion/contracts"
+import type { ContractService } from "@zkmoney/contracts"
 
 import {
   CLAIM_FPC_POLICY_DEPTH,

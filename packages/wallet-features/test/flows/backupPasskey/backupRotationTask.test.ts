@@ -5,8 +5,8 @@
  * shows or not, backs off 15 s after a failed resume, and runs at once for a write from elsewhere or
  * from its own run.
  */
-import { WalletError } from "@obsidion/core/errors"
-import { recordMoved, type BackupRotationRecord } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import { recordMoved, type BackupRotationRecord } from "@zkmoney/front-core/headless"
 import { afterEach, expect, it, vi } from "vitest"
 import { fakeClock, flush } from "../../../../front-core/test/engine/taskTable"
 import {

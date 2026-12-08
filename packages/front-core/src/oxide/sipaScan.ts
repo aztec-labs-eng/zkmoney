@@ -33,9 +33,9 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
-import type { OxideEnvTuple, RegistrationSchedule, SipaGeneration } from "@obsidion/core/types"
-import { sipaFactoryFor, sipaGenerations, type SipaIntentName } from "@obsidion/core/oxide"
-import { registrationFloor } from "@obsidion/core/constants"
+import type { OxideEnvTuple, RegistrationSchedule, SipaGeneration } from "@zkmoney/core/types"
+import { sipaFactoryFor, sipaGenerations, type SipaIntentName } from "@zkmoney/core/oxide"
+import { registrationFloor } from "@zkmoney/core/constants"
 import {
   directAnnouncementIntentHash,
   fetchSipaEvents,
@@ -53,14 +53,14 @@ import {
   type SipaEvent,
   type TokenTransfer,
   type TypedIntent,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "../engine/errors"
 
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
-import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
+import { computeSIPAAddress as computeAccountSIPAAddress } from "@zkmoney/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@zkmoney/l1-contracts/intent_sipa_address.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import {
   deploymentSipaRoute,

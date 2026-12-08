@@ -1,4 +1,4 @@
-import { MAINNET_CHAIN_ID } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { MAINNET_CHAIN_ID } from '@zkmoney/l1-contracts/deposit_tokens.js';
 
 import { describe, expect, it } from 'vitest';
 

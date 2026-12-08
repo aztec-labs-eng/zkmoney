@@ -11,15 +11,15 @@ import {
   isL2ContractEntry,
   pinnedProfileUrl,
   resolveVersion,
-} from "@obsidion/config-client"
+} from "@zkmoney/config-client"
 import type {
   ArtifactPinResolverInput,
   ConfigProfile,
   ConfigVersion,
-} from "@obsidion/config-client"
-import type { Network } from "@obsidion/core/constants"
-import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+} from "@zkmoney/config-client"
+import type { Network } from "@zkmoney/core/constants"
+import { isAllZeroHex, requireNonZeroL1Address } from "@zkmoney/core/oxide"
+import { StablecoinWithdrawalExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import { type Address, parseAbi } from "viem"
 
 import { createL1PublicClient } from "./clients.js"

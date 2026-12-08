@@ -1,26 +1,26 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { NO_SERVICE, serviceStatus } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
-import { useInvite } from "@obsidion/wallet-features/flows/invite/useInvite"
+import { useInvite } from "@zkmoney/wallet-features/flows/invite/useInvite"
 import { useAnalytics } from "../../../lib/analytics"
 import { usdFigure } from "../../parts/format"
 import {
   chooseOwnName,
   type ChosenNameClaim,
-} from "@obsidion/wallet-features/flows/registration/chooseOwnName"
+} from "@zkmoney/wallet-features/flows/registration/chooseOwnName"
 import { askedTotal } from "../../../app/askRules"
-import type { RegistrationRoute } from "@obsidion/front-core"
-import { usePastUserCheck } from "@obsidion/wallet-features/flows/registration/usePastUserCheck"
+import type { RegistrationRoute } from "@zkmoney/front-core"
+import { usePastUserCheck } from "@zkmoney/wallet-features/flows/registration/usePastUserCheck"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
 import { useOpenDeposit } from "../useOpenDeposit"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/deposit/ChooseNameSheet/ChooseNameSheet.copy"
+import copy from "@zkmoney/wallet-features/deposit/ChooseNameSheet/ChooseNameSheet.copy"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const CHOSEN_ROUTES: Record<"invite" | "past-user" | "pay", string> = {

@@ -16,7 +16,7 @@ import {
 } from "viem"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { sepolia } from "viem/chains"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   composeWireNameHash,
   createRotationMarks,
@@ -24,9 +24,9 @@ import {
   memoryStore,
   openDatabase,
   registrationCommitments,
-} from "@obsidion/front-core"
-import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
-import type { ProbeSteps } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
+} from "@zkmoney/front-core"
+import type { HistoricResidualSummary } from "@zkmoney/wallet-features/flows/migration/historicResiduals"
+import type { ProbeSteps } from "@zkmoney/wallet-features/flows/migration/probeAccountResiduals"
 import { answered } from "../../support/query"
 
 const HEAD = 25_000n
@@ -227,7 +227,7 @@ const steps: ProbeSteps = {
     retire: async () => undefined,
   }),
 }
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   detectHistoricDeployments: h.detect,
   fetchHistoricalResolverKeys: async () => [],
@@ -240,7 +240,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { probeAccountResiduals } = await import(
-  "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
+  "@zkmoney/wallet-features/flows/migration/probeAccountResiduals"
 )
 
 const DEPLOY_BLOCKS: Record<number, bigint> = { 1: 12_000n, 2: 21_000n, 9: 24_000n }

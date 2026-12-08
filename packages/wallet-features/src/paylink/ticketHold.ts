@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { PlatformErrors } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import type { PlatformErrors } from "@zkmoney/front-core/headless"
 import type { TicketActivation } from "../flows/paylink/ticketContinuation"
 import { fmt } from "../fmt"
 import copy from "./ticketHold.copy"

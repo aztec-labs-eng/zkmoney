@@ -3,7 +3,7 @@ import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Modal } from "../../../src/ui/parts/Modal"
 import { createDialogLayers, DialogLayersContext } from "../../../src/app/dialogLayers"
-import { accountContacts } from "@obsidion/front-core"
+import { accountContacts } from "@zkmoney/front-core"
 import { captureSession } from "./control"
 
 function Probe() {

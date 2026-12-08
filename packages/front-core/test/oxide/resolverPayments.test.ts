@@ -5,18 +5,18 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { encodeDepositIntentData } from "@obsidion/l1-contracts/intent.js"
-import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { encodeDepositIntentData } from "@zkmoney/l1-contracts/intent.js"
+import { computeIntentSIPAAddress } from "@zkmoney/l1-contracts/intent_sipa.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 
 const mocks = vi.hoisted(() => ({ readAccountResolution: vi.fn() }))
 
 // The derivation runs for real. Only the chain reads are stubbed: the resolver's records and each
 // factory's deposit implementation.
-vi.mock("@obsidion/sdk", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@obsidion/sdk")>()
+vi.mock("@zkmoney/sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@zkmoney/sdk")>()
   return {
     ...actual,
     readAccountResolution: mocks.readAccountResolution,
@@ -29,7 +29,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   }
 })
 
-import { computeStealthRecipientHash, deriveSharedSecret } from "@obsidion/sdk"
+import { computeStealthRecipientHash, deriveSharedSecret } from "@zkmoney/sdk"
 import {
   createResolverWindow,
   readResolverDeployments,

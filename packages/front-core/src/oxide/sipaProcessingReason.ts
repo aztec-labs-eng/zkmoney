@@ -3,7 +3,7 @@
  * the detail sheet and the notification derive the same answer from the same read.
  */
 import { parseUnits, type Address } from "viem"
-import type { SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@zkmoney/sdk"
 import type { SipaDeposit } from "../engine/deposits/sipaDeposits"
 import type { SipaProcessingReason } from "../core/services/deposits/sipaProcessing"
 import type { CapacityEligibility, RequiredCredit } from "./portalCapacityEligibility"

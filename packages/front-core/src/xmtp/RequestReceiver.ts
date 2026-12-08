@@ -6,8 +6,8 @@
  * throws — store errors become `deferred` for retry. Idempotency lives in the store.
  */
 
-import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
-import { plainText } from "@obsidion/core/text"
+import { bestEffort, bestEffortSync, WalletError } from "@zkmoney/core/errors"
+import { plainText } from "@zkmoney/core/text"
 import type { TokenTransaction } from "../types/transactions.js"
 import { hasAddress } from "./tagForwardResolver.js"
 import type {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Preflight for a web-wallet preview build: every baked value present, the passkey environment selected per
-# target (RP IDs live in @obsidion/core) with the host zone under its RP, and a prod-backed preview on
+# target (RP IDs live in @zkmoney/core) with the host zone under its RP, and a prod-backed preview on
 # mainnet.
 # Usage: web-wallet-preview-config.sh <staging|prod-preview>  (reads WEB_WALLET_PREVIEW_*, writes $GITHUB_OUTPUT)
 

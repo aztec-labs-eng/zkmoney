@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { RadialPurpleBackground } from "@obsidion/web-ds"
+import { RadialPurpleBackground } from "@zkmoney/design-system"
 
 const meta = {
   title: "Backgrounds/RadialPurpleBackground",

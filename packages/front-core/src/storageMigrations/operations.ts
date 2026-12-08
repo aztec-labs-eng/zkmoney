@@ -2,7 +2,7 @@
  * Storage migration: older builds' operations, from the page-wide blob or a version 1 or 2 store.
  * Remove when no supported build older than the one that writes `acct/operations` v3 remains.
  */
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import type { OperationRecord } from "../engine/operations/operationTransition"

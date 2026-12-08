@@ -7,14 +7,14 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex, PublicClient } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { AccountRecord, PasskeyFacts } from "@obsidion/sdk"
+import type { AccountRecord, PasskeyFacts } from "@zkmoney/sdk"
 import {
   LEDGER_NANO_X_AAGUID,
   ONEPASSWORD_AAGUID,
   registrationFloor,
   ZERO_AAGUID,
-} from "@obsidion/core/constants"
-import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
+} from "@zkmoney/core/constants"
+import copy from "@zkmoney/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { selectAccountPasskeys } from "../../../src/app/signupBackup"
 import { signupPasskeyRow } from "../../../src/ui/onboarding/steps/SignupBackup/signupPasskeyRow"
 import { backupRecordFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
@@ -38,19 +38,19 @@ import { flush } from "../../support/signupFlowHarness"
 import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 
 const { registrationDepositTarget } = await import(
-  "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
+  "@zkmoney/wallet-features/flows/registration/registrationDepositTarget"
 )
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+  "@zkmoney/wallet-features/flows/onboarding/oxideOnboarding"
 )
-const { linkIdentity } = await import("@obsidion/wallet-features/flows/paylink/linkIdentity")
+const { linkIdentity } = await import("@zkmoney/wallet-features/flows/paylink/linkIdentity")
 const { registrationSlice } = await import(
-  "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+  "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 )
 const { ticketSignupContinuation } = await import(
-  "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+  "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
 )
-const { registrationOffer } = await import("@obsidion/wallet-features/registration/registrationAsk")
+const { registrationOffer } = await import("@zkmoney/wallet-features/registration/registrationAsk")
 const {
   composeWireNameHash,
   createRegistrationSipaDeriver,
@@ -61,10 +61,10 @@ const {
   recoverySecret,
   sealMasterKey,
   stashClaimLink,
-} = await import("@obsidion/front-core")
+} = await import("@zkmoney/front-core")
 const { accountRecordEntries, backupKeyEntry, backupPointerEntry, deriveMskFromPrfOutput } =
-  await import("@obsidion/sdk")
-const { computeSIPAAddress } = await import("@obsidion/l1-contracts/sipa_factory.js")
+  await import("@zkmoney/sdk")
+const { computeSIPAAddress } = await import("@zkmoney/l1-contracts/sipa_factory.js")
 
 /** The account's L2 address: a field element, as the self resolver reads it. */
 const ADDR = `0x${"0a".repeat(32)}`

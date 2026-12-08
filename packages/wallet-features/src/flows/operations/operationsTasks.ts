@@ -3,7 +3,7 @@
  * once the wallet is ready, whatever an earlier tab left `local` ends with its flow's record, and
  * `sent` operations settle from the chain.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   loadRecords,
   sendOperations,
@@ -17,7 +17,7 @@ import {
   type SessionCore,
   type Task,
   type Withdrawals,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 const RESOLVE_SENT_MS = 10_000
 

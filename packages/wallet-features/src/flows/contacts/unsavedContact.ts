@@ -11,7 +11,7 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 /**

@@ -17,8 +17,8 @@
  */
 
 // eslint-disable-next-line local/barrel -- ZKM-1668
-import { service, type Service } from "@obsidion/front-core"
-import { WalletError, bestEffortSync } from "@obsidion/core/errors"
+import { service, type Service } from "@zkmoney/front-core"
+import { WalletError, bestEffortSync } from "@zkmoney/core/errors"
 import { appVersion } from "../lib/analytics"
 import type { WebWalletConfig } from "../config/env"
 import { sinceLoad, wallNow } from "../platform/wallClock"

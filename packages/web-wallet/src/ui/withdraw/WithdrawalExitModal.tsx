@@ -4,9 +4,9 @@
  * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
  * an argument.
  */
-import { displayTokenSymbol } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { RegisteredTeeSigner } from "@obsidion/sdk"
+import { displayTokenSymbol } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import type { RegisteredTeeSigner } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import {
   withdrawalRecipients,
@@ -14,12 +14,12 @@ import {
   NO_SERVICE,
   serviceStatus,
   withdrawKind,
-} from "@obsidion/front-core"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import { useStore } from "@obsidion/front-core/react"
-import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+} from "@zkmoney/front-core"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
+import { truncateMiddle } from "@zkmoney/wallet-features/truncateMiddle"
+import { useStore } from "@zkmoney/front-core/react"
+import { ConfirmationSheetDetailRow } from "@zkmoney/design-system"
+import { l1ChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 import { useAnalytics } from "../../lib/analytics"
 import type { DemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -28,11 +28,11 @@ import {
   finalizeWalletFor,
   selfFinalize,
   type FinalizationBuilder,
-} from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
+} from "@zkmoney/wallet-features/flows/withdraw/selfFinalize"
 import { useSession } from "../../session/session"
 import { fmt } from "../../lib/fmt"
-import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
-import copy from "@obsidion/wallet-features/withdraw/WithdrawalExitModal.copy"
+import recovery from "@zkmoney/wallet-features/withdraw/withdrawalRecovery.copy"
+import copy from "@zkmoney/wallet-features/withdraw/WithdrawalExitModal.copy"
 
 /**
  * The dev demo's calldata, which has no node or enclave to derive it from. `import.meta.env.DEV` is

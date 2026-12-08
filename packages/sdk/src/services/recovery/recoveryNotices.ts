@@ -4,7 +4,7 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { LogCursor, type LogResult } from "@aztec-labs/stdlib/logs"
-import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS } from "@zkmoney/contracts"
 import type { Hex } from "viem"
 import type { ContractClasses } from "../helpers/contractClasses.js"
 import { classSiloedTags } from "../noticeboard/classSiloedTags.js"

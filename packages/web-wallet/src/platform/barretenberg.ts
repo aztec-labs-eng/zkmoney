@@ -1,8 +1,8 @@
 import { Barretenberg, BarretenbergSync } from "@aztec-foundation/bb.js"
 import type { BackendOptions } from "@aztec-foundation/bb.js"
 import { createLogger } from "@aztec-labs/foundation/log"
-import { bestEffort } from "@obsidion/core/errors"
-import { iosBehindMacUserAgent } from "@obsidion/passkey-web/device"
+import { bestEffort } from "@zkmoney/core/errors"
+import { iosBehindMacUserAgent } from "@zkmoney/passkey-web/device"
 
 /** Baked by `bbWasmAsset.ts`; undefined outside a build. */
 declare const __BB_WASM_PATH__: string | undefined

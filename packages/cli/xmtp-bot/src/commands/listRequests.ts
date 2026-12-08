@@ -2,7 +2,7 @@ import {
   createTransfers,
   type RequestDirection,
   type RequestStatus,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"

@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { MSK_PRF_SALT } from "@obsidion/core/constants"
+import { MSK_PRF_SALT } from "@zkmoney/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import { contextualize, prfSalts } from "../src/derivation.js"

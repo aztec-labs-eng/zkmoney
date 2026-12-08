@@ -26,8 +26,8 @@ import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { fileBootstrapClaimStore } from "@obsidion/l2-contracts-deployer/fpc"
-import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constants"
+import { fileBootstrapClaimStore } from "@zkmoney/l2-contracts-deployer/fpc"
+import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@zkmoney/core/constants"
 import type { Address } from "viem"
 import { extractSharedAddresses } from "./sharedAddresses.js"
 import {
@@ -43,7 +43,7 @@ import {
   pcr0Bytes,
 } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
-import { selectDeployment } from "@obsidion/core/oxide"
+import { selectDeployment } from "@zkmoney/core/oxide"
 import {
   nextSandboxLabel,
   readSandboxManifest,

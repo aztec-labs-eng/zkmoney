@@ -1,5 +1,5 @@
 /** The rules of the Standard/Faster choice every tipped burn offers. */
-import type { FasterWithdrawal } from "@obsidion/front-core/headless"
+import type { FasterWithdrawal } from "@zkmoney/front-core/headless"
 import type { WithdrawalSpeed } from "./withdrawalSpeed"
 
 /** The most a tip may cost for Faster to be the opening choice: 2 DAI. */

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, PublicClient } from "viem"
 import { readBridgeDestination } from "../../../src/services/migration/metadataMigration.js"
 

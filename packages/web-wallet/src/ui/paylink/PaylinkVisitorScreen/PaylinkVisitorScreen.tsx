@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@zkmoney/core/constants"
 import {
   canSelfFinalizeWithdrawal,
   type NotificationEntry,
@@ -13,54 +13,54 @@ import {
   type WithdrawalRecord,
   withdrawalReleaseEta,
   withdrawalWait,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { useOptionalStore } from "@zkmoney/wallet-features/flows/useOptionalStore"
+import { Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import { useAnalytics } from "../../../lib/analytics"
 import { shortL1Addr, usdFigure } from "../../parts/format"
 import { BalanceSkeleton } from "../../parts/Skeletons"
 import type { EntryOpener } from "../../shell/NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../../shell/NotificationsBell/NotificationsBell"
 import { withdrawalStatus } from "../../withdraw/WithdrawalDetailModal"
-import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
+import { operationIdOf } from "@zkmoney/wallet-features/operations/operationEntries"
 import { TabLine } from "../../operations/TabLine"
-import { releaseNote } from "@obsidion/wallet-features/withdraw/waitingNote"
+import { releaseNote } from "@zkmoney/wallet-features/withdraw/waitingNote"
 import { SwapExitModal } from "../../withdraw/SwapExitModal"
 import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
-import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
-import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
+import { useGoldenTicketOffer } from "@zkmoney/wallet-features/flows/paylink/useGoldenTicketOffer"
+import { ticketKnownSpent } from "@zkmoney/wallet-features/flows/paylink/ticketSpent"
 import { PaylinkOnboardingScreen } from "../PaylinkOnboardingScreen"
-import { ticketSignupResumable } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { ticketSignupResumable } from "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
-} from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
-import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
-import copy from "@obsidion/wallet-features/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.copy"
+} from "@zkmoney/wallet-features/flows/paylink/ticketThresholdUnits"
+import ticketCopy from "@zkmoney/wallet-features/paylink/ticketThreshold.copy"
+import copy from "@zkmoney/wallet-features/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { ClaimProgressModal, hasClaimReceipt } from "../ClaimProgressModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
-import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
-import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
-import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
-import { cashOutLink } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import { usePolledChainSeconds } from "@zkmoney/wallet-features/flows/paylink/usePolledChainSeconds"
+import { useClaimCountdown } from "@zkmoney/wallet-features/flows/paylink/useClaimCountdown"
+import { claimWaitSeconds } from "@zkmoney/wallet-features/paylink/claimWindow"
+import { cashOutLink } from "@zkmoney/wallet-features/flows/paylink/paylinkExit"
 import {
   useLinkExitDeps,
   useLinkWithdrawal,
-} from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import type { LinkPageState } from "@obsidion/wallet-features/flows/paylink/linkPageTransition"
+} from "@zkmoney/wallet-features/flows/paylink/usePaylinkDeps"
+import type { LinkPageState } from "@zkmoney/wallet-features/flows/paylink/linkPageTransition"
 import {
   openVisitorFlow,
   type VisitorAnalytics,
-} from "@obsidion/wallet-features/flows/paylink/visitorFlow"
-import { VOUCHER_ANSWER_MS } from "@obsidion/wallet-features/paylink/linkVoucher"
-import voucherCopy from "@obsidion/wallet-features/paylink/linkVoucher.copy"
-import { visitorChoice } from "@obsidion/wallet-features/paylink/visitorChoice"
-import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+} from "@zkmoney/wallet-features/flows/paylink/visitorFlow"
+import { VOUCHER_ANSWER_MS } from "@zkmoney/wallet-features/paylink/linkVoucher"
+import voucherCopy from "@zkmoney/wallet-features/paylink/linkVoucher.copy"
+import { visitorChoice } from "@zkmoney/wallet-features/paylink/visitorChoice"
+import claimWindowCopy from "@zkmoney/wallet-features/paylink/claimWindow.copy"
+import { senderLine } from "@zkmoney/wallet-features/paylink/senderLine"
+import type { PaymentLink } from "@zkmoney/wallet-features/paylink/types"
 import { useSession } from "../../../session/session"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 

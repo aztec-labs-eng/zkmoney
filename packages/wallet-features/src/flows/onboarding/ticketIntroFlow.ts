@@ -1,4 +1,4 @@
-import { clockPasses, memoryStore, type Page } from "@obsidion/front-core/headless"
+import { clockPasses, memoryStore, type Page } from "@zkmoney/front-core/headless"
 
 /** How long the intro covers the form before it opens by itself. */
 export const TICKET_INTRO_MS = 2800

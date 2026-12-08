@@ -1,4 +1,4 @@
-import { currentInAppUpFront, type InAppUpFront } from "@obsidion/passkey-web"
+import { currentInAppUpFront, type InAppUpFront } from "@zkmoney/passkey-web"
 import { hasOpeningBreadcrumb } from "./WebPasskeyIdentityMap"
 import type { DeviceState } from "../storage/deviceKeys"
 

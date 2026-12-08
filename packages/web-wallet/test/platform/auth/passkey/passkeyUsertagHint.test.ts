@@ -6,7 +6,7 @@
  */
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest"
-import { STAGE_NOTHING } from "@obsidion/front-core"
+import { STAGE_NOTHING } from "@zkmoney/front-core"
 import {
   WebPasskeyIdentityMap,
   rememberUsertag,

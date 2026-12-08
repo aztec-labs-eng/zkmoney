@@ -1,6 +1,6 @@
 // The L1 reads every rail's port makes the same way: a move's release and the deposits a tx made on
 // its portals, a token's figures, and the L1 clock.
-import { isWithdrawalSpent, readPortalDeposits, readWithdrawalRelease } from "@obsidion/sdk"
+import { isWithdrawalSpent, readPortalDeposits, readWithdrawalRelease } from "@zkmoney/sdk"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { erc20Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"

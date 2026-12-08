@@ -7,7 +7,7 @@ import {
   type NameAvailability,
   type ProbePage,
   type SignupStash,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
   "available": "available",

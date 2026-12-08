@@ -27,9 +27,9 @@ import { openTestSession } from "../../support/session"
 import type { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+  "@zkmoney/wallet-features/flows/onboarding/oxideOnboarding"
 )
-const { credentialIdToMetadata, parseKeyMetadata } = await import("@obsidion/front-core")
+const { credentialIdToMetadata, parseKeyMetadata } = await import("@zkmoney/front-core")
 /** A key as a tag read lists it. */
 const listed = (pubkeyHex: string, metadata: `0x${string}`) => ({
   pubkeyHex,
@@ -52,8 +52,8 @@ signInHooks()
 
 describe("a sign-in whose passkey's master key names no account reads the account its handle names", () => {
   it("a backup's user handle names its account: one assertion opens its envelope and enters", async () => {
-    const { sealMasterKey } = await import("@obsidion/front-core")
-    const { backupKeyEntry } = await import("@obsidion/sdk")
+    const { sealMasterKey } = await import("@zkmoney/front-core")
+    const { backupKeyEntry } = await import("@zkmoney/sdk")
     const ceremony = new FakePasskeyCeremony({ route: "local", manager: "icloud" })
     const root = await serviceOver(ceremony).createPasskey("@alice")
     const backup = await serviceOver(ceremony).createPasskey("@alice")
@@ -107,8 +107,8 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
   type Lookup = NonNullable<Parameters<typeof enterWithPasskey>[3]["lookup"]>
   /** The credential listed by hash under `pubkey`, beside an envelope sealed under another PRF. */
   async function backupListing(created: Created, pubkey: string) {
-    const { sealMasterKey } = await import("@obsidion/front-core")
-    const { backupKeyEntry } = await import("@obsidion/sdk")
+    const { sealMasterKey } = await import("@zkmoney/front-core")
+    const { backupKeyEntry } = await import("@zkmoney/sdk")
     const envelope = await sealMasterKey({
       masterKey: new Uint8Array(created.secretKey.toBuffer()),
       prfOutput: new Uint8Array(32).fill(9),
@@ -256,8 +256,8 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
 
 describe("a backup L1 does not hold yet settles through the pointer its broadcast wrote", () => {
   it("one assertion opens the pointer's envelope, and the account record names the whole set", async () => {
-    const { sealMasterKey } = await import("@obsidion/front-core")
-    const { backupKeyEntry } = await import("@obsidion/sdk")
+    const { sealMasterKey } = await import("@zkmoney/front-core")
+    const { backupKeyEntry } = await import("@zkmoney/sdk")
     const ceremony = new FakePasskeyCeremony({ route: "local", manager: "icloud" })
     const root = await serviceOver(ceremony).createPasskey("@alice")
     const backup = await serviceOver(ceremony).createPasskey("@alice")
@@ -297,9 +297,9 @@ describe("a backup L1 does not hold yet settles through the pointer its broadcas
     ceremony.asserts.length = 0
     ceremony.opts.assertOverride = () => backup.credentialId
     const { accountRecordEntries, backupPointerEntry, deriveMskFromPrfOutput } = await import(
-      "@obsidion/sdk"
+      "@zkmoney/sdk"
     )
-    const { recoverySecret } = await import("@obsidion/front-core")
+    const { recoverySecret } = await import("@zkmoney/front-core")
     const backupCandidate = deriveMskFromPrfOutput(ceremony.prfFor(backup.credentialId, "first"))
     const recorded = {
       ...(page as object),
@@ -332,9 +332,9 @@ describe("a backup L1 does not hold yet settles through the pointer its broadcas
 
 describe("a root L1 does not hold yet settles from the account record, which names its backup", () => {
   it("a registration resumed from this browser installs the backup the record names", async () => {
-    const { pubkeyToR1KeyArg, sealMasterKey } = await import("@obsidion/front-core")
-    const { accountRecordEntries, backupKeyEntry } = await import("@obsidion/sdk")
-    const { recoverySecret } = await import("@obsidion/front-core")
+    const { pubkeyToR1KeyArg, sealMasterKey } = await import("@zkmoney/front-core")
+    const { accountRecordEntries, backupKeyEntry } = await import("@zkmoney/sdk")
+    const { recoverySecret } = await import("@zkmoney/front-core")
     const { accountBackupFor, backupRecordFor } = await import(
       "../../../src/platform/auth/WebPasskeyIdentityMap"
     )

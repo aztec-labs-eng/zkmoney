@@ -1,4 +1,4 @@
-import type { HoldingPrice, MoveRecord, MoveState } from "@obsidion/front-core/headless"
+import type { HoldingPrice, MoveRecord, MoveState } from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { savingsMoveRow } from "../../../src/flows/savings/savingsMoveRow"
 import shared from "../../../src/savings/savingsMove.copy"

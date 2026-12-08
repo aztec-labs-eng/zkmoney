@@ -3,12 +3,12 @@
  * account, so the user sees who submits (and, on a paylink recovery, who must sign) before they
  * press. The connected row opens the account modal, the way to a different account.
  */
-import { RowChevron } from "@obsidion/web-ds"
+import { RowChevron } from "@zkmoney/design-system"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import { shortL1Addr } from "../parts/format"
 import type { useL1Wallet } from "../../session/useL1Wallet"
 import { fmt } from "../../lib/fmt"
-import copy from "@obsidion/wallet-features/withdraw/ExitWalletRow.copy"
+import copy from "@zkmoney/wallet-features/withdraw/ExitWalletRow.copy"
 
 type ExitWallet = Pick<
   ReturnType<typeof useL1Wallet>,

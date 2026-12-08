@@ -7,14 +7,14 @@
  * store write; this file supplies the browser collaborators — the L1 channel shared with the
  * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
  */
-import { displayTokenSymbol } from "@obsidion/core/constants"
+import { displayTokenSymbol } from "@zkmoney/core/constants"
 import { isAddress, type Address, type Hex, type PublicClient } from "viem"
 import {
   buildBurnReleaseArgs,
   decodePaylinkInline,
   L1SwapEscrowReader,
   type WithdrawArgs,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   createOxideL1Reader,
   deriveStablecoinPayoutRecoverySalt,
@@ -31,7 +31,7 @@ import {
   type WithdrawalRecord,
   type L1ExitChannel,
   type L1ExitStage,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { sessionSwapRecoverer, type SwapRecoverer, type WithdrawSession } from "./withdrawGateway"
 
 /**

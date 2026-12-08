@@ -2,9 +2,9 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { type CompiledRoute, encodeMultiStepPayload } from '@obsidion/l1-contracts/multi_step/index.js';
-import { withdrawalExecutionAmount } from '@obsidion/l1-contracts/executor.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { type CompiledRoute, encodeMultiStepPayload } from '@zkmoney/l1-contracts/multi_step/index.js';
+import { withdrawalExecutionAmount } from '@zkmoney/l1-contracts/executor.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 
 import { zeroAddress } from 'viem';
 

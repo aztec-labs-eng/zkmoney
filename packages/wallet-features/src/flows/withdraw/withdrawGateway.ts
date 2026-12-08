@@ -11,12 +11,12 @@
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffortSync, isPasskeyRefusal, toFailure, type Failure } from "@obsidion/core/errors"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bestEffortSync, isPasskeyRefusal, toFailure, type Failure } from "@zkmoney/core/errors"
+import { bridgeUnderlying } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, Hex, PublicClient } from "viem"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import {
   RAIL_REGISTERED,
   createWithdrawEventSource,
@@ -37,7 +37,7 @@ import {
   type TokenService,
   type WithdrawalExecutor,
   type WithdrawalOptions,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   conflictingPendingTx,
   deriveBootstrapKey,
@@ -65,7 +65,7 @@ import {
   noteSubscribed,
   withdrawalExecutorFee,
   type WithdrawalPayout,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type {
   Task,
   WithdrawalDeployment,
@@ -75,8 +75,8 @@ import type {
   WithdrawalRecord,
   Withdrawals,
   Service,
-} from "@obsidion/front-core/headless"
-import { portalDomainOfToken } from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
+import { portalDomainOfToken } from "@zkmoney/front-core/headless"
 import { usdBalance } from "../../format"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"

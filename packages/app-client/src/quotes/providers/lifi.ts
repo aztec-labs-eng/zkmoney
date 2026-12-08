@@ -1,4 +1,4 @@
-import { ETH, type LifiOpen, type NO_TOKEN, type Step, type lifiSteps } from '@obsidion/l1-contracts/multi_step/index.js';
+import { ETH, type LifiOpen, type NO_TOKEN, type Step, type lifiSteps } from '@zkmoney/l1-contracts/multi_step/index.js';
 
 import { type Address, type Hex, isAddressEqual, pad, zeroAddress } from 'viem';
 

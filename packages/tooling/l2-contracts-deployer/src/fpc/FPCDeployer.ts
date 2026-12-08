@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { getSponsoredFPCInstance, ObsidionFeeJuicePaymentMethod } from "@obsidion/sdk"
+import { getSponsoredFPCInstance, ObsidionFeeJuicePaymentMethod } from "@zkmoney/sdk"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
 // `aztec start --local-network`).
 import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
@@ -12,7 +12,7 @@ import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from 
 import TestnetSponsorFPCArtifactJson from "../../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
-import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 
 const TestnetSponsorFPCContractArtifact = loadContractArtifact(

@@ -1,10 +1,10 @@
-import type { QueryState } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import type { QueryState } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { formatGwei, parseGwei } from "viem"
 import { fmt } from "../../../lib/fmt"
 import { Warning } from "../../parts/Warning"
 import { useSession } from "../../../session/session"
-import copy from "@obsidion/wallet-features/fees/HighGasNotice.copy"
+import copy from "@zkmoney/wallet-features/fees/HighGasNotice.copy"
 
 const HIGH_GAS = parseGwei("1")
 

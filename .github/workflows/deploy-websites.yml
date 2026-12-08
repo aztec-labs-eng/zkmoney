@@ -82,19 +82,19 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install-args: >-
-            --filter "@obsidion/marketing-web..."
-            --filter "@obsidion/docs..."
-            --filter "@obsidion/auth-web..."
+            --filter "@zkmoney/marketing-web..."
+            --filter "@zkmoney/docs..."
+            --filter "@zkmoney/auth-web..."
 
       # CI does not block a push to main, so the sites' own checks gate publication here.
       - name: Check
         run: |
-          pnpm --filter @obsidion/marketing-web typecheck
-          pnpm --filter @obsidion/marketing-web test
-          pnpm --filter @obsidion/docs typecheck
+          pnpm --filter @zkmoney/marketing-web typecheck
+          pnpm --filter @zkmoney/marketing-web test
+          pnpm --filter @zkmoney/docs typecheck
 
       - name: Build marketing
-        run: pnpm --filter @obsidion/marketing-web build
+        run: pnpm --filter @zkmoney/marketing-web build
         env:
           # The donation card reads L1 logs through the wallet's keyed RPC; the profile's is pruned.
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}

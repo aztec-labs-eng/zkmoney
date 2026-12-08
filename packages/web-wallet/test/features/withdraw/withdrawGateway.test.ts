@@ -3,21 +3,21 @@
  * executor pays it out of the burned amount, and the record is the only place the sheet can learn
  * what the recipient is left with, since nothing reads it back off chain.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { stablecoinPayoutMinOut, type ScannedWithdrawEvent } from "@obsidion/sdk"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { stablecoinPayoutMinOut, type ScannedWithdrawEvent } from "@zkmoney/sdk"
 import {
   deriveBootstrapKey,
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   withdrawalAmounts,
   type AccountKit,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import {
   sendLikeTheWallet,
@@ -98,8 +98,8 @@ const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 const scannedEvents = vi.fn<
   (source: { readExecutor(address: Address): Promise<unknown> }) => Promise<ScannedWithdrawEvent[]>
 >(async () => [])
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   createWithdrawEventSource: vi.fn((source) => ({
     headBlock: async () => 100,
     listWithdrawals: () => scannedEvents(source),
@@ -109,7 +109,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const D120 = parseUnits("120", 18)
 const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
-  "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+  "@zkmoney/wallet-features/flows/withdraw/withdrawGateway"
 )
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { MigrationFundingBatch } from "@obsidion/core/types"
+import type { MigrationFundingBatch } from "@zkmoney/core/types"
 import { UpgradeActivity } from "../../src/core/migration/upgradeActivity"
 import { directDepositKey } from "../../src/engine/deposits/sipaDeposits"
 

@@ -1,8 +1,8 @@
 import { p256 } from "@noble/curves/p256"
-import type { SigningReport } from "@obsidion/front-core"
-import type { SignChallengeOptions, WebAuthnSignResult } from "@obsidion/sdk"
-import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@obsidion/passkey-web"
-import { WalletError } from "@obsidion/core/errors"
+import type { SigningReport } from "@zkmoney/front-core"
+import type { SignChallengeOptions, WebAuthnSignResult } from "@zkmoney/sdk"
+import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@zkmoney/passkey-web"
+import { WalletError } from "@zkmoney/core/errors"
 import type { WalletPasskeys } from "../../lib/passkeyTelemetry"
 
 /** Whether `result` is `pubkey`'s (64-byte x||y) signature over its own WebAuthn message. */

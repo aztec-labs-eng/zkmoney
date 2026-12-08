@@ -7,8 +7,8 @@ import {
   type FasterWithdrawalState,
   type Page,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /** What the hook reads of the front's page: its clocks, and whether a demo stands in for the quote. */
 type OfferPage = Pick<Page, "now" | "seconds"> & { loaders: { fasterOffer?: unknown } }
@@ -47,7 +47,7 @@ export function useFasterWithdrawal(
   )
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     fasterOffer: FasterOffer
   }

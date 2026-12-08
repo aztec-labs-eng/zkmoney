@@ -4,9 +4,9 @@
  */
 import type { Address, PublicClient } from "viem"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import type { SipaGeneration } from "@obsidion/core/types"
+import { readForwardingTableRow } from "@zkmoney/l1-contracts/forwarding_table.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
+import type { SipaGeneration } from "@zkmoney/core/types"
 import { sipaRowKey, type TypedIntent } from "../../services/sipa/sipaGeneration.js"
 import {
   SIPA_INTENT_NAMES,
@@ -16,7 +16,7 @@ import {
   type OxideRowTerms,
   type OxideTableRow,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 
 const SIPA_INTENTS = {
   "deposit": SipaIntent.Deposit,

@@ -1,7 +1,7 @@
 // The sign-in flow on /enter: its arrival, the tag field, the completion writes and the reload guard.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { service } from "@obsidion/front-core"
-import { RESOLVE_DEBOUNCE_MS } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
+import { service } from "@zkmoney/front-core"
+import { RESOLVE_DEBOUNCE_MS } from "@zkmoney/wallet-features/flows/onboarding/signInFlow"
 import { savedIdentity } from "../../support/identity"
 import { committed, seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
@@ -97,7 +97,7 @@ describe("the arrival", () => {
   })
 
   it("a probe whose session moved after its commit is reported, and counts no failed entry", async () => {
-    const { WalletError } = await import("@obsidion/front-core")
+    const { WalletError } = await import("@zkmoney/front-core")
     const { io, failures } = await open("", { start: false })
     const moved = Object.assign(new WalletError("account.sessionChanged"), { committed: true })
     io.enterWithPasskey.mockRejectedValueOnce(moved)

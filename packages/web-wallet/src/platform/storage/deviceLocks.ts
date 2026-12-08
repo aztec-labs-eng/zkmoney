@@ -1,4 +1,4 @@
-import type { DeviceLocks } from "@obsidion/front-core"
+import type { DeviceLocks } from "@zkmoney/front-core"
 
 /** The device's locks: Web Locks, which every tab of the origin shares. */
 export const deviceLocks: DeviceLocks = {

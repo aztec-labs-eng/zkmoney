@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { sipaCursorKey, sipaSetsKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,

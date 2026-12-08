@@ -1,6 +1,6 @@
-import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
-import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
-import type { ExtensionAdvice, RouteRefusal, WalletPlatform } from "@obsidion/front-core/headless"
+import { WalletError, isPasskeyRefusal } from "@zkmoney/core/errors"
+import type { PasskeyTypes, SignInRoute } from "@zkmoney/core/types"
+import type { ExtensionAdvice, RouteRefusal, WalletPlatform } from "@zkmoney/front-core/headless"
 import { phoneInReach } from "../identity/ceremonyGate"
 import { onboardingErrors } from "./onboardingErrorCopy"
 

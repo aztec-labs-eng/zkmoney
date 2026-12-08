@@ -17,11 +17,11 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { AccountMetadataRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { AccountMetadataRegistryAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import { namehash } from "viem/ens"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
-import { getUserRecord } from "@obsidion/l1-contracts/account_metadata_registry.js"
-import { readUserAddress } from "@obsidion/l1-contracts/name_registry.js"
+import { extractPinnedOxideEnvTuple } from "@zkmoney/core/oxide"
+import { getUserRecord } from "@zkmoney/l1-contracts/account_metadata_registry.js"
+import { readUserAddress } from "@zkmoney/l1-contracts/name_registry.js"
 import {
   readUserByNameHash,
   readUserL2AddressHistory,

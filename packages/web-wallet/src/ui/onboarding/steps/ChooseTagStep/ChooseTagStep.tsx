@@ -1,10 +1,10 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { flushSync } from "react-dom"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
 import { usePhoneLayout } from "../../../parts/usePhoneLayout"
 import { useSession } from "../../../../session/session"
 import { OnboardingCard } from "../../OnboardingCard"
-import { tagSubmit, type TagField } from "@obsidion/front-core"
+import { tagSubmit, type TagField } from "@zkmoney/front-core"
 import {
   GoldenTicketArt,
   GoldenTicketHead,
@@ -13,7 +13,7 @@ import {
   ticketIntroShows,
 } from "../GoldenTicketHead"
 import { SignupStepper } from "../SignupStepper"
-import copy from "@obsidion/wallet-features/onboarding/steps/ChooseTagStep/ChooseTagStep.copy"
+import copy from "@zkmoney/wallet-features/onboarding/steps/ChooseTagStep/ChooseTagStep.copy"
 import styles from "./ChooseTagStep.module.css"
 import {
   TagAvailabilityNotes,

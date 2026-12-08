@@ -1,10 +1,10 @@
 import { act, createElement } from "react"
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
-} from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
+} from "@zkmoney/wallet-features/flows/withdraw/useSwapAvailability"
 import { openTestSession } from "../../../support/session"
 import { pageRoot } from "../../../support/page"
 

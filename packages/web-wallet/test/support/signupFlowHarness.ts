@@ -4,12 +4,12 @@ import {
   createPasskeyTelemetry,
   type PasskeyCeremonyProps,
   type PasskeyRequestScope,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import {
   openSignupFlow,
   type SignupInputs,
-} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+} from "@zkmoney/wallet-features/flows/onboarding/signupFlow"
+import type { GateResult } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../src/platform/browserPlatform"
 import { scopeOfStatus } from "../../src/platform/auth/passkeyAttemptScope"
 import { closeTestSession } from "./page"

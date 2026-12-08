@@ -3,8 +3,8 @@ import {
   SIPA_INTENT_NAMES,
   type OxideDeploymentTable,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address } from "viem"
 import type { SipaDeposit, SIPASweep } from "../engine/deposits/sipaDeposits"
 import { depositTokenRoutes } from "./depositTokenRoutes"

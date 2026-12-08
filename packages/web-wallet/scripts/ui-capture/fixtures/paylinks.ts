@@ -1,13 +1,13 @@
-import * as actual from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import * as actual from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
+import { decodePaylinkInline, encodePaylinkInline } from "@zkmoney/sdk"
 import {
   linkIdFor,
   linkedActivity,
   operationRows,
   valueOf,
   type PaylinkTransaction,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import {
@@ -16,7 +16,7 @@ import {
   demoEscrowAmount,
   demoFundingTxHash,
 } from "../../../src/dev/demoFixtures"
-import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import type { OperationHandle } from "@zkmoney/wallet-features/operations/operations"
 import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
 
 /**
@@ -27,7 +27,7 @@ const payerAddress = (deps: actual.SponsoredPaylinkDeps) =>
   (deps.account ?? (deps.session.account ? valueOf(deps.session.account) : undefined))
     ?.getAddress()
     .toString() ?? DEMO_L2_ADDRESS
-export * from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+export * from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
 

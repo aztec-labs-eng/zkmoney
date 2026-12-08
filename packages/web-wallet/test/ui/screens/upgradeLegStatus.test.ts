@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** An upgrade's batch tells waiting for approval from approved and from releasing. */
-import { upgradeRunsOf, type UpgradeBatchItem } from "@obsidion/front-core"
+import { upgradeRunsOf, type UpgradeBatchItem } from "@zkmoney/front-core"
 import { describe, expect, it } from "vitest"
 import { legStatus } from "../../../src/ui/migration/UpgradeRunDetailModal"
 

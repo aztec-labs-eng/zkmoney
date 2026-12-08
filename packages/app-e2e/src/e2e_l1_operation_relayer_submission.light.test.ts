@@ -7,17 +7,17 @@ import { sleep } from '@aztec-labs/foundation/sleep';
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import { broadcastL1Operation } from '@zkmoney/app-client/broadcaster.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
 import {
   MockCatchingOperationAbi,
   MockCatchingOperationBytecode,
-} from '@obsidion/l1-contracts/abis/MockCatchingOperation.js';
-import { MockOperationAbi, MockOperationBytecode } from '@obsidion/l1-contracts/abis/MockOperation.js';
-import { MockPortalAbi, MockPortalBytecode } from '@obsidion/l1-contracts/abis/MockPortal.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { L1OperationCondition, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+} from '@zkmoney/l1-contracts/abis/MockCatchingOperation.js';
+import { MockOperationAbi, MockOperationBytecode } from '@zkmoney/l1-contracts/abis/MockOperation.js';
+import { MockPortalAbi, MockPortalBytecode } from '@zkmoney/l1-contracts/abis/MockPortal.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { L1OperationCondition, computeL1OperationId } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@zkmoney/oxide-relayer/index.js';
 import { type Address, type Hex, encodeFunctionData, getContract } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

@@ -1,4 +1,4 @@
-import type { Psm, Step, makerPsmSteps } from '@obsidion/l1-contracts/multi_step/index.js';
+import type { Psm, Step, makerPsmSteps } from '@zkmoney/l1-contracts/multi_step/index.js';
 
 import { type Address, type PublicClient, isAddressEqual, parseAbi } from 'viem';
 

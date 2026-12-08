@@ -1,6 +1,6 @@
 /** What the registration rail's sessions, retries and gate witnesses need from the wallet's keys. */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { toBytes, toHex, type Hex, type PublicClient } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { AccountServiceClient, type BootstrapKeyProvider } from "../../oxide/accountServiceClient"
@@ -32,8 +32,8 @@ import {
   type RegistrationConfig,
   type RegistrationPage,
 } from "./registrationFacts"
-import type { NameClaimResponse } from "@obsidion/core/types"
-import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
+import type { NameClaimResponse } from "@zkmoney/core/types"
+import type { NameClaimWitness, OxideAccountBinding } from "@zkmoney/sdk"
 import { devicePasskeyFacts } from "../recovery/accountRecovery"
 import { oxideAccountPasskey } from "../../oxide/oxideAccountPasskey"
 

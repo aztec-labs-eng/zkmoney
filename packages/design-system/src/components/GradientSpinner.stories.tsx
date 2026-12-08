@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { GradientSpinner } from "@obsidion/web-ds"
+import { GradientSpinner } from "@zkmoney/design-system"
 
 const meta = {
   title: "Status & Feedback/GradientSpinner",

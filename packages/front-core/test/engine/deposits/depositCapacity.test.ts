@@ -4,7 +4,7 @@
  * active deployment's key taken from the manifest tuple.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   activeCapacityKey,
   depositCapacityRegistry,

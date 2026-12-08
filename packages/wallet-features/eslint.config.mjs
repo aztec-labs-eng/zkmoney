@@ -1,5 +1,5 @@
 import path from "node:path"
-import { migrated } from "@obsidion/lint-config"
+import { migrated } from "@zkmoney/lint-config"
 
 const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
@@ -21,9 +21,9 @@ const lint = migrated({
 const VIEWS = "Keep view code out of wallet-features: a view draws what a Selector returns."
 const HOOKS =
   "Only a hook file, src/flows/<x>/use*.ts, imports React: put this hook there, beside its feature's flows."
-const FRONT_CORE = "Import front-core through @obsidion/front-core/headless."
+const FRONT_CORE = "Import front-core through @zkmoney/front-core/headless."
 const FLOWS_FRONT_CORE =
-  "Import front-core through @obsidion/front-core/headless, or ./react for a hook."
+  "Import front-core through @zkmoney/front-core/headless, or ./react for a hook."
 const SELF = "Import wallet-features' own files by relative path."
 const BARREL = "Import the file that defines the name: wallet-features has no barrels."
 const BROWSER =
@@ -38,24 +38,24 @@ const SHARED = [
       "^(react/.*|(react-dom|react-native|react-native-[\\w.-]+|@react-native(-[\\w-]+)?/[\\w.-]+)(/.*)?)$",
     message: VIEWS,
   },
-  { regex: "^@obsidion/web-ds(/.*)?$", message: VIEWS },
-  { regex: "^@obsidion/wallet-features(/.*)?$", message: SELF },
+  { regex: "^@zkmoney/design-system(/.*)?$", message: VIEWS },
+  { regex: "^@zkmoney/wallet-features(/.*)?$", message: SELF },
   { regex: "^\\.\\.?(/\\.\\.)*/?$|(^|/)index(\\.[cm]?[jt]sx?)?$", message: BARREL },
 ]
 const IMPORTS = [
   ...SHARED,
-  { regex: "^(react|@obsidion/front-core/react)$", message: HOOKS },
-  { regex: "^@obsidion/front-core(?!/(headless|react)$)(/.*)?$", message: FRONT_CORE },
+  { regex: "^(react|@zkmoney/front-core/react)$", message: HOOKS },
+  { regex: "^@zkmoney/front-core(?!/(headless|react)$)(/.*)?$", message: FRONT_CORE },
 ]
 const HOOK_IMPORTS = [
   ...SHARED,
-  { regex: "^@obsidion/front-core(?!/(headless|react)$)(/.*)?$", message: FLOWS_FRONT_CORE },
+  { regex: "^@zkmoney/front-core(?!/(headless|react)$)(/.*)?$", message: FLOWS_FRONT_CORE },
 ]
 const OUTSIDE_FLOWS = [
   ...SHARED,
   { regex: "^react$", message: HOOKS },
-  { regex: "^@obsidion/front-core(?!/headless$)(/.*)?$", message: FRONT_CORE },
-  { regex: "^@obsidion/(front-core/headless|sdk(/.*)?)$", message: HERMES, allowTypeImports: true },
+  { regex: "^@zkmoney/front-core(?!/headless$)(/.*)?$", message: FRONT_CORE },
+  { regex: "^@zkmoney/(front-core/headless|sdk(/.*)?)$", message: HERMES, allowTypeImports: true },
   { regex: "^viem(/.*)?$", message: HERMES, allowTypeImports: true },
   { regex: "^(\\.\\.?/)+flows(/.*)?$", message: HERMES, allowTypeImports: true },
 ]

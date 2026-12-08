@@ -1,4 +1,4 @@
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   fixed,
   memoryBackend,
@@ -7,8 +7,8 @@ import {
   queries,
   startRuntime,
   type Milestone,
-} from "@obsidion/front-core/headless"
-import type { AccountRecordState, ObsidionAccount } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { AccountRecordState, ObsidionAccount } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import {
   metadataRecordStates,

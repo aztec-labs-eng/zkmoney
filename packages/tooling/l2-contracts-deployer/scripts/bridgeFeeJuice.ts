@@ -37,10 +37,10 @@ import {
   L1_CHAIN_ID,
   Network,
   createNode,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
-import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { getDeployAdminAccount, ObsidionWalletBackend } from "@zkmoney/sdk/backend"
 import dotenv from "dotenv"
 dotenv.config()
 

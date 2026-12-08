@@ -1,18 +1,18 @@
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { useStore } from "@obsidion/front-core/react"
-import { ChecklistRow, SheetCard, SheetShell } from "@obsidion/web-ds"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { useStore } from "@zkmoney/front-core/react"
+import { ChecklistRow, SheetCard, SheetShell } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../parts/format"
-import { lockedUntil } from "@obsidion/wallet-features/flows/migration/residualNotes"
-import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
-import { reportBlockAction } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import { lockedUntil } from "@zkmoney/wallet-features/flows/migration/residualNotes"
+import { formatDepositDue } from "@zkmoney/wallet-features/registration/depositAmounts"
+import { reportBlockAction } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
 import type {
   EntryBlock,
   OpenEntryBlock,
-} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
+} from "@zkmoney/wallet-features/backupPasskey/backupPasskeyEntry"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
 
 /** The first passkey and the network have sheets of their own. */
 type Item =

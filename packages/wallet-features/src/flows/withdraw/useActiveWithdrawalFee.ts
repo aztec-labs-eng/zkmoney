@@ -1,6 +1,6 @@
-import { UNREAD, type QueryEntry, type Session } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
-import type { WithdrawalExecutor } from "@obsidion/sdk"
+import { UNREAD, type QueryEntry, type Session } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
+import type { WithdrawalExecutor } from "@zkmoney/sdk"
 
 /** What the hook reads of the front's page: its pinned deployment's withdrawal executor. */
 type ExecutorPage = { chain: { activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor> } }

@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The golden ticket offer read from `/domain/info`, and what a view shows of it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { pageTicketOffer, type DomainInfoResponse } from "@obsidion/front-core"
-import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
+import { pageTicketOffer, type DomainInfoResponse } from "@zkmoney/front-core"
+import { offerFailed, shownOffer } from "@zkmoney/wallet-features/paylink/ticketOffer"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 import { testQuery } from "../../../support/query"
 

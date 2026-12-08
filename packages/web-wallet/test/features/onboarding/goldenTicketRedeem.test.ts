@@ -10,9 +10,9 @@ import {
   type TicketDevice,
   deriveBootstrapKey,
   WalletError,
-} from "@obsidion/front-core"
-import { GoldenTicketWitnessError } from "@obsidion/sdk"
-import { ticketKnownSpent } from "@obsidion/wallet-features/flows/paylink/ticketSpent"
+} from "@zkmoney/front-core"
+import { GoldenTicketWitnessError } from "@zkmoney/sdk"
+import { ticketKnownSpent } from "@zkmoney/wallet-features/flows/paylink/ticketSpent"
 
 const h = vi.hoisted(() => ({
   prepare: vi.fn(),
@@ -27,14 +27,14 @@ const h = vi.hoisted(() => ({
   params: { paylinkType: "ticket", secret: "secret" },
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   prepareGoldenTicketWitness: h.prepare,
   assertGoldenTicketNoteSettled: h.settled,
   decodePaylinkInline: () => h.params,
 }))
 
-const ticket = await import("@obsidion/wallet-features/flows/onboarding/goldenTicket")
+const ticket = await import("@zkmoney/wallet-features/flows/onboarding/goldenTicket")
 const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketForLink } = ticket
 const prepared = ticket.createPreparedTicket({ prove: h.prove, warm: h.warm })
 

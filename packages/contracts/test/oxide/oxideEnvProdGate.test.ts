@@ -6,7 +6,7 @@ import {
   OxideManifestValidationError,
   assertProdOxideTuple,
   extractPinnedOxideEnvTuple,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixture = JSON.parse(readFileSync(resolve(here, "fixtures/manifest.v4.json"), "utf8"))

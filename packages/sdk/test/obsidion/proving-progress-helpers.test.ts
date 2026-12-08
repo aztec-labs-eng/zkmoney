@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { ProvingStage } from "@obsidion/core/types"
+import { ProvingStage } from "@zkmoney/core/types"
 import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import {
   proveTxWithProgress,

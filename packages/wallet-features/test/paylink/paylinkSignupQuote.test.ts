@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { ticketSignupFunding } from "@obsidion/front-core/headless"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { ticketSignupFunding } from "@zkmoney/front-core/headless"
 import { paylinkSignupQuote } from "../../src/paylink/paylinkSignupQuote"
 
 /** A quote over front-core's funding of the same figures, as the views price one. */

@@ -1,5 +1,5 @@
-import { configProfileSchema } from "@obsidion/config-client"
-import * as oxide from "@obsidion/core/oxide"
+import { configProfileSchema } from "@zkmoney/config-client"
+import * as oxide from "@zkmoney/core/oxide"
 
 export const DEMO_PORTAL = "0xde1100000000000000000000000000000000da01"
 export const ROLLUP_VERSION = "1821665230"

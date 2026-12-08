@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 
 /**
  * Why the tag names another L2 account than the link pins. `moved`: the tag's account recorded the

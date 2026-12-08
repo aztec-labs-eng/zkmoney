@@ -80,7 +80,7 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
       process.stdout.write(art + "\n")
     } else {
       log.warn("QR rendering unavailable — printing the link only", {
-        hint: "install the optional dependency: pnpm --filter @obsidion/xmtp-bot add qrcode",
+        hint: "install the optional dependency: pnpm --filter @zkmoney/xmtp-bot add qrcode",
       })
     }
   }

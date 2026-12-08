@@ -1,4 +1,4 @@
-import type { BackupKeyCreation } from "@obsidion/core/types"
+import type { BackupKeyCreation } from "@zkmoney/core/types"
 import {
   pubkeyToR1KeyArg,
   recoverySecret,
@@ -8,15 +8,15 @@ import {
   type PasskeyPolicy,
   type ReadonlyStore,
   type Session,
-} from "@obsidion/front-core/headless"
-import { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
 import {
   deriveMskFromPrfOutput,
   recoveryEntryToHex,
   type backupPointerEntry,
   type RecoveryEntry,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { bytesToHex, type Address } from "viem"
 import type { BackupFlowDeps } from "./backupFlowDeps"
 import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
@@ -64,7 +64,7 @@ export interface BackupPasskeyDeps {
   flow(input: { session: Session; owner: Address }): Promise<BackupFlowDeps>
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     backupPasskeyDeps: BackupPasskeyDeps
   }

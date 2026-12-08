@@ -8,7 +8,7 @@ import {
   type OwedBroadcast,
   type Operations,
   type SipaDeposits,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { broadcastOperation } from "./broadcastOperation"
 
 /** What owing a broadcast this page sends reads and writes. */

@@ -1,6 +1,6 @@
 /** Which withdrawal record is this browser's own cash-out of a link. */
 import { describe, expect, it } from "vitest"
-import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import type { WithdrawalRecord } from "@zkmoney/front-core/headless"
 import { selectLinkWithdrawal } from "../../src/paylink/linkWithdrawal"
 
 const rec = (extra: Partial<WithdrawalRecord>) =>

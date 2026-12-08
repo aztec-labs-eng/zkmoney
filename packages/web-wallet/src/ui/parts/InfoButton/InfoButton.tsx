@@ -1,5 +1,5 @@
-import { Icon } from "@obsidion/web-ds"
-import type { IconName } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
+import type { IconName } from "@zkmoney/design-system"
 import styles from "./InfoButton.module.css"
 
 /** An info icon that opens an explanation. A real button, so click, tap and keyboard all open it. */

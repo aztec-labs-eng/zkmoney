@@ -1,5 +1,5 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { BackupSetConflictError, VerificationUnavailableError } from "@obsidion/sdk"
+import { BackupSetConflictError, VerificationUnavailableError } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   cancelRotation,

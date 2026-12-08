@@ -4,7 +4,7 @@
  * every minute while visible, and reports whether its latest rebuild read every link.
  */
 import { afterEach, expect, it, vi } from "vitest"
-import { startRuntime, type ReadonlyStore, type Task } from "@obsidion/front-core/headless"
+import { startRuntime, type ReadonlyStore, type Task } from "@zkmoney/front-core/headless"
 import { paylinkSweep, type SweepPass } from "../../../src/flows/paylink/paylinkTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
 

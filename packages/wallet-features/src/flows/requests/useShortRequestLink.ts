@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react"
-import { memoryStore } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { memoryStore } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import type { ShareableRequest } from "./shortRequest"
 import {
   shortRequestLink,

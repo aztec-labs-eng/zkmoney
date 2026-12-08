@@ -3,14 +3,14 @@ import { openDatabase } from "../../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
-import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import { SkyRoute } from "@zkmoney/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
   planSwapOnWithdraw,
   predictAcrossBridgeEscrowAddressLocally,
   type ScannedWithdrawEvent,
-} from "@obsidion/sdk"
-import type { Holding } from "@obsidion/core/oxide"
+} from "@zkmoney/sdk"
+import type { Holding } from "@zkmoney/core/oxide"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"

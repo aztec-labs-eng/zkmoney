@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it, vi } from "vitest"
-import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import catalogCopy from "@zkmoney/wallet-features/errorCatalog.copy"
 import type { ErrorModalPayload } from "../../../src/errors/errorModal"
 import { onReported, testErrors } from "../../support/errors"
 

@@ -1,6 +1,6 @@
 import { useCallback } from "react"
-import { useStore } from "@obsidion/front-core/react"
-import type { Session, WithdrawalRecord } from "@obsidion/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
+import type { Session, WithdrawalRecord } from "@zkmoney/front-core/headless"
 
 export interface WithdrawalsState {
   records: readonly WithdrawalRecord[]

@@ -4,8 +4,8 @@ import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "../support/test"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { oxideManifestEntries } from "@obsidion/core/oxide"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { oxideManifestEntries } from "@zkmoney/core/oxide"
 import {
   createPublicClient,
   decodeFunctionResult,

@@ -17,7 +17,7 @@ import {
   L1_OPERATION_CALLDATA_FIELDS_64K,
   L1_OPERATION_CALLDATA_FIELDS_128K,
   L1_OPERATION_METADATA_FIELDS,
-} from '@obsidion/core/constants';
+} from '@zkmoney/core/constants';
 
 /** Mirrors `Condition` in `noir-projects/broadcaster_contract/src/condition.nr`. */
 export enum L1OperationConditionKind {

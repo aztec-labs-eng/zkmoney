@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { ServiceState } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import type { ServiceState } from "@zkmoney/front-core/headless"
 
 /** Where messaging stands, as the messaging banner shows it. */
 export type MessagingState = "starting" | "ready" | "unsupported" | "failed"

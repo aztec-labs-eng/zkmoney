@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The USD valuation the published limit reads for a picked deposit token. */
 import { describe, expect, it } from "vitest"
-import { NOMINAL_USD_VALUATION, depositValuation } from "@obsidion/front-core"
+import { NOMINAL_USD_VALUATION, depositValuation } from "@zkmoney/front-core"
 import { ROW_SUSDS, savingsRowTokens, tokenOption } from "../../support/depositTokens"
 
 describe("depositValuation", () => {

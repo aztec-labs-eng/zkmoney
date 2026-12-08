@@ -275,8 +275,8 @@ for (const [i, { file, line, text }] of added.entries()) {
 // in wallet-features imports web-wallet.
 const SRC = "packages/web-wallet/src"
 const FEATURES = "packages/wallet-features/src"
-const FEATURES_PACKAGE = "@obsidion/wallet-features/"
-const WEB_WALLET = /^(@obsidion\/web-wallet(\/|$)|packages\/web-wallet\/)/
+const FEATURES_PACKAGE = "@zkmoney/wallet-features/"
+const WEB_WALLET = /^(@zkmoney\/web-wallet(\/|$)|packages\/web-wallet\/)/
 const LAYOUT_BASELINE = `scripts/${NAME}-layout-baseline.txt`
 const PREAMBLE = "internal-docs/proposals/web-wallet-refactor-preamble.md"
 const preamble = readFileSync(PREAMBLE, "utf8")

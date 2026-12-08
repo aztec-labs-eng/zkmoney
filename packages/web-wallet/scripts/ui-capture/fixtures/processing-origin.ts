@@ -1,5 +1,5 @@
-import type { SipaOrigin } from "@obsidion/front-core"
-import type { SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaOrigin } from "@zkmoney/front-core"
+import type { SipaPortalTerms } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { DEMO_DEPOSIT_FEE, DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"

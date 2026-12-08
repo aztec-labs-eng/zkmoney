@@ -1,5 +1,5 @@
 /** The contact search's save: whether one runs, and the failure its field shows. */
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 
 /**
  * Why a save added nothing: the Registry moved on since the search showed the tag, the fresh read

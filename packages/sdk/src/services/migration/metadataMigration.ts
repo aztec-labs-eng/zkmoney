@@ -4,36 +4,36 @@ import {
   CANONICAL_ENTRY_POINT_V08,
   computeUserOpHash,
   getAccountNonce,
-} from "@obsidion/l1-contracts/entrypoint.js"
-import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
+} from "@zkmoney/l1-contracts/entrypoint.js"
+import { depositPayoutTokenFor } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import {
   encodeExecuteBatch,
   type R1PublicKeyArg,
   type WebAuthnAuthArg,
-} from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/l1-contracts/account.js"
 import {
   encodeSetUserRecord,
   encodeUserRecordMetadata,
   userRecordStateHash,
   type UserRecordArg,
-} from "@obsidion/l1-contracts/account_metadata_registry.js"
+} from "@zkmoney/l1-contracts/account_metadata_registry.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import {
   readAccountMetadataRegistry,
   readNameOf,
   readRegistrationController,
-} from "@obsidion/l1-contracts/name_registry.js"
-import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_controller.js"
+} from "@zkmoney/l1-contracts/name_registry.js"
+import { readMetadataStateHash } from "@zkmoney/l1-contracts/registration_controller.js"
 import {
   buildRecordUpdate,
   buildRecordUpdateOperation,
   recordUpdateCalls,
   type RecordUpdate,
-} from "@obsidion/app-client/record_update.js"
-import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+} from "@zkmoney/app-client/record_update.js"
+import type { BroadcastL1Operation } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import { zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
-import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, SipaGeneration } from "@obsidion/core/types"
+import { bridgeUnderlying, sipaGenerations } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple, SipaGeneration } from "@zkmoney/core/types"
 
 export interface MetadataDestination {
   chainId: bigint

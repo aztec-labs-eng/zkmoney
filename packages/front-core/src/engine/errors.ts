@@ -1,1 +1,1 @@
-export * from "@obsidion/core/errors"
+export * from "@zkmoney/core/errors"

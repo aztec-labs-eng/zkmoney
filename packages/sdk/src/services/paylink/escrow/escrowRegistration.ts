@@ -6,7 +6,7 @@
  */
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
-import type { ContractService } from "@obsidion/contracts"
+import type { ContractService } from "@zkmoney/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { linkChainInfo } from "../../claimFpc/claimSponsor.js"
 import type { PaylinkParams } from "../PaylinkService.js"

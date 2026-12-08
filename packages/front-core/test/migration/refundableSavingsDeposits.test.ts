@@ -7,7 +7,7 @@ import { deriveSkyEscrowSalts } from "../../src/oxide/oxideAccountKeys"
 import { refundableSavingsDeposits } from "../../src/oxide/refundableSavingsDeposits"
 
 const h = vi.hoisted(() => ({ logs: vi.fn() }))
-vi.mock("@obsidion/sdk", () => ({ chunkedContractEvents: h.logs }))
+vi.mock("@zkmoney/sdk", () => ({ chunkedContractEvents: h.logs }))
 const dai = `0x${"11".repeat(20)}` as const
 const sky = `0x${"22".repeat(20)}` as const
 const factory = `0x${"33".repeat(20)}`

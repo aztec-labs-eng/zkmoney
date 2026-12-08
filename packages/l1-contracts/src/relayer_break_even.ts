@@ -1,4 +1,4 @@
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
 
 const WEI_PER_ETH = 10n ** 18n;
 

@@ -1,10 +1,10 @@
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 
-import type { AuthKeyEntry } from '@obsidion/l1-contracts/account.js';
-import { CANONICAL_ENTRY_POINT_V08 } from '@obsidion/l1-contracts/entrypoint.js';
-import { EntryPointAbi, NamePortalAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { type UserRecordArg, userRecordStateHash } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import type { AuthKeyEntry } from '@zkmoney/l1-contracts/account.js';
+import { CANONICAL_ENTRY_POINT_V08 } from '@zkmoney/l1-contracts/entrypoint.js';
+import { EntryPointAbi, NamePortalAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { type UserRecordArg, userRecordStateHash } from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { L1OperationConditionKind } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { describe, expect, it } from 'vitest';
 import {

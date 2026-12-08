@@ -14,26 +14,26 @@ import {
   selectSipaDeposit,
   shownSipaPhase,
   type SipaProcessingState,
-} from "@obsidion/front-core"
-import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
-import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
-import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { formatDateLabel, formatTimeLabel } from "@zkmoney/wallet-features/dateLabels"
+import processingReasonCopy from "@zkmoney/wallet-features/deposit/processingReason.copy"
+import { DEPOSIT_PHASE_COPY } from "@zkmoney/wallet-features/depositPhase"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   railStage,
   type RailStage,
-} from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/railStage"
-import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+} from "@zkmoney/wallet-features/onboarding/SecureNameNoticeCard/railStage"
+import { Card, Icon, PrimaryGradientButton, Spinner } from "@zkmoney/design-system"
 import styles from "./SecureNameNoticeCard.module.css"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@zkmoney/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
-import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
+import { readsBridgeFills } from "@zkmoney/wallet-features/flows/bridgeFillDetectors"
 import rowCopy from "../../parts/ActivityRow.copy"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
-import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
-import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
+import { usePolledChainSeconds } from "@zkmoney/wallet-features/flows/paylink/usePolledChainSeconds"
+import { useClaimCountdown } from "@zkmoney/wallet-features/flows/paylink/useClaimCountdown"
+import { claimWaitSeconds } from "@zkmoney/wallet-features/paylink/claimWindow"
 import { tabStash } from "../../../platform/storage/tabStash"
 import {
   claimLinkId,
@@ -41,34 +41,34 @@ import {
   linkOf,
   ticketClaimGate,
   ticketClaimView,
-} from "@obsidion/wallet-features/flows/paylink/ticketClaim"
-import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
+} from "@zkmoney/wallet-features/flows/paylink/ticketClaim"
+import { useActionVerdict } from "@zkmoney/wallet-features/flows/useActionGate"
 import {
   openTicketClaimReview,
   ticketActivation,
-} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
+} from "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
+import { useSipaProcessing } from "@zkmoney/wallet-features/flows/deposit/useSipaProcessing"
 import {
   useDepositAdmission,
   useDepositShown,
-} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
+} from "@zkmoney/wallet-features/flows/registration/useDepositAdmission"
 import {
   useRegistrationEscalated,
   useRegistrationPublishStalled,
-} from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
-import { useOpenRegistration } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+} from "@zkmoney/wallet-features/flows/registration/useRegistrationEscalated"
+import { useOpenRegistration } from "@zkmoney/wallet-features/flows/registration/useOpenRegistration"
 import {
   signedWithoutSchedule,
   termsUnpriced,
-} from "@obsidion/wallet-features/registration/registrationAsk"
-import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
-import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
-import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
+} from "@zkmoney/wallet-features/registration/registrationAsk"
+import { useRegistrationTerms } from "@zkmoney/wallet-features/flows/registration/useRegistrationTerms"
+import { useRegistrationPricing } from "@zkmoney/wallet-features/flows/registration/useRegistrationPricing"
+import pausedCopy from "@zkmoney/wallet-features/registration/registrationPaused.copy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
+import { useRegistrationRefunded } from "@zkmoney/wallet-features/flows/registration/useRegistrationRefunded"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
+import copy from "@zkmoney/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
 
 /** A direct link, which Home claims without a tap; an email link's sign-in needs one. */
 

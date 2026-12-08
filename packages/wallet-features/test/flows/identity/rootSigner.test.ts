@@ -1,4 +1,4 @@
-import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
+import { WebAuthnAlphaAuthProvider } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import { rootSigner } from "../../../src/flows/identity/rootSigner"
 

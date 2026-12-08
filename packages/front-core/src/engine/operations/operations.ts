@@ -1,7 +1,7 @@
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { isFailedSubmission } from "../../core/services/transactions/trackSubmission"
-import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, TokenActionEnum } from "@zkmoney/core/constants"
 import type { Transaction, TransactionStatus } from "../../types/transactions"
 import type { Database, Write } from "../store/database"
 import { bestEffort, WalletError } from "../errors"

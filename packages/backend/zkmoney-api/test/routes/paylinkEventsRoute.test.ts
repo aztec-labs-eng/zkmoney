@@ -140,7 +140,7 @@ describe("POST /paylink-events", () => {
   })
 })
 
-// Tested through the resolver rather than createApp: app.ts imports @obsidion/core, whose dist
+// Tested through the resolver rather than createApp: app.ts imports @zkmoney/core, whose dist
 // only exists after a workspace build, and CI runs `pnpm test` straight after install.
 describe("analytics pepper gate", () => {
   it("rejects an absent pepper", () => {

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import { assetSymbol, fullGitSha, httpUrl, isoInstant, l1Address, profileId } from "./fields.js"
 
 /**

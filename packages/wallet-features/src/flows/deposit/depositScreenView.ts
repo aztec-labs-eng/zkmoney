@@ -7,7 +7,7 @@ import {
   type SipaDeposit,
   type UnresolvedSend,
   type UnresolvedSendState,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type {
   AccountWait,
   DepositEntry,

@@ -11,18 +11,18 @@ import type * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import {
   type WithdrawalExecutor,
   buildPlainWithdrawal,
-} from '@obsidion/app-client/executors/plain_withdrawal_executor.js';
+} from '@zkmoney/app-client/executors/plain_withdrawal_executor.js';
 import {
   type StablecoinWithdrawalExecutor,
   buildStablecoinWithdrawal,
-} from '@obsidion/app-client/executors/stablecoin_withdrawal_executor.js';
+} from '@zkmoney/app-client/executors/stablecoin_withdrawal_executor.js';
 import {
   type FinalizationRequestBroadcastParams,
   finalizationRequestOf,
-} from '@obsidion/app-client/withdrawal_finalization_request.js';
-import type { BroadcasterContract } from '@obsidion/contracts';
-import type { BroadcastL1Operation } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { buildPlainExecutorCall } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
+} from '@zkmoney/app-client/withdrawal_finalization_request.js';
+import type { BroadcasterContract } from '@zkmoney/contracts';
+import type { BroadcastL1Operation } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { buildPlainExecutorCall } from '@zkmoney/l1-contracts/plain_withdrawal_executor.js';
 
 import type { AppRollupRoot } from '../rollup/rollup_setup.js';
 

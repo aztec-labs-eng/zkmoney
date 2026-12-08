@@ -3,7 +3,7 @@
  * added on another device): the check a cached session and a record-pinned sign-in run once the
  * tag's user record names another address than the record's.
  */
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync } from "@zkmoney/core/errors"
 import {
   authKeyPubkeyHex,
   MAX_PASSKEY_CANDIDATES,
@@ -13,8 +13,8 @@ import {
   type OxideIdentityDeps,
   type VerifiedOxideIdentity,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
-import { normalizePubkeyHex } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { normalizePubkeyHex } from "@zkmoney/sdk"
 
 type Fr = AnchoredKey["msk"]
 type Address = Parameters<typeof resolveOxideIdentity>[1]

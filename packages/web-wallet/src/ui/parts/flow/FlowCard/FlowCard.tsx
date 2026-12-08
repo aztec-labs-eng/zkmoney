@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { GradientText } from "@obsidion/web-ds"
+import { GradientText } from "@zkmoney/design-system"
 import { Modal } from "../../Modal"
 import { CornerButton } from "../CornerButton/CornerButton"
 import flowStyles from "../flow.module.css"

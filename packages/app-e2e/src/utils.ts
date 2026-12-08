@@ -1,6 +1,6 @@
 import { p256 } from '@noble/curves/nist';
-import type { R1PublicKeyArg, WebAuthnAuthArg } from '@obsidion/l1-contracts/account.js';
-import { callResolve } from '@obsidion/l1-contracts/sipa_resolver.js';
+import type { R1PublicKeyArg, WebAuthnAuthArg } from '@zkmoney/l1-contracts/account.js';
+import { callResolve } from '@zkmoney/l1-contracts/sipa_resolver.js';
 import { createHash } from 'node:crypto';
 import { type Address, type Hex, type PublicClient, bytesToHex, hexToBytes, keccak256, toBytes } from 'viem';
 

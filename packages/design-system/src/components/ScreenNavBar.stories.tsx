@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ScreenNavBar, TopNavIconButton } from "@obsidion/web-ds"
+import { ScreenNavBar, TopNavIconButton } from "@zkmoney/design-system"
 
 const meta = {
   title: "Navigation/ScreenNavBar",

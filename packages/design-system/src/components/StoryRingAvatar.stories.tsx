@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { StoryRingAvatar } from "@obsidion/web-ds"
+import { StoryRingAvatar } from "@zkmoney/design-system"
 
 const meta = {
   title: "Avatars/StoryRingAvatar",

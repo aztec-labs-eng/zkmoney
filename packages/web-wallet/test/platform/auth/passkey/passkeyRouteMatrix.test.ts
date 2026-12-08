@@ -5,12 +5,12 @@
  */
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { GPM_AAGUID } from "@obsidion/core/constants"
-import { selectRecoveredMsk } from "@obsidion/front-core"
+import { GPM_AAGUID } from "@zkmoney/core/constants"
+import { selectRecoveredMsk } from "@zkmoney/front-core"
 import { describe, expect, it } from "vitest"
 import { testPage, pageOver } from "../../../support/page"
 import { WebAlphaAuthService } from "../../../../src/platform/auth/WebAlphaAuthService"
-import type { DevicePosture } from "@obsidion/passkey-web"
+import type { DevicePosture } from "@zkmoney/passkey-web"
 import {
   FakePasskeyCeremony,
   type FakeManager,

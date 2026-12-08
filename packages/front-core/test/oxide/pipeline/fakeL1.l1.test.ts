@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * The fake L1 the pipeline suites run on, held to a real EVM: each read the pipeline makes, sent
- * through the sdk to an L1 sim (@obsidion/l1-sim) with the real per-type SIPA contracts and to the
+ * through the sdk to an L1 sim (@zkmoney/l1-sim) with the real per-type SIPA contracts and to the
  * fake built from the same inputs, answers the same. The intent factory has no bytecode to deploy,
  * so the fake's intent-factory shape has no contract test here. The portal's `Deposit` log and
  * `TX_AMOUNT_CAP` need the rollup stack, which the sim does not run; the SIPA rows e2e reads them
@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployMulticall3 } from "@aztec-labs/ethereum/contracts"
-import { startL1Sim } from "@obsidion/l1-sim"
+import { startL1Sim } from "@zkmoney/l1-sim"
 import { createLogger } from "@aztec-labs/foundation/log"
 import {
   BaseError,
@@ -42,17 +42,17 @@ import {
   deployNameRegistry,
   deployRegistrationSIPAFactory,
   type SIPAFactories,
-} from "@obsidion/l1-contracts/deploy/index.js"
+} from "@zkmoney/l1-contracts/deploy/index.js"
 import {
   ISIPAFactoryAbi,
   MintableTokenAbi,
   MintableTokenBytecode,
-} from "@obsidion/l1-contracts/artifacts.js"
-import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import { predictSIPA, readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
-import { MockSUsdsAbi, MockSUsdsBytecode } from "@obsidion/l1-contracts/abis/MockSUsds.js"
-import type { SipaGeneration } from "@obsidion/core/types"
+} from "@zkmoney/l1-contracts/artifacts.js"
+import { readForwardingTableRow } from "@zkmoney/l1-contracts/forwarding_table.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
+import { predictSIPA, readSIPAImplementation } from "@zkmoney/l1-contracts/sipa_factory.js"
+import { MockSUsdsAbi, MockSUsdsBytecode } from "@zkmoney/l1-contracts/abis/MockSUsds.js"
+import type { SipaGeneration } from "@zkmoney/core/types"
 import {
   readAddPasskeySIPAImplementation,
   readBlessedImplementations,
@@ -66,7 +66,7 @@ import {
   readSweepEmitters,
   readTokenTransfers,
   sipaRowKey,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { FakeL1 } from "./fakeL1"
 
 const deployer = privateKeyToAccount(

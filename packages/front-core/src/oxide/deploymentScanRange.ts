@@ -1,4 +1,4 @@
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { PublicClient } from "viem"
 import { bestEffort, WalletError } from "../engine/errors"
 import type { ChainFacts } from "./chainFacts"

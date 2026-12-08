@@ -2,10 +2,10 @@ import {
   loadOxideManifestTuple,
   OxideManifestValidationError,
   type LoadOxideManifestOpts,
-} from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
-export type { LoadOxideManifestOpts } from "@obsidion/core/oxide"
+export type { LoadOxideManifestOpts } from "@zkmoney/core/oxide"
 
 export interface LoadedOxideManifest {
   tuple: OxideEnvTuple

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stages a source artifact from a checkout that `pnpm bootstrap` and `pnpm --filter @obsidion/oxide-build
+# Stages a source artifact from a checkout that `pnpm bootstrap` and `pnpm --filter @zkmoney/oxide-build
 # build:e2e-harness` built: the checkout's runner (packages/app-e2e/src/migration_runner), which runs with tsx, its
 # toolchain's forge and solc, and the Barretenberg reference strings.
 #
@@ -48,7 +48,7 @@ if [ ! -f "$checkout/$tsx" ]; then
   exit 1
 fi
 if [ ! -d "$checkout/vendor/oxide/yarn-project/end-to-end/dest" ]; then
-  echo "The checkout has no built e2e harness. Run: pnpm --filter @obsidion/oxide-build build:e2e-harness" >&2
+  echo "The checkout has no built e2e harness. Run: pnpm --filter @zkmoney/oxide-build build:e2e-harness" >&2
   exit 1
 fi
 

@@ -1,4 +1,4 @@
-import { CctpBridgeRoute } from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
+import { CctpBridgeRoute } from '@zkmoney/l1-contracts/cctp_bridge_on_withdraw.js';
 
 import type { Hex } from 'viem';
 

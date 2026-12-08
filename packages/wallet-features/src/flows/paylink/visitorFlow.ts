@@ -4,7 +4,7 @@
  * waits for the link page's status reads. Once the reads answer, it goes back into a ticket signup
  * this tab began, or into the signup a link sent the visitor here for.
  */
-import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@zkmoney/core/constants"
 import {
   UNREAD,
   chainSeconds,
@@ -20,8 +20,8 @@ import {
   type Session,
   type TabStash,
   type TicketDevice,
-} from "@obsidion/front-core/headless"
-import type { Network } from "@obsidion/core/constants"
+} from "@zkmoney/front-core/headless"
+import type { Network } from "@zkmoney/core/constants"
 import { withExpiry } from "../../paylink/claimWindow"
 import { VOUCHER_ANSWER_MS } from "../../paylink/linkVoucher"
 import { selectLinkWithdrawal } from "../../paylink/linkWithdrawal"

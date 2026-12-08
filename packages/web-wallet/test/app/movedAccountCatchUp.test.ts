@@ -15,9 +15,9 @@ import {
   type Session,
   rotationView,
   savedRotations,
-} from "@obsidion/front-core"
-import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/front-core"
+import { AUTH_TYPE, type AlphaAuthProvider } from "@zkmoney/sdk"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flush, later, sessions, table } from "../../../front-core/test/engine/taskTable"
@@ -25,13 +25,13 @@ import {
   catchUpMovedAccount,
   movedAccountCatchUp,
   type CatchUpDeps,
-} from "@obsidion/wallet-features/flows/identity/movedAccountCatchUp"
-import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { isCommittedFailure } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
+} from "@zkmoney/wallet-features/flows/identity/movedAccountCatchUp"
+import { isGateCancelled } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
+import { isCommittedFailure } from "@zkmoney/wallet-features/flows/identity/passkeyAccount"
 import {
   markNewAccountHere,
   retiredSourceSettled,
-} from "@obsidion/wallet-features/flows/migration/upgradeLock"
+} from "@zkmoney/wallet-features/flows/migration/upgradeLock"
 import { signInDeps } from "../../src/app/signInDeps"
 import { signedInAccount } from "../../src/session/session"
 import { saveIdentity } from "../../src/session/account"

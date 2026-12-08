@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { acrossBridgeRoute, quoteAcrossBridgeOnWithdraw } from "@obsidion/sdk"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { acrossBridgeRoute, quoteAcrossBridgeOnWithdraw } from "@zkmoney/sdk"
 
 import { belowFloorCost, bridgeFloor } from "../../../src/flows/withdraw/bridgeOutQuote"
 

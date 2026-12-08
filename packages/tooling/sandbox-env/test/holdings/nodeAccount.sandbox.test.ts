@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import type { SkyEscrowHolding } from "@obsidion/core/oxide"
+import type { SkyEscrowHolding } from "@zkmoney/core/oxide"
 import {
   createWithdrawals,
   memoryBackend,
@@ -13,10 +13,10 @@ import {
   openDatabase,
   savingsHoldings,
   skyEscrowRoutes,
-} from "@obsidion/front-core/headless"
-import { readPortalDeposits, registerBroadcaster } from "@obsidion/sdk"
-import { depositThroughPortal } from "@obsidion/sdk/test"
-import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
+} from "@zkmoney/front-core/headless"
+import { readPortalDeposits, registerBroadcaster } from "@zkmoney/sdk"
+import { depositThroughPortal } from "@zkmoney/sdk/test"
+import { MockSUsdsAbi } from "@zkmoney/l1-contracts/abis/MockSUsds.js"
 import { createWalletClient, http, parseAbi, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"

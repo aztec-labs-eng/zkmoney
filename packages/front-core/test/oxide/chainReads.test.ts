@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The page's chain reads: a failed SIPA terms read retries only while shown; L1 activity. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import type { QueryEntry } from "../../src/engine/runtime/query"
 import { createChainReads, l1AddressActivities } from "../../src/oxide/chainReads"
 import { chainCore, chainDeps, chainReadsDeps } from "./chainFactsDeps"

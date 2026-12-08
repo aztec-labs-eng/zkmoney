@@ -1,11 +1,11 @@
 // @vitest-environment node
 /** The page's reads beside its chain facts: each kept as long as it holds, and none starts a wallet. */
-import { OxideSipaIntent } from "@obsidion/sdk"
+import { OxideSipaIntent } from "@zkmoney/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
-import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { createPace } from "@zkmoney/core/cadence"
+import { Network } from "@zkmoney/core/constants"
+import { deploymentOfTuples, type PinnedOxideDeployment } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   createPageWallet,
@@ -19,7 +19,7 @@ import {
   type PageChainConfig,
   type PrimedReads,
   type QueryEntry,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   createPageChain,
   depositTokenReads,

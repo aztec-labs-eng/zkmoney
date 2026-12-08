@@ -1,15 +1,15 @@
 import { parseUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import { floorToCents, parseAmount } from "../../parts/format"
-import { fixedCents } from "@obsidion/wallet-features/money"
+import { fixedCents } from "@zkmoney/wallet-features/money"
 import { Modal } from "../../parts/Modal"
 import { useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
-import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
-import { resolveAssetConstants } from "@obsidion/front-core/assets"
-import { useStore } from "@obsidion/front-core/react"
-import { Icon } from "@obsidion/web-ds"
+import { exceedsBalance, NO_SERVICE, serviceStatus } from "@zkmoney/front-core"
+import { resolveAssetConstants } from "@zkmoney/front-core/assets"
+import { useStore } from "@zkmoney/front-core/react"
+import { Icon } from "@zkmoney/design-system"
 import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
@@ -18,7 +18,7 @@ import { OperationHandOff } from "../../operations/OperationHandOff/OperationHan
 import {
   contactPayFlowDeps,
   openContactPayFlow,
-} from "@obsidion/wallet-features/flows/contacts/contactPayFlow"
+} from "@zkmoney/wallet-features/flows/contacts/contactPayFlow"
 import {
   contactPayBlocked,
   contactPayChecking,
@@ -27,17 +27,17 @@ import {
   contactPayTarget,
   contactPayUpgraded,
   type ContactPayRouteState,
-} from "@obsidion/wallet-features/flows/contacts/contactPayTransition"
-import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
+} from "@zkmoney/wallet-features/flows/contacts/contactPayTransition"
+import { recipientNotUpgradedCopy } from "@zkmoney/wallet-features/migration/upgradeCopy"
+import { useUserFlowActive } from "@zkmoney/wallet-features/flows/operations/useOperations"
+import { useActionVerdict } from "@zkmoney/wallet-features/flows/useActionGate"
 import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
-import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
+import { sendLimitError } from "@zkmoney/wallet-features/limits/withdrawalLimit"
 import { useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
-import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
+import copy from "@zkmoney/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
 
 /** Send to / request from a contact as a modal over the page it was opened from: amount →

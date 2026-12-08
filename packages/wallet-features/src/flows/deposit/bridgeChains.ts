@@ -35,7 +35,7 @@ import {
   type UsdValuation,
   type DepositTokenOption,
   type Page,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { coinFigure, usdFigure } from "../../format"
 import { groupedCents } from "../../groupedCents"
 

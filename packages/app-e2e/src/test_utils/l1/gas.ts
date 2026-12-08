@@ -1,8 +1,8 @@
 import { HISTORICAL_BLOCK_COUNT } from '@aztec-labs/ethereum/l1-tx-utils';
 import { sleep } from '@aztec-labs/foundation/sleep';
 
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { MockV3AggregatorAbi } from '@obsidion/l1-contracts/abis/MockV3Aggregator.js';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
+import { MockV3AggregatorAbi } from '@zkmoney/l1-contracts/abis/MockV3Aggregator.js';
 import type { Address } from 'viem';
 
 import type { AppRollupRoot } from '../rollup/rollup_setup.js';

@@ -9,25 +9,25 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import { WEI_PER_ETH, gasCostInToken } from '@obsidion/app-client/l1_operation_quote.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
-import { setSweepGasCeiling } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
-import { type ForwardingTableFactoryFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { broadcastL1Operation } from '@zkmoney/app-client/broadcaster.js';
+import { WEI_PER_ETH, gasCostInToken } from '@zkmoney/app-client/l1_operation_quote.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
+import { DepositSubsidyAbi } from '@zkmoney/l1-contracts/abis/DepositSubsidy.js';
+import { setSweepGasCeiling } from '@zkmoney/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { type ForwardingTableFactoryFees } from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { updateRegistrationController } from '@zkmoney/l1-contracts/name_registry.js';
 import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-} from '@obsidion/l1-contracts/sipa_sweep_operation.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
-import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
+} from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@zkmoney/oxide-relayer/index.js';
+import { deriveRecoveryCommitment } from '@zkmoney/resolver-lib/resolution.js';
 import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http, parseGwei } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

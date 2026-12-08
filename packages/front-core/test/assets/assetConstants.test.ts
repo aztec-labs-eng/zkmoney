@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/sdk"
+import { Network } from "@zkmoney/sdk"
 import { resolveAssetConstants } from "../../src/assets"
 
 describe("resolveAssetConstants", () => {

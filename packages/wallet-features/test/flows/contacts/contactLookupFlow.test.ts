@@ -5,7 +5,7 @@ import {
   type Contact,
   type RecordSet,
   type StoredContact,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { openContactLookupFlow } from "../../../src/flows/contacts/contactLookupFlow"
 
 const alice: StoredContact = { id: "1", name: "Alice", tag: "alice", address: "0xalice" }

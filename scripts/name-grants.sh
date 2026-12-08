@@ -238,4 +238,4 @@ echo "name-grants: running $PNPM_SCRIPT against $TARGET" >&2
 cd "$REPO_ROOT"
 DATABASE_URL="$LOCAL_DATABASE_URL" \
   ENS_DOMAIN="$ENS_DOMAIN" \
-  pnpm --silent --filter @obsidion/account-service "$PNPM_SCRIPT" -- "${GRANT_ARGS[@]}"
+  pnpm --silent --filter @zkmoney/account-service "$PNPM_SCRIPT" -- "${GRANT_ARGS[@]}"

@@ -7,8 +7,8 @@ import {
   type Page,
   type Session,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { linkWithdrawalIdentity, type PaylinkExitDeps } from "./paylinkExit"
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"

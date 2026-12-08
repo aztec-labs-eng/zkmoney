@@ -9,8 +9,8 @@ import {
   CONFIG_STORAGE_KEY_PREFIX,
   LOCAL_CONFIG_DEFAULTS,
   type LocalConfig,
-} from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
+} from "@zkmoney/core/constants"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   memoryStore,
   TICKET_SIGNUP_PREFIX,
@@ -18,12 +18,12 @@ import {
   type Database,
   type ReadonlyStore,
   type Write,
-} from "@obsidion/front-core"
-import type { PasskeyEnvironment } from "@obsidion/passkey-web"
+} from "@zkmoney/front-core"
+import type { PasskeyEnvironment } from "@zkmoney/passkey-web"
 import {
   UNRESOLVED_PAYMENTS_KEY,
   type UnresolvedPayments,
-} from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
+} from "@zkmoney/wallet-features/flows/requests/unresolvedPayment"
 import { carryLocalPrefs } from "./storageMigrations/localPrefs"
 import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
 import { flagOlderNonDiscoverable } from "./storageMigrations/passkeyMapNonDiscoverable"

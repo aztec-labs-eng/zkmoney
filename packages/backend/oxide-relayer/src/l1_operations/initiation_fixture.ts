@@ -13,8 +13,8 @@ import {
   L1OperationCondition,
   encodeL1OperationCalldata,
   l1OperationEventSelector,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { encodePlainWithdrawalPayload } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { encodePlainWithdrawalPayload } from '@zkmoney/l1-contracts/plain_withdrawal_executor.js';
 import { type PortalDomain, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,

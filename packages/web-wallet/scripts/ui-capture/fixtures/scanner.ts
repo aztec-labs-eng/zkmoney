@@ -5,8 +5,8 @@ import {
   buildHandshakeLink,
   deriveBootstrapKey,
   encodeInline,
-} from "@obsidion/front-core"
-import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { decodePaylinkInline, encodePaylinkInline } from "@zkmoney/sdk"
 import { captureSession } from "./control"
 import { captureClaimFragment, entryPath } from "./data"
 import { seedRegistration } from "./registration-seed"

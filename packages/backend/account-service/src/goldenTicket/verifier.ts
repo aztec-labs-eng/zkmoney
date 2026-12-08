@@ -8,8 +8,8 @@ import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { defaultFetch } from "@aztec-labs/foundation/json-rpc/client"
 import { createAztecNodeClient } from "@aztec-labs/stdlib/interfaces/client"
 import type { Address, Hex } from "viem"
-import type { ArtifactPinResolverInput } from "@obsidion/config-client"
-import { AZTEC_API_KEY_HEADER, GOLDEN_TICKET_VK_BASE64 } from "@obsidion/core/constants"
+import type { ArtifactPinResolverInput } from "@zkmoney/config-client"
+import { AZTEC_API_KEY_HEADER, GOLDEN_TICKET_VK_BASE64 } from "@zkmoney/core/constants"
 import { HttpError } from "../httpError.js"
 
 export interface GoldenTicketConfig {

@@ -8,7 +8,7 @@ import {
   type RecordSet,
   type SipaDeposit,
   type SipaProcessingObserver,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type { DemoMode } from "../dev/demoFlag"
 
 /** Undefined in demo mode, which has no L1 chain to read. */

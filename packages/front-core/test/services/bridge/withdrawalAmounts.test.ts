@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import {
   swapWithdrawalAmounts,
   withdrawalAmounts,

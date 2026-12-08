@@ -1,4 +1,4 @@
-import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_NFC_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_NFC_AAGUID, ZERO_AAGUID } from "@zkmoney/core/constants"
 import { describe, expect, it } from "vitest"
 import { providerNameFor } from "../../src/rules/passkeyProviders.js"
 import {

@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/config-service-host",
+  "name": "@zkmoney/config-service",
   "version": "1.0.0",
   "type": "module",
   "private": true,
@@ -12,7 +12,7 @@
     "validate:features": "tsx src/validateFeatures.ts",
     "check:l1-rpc": "tsx src/checkL1Rpc.ts",
     "generate:sandbox": "tsx src/generateSandboxProfile.ts",
-    "prepare:artifact-release": "pnpm --filter @obsidion/config-client build && tsx src/prepareArtifactRelease.ts",
+    "prepare:artifact-release": "pnpm --filter @zkmoney/config-client build && tsx src/prepareArtifactRelease.ts",
     "publish:profile": "tsx src/publish.ts",
     "publish:features": "tsx src/publishFeatures.ts",
     "migrate:legacy-artifacts": "tsx src/migrateLegacyArtifacts.ts",
@@ -23,8 +23,8 @@
     "@aws-sdk/client-s3": "^3.658.0",
     "@aztec-labs/accounts": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
-    "@obsidion/config-client": "workspace:*",
-    "@obsidion/core": "workspace:*",
+    "@zkmoney/config-client": "workspace:*",
+    "@zkmoney/core": "workspace:*",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "tsx": "^4.19.3",
@@ -32,7 +32,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",

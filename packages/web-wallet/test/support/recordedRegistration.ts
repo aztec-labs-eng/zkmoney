@@ -3,7 +3,7 @@
  * forwarding table, whose registration row names the portal capacity is read from.
  */
 import type { Address, Hex } from "viem"
-import type { SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@zkmoney/sdk"
 import { seedSipaDeposit } from "./sipaDeposits"
 
 export const ORIGINAL_TABLE = "0x7777777777777777777777777777777777777777" as Address

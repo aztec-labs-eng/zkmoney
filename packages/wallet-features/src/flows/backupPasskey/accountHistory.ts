@@ -3,7 +3,7 @@ import {
   type BackupRotationRecord,
   type PreviousMove,
   type SavedRotations,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type {
   MoveForecast,
   MoveRun,

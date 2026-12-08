@@ -1,4 +1,4 @@
-import { ZERO_AAGUID } from "@obsidion/core/constants"
+import { ZERO_AAGUID } from "@zkmoney/core/constants"
 import { describe, expect, it } from "vitest"
 import {
   parseAaguid,

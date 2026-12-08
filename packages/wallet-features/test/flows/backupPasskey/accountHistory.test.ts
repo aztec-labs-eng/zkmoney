@@ -4,7 +4,7 @@
  * event, where its check stands, and what a find offers.
  */
 import { describe, expect, it } from "vitest"
-import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-core/headless"
+import type { BackupRotationPhase, BackupRotationRecord } from "@zkmoney/front-core/headless"
 import {
   selectAccountHistory,
   selectHeldTotal,

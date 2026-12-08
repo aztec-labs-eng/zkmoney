@@ -11,8 +11,8 @@
  * Readers take them from the page's device store (`deviceKeys.ts`). Only the active tab opens the
  * wallet database, so writes here do not race another tab.
  */
-import { bestEffortSync } from "@obsidion/core/errors"
-import { createTurn, type Database, type Turn } from "@obsidion/front-core"
+import { bestEffortSync } from "@zkmoney/core/errors"
+import { createTurn, type Database, type Turn } from "@zkmoney/front-core"
 import { DEVICE_KEYS, writeDeviceKeys, type DeviceState } from "./deviceKeys"
 import { removeOldWalletKeys } from "./storageMigrations/oldLocalStorage"
 import { removeFromOtherDatabases, walletStoreIsPersistent } from "./walletStorage"

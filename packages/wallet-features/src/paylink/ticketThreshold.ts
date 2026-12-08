@@ -1,4 +1,4 @@
-import { isBaseUnits } from "@obsidion/core/constants"
+import { isBaseUnits } from "@zkmoney/core/constants"
 
 /**
  * Whether a link's note may start a new ticket signup. `unknown` is an amount or threshold not read

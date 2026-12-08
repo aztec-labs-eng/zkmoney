@@ -15,9 +15,9 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   buildDepositIntent,
   deriveSelfSipaSecret,
@@ -26,8 +26,8 @@ import {
   isIntentGeneration,
   readDepositSIPAImplementation,
   selfSipaNonce,
-} from "@obsidion/sdk"
-import { sipaFactoryFor, sipaGenerations } from "@obsidion/core/oxide"
+} from "@zkmoney/sdk"
+import { sipaFactoryFor, sipaGenerations } from "@zkmoney/core/oxide"
 import { logger } from "../utils/logger"
 
 import {

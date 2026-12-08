@@ -1,6 +1,6 @@
 /** Where an open registration stands while its deposit is owed, and whether its tag settles there. */
-import { registrationFloor } from "@obsidion/core/constants"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import { registrationFloor } from "@zkmoney/core/constants"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import { depositOwed, fundsIn, type RegistrationStage } from "../../core/services/registration"
 import { registrationNeedsRefund } from "../../oxide/registrationRefunds"
 import {

@@ -1,6 +1,6 @@
 /** The contact pay screen's state: who it pays or asks, whether they can be paid, and its step. */
-import type { ErrorCode } from "@obsidion/core/errors"
-import type { Contact } from "@obsidion/front-core/headless"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import type { Contact } from "@zkmoney/front-core/headless"
 import type { PayStage } from "./contactPay"
 
 /**

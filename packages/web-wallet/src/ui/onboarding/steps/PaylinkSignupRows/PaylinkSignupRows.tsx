@@ -1,8 +1,8 @@
 import { formatUnits } from "viem"
-import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
+import { ConfirmationSheetDetailRow } from "@zkmoney/design-system"
+import type { PaylinkSignupQuote } from "@zkmoney/wallet-features/paylink/paylinkSignupQuote"
 import { DEPOSIT_TERMS_PENDING } from "../../../deposit/DepositTermsRows/DepositTermsRows"
-import copy from "@obsidion/wallet-features/onboarding/steps/PaylinkSignupRows/PaylinkSignupRows.copy"
+import copy from "@zkmoney/wallet-features/onboarding/steps/PaylinkSignupRows/PaylinkSignupRows.copy"
 
 /** `0.50 DAI`: at least cents, and every digit a fee carries beyond them. */
 function centsAmount(amount: bigint, decimals: number, symbol: string): string {

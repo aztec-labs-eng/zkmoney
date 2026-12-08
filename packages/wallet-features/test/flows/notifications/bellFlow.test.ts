@@ -8,7 +8,7 @@ import {
   openDatabase,
   type NotificationEvent,
   type NotificationSources,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { bell } from "../../../src/notifications/notifications"
 import { openBellFlow, type NotificationScope } from "../../../src/flows/notifications/bellFlow"
 

@@ -7,7 +7,7 @@ import {
   L1OperationCondition,
   L1_OPERATION_BROADCAST_TIERS,
   MAX_L1_OPERATION_CALLDATA_BYTES,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { describe, expect, it, type Mock, vi } from 'vitest';
 

@@ -7,7 +7,7 @@
  * passkey's user handle is read in `enterBackupByHandle.test.ts`.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
+import type { AnchorTier, CandidateProbe } from "@zkmoney/front-core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { committed, pageOver, testPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -33,9 +33,9 @@ import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import type { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+  "@zkmoney/wallet-features/flows/onboarding/oxideOnboarding"
 )
-const { credentialIdToMetadata } = await import("@obsidion/front-core")
+const { credentialIdToMetadata } = await import("@zkmoney/front-core")
 
 /** A laptop whose browser labels a cross-device answer as its own, or one that does not. */
 const laptopOver = (ceremony: FakePasskeyCeremony, misreportsCrossDevice: boolean) =>

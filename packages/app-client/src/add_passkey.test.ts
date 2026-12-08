@@ -1,10 +1,10 @@
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import type { AuthKeyEntry } from '@obsidion/l1-contracts/account.js';
-import { CANONICAL_ENTRY_POINT_V08, packU128LimbsToBytes32 } from '@obsidion/l1-contracts/entrypoint.js';
-import type { UserRecordArg } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { computeSIPAAddress } from '@obsidion/l1-contracts/sipa_factory.js';
+import type { AuthKeyEntry } from '@zkmoney/l1-contracts/account.js';
+import { CANONICAL_ENTRY_POINT_V08, packU128LimbsToBytes32 } from '@zkmoney/l1-contracts/entrypoint.js';
+import type { UserRecordArg } from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { computeSIPAAddress } from '@zkmoney/l1-contracts/sipa_factory.js';
 
 import { describe, expect, it, vi } from 'vitest';
 import type { Address, Hex, PublicClient } from 'viem';

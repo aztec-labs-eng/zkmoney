@@ -3,28 +3,28 @@
  * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing. With the
  * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer.
  */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import {
   createPortalCapacityStore,
   type PortalCapacityStore,
   type L1TokenBalance,
-} from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import type { PortalCapacitySnapshot } from "@zkmoney/sdk"
 import {
   browserSubmission,
   fundDeposit,
   holdEnds,
   type FundDepositDeps,
   type FundDepositParams,
-} from "@obsidion/wallet-features/flows/deposit/fundDeposit"
-import { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/wallet-features/flows/deposit/fundDeposit"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   isFundingRefusal,
   runFundingPreflight,
-} from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
+} from "@zkmoney/wallet-features/flows/deposit/fundingPreflight"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"

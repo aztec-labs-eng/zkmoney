@@ -8,16 +8,16 @@
  * settled and the anchor named.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { accountRecordEntries, type AccountRecord, type RecoverPasskeyResult } from "@obsidion/sdk"
+import { accountRecordEntries, type AccountRecord, type RecoverPasskeyResult } from "@zkmoney/sdk"
 import {
   recoverySecret,
   type AnchorTier,
   type CandidateProbe,
   type Page,
   type RecoveryLogs,
-} from "@obsidion/front-core"
-import { phoneUnreachable } from "@obsidion/passkey-web"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/front-core"
+import { phoneUnreachable } from "@zkmoney/passkey-web"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/app/signInDeps"
@@ -92,17 +92,17 @@ const installedReader = {
 }
 
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+  "@zkmoney/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const { reusePasskeyAccount } = await import(
-  "@obsidion/wallet-features/flows/identity/passkeyAccount"
+  "@zkmoney/wallet-features/flows/identity/passkeyAccount"
 )
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
 const { gateCancelled, isGateCancelled } = await import(
-  "@obsidion/wallet-features/flows/identity/ceremonyGate"
+  "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 )
 const { deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, memoryStore, readInstalledPasskeyKey } =
-  await import("@obsidion/front-core")
+  await import("@zkmoney/front-core")
 // The real selection, spied so a test can see the stop signal the wait handed it.
 h.readInstalledPasskeyKey.mockImplementation(
   (...[masterKeys, pubkeyCandidates, deps]: Parameters<Page["readInstalledPasskeyKey"]>) =>

@@ -34,8 +34,8 @@ vi.mock("../../src/App", () => ({
     return <div>Wallet ready</div>
   },
 }))
-vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
+vi.mock("@zkmoney/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createNode: () => ({
     getNodeInfo: async () => ({

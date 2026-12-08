@@ -9,9 +9,9 @@ import {
   startRuntime,
   type Contacts,
   type MoveRecord,
-} from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
-import { historicImports } from "@obsidion/wallet-features/flows/migration/historicActivityImport"
+} from "@zkmoney/front-core"
+import type { ObsidionAccount, ObsidionWallet, TokenService } from "@zkmoney/sdk"
+import { historicImports } from "@zkmoney/wallet-features/flows/migration/historicActivityImport"
 import { namespaceOf } from "../../src/session/session"
 import { testCore } from "../support/page"
 import {
@@ -19,7 +19,7 @@ import {
   withdrawalRescan,
   type RescanDeps,
   type RescanToken,
-} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+} from "@zkmoney/wallet-features/flows/withdraw/withdrawGateway"
 import { burn, feedOf, HOUR, NOW } from "../../../front-core/test/engine/feedFixtures"
 import { flush, later, onceSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
 

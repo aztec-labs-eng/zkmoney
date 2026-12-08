@@ -99,7 +99,7 @@ async function main() {
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim()
   const cssHash = createHash("sha256").update(await readFile(path.join(walletDir, "src/ui/shell/shell.css"))).digest("hex")
   const require = createRequire(path.join(walletDir, "package.json"))
-  for (const dependency of ["@obsidion/core/constants", "@obsidion/sdk", "@obsidion/front-core", "@obsidion/config-client"]) {
+  for (const dependency of ["@zkmoney/core/constants", "@zkmoney/sdk", "@zkmoney/front-core", "@zkmoney/config-client"]) {
     try { require.resolve(dependency) }
     catch { throw new Error(`Missing build output for ${dependency}. Build the workspace dependencies before running ui:capture (see scripts/ui-capture/README.md).`) }
   }

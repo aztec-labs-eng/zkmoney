@@ -1,12 +1,12 @@
 import { useRef } from "react"
-import { useStore } from "@obsidion/front-core/react"
-import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
+import { useStore } from "@zkmoney/front-core/react"
+import { Card, PrimaryGradientButton } from "@zkmoney/design-system"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { ANALYTICS_CONSENT_COPY } from "../../../lib/analytics"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
-import { isTagPresentationPending } from "@obsidion/front-core"
-import copy from "@obsidion/wallet-features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.copy"
+import { isTagPresentationPending } from "@zkmoney/front-core"
+import copy from "@zkmoney/wallet-features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.copy"
 import { useDomEffect } from "../../parts/useDomEffect"
 
 /** Asks once, in the wallet, after onboarding ends: the identity holds no pending tag. */

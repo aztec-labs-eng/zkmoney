@@ -2,36 +2,36 @@
 import { testErrors } from "../../support/errors"
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
+import { isPasskeyCancelled } from "@zkmoney/passkey-web"
 import {
   passThroughScreener,
   type BalanceView,
   type SwapQuote,
   type WithdrawalQuoteState,
   type SwapKey,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   openWithdrawFlow,
   withdrawInitial,
   type SentRecord,
   type WithdrawFlowDeps,
   type WithdrawInputs,
-} from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
-import type { WithdrawState } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
+} from "@zkmoney/wallet-features/flows/withdraw/withdrawScreenFlow"
+import type { WithdrawState } from "@zkmoney/wallet-features/flows/withdraw/withdrawTransition"
 import {
   bridgeOutDecimals,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutChain,
-} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+} from "@zkmoney/wallet-features/flows/withdraw/bridgeOutQuote"
+import type { WithdrawStage } from "@zkmoney/wallet-features/flows/withdraw/withdrawGateway"
 import {
   selectWithdrawQuote,
   type WithdrawPlan,
   type WithdrawQuotes,
-} from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
+} from "@zkmoney/wallet-features/flows/withdraw/withdrawQuoteView"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
 import { testPlatform, testWagmi } from "../../support/page"
 import { answered, testQuery } from "../../support/query"

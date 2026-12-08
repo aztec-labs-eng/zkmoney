@@ -6,7 +6,7 @@
  * against a real RPC. Run it on two checkouts to compare pipelines; the storage a run leaves can seed
  * the other's "previous storage" layout.
  *
- *   pnpm --filter @obsidion/front-core bench:sipa
+ *   pnpm --filter @zkmoney/front-core bench:sipa
  *
  * Env: SIPA_BENCH_LATENCY_MS (200), SIPA_BENCH_DEPOSITS (25), SIPA_BENCH_LABEL, SIPA_BENCH_OUT (JSON
  * results), SIPA_BENCH_STATE_OUT (storage after the fresh-device run), SIPA_BENCH_STATE_IN (storage
@@ -38,7 +38,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 const LATENCY_MS = Number(process.env.SIPA_BENCH_LATENCY_MS ?? 200)
 const DEPOSITS = Number(process.env.SIPA_BENCH_DEPOSITS ?? 25)
@@ -46,8 +46,8 @@ const LABEL = process.env.SIPA_BENCH_LABEL ?? "this checkout"
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const l2 = vi.hoisted(() => ({ calls: 0, events: [] as unknown[] }))
-vi.mock("@obsidion/sdk", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@obsidion/sdk")>()
+vi.mock("@zkmoney/sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@zkmoney/sdk")>()
   return {
     ...actual,
     // The PXE's private-event read: one node round trip.
@@ -59,8 +59,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   }
 })
 
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { computeStealthRecipientHash } from "@obsidion/sdk"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
+import { computeStealthRecipientHash } from "@zkmoney/sdk"
 import { openDatabase, type Database } from "../src/engine/store/database"
 import { memoryBackend } from "../src/engine/store/memoryBackend"
 import { createSipaDeposits, type SipaDeposits } from "../src/engine/deposits/sipaDeposits"

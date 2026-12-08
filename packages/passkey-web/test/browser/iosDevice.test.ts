@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { GPM_AAGUID, APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
+import { GPM_AAGUID, APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@zkmoney/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type DevicePosture,

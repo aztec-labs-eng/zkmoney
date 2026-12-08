@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { Modal } from "../parts/Modal"
-import { GradientText } from "@obsidion/web-ds"
+import { GradientText } from "@zkmoney/design-system"
 import { CornerButton } from "../parts/flow/CornerButton/CornerButton"
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
 import { shortL1Addr } from "../parts/format"

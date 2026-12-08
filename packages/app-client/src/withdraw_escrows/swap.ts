@@ -7,7 +7,7 @@ import {
   encodeSwapEscrowArgs,
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddress,
-} from '@obsidion/l1-contracts/swap_on_withdraw.js';
+} from '@zkmoney/l1-contracts/swap_on_withdraw.js';
 
 import type { PublicClient } from 'viem';
 

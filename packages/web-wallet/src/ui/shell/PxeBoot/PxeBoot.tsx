@@ -1,5 +1,5 @@
-import type { Session } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import type { Session } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import type { ReactNode } from "react"
 import { useLocation } from "react-router-dom"
 import { createContext, useContext, useMemo } from "react"

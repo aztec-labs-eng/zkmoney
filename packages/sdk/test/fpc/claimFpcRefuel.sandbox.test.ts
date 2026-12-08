@@ -27,8 +27,8 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContract, parseEventLogs, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
-import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
-import { L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
+import { ClaimFPCContract, claimFpcRefuelGas } from "@zkmoney/contracts"
+import { L1_RPC_URL as CORE_L1_RPC_URL } from "@zkmoney/core/constants"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import {
   claimFpcRefuelFee,

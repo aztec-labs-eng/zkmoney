@@ -9,8 +9,8 @@ import {
   withdrawalWait,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
-} from "@obsidion/front-core/headless"
-import { predictSwapEscrow } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { predictSwapEscrow } from "@zkmoney/sdk"
 import chainsCopy from "../../src/chains.copy"
 import { fmt } from "../../src/fmt"
 import { unswappableCopy } from "../../src/withdraw/unswappableCopy"

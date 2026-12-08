@@ -19,7 +19,7 @@ import {
   liveStore,
   memoryStore,
   permittedAccount,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type {
   ConnectedWallet,
   Contact,
@@ -28,15 +28,15 @@ import type {
   L1WalletView,
   PlatformErrors,
   ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   disconnect as wagmiDisconnect,
   getAccount,
   switchChain as wagmiSwitchChain,
   watchAccount,
 } from "wagmi/actions"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
+import { walletChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 

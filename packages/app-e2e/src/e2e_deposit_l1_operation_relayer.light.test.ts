@@ -9,12 +9,12 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
-import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
+import { broadcastL1Operation } from '@zkmoney/app-client/broadcaster.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { SIPAAbi } from '@zkmoney/l1-contracts/abis/SIPA.js';
+import { computeL1OperationId } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@zkmoney/oxide-relayer/index.js';
+import { deriveRecoveryCommitment } from '@zkmoney/resolver-lib/resolution.js';
 import { type Address, type PublicClient, createPublicClient, getContract, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';

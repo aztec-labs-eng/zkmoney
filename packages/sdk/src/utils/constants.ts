@@ -1,15 +1,15 @@
 // Backward-compat re-export shim.
 //
-// The canonical home for shared constants is `@obsidion/core/constants`.
+// The canonical home for shared constants is `@zkmoney/core/constants`.
 // This module retains only the SDK-local constants whose consumers are
 // SDK-internal (and so don't meet the cross-cutting bar for core).
 //
-// New code should import directly from `@obsidion/core/constants` where possible.
+// New code should import directly from `@zkmoney/core/constants` where possible.
 
 import type { WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 
-export * from "@obsidion/core/constants"
+export * from "@zkmoney/core/constants"
 
 // ── SDK-local: stays in SDK ──────────────────────────────────────────
 

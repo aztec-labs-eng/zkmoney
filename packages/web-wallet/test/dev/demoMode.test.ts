@@ -8,9 +8,9 @@
  * Each test re-imports the module graph: the front-core stores are singletons that cache their
  * loaded records, so two scenarios in one graph would see each other's rows.
  */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PaylinkTransaction } from "@obsidion/front-core"
+import type { PaylinkTransaction } from "@zkmoney/front-core"
 import type { Hex } from "viem"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { Page } from "../../src/app/sessionDeps"
@@ -110,7 +110,7 @@ beforeEach(async () => {
 /** The open session's withdrawals, once its migration is saved. */
 /** The session's deposit records, once loaded. */
 async function depositRecords() {
-  const { loadRecords } = await import("@obsidion/front-core")
+  const { loadRecords } = await import("@zkmoney/front-core")
   return [...(await loadRecords(seededSession().sipaDeposits.view))]
 }
 
@@ -207,7 +207,7 @@ async function entered() {
 
 /** An entered identity in the open wallet database, as a real wallet saves it, and its reader. */
 async function saveAlice() {
-  const { openDatabase, readIdentity, stageIdentity } = await import("@obsidion/front-core")
+  const { openDatabase, readIdentity, stageIdentity } = await import("@zkmoney/front-core")
   const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
   const { namespaceOf } = await import("../../src/session/session")
   const db = openDatabase(opfsBackend)
@@ -229,7 +229,7 @@ describe("seeded session", () => {
       globalThis.fetch = fetchBefore
       window.history.replaceState({}, "", "/?demo=onboarding")
       await seed("onboarding")
-      const { loadDepositTokens } = await import("@obsidion/front-core")
+      const { loadDepositTokens } = await import("@zkmoney/front-core")
       const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
       expect(seededSession().identity.get().value).toBeNull()
       expect(window.ethereum).toBe(provider)
@@ -278,7 +278,7 @@ describe("seeded session", () => {
 
   it("seeds the named balance the home figure hydrates from", async () => {
     await seed("fresh")
-    const { loadRecords, selectEntry } = await import("@obsidion/front-core")
+    const { loadRecords, selectEntry } = await import("@zkmoney/front-core")
     const { DEMO_BALANCE_RAW, DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import(
       "../../src/dev/demoFixtures"
     )
@@ -293,7 +293,7 @@ describe("seeded session", () => {
 
   it("seeds the empty scenario with a known zero balance and no transactions", async () => {
     await seed("empty")
-    const { loadRecords, selectEntry } = await import("@obsidion/front-core")
+    const { loadRecords, selectEntry } = await import("@zkmoney/front-core")
     const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../../src/dev/demoFixtures")
     const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
     const { balanceStore } = seededSession()
@@ -352,7 +352,7 @@ describe("existing wallet guard", () => {
     window.history.replaceState({}, "", "/?demo=recovery")
     await bootConfig()
     const { WebPasskeyIdentityMap } = await import("../../src/platform/auth/WebPasskeyIdentityMap")
-    const { openDatabase } = await import("@obsidion/front-core")
+    const { openDatabase } = await import("@zkmoney/front-core")
     const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
     // Half-onboarded: the passkey exists and holds the account key, the handle never landed. The
     // identity record alone would read this origin as empty and seed over a real wallet's key.
@@ -393,7 +393,7 @@ describe("recovery scenario", () => {
 
   it("covers every branch of the recovery affordance", async () => {
     await seed("recovery")
-    const { recoveryReasonFor } = await import("@obsidion/front-core")
+    const { recoveryReasonFor } = await import("@zkmoney/front-core")
     const records = await depositRecords()
     expect(records).toHaveLength(7)
     // d1 under the fee floor, d2 stuck, d3 too young, d4 recovered, d5 claimed, d7 has a self-sweep
@@ -411,7 +411,7 @@ describe("recovery scenario", () => {
 
   it("stamps the fee on every funded deposit, as the sync writes it", async () => {
     await seed("recovery")
-    const { depositAmounts } = await import("@obsidion/front-core")
+    const { depositAmounts } = await import("@zkmoney/front-core")
     const { DEMO_DEPOSIT_FEE } = await import("../../src/dev/fakeL1Rpc")
     // The gross amount and the fee are written together the moment the funding read lands, so a
     // funded record carrying only one of them is a shape the sync cannot produce.
@@ -423,7 +423,7 @@ describe("recovery scenario", () => {
 
   it("offers the self-sweep exactly where the sweep can still land", async () => {
     await seed("recovery")
-    const { canSelfSweep } = await import("@obsidion/front-core")
+    const { canSelfSweep } = await import("@zkmoney/front-core")
     // Only d2: d1/d8 are unsweepable, d3 is young, d4/d5 are settled, d7 is submitted.
     expect(bySeed(await depositRecords(), (r) => canSelfSweep(r, Date.now()))).toEqual([
       false,
@@ -438,7 +438,7 @@ describe("recovery scenario", () => {
 
   it("carries the manifest surface the sweep binds its CREATE2 args to", async () => {
     await seed("recovery")
-    const { sweepManifestFrom } = await import("@obsidion/front-core")
+    const { sweepManifestFrom } = await import("@zkmoney/front-core")
     const tuple = await seeded.chain.oxideTuple.read()
     // Thin fixtures would fail here, naming the field — not at the wallet prompt.
     expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
@@ -447,7 +447,7 @@ describe("recovery scenario", () => {
   it("derives each recovery address from the record's own secret", async () => {
     await seed("recovery")
     const { Fr } = await import("@aztec-labs/aztec.js/fields")
-    const { deriveRecoveryAddress } = await import("@obsidion/sdk")
+    const { deriveRecoveryAddress } = await import("@zkmoney/sdk")
     const { demoStealthKey } = await import("../../src/dev/demoFixtures")
 
     const records = await depositRecords()
@@ -512,7 +512,7 @@ describe("activity scenario", () => {
 
   it("writes a sender tag, never an address, on every receive", async () => {
     await seed("activity")
-    const { validateAddress } = await import("@obsidion/front-core")
+    const { validateAddress } = await import("@zkmoney/front-core")
     const rows = (await seededSession().transfers.all()).filter(
       (tx) => tx.action === "receive",
     ) as { from?: string; senderL2Address?: string }[]
@@ -534,11 +534,11 @@ describe("activity scenario", () => {
 
   it("seeds a creator link row for every recovery the detail modal can offer", async () => {
     await seed("activity")
-    const { paylinkStatusFor } = await import("@obsidion/front-core")
-    const { creatorLinkAction } = await import("@obsidion/front-core")
+    const { paylinkStatusFor } = await import("@zkmoney/front-core")
+    const { creatorLinkAction } = await import("@zkmoney/front-core")
     const { DEMO_L2_ADDRESS } = await import("../../src/dev/demoFixtures")
 
-    const { linkedActivity } = await import("@obsidion/front-core")
+    const { linkedActivity } = await import("@zkmoney/front-core")
     const { transfers, paylinks, operations } = seededSession()
     const rows = (await linkedActivity(transfers, paylinks, operations)).filter(
       (tx) => tx.action === "Pay To Email",
@@ -577,10 +577,10 @@ describe("activity scenario", () => {
   it("seeds a deposit for every phase and exit affordance the feed can show", async () => {
     await seed("activity")
     const { depositAmounts, isSettledSipaPhase, isUnfundedSipaDeposit } = await import(
-      "@obsidion/front-core"
+      "@zkmoney/front-core"
     )
-    const { recoveryReasonFor } = await import("@obsidion/front-core")
-    const { canSelfSweep } = await import("@obsidion/front-core")
+    const { recoveryReasonFor } = await import("@zkmoney/front-core")
+    const { canSelfSweep } = await import("@zkmoney/front-core")
     const { DEMO_TX_AMOUNT_CAP } = await import("../../src/dev/fakeL1Rpc")
     const records = await depositRecords()
 
@@ -654,7 +654,7 @@ describe("activity scenario", () => {
   it("completes every post-mine withdrawal with what the mined event and the tracker write", async () => {
     await seed("activity")
     const { getAddress, parseUnits } = await import("viem")
-    const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
+    const { WITHDRAW_RELAYER_TIP } = await import("@zkmoney/core/constants")
     const records = (await withdrawalStore()).list.get().records
 
     // The burn's gross and its relayer tip are fixed when it is built, so a pre-mine row carries
@@ -679,7 +679,7 @@ describe("activity scenario", () => {
 
   it("offers each stalled-withdrawal action exactly where it applies", async () => {
     await seed("activity")
-    const { canSelfFinalizeWithdrawal, isWithdrawalDelayed } = await import("@obsidion/front-core")
+    const { canSelfFinalizeWithdrawal, isWithdrawalDelayed } = await import("@zkmoney/front-core")
     const records = (await withdrawalStore()).list.get().records
 
     // wdraw_demo_7 alone: proven on L2, past the delay threshold, nothing submitted for it.
@@ -704,7 +704,7 @@ describe("activity scenario", () => {
     const { identity } = seededSession()
     await identity.ready
     expect(identity.get().value?.claimedAt).toBeLessThanOrEqual(pageNow())
-    const { WITHDRAWAL_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
+    const { WITHDRAWAL_SUBMIT_TIMEOUT_MS } = await import("@zkmoney/front-core")
     const store = await withdrawalStore()
     const failed = await store.failInterrupted(pageNow(), WITHDRAWAL_SUBMIT_TIMEOUT_MS)
     expect(failed.map((r) => r.localId)).toEqual(["wdraw_demo_9"])
@@ -712,7 +712,7 @@ describe("activity scenario", () => {
 
   it("fails the interrupted submission on hydration and leaves the live one proving", async () => {
     await seed("activity")
-    const { WITHDRAWAL_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
+    const { WITHDRAWAL_SUBMIT_TIMEOUT_MS } = await import("@zkmoney/front-core")
     const store = await withdrawalStore()
 
     const failed = await store.failInterrupted(Date.now(), WITHDRAWAL_SUBMIT_TIMEOUT_MS)
@@ -798,7 +798,7 @@ describe("fake L1", () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
     const { createPublicClient, custom, erc20Abi } = await import("viem")
-    const { loadDepositTokens } = await import("@obsidion/front-core")
+    const { loadDepositTokens } = await import("@zkmoney/front-core")
     const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../../src/dev/fakeL1Rpc")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
 
@@ -827,7 +827,7 @@ describe("fake L1", () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
     const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
-    const { loadDepositTokens } = await import("@obsidion/front-core")
+    const { loadDepositTokens } = await import("@zkmoney/front-core")
     const { DEMO_DEPOSIT_FEE, DEMO_TX_AMOUNT_CAP, DEMO_TOKEN_DECIMALS } = await import(
       "../../src/dev/fakeL1Rpc"
     )
@@ -1011,7 +1011,7 @@ describe("withdrawal self-finalize", () => {
   const BURN_TX = `0x${"c7".repeat(32)}` as Hex
 
   const wiring = async () => {
-    const { resolveWithdrawalWiring } = await import("@obsidion/front-core")
+    const { resolveWithdrawalWiring } = await import("@zkmoney/front-core")
     return resolveWithdrawalWiring(await seeded.chain.oxideTuple.read())
   }
 
@@ -1029,7 +1029,7 @@ describe("withdrawal self-finalize", () => {
   it("answers the pre-flight already-released read with false", async () => {
     await seed("activity")
     const { createPublicClient, custom } = await import("viem")
-    const { isWithdrawalSpent } = await import("@obsidion/sdk")
+    const { isWithdrawalSpent } = await import("@zkmoney/sdk")
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
     // No relayer in the demo. The unknown-selector default decodes as `true`, which would abort
@@ -1060,7 +1060,7 @@ describe("withdrawal self-finalize", () => {
     await seed("activity")
     const { injectedWalletChannel } = await import("../../src/session/l1ExitChannels")
     const { selfFinalizeWithdrawal } = await import(
-      "@obsidion/wallet-features/flows/withdraw/selfFinalize"
+      "@zkmoney/wallet-features/flows/withdraw/selfFinalize"
     )
     const { demoFinalizationBuilder } = await import("../../src/dev/demoFinalization")
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
@@ -1104,7 +1104,7 @@ describe("withdrawal self-finalize", () => {
     // Only the tracker's own release read may write `done`.
     expect(patched.phase).toBe("finalizing_l1")
     // The affordance withdraws the moment the finalization is in flight.
-    const { canSelfFinalizeWithdrawal } = await import("@obsidion/front-core")
+    const { canSelfFinalizeWithdrawal } = await import("@zkmoney/front-core")
     expect(canSelfFinalizeWithdrawal(patched, Date.now())).toBe(false)
   })
 })

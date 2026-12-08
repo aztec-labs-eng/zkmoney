@@ -15,7 +15,7 @@ import {
   type FpcRefuelService,
   type FpcRefuelTarget,
   type RefuelDeposit,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Hex, PublicClient } from "viem"
 import { logger } from "../../utils/logger"
 import type { FpcRefuelCursor } from "./fpcRefuelCursors"

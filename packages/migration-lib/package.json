@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/migration-lib",
+  "name": "@zkmoney/migration-lib",
   "version": "0.0.0",
   "private": true,
   "description": "The versioned protocol between the inter-rollup migration tests and a source runner, the source list and the artifact checks",
@@ -20,7 +20,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^22.19.6",
     "typescript": "5.7.3",
     "vitest": "^4.1.12"

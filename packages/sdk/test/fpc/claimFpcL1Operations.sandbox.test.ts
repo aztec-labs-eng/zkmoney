@@ -4,12 +4,12 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract, type ContractBase } from "@aztec-labs/aztec.js/contracts"
 import { keccak256, toBytes, type Hex } from "viem"
-import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
+import { BroadcasterContract, getBroadcasterArtifact } from "@zkmoney/contracts"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
-} from "@obsidion/app-client/broadcaster_calls.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+} from "@zkmoney/app-client/broadcaster_calls.js"
+import { L1OperationCondition } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import { setupTest } from "../utils/helper.js"
 import {
   KIND_BY_ADDRESS,

@@ -16,7 +16,7 @@ import { dirname } from "node:path"
 import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts/schnorr"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
-import type { ContractName } from "@obsidion/core/types"
+import type { ContractName } from "@zkmoney/core/types"
 
 /** Catalog contracts the manifest publishes; each entry's class id comes from that artifact. */
 const CATALOG_ENTRIES = [

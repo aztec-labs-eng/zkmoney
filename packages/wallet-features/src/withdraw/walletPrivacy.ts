@@ -3,7 +3,7 @@ import type {
   L1AddressActivity,
   QueryState,
   WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { localVerdict, withdrawalsTo, type AddressFacts, type DepositFunders } from "./addressFacts"
 import { privacyLevel, privacyRing, type PrivacyLevel, type PrivacyRing } from "./privacyRing"
 

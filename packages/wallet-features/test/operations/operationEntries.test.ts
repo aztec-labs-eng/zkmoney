@@ -5,7 +5,7 @@
  * codes loads with the code its message named, and reads as it did.
  */
 import { describe, expect, it } from "vitest"
-import type { SponsorshipRefusalCode } from "@obsidion/core/errors"
+import type { SponsorshipRefusalCode } from "@zkmoney/core/errors"
 import {
   createOperations,
   encodeRecord,
@@ -13,7 +13,7 @@ import {
   memoryBackend,
   openDatabase,
   type OperationRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { errorCatalog } from "../../src/errorCatalog"
 import copy from "../../src/operations/operation.copy"
 import {

@@ -7,10 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
-import type { AccountKit } from "@obsidion/front-core"
+import type { AccountKit } from "@zkmoney/front-core"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { SwapRoute } from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { stablecoinPayoutMinOut } from "@obsidion/sdk"
+import { SwapRoute } from "@zkmoney/l1-contracts/swap_on_withdraw.js"
+import { stablecoinPayoutMinOut } from "@zkmoney/sdk"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
@@ -67,7 +67,7 @@ const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const { submitFreshAddressWithdrawal } = await import(
-  "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
+  "@zkmoney/wallet-features/flows/withdraw/freshAddressGateway"
 )
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")

@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { ReadonlyStore, Store } from "@obsidion/front-core"
+import { WalletError } from "@zkmoney/core/errors"
+import type { ReadonlyStore, Store } from "@zkmoney/front-core"
 
 /**
  * Whether this page is the active tab: the one tab of the origin that runs the wallet. `pending`

@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest"
 import { handleIncomingRequest, type AutoRespondOptions } from "../src/autoRespond.ts"
-import type { IncomingRequestInput } from "@obsidion/front-core/headless"
+import type { IncomingRequestInput } from "@zkmoney/front-core/headless"
 
 const RESOLVED = {
   status: "resolved" as const,

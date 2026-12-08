@@ -8,21 +8,21 @@ import {
   rotationUserOpHash,
   verifyWebAuthnUserOpSignature,
   RootKeyNotInstalledError,
-} from "@obsidion/sdk"
-import { packU128LimbsToBytes32 } from "@obsidion/l1-contracts/entrypoint.js"
-import type { AddPasskeyIntent } from "@obsidion/l1-contracts/add_passkey_intent.js"
+} from "@zkmoney/sdk"
+import { packU128LimbsToBytes32 } from "@zkmoney/l1-contracts/entrypoint.js"
+import type { AddPasskeyIntent } from "@zkmoney/l1-contracts/add_passkey_intent.js"
 import type {
   AuthKeyEntry,
   R1PublicKeyArg,
   WebAuthnAuthArg,
-} from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/l1-contracts/account.js"
 import {
   MAX_ADD_PASSKEY_CALL_GAS,
   buildAddPasskeySipa,
   type AddPasskeySipa,
-} from "@obsidion/app-client/add_passkey.js"
-import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
-import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_factory.js"
+} from "@zkmoney/app-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@zkmoney/app-client/record_update.js"
+import { computeSIPAAddress } from "@zkmoney/l1-contracts/sipa_factory.js"
 import { slice, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import {

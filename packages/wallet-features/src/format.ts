@@ -1,5 +1,5 @@
 /** Money formatting every front shares: whole cents, dollar figures and coin figures. */
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import { groupedCents } from "./groupedCents"
 
 /** Whole cents, rounded up or down in the token's integer arithmetic. */

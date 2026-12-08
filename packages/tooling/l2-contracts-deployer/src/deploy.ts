@@ -50,7 +50,7 @@ import {
   claimFpcPasswordHash,
   getClaimFpcInstance,
   getBroadcasterArtifact,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
@@ -59,11 +59,11 @@ import {
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
   TESTNET_V6_NODE_URL,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
 import { publicKeyToAddress } from "viem/accounts"
-import { readDomainOwner } from "@obsidion/l1-contracts/name_registry.js"
+import { readDomainOwner } from "@zkmoney/l1-contracts/name_registry.js"
 import type { Hex } from "viem"
 import {
   buildClaimFpcConfig,
@@ -94,7 +94,7 @@ import {
 } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { derivePasswordFpcInstance } from "./fpc/bootstrapPasswordFpc.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
-import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
+import { assertFpcPassword } from "@zkmoney/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
 

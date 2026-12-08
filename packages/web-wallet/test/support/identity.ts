@@ -1,4 +1,4 @@
-import { readIdentity, stageIdentity, type WalletIdentity } from "@obsidion/front-core"
+import { readIdentity, stageIdentity, type WalletIdentity } from "@zkmoney/front-core"
 import { activeNamespace, namespaceOf } from "../../src/session/session"
 import { seedDeviceKeys, testCore, openedTestSession } from "./page"
 

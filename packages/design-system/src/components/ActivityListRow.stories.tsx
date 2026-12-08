@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ActivityListRow } from "@obsidion/web-ds"
+import { ActivityListRow } from "@zkmoney/design-system"
 
 const meta = {
   title: "Rows & Lists/ActivityListRow",

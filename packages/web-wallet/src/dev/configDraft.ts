@@ -1,5 +1,5 @@
-import { featuresUrlOf } from "@obsidion/config-client/features-url"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { featuresUrlOf } from "@zkmoney/config-client/features-url"
+import { bestEffortSync } from "@zkmoney/core/errors"
 import { tabStash, type TabKey } from "../platform/storage/tabStash"
 
 /** The documents the preview editor drafts: the config profile and its features document. */

@@ -1,16 +1,16 @@
-import { Icon, Toast } from "@obsidion/web-ds"
+import { Icon, Toast } from "@zkmoney/design-system"
 import { useCallback, useRef } from "react"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import {
   useOperationsInProgress,
   useTabBoundOperation,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
 import type { TabPlace } from "../../operations/TabLine"
 import {
   openBellFlow,
   type NotificationScope,
-} from "@obsidion/wallet-features/flows/notifications/bellFlow"
+} from "@zkmoney/wallet-features/flows/notifications/bellFlow"
 import {
   NotificationsPanel,
   useNotificationList,
@@ -18,10 +18,10 @@ import {
   useRouteOpener,
   type EntryOpener,
 } from "../NotificationsPanel/NotificationsPanel"
-import copy from "@obsidion/wallet-features/notifications/notifications.copy"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import copy from "@zkmoney/wallet-features/notifications/notifications.copy"
+import { notificationText } from "@zkmoney/wallet-features/flows/notifications/notificationText"
 import { useOpenSession, useSession, useSessionKey } from "../../../session/session"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { acrossBridge } from "@zkmoney/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"

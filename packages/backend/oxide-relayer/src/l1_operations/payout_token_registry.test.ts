@@ -1,8 +1,8 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { Logger } from '@aztec-labs/foundation/log';
 
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { addressKey } from '@zkmoney/watcher-lib/address-key';
 
 import { describe, expect, it } from 'vitest';
 

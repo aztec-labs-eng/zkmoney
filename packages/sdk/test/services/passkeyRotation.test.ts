@@ -5,25 +5,25 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { DepositSubsidyAbi, ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { DepositSubsidyAbi, ForwardingTableAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import {
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
   type AddPasskeyIntent,
-} from "@obsidion/l1-contracts/add_passkey_intent.js"
+} from "@zkmoney/l1-contracts/add_passkey_intent.js"
 import {
   encodeR1UserOpSignature,
   type AuthKeyEntry,
   type R1PublicKeyArg,
-} from "@obsidion/l1-contracts/account.js"
-import { packU128LimbsToBytes32 } from "@obsidion/l1-contracts/entrypoint.js"
-import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
-import { MAX_ADD_PASSKEY_CALL_GAS } from "@obsidion/app-client/add_passkey.js"
-import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
+} from "@zkmoney/l1-contracts/account.js"
+import { packU128LimbsToBytes32 } from "@zkmoney/l1-contracts/entrypoint.js"
+import type { UserRecordArg } from "@zkmoney/l1-contracts/account_metadata_registry.js"
+import { MAX_ADD_PASSKEY_CALL_GAS } from "@zkmoney/app-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@zkmoney/app-client/record_update.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { computeSIPAAddress } from "@zkmoney/l1-contracts/sipa_address.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import {
   ContractFunctionRevertedError,
   decodeFunctionData,

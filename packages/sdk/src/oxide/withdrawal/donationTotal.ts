@@ -1,4 +1,4 @@
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { getAddress, isAddress, parseAbiItem, type Address, type PublicClient } from "viem"
 
 const TRANSFER = parseAbiItem(

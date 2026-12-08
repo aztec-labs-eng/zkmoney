@@ -2,9 +2,9 @@
 /** The past-user modal's flow over a real page query and a wallet Store, with the list and the check standing in. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { createPace } from "@obsidion/core/cadence"
-import { WalletError } from "@obsidion/core/errors"
-import { fixed, memoryStore, queries } from "@obsidion/front-core/headless"
+import { createPace } from "@zkmoney/core/cadence"
+import { WalletError } from "@zkmoney/core/errors"
+import { fixed, memoryStore, queries } from "@zkmoney/front-core/headless"
 import {
   openVerifyPastUserFlow,
   type VerifyDeps,

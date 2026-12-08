@@ -4,16 +4,16 @@
  * prices a plain release's measured gas plus the route, simulated as the portal calls the executor.
  */
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { WalletError } from "@obsidion/core/errors"
-import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { encodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
-import type { CompiledRoute, MultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
-import { calculateMultiStepRemainder } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
+import { WalletError } from "@zkmoney/core/errors"
+import { MultiStepExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { encodeMultiStepPayload } from "@zkmoney/l1-contracts/multi_step/index.js"
+import type { CompiledRoute, MultiStepPayload } from "@zkmoney/l1-contracts/multi_step/index.js"
+import { calculateMultiStepRemainder } from "@zkmoney/app-client/executors/multi_step_withdrawal.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
-} from "@obsidion/app-client/l1_operation_quote.js"
-import { encodeExecutorRelayerPayload } from "@obsidion/l1-contracts/executor.js"
+} from "@zkmoney/app-client/l1_operation_quote.js"
+import { encodeExecutorRelayerPayload } from "@zkmoney/l1-contracts/executor.js"
 import {
   BaseError,
   bytesToHex,

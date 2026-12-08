@@ -15,7 +15,7 @@ import {
   type Address,
   type PublicClient,
 } from "viem"
-import { extractPinnedOxideEnvTuple, sipaFactoryFor } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple, sipaFactoryFor } from "@zkmoney/core/oxide"
 import {
   isIntentGeneration,
   predictSipaAddress,

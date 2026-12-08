@@ -1,5 +1,5 @@
-import { serviceStatus, type QueryEntry, type Session } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { serviceStatus, type QueryEntry, type Session } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import type { AccountKeys } from "./accountKeys"
 
 type KeysSession = Pick<Session, "contractService" | "wallet" | "identity" | "accountKeys">

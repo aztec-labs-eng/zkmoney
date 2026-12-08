@@ -1,4 +1,4 @@
-import { GlassCircleButton, Icon } from "@obsidion/web-ds"
+import { GlassCircleButton, Icon } from "@zkmoney/design-system"
 import copy from "./CornerButton.copy"
 import styles from "./CornerButton.module.css"
 

@@ -18,33 +18,33 @@ import {
   buildAddPasskeySipa,
   buildAddPasskeySweep,
   findPasskey,
-} from '@obsidion/app-client/add_passkey.js';
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import { fetchSipaEvents, notifySipaRecipient } from '@obsidion/app-client/sipa_events.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { NamePortalAbi } from '@obsidion/l1-contracts/abis/NamePortal.js';
-import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
-import { getAuthKeys, signK1UserOpHash } from '@obsidion/l1-contracts/account.js';
-import { type UserRecordArg, getUserRecord, setUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { setSweepGasCeiling } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
-import { ADD_PASSKEY_SWEEP_FEE, defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
-import { deployAddPasskeySIPAFactory } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
+} from '@zkmoney/app-client/add_passkey.js';
+import { broadcastL1Operation } from '@zkmoney/app-client/broadcaster.js';
+import { fetchSipaEvents, notifySipaRecipient } from '@zkmoney/app-client/sipa_events.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { NamePortalAbi } from '@zkmoney/l1-contracts/abis/NamePortal.js';
+import { NameRegistryAbi } from '@zkmoney/l1-contracts/abis/NameRegistry.js';
+import { getAuthKeys, signK1UserOpHash } from '@zkmoney/l1-contracts/account.js';
+import { type UserRecordArg, getUserRecord, setUserRecord } from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { setSweepGasCeiling } from '@zkmoney/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { ADD_PASSKEY_SWEEP_FEE, defaultForwardingTableFees } from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployNamePortal } from '@zkmoney/l1-contracts/deploy/deploy_name_portal.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { deployOxideAccountFactory } from '@zkmoney/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { deployAddPasskeySIPAFactory } from '@zkmoney/l1-contracts/deploy/deploy_sipa_factory.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
   getAccountNonce,
   getUserOpHash,
   handleOps,
-} from '@obsidion/l1-contracts/entrypoint.js';
+} from '@zkmoney/l1-contracts/entrypoint.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { buildR1InstallUserOp } from '@zkmoney/l1-contracts/r1_install.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@zkmoney/oxide-relayer/index.js';
 import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, getContract, http } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

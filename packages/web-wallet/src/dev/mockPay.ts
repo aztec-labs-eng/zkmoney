@@ -4,11 +4,11 @@
  * wallet, the bridge quotes and the bridge's status.
  */
 import { parseUnits, type Hex } from "viem"
-import type { RequestInlinePacket } from "@obsidion/front-core"
+import type { RequestInlinePacket } from "@zkmoney/front-core"
 import type { WebWalletConfig } from "../config/env"
-import { buildErc20TransferUri } from "@obsidion/wallet-features/eip681"
-import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
-import { holdPayment } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
+import { buildErc20TransferUri } from "@zkmoney/wallet-features/eip681"
+import type { AccountlessResolveResult } from "@zkmoney/wallet-features/flows/requests/accountlessRequest"
+import { holdPayment } from "@zkmoney/wallet-features/flows/requests/unresolvedPayment"
 import { DEMO_L1_TOKEN } from "./fakeL1Rpc"
 import { chainFor, type DemoMock } from "./demoMock"
 import type { PayMockName } from "../app/devRoutes"

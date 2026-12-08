@@ -8,7 +8,7 @@ import type {
   SIPASweep,
   SipaDeposit,
   SipaDeposits,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { signedSchedule, type AskRules } from "./registrationAsk"
 
 type Hex = `0x${string}`

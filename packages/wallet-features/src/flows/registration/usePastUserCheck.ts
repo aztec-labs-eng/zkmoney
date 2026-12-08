@@ -1,5 +1,5 @@
-import { NO_SERVICE, serviceStatus, type Session } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { NO_SERVICE, serviceStatus, type Session } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useMemo } from "react"
 import type { PastUser } from "../../registration/pastUser"
 

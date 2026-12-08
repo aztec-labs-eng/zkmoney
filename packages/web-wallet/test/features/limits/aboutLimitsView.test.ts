@@ -7,9 +7,9 @@ import {
   type CapacityObservation,
   type ProductLimitFacts,
   type SponsorshipFacts,
-} from "@obsidion/wallet-features/limits/aboutLimitsView"
-import { CAPACITY_LOW, CAPACITY_NONE } from "@obsidion/wallet-features/limits/limitsCopy"
-import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
+} from "@zkmoney/wallet-features/limits/aboutLimitsView"
+import { CAPACITY_LOW, CAPACITY_NONE } from "@zkmoney/wallet-features/limits/limitsCopy"
+import * as copy from "@zkmoney/wallet-features/limits/limitsCopy"
 import { LIMIT, grouped } from "../../support/publicLimit"
 
 const E18 = 10n ** 18n

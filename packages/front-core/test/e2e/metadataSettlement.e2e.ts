@@ -7,14 +7,14 @@ import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AZTEC_NODE_URL } from "@obsidion/core/constants"
-import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
-import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { getBootstrapOwner } from "@obsidion/l1-contracts/account.js"
-import { setResolverOperator } from "@obsidion/l1-contracts/account_metadata_registry.js"
-import { MigrationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { readRecordUpdateResult } from "@obsidion/app-client/record_update.js"
+import { AZTEC_NODE_URL } from "@zkmoney/core/constants"
+import type { MigrationFundingBatch } from "@zkmoney/core/types"
+import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@zkmoney/sdk"
+import { SIPAAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { getBootstrapOwner } from "@zkmoney/l1-contracts/account.js"
+import { setResolverOperator } from "@zkmoney/l1-contracts/account_metadata_registry.js"
+import { MigrationExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { readRecordUpdateResult } from "@zkmoney/app-client/record_update.js"
 import {
   createWalletClient,
   erc20Abi,
@@ -120,15 +120,15 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * `two-rollup-deposits` freezes a portal holding only deposits.
  *
  * Runs on the light node (`scripts/run_test.sh test/e2e/metadataSettlement.e2e.ts`), or on `aztec start
- * --local-network` (`pnpm test:e2e:metadata-settlement`), with @obsidion/oxide-relayer built (`pnpm build:front-core`
+ * --local-network` (`pnpm test:e2e:metadata-settlement`), with @zkmoney/oxide-relayer built (`pnpm build:front-core`
  * builds it). The two-rollup modes need the compiled refund circuits
- * (`pnpm --filter @obsidion/oxide-build build:refund-circuits`) and a second rollup on the same L1: with
+ * (`pnpm --filter @zkmoney/oxide-build build:refund-circuits`) and a second rollup on the same L1: with
  * `METADATA_TWO_ROLLUP=1`, the light world's other rollup; on the sandbox, a second local network on its anvil
  * (`destinationRollup.sh` in sandbox-env), with `METADATA_SOURCE_NODE_URL` set to the source rollup's node, and
  * `AZTEC_NODE_URL` and `AZTEC_NODE_ADMIN_URL` to the destination's.
  *
  * `v5-frozen` (`METADATA_V5_SOURCE=1`) migrates from the Oxide v5 release on Aztec 5.2.0. Oxide's pinned source runner
- * runs it on the sandbox's anvil, and the web wallet's v5 bundle (`@obsidion/generation-v5`, built or fetched) reads
+ * runs it on the sandbox's anvil, and the web wallet's v5 bundle (`@zkmoney/generation-v5`, built or fetched) reads
  * and refunds its snapshot in a fresh headless browser after the source node stops. The test makes two deposits for
  * the account's v5 address, which the freeze archive holds. The runner artifact comes from Oxide's private
  * `migration-sources` release through the GitHub REST API, with `GH_TOKEN` or `GITHUB_TOKEN`, or from

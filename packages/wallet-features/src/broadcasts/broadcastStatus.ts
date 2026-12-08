@@ -1,5 +1,5 @@
 /** Where the broadcast of an address that has not landed stands, as its status line reads it. */
-import type { SipaBroadcast } from "@obsidion/front-core/headless"
+import type { SipaBroadcast } from "@zkmoney/front-core/headless"
 
 export type BroadcastStatus =
   | "published"

@@ -51,7 +51,7 @@ test("the web wallet preview dist cache is keyed on the tsconfigs that compile i
 
 test("the v5 generation is verified before it can be saved to the cache", () => {
   const source = action("setup-generation-v5")
-  const check = source.indexOf("run: pnpm --filter @obsidion/generation-v5 check:bundle")
+  const check = source.indexOf("run: pnpm --filter @zkmoney/generation-v5 check:bundle")
   const save = source.indexOf("uses: actions/cache/save@")
   assert.ok(check >= 0 && save >= 0, "the generation check and cache save must exist")
   assert.ok(check < save, "a failed check must prevent caching the bundle")

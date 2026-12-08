@@ -1,4 +1,4 @@
-import { QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import { QueueStatus, TokenActionEnum } from "@zkmoney/core/constants"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../types/transactions"
 import type { OnNetwork } from "../../types/networkStamp"
 import { normalizeTag } from "../../utils/normalizeTag"

@@ -1,10 +1,10 @@
 /** The external-wallet pay sheet: which sheet opens, a pay click that waits on a wallet, and the amounts. */
 import { describe, expect, it } from "vitest"
-import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import type { RequestInlinePacket } from "@zkmoney/front-core/headless"
 import { openPayFlow, type PayInputs } from "../../../src/flows/requests/payFlow"
 import { payFixedAmounts, payStart, payTransition } from "../../../src/flows/requests/payTransition"
 import type { PayStart } from "../../../src/requests/payStart"
-import type { ConnectedWallet, L1Wallet } from "@obsidion/front-core/headless"
+import type { ConnectedWallet, L1Wallet } from "@zkmoney/front-core/headless"
 
 const WALLET: ConnectedWallet = { account: `0x${"ee".repeat(20)}`, chainId: 1, walletName: "Rabby" }
 

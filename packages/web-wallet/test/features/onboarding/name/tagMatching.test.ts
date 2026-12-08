@@ -6,14 +6,14 @@
  */
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
-import { composeWireNameHash, resolveLocalTag } from "@obsidion/front-core"
+import { composeWireNameHash, resolveLocalTag } from "@zkmoney/front-core"
 
 import {
   confirmTag,
   reservedTagMatch,
   tagMatches,
   type EnteredClaim,
-} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+} from "@zkmoney/wallet-features/flows/onboarding/tagClaim"
 import { answered } from "../../../support/query"
 
 const DOMAIN = "oxidestaging.eth"

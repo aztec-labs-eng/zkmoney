@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { GlassRowCard, GradientToggle, RowChevron, SettingsRow } from "@obsidion/web-ds"
+import { GlassRowCard, GradientToggle, RowChevron, SettingsRow } from "@zkmoney/design-system"
 
 const meta = {
   title: "Rows & Lists/SettingsRow",

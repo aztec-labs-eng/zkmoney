@@ -10,7 +10,7 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { keccak256, toBytes, type Hex } from "viem"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,

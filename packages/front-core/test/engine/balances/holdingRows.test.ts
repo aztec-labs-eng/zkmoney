@@ -7,7 +7,7 @@ import type {
   Holding,
   OxideBridge,
   SkyEscrowHolding,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import { RATE_SCALE } from "../../../src/core/services/holdings/holdingFigures"
 import type { BalanceEntry } from "../../../src/engine/balances/balances"
 import type { QueryState } from "../../../src/engine/runtime/query"

@@ -17,7 +17,7 @@
 import { recoverAddress } from "viem"
 import type { Hex } from "viem"
 import type { Request } from "express"
-import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
+import { BOOTSTRAP_SIGNATURE_HEADER } from "@zkmoney/core/constants"
 
 import type { CredentialKind, CredentialVerifier } from "./credential.js"
 

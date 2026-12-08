@@ -2,7 +2,7 @@
  * The page's wallet: one PXE per page, over the store the host opened. It boots once the page
  * wants it, so a pay page boots nothing until a screen needs it. A failed boot waits for a reload.
  */
-import type { ContractServiceFactory, ObsidionWallet } from "@obsidion/sdk"
+import type { ContractServiceFactory, ObsidionWallet } from "@zkmoney/sdk"
 import { WalletError } from "../errors"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import { service, type Service } from "./service"

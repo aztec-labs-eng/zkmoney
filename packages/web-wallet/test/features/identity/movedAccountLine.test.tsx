@@ -9,8 +9,8 @@ import { MovedAccountLine } from "../../../src/ui/identity/MovedAccountLine/Move
 import {
   markMovedAccount,
   movedAccountMark,
-} from "@obsidion/wallet-features/flows/identity/movedAccount"
-import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
+} from "@zkmoney/wallet-features/flows/identity/movedAccount"
+import copy from "@zkmoney/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { setIdentity } from "../../support/identity"
 import { seedDeviceKeys, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"

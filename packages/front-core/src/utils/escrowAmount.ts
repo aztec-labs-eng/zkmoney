@@ -1,5 +1,5 @@
 import { parseUnits } from "viem"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 
 /**
  * Parse a user-entered amount string into escrow base units.

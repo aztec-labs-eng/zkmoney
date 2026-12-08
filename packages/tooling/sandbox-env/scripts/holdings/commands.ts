@@ -2,8 +2,8 @@
  * What the `holdings` commands do, over a session. Each reads the engine's Selectors and Queries,
  * and a move changes only through the `Moves` service: a view of the wallet could call the same.
  */
-import { WalletError } from "@obsidion/core/errors"
-import { holdingCatalog, type Holding } from "@obsidion/core/oxide"
+import { WalletError } from "@zkmoney/core/errors"
+import { holdingCatalog, type Holding } from "@zkmoney/core/oxide"
 import {
   derived,
   heldShares,
@@ -18,8 +18,8 @@ import {
   type MoveQuote,
   type MoveRecord,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
-import { nextOperationId } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { nextOperationId } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import type { HoldingsSession } from "./session.js"
 

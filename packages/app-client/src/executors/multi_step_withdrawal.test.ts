@@ -1,8 +1,8 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { decodeMultiStepPayload } from '@obsidion/l1-contracts/multi_step/index.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { decodeMultiStepPayload } from '@zkmoney/l1-contracts/multi_step/index.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 
 import { describe, expect, it } from 'vitest';
 import { zeroAddress } from 'viem';

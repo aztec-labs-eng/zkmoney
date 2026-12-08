@@ -1,6 +1,6 @@
 /** The connect landing's state: the sheet over the contacts directory, and whether an add runs. */
-import type { ErrorCode } from "@obsidion/core/errors"
-import type { Contact } from "@obsidion/front-core/headless"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import type { Contact } from "@zkmoney/front-core/headless"
 import type { ConnectPreview, ConnectPreviewResult } from "./connectReceive"
 
 export type ConnectSheet =

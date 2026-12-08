@@ -1,8 +1,8 @@
 // @vitest-environment node
 // Whether a registration's address waits on its broadcast before the deposit screen offers it.
 import { describe, expect, it } from "vitest"
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
-import type { BroadcastState, PendingRegistrationRecord } from "@obsidion/front-core/headless"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@zkmoney/core/constants"
+import type { BroadcastState, PendingRegistrationRecord } from "@zkmoney/front-core/headless"
 import { selectRegistrationAddressWithheld } from "../../src/registration/registrationAddress"
 
 const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag

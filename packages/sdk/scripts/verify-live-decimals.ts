@@ -23,12 +23,12 @@
  *
  * Run:
  *   SEPOLIA_RPC_URL=<live-rpc> AZTEC_NODE_URL=<testnet-node> OXIDE_PORTAL=<portal> \
- *   pnpm --filter @obsidion/sdk verify-live-decimals
+ *   pnpm --filter @zkmoney/sdk verify-live-decimals
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { extractPinnedOxideEnvTuple, getHardcodedArtifact } from "@obsidion/contracts"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { extractPinnedOxideEnvTuple, getHardcodedArtifact } from "@zkmoney/contracts"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import { createPublicClient, http } from "viem"
 import type { Address } from "viem"
 import { sepolia } from "viem/chains"

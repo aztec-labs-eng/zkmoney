@@ -46,7 +46,7 @@ export function deploySandboxContracts(args: string[], overrides: NodeJS.Process
     .trim()
 
   const require = createRequire(import.meta.url)
-  const cli = require.resolve("@obsidion/l2-contracts-deployer/cli")
+  const cli = require.resolve("@zkmoney/l2-contracts-deployer/cli")
   execFileSync(
     process.execPath,
     [require.resolve("tsx/cli"), cli, "--network", "sandbox", ...passThrough],

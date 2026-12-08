@@ -1,5 +1,5 @@
 import { normalize } from "viem/ens"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 
 /**
  * The X handle alphabet (`A-Za-z0-9_`, folded below) plus `-`, which the wallet's own generated

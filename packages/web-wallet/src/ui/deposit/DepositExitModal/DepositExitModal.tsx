@@ -24,8 +24,8 @@ import {
   settlementToken,
   type RecoveryReason,
   registrationRecordForSipa,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -33,37 +33,37 @@ import {
   Spinner,
   TextField,
   TopNavIconButton,
-} from "@obsidion/web-ds"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+} from "@zkmoney/design-system"
+import { l1ChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../parts/detailRows"
 import { useCopy } from "../../parts/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { PasskeyRefusal } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
-import { openCeremonyGate } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { openCeremonyGate } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
+import { unsweepableCopy } from "@zkmoney/wallet-features/deposit/unsweepableCopy"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProcessingNotice"
-import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
-import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
+import { useSipaProcessing } from "@zkmoney/wallet-features/flows/deposit/useSipaProcessing"
+import { heldDepositLine } from "@zkmoney/wallet-features/deposit/processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
+import { useRowTxAmountCap } from "@zkmoney/wallet-features/flows/token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
-import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+import copy from "@zkmoney/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { fmt } from "../../../lib/fmt"
 import {
   depositExits,
   openDepositExitFlow,
   refusedNote,
   type ExitAction,
-} from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
+} from "@zkmoney/wallet-features/flows/deposit/depositExitFlow"
 import { askRules } from "../../../app/askRules"
-import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { useDepositTokens } from "@zkmoney/wallet-features/flows/sipa/useDepositTokens"
 
 const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {

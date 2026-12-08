@@ -1,14 +1,14 @@
-import type { PaymentRequest } from "@obsidion/front-core"
-import { WalletError } from "@obsidion/core/errors"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+import type { PaymentRequest } from "@zkmoney/front-core"
+import { WalletError } from "@zkmoney/core/errors"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
   GradientText,
   Icon,
   PrimaryGradientButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../parts/format"
@@ -18,11 +18,11 @@ import { useSession } from "../../../session/session"
 import {
   openRequestDetailFlow,
   requestDetailFlowDeps,
-} from "@obsidion/wallet-features/flows/contacts/requestDetailFlow"
-import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
-import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
+} from "@zkmoney/wallet-features/flows/contacts/requestDetailFlow"
+import type { RemindState } from "@zkmoney/wallet-features/contacts/remind"
+import remindCopy from "@zkmoney/wallet-features/contacts/remind.copy"
 import styles from "./RequestDetailModal.module.css"
-import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
+import copy from "@zkmoney/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { errorMessage } from "../../../errors/catalog"
 

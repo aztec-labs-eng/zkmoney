@@ -2,9 +2,9 @@
  * What a front's build asks a registration to deposit: its build-time figure for each kind, else
  * core's constant. The quote rules take it, with core's `registrationFloor`, as their input.
  */
-import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
-import type { RegistrationKind } from "@obsidion/core/types"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
+import type { RegistrationKind } from "@zkmoney/core/types"
 import { formatUnits, parseUnits } from "viem"
 
 /** One kind's build-time ask: the setting's name, for the misconfiguration report, and its value. */

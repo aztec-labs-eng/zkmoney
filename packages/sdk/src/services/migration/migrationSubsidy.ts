@@ -6,10 +6,10 @@ import {
   readMigrationSubsidyTerms,
   type MigrationSubsidyStatus,
   type MigrationSubsidyTerms,
-} from "@obsidion/l1-contracts/migration.js"
-import { MigrationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { migratedAmount } from "@obsidion/l1-contracts/migration_executor.js"
-import type { FrozenRefundKind } from "@obsidion/core/types"
+} from "@zkmoney/l1-contracts/migration.js"
+import { MigrationExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { migratedAmount } from "@zkmoney/l1-contracts/migration_executor.js"
+import type { FrozenRefundKind } from "@zkmoney/core/types"
 import { keccak256, type Address, type PublicClient } from "viem"
 import { sameAddress } from "../../oxide/address.js"
 import {

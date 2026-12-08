@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { AuroraBackground } from "@obsidion/web-ds"
+import { AuroraBackground } from "@zkmoney/design-system"
 
 const meta = {
   title: "Backgrounds/AuroraBackground",

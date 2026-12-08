@@ -3,7 +3,7 @@
  * one observation of the deployment's portal supplies every sweep's claim inputs and every balance.
  */
 import type { Address, Hex, PublicClient } from "viem"
-import type { FrozenDepositDescriptor } from "@obsidion/core/types"
+import type { FrozenDepositDescriptor } from "@zkmoney/core/types"
 import { observeSipas } from "../../../oxide/sipaObservation"
 import { WalletError } from "../../../engine/errors"
 

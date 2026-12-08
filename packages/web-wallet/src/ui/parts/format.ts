@@ -8,24 +8,24 @@ import {
   usdBalance,
   usdFigure,
   usdFromCents,
-} from "@obsidion/wallet-features/format"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+} from "@zkmoney/wallet-features/format"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
   decimalPlaces,
   isDecimalAmount,
   isSafeAmountNumber,
-} from "@obsidion/front-core"
-import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
+} from "@zkmoney/front-core"
+import { formatDateLabel, formatTimeLabel } from "@zkmoney/wallet-features/dateLabels"
 
 /** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
 export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
-export { l1AddressParts, shortL1Addr } from "@obsidion/wallet-features/flows/l1Address"
+export { l1AddressParts, shortL1Addr } from "@zkmoney/wallet-features/flows/l1Address"
 
-export { normalizeAmountInput as decimalInput, tokenAmount } from "@obsidion/front-core"
+export { normalizeAmountInput as decimalInput, tokenAmount } from "@zkmoney/front-core"
 
 /**
  * Field message for typed amount text the wallet will not accept; nothing while the field is empty.

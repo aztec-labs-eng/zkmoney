@@ -3,7 +3,7 @@ import {
   untippedFunding,
   type BackupFundingQuote,
   type BackupRotationPlan,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { addCost, type AddCost } from "../../backupPasskey/backupCost"
 import approveCopy from "../../backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import doneCopy from "../../backupPasskey/screens/DoneScreen/DoneScreen.copy"

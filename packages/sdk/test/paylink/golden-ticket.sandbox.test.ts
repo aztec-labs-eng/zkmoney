@@ -11,7 +11,7 @@ import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { computeUniqueNoteHash, siloNoteHash } from "@aztec-labs/stdlib/hash"
-import { GOLDEN_TICKET_VK_BASE64 } from "@obsidion/core/constants"
+import { GOLDEN_TICKET_VK_BASE64 } from "@zkmoney/core/constants"
 import {
   type ContractName,
   DEFAULT_CONTRACTS,

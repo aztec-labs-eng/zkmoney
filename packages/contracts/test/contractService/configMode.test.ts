@@ -3,7 +3,7 @@ import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
 import { dirname, resolve } from "path"
 import { ContractService, NodeContractServiceStorage, DEFAULT_CONTRACTS, Network } from "../../src"
-import type { ContractServiceConfig, FetchFunction, OxideEnvProfile } from "@obsidion/core/types"
+import type { ContractServiceConfig, FetchFunction, OxideEnvProfile } from "@zkmoney/core/types"
 import type { PXE } from "@aztec-labs/pxe/client/lazy"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 

@@ -1,4 +1,4 @@
-import type { Pace } from "@obsidion/core/cadence"
+import type { Pace } from "@zkmoney/core/cadence"
 import { logger } from "../../utils/logger"
 import { WalletError } from "../errors"
 import type { Backoff, Input, Values } from "./service"

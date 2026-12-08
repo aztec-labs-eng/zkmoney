@@ -7,8 +7,8 @@ import {
   type SipaProcessingState,
   type Page,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /**
  * One deposit's live processing state. `state` gates the manual sweep; `shown` is what a sheet states, by the shared

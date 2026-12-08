@@ -1,9 +1,9 @@
 /** The token's published address-bound values, checked against its L1 portal. */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { portalTokenImmutables } from "./tokenImmutables"
-import type { OxideTokenImmutables, PortalDomain } from "@obsidion/sdk"
+import type { OxideTokenImmutables, PortalDomain } from "@zkmoney/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, PublicClient } from "viem"
 import { WalletError } from "../engine/errors"
 import type { ChainFacts } from "./chainFacts"

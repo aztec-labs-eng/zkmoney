@@ -3,8 +3,8 @@ import {
   OnboardingScreen,
   type OnboardingScreenProps,
 } from "../onboarding/OnboardingScreen/OnboardingScreen"
-import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { usePaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { pendingTicketRegistration } from "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
+import { usePaylinkKit } from "@zkmoney/wallet-features/flows/paylink/usePaylinkDeps"
 import { useSession, useSessionKey } from "../../session/session"
 import { Opened } from "../parts/useScreenFlow"
 

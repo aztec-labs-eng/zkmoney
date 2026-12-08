@@ -1,6 +1,6 @@
-import { providerNameFor, providerSlugFor } from "@obsidion/passkey-web"
-import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
+import { providerNameFor, providerSlugFor } from "@zkmoney/passkey-web"
+import type { SignupPasskey } from "@zkmoney/wallet-features/flows/onboarding/signupTransition"
+import copy from "@zkmoney/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 
 /**
  * A signup passkey as a row names it: where it lives, then how far it reaches. A passkey nothing

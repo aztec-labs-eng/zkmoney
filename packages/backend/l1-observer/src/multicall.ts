@@ -1,4 +1,4 @@
-import { MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+import { MULTICALL3_ADDRESS } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 
 import type { ContractFunctionParameters, PublicClient } from 'viem';
 

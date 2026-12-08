@@ -1,7 +1,7 @@
 /** What the claim's bridge route pays and lands, from the route's last quote. */
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { QueryState } from "@obsidion/front-core/headless"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { QueryState } from "@zkmoney/front-core/headless"
+import type { BridgeOutToken } from "@zkmoney/sdk"
 import {
   bridgeOutDecimals,
   type BridgeOutAnswer,

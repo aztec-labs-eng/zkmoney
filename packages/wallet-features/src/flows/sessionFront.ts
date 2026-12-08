@@ -3,8 +3,8 @@
  * `sessionTasks` joins to the shared ones. A front passes its page and what only it has, picks the
  * Task groups it runs, and adds the parts it types itself.
  */
-import { WalletError } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
+import { WalletError } from "@zkmoney/core/errors"
+import type { Holding } from "@zkmoney/core/oxide"
 import {
   broadcastDeferral,
   TransferEventScanner,
@@ -102,14 +102,14 @@ import {
   type RegistrationSeedStores,
   type TokenServices,
   type WithdrawalSpeedupEstimator,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   PaylinkService,
   createTransferEventSource,
   encodePaylinkInline,
   type ObsidionWallet,
   type TokenService,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { AccountReads, AccountScan, FrontWork, SharedWork } from "./sessionTasks"
 import {
   previousMoveOf,
@@ -1240,7 +1240,7 @@ export function sessionFront(
   }
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     requests: Requests
     linkStatus: LinkStatuses

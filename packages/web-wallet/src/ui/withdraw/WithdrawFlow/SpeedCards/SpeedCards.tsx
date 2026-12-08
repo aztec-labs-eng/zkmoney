@@ -1,14 +1,14 @@
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import { fmt } from "../../../../lib/fmt"
 import { usdFigure } from "../../../parts/format"
 import type {
   SpeedChoice,
   SpeedOutcome,
-} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
-import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
-import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.copy"
+} from "@zkmoney/wallet-features/flows/withdraw/useSpeedChoice"
+import { etaLabel, type WithdrawalSpeed } from "@zkmoney/wallet-features/withdraw/withdrawalSpeed"
+import speedCopy from "@zkmoney/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
+import copy from "@zkmoney/wallet-features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.copy"
 import styles from "./SpeedCards.module.css"
 
 interface Card {

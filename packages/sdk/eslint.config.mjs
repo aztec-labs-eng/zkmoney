@@ -1,4 +1,4 @@
-import { migrated } from "@obsidion/lint-config"
+import { migrated } from "@zkmoney/lint-config"
 
 export default migrated({
   tsconfigRootDir: import.meta.dirname,

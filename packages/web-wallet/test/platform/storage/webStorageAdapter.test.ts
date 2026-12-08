@@ -126,7 +126,7 @@ describe("WebStorageAdapter", () => {
 
 describe("WebStorageAdapter durability", () => {
   it("rolls a strict record store back when the database refuses its write", async () => {
-    const { RecordStorage } = await import("@obsidion/front-core")
+    const { RecordStorage } = await import("@zkmoney/front-core")
     const records = new RecordStorage<{ id: string; v: number }>({
       storage: new WebStorageAdapter(),
       storageKey: "records",

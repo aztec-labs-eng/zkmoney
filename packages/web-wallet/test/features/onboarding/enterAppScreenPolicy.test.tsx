@@ -7,7 +7,7 @@ import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage } from "../../support/page"
-import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+import copy from "@zkmoney/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -44,7 +44,7 @@ vi.mock("../../../../wallet-features/src/flows/onboarding/oxideOnboarding", asyn
   enterWithPasskey: h.enterWithPasskey,
 }))
 vi.mock("../../../../wallet-features/src/flows/onboarding/tagClaim", async () => {
-  const { matchWireNameHash } = await import("@obsidion/front-core")
+  const { matchWireNameHash } = await import("@zkmoney/front-core")
   return {
     confirmTag: h.confirmTag,
     // The real matching, without the module that drags the Aztec stack in.
@@ -169,7 +169,7 @@ vi.mock("../../../src/ui/onboarding/steps/InvitationStep/InvitationStep", () => 
 vi.mock("../../../src/ui/onboarding/steps/CreateWalletStep/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   PrimaryGradientButton: ({
     title,
     testId,
@@ -216,7 +216,7 @@ async function openPage() {
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
   const { defaultConfig } = await import("../../support/page")
-  const { fixed } = await import("@obsidion/front-core")
+  const { fixed } = await import("@zkmoney/front-core")
   const { assignReads } = await import("../../support/fakeReads")
   const { pxeBoot } = await import("../../../src/platform/wallet")
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
@@ -358,7 +358,7 @@ describe("EnterAppScreen reservation", () => {
   const confirmStep = () => byTestId("confirm-tag")
 
   it("a lookup that fails after the commit is the network refusal; retry asks again, not the passkey", async () => {
-    const { WalletError } = await import("@obsidion/front-core")
+    const { WalletError } = await import("@zkmoney/front-core")
     await render("/enter?choose=1")
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     h.reservedNameHashes.mockRejectedValueOnce(new WalletError("timeout", "/domain/reservation"))
@@ -420,8 +420,8 @@ describe("EnterAppScreen confirm step", () => {
   }
 
   it("leads with the error's own words where it has them", async () => {
-    const { WalletError } = await import("@obsidion/front-core")
-    const { errorCopy } = await import("@obsidion/wallet-features/errorCatalog")
+    const { WalletError } = await import("@zkmoney/front-core")
+    const { errorCopy } = await import("@zkmoney/wallet-features/errorCatalog")
     const { fmt } = await import("../../../src/lib/fmt")
     const error = new WalletError("wallet.notReady")
     expect(await unmatchedLine(error)).toBe(

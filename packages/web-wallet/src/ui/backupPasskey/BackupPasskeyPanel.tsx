@@ -1,8 +1,8 @@
-import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
+import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@zkmoney/design-system"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { useSession } from "../../session/session"
 import { useL1Links, whenLabel } from "../parts/detailRows"
 import { shortAddr, toCents, usdFigure } from "../parts/format"
@@ -10,8 +10,8 @@ import { DepositFact } from "../parts/DepositFact"
 import {
   failureLine,
   type BackupFailure,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import { formatDai } from "@obsidion/wallet-features/flows/backupPasskey/fundingFigures"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupFailure"
+import { formatDai } from "@zkmoney/wallet-features/flows/backupPasskey/fundingFigures"
 import {
   approveCopy,
   attentionLine,
@@ -25,13 +25,13 @@ import {
   stepDetail,
   stepIndex,
   type NamedLine,
-} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+} from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
   BackupPayFacts,
   BackupScreen,
   RotationScreen,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
 import { IntroScreen } from "./screens/IntroScreen/IntroScreen"
 import { KeysLoading } from "./screens/KeysLoading/KeysLoading"
 import { KeysScreen } from "./screens/KeysScreen/KeysScreen"

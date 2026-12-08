@@ -1,5 +1,5 @@
-import { OperationExecutorAbi } from '@obsidion/l1-contracts/abis/OperationExecutor.js';
-import { LegacyOperationExecutorAbi } from '@obsidion/l1-contracts/legacy_operation_executor.js';
+import { OperationExecutorAbi } from '@zkmoney/l1-contracts/abis/OperationExecutor.js';
+import { LegacyOperationExecutorAbi } from '@zkmoney/l1-contracts/legacy_operation_executor.js';
 
 import { describe, expect, it } from 'vitest';
 import {

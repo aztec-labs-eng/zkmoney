@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { SIPADepositPhase } from "@zkmoney/core/types"
 import { sentDepositStage } from "../../../src/ui/deposit/DepositSentStatus/DepositSentStatus"
 
 const view = (phase: SIPADepositPhase) => ({

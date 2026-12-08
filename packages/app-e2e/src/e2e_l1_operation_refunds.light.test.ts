@@ -25,17 +25,17 @@ import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import type { DepositResult } from '@oxide/oxide-client/l1_operations.js';
 import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { OperationExecutorAbi } from '@obsidion/l1-contracts/abis/OperationExecutor.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
+import { broadcastL1Operation } from '@zkmoney/app-client/broadcaster.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
+import { OperationExecutorAbi } from '@zkmoney/l1-contracts/abis/OperationExecutor.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@zkmoney/oxide-relayer/index.js';
 import { type Address, type Hex, decodeFunctionData, hexToBigInt, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

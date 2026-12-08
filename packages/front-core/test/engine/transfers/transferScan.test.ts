@@ -6,7 +6,7 @@ import type {
   ObsidionWallet,
   TokenService,
   WalletBalanceRead,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { TransferScanContext } from "../../../src/core/services/transactions/TransferEventScanner"
 import { createCatchUp } from "../../../src/engine/store/catchUp"
 import { WalletError } from "../../../src/engine/errors"

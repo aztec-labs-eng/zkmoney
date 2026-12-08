@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { assertClaimFpcPin, requireClaimFpcPin } from "../src/claimFpcPin.js"
 
 const ADDRESS = "0x" + "ab".repeat(32)

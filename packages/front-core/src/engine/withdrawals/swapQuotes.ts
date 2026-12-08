@@ -1,6 +1,6 @@
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Query, QueryFactory, QueryState } from "../runtime/query"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import { formatUnits } from "viem"
 import type { SwapArgs, SwapQuote, WithdrawalQuoteState } from "./routeQuote"
 

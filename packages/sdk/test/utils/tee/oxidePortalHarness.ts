@@ -3,7 +3,7 @@ import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Buffer32 } from "@aztec-labs/foundation/buffer"
-import type { SipaGeneration } from "@obsidion/core/types"
+import type { SipaGeneration } from "@zkmoney/core/types"
 import {
   addForwardingTableRow,
   deployAddPasskeySIPAFactory,
@@ -16,10 +16,10 @@ import {
   deployForwardingTable,
   deployRegistrationController,
   readSIPAImplementations,
-} from "@obsidion/l1-contracts/deploy/index.js"
-import { updateRegistrationController } from "@obsidion/l1-contracts/name_registry.js"
-import { setRegistrationFactory } from "@obsidion/l1-contracts/registration_controller.js"
-import { readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
+} from "@zkmoney/l1-contracts/deploy/index.js"
+import { updateRegistrationController } from "@zkmoney/l1-contracts/name_registry.js"
+import { setRegistrationFactory } from "@zkmoney/l1-contracts/registration_controller.js"
+import { readSIPAImplementation } from "@zkmoney/l1-contracts/sipa_factory.js"
 import {
   deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -35,7 +35,7 @@ import {
   OxideAccountFactoryBytecode,
   MintableTokenAbi,
   MintableTokenBytecode,
-} from "@obsidion/l1-contracts/artifacts.js"
+} from "@zkmoney/l1-contracts/artifacts.js"
 import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
 import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"

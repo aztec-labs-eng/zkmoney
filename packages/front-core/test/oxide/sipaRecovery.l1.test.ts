@@ -29,18 +29,18 @@ import {
   deployMockLegacyDepositPool,
   deployForwardingTable,
   deployOxideAccountFactory,
-} from "@obsidion/l1-contracts/deploy/index.js"
+} from "@zkmoney/l1-contracts/deploy/index.js"
 import {
   predictAccountAddress,
   encodeAccountInitCode,
   getAuthKeys,
-} from "@obsidion/l1-contracts/account.js"
-import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
-import { predictSIPA, readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
-import { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { startL1Sim } from "@obsidion/l1-sim"
-import { buildDepositIntent, deriveRecoveryAddress, predictSipaAddress } from "@obsidion/sdk"
+} from "@zkmoney/l1-contracts/account.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@zkmoney/l1-contracts/artifacts.js"
+import { predictSIPA, readSIPAImplementation } from "@zkmoney/l1-contracts/sipa_factory.js"
+import { predictLegacySIPA } from "@zkmoney/l1-contracts/legacy_sipa.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
+import { startL1Sim } from "@zkmoney/l1-sim"
+import { buildDepositIntent, deriveRecoveryAddress, predictSipaAddress } from "@zkmoney/sdk"
 import {
   runSipaRecovery,
   sipaDeployArgCandidates,

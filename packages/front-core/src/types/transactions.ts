@@ -1,5 +1,5 @@
-import type { QueueStatus } from "@obsidion/sdk"
-import type { OriginalFlowKind } from "@obsidion/core/types"
+import type { QueueStatus } from "@zkmoney/sdk"
+import type { OriginalFlowKind } from "@zkmoney/core/types"
 import type { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
 import type { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Failure } from "../engine/errors"

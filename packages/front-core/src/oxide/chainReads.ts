@@ -1,6 +1,6 @@
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   pinnedHoldings,
   type DeploymentHoldings,
@@ -8,8 +8,8 @@ import {
   type PinnedOxideDeployment,
   type SavingsPortal,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
-import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@obsidion/sdk"
+} from "@zkmoney/core/oxide"
+import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@zkmoney/sdk"
 import type { Address, Chain, PublicClient, Transport } from "viem"
 import { rpcOriginChain } from "../core/services/crossChain/rpcOriginChain"
 import { ensNames, type EnsClient, type EnsNames } from "../core/services/ens"

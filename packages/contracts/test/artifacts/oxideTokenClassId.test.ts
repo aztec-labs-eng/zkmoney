@@ -21,7 +21,7 @@
 import { describe, expect, it } from "vitest"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 

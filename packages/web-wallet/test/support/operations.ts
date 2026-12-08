@@ -1,9 +1,9 @@
-import { selectNotifications, type OperationRecord } from "@obsidion/front-core"
+import { selectNotifications, type OperationRecord } from "@zkmoney/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { testCore, testPage, openedTestSession } from "./page"
-import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import { listsEnding } from "@zkmoney/wallet-features/operations/operationEntries"
+import { notificationText } from "@zkmoney/wallet-features/flows/notifications/notificationText"
 
 /** A `local` operation this page runs, as a flow's `runOperation` holds it; resolves to its end. */
 export async function startTabBoundOperation(

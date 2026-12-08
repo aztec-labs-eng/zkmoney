@@ -2,13 +2,13 @@
 // A ticket signup an earlier visit bound to its account, completed on this one.
 // The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, expect, it, vi } from "vitest"
-import { saveTicketSignupAccount, stashTicketSignup } from "@obsidion/front-core"
-import { createPasskeyTelemetry } from "@obsidion/passkey-web"
+import { saveTicketSignupAccount, stashTicketSignup } from "@zkmoney/front-core"
+import { createPasskeyTelemetry } from "@zkmoney/passkey-web"
 import {
   openSignupFlow,
   type SignupInputs,
-} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+} from "@zkmoney/wallet-features/flows/onboarding/signupFlow"
+import { linkIdentity } from "@zkmoney/wallet-features/flows/paylink/linkIdentity"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"

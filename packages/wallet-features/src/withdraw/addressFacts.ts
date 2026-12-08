@@ -13,7 +13,7 @@ import type {
   RecordSet,
   SipaDeposit,
   WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {

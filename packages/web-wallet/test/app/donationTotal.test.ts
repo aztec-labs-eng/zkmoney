@@ -1,9 +1,9 @@
 // @vitest-environment node
 /** The page's donation total: each recipient's tally outlives a poll, so a poll reads only new blocks. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
-import { SETTLED_BLOCKS } from "@obsidion/sdk"
-import { createPageReads } from "@obsidion/wallet-features/flows/pageChain"
+import { Network } from "@zkmoney/core/constants"
+import { SETTLED_BLOCKS } from "@zkmoney/sdk"
+import { createPageReads } from "@zkmoney/wallet-features/flows/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
 import { testPageChain } from "../support/pageChain"

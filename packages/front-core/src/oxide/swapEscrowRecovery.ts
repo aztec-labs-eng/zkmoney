@@ -15,9 +15,9 @@
 
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, Hex } from "viem"
-import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import type { SwapEscrowReader, SwapRecovery } from "@obsidion/sdk"
+import { escrowERC20RecoveryDigest } from "@zkmoney/l1-contracts/escrow.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
+import type { SwapEscrowReader, SwapRecovery } from "@zkmoney/sdk"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
 

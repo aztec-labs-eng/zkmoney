@@ -1,15 +1,15 @@
-import { FactBox, InfoBox, NextSteps, SheetShell, TopNavIconButton } from "@obsidion/web-ds"
-import type { Fact } from "@obsidion/web-ds"
+import { FactBox, InfoBox, NextSteps, SheetShell, TopNavIconButton } from "@zkmoney/design-system"
+import type { Fact } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { usdFromCents } from "../../../parts/format"
-import { addCost, feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { reportIntroAnswered } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import { addCost, feeSplit } from "@zkmoney/wallet-features/backupPasskey/backupCost"
+import { reportIntroAnswered } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
 import type {
   BackupScreenProps,
   IntroCost,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 
 /** The fee and its breakdown. */
 function costFact({ funding, fixed }: IntroCost): Fact {

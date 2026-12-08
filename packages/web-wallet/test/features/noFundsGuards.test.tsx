@@ -10,7 +10,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedOnboarded } from "../support/identity"
 import { liveBalances } from "../support/balances"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import { openTestSession } from "../support/session"
 import { testContacts } from "../support/contacts"
 import { pageRoot } from "../support/page"
@@ -53,7 +53,7 @@ vi.mock("../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: () => undefined,
   SponsoredActionNotice: () => null,
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   AmountChipRow: () => null,
   GradientToggle: () => null,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,

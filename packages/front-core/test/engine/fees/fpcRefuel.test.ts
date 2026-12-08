@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { OxideDeployment } from "@obsidion/core/oxide"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
 import { pageFpcRefuel } from "../../../src/engine/fees/fpcRefuel"
 import { SCAN_BLOCKS } from "../../../src/engine/fees/fpcRefuelDeposits"
 import { fixed } from "../../../src/engine/runtime/service"

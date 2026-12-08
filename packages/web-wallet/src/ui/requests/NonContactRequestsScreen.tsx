@@ -1,21 +1,21 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
-import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useActionState } from "@zkmoney/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@zkmoney/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../parts/useScreenFlow"
-import { WalletError, type PaymentRequest } from "@obsidion/front-core"
+import { WalletError, type PaymentRequest } from "@zkmoney/front-core"
 import {
   GlassCircleButton,
   GradientInitialAvatar,
   GradientText,
   Icon,
   avatarColors,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { useBack } from "../parts/hooks"
 import { relativeTimeLabel, requestAmountLabel } from "../parts/format"
-import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { useStore } from "@obsidion/front-core/react"
+import { declineRequestById } from "@zkmoney/wallet-features/flows/contacts/requestActions"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "../../session/session"
 import { useContactDirectory } from "../../session/contacts"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
@@ -25,9 +25,9 @@ import {
   requestMeta,
   requesterHandle,
   requestersSummary,
-} from "@obsidion/wallet-features/requests/nonContactView"
-import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
-import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
+} from "@zkmoney/wallet-features/requests/nonContactView"
+import { useNonContactRequests } from "@zkmoney/wallet-features/flows/requests/useNonContactRequests"
+import copy from "@zkmoney/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
 
 /** The non-contact inbox over the account's contact book. */
 export function useNonContactInbox() {

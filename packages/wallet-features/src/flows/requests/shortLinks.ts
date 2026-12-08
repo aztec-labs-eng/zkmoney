@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   derived,
   memoryStore,
@@ -10,8 +10,8 @@ import {
   type Service,
   type Session,
   type Store,
-} from "@obsidion/front-core/headless"
-import { randomLinkKey, shortLinksEnabled, type LinkAnnouncer, type LinkKey } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { randomLinkKey, shortLinksEnabled, type LinkAnnouncer, type LinkKey } from "@zkmoney/sdk"
 import { shortRequestUrl } from "../shortLinks"
 import { publishCode, type AnnounceDeps } from "./shortRequest"
 
@@ -133,7 +133,7 @@ export const sessionShortLinks = (
       ),
   })
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     shortLinks: ReturnType<typeof shortLinks>
   }

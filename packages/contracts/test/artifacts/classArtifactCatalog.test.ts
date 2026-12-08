@@ -10,7 +10,7 @@ import {
   createClassArtifactResolver,
   resolveInstanceArtifact,
 } from "../../src/services/classArtifactCatalog.js"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 
 const bytes = Buffer.from(JSON.stringify(raw))
 const sha256 = createHash("sha256").update(bytes).digest("hex")

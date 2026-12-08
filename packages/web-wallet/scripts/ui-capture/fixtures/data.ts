@@ -1,6 +1,6 @@
 import { parseUnits } from "viem"
-import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
-import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
+import { encodeRequestInline, type RequestInlinePacket } from "@zkmoney/front-core"
+import { decodePaylinkInline, encodePaylinkInline } from "@zkmoney/sdk"
 import { demoClaimFragments, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 
 export const field = (byte: string) => `0x${byte.repeat(32)}`

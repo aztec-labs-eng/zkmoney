@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
 import { ActionWaitScreen } from "../parts/ActionWaitScreen"
 import copy from "./NameRequiredScreen.copy"
 

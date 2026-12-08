@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { QueueStatus } from "@obsidion/sdk"
+import { QueueStatus } from "@zkmoney/sdk"
 import {
   ACCOUNT_STORAGE_KEY,
   HISTORIC_ACTIVITY_IMPORTED_KEY,

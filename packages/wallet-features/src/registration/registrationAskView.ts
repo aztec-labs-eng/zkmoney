@@ -1,5 +1,5 @@
 /** The open registration's ask, priced from the facts the session's `registrationAsk` holds. */
-import type { RegistrationAskFacts } from "@obsidion/front-core/headless"
+import type { RegistrationAskFacts } from "@zkmoney/front-core/headless"
 import { depositShown, type AdmissionRules } from "./admission"
 import {
   quotedRegistrationKind,

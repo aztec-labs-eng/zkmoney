@@ -6,13 +6,13 @@
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { BackupFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import type { BackupFailure } from "@zkmoney/wallet-features/flows/backupPasskey/backupFailure"
 import type {
   BackupActions,
   BackupScreen,
   Tracked,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import trackerCopy from "@zkmoney/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import { AddingScreen } from "../../../src/ui/backupPasskey/screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../../../src/ui/backupPasskey/screens/ApproveScreen/ApproveScreen"
 import { DoneScreen } from "../../../src/ui/backupPasskey/screens/DoneScreen/DoneScreen"

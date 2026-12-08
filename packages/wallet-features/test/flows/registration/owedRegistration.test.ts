@@ -6,7 +6,7 @@
  * registrations stay the deposit screen's.
  */
 import { describe, expect, it } from "vitest"
-import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core/headless"
+import type { PendingRegistrationRecord, RegistrationTerms } from "@zkmoney/front-core/headless"
 import {
   owedRecord,
   owedRegistration,

@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/l1-deployer",
+  "name": "@zkmoney/l1-deployer",
   "version": "0.0.0",
   "private": true,
   "description": "Deploys zk.money's Oxide periphery: the Etherplan root of the app's L1 contracts, their records, the app manifest and the resolver operator.",
@@ -27,7 +27,7 @@
     "viem": "2.57.1"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^22.19.6",
     "tsx": "^4.7.0",
     "typescript": "5.7.3"

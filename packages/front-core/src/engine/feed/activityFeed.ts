@@ -2,7 +2,7 @@
  * The activity feed as typed items: every source merged once, every exclusion applied here, keyed,
  * newest first. Views render from `selectFeed` and the selectors over it, never from the records.
  */
-import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@zkmoney/core/constants"
 import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { BridgeInPays, BridgeInRecord } from "../../core/services/crossChain/types"

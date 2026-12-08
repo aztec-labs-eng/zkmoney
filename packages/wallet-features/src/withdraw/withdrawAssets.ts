@@ -1,8 +1,8 @@
 // hermes-check: skipped until S9 -- ZKM-2271
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
-import { stablecoinSwapsOffered, type SwapEscrowOutput } from "@obsidion/sdk"
+import { stablecoinSwapsOffered, type SwapEscrowOutput } from "@zkmoney/sdk"
 import { tokenName } from "../token/tokenName"
 
 export type WithdrawalReceiveAsset = SwapEscrowOutput

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { DoubleCheckIcon } from "@obsidion/web-ds"
+import { DoubleCheckIcon } from "@zkmoney/design-system"
 
 const meta = {
   title: "Status & Feedback/DoubleCheckIcon",

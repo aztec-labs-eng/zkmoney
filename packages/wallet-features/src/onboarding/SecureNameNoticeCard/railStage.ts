@@ -8,7 +8,7 @@ import {
   type RecordSet,
   type SipaDeposit,
   type SipaProcessingState,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /**
  * The open registration's deposit on the rail at `now`, and why its sweep waits when the bell says

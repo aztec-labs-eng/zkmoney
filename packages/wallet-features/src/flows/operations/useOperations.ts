@@ -14,8 +14,8 @@ import {
   type RecordSet,
   type Session,
   type Store,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   currentOperation,
   selectKeepOpenNotice,

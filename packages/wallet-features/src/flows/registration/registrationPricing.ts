@@ -1,6 +1,6 @@
 /** The sweep fee and the deployment's schedule: one read per session, made once something asks. */
-import type { RegistrationSchedule } from "@obsidion/core/types"
-import type { PricingReads, QueryEntry, QueryFactory } from "@obsidion/front-core/headless"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
+import type { PricingReads, QueryEntry, QueryFactory } from "@zkmoney/front-core/headless"
 import { reportShortAsk, type AskRules } from "../../registration/registrationAsk"
 
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }

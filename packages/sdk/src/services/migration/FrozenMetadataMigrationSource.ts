@@ -1,20 +1,20 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { TxHash, TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
+import { broadcastL1Operation } from "@zkmoney/app-client/broadcaster_calls.js"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@obsidion/l1-contracts/l1_operation_calldata.js"
+} from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import type {
   FrozenMigrationFundingBatch,
   FrozenRefundKind,
   MigrationFundingBatch,
   MigrationSavedOperation,
   OxideEnvTuple,
-} from "@obsidion/core/types"
-import type { ErrorCode } from "@obsidion/core/errors"
+} from "@zkmoney/core/types"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
 import { OxideSipaIntent, sipaFactoryOf } from "../sipa/sipaGeneration.js"

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** A short link's screen over its fragment's Query, on a page whose polls wait for a wake. */
-import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries } from "@obsidion/front-core/headless"
+import { createPace } from "@zkmoney/core/cadence"
+import { memoryStore, queries } from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { openShortLinkFlow } from "../../src/flows/shortLinkFlow"
 

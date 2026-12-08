@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from "viem"
-import type { BridgeInQuote, DepositTokenOption } from "@obsidion/front-core/headless"
+import type { BridgeInQuote, DepositTokenOption } from "@zkmoney/front-core/headless"
 import {
   bridgeCharged,
   bridgeCredit,

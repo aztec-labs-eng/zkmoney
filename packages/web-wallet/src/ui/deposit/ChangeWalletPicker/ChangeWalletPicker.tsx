@@ -1,16 +1,16 @@
-import { ContactRow, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
+import { ContactRow, Icon, RowChevron, Spinner } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import { shortL1Addr } from "../../parts/format"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { WalletPill } from "../../parts/flow/WalletPill/WalletPill"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
-import { openChangeWalletFlow } from "@obsidion/wallet-features/flows/deposit/changeWalletFlow"
-import copy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
+import { openChangeWalletFlow } from "@zkmoney/wallet-features/flows/deposit/changeWalletFlow"
+import copy from "@zkmoney/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
 import flowStyles from "../../parts/flow/flow.module.css"
 import styles from "./ChangeWalletPicker.module.css"
-import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { SavedL1Wallet } from "@zkmoney/front-core"
 
 type L1Wallet = ReturnType<typeof useL1Wallet>
 

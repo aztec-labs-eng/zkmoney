@@ -1,5 +1,5 @@
 // The account passkeys Home lists, read from this browser's identity map.
-import { bytesToBase64Url, encodeUserHandle, UNKNOWN_PROVENANCE } from "@obsidion/passkey-web"
+import { bytesToBase64Url, encodeUserHandle, UNKNOWN_PROVENANCE } from "@zkmoney/passkey-web"
 import { describe, expect, it } from "vitest"
 import { selectAccountPasskeys } from "../../src/app/signupBackup"
 import type { DeviceState } from "../../src/platform/storage/deviceKeys"

@@ -1,5 +1,5 @@
 /** Guards: no address while the claim is unsettled; no early spot; the right QR. */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -9,8 +9,8 @@ import {
   type RegistrationTerms,
   derived,
   passThroughScreener,
-} from "@obsidion/front-core"
-import { ScreeningProvider } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { ScreeningProvider } from "@zkmoney/front-core/react"
 import type { Hex } from "viem"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
@@ -59,7 +59,7 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { default: pausedCopy } = await import(
-  "@obsidion/wallet-features/registration/registrationPaused.copy"
+  "@zkmoney/wallet-features/registration/registrationPaused.copy"
 )
 const { backToMethod, openDepositSheet } = await import("../../support/depositFlow")
 const { setIdentity } = await import("../../support/identity")
@@ -69,13 +69,13 @@ const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute/Depo
 const { useOpenDeposit } = await import("../../../src/ui/deposit/useOpenDeposit")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { default: walletModalCopy } = await import(
-  "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
+  "@zkmoney/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
 )
 const { default: depositCopy } = await import(
-  "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+  "@zkmoney/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 )
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
-import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { DepositAddress } from "@zkmoney/wallet-features/sipa/depositTarget"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the

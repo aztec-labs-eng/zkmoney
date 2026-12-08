@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/deployctl",
+  "name": "@zkmoney/deployctl",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "test": "node --experimental-strip-types --test test/*.test.ts test/*.test.mjs"
   },
   "devDependencies": {
-    "@obsidion/core": "workspace:*",
+    "@zkmoney/core": "workspace:*",
     "@types/node": "^22.19.6",
     "typescript": "5.7.3"
   },

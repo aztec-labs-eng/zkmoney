@@ -1,4 +1,4 @@
-import { oxideManifestEntries } from "@obsidion/core/oxide"
+import { oxideManifestEntries } from "@zkmoney/core/oxide"
 import { newestPortal } from "./sandboxManifest.js"
 
 export const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/

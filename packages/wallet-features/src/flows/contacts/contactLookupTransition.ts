@@ -1,5 +1,5 @@
 /** A contact visit's lookup: what the book held for the contact, and the Registry's answer when it held nobody. */
-import type { Contact } from "@obsidion/front-core/headless"
+import type { Contact } from "@zkmoney/front-core/headless"
 
 export interface ContactLookupState {
   /** What the book held at the visit's first read of it: undefined until the book loads. */

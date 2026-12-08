@@ -7,8 +7,8 @@
  * stored costs bytes, while missing one that isn't loses the account. A synced passkey stays
  * unflagged. Remove when no supported build has saved a passkey without the flag.
  */
-import { ZERO_AAGUID } from "@obsidion/core/constants"
-import { NEVER_STORES_CREDENTIAL_AAGUIDS } from "@obsidion/passkey-web"
+import { ZERO_AAGUID } from "@zkmoney/core/constants"
+import { NEVER_STORES_CREDENTIAL_AAGUIDS } from "@zkmoney/passkey-web"
 
 type OlderEntry = {
   prfAaguid?: unknown

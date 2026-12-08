@@ -8,7 +8,7 @@ import {
   PrimaryGradientButton,
   SettingsRow,
   TopNavIconButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 
 import { sendFeedback } from "../../lib/feedback"
 import { useDemoMode } from "../../dev/demoFlag"

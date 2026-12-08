@@ -13,7 +13,7 @@ import {
   type SessionFeatures,
   type TransferScan,
   type WalletSyncCoordinatorOptions,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { feeWork, type FeesPage, type FeeWork } from "./fees/fpcRefuel"
 import {
   operationsWork,
@@ -156,7 +156,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
   return { scan, paylinks }
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     /** A full transfer scan now, settled once a pass begun after the call ends; null for a visitor. */
     refreshTransfers: (() => Promise<void>) | null

@@ -3,7 +3,7 @@
  * when no supported build older than the one that writes `acct/previousAccount` v2 remains
  * (ZKM-1992).
  */
-import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
+import { MAX_TX_LIFETIME_MS } from "@zkmoney/core/constants"
 import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import type { OperationRecord } from "../engine/operations/operationTransition"

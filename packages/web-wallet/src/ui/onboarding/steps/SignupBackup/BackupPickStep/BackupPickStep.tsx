@@ -1,17 +1,17 @@
 import { useMemo, useState } from "react"
-import { UNREAD } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { UNREAD } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   BACKUP_ADD_SHEET_COPY,
   currentDevicePosture,
   type BackupAddChoice,
-} from "@obsidion/passkey-web"
-import { InfoBox, SheetShell } from "@obsidion/web-ds"
+} from "@zkmoney/passkey-web"
+import { InfoBox, SheetShell } from "@zkmoney/design-system"
 import type {
   SignupBackupRefusal,
   SignupPasskey,
-} from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
+} from "@zkmoney/wallet-features/flows/onboarding/signupTransition"
+import copy from "@zkmoney/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { fmt } from "../../../../../lib/fmt"
 import { useSession } from "../../../../../session/session"
 import { backupAddSheetOptions } from "../../../../../platform/auth/backupAddOptions"

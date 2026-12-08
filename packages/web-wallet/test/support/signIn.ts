@@ -1,13 +1,13 @@
 // The sign-in flow over a real session, every outside call a spy the test answers.
 import { vi } from "vitest"
-import { createPasskeyTelemetry } from "@obsidion/passkey-web"
+import { createPasskeyTelemetry } from "@zkmoney/passkey-web"
 import {
   openSignInFlow,
   type SignInInputs,
-} from "@obsidion/wallet-features/flows/onboarding/signInFlow"
-import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+} from "@zkmoney/wallet-features/flows/onboarding/signInFlow"
+import type { GateResult } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../src/platform/browserPlatform"
-import type { Session } from "@obsidion/front-core"
+import type { Session } from "@zkmoney/front-core"
 import { defaultConfig, seedDeviceKeys } from "./page"
 import { openTestSession } from "./session"
 import { askRules } from "../../src/app/askRules"

@@ -9,7 +9,7 @@ import {
   predictAcrossBridgeEscrowAddressLocally,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { canRecoverSwap } from "../../../src/core/services/bridge/withdrawalPhases"
 import type {
   WithdrawalDeployment,

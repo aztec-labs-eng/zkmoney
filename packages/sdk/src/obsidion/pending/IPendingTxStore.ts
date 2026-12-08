@@ -5,7 +5,7 @@
  *   - `InMemoryPendingTxStore` (default, in this package) — Map-backed, no
  *     encryption, no persistence. Used by tests, web/Node, and any callsite
  *     that doesn't inject a persistent store.
- *   - `PendingTxStore` (in `@obsidion/front-core`) — encrypted on-disk
+ *   - `PendingTxStore` (in `@zkmoney/front-core`) — encrypted on-disk
  *     persistent variant, injected at construction.
  *
  * Design note: the wallet imports only this interface (and `PendingTxRecord`

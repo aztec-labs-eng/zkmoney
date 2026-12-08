@@ -44,7 +44,7 @@ import {
   type FasterWithdrawal,
   type BackupRotationState,
   type PasskeyPolicy,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { Hex } from "viem"
 import {
   backupFailure,

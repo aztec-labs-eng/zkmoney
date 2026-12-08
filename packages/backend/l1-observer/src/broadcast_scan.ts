@@ -9,7 +9,7 @@ import {
   extractL1Operations,
   l1OperationEventSelector,
   l1OperationLogTag,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { type NodesByLabel, type ObserverNode, readBlock } from './aztec_node.js';
 import type { Deadline } from './checks.js';

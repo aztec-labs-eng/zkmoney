@@ -1,6 +1,6 @@
-import * as actual from "@obsidion/wallet-features/flows/paylink/linkStatus"
+import * as actual from "@zkmoney/wallet-features/flows/paylink/linkStatus"
 import { fixtureState } from "./control"
-export * from "@obsidion/wallet-features/flows/paylink/linkStatus"
+export * from "@zkmoney/wallet-features/flows/paylink/linkStatus"
 
 /** Stands in for a wallet the capture never builds: the fixture's link read touches no chain. */
 const unbuilt = { ready: async () => ({}) }

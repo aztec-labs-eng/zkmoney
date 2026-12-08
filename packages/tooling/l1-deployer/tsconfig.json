@@ -1,5 +1,5 @@
 {
-  "extends": "@obsidion/lint-config/tsconfig.strict.json",
+  "extends": "@zkmoney/lint-config/tsconfig.strict.json",
   // Oxide's deployer settings (deployer/tsconfig.json at c6806ecc) on top of the wallet's strict checks.
   "compilerOptions": {
     "target": "ES2022",

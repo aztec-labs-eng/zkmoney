@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridge/withdrawalSpeedup"
-import type { ProverTipQuote } from "@obsidion/sdk"
+import type { ProverTipQuote } from "@zkmoney/sdk"
 import { createClock } from "../../../src/engine/store/clock"
 import { fasterOffers } from "../../../src/engine/withdrawals/fasterOffers"
 import {
@@ -21,7 +21,7 @@ import {
   SWAP_QUOTE_MAX_AGE_MS,
   SWAP_QUOTE_REFRESH_MS,
 } from "../../../src/engine/withdrawals/swapQuotes"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { queries, type QueryState } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
 

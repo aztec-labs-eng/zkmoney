@@ -1,7 +1,7 @@
 // A fresh device has no record of the account's moves, so the deposits they made count in no
 // balance until each is claimed. The burns' recovery events carry each move's nonce, which derives
 // the deposit's claim secret.
-import type { OxideBridge } from "@obsidion/core/oxide"
+import type { OxideBridge } from "@zkmoney/core/oxide"
 import type { Hex } from "viem"
 import { WalletError } from "../../../engine/errors"
 import { moveScanRange } from "../../../engine/moves/moveScanCursor"

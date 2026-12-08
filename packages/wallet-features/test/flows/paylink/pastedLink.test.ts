@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { encodeRequestInline } from "@obsidion/front-core/headless"
-import { encodeLinkFragment, encodePaylinkInline, Fr, LinkKind } from "@obsidion/sdk"
+import { encodeRequestInline } from "@zkmoney/front-core/headless"
+import { encodeLinkFragment, encodePaylinkInline, Fr, LinkKind } from "@zkmoney/sdk"
 import { pastedLinkRoute } from "../../../src/flows/paylink/pastedLink"
 
 const VALID = encodePaylinkInline({

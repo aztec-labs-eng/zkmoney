@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ComingSoonPill, ListRow } from "@obsidion/web-ds"
+import { ComingSoonPill, ListRow } from "@zkmoney/design-system"
 
 const meta = {
   title: "Status & Feedback/ComingSoonPill",

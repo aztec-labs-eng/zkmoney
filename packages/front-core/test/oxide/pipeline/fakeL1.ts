@@ -23,12 +23,12 @@ import {
   type PublicClient,
 } from "viem"
 import { mainnet } from "viem/chains"
-import { ForwardingTableAbi, ISIPAFactoryAbi, SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { ForwardingTableAbi, ISIPAFactoryAbi, SIPAAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import {
   IntentForwardingTableAbi,
   IntentSIPAAbi,
   IntentSIPAFactoryAbi,
-} from "@obsidion/l1-contracts/intent_sipa.js"
+} from "@zkmoney/l1-contracts/intent_sipa.js"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 

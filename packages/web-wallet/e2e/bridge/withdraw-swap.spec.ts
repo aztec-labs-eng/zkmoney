@@ -1,4 +1,4 @@
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
+import { suiteHandle } from "@zkmoney/e2e-harness/suite-client"
 import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"

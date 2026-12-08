@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { bytesToHex, type Hex } from "viem"
 import type { IosSettings } from "../barretenberg"
 import { initNoirWasm, proveNoirCircuit, type NoirCircuit } from "../noirProver"

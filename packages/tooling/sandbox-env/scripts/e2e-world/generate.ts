@@ -117,7 +117,7 @@ try {
   )
   const version =
     process.env.CONTRACT_VERSION ??
-    (await import("@obsidion/core/constants")).CONTRACT_SERVICE_VERSION
+    (await import("@zkmoney/core/constants")).CONTRACT_SERVICE_VERSION
   // Not `pnpm deploy:contracts`, which first rebuilds service-runtime's dist in place: CI3's unit tests run beside
   // this build and import that dist, absent while it is rebuilt. bootstrap.sh's web-deps built it.
   await run(

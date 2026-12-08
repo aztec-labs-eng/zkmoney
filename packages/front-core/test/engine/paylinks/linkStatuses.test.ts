@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { expect, it, vi } from "vitest"
 import { LINK_REREAD_MS, linkStatuses } from "../../../src/engine/paylinks/linkStatuses"
 import { queries } from "../../../src/engine/runtime/query"

@@ -1,4 +1,4 @@
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 // @vitest-environment node

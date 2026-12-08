@@ -1,6 +1,6 @@
 /** The ticket claim's action verdict, read outside a render. */
-import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core/headless"
-import type { AccountRecordState } from "@obsidion/sdk"
+import { balanceMovingNow, type BackupRotations } from "@zkmoney/front-core/headless"
+import type { AccountRecordState } from "@zkmoney/sdk"
 import { actionVerdict, type ActionVerdict } from "../actionGate"
 import { accountCurrent, upgradeLockNow, type UpgradeLockSession } from "./migration/upgradeLock"
 import { upgradeStatus } from "./migration/upgradeStatus"

@@ -7,8 +7,8 @@ import {
   bridgeUnderlying,
   extractPinnedOxideEnvTuple,
   oxideManifestGroups,
-} from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { RELAYER_ENV_PATH } from "./sandboxPaths.js"
 
 const SANDBOX_LABEL = "sandbox"

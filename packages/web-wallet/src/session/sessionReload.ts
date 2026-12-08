@@ -1,4 +1,4 @@
-import { bestEffort, readIdentity, stageIdentity, type Session } from "@obsidion/front-core"
+import { bestEffort, readIdentity, stageIdentity, type Session } from "@zkmoney/front-core"
 import { reloadPage } from "../platform/storage/pageExit"
 import { servesAnotherAccount } from "./currentSession"
 import { activeNamespace } from "./session"

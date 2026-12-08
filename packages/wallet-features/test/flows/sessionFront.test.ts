@@ -1,6 +1,6 @@
 /** A session's SIPA broadcasts prove one at a time, after the user's own transaction. */
 import { describe, expect, it } from "vitest"
-import { createProver } from "@obsidion/front-core/headless"
+import { createProver } from "@zkmoney/front-core/headless"
 import { broadcastGate } from "../../src/flows/sessionFront"
 
 describe("the session's broadcast gate", () => {

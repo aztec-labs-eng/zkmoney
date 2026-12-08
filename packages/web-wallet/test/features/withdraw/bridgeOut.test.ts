@@ -1,10 +1,10 @@
 /** A bridge-out's escrow and record agree with the quote the user reviewed. */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { BridgeOutBroadcaster } from "@obsidion/sdk"
+import type { BridgeOutBroadcaster } from "@zkmoney/sdk"
 import { getAddress } from "viem"
-import { bridgeLeg } from "@obsidion/wallet-features/flows/withdraw/bridgeOut"
-import type { BridgeOutPriced } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { bridgeLeg } from "@zkmoney/wallet-features/flows/withdraw/bridgeOut"
+import type { BridgeOutPriced } from "@zkmoney/wallet-features/flows/withdraw/bridgeOutQuote"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 
 const address = (byte: string) => getAddress(`0x${byte.repeat(20)}`)

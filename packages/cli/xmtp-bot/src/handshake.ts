@@ -20,7 +20,7 @@ import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
 import { normalize } from "viem/ens"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 
 /** The connect format version this build mints. Coupled with the chain segment. */
 export const CONNECT_FORMAT_VERSION = "1.0"

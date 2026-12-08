@@ -5,7 +5,7 @@
  * resolution and commit never persists a stale record.
  */
 
-import { WalletError, type PageChainCore } from "@obsidion/front-core/headless"
+import { WalletError, type PageChainCore } from "@zkmoney/front-core/headless"
 
 /** What a resolution reads: the page's chain. */
 type RegistryPage = { chain: Pick<PageChainCore, "resolveTag"> }

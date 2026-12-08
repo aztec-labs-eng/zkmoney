@@ -36,7 +36,7 @@ A route that reverts does not revert on L1: the relayer simulates the release fi
 
 ## Holdings CLI
 
-`pnpm holdings <command>` moves a sandbox account's funds between Main and the holdings the sandbox serves. Every command but the two `account` ones runs the wallet's moves engine from `@obsidion/front-core/headless`: the `Moves` service starts and recovers a move, and the engine's settle and replay tasks carry it on, so a move here goes through what a move in the wallet goes through.
+`pnpm holdings <command>` moves a sandbox account's funds between Main and the holdings the sandbox serves. Every command but the two `account` ones runs the wallet's moves engine from `@zkmoney/front-core/headless`: the `Moves` service starts and recovers a move, and the engine's settle and replay tasks carry it on, so a move here goes through what a move in the wallet goes through.
 
 | Command | What it does |
 | --- | --- |

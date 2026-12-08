@@ -5,7 +5,7 @@ import {
   memoryBackend,
   openDatabase,
   startRuntime,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { backupReports } from "../../../src/flows/backupPasskey/backupReports"
 import {
   seededRotations,

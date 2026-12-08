@@ -1,7 +1,7 @@
 /**
  * Turns a sandbox mock vault's knobs on the running sandbox.
  *
- * Usage: pnpm --filter @obsidion/sandbox-env sandbox:vault [--vault <tag>] <command>
+ * Usage: pnpm --filter @zkmoney/sandbox-env sandbox:vault [--vault <tag>] <command>
  *   status               liquidity, assets, share price and whether it is paused
  *   liquidity <n|max>    what can leave now; a withdrawal past it reverts with NotEnoughLiquidity()
  *   cap <n|max>          the most assets it holds; a deposit past it reverts with AllCapsReached()

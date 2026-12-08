@@ -131,7 +131,7 @@ OXIDE_PID=
 start_oxide_build() {
   OXIDE_LOG=$(mktemp)
   step "oxide-build, in the background (log: $OXIDE_LOG)"
-  pnpm --filter @obsidion/oxide-build run build >"$OXIDE_LOG" 2>&1 &
+  pnpm --filter @zkmoney/oxide-build run build >"$OXIDE_LOG" 2>&1 &
   OXIDE_PID=$!
   # Killed mid-build, it can leave output its next run trusts, so a run that stops early waits.
   trap '[ -z "$(jobs -pr)" ] || { step "waiting for oxide-build before exiting"; wait; }' EXIT
@@ -139,7 +139,7 @@ start_oxide_build() {
 targets_build_oxide() {
   local projects
   union_args && projects=$(pnpm "${UNION_ARGS[@]}" ls -r --depth -1 --json) &&
-    grep -q '"name": "@obsidion/oxide-build"' <<<"$projects"
+    grep -q '"name": "@zkmoney/oxide-build"' <<<"$projects"
 }
 compile_contracts() {
   start_oxide_build
@@ -236,7 +236,7 @@ fi
 if [ "${REQUIRE_SOURCE_GENERATIONS:-}" = true ]; then
   step "v5 source generation"
   v5=0
-  GH_TOKEN=${GH_TOKEN:-${GITHUB_TOKEN:-}} pnpm --filter @obsidion/generation-v5 fetch:bundle || v5=$?
+  GH_TOKEN=${GH_TOKEN:-${GITHUB_TOKEN:-}} pnpm --filter @zkmoney/generation-v5 fetch:bundle || v5=$?
   # 2: the release holds no bundle for this checkout's inputs yet.
   if [ "$v5" = 2 ]; then
     V5_AZTEC=$(node -p 'require("./packages/generation-v5/source.json").aztecVersion')
@@ -246,10 +246,10 @@ if [ "${REQUIRE_SOURCE_GENERATIONS:-}" = true ]; then
       "$HOME/.aztec/bin/aztec-up" use "$AZTEC_VERSION"
     fi
     # Its v5 checkout pulls its own Oxide submodule.
-    ${oxide_git[@]+"${oxide_git[@]}"} pnpm --filter @obsidion/generation-v5 build:bundle
+    ${oxide_git[@]+"${oxide_git[@]}"} pnpm --filter @zkmoney/generation-v5 build:bundle
   elif [ "$v5" != 0 ]; then
     exit "$v5"
   fi
-  pnpm --filter @obsidion/generation-v5 check:bundle
+  pnpm --filter @zkmoney/generation-v5 check:bundle
 fi
 step "done in ${SECONDS}s"

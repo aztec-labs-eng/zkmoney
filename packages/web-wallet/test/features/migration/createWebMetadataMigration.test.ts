@@ -22,8 +22,8 @@ const h = vi.hoisted(() => ({
 }))
 
 // The escrow leg reads the sdk's address predictors at load, so the real module stands under the stubs.
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   createLocalMetadataMigrationSource: h.localSource,
   FrozenMetadataMigrationSource: class {
     constructor(readonly options: unknown) {
@@ -51,7 +51,7 @@ vi.mock("../../../../wallet-features/src/flows/migration/oldVersionBalance", () 
 }))
 
 const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
-  "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
+  "@zkmoney/wallet-features/flows/migration/createWebMetadataMigration"
 )
 
 const DAI = `0x${"da".repeat(20)}`

@@ -1,5 +1,5 @@
 /** A bell's toasts: which entries pop one at a time, and when one leaves. */
-import type { NotificationEntry, NotificationState } from "@obsidion/front-core/headless"
+import type { NotificationEntry, NotificationState } from "@zkmoney/front-core/headless"
 
 /**
  * Toast identity. A live row and its settled outcome are the same entry id, so the key carries the

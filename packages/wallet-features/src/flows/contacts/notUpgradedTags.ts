@@ -1,10 +1,10 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   accountContacts,
   type QueryEntry,
   type RegistryTagResolution,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /**
  * The tags among `tags` still on a retired rollup, each read afresh. A contact carried over from one

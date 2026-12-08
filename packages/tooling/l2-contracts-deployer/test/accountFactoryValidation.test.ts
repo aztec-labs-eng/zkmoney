@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 
 import {
   requireManifestFactory,

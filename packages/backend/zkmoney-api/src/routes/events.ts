@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express"
-import { VIEWER_IP_HEADER } from "@obsidion/core/constants"
+import { VIEWER_IP_HEADER } from "@zkmoney/core/constants"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 

@@ -11,7 +11,7 @@ import {
   type ChatItem,
   type ChatRole,
   type Contact,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { formatDateLabel, formatTimeLabel } from "../dateLabels"
 import { usdCents } from "../money"
 import copy from "./contactChat.copy"

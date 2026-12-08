@@ -7,8 +7,8 @@
  * that has yet to switch the account, reports the code that says why the action waits. Anything
  * else the action's own route answers.
  */
-import { WalletError } from "@obsidion/core/errors"
-import type { WalletPlatform } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import type { WalletPlatform } from "@zkmoney/front-core/headless"
 import { actionVerdict, actionWaitCode, type ActionState, type WalletAction } from "../actionGate"
 
 export interface ActionGuardInputs {

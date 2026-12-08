@@ -8,7 +8,7 @@ import { createPublicClient, custom, encodeAbiParameters, hexToBigInt, keccak256
 import { foundry } from "viem/chains"
 import { span } from "./spans.js"
 import { route, unroute } from "./fetchRoutes.js"
-import { L1Chain, type L1Snapshot, createL1Provider } from "@obsidion/l1-sim"
+import { L1Chain, type L1Snapshot, createL1Provider } from "@zkmoney/l1-sim"
 
 /** One Aztec deployment on the L1: its own registry, rollup, Inbox and Outbox. */
 export interface RollupFixture {

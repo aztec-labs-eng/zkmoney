@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { pinnedOxideDeployment } from "@zkmoney/core/oxide"
 import { migrationFeatureFor } from "../../../src/oxide/portal/migrationFeature.js"
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`

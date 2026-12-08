@@ -5,8 +5,8 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bestEffort, bestEffortSync, WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address } from "viem"
 import {
   type AccountStorage,
@@ -25,7 +25,7 @@ import {
   PendingPaylinkMigrationStore,
   setupSipaDiscovery,
   type SourceChainKeys,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   detectHistoricDeployments,
   frozenSourceSummary,
@@ -34,7 +34,7 @@ import {
   type AlphaAuthService,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { isReadableSource } from "./historicTokenContext"
 import {
   markRefundedSourceLinks,

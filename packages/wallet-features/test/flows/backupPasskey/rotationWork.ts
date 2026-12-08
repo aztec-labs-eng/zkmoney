@@ -1,5 +1,5 @@
 /** The saved rotations' Task over a real rotations store, run by a session's runtime. */
-import { createPace, type Pace } from "@obsidion/core/cadence"
+import { createPace, type Pace } from "@zkmoney/core/cadence"
 import {
   createOperations,
   memoryBackend,
@@ -10,7 +10,7 @@ import {
   type Operations,
   type Service,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { vi } from "vitest"
 import { later, sessions } from "../../../../front-core/test/engine/taskTable"
 import type { BackupFlowDeps } from "../../../src/flows/backupPasskey/backupFlowDeps"

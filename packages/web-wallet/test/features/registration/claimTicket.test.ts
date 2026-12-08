@@ -2,14 +2,14 @@
 // A claim a payment link funds: its ticket redeems after the preflight, and its link binds to the
 // checkpoint. The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { goldenTicketBurn, loadRegistrationTerms, stashClaimLink } from "@obsidion/front-core"
-import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import { goldenTicketBurn, loadRegistrationTerms, stashClaimLink } from "@zkmoney/front-core"
+import { claimWith, type ClaimRequest } from "@zkmoney/wallet-features/flows/onboarding/tagClaim"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+import { linkIdentity } from "@zkmoney/wallet-features/flows/paylink/linkIdentity"
 import {
   ticketSignupContinuation,
   ticketSignupRegistration,
-} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+} from "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"

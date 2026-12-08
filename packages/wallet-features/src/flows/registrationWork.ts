@@ -28,8 +28,8 @@ import {
   type Task,
   type TransferScanDeps,
   STAGE_NOTHING,
-} from "@obsidion/front-core/headless"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
 import { signedWithoutSchedule } from "../registration/registrationAsk"
 import {
   oweRegistrationBroadcast,

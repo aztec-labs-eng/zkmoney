@@ -215,7 +215,7 @@ export async function verifyEtherscan(args: string[]): Promise<void> {
   const chainId = stringField(deployment.chainId, 'deployment chainId', decimal);
   const apiKey = stringField(process.env.ETHERSCAN_API_KEY, 'ETHERSCAN_API_KEY', /\S/);
   const builds = [l1Artifacts].filter(existsSync);
-  requireValue(builds.length > 0, 'no L1 artifacts; build @obsidion/l1-contracts at the deployment commit first');
+  requireValue(builds.length > 0, 'no L1 artifacts; build @zkmoney/l1-contracts at the deployment commit first');
   const plan = await planVerification(
     deploymentTargets(deployment),
     readArtifacts(builds),

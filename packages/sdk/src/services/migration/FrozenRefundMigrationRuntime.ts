@@ -5,10 +5,10 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { PlainWithdrawalSubsidyAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { classifyDepositRefund } from "@oxide/oxide-client/deposit_refund_eligibility.js"
-import { readUsdPerEth, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
+import { readUsdPerEth, weiToUSD } from "@zkmoney/app-client/eth_usd_price_feed.js"
 import type {
   DepositSpendMetadata,
   NullificationEffectData,
@@ -17,15 +17,15 @@ import type {
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { assertRefundOwner, signMigrationOf } from "@oxide/oxide-client/sign_migration.js"
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { L1OperationCondition } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
-import { buildPlainExecutorCall } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
-import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
-import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
+import { buildPlainExecutorCall } from "@zkmoney/l1-contracts/plain_withdrawal_executor.js"
+import { buildMigrationExecutorCall } from "@zkmoney/l1-contracts/migration_executor.js"
+import { buildMigrationOperation } from "@zkmoney/app-client/migration_operation.js"
 import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
-import type { OxideDeployment } from "@obsidion/core/oxide"
-import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
+import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@zkmoney/core/types"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
 import {
@@ -431,7 +431,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     ])
     if (circuits.some((circuit) => typeof circuit.bytecode !== "string"))
       throw new Error(
-        "A frozen refund circuit is a build stub: run `pnpm --filter @obsidion/oxide-build build:refund-circuits`",
+        "A frozen refund circuit is a build stub: run `pnpm --filter @zkmoney/oxide-build build:refund-circuits`",
       )
     if (!o.owner.address.equals(o.depositMetadata.ownerAddressPreimage.address))
       throw new Error("The refund owner is not the deposit recipient")

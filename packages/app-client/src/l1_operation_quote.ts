@@ -1,14 +1,14 @@
 import { minBigint } from '@aztec-labs/foundation/bigint';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { OperationExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
+import { OperationExecutorAbi } from '@zkmoney/l1-contracts/artifacts.js';
 import {
   LegacyOperationExecutorAbi,
   type OperationExecutorVersion,
   readOperationExecutorVersion,
-} from '@obsidion/l1-contracts/legacy_operation_executor.js';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { MAX_FEE_HEADROOM_PERCENT } from '@obsidion/l1-contracts/relayer_break_even.js';
+} from '@zkmoney/l1-contracts/legacy_operation_executor.js';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
+import { MAX_FEE_HEADROOM_PERCENT } from '@zkmoney/l1-contracts/relayer_break_even.js';
 
 import {
   type Address,

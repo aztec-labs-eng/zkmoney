@@ -1,4 +1,4 @@
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { PUBLIC_TX_LIMIT_USD } from "@zkmoney/core/constants"
 import { AMOUNT_MAX_DECIMALS } from "../../../utils/validate"
 
 /**

@@ -2,7 +2,7 @@
 /** A deposit address hand-out: a pooled address first, else a fresh derivation within its limit. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   createSipaDeposits,
   encodeRecord,
@@ -12,11 +12,11 @@ import {
   openDatabase,
   type SipaBroadcast,
   type SipaDeposit,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   createSipaAddresses,
   sipaPoolDeployment,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+} from "@zkmoney/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig, testPage } from "../../support/page"
 
 const NODE_DOWN = new Error("node down")

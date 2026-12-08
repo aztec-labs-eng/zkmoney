@@ -1,5 +1,5 @@
 /** This build's registration asks: Vite's build-time figures, else core's constants. */
-import { frontAskRules } from "@obsidion/front-core"
+import { frontAskRules } from "@zkmoney/front-core"
 
 // Read as literals: Vite substitutes `import.meta.env.X` at build time, and a computed key is not
 // substituted at all.

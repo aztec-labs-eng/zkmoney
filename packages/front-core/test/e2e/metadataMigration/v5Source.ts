@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { FrozenDepositDescriptor } from "@obsidion/core/types"
+import type { FrozenDepositDescriptor } from "@zkmoney/core/types"
 import type { Address } from "viem"
 import { foundry } from "viem/chains"
 import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"

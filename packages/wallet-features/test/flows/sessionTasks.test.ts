@@ -6,7 +6,7 @@
  * unbuilt until then.
  */
 import { expect, it } from "vitest"
-import { fixed, memoryStore, task, type SessionCore } from "@obsidion/front-core/headless"
+import { fixed, memoryStore, task, type SessionCore } from "@zkmoney/front-core/headless"
 import {
   sessionTasks,
   type AccountReads,

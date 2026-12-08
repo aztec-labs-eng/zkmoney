@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractAddress, type Address } from "viem"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import { composeWireNameHash } from "../../../src/core/services/wireDomain"
 import { deriveBootstrapKey } from "../../../src/oxide/oxideAccountKeys"
 import { signIn, type SignInChain } from "../../../src/engine/session/signIn"

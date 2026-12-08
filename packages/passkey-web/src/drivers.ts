@@ -1,5 +1,5 @@
-import { WalletError, bestEffort } from "@obsidion/core/errors"
-import type { BackupKeyCreation, PrfSlot } from "@obsidion/core/types"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
+import type { BackupKeyCreation, PrfSlot } from "@zkmoney/core/types"
 import {
   type PasskeyAssertResult,
   type PasskeyAttachment,

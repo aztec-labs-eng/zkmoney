@@ -2,7 +2,7 @@
  * Storage migration: the account blob and entry mark older builds kept. Remove when no supported
  * build older than the one that writes `acct/account` v1 remains.
  */
-import { AUTH_TYPE } from "@obsidion/sdk"
+import { AUTH_TYPE } from "@zkmoney/sdk"
 import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
 import type { AccountState } from "../types"
 import type { Database, Write } from "../engine/store/database"

@@ -33,7 +33,7 @@ import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { type TestTokenContract, DepositContract } from "@obsidion/contracts"
+import { type TestTokenContract, DepositContract } from "@zkmoney/contracts"
 import type { OxideTokenContract } from "../../src/index.js"
 import { TIMEOUT, deployTestToken, shouldProfile } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
@@ -47,7 +47,7 @@ import {
   proveAndSendTxRequest,
   teeContextFromSandbox,
 } from "./helpers.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@zkmoney/core/constants"
 
 // Length of the entrypoint `intent_hashes` array. Unused slots are padded
 // with Fr.ZERO (build-invariant), so an intent flow can carry at most this

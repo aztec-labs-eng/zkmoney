@@ -1,6 +1,6 @@
 /** The passkey hint: which prompts count a showing, and when the line goes. */
 import { describe, expect, it } from "vitest"
-import { createProver } from "@obsidion/front-core/headless"
+import { createProver } from "@zkmoney/front-core/headless"
 import { HINT_SHOWINGS, openPasskeyHintFlow } from "../../../src/flows/identity/passkeyHintFlow"
 
 /** A started hint over the page's prover, its showings counted as the device keys count them. */

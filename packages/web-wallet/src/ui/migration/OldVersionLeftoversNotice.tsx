@@ -1,8 +1,8 @@
-import { Icon } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
+import { Icon } from "@zkmoney/design-system"
+import { useStore } from "@zkmoney/front-core/react"
 import { usdAtomicFloor } from "../parts/format"
-import type { OldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
-import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
+import type { OldVersionLeftovers } from "@zkmoney/wallet-features/flows/migration/oldVersionLeftovers"
+import { withdrawableSources } from "@zkmoney/wallet-features/flows/migration/oldVersionWithdraw"
 
 /** Names what an old version still holds that Home's balances leave out, and what can move it. */
 export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers }) {

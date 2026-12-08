@@ -1,4 +1,4 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
 import {
   accountRecordState,
   collectOnboardingKeys,
@@ -15,7 +15,7 @@ import {
   type OpenSourceChain,
   type ReadonlyStore,
   type SipaDeposits,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   createLocalMetadataMigrationSource,
   FrozenMetadataMigrationSource,
@@ -25,8 +25,8 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
-} from "@obsidion/sdk"
-import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/sdk"
+import type { FrozenDepositDescriptor, OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address } from "viem"
 import { historicTokenContext, type TeeSigners } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows, type LinkSession } from "./sourceFrozenEscrows"

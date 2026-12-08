@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { Card, NumberedStepRow } from "@obsidion/web-ds"
+import { Card, NumberedStepRow } from "@zkmoney/design-system"
 
 const meta = {
   title: "Onboarding/NumberedStepRow",

@@ -1,6 +1,6 @@
 /** What Home's claim sheet offers of one stashed link, off its flow's state and the page's claims. */
 import { describe, expect, it } from "vitest"
-import type { ClaimsState } from "@obsidion/front-core/headless"
+import type { ClaimsState } from "@zkmoney/front-core/headless"
 import { selectClaimOffer, type ClaimOffer } from "../../src/paylink/claimOffer"
 import { errorCatalog } from "../../src/errorCatalog"
 import errorWords from "../../src/errorCatalog.copy"

@@ -1,6 +1,6 @@
 /** The deposit quotes: the fee and cap of the row a token settles on, for an intent. */
 import type { Address } from "viem"
-import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { SipaIntentName } from "@zkmoney/core/oxide"
 import type { Query, QueryFactory } from "../runtime/query"
 import {
   loadDepositDisplayFacts,

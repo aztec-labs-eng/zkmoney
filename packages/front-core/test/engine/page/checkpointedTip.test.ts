@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The page's checkpointed tip: each read loads it again, and reads at once share one load. */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { describe, expect, it } from "vitest"
 import { checkpointedTip } from "../../../src/engine/page/checkpointedTip"
 import { queries } from "../../../src/engine/runtime/query"

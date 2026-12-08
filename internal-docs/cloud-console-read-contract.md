@@ -106,6 +106,6 @@ Review any change to the view, the policy table, the index, the provisioner, or 
 
 ## Tests
 
-- `pnpm --filter @obsidion/zkmoney-api test` checks that the constants, the contract file, the view SQL and the provisioner agree. It needs no Docker or network.
+- `pnpm --filter @zkmoney/zkmoney-api test` checks that the constants, the contract file, the view SQL and the provisioner agree. It needs no Docker or network.
 - `scripts/run_test.sh packages/backend/zkmoney-api test:pg` checks the migrations, the view and the reader's privileges against a disposable Postgres 16, which it starts beside the suite as a CI3 compose project (`scripts/postgres-suite.sh`). It needs Docker and `python3`. The suite reaches Postgres through node-pg alone, and provisions readers by running the provisioner's SQL, its one `\gexec` included, through `runPsqlScript`.
 - CI3 runs `test:pg` on every run.

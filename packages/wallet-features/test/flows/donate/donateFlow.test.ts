@@ -1,7 +1,7 @@
 /** The donate page's flow: Other's amount and the donation's Withdraw start. */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import type { DonationLink } from "@obsidion/sdk"
+import type { DonationLink } from "@zkmoney/sdk"
 import { donationWithdraw, openDonateFlow } from "../../../src/flows/donate/donateFlow"
 import { donateStart, type DonateLimits } from "../../../src/flows/donate/donateTransition"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"

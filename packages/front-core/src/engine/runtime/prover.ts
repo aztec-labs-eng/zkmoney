@@ -17,8 +17,8 @@
  * its first await, and a background proof starts in the same synchronous block that checks
  * `userFlowActive` — no interleaving can slip between the two.
  */
-import type { ProvingStage } from "@obsidion/core/types"
-import { serialTurns, type SendProgress, type SendTurns } from "@obsidion/sdk"
+import type { ProvingStage } from "@zkmoney/core/types"
+import { serialTurns, type SendProgress, type SendTurns } from "@zkmoney/sdk"
 import { memoryStore, type ReadonlyStore } from "../store/store"
 
 /** The last stage an operation's send reached, and when; Mining carries the tx hash. */

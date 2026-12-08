@@ -2,11 +2,11 @@
 /** The savings capture fixtures are deployments and vaults the wallet's own reads accept. */
 import { expect, it } from "vitest"
 import { createPublicClient, custom } from "viem"
-import { createPace } from "@obsidion/core/cadence"
-import { holdingCatalog, pinnedHoldings } from "@obsidion/core/oxide"
-import { RATE_SCALE, holdingPrices, memoryStore, queries } from "@obsidion/front-core"
+import { createPace } from "@zkmoney/core/cadence"
+import { holdingCatalog, pinnedHoldings } from "@zkmoney/core/oxide"
+import { RATE_SCALE, holdingPrices, memoryStore, queries } from "@zkmoney/front-core"
 import { createL1RpcHandler } from "../../src/dev/fakeL1Rpc"
-import { sheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
+import { sheetQuote } from "@zkmoney/wallet-features/flows/savings/movePrice"
 import {
   savingsDeployment,
   savingsListed,

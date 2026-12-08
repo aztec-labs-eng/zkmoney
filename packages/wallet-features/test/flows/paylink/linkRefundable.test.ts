@@ -3,7 +3,7 @@
  * Whether a link's creator can take it back now, once it expires, or not at all: read from the
  * chain, as the refund itself decides.
  */
-import type { PaylinkTransaction } from "@obsidion/front-core/headless"
+import type { PaylinkTransaction } from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { linkRefundable } from "../../../src/flows/paylink/sponsoredPaylink"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"

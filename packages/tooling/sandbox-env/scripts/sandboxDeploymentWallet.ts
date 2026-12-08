@@ -7,8 +7,8 @@ import {
   getSponsoredFeePaymentMethod,
   type ContractServiceFactory,
   type OxideTokenImmutablesSource,
-} from "@obsidion/sdk"
-import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
+} from "@zkmoney/sdk"
+import { ObsidionWalletTest as ObsidionWalletTestClass } from "@zkmoney/sdk/test"
 
 export interface DeploymentWalletOptions {
   /** Where the PXE keeps its store; a new one per run when absent. */

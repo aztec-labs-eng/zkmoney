@@ -4,7 +4,7 @@ import {
   OxideTokenContract,
   type ContractService,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 

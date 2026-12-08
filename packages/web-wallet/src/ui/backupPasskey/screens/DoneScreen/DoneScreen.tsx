@@ -1,11 +1,11 @@
-import { FactBox, InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
+import { FactBox, InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@zkmoney/design-system"
 import { usdFromCents } from "../../../parts/format"
-import { addCost } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { failureLine } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { doneKeys } from "@obsidion/wallet-features/flows/backupPasskey/addSheets"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/DoneScreen/DoneScreen.copy"
+import { addCost } from "@zkmoney/wallet-features/backupPasskey/backupCost"
+import { failureLine } from "@zkmoney/wallet-features/flows/backupPasskey/backupFailure"
+import { relandingCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import { doneKeys } from "@zkmoney/wallet-features/flows/backupPasskey/addSheets"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/DoneScreen/DoneScreen.copy"
 
 /** A7: the backup is added. Done reads the keys again and ends the attempt. */
 export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {

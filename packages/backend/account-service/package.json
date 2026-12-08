@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/account-service",
+  "name": "@zkmoney/account-service",
   "module": "app.ts",
   "type": "module",
   "scripts": {
@@ -22,9 +22,9 @@
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@aws-sdk/client-kms": "^3.658.0",
-    "@obsidion/config-client": "workspace:*",
-    "@obsidion/core": "workspace:*",
-    "@obsidion/service-runtime": "workspace:*",
+    "@zkmoney/config-client": "workspace:*",
+    "@zkmoney/core": "workspace:*",
+    "@zkmoney/service-runtime": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -35,12 +35,12 @@
     "tsx": "^4.19.3",
     "viem": "2.57.1",
     "zod": "^4.4.3",
-    "@obsidion/l1-contracts": "workspace:*"
+    "@zkmoney/l1-contracts": "workspace:*"
   },
   "devDependencies": {
-    "@obsidion/oxide-build": "workspace:*",
+    "@zkmoney/oxide-build": "workspace:*",
     "@noble/curves": "^1.9.0",
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",

@@ -1,11 +1,11 @@
-import { bestEffort } from "@obsidion/core/errors"
-import { derived, within, type QueryFactory, type ReadonlyStore } from "@obsidion/front-core"
+import { bestEffort } from "@zkmoney/core/errors"
+import { derived, within, type QueryFactory, type ReadonlyStore } from "@zkmoney/front-core"
 import {
   currentUserAgentInfo,
   currentUserAgentInfoSync,
   type PhoneReach,
   type UserAgentInfo,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 
 const HINTS_WAIT_MS = 1000

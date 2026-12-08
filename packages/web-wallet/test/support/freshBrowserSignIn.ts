@@ -4,7 +4,7 @@
  * each test reads: the L1 reads the installed-key read takes, the account records and storage.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
+import type { AnchorTier, CandidateProbe, Page } from "@zkmoney/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, vi } from "vitest"
 import type { WebSignIn } from "../../src/app/signInDeps"
@@ -61,7 +61,7 @@ const installedReader = {
 }
 
 const { composeWireNameHash, deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, readInstalledPasskeyKey } =
-  await import("@obsidion/front-core")
+  await import("@zkmoney/front-core")
 
 export const ADDR = `0x${"aa".repeat(32)}`
 /** The Registry holds "alice" for the account, and its record names `ADDR`. */
@@ -88,7 +88,7 @@ export const signInDeps: WebSignIn = {
   commit: commitSecret,
   handOff: handOffAccount,
 }
-const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
+const { predictAccountAddressLocally } = await import("@zkmoney/l1-contracts/account.js")
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
 export const accountOf = (secret: Fr) =>
   predictAccountAddressLocally(FACTORY, deriveBootstrapKey(secret).address)

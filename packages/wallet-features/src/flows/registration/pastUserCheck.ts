@@ -8,9 +8,9 @@ import {
   type PageIdentityConfig,
   type PlatformL1Wallet,
   type TabStash,
-} from "@obsidion/front-core/headless"
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
-import type { ObsidionAccount } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import {
   pastUserReducer,
   type PastUser,

@@ -1,6 +1,6 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
-import type { SpendShape, TxHashCallback } from "@obsidion/sdk"
+import { MAX_TX_LIFETIME_MS } from "@zkmoney/core/constants"
+import type { SpendShape, TxHashCallback } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { txOutcome, type TxOutcome } from "../../../src/core/rotation/backupRotationFlow"
 import {

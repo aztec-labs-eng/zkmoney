@@ -1,6 +1,6 @@
-import { SheetShell } from "@obsidion/web-ds"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/UnavailableScreen/UnavailableScreen.copy"
+import { SheetShell } from "@zkmoney/design-system"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/UnavailableScreen/UnavailableScreen.copy"
 
 /**
  * B2, no route on this network: entered from A1's button, or raised over the step a missing route

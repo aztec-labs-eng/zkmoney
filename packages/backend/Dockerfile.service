@@ -100,9 +100,9 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate
 
 # Foundry (forge) is needed by build-oxide-tee.mjs to compile
-# vendor/oxide/l1-contracts/, and by @obsidion/l1-contracts' build to compile
+# vendor/oxide/l1-contracts/, and by @zkmoney/l1-contracts' build to compile
 # packages/l1-contracts/solidity/ against it; git fetches the pinned .deps/.
-# account-service's closure reaches both: it imports @obsidion/l1-contracts, whose
+# account-service's closure reaches both: it imports @zkmoney/l1-contracts, whose
 # generated ABIs come from that forge build and whose write helpers import
 # @oxide/l1-contracts. Pin to v1.8.5, the forge the pinned Aztec toolchain ships:
 # packages/l1-contracts/solidity/foundry.toml uses forge 1.8 settings, and the
@@ -154,12 +154,12 @@ COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
 COPY packages/passkey-web packages/passkey-web
 
-RUN pnpm --filter '@obsidion/account-service^...' --filter '@obsidion/zkmoney-api^...' \
+RUN pnpm --filter '@zkmoney/account-service^...' --filter '@zkmoney/zkmoney-api^...' \
     --filter '!@oxide/*' -r --if-present run build
 
 COPY packages/backend/account-service packages/backend/account-service
 COPY packages/backend/zkmoney-api packages/backend/zkmoney-api
-RUN pnpm --filter @obsidion/account-service --filter @obsidion/zkmoney-api -r run build
+RUN pnpm --filter @zkmoney/account-service --filter @zkmoney/zkmoney-api -r run build
 
 # ── Stage 4: deploy ──────────────────────────────────────────────────────────
 # One service's own dependency closure, resolved from the built workspace. The whole-workspace

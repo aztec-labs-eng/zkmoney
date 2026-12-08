@@ -6,10 +6,10 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { MockV3AggregatorAbi } from '@obsidion/l1-contracts/abis/MockV3Aggregator.js';
-import { MigrationExecutorAbi, MigrationSubsidyAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { deployMigrationExecutor } from '@obsidion/l1-contracts/deploy/deploy_migration_executor.js';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
+import { MockV3AggregatorAbi } from '@zkmoney/l1-contracts/abis/MockV3Aggregator.js';
+import { MigrationExecutorAbi, MigrationSubsidyAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { deployMigrationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_migration_executor.js';
 import {
   type Address,
   type Hash,

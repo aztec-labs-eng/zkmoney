@@ -10,7 +10,7 @@ import initABI, {
 } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { UltraHonkBackend } from "@aztec-foundation/bb.js"
 import type { VerifierTarget } from "@aztec-foundation/bb.js"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { proverBackend } from "./barretenberg"
 import type { IosSettings } from "./barretenberg"
 

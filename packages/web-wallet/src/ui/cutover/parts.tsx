@@ -10,7 +10,7 @@ import {
   Icon,
   ProgressSpinner,
   TopNavIconButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { BrandLockup } from "../parts/BrandLockup"
 import { LogoutBlockedModal } from "../parts/LogoutBlockedModal"
 import { LogoutModal } from "../parts/LogoutModal"
@@ -20,7 +20,7 @@ import { BalanceSkeleton, TextSkeleton } from "../parts/Skeletons"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { usePickerDismiss } from "../parts/usePickerDismiss"
 import { useOpenSession } from "../../session/session"
-import type { CutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
+import type { CutoverAccount } from "@zkmoney/wallet-features/flows/cutover/cutoverAccount"
 import "./cutover.css"
 
 function PillBody({ account, phone }: { account: CutoverAccount; phone: boolean }) {

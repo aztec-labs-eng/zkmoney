@@ -1,4 +1,4 @@
-import { DEFAULT_CONTRACTS, type OidcKeyRegistryContract } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, type OidcKeyRegistryContract } from "@zkmoney/contracts"
 import { ServiceContractBase } from "../ServiceBase.js"
 import { assert } from "ts-essentials"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"

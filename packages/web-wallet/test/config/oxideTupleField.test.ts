@@ -5,7 +5,7 @@
  * did not have.
  */
 import { describe, expect, it } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { requireTupleField } from "../../src/config/oxideTuple"
 
 const tuple = (fields: Partial<OxideEnvTuple>) => fields as OxideEnvTuple

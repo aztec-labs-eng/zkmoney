@@ -2,10 +2,10 @@
 // its passkey back up and stops on the passkey-ready card, where the backup its first run added can
 // be brought back before the claim.
 import { describe, expect, it, vi } from "vitest"
-import { backupRefused, existingBackupRefused } from "@obsidion/passkey-web"
-import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
+import { backupRefused, existingBackupRefused } from "@zkmoney/passkey-web"
+import { codeCopy } from "@zkmoney/wallet-features/errorCatalog"
 import { signupBackup } from "../../../src/app/signupBackup"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import type { PendingRegistrationRecord } from "@zkmoney/front-core"
 import { flush, openSignup as open, signupFlowHooks } from "../../support/signupFlowHarness"
 import { seedRegistration } from "../../support/registrationFixtures"
 

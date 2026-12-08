@@ -24,7 +24,7 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { DOM_SEP__STEALTH_K, MAX_NONCE } from "@obsidion/core/constants"
+import { DOM_SEP__STEALTH_K, MAX_NONCE } from "@zkmoney/core/constants"
 
 // The circuit-fixture tests pin these against the resolver circuit.
 export { MAX_NONCE }

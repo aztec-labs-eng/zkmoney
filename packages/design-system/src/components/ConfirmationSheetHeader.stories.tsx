@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ConfirmationSheetHeader } from "@obsidion/web-ds"
+import { ConfirmationSheetHeader } from "@zkmoney/design-system"
 
 const sheet = { background: "var(--surface-sheet)", borderRadius: 24, padding: "16px 24px" }
 

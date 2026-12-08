@@ -1,9 +1,9 @@
 /**
  * What the open registration's ask is priced from, kept current for every surface that asks for its
  * deposit. The pricing itself is wallet-features' `selectRegistrationAsk`: Selectors that run in
- * Hermes call the same quote rules, so they stay there until they move to `@obsidion/core`.
+ * Hermes call the same quote rules, so they stay there until they move to `@zkmoney/core`.
  */
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import type { WalletIdentity } from "../account/identity"
 import type { SipaDeposit, SipaDeposits } from "../deposits/sipaDeposits"
 import type { QueryEntry } from "../runtime/query"

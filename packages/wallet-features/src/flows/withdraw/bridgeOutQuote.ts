@@ -1,5 +1,5 @@
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   ACROSS_INPUT_DECIMALS,
   acrossFills,
@@ -12,7 +12,7 @@ import {
   type QueryFactory,
   SWAP_QUOTE_REFRESH_MS,
   withdrawalExecutor,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   acrossBridgeRoute,
   fetchAcrossDepositStatus,
@@ -20,7 +20,7 @@ import {
   type BridgeOutProviderId,
   type BridgeOutQuote,
   type BridgeOutToken,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address, PublicClient } from "viem"
 import { fillReader } from "../deposit/bridgeChains"
 

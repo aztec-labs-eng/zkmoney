@@ -10,7 +10,7 @@
  * classifier requires.
  *
  * Usage:
- *   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal [--portal <address>] [--after-tx <L2 tx hash>]
+ *   pnpm --filter @zkmoney/sandbox-env oxide:sandbox:freeze-portal [--portal <address>] [--after-tx <L2 tx hash>]
  *     [--unprocessed-after <L1 tx hash>]
  */
 import { existsSync, readFileSync } from "fs"
@@ -20,8 +20,8 @@ import dotenv from "dotenv"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { nodeDebug, waitForProvenBlock } from "@obsidion/e2e-harness/proven"
-import { makeRollupNonCanonical } from "@obsidion/sdk/test"
+import { nodeDebug, waitForProvenBlock } from "@zkmoney/e2e-harness/proven"
+import { makeRollupNonCanonical } from "@zkmoney/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { isAbsorbedAtFrozenTip } from "@oxide/oxide-client/deposit_refund_eligibility.js"

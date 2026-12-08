@@ -4,28 +4,28 @@ import {
   Icon,
   PrimaryGradientButton,
   StatusBadge,
-} from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/design-system"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession, useOpenSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../parts/format"
 import { Modal } from "../parts/Modal"
 import { BalanceSkeleton, TextSkeleton } from "../parts/Skeletons"
-import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
-import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import type { LinkStatus, PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { closedLinkMessage } from "@zkmoney/wallet-features/paylink/claimWindow"
+import claimWindowCopy from "@zkmoney/wallet-features/paylink/claimWindow.copy"
+import type { LinkStatus, PaymentLink } from "@zkmoney/wallet-features/paylink/types"
 import {
   useCurrentOperation,
   useUserFlowActive,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
-import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
+import { busyLabelOf } from "@zkmoney/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
-import working from "@obsidion/wallet-features/operations/workingWarning.copy"
+import working from "@zkmoney/wallet-features/operations/workingWarning.copy"
 import {
   actionUpgradeTitle,
   claimUpgradeLead,
-} from "@obsidion/wallet-features/migration/upgradeCopy"
-import copy from "@obsidion/wallet-features/paylink/ClaimLinkModal/ClaimLinkModal.copy"
+} from "@zkmoney/wallet-features/migration/upgradeCopy"
+import copy from "@zkmoney/wallet-features/paylink/ClaimLinkModal/ClaimLinkModal.copy"
 
 const BADGE_STYLE = {
   unclaimed: "awaitingClaim",

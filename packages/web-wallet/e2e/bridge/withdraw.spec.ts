@@ -1,4 +1,4 @@
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
+import { suiteHandle } from "@zkmoney/e2e-harness/suite-client"
 import { parseUnits } from "viem"
 import { expect, test, type Page } from "../support/test"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"

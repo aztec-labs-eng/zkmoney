@@ -17,7 +17,7 @@ import {
   type RecordSet,
   type Transaction,
   type Transfers,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { bellRows, notificationSources, type BellRows } from "../../src/notifications/notifications"
 import {
   funding,

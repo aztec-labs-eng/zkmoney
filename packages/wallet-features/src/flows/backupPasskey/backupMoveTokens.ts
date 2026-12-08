@@ -10,13 +10,13 @@ import {
   type ChainFacts,
   type ChainReads,
   type TokenAmount,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   readSpendShape,
   type ObsidionWallet,
   type OxideTokenContract,
   type SpendShape,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address } from "viem"
 
 /** The page's chain reads a backup add's move takes. */
@@ -121,7 +121,7 @@ export async function readOneKeyAccount(
   })
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     oneKeyBalances: ReturnType<typeof oneKeyBalances>
   }

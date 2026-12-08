@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { renderSVG } from "uqr"
 
 /** White-on-gradient QR over a copyable label band — the app's standard share card. */

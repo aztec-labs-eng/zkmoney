@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import ts from "typescript"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { paylinkAmountBucket } from "@obsidion/front-core"
+import { paylinkAmountBucket } from "@zkmoney/front-core"
 import { testDemo } from "../support/demo"
 import {
   FORWARDED_EVENTS,
@@ -23,14 +23,14 @@ import { paylinkEventsServer } from "../../../backend/zkmoney-api/test/support/p
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 // jsdom splits the realm the codec's byte checks need, so the fragment decode is stubbed.
 const decodePaylinkInline = vi.fn()
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   decodePaylinkInline: (...args: unknown[]) => decodePaylinkInline(...args),
 }))
 
 const { createAnalytics } = await import("../../src/lib/analytics")
 const { captureLanding } = await import("../../src/lib/trafficSource")
-const { emitLinkOpened } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
+const { emitLinkOpened } = await import("@zkmoney/wallet-features/flows/paylink/sponsoredPaylink")
 const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
 
 const SRC = join(__dirname, "../../src/")

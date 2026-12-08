@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { sepolia } from "viem/chains"
-import { createPace } from "@obsidion/core/cadence"
-import type { RegisteredTeeSigner } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import type { RegisteredTeeSigner } from "@zkmoney/sdk"
 import { memoryStore, queries } from "../../src/engine"
 import { createOxideTeeSignerSource } from "../../src/tee/teeSignerSource"
 

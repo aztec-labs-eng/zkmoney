@@ -3,8 +3,8 @@
  * the contact only on the user's explicit "Add contact" (AE10). The stash is the web's, so it reaches
  * it as a dep, and the connect-back goes out on the account's messaging client.
  */
-import { toFailure, WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
+import { toFailure, WalletError, type ErrorCode } from "@zkmoney/core/errors"
+import { CONNECT_BACK_VERSION } from "@zkmoney/sdk"
 import {
   accountContacts,
   decodeInline,
@@ -13,7 +13,7 @@ import {
   type Page,
   type Session,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { ConnectStash } from "../../connectStash"
 import {
   confirmConnect,

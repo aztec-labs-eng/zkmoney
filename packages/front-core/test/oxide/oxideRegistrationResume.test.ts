@@ -10,7 +10,7 @@ import {
   openRecoveryPayload,
   RecoveryEntryKind,
   recoveryKey,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { WalletError } from "../../src/engine/errors"
 import { recoverySecret } from "../../src/engine/recovery/accountRecovery"
 import {

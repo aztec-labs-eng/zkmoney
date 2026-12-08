@@ -13,8 +13,8 @@ import {
   type Page,
   type QueryEntry,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { countdownClock, selectClaimCountdown } from "../../paylink/claimWindow"
 
 /** What the countdown reads of the front's page: the rollup's slot grid and the page's clocks. */

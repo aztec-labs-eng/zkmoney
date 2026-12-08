@@ -12,13 +12,13 @@ import {
   type MetadataMigrationRecord,
   type MetadataMigrationSteps,
   userFlowActive,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   backgroundSend,
   runGatedMigrationQueue,
-} from "@obsidion/wallet-features/flows/migration/gatedMigration"
-import { createPace } from "@obsidion/core/cadence"
-import { createClock } from "@obsidion/front-core/headless"
+} from "@zkmoney/wallet-features/flows/migration/gatedMigration"
+import { createPace } from "@zkmoney/core/cadence"
+import { createClock } from "@zkmoney/front-core/headless"
 import { operationRecord, testOperations, testSession } from "../../support/operations"
 
 const POLL_MS = 5

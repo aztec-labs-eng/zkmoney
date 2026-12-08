@@ -19,7 +19,7 @@ import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { computeSaltedInitializationHash, type ContractInstance } from "@aztec-labs/stdlib/contract"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { sharedStack } from "@zkmoney/e2e-harness/suite-client"
 import {
   concatHex,
   domainSeparator,
@@ -31,10 +31,10 @@ import {
   type Hex,
 } from "viem"
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
-import { buildNameClaimTypedData } from "@obsidion/l1-contracts/name_registry.js"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { buildNameClaimTypedData } from "@zkmoney/l1-contracts/name_registry.js"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { ClaimFPCContract } from "@obsidion/contracts"
+import { ClaimFPCContract } from "@zkmoney/contracts"
 import { waitForBridgeMessage } from "../helper.js"
 import { claimFpcPasswordHash } from "../../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
 import { L1_CHAIN_ID } from "../../../src/utils/constants.js"
@@ -43,7 +43,7 @@ import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,
   L1_RPC_URL as CORE_L1_RPC_URL,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import {
   KIND_BY_ANY,
   type ClaimFpcConfig,

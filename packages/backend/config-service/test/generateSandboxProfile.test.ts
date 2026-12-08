@@ -2,14 +2,14 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it, vi } from "vitest"
-import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION } from "@zkmoney/core/constants"
 import {
   type ConfigProfile,
   type ConfigVersion,
   isL2ContractEntry,
   isSupportedVersion,
   parseConfigProfile,
-} from "@obsidion/config-client"
+} from "@zkmoney/config-client"
 import {
   type SandboxEndpoints,
   SANDBOX_VERSION_ID,

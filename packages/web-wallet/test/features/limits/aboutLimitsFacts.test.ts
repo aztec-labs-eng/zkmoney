@@ -3,15 +3,15 @@ import {
   deriveAllowanceState,
   type AllowanceSnapshot,
   type PortalCapacityState,
-} from "@obsidion/front-core"
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+} from "@zkmoney/front-core"
+import type { ClaimFpcAllowance } from "@zkmoney/sdk"
+import { PUBLIC_TX_LIMIT_USD } from "@zkmoney/core/constants"
 import {
   capacityFacts,
   productLimitFacts,
   sponsorshipFacts,
-} from "@obsidion/wallet-features/limits/aboutLimitsFacts"
-import { CAPACITY_LOW } from "@obsidion/wallet-features/limits/limitsCopy"
+} from "@zkmoney/wallet-features/limits/aboutLimitsFacts"
+import { CAPACITY_LOW } from "@zkmoney/wallet-features/limits/limitsCopy"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const allowance = (overrides: Partial<ClaimFpcAllowance> = {}): ClaimFpcAllowance => ({

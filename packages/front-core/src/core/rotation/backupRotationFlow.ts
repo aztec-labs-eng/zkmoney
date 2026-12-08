@@ -6,7 +6,7 @@
  * No UI, no ceremony, no React.
  */
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { L1_SWEEP_RECHECK_DEPTH } from "@obsidion/core/constants"
+import { L1_SWEEP_RECHECK_DEPTH } from "@zkmoney/core/constants"
 import {
   BackupSetConflictError,
   VerificationUnavailableError,
@@ -16,8 +16,8 @@ import {
   type SpendShape,
   type TxHashCallback,
   TxRejectedError,
-} from "@obsidion/sdk"
-import { nextOperationId } from "@obsidion/sdk"
+} from "@zkmoney/sdk"
+import { nextOperationId } from "@zkmoney/sdk"
 import type { Address, Hex } from "viem"
 import { WalletError } from "../../engine/errors"
 import {

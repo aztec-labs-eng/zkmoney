@@ -1,5 +1,5 @@
-import type { Network } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { Network } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 export interface ClaimFpcPin {
   salt: string

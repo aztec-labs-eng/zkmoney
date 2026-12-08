@@ -2,14 +2,14 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import { priceFeedForChainId } from '@obsidion/app-client/eth_usd_price_feed.js';
+import { priceFeedForChainId } from '@zkmoney/app-client/eth_usd_price_feed.js';
 import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
-import { readOperationExecutorVersion } from '@obsidion/app-client/l1_operation_quote.js';
+import { readOperationExecutorVersion } from '@zkmoney/app-client/l1_operation_quote.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
-import { L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { L1OperationConditionKind } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 import { initTelemetry } from '@oxide/telemetry';
-import { OFAC_SDN_LIST_URL, OfacSdnList } from '@obsidion/watcher-lib/sanctions';
+import { OFAC_SDN_LIST_URL, OfacSdnList } from '@zkmoney/watcher-lib/sanctions';
 
 import { type PublicClient, zeroAddress } from 'viem';
 
@@ -31,7 +31,7 @@ import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
 import { PayoutTokenRegistry } from './l1_operations/payout_token_registry.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
-import { RoutedPriceOracle } from '@obsidion/app-client/price_oracle/routed_price_oracle.js';
+import { RoutedPriceOracle } from '@zkmoney/app-client/price_oracle/routed_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';

@@ -12,8 +12,8 @@ import {
   type Holding,
   type OxideBridge,
   type SkyEscrowHolding,
-} from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   balanceScope,
   bindRail,
@@ -48,7 +48,7 @@ import {
   type withdrawalReads,
   type TokenServices,
   type ClaimSponsorDeps,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   RAIL_REGISTERED,
   buildBurnReleaseArgs,
@@ -62,13 +62,13 @@ import {
   type RegisteredTeeSigner,
   type TokenService,
   WithdrawFinalizationError,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { runOperation } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../../limits/withdrawalLimit"
 import { l2TokenService } from "../../token/l2TokenService"
-import { l1PublicClient, portalContract } from "@obsidion/front-core/headless"
+import { l1PublicClient, portalContract } from "@zkmoney/front-core/headless"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import {
   noteSponsoredMine,

@@ -28,7 +28,7 @@ What every change to the build or the tests holds to. A change that breaks one s
   network and the L1 sim for anvil, each built from Aztec's and ethereumjs's own code where it can be,
   so a test exercises the real stores, receipts and contracts.
 - **Tests never sleep.** Every wait on outside state goes through the page's pace
-  (`@obsidion/core/cadence`), which a test world wakes when its chains change (see Polls). A fixed
+  (`@zkmoney/core/cadence`), which a test world wakes when its chains change (see Polls). A fixed
   sleep in a test is a bug.
 - **Tests start from a snapshot.** Building a world once and restoring it before each test is what
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
@@ -194,7 +194,7 @@ would rewrite.
   as two local networks on one anvil: a migration test starts a second light node on the other one
   (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a child
   process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
-- **The L1 sim** (`@obsidion/l1-sim`) is an `@ethereumjs/vm` chain behind an EIP-1193 provider or
+- **The L1 sim** (`@zkmoney/l1-sim`) is an `@ethereumjs/vm` chain behind an EIP-1193 provider or
   a local JSON-RPC URL. It mines each transaction as it arrives, or with automine off pools it for
   the next mine as anvil does, and answers anvil's cheat codes.
 - **The E2E world** (`packages/tooling/sandbox-env/scripts/e2e-world`) is the sandbox's services
@@ -211,7 +211,7 @@ The PXE and kv-store patches these rely on change nothing unless a test sets the
 
 ## Polls
 
-Every wait on outside state goes through a `Pace` (`@obsidion/core/cadence`) that the page builds
+Every wait on outside state goes through a `Pace` (`@zkmoney/core/cadence`) that the page builds
 once and passes to the runtime, the page wallet and each poll. A live page's pace keeps each poll's
 interval. An E2E build (`VITE_E2E_WALLET_HOOK`) takes its pace from the test world
 (`src/platform/pagePace.ts`): when the world sets its globals, every poll waits for the world's

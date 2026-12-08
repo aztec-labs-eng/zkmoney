@@ -13,7 +13,7 @@ import {
   buildConnectBack,
   signEip191,
   type ConnectBackContent,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Identity } from "./identity.ts"
 
 // Shared codec instances: registered on the client for decode, reused to

@@ -4,7 +4,7 @@
 #
 # Usage: packages/migration-lib/migration/test.sh [<source id>[,<source id>...]]
 #
-# Run `pnpm bootstrap` once before, and build Oxide's e2e harness (`pnpm --filter @obsidion/oxide-build
+# Run `pnpm bootstrap` once before, and build Oxide's e2e harness (`pnpm --filter @zkmoney/oxide-build
 # build:e2e-harness`), as for any app e2e suite. The suite takes each pinned source artifact from
 # ~/.cache/oxide-migration/<sha256>.tar.zst, or fetches it from the artifactBaseUrl of the source list, and checks its
 # digest. The release is private, so an unauthenticated fetch fails. Download each artifact into the cache first:
@@ -30,4 +30,4 @@ export OXIDE_MIGRATION_LOG_DIR="${OXIDE_MIGRATION_LOG_DIR:-$(mktemp -d "${TMPDIR
 echo "Logs of every process: $OXIDE_MIGRATION_LOG_DIR"
 
 cd "$root"
-exec pnpm --filter @obsidion/app-e2e test:migration
+exec pnpm --filter @zkmoney/app-e2e test:migration

@@ -3,13 +3,13 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
+import { predictSIPA } from '@zkmoney/l1-contracts/sipa_factory.js';
+import { encodeDepositIntentData } from '@zkmoney/l1-contracts/intent.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
-import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@zkmoney/resolver-lib/resolution.js';
+import { Secp256k1Point } from '@zkmoney/resolver-lib/secp256k1_point.js';
+import { generateResolutionProof } from '@zkmoney/resolver-proof/index.js';
+import { addressKey } from '@zkmoney/watcher-lib/address-key';
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import {

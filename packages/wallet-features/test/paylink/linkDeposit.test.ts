@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { TicketSignupStash } from "@obsidion/front-core/headless"
+import type { TicketSignupStash } from "@zkmoney/front-core/headless"
 import { linkDeposit } from "../../src/paylink/linkDeposit"
 import { PAYLINK_FRAGMENT } from "../fixtures/scanPayloads"
 

@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { Spinner } from "@obsidion/web-ds"
+import { Spinner } from "@zkmoney/design-system"
 import { encode } from "uqr"
 
 const DARK = "#141413"

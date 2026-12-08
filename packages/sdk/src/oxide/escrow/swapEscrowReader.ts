@@ -15,7 +15,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { LegacySwapEscrowEventsAbi, SwapEscrowAbi, SwapEscrowFactoryAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { LegacySwapEscrowEventsAbi, SwapEscrowAbi, SwapEscrowFactoryAbi } from "@zkmoney/l1-contracts/swap_on_withdraw.js"
 
 export interface SwapEscrowReader {
   /** DAI held at the escrow. Zero once the swap ran or the DAI was recovered. */

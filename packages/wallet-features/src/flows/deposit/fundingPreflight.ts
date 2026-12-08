@@ -2,7 +2,7 @@
  * The last check before a wallet is asked to fund a deposit address: a new capacity read, never a cached one, and
  * the fee the form showed. It reserves nothing; it only stops a transfer that is known not to fit right now.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   capacityAllowsFunding,
   fundingEligibility,
@@ -12,7 +12,7 @@ import {
   type RequiredCredit,
   type UnknownCapacityPolicy,
   within,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
 export const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"

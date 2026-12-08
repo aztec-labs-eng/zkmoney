@@ -1,25 +1,25 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
-import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
-import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
+import { DepositSubsidyAbi } from '@zkmoney/l1-contracts/abis/DepositSubsidy.js';
+import { ISIPAFactoryAbi } from '@zkmoney/l1-contracts/abis/ISIPAFactory.js';
+import { SIPAAbi } from '@zkmoney/l1-contracts/abis/SIPA.js';
 import {
   MAINNET_CHAIN_ID,
   NATIVE_ETH,
   depositPayoutPerSentFor,
   depositPayoutTokenFor,
   depositTokenBalanceRead,
-} from '@obsidion/l1-contracts/deposit_tokens.js';
-import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
+} from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { readForwardingTableRow } from '@zkmoney/l1-contracts/forwarding_table.js';
+import { predictSIPA } from '@zkmoney/l1-contracts/sipa_factory.js';
 import {
   type SipaDeployCall,
   type SipaSweepTarget,
   decodeSipaSweepOperation,
   decodeSubsidizedDeployAndSweep,
-} from '@obsidion/l1-contracts/sipa_sweep_operation.js';
-import { type BroadcastL1Operation, L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
+import { type BroadcastL1Operation, L1OperationConditionKind } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import {
   AbiDecodingDataSizeTooSmallError,

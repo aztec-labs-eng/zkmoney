@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, Hex } from "viem"
 import {
   deploymentSipaRoute,

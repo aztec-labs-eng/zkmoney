@@ -10,8 +10,8 @@
  * without it the copy names no cause at that end. Refill cannot lift it, so that case says waiting
  * will not help and points to the published per-deposit limit instead.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { DepositAmounts, SipaDeposit } from "@obsidion/front-core/headless"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
+import type { DepositAmounts, SipaDeposit } from "@zkmoney/front-core/headless"
 import {
   DEPOSIT_LIMIT_BASIS,
   formatPublicLimit,

@@ -1,4 +1,4 @@
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 
 /**
  * Why a typed tag was refused, for the inline error under the field. One reason, not the rulebook:

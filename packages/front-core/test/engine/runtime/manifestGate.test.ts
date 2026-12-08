@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/sdk"
-import { OxideManifestValidationError } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { Network } from "@zkmoney/sdk"
+import { OxideManifestValidationError } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { manifestGate } from "../../../src/engine/runtime/contractService"
 
 /** The page's tuple Query, failing its read with `error`, or answering. */

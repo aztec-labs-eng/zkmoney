@@ -9,7 +9,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { getAddress, type Address } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   chainEpochDay,
   deriveSelfSipaSecret,
@@ -21,7 +21,7 @@ import {
   sipaFactoryOf,
   SipaSelfResolver,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   broadcastJob,
   broadcastJobs,
@@ -54,7 +54,7 @@ import {
   requireTupleField,
   sipaOriginOf,
   type Page,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
 import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"

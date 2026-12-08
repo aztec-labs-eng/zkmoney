@@ -2,7 +2,7 @@
  * Receive's live code: one minted request per address, kept until it is paid. The address comes
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
-import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core/headless"
+import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@zkmoney/front-core/headless"
 
 type Address = `0x${string}`
 

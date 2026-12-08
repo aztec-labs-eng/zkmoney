@@ -1,12 +1,12 @@
 // @vitest-environment node
 /** The signup's tag field: what is typed, and the probe its step runs, over a real session. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { composeWireNameHash, stashTicketSignup } from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { composeWireNameHash, stashTicketSignup } from "@zkmoney/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   openSignupFlow,
   type SignupInputs,
-} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
+} from "@zkmoney/wallet-features/flows/onboarding/signupFlow"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { openTestSession } from "../../support/session"
 import { closeTestSession } from "../../support/page"

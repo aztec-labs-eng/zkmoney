@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** A backup add's and an earlier address's bell entries open where their work runs. */
 import { describe, expect, it } from "vitest"
-import type { NotificationEntry } from "@obsidion/front-core"
+import type { NotificationEntry } from "@zkmoney/front-core"
 import { notificationRoute } from "../../src/ui/shell/NotificationsPanel/notificationRoute"
 
 /** The session the route reads; neither target reads it. */

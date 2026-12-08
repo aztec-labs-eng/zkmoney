@@ -16,14 +16,14 @@ const h = vi.hoisted(() => ({
   opfs: { createPxeStore: async () => ({ close: async () => {} }) },
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createNode: () => ({
     getL1ContractAddresses: async () => ({ rollupAddress: { toString: () => "0xrollup" } }),
   }),
   ObsidionWallet: { create: h.create },
 }))
-vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
+vi.mock("@zkmoney/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
 
 const config = await sandboxConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")

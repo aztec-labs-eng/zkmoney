@@ -5,7 +5,7 @@ import {
   recentContacts,
   type ContactActivitySources,
   type ContactRow,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /**
  * Who the Send screen offers first: whoever the user last paid, asked or was paid by, saved or not,

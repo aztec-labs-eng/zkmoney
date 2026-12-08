@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../support/demo"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { paylinkPh } from "@obsidion/front-core"
+import { paylinkPh } from "@zkmoney/front-core"
 
 afterEach(() => {
   vi.unstubAllEnvs()

@@ -8,7 +8,7 @@
  * its own fee read and URI.
  */
 import { useState, type ReactNode } from "react"
-import { WALLET_TOKEN_SYMBOL, displayTokenSymbol } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL, displayTokenSymbol } from "@zkmoney/core/constants"
 import { formatUnits, type Address } from "viem"
 import {
   addressShareDecision,
@@ -28,9 +28,9 @@ import {
   targetEligibility,
   type CapacityTarget,
   bridgePaymentHold,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { Icon, PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { Modal } from "../parts/Modal"
 import { usdBalance, shortL1Addr, tokenFigure } from "../parts/format"
@@ -42,8 +42,8 @@ import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal/BridgeInModal"
-import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { bridgeRoutes } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import { acrossBridge } from "@zkmoney/wallet-features/flows/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -57,28 +57,28 @@ import {
 } from "../deposit/OneTimeAddressWarning"
 import { AddressLimits, AddressLimitsDetail, tokenAmountLabel } from "../deposit/AddressLimits"
 import { AddressCapacityPanel, capacityShareWarning } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@zkmoney/wallet-features/limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
-import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
-import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
-import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
-import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
-import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
+import { sourceFromTarget } from "@zkmoney/wallet-features/limits/capacitySources"
+import type { LimitsTopic } from "@zkmoney/wallet-features/limits/aboutLimitsView"
+import { useTargetCapacity } from "@zkmoney/wallet-features/flows/deposit/useTargetCapacity"
+import { fundingCapacityView } from "@zkmoney/wallet-features/limits/fundingCapacity"
+import type { AccountlessResolveResult } from "@zkmoney/wallet-features/flows/requests/accountlessRequest"
+import { requestAmountDisplay } from "@zkmoney/wallet-features/flows/requests/requestLink"
 import {
   clearPayment,
   holdPayment,
   paymentHeld,
-} from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
-import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
-import { openPayFlow } from "@obsidion/wallet-features/flows/requests/payFlow"
-import { payFixedAmounts } from "@obsidion/wallet-features/flows/requests/payTransition"
-import payCopy from "@obsidion/wallet-features/requests/ExternalWalletPayModal/ExternalWalletPayModal.copy"
-import chainsCopy from "@obsidion/wallet-features/chains.copy"
+} from "@zkmoney/wallet-features/flows/requests/unresolvedPayment"
+import { useRowTxAmountCap } from "@zkmoney/wallet-features/flows/token/useTxAmountCap"
+import type { PayStart } from "@zkmoney/wallet-features/requests/payStart"
+import { openPayFlow } from "@zkmoney/wallet-features/flows/requests/payFlow"
+import { payFixedAmounts } from "@zkmoney/wallet-features/flows/requests/payTransition"
+import payCopy from "@zkmoney/wallet-features/requests/ExternalWalletPayModal/ExternalWalletPayModal.copy"
+import chainsCopy from "@zkmoney/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
-import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
+import { useDepositTokens } from "@zkmoney/wallet-features/flows/sipa/useDepositTokens"
+import { formatPublicLimit } from "@zkmoney/wallet-features/limits/publicLimitWords"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {

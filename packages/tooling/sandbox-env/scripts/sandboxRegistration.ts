@@ -4,7 +4,7 @@
  * Aztec/artifact dependency tree.
  */
 
-import { REGISTRATION_SCHEDULE_DEFAULTS, registrationFloor } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS, registrationFloor } from "@zkmoney/core/constants"
 
 /**
  * The registration schedule. The RegistrationController takes it as immutables and the account

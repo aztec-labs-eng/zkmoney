@@ -5,13 +5,13 @@
  * copy may open it.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { envelopeUnopened, openMasterKey } from "@obsidion/front-core"
+import { envelopeUnopened, openMasterKey } from "@zkmoney/front-core"
 import {
   type PasskeyAssertResult,
   evidenceOf,
   parseAuthenticatorDataFlags,
   prfOutputsOf,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import type { Address } from "viem"
 
 export interface BackupEnvelope {

@@ -4,7 +4,7 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { pageRoot } from "../../support/page"
 import { useScanShare } from "../../../src/ui/scan/useScanShare"
-import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
+import type { ScanResult } from "@zkmoney/wallet-features/scan/scanHandoff"
 
 let root: Root
 let host: HTMLDivElement

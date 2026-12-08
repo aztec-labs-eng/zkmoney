@@ -1,4 +1,4 @@
-import type { SavingsDirection } from "@obsidion/front-core/headless"
+import type { SavingsDirection } from "@zkmoney/front-core/headless"
 import copy from "./savingsMove.copy"
 
 /**

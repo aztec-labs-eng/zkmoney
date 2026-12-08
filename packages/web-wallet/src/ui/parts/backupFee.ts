@@ -4,15 +4,15 @@ import {
   type BackupFee,
   type FundingRecovery,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
-import type { StatusLabel } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import type { StatusLabel } from "@zkmoney/design-system"
 import { formatUnits } from "viem"
-import { recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
+import { recoveryCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
+import backupFunding from "@zkmoney/wallet-features/withdraw/backupFunding.copy"
 import { fmt } from "../../lib/fmt"
 import rowCopy from "./ActivityRow.copy"
 import { toCents, usdFigure } from "./format"
-import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
+import copy from "@zkmoney/wallet-features/withdraw/WithdrawalDetailModal.copy"
 
 /**
  * A backup passkey add's title, for its funding's or its deposit's row and sheet: added as the feed

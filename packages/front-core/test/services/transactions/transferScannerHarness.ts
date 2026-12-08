@@ -1,5 +1,5 @@
 import { vi } from "vitest"
-import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, TokenActionEnum } from "@zkmoney/core/constants"
 import type { Transaction } from "../../../src/types/transactions"
 import {
   TransferEventScanner,

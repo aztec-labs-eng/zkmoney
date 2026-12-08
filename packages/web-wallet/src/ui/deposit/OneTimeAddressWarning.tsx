@@ -1,9 +1,9 @@
 import { Modal } from "../parts/Modal"
 import { useState } from "react"
-import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import { CornerButton } from "../parts/flow/CornerButton/CornerButton"
-import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
-import copy from "@obsidion/wallet-features/deposit/OneTimeAddressWarning/OneTimeAddressWarning.copy"
+import { ADDRESS_RECHECK_NOTE } from "@zkmoney/wallet-features/limits/limitsCopy"
+import copy from "@zkmoney/wallet-features/deposit/OneTimeAddressWarning/OneTimeAddressWarning.copy"
 import { fmt } from "../../lib/fmt"
 
 export interface OneTimeAddressPoint {

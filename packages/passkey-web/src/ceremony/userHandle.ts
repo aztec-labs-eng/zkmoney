@@ -10,7 +10,7 @@
  * passkey already shows in every picker, nothing here is secret, and nothing is signed.
  */
 
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 
 const SEPARATOR = 0x00
 const RANDOM_BYTES = 16

@@ -1,9 +1,9 @@
 {
   "projectId": "9fa12ec4-d9b7-4371-99e6-8941cb598b17",
   "shape": "storybook",
-  "pkg": "@obsidion/web-ds",
+  "pkg": "@zkmoney/design-system",
   "globalName": "ZkMoneyDS",
-  "buildCmd": "pnpm --filter @obsidion/web-ds build",
+  "buildCmd": "pnpm --filter @zkmoney/design-system build",
   "storybookConfigDir": "packages/design-system/.storybook",
   "storybookStatic": ".design-sync/sb-reference",
   "cssEntry": "dist/styles.css",

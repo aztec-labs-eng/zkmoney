@@ -6,9 +6,9 @@
  * into the network fee rather than shown as money owed back; a signed minimum is real money held
  * until the sweep, and counts in the balance after.
  */
-import { GOLDEN_TICKET_BRIDGE_REMAINDER, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { RegistrationSchedule } from "@obsidion/core/types"
-import type { TicketSignupFunding } from "@obsidion/front-core/headless"
+import { GOLDEN_TICKET_BRIDGE_REMAINDER, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
+import type { TicketSignupFunding } from "@zkmoney/front-core/headless"
 import { ticketTagCharge } from "../registration/registrationAsk"
 
 export interface PaylinkSignupQuote {

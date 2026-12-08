@@ -1,4 +1,4 @@
-import type { MoveRecord } from "@obsidion/front-core"
+import type { MoveRecord } from "@zkmoney/front-core"
 
 /** A Sky escrow move into Savings, its burn mined; `over` sets any field. */
 export const moveRecord = (over: Partial<MoveRecord> = {}): MoveRecord =>

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { GradientHeroCard, GradientInitialAvatar, Icon } from "@obsidion/web-ds"
+import { GradientHeroCard, GradientInitialAvatar, Icon } from "@zkmoney/design-system"
 
 const meta = {
   title: "Onboarding/GradientHeroCard",

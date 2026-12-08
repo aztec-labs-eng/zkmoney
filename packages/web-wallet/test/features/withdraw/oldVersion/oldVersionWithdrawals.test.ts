@@ -8,14 +8,14 @@ import {
   type MoveStore,
   type OldVersionWithdrawal,
   type OldVersionWithdrawalStorage,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   getOldVersionWithdrawalStore,
   noteSelfRefunded,
   oldVersionRefundOffer,
   setProducingOldVersionWithdrawal,
   settleOldVersionWithdrawal,
-} from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
+} from "@zkmoney/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { InMemoryStorageAdapter } from "../../../support/memoryStorage"
 import { moveRecord } from "../../../support/moves"
 

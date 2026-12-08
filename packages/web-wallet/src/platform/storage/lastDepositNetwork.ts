@@ -1,5 +1,5 @@
-import { bestEffort } from "@obsidion/core/errors"
-import type { Database } from "@obsidion/front-core"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { Database } from "@zkmoney/front-core"
 import { writeDeviceKeys } from "./deviceKeys"
 
 /** The network this browser last picked to deposit from, preselected next time. */

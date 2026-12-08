@@ -1,4 +1,4 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
 import {
   backupAddFees,
   backupLinks,
@@ -28,14 +28,14 @@ import {
   type QueryFactory,
   type Session,
   unlockedSessionKeys,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   fundingAmount,
   readBridgeDestination,
   RotationRouteNotLiveError,
   type FundingAmount,
   type SpendShape,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { readMoveBalances, spendShapes, type MoveBalance, type MoveReads } from "./backupMoveTokens"
 
@@ -229,7 +229,7 @@ export type EntryFacts = ChainFacts & {
   upgradeUnfinished: boolean
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     backupChainReads: ReturnType<typeof backupChainReads>
   }

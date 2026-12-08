@@ -3,8 +3,8 @@
  * sends the configured API key, and a node read that never answers does not hold later reads, so Retry recovers.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { createNode } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import { createNode } from "@zkmoney/sdk"
 import { depositCapacityRegistry } from "../../../src/engine/deposits/depositCapacity"
 import type { PortalCapacityState } from "../../../src/oxide/portalCapacityStore"
 import { queries } from "../../../src/engine/runtime/query"

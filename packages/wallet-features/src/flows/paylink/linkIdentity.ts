@@ -1,5 +1,5 @@
-import { paylinkIdentity } from "@obsidion/front-core/headless"
-import { decodePaylinkInline } from "@obsidion/sdk"
+import { paylinkIdentity } from "@zkmoney/front-core/headless"
+import { decodePaylinkInline } from "@zkmoney/sdk"
 
 /**
  * A paylink without its bearer secret: the same hash the withdrawal records carry, so a durable

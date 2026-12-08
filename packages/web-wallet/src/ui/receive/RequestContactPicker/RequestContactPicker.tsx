@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react"
-import { normalizeTag } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { normalizeTag } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
-import { ContactRow, TextField, avatarColors } from "@obsidion/web-ds"
-import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
-import { recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
+import { ContactRow, TextField, avatarColors } from "@zkmoney/design-system"
+import { filterContacts } from "@zkmoney/wallet-features/contacts/contactsView"
+import { recentPeople } from "@zkmoney/wallet-features/contacts/recentPeople"
 import { useSession } from "../../../session/session"
 import styles from "./RequestContactPicker.module.css"
-import copy from "@obsidion/wallet-features/receive/RequestContactPicker/RequestContactPicker.copy"
+import copy from "@zkmoney/wallet-features/receive/RequestContactPicker/RequestContactPicker.copy"
 
 const RECENT_COUNT = 4
 

@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 
-import { addressKey } from '@obsidion/watcher-lib/address-key';
-import type { SanctionsList } from '@obsidion/watcher-lib/sanctions';
+import { addressKey } from '@zkmoney/watcher-lib/address-key';
+import type { SanctionsList } from '@zkmoney/watcher-lib/sanctions';
 
 import { type Hex, type Log, toEventSelector } from 'viem';
 

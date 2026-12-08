@@ -1,4 +1,4 @@
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 
 /** True for the wallet's token symbol, case-insensitively. */
 export function isWalletTokenSymbol(symbol: string | undefined | null): boolean {

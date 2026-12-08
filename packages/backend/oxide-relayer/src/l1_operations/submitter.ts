@@ -3,7 +3,7 @@ import { maxBigint } from '@aztec-labs/foundation/bigint';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { DateProvider } from '@aztec-labs/foundation/timer';
 
-import { classifyL1Operation } from '@obsidion/l1-contracts/l1_operation_kind.js';
+import { classifyL1Operation } from '@zkmoney/l1-contracts/l1_operation_kind.js';
 import {
   type ExecuteGasCostArgs,
   GAS_COST_ARGS_CALLDATA_GAS,
@@ -18,8 +18,8 @@ import {
   nextL1OperationGasLimit,
   relayerGasCost,
   simulateL1Operation,
-} from '@obsidion/app-client/l1_operation_quote.js';
-import { L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/app-client/l1_operation_quote.js';
+import { L1OperationConditionKind } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import type { FeeValuesEIP1559, Hex, PublicClient, TransactionReceipt } from 'viem';
 
@@ -32,7 +32,7 @@ import {
   type SentL1Tx,
   isAboveMaxFeePerGas,
 } from '../l1/l1_tx_queue.js';
-import { type PriceOracle, readTokenUnitsPerEth } from '@obsidion/app-client/price_oracle/price_oracle.js';
+import { type PriceOracle, readTokenUnitsPerEth } from '@zkmoney/app-client/price_oracle/price_oracle.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import { readRecipientBalances } from './l1_operation_condition.js';

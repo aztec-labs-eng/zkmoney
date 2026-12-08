@@ -4,14 +4,14 @@ import {
   MAINNET_USDC,
   MAINNET_USDT,
   MAINNET_WETH,
-} from "@obsidion/l1-contracts/deposit_tokens.js"
+} from "@zkmoney/l1-contracts/deposit_tokens.js"
 import {
   deploymentOfTuples,
   type OxideDeploymentTable,
   type OxideRowTerms,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { depositTokenRoutes } from "../../src/oxide/depositTokenRoutes"
 import { isNativeEth } from "../../src/oxide/sipaFunding"
 

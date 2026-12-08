@@ -6,30 +6,30 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 
-import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
-import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { accountPersonalSignHash } from '@obsidion/l1-contracts/account.js';
-import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
-import { deployForwardingTable } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployMockLegacyDepositPool } from '@obsidion/l1-contracts/deploy/deploy_mock_legacy_deposit_pool.js';
-import { deployDepositSIPAFactory } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
+import { ISIPAFactoryAbi } from '@zkmoney/l1-contracts/abis/ISIPAFactory.js';
+import { SIPAAbi } from '@zkmoney/l1-contracts/abis/SIPA.js';
+import { accountPersonalSignHash } from '@zkmoney/l1-contracts/account.js';
+import { deployContract } from '@zkmoney/l1-contracts/deploy/deploy_contract.js';
+import { deployForwardingTable } from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployMockLegacyDepositPool } from '@zkmoney/l1-contracts/deploy/deploy_mock_legacy_deposit_pool.js';
+import { deployDepositSIPAFactory } from '@zkmoney/l1-contracts/deploy/deploy_sipa_factory.js';
+import { encodeDepositIntentData } from '@zkmoney/l1-contracts/intent.js';
 import {
   encodeLegacySipaDeploy,
   encodeLegacySipaRecoverERC20,
   predictLegacySIPA,
-} from '@obsidion/l1-contracts/legacy_sipa.js';
-import { computeLegacySIPAAddress } from '@obsidion/l1-contracts/legacy_sipa_address.js';
-import { computeSIPAAddress } from '@obsidion/l1-contracts/sipa_address.js';
-import { predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+} from '@zkmoney/l1-contracts/legacy_sipa.js';
+import { computeLegacySIPAAddress } from '@zkmoney/l1-contracts/legacy_sipa_address.js';
+import { computeSIPAAddress } from '@zkmoney/l1-contracts/sipa_address.js';
+import { predictSIPA, readSIPAImplementation } from '@zkmoney/l1-contracts/sipa_factory.js';
 import {
   encodeSipaRecoverERC20,
   encodeSipaRecoverETH,
   sipaERC20RecoveryDigest,
   sipaETHRecoveryDigest,
-} from '@obsidion/l1-contracts/sipa_recovery.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
-import { MULTICALL3_ADDRESS, encodeAggregate3 } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+} from '@zkmoney/l1-contracts/sipa_recovery.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
+import { MULTICALL3_ADDRESS, encodeAggregate3 } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 import { readFileSync } from 'node:fs';
 import {
   type Address,

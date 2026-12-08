@@ -1,9 +1,9 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { useState } from "react"
 import {
   useLeavingLosesTransaction,
   type OpenSession,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
 import { formatUtcDate } from "../../lib/date"
 import { fmt, fmtNodes } from "../../lib/fmt"
 import { reloadPage } from "../../platform/storage/pageExit"

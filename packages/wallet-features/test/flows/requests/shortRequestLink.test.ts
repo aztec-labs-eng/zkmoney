@@ -1,13 +1,13 @@
 /** What a request's share and QR show, and when its hand-out publishes: the rules Receive's hook calls. */
-import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
+import { createPace } from "@zkmoney/core/cadence"
+import { Network } from "@zkmoney/core/constants"
 import {
   fixed,
   memoryStore,
   NO_SERVICE,
   queries,
   type ReadonlyStore,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   bytesToBase64Url,
   decodeLinkFragment,
@@ -15,7 +15,7 @@ import {
   randomLinkKey,
   type LinkAnnouncer,
   type LinkKey,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { shortLinks } from "../../../src/flows/requests/shortLinks"
 import {

@@ -4,7 +4,7 @@ import {
   loadRecords,
   memoryBackend,
   openDatabase,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   acquireUpgradeLock,
   markNewAccountHere,

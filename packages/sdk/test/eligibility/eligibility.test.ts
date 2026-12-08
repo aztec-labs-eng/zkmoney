@@ -6,7 +6,7 @@ import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
 import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
 import { hashMessage, hexToBytes, toHex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
-import { ELIGIBILITY_SIGN_MESSAGE, ELIGIBILITY_VK_BASE64 } from "@obsidion/core/constants"
+import { ELIGIBILITY_SIGN_MESSAGE, ELIGIBILITY_VK_BASE64 } from "@zkmoney/core/constants"
 
 const CIRCUIT_PATH = resolve(
   __dirname,

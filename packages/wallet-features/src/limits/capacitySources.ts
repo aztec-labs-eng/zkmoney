@@ -7,7 +7,7 @@ import type {
   PortalCapacityKey,
   SipaCapacityKey,
   TargetCapacity,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /**
  * Which capacity bucket the sheet shows. `active`: the bucket new deposits of `token`'s row fund. `key`: the bucket a

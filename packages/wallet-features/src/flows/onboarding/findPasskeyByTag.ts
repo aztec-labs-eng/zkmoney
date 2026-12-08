@@ -10,7 +10,7 @@ import {
   type Page,
   type PageChainCore,
   type PasskeyCredentialsByTag,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { Address } from "viem"
 import { resolveSignInTagForCommit } from "../contacts/registryResolution"
 import type { EnterResult } from "./oxideOnboarding"

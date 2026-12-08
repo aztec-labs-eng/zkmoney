@@ -1,5 +1,5 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   requestLinkOperationId,
@@ -7,7 +7,7 @@ import {
   TxInFlightError,
   noteSubscribed,
   type ClaimSponsorDeps,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   RAIL_REGISTERED,
   base64UrlToBytes,
@@ -22,11 +22,11 @@ import {
   LinkKind,
   MAX_LINK_PAYLOAD_BYTES,
   sponsoredAccounts,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { requestAmountLabel } from "../../format"
 import { runOperation, type OperationHandle, type RunSession } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import type { Operations, Page, ReceiveCode } from "@obsidion/front-core/headless"
+import type { Operations, Page, ReceiveCode } from "@zkmoney/front-core/headless"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">

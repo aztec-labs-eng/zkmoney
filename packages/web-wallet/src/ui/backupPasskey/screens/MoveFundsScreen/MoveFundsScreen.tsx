@@ -5,9 +5,9 @@ import {
   type BackupFundingQuote,
   type BalanceView,
   type SavingsLine,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { FactBox, SheetShell, type SheetAction } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { FactBox, SheetShell, type SheetAction } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor, usdFromCents } from "../../../parts/format"
@@ -17,20 +17,20 @@ import {
   useSpeedOutcome,
   type SpeedChoice,
   type SpeedOutcome,
-} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
+} from "@zkmoney/wallet-features/flows/withdraw/useSpeedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
-import { feeSplit } from "@obsidion/wallet-features/backupPasskey/backupCost"
-import { payFigures, pricedTip } from "@obsidion/wallet-features/flows/backupPasskey/addSheets"
-import { reportPaySubmitted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { selectMoving, type MovingPart } from "@obsidion/wallet-features/backupPasskey/moving"
-import { costCopy, holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { feeSplit } from "@zkmoney/wallet-features/backupPasskey/backupCost"
+import { payFigures, pricedTip } from "@zkmoney/wallet-features/flows/backupPasskey/addSheets"
+import { reportPaySubmitted } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import { selectMoving, type MovingPart } from "@zkmoney/wallet-features/backupPasskey/moving"
+import { costCopy, holdCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupPayFacts,
   BackupScreenProps,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
 import { AddTracker, retryAction } from "../AddTracker/AddTracker"
-import { minutes } from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
+import { minutes } from "@zkmoney/wallet-features/flows/backupPasskey/addTracker"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 
 /** Main Account's balance once the session knows it. */
 const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)

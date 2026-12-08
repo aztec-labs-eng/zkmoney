@@ -1,11 +1,11 @@
-import * as actual from "@obsidion/wallet-features/flows/deposit/fundDeposit"
+import * as actual from "@zkmoney/wallet-features/flows/deposit/fundDeposit"
 import { formatUnits } from "viem"
 import { DEMO_DEPOSIT_FEE } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, operation, pause } from "./control"
 import { SIPA, TX_HASH } from "./data"
 import { desktopState, sendUnresolved } from "./desktop"
-import { WalletError } from "@obsidion/core/errors"
-export * from "@obsidion/wallet-features/flows/deposit/fundDeposit"
+import { WalletError } from "@zkmoney/core/errors"
+export * from "@zkmoney/wallet-features/flows/deposit/fundDeposit"
 
 const address = { address: SIPA, name: "demo.sandbox.oxide" }
 /** The helper's submission id for a send to `target`: 32 hex characters, the same for every approval of that send. */

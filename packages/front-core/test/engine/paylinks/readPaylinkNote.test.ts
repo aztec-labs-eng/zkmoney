@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { WalletError } from "@obsidion/core/errors"
-import type { PaylinkService } from "@obsidion/sdk"
+import { WalletError } from "@zkmoney/core/errors"
+import type { PaylinkService } from "@zkmoney/sdk"
 import { readPaylinkNote } from "../../../src/engine/paylinks/readPaylinkNote"
 
 const service = (error: Error) =>

@@ -5,16 +5,16 @@
  * portal's `TX_AMOUNT_CAP()`; a sheet passes undefined until it is read, and the gateway checks the
  * read cap before anything is signed.
  */
-import type { ErrorCode } from "@obsidion/core/errors"
-import { WalletError } from "@obsidion/core/errors"
-import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
+import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@zkmoney/core/constants"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   NOMINAL_USD_VALUATION,
   checkProtocolCeiling,
   withdrawalLimits,
   withdrawalMax,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { formatPublicLimit, type LimitProblem } from "./publicLimitWords"
 
 /** The first limit a burn of `debitAtomic` breaks; undefined when it fits. */

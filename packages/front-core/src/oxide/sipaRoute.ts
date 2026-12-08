@@ -1,12 +1,12 @@
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import { sipaRowKey, type SipaRoute, type TypedIntent } from "@obsidion/sdk"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
+import { sipaRowKey, type SipaRoute, type TypedIntent } from "@zkmoney/sdk"
 import {
   bridgeUnderlying,
   requireNonZeroL1Address,
   sipaIntentToken,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address } from "viem"
 import type { SipaDeposit } from "../engine/deposits/sipaDeposits"
 import { WalletError } from "../engine/errors"

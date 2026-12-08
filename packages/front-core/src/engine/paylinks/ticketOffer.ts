@@ -1,5 +1,5 @@
-import { isBaseUnits, type GoldenTicketQuote } from "@obsidion/core/constants"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import { isBaseUnits, type GoldenTicketQuote } from "@zkmoney/core/constants"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import { AccountServiceClient } from "../../oxide/accountServiceClient"
 import {
   goldenTicketBurn,

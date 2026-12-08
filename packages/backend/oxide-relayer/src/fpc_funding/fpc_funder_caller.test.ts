@@ -1,13 +1,13 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { Logger } from '@aztec-labs/foundation/log';
 
-import { IFPCFunderAbi, OperationExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
+import { IFPCFunderAbi, OperationExecutorAbi } from '@zkmoney/l1-contracts/artifacts.js';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
   type OperationExecutorVersion,
   SIMULATED_SENDER_BALANCE,
   UINT256_EXTRA_CALLDATA_GAS,
-} from '@obsidion/app-client/l1_operation_quote.js';
+} from '@zkmoney/app-client/l1_operation_quote.js';
 
 import { describe, expect, it, vi } from 'vitest';
 import { type Hex, type PublicClient, decodeFunctionData } from 'viem';

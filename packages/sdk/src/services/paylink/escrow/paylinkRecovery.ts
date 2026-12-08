@@ -10,7 +10,7 @@ import {
 import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
-import type { ContractName } from "@obsidion/contracts"
+import type { ContractName } from "@zkmoney/contracts"
 import { instanceUnderClasses } from "../../helpers/contractClasses.js"
 import {
   deriveSlotPaylinkKeys,

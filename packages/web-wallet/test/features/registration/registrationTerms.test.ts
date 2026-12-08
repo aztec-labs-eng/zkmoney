@@ -1,14 +1,14 @@
 /** The terms a registration's record carries, and the writes that change them. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys, testPage, testCore, closeTestSession } from "../../support/page"
-import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@obsidion/front-core"
+import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@zkmoney/front-core"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { registrationOffer } from "@obsidion/wallet-features/registration/registrationAsk"
-import { rememberReissuedClaim } from "@obsidion/wallet-features/flows/registration/receivedClaims"
+import { registrationOffer } from "@zkmoney/wallet-features/registration/registrationAsk"
+import { rememberReissuedClaim } from "@zkmoney/wallet-features/flows/registration/receivedClaims"
 import { askRules } from "../../../src/app/askRules"
-import { releaseLinkDeposit } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { checkpointRegistrationTerms } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import { releaseLinkDeposit } from "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
+import { checkpointRegistrationTerms } from "@zkmoney/wallet-features/flows/onboarding/tagClaim"
 import {
   SIPA,
   dai,

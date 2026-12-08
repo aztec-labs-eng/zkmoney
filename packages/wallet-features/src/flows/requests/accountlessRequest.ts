@@ -15,8 +15,8 @@
  * screen must surface the floor for any-amount links.
  */
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   deploymentScanRange,
   deploymentSipaRoute,
@@ -25,7 +25,7 @@ import {
   type RequestInlinePacket,
   type SipaLinkPreimage,
   predictSipaCandidate,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   isIntentGeneration,
   OxideSipaIntent,
@@ -37,8 +37,8 @@ import {
   isSipaNameUnregistered,
   SipaNameUndepositableError,
   sipaFactoryOf,
-} from "@obsidion/sdk"
-import { requireTupleField, within } from "@obsidion/front-core/headless"
+} from "@zkmoney/sdk"
+import { requireTupleField, within } from "@zkmoney/front-core/headless"
 import { requesterMismatch } from "../../requests/accountlessRequestErrors"
 import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../eip681"

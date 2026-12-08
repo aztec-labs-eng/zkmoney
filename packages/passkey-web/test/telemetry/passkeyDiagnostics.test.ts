@@ -3,8 +3,8 @@
  * The diagnostic snapshot a passkey sheet copies or sends, taken from the real ceremony's own reads
  * of a fake browser answer.
  */
-import { APPLE_ICLOUD_AAGUID } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { APPLE_ICLOUD_AAGUID } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToBase64Url, bytesToHex, hexToBytes } from "../../src/ceremony/bytes.js"
 import { encodeUserHandle } from "../../src/ceremony/userHandle.js"

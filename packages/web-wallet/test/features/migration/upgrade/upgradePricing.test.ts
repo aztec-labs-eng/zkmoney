@@ -2,9 +2,9 @@
 // What values an upgrade run: the pinned bridge's underlying for Main, the Savings asset and the
 // share price. Its Main token holds while the manifest is read again.
 import { describe, expect, it } from "vitest"
-import { memoryStore, type QueryState } from "@obsidion/front-core"
-import { upgradePricing } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
-import type { SavingsPrice } from "@obsidion/front-core"
+import { memoryStore, type QueryState } from "@zkmoney/front-core"
+import { upgradePricing } from "@zkmoney/wallet-features/flows/migration/upgradeRunAccount"
+import type { SavingsPrice } from "@zkmoney/front-core"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 
 type Tuple = { token: string; underlying?: string }

@@ -7,9 +7,9 @@
  */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@zkmoney/core/constants"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
-import { encodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
+import { encodePaylinkInline, type PaylinkParams } from "@zkmoney/sdk"
 import { paylinkIdentity } from "../../../src/core/services/paylink/paylinkIdentity"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../../src/core/storages/constants"
 import { openDatabase } from "../../../src/engine/store/database"

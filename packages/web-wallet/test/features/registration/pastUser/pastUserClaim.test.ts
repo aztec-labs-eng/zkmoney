@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { deriveBootstrapKey, WalletError } from "@obsidion/front-core"
-import { claimPastUser } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
+import { deriveBootstrapKey, WalletError } from "@zkmoney/front-core"
+import { claimPastUser } from "@zkmoney/wallet-features/flows/registration/pastUserClaim"
 
 const SECRET = new Fr(7n)
 const OWNER = deriveBootstrapKey(SECRET).address.toLowerCase()

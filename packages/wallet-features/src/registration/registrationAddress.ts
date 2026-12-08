@@ -1,4 +1,4 @@
-import type { PendingRegistrationRecord, SipaDeposit } from "@obsidion/front-core/headless"
+import type { PendingRegistrationRecord, SipaDeposit } from "@zkmoney/front-core/headless"
 
 /**
  * Whether a registration's address waits before any surface offers it: its sign-up passkey or its

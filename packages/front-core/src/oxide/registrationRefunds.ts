@@ -7,7 +7,7 @@ import {
   type PublicClient,
   type TransactionReceipt,
 } from "viem"
-import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@zkmoney/core/constants"
 import { WalletError, bestEffort } from "../engine/errors"
 import { loadRecords } from "../engine/store/persistentStore"
 import type {

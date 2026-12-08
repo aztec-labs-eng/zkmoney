@@ -1,11 +1,11 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   claimRecord,
   loadedRegistrations,
   quoteExpired,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { runDetectionTick } from "../registration/registrationDetection"
 import type { SignupFront, SignupSession } from "./signupFlow"

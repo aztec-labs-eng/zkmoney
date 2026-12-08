@@ -3,8 +3,8 @@
  * and for as long as it is open, it asks the tag's user record whether the wallet moved to a
  * two-key account and, when it did, adopts that account and reloads the page into it.
  */
-import { WalletError } from "@obsidion/core/errors"
-import type { PrfSlot } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { PrfSlot } from "@zkmoney/core/types"
 import {
   deriveBootstrapKey,
   generationAddresses,
@@ -26,7 +26,7 @@ import {
   type WalletIdentity,
   type WalletPlatform,
   type Write,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { markMovedAccount, movedAccount, sameAddress } from "./movedAccount"
 import {
   accountSaved,

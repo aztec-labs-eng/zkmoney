@@ -169,7 +169,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
     warpL2TimeAtLeastBy(seconds: number): Promise<void>
     getBlockNumber(): Promise<number>
   }
-  const { oxideManifestEntries } = await import("@obsidion/core/oxide")
+  const { oxideManifestEntries } = await import("@zkmoney/core/oxide")
   const deployment = (
     oxideManifestEntries(JSON.parse(readFileSync(manifestPath, "utf8"))) as {
       token: `0x${string}`

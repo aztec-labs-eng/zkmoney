@@ -1,5 +1,5 @@
 {
-  "extends": "@obsidion/lint-config/tsconfig.strict.json",
+  "extends": "@zkmoney/lint-config/tsconfig.strict.json",
   // Typecheck only: the scripts run from source through tsx. deploySandboxOxide.ts and the scripts
   // that import it stay out: it imports @oxide/noir-contracts.js output that only the sandbox
   // bring-up generates.

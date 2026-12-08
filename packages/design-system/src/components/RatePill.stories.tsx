@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { RatePill } from "@obsidion/web-ds"
+import { RatePill } from "@zkmoney/design-system"
 
 const meta = {
   title: "Status & Feedback/RatePill",

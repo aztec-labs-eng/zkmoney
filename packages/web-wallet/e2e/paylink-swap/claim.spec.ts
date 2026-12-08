@@ -1,4 +1,4 @@
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
+import { suiteHandle } from "@zkmoney/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { parseAbiItem, parseEventLogs, type Address } from "viem"

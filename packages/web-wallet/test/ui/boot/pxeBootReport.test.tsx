@@ -1,7 +1,7 @@
 /** Guards: a failed PXE boot reports once while the page wallet reads failed. */
 import { act, StrictMode } from "react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { memoryStore, type ServiceState } from "@obsidion/front-core"
+import { memoryStore, type ServiceState } from "@zkmoney/front-core"
 import type { Page } from "../../../src/app/sessionDeps"
 import type { PxeBootTarget } from "../../../src/platform/wallet"
 import { PxeBootProvider } from "../../../src/ui/shell/PxeBoot/PxeBoot"

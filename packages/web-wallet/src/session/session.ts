@@ -16,9 +16,9 @@ import {
   type ReadonlyStore,
   type Session,
   type SessionDeps,
-} from "@obsidion/front-core"
-import { useSessionOf, useStore } from "@obsidion/front-core/react"
-import type { CommitSecretInput, ObsidionAccount } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { useSessionOf, useStore } from "@zkmoney/front-core/react"
+import type { CommitSecretInput, ObsidionAccount } from "@zkmoney/sdk"
 import { useContext, useState } from "react"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"

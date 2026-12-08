@@ -1,4 +1,4 @@
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync } from "@zkmoney/core/errors"
 import { normalizeTag } from "../../utils/normalizeTag"
 import type { TabStash } from "../page/page"
 import { memoryStore } from "../store/store"

@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import {
   aboutLimitsView,
   type AboutLimitsFacts,
@@ -7,10 +7,10 @@ import {
   type LimitsRow,
   type LimitsSectionView,
   type LimitsTopic,
-} from "@obsidion/wallet-features/limits/aboutLimitsView"
+} from "@zkmoney/wallet-features/limits/aboutLimitsView"
 import { LIMITS_DOCS_URL } from "../../lib/links"
 import { CheckAgainPill } from "../parts/CheckAgainPill/CheckAgainPill"
-import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
+import * as copy from "@zkmoney/wallet-features/limits/limitsCopy"
 import { useDomEffect } from "../parts/useDomEffect"
 import { useSession } from "../../session/session"
 import "./aboutLimits.css"

@@ -2,10 +2,10 @@
  * Opening a retired deployment's chain: its rollup through the node the profile names for it, or
  * another generation's session when that node runs another Aztec generation.
  */
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { OpenSourceChain, SourceChain } from "@obsidion/front-core"
-import type { SourceChainKeys } from "@obsidion/front-core"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import type { OpenSourceChain, SourceChain } from "@zkmoney/front-core"
+import type { SourceChainKeys } from "@zkmoney/front-core"
 import { openSourceGenerationSession, type SourcePage } from "./sourceGeneration"
 import { openSourceRollupWallet, type SourceRollupWallet } from "./sourceRollupWallet"
 

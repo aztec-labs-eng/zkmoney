@@ -1,8 +1,8 @@
 /** A notification's target becomes `/activity` router state, which the feed resolves back to a row. */
 import { describe, expect, it, vi } from "vitest"
-import type { NotificationEntry } from "@obsidion/front-core"
+import type { NotificationEntry } from "@zkmoney/front-core"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   ActivityListRow: () => null,
   GradientInitialAvatar: () => null,
   Icon: () => null,

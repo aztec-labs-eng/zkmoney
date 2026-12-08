@@ -1,17 +1,17 @@
-import { fixed, memoryStore, rotationView, type Balances, type Session } from "@obsidion/front-core"
+import { fixed, memoryStore, rotationView, type Balances, type Session } from "@zkmoney/front-core"
 import {
   accountKeys,
   readKeysOnDone,
   type AccountKeyReads,
-} from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
-import { backupChainReads } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
+} from "@zkmoney/wallet-features/flows/backupPasskey/accountKeys"
+import { backupChainReads } from "@zkmoney/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
 import type { WebWalletConfig } from "../../src/config/env"
-import type { PrimedReads } from "@obsidion/front-core"
+import type { PrimedReads } from "@zkmoney/front-core"
 import { fakeCapacityOn, type CapacityFake } from "./fakeCapacity"
-import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
+import { movePrices } from "@zkmoney/wallet-features/flows/savings/movePrice"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {

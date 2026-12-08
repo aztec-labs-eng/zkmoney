@@ -8,8 +8,8 @@ import {
   type ReadonlyStore,
   type SavingsAccount,
   type UpgradePricing,
-} from "@obsidion/front-core/headless"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+} from "@zkmoney/front-core/headless"
+import { bridgeUnderlying } from "@zkmoney/core/oxide"
 import type { metadataRecordStates } from "./metadataRecord"
 
 /** The account a run pays into: `webMetadataMigrationKey` saves its destination portal as its second segment. */
@@ -66,7 +66,7 @@ export function upgradePricing({
   })
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     upgradePricing: ReadonlyStore<UpgradePricing>
     metadataRecordState: ReturnType<typeof metadataRecordStates> | null

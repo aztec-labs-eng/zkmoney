@@ -19,7 +19,7 @@ import {
   clockPasses,
   lapTimer,
   WalletError,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import {
   browserSubmission,

@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { healRegistrationDeposits } from "../../../src/engine/registration/registrationDepositSeed"
 import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
 import { memoryStore } from "../../../src/engine/store/store"

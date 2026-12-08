@@ -1,5 +1,5 @@
-import { CctpFinality } from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
-import { USDC } from '@obsidion/l1-contracts/multi_step/test_fixtures.js';
+import { CctpFinality } from '@zkmoney/l1-contracts/cctp_bridge_on_withdraw.js';
+import { USDC } from '@zkmoney/l1-contracts/multi_step/test_fixtures.js';
 
 import { describe, expect, it } from 'vitest';
 import type { Address } from 'viem';

@@ -17,12 +17,12 @@ vi.mock("../../../../src/ui/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
-const { setUpgradeStatus } = await import("@obsidion/wallet-features/flows/migration/upgradeStatus")
+const { setUpgradeStatus } = await import("@zkmoney/wallet-features/flows/migration/upgradeStatus")
 const { migrationDialogReason, useMigrationDialogRequest } = await import(
-  "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+  "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
 )
 const { checkUpgradeLock, markCreatedHere } = await import(
-  "@obsidion/wallet-features/flows/migration/upgradeLock"
+  "@zkmoney/wallet-features/flows/migration/upgradeLock"
 )
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")

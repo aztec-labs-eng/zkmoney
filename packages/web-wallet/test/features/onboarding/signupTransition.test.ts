@@ -5,8 +5,8 @@ import {
   signupTransition,
   type SignupEvent,
   type SignupState,
-} from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import type { OnboardingKeys } from "@obsidion/front-core"
+} from "@zkmoney/wallet-features/flows/onboarding/signupTransition"
+import type { OnboardingKeys } from "@zkmoney/front-core"
 
 const START: SignupState = {
   step: "invite",

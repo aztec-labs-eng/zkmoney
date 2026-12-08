@@ -1,12 +1,12 @@
 // @vitest-environment node
 /** The request landing's flows: the checks a link passes before a payer pays, and who acts on them. */
 import type { PublicClient } from "viem"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   encodeRequestInline,
   type RegistryTagResolution,
   type RequestInlinePacket,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import type {
   AccountlessResolveResult,

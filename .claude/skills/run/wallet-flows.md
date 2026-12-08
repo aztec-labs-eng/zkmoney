@@ -47,14 +47,14 @@ It resolves the tag's SIPA, mints test DAI to it and drives blocks until the rel
 **If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.acct/withdrawals/<localId>")` (the keys are listed by `__zkmWalletStorage.keys()`), then:
 
 ```shell
-pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
+pnpm --filter @zkmoney/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
 ```
 
 It needs `swapEscrowLayout: "v2"` and prints `SWAP_OUTPUT_DELTA` and `RELAYER_TIP_PAID`. `ESCROW_DAI: 0` means the release has not landed or the relayer already ran it. The automated check is `e2e/bridge/withdraw-swap.spec.ts`.
 
 ## Email paylink contracts
 
-The wallet makes and claims no email link; the email contracts stay on chain until a ClaimFPC roll, and the ClaimFPC suite still measures them. `CLAIMFPC_GAS_REPORT=1 pnpm --filter @obsidion/sdk test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal at the contract level, and asserts exact recipient ERC20 deltas.
+The wallet makes and claims no email link; the email contracts stay on chain until a ClaimFPC roll, and the ClaimFPC suite still measures them. `CLAIMFPC_GAS_REPORT=1 pnpm --filter @zkmoney/sdk test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal at the contract level, and asserts exact recipient ERC20 deltas.
 
 ## The web-wallet e2e suite
 

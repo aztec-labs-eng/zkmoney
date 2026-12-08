@@ -3,8 +3,8 @@
  * `walletStorage.ts` because `test/setup.ts` loads that module before any suite's mocks, so the
  * front-core import here must stay out of it.
  */
-import { bestEffort } from "@obsidion/core/errors"
-import { within } from "@obsidion/front-core"
+import { bestEffort } from "@zkmoney/core/errors"
+import { within } from "@zkmoney/front-core"
 import { walletStorage } from "./walletStorage"
 
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */

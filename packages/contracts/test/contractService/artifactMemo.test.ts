@@ -19,7 +19,7 @@ vi.mock("@aztec-labs/stdlib/contract", async (importOriginal) => {
 })
 
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
-import type { FetchFunction } from "@obsidion/core/types"
+import type { FetchFunction } from "@zkmoney/core/types"
 import { ContractService, DEFAULT_CONTRACTS, Network, NodeContractServiceStorage } from "../../src"
 
 const explodingFetch: FetchFunction = async (url) => {

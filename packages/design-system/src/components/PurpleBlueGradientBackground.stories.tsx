@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { PurpleBlueGradientBackground } from "@obsidion/web-ds"
+import { PurpleBlueGradientBackground } from "@zkmoney/design-system"
 
 const meta = {
   title: "Backgrounds/PurpleBlueGradientBackground",

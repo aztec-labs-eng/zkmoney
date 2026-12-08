@@ -2,10 +2,10 @@
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { RegistrationKind } from "@obsidion/core/types"
+import type { RegistrationKind } from "@zkmoney/core/types"
 import { closeTestSession, pageRoot } from "../../../support/page"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   Icon: () => null,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
@@ -38,7 +38,7 @@ const { RegistrationSheet } = await import(
 const { DEPOSIT_TERMS_PENDING } = await import(
   "../../../../src/ui/deposit/DepositTermsRows/DepositTermsRows"
 )
-const { formatDepositDue } = await import("@obsidion/wallet-features/registration/depositAmounts")
+const { formatDepositDue } = await import("@zkmoney/wallet-features/registration/depositAmounts")
 const { openTestSession } = await import("../../../support/session")
 beforeEach(() => void openTestSession())
 afterEach(closeTestSession)

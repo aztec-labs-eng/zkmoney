@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { GlassCircleButton, Icon } from "@obsidion/web-ds"
+import { GlassCircleButton, Icon } from "@zkmoney/design-system"
 
 const meta = {
   title: "Foundations/GlassCircleButton",

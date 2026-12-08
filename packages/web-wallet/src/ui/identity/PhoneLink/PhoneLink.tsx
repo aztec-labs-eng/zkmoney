@@ -1,6 +1,6 @@
 import { useId, useRef } from "react"
-import { OPEN_IN_BROWSER_COPY as COPY, PHONE_HELP_COPY } from "@obsidion/passkey-web"
-import words from "@obsidion/wallet-features/identity/PhoneLink/PhoneLink.copy"
+import { OPEN_IN_BROWSER_COPY as COPY, PHONE_HELP_COPY } from "@zkmoney/passkey-web"
+import words from "@zkmoney/wallet-features/identity/PhoneLink/PhoneLink.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import { useSession } from "../../../session/session"
 import { phoneHandoffTapped } from "../../../telemetry/phoneHandoffTelemetry"

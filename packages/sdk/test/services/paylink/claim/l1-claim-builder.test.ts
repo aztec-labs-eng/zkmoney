@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
-import { DEFAULT_CONTRACTS, PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@zkmoney/core/constants"
 import {
   paylinkL1Caller,
   paylinkL1ClaimArgs,

@@ -17,7 +17,7 @@ import {
   YUBIKEY_5_USB_A_AAGUID,
   YUBIKEY_5_USB_C_AAGUID,
   ZERO_AAGUID,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import type { LocalManager } from "./laptopCreation.js"
 import type { DevicePosture } from "../browser/devicePosture.js"
 import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"

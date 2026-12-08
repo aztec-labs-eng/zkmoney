@@ -1,6 +1,6 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
-import { WalletError } from "@obsidion/core/errors"
-import type { DrawnNameResponse } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { DrawnNameResponse } from "@zkmoney/core/types"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { AccountServiceClient } from "../../oxide/accountServiceClient"
 import { normalizeTag } from "../../utils/normalizeTag"

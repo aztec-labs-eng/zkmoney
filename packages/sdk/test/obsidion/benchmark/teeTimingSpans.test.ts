@@ -19,7 +19,7 @@
  * `operationId` + `benchmarkFlow` onto the ctx.
  */
 import { describe, it, expect, beforeEach } from "vitest"
-import type { BenchmarkFlow, BenchmarkSample } from "@obsidion/core/types"
+import type { BenchmarkFlow, BenchmarkSample } from "@zkmoney/core/types"
 import { benchmarkRegistry } from "../../../src/obsidion/benchmark/benchmarkRegistry.js"
 
 const FLOWS: BenchmarkFlow[] = [

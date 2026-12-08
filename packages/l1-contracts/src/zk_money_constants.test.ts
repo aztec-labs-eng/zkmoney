@@ -1,8 +1,8 @@
 // The three copies of the constants that only zk.money reads hold the same values: ZkMoneyConstants.sol, the
-// zk_money_constants Noir crate and @obsidion/core/constants.
+// zk_money_constants Noir crate and @zkmoney/core/constants.
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
-import * as typescript from "@obsidion/core/constants"
+import * as typescript from "@zkmoney/core/constants"
 import { describe, expect, it } from "vitest"
 
 const NAMES = [

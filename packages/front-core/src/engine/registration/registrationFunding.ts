@@ -3,8 +3,8 @@
  * logs, read per address while a view subscribes.
  */
 import type { Address } from "viem"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@zkmoney/core/constants"
+import { readFundingTransfers, type SipaFundingTransfer } from "@zkmoney/sdk"
 import { inRowUnits, type SipaFundingToken } from "../../oxide/sipaFunding"
 import { sipaFundingTokens, type DepositTokenFacts } from "../deposits/depositTokens"
 import { selectSipaDeposit, type SipaDeposits } from "../deposits/sipaDeposits"

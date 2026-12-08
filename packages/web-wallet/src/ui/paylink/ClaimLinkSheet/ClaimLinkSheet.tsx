@@ -1,47 +1,47 @@
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { bestEffort, commitRegistrationProverTip, ticketSignupFunding } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { bestEffort, commitRegistrationProverTip, ticketSignupFunding } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@zkmoney/core/constants"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
-import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import { useActionState, useActionVerdict } from "@zkmoney/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@zkmoney/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
+import { errorCatalog } from "@zkmoney/wallet-features/errorCatalog"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
-import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
-import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
-import { useActiveWithdrawalFee } from "@obsidion/wallet-features/flows/withdraw/useActiveWithdrawalFee"
+import { useRegistrationPricing } from "@zkmoney/wallet-features/flows/registration/useRegistrationPricing"
+import { useRegistrationTerms } from "@zkmoney/wallet-features/flows/registration/useRegistrationTerms"
+import { useActiveWithdrawalFee } from "@zkmoney/wallet-features/flows/withdraw/useActiveWithdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
-import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { usePolledChainSeconds } from "@zkmoney/wallet-features/flows/paylink/usePolledChainSeconds"
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
-import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
-import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
-import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
+import { useClaimCountdown } from "@zkmoney/wallet-features/flows/paylink/useClaimCountdown"
+import { closedLinkMessage } from "@zkmoney/wallet-features/paylink/claimWindow"
+import claimWindowCopy from "@zkmoney/wallet-features/paylink/claimWindow.copy"
+import { paylinkSignupQuote } from "@zkmoney/wallet-features/paylink/paylinkSignupQuote"
+import { useRegistrationSpeed } from "@zkmoney/wallet-features/flows/paylink/useRegistrationSpeed"
 import {
   bindLinkDeposit,
   ticketSignupCommitted,
   ticketSignupContinuation,
   unfundedRegistration,
-} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
-import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
-import { useClaimOffer } from "@obsidion/wallet-features/flows/paylink/useClaimOffer"
+} from "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
+import { ticketHoldNotice } from "@zkmoney/wallet-features/paylink/ticketHold"
+import { useClaimOffer } from "@zkmoney/wallet-features/flows/paylink/useClaimOffer"
 import {
   useLinkVoucher,
   usePaylinkDeps,
-} from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
+} from "@zkmoney/wallet-features/flows/paylink/usePaylinkDeps"
+import copy from "@zkmoney/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 import {
   DETECT_BUDGET_MS,
   openClaimFlow,
   reviewQuote,
   type ClaimInputs,
-} from "@obsidion/wallet-features/flows/paylink/claimFlow"
+} from "@zkmoney/wallet-features/flows/paylink/claimFlow"
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet

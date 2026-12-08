@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/resolver-proof",
+  "name": "@zkmoney/resolver-proof",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -20,11 +20,11 @@
     "@aztec-foundation/noir-noir_js": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
-    "@obsidion/contracts": "workspace:*",
-    "@obsidion/resolver-lib": "workspace:*"
+    "@zkmoney/contracts": "workspace:*",
+    "@zkmoney/resolver-lib": "workspace:*"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^22.19.6",
     "typescript": "5.7.3",
     "vitest": "^4.1.12"

@@ -1,5 +1,5 @@
-import { service, type QueryEntry } from "@obsidion/front-core"
-import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
+import { service, type QueryEntry } from "@zkmoney/front-core"
+import type { PageChain } from "@zkmoney/wallet-features/flows/pageChain"
 import { testQuery } from "./query"
 
 type Field = {

@@ -3,7 +3,7 @@
  * The pipeline's tasks under the runtime. No config boots here, so every pass fails at its first
  * read, and the backoff each task saves counts the runs it made.
  */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createCatchUp,
@@ -14,8 +14,8 @@ import {
   memoryStore,
   openDatabase,
   startRuntime,
-} from "@obsidion/front-core"
-import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
+} from "@zkmoney/front-core"
+import { sipaPipeline } from "@zkmoney/wallet-features/flows/deposit/sipaTasks"
 
 const BACKOFF_MS = 12_000
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms)

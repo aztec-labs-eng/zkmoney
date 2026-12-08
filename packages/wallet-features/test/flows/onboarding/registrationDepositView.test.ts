@@ -1,8 +1,8 @@
 // @vitest-environment node
 // What the registration deposit's detail shows, over the record and what reached the address.
 import { describe, expect, it } from "vitest"
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
-import type { PendingRegistrationRecord, RegistrationStage } from "@obsidion/front-core/headless"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@zkmoney/core/constants"
+import type { PendingRegistrationRecord, RegistrationStage } from "@zkmoney/front-core/headless"
 import { selectRegistrationDeposit } from "../../../src/flows/onboarding/registrationDepositView"
 
 const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag

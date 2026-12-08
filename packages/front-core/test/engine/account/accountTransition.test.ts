@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { AUTH_TYPE } from "@obsidion/sdk"
+import { AUTH_TYPE } from "@zkmoney/sdk"
 import { accountTransition, type AccountEvent } from "../../../src/engine/account/account"
 import type { AccountState } from "../../../src/types"
 

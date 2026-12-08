@@ -1,7 +1,7 @@
-// @obsidion/core/constants — leaf runtime values for the obsidion workspace.
+// @zkmoney/core/constants — leaf runtime values for the obsidion workspace.
 //
 // Invariant: this module must not transitively import contract artifacts,
-// any @obsidion workspace package, or @aztec/* runtime entry points.
+// any @zkmoney workspace package, or @aztec/* runtime entry points.
 // All @aztec/* references are type-only and live under ./types.
 
 // ── Network ──────────────────────────────────────────────────────────
@@ -647,7 +647,7 @@ export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
 // Auth header an API-gateway-fronted node requires. AWS API Gateway keys off `x-api-key`; any
 // other header name comes back `403 {"message":"Forbidden"}`, indistinguishable from sending no
-// key at all. Applied by `createNode` in @obsidion/sdk.
+// key at all. Applied by `createNode` in @zkmoney/sdk.
 export const AZTEC_API_KEY_HEADER = "x-api-key"
 
 // Key for a node behind an API gateway (the gateway 403s unauthenticated calls). Node-side

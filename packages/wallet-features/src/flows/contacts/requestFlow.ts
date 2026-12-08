@@ -3,16 +3,16 @@
  * XMTP announce, and the decline transition. Deps are injected so vitest covers it without a
  * client. Delivery never blocks or invalidates the local row — the store is authoritative.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   isSafeAmountNumber,
   validateAmount,
   type RequestBroadcaster,
   type Requests,
   type StoredRequest,
-} from "@obsidion/front-core/headless"
-import { Fr } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { Fr } from "@zkmoney/sdk"
 import { parseUnits } from "viem"
 
 /** Mint a pending outgoing contact-request row, or null when the amount doesn't parse positive. */

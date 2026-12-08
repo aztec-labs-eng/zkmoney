@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { GradientInitialAvatar } from "@obsidion/web-ds"
+import { GradientInitialAvatar } from "@zkmoney/design-system"
 
 const meta = {
   title: "Avatars/GradientInitialAvatar",

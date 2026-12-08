@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
-import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
+import type { AuthKeyEntry } from "@zkmoney/l1-contracts/account.js"
 
-import { passkeyMetadata } from "@obsidion/app-client/add_passkey.js"
+import { passkeyMetadata } from "@zkmoney/app-client/add_passkey.js"
 
 import { credentialIdToMetadata } from "../../src/oxide/oxideWebAuthn"
 import { metadataToCredentialId } from "../../src/oxide/oxideWebAuthn"

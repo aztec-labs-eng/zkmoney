@@ -16,9 +16,9 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
-import { displayTokenSymbol } from "@obsidion/core/constants"
-import type { ErrorCode } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { displayTokenSymbol } from "@zkmoney/core/constants"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, Hex, PublicClient } from "viem"
 import {
   buildWithdrawFinalizationCall,
@@ -28,7 +28,7 @@ import {
   type RegisteredTeeSigner,
   type WithdrawFinalizationCall,
   type WithdrawFinalizationFailure,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   bestEffort,
   canBuildRelease,
@@ -41,7 +41,7 @@ import {
   type L1ExitChannel,
   type L1ExitStage,
   type PageChainConfig,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { WithdrawSession } from "./withdrawGateway"
 
 /** The wallet the finalization needs, held in React context rather than reachable from a module. */

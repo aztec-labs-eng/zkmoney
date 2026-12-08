@@ -1,9 +1,9 @@
-import type { NotificationEntry, Session } from "@obsidion/front-core"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
-import { pendingTicketRegistration } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import type { NotificationEntry, Session } from "@zkmoney/front-core"
+import { acrossBridge } from "@zkmoney/wallet-features/flows/walletChains"
+import { pendingTicketRegistration } from "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/notifications/notifications.copy"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import copy from "@zkmoney/wallet-features/notifications/notifications.copy"
+import { notificationText } from "@zkmoney/wallet-features/flows/notifications/notificationText"
 
 export interface NotificationRoute {
   /** Where the tap lands; unset when it opens something over the current screen. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ELIGIBILITY_ROOT } from "@obsidion/core/constants"
+import { ELIGIBILITY_ROOT } from "@zkmoney/core/constants"
 import { pastUserLeaves, pastUserList, pastUserRoot } from "../../src/eligibility/leaves.js"
 
 describe("past-user tree", () => {

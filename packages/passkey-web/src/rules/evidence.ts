@@ -1,4 +1,4 @@
-import type { PrfSlot } from "@obsidion/core/types"
+import type { PrfSlot } from "@zkmoney/core/types"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "./laptopCreation.js"
 import type { OsFamily } from "../browser/userAgentInfo.js"

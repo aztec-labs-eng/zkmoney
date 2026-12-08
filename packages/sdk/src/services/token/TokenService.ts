@@ -28,9 +28,9 @@ import {
   OxideTupleUnresolvedError,
   ensureContractRegisteredInPXE,
   type Transfer as TransferEvent,
-} from "@obsidion/contracts"
-import { emptyTransferMeta } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/contracts"
+import { emptyTransferMeta } from "@zkmoney/core/constants"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import type { ObsidionWallet, TxHashCallback } from "../../obsidion/ObsidionWallet.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {

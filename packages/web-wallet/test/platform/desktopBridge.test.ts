@@ -4,15 +4,15 @@
  * an approval reports that a send may still land.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { WalletError } from "@obsidion/core/errors"
-import { errorCatalog, errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { WalletError } from "@zkmoney/core/errors"
+import { errorCatalog, errorCopy } from "@zkmoney/wallet-features/errorCatalog"
 import {
   getDesktopSettingsPath,
   RECHECK_BUDGET_MS,
   submitViaDesktopBridge,
 } from "../../src/platform/desktopBridge"
-import { PROCEED_READ_WAIT_MS } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
-import { createClock } from "@obsidion/front-core"
+import { PROCEED_READ_WAIT_MS } from "@zkmoney/wallet-features/flows/deposit/fundingPreflight"
+import { createClock } from "@zkmoney/front-core"
 
 const PATH = "/desktop/l1-submit"
 const ID = "ab".repeat(16)

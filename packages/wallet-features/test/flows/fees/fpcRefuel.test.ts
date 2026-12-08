@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The refuel task's checks run as background proofs, and a burst of owed checks shares one. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   createClock,
   createFpcRefuelCursors,
@@ -13,8 +13,8 @@ import {
   openDatabase,
   startRuntime,
   type Runtime,
-} from "@obsidion/front-core"
-import type { FpcRefuelTarget } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { FpcRefuelTarget } from "@zkmoney/sdk"
 import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/flows/fees/fpcRefuel"
 
 const settle = () => vi.advanceTimersByTimeAsync(0)

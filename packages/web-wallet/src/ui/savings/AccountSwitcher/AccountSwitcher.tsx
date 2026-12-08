@@ -1,9 +1,9 @@
 import { useRef, useState, type ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../parts/useDomEffect"
-import type { SavingsAccount } from "@obsidion/front-core"
-import copy from "@obsidion/wallet-features/savings/AccountSwitcher/AccountSwitcher.copy"
+import type { SavingsAccount } from "@zkmoney/front-core"
+import copy from "@zkmoney/wallet-features/savings/AccountSwitcher/AccountSwitcher.copy"
 import styles from "./AccountSwitcher.module.css"
 
 /** Home's account pill: Main or Savings, with both balances and their total in the menu. */

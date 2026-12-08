@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { FrozenRefundCandidate } from "@obsidion/sdk"
+import type { FrozenRefundCandidate } from "@zkmoney/sdk"
 import { pickFrozenDeposits } from "../../../src/flows/deposit/frozenDepositRefund"
 
 describe("pickFrozenDeposits", () => {

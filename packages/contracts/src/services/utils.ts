@@ -2,8 +2,8 @@ import { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import type { ContractName } from "@obsidion/core/types"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
+import type { ContractName } from "@zkmoney/core/types"
 
 // Artifacts are multi-MB JSON blobs, loaded through the wrapper modules in
 // ../artifacts/lazy/ so each becomes its own lazily-fetched chunk under Vite and only

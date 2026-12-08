@@ -11,7 +11,7 @@ import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Contract } from "@aztec-labs/aztec.js/contracts"
-import { type TestTokenContract, ClaimFPCContract } from "@obsidion/contracts"
+import { type TestTokenContract, ClaimFPCContract } from "@zkmoney/contracts"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,

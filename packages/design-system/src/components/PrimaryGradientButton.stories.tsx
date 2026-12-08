@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
 
 const meta = {
   title: "Buttons/PrimaryGradientButton",

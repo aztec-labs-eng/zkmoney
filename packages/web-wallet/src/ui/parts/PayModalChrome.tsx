@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { GradientInitialAvatar, TopNavIconButton, avatarColors } from "@obsidion/web-ds"
+import { GradientInitialAvatar, TopNavIconButton, avatarColors } from "@zkmoney/design-system"
 
 /** Back + close + avatar header shared by the pay modal and the activity tx detail sheet. */
 export function PayModalChrome({

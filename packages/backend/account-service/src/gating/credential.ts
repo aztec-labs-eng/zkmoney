@@ -12,7 +12,7 @@
 import { createHash } from "crypto"
 import type { Request, RequestHandler } from "express"
 
-import { safeErrorDetail } from "@obsidion/service-runtime/logging"
+import { safeErrorDetail } from "@zkmoney/service-runtime/logging"
 
 import { BOOTSTRAP_SIGNATURE_HEADER } from "./bootstrapKeyCredential.js"
 import { CredentialStoreUnavailable } from "../stores/storeUnavailable.js"

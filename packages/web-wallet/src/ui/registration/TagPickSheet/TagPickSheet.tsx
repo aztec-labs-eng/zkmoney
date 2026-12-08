@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
-import { useStore } from "@obsidion/front-core/react"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { useStore } from "@zkmoney/front-core/react"
+import { GradientText, TopNavIconButton } from "@zkmoney/design-system"
 import { errorMessage } from "../../../errors/catalog"
 import { useSession } from "../../../session/session"
 import { Modal } from "../../parts/Modal"
@@ -9,8 +9,8 @@ import { TagAvailabilityNotes } from "../TagAvailabilityNotes/TagAvailabilityNot
 import {
   openTagPickFlow,
   type TagPickDeps,
-} from "@obsidion/wallet-features/flows/registration/tagPickFlow"
-import copy from "@obsidion/wallet-features/registration/TagPickSheet/TagPickSheet.copy"
+} from "@zkmoney/wallet-features/flows/registration/tagPickFlow"
+import copy from "@zkmoney/wallet-features/registration/TagPickSheet/TagPickSheet.copy"
 import styles from "./TagPickSheet.module.css"
 
 type Flow = ReturnType<typeof openTagPickFlow>

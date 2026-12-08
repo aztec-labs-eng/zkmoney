@@ -1,4 +1,4 @@
-import { WalletError, type PasskeyRefusalCode } from "@obsidion/core/errors"
+import { WalletError, type PasskeyRefusalCode } from "@zkmoney/core/errors"
 import type { LocalManager } from "../rules/laptopCreation.js"
 import { PROTON_PASS, WINDOWS_HELLO } from "../rules/passkeyProviders.js"
 import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../browser/passkeyCapabilities.js"

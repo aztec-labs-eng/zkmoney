@@ -5,8 +5,8 @@ import {
   type SavingsEstimate,
   type SavingsLine,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useState } from "react"
 
 /**

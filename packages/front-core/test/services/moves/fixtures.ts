@@ -2,19 +2,19 @@
 // stubs, never derived.
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
-import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
-import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
+import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@zkmoney/sdk"
+import { SkyEscrowFactoryAbi, SkyRoute } from "@zkmoney/app-client/sky/sky_savings.js"
+import { priceFeedForChainId } from "@zkmoney/app-client/eth_usd_price_feed.js"
 import {
   EscrowBaseAbi,
   MultiStepExecutorAbi,
   PlainWithdrawalSubsidyAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
-import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
-import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+} from "@zkmoney/l1-contracts/artifacts.js"
+import { escrowERC20RecoveryDigest } from "@zkmoney/l1-contracts/escrow.js"
+import { multiStepRecoveryDigest } from "@zkmoney/l1-contracts/multi_step/index.js"
+import { L1OperationCondition } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import {
   decodeFunctionData,
   encodeFunctionResult,

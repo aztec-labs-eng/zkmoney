@@ -1,4 +1,4 @@
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -10,7 +10,7 @@ import {
 } from "../../../backend/zkmoney-api/test/support/reportButtonServer"
 
 vi.mock("../../src/ui/parts/hooks", () => ({ writeClipboard: vi.fn() }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   PrimaryGradientButton: ({ title, onClick, isDisabled }: any) => (
     <button disabled={isDisabled} onClick={onClick}>
       {title}

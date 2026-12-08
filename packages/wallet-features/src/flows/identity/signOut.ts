@@ -3,7 +3,7 @@ import {
   type Database,
   type ReadonlyStore,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /**
  * The page's auth service, database, device keys and session lock: the session a sign-out ends,

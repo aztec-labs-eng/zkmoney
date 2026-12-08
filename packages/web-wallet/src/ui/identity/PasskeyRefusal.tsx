@@ -17,12 +17,12 @@ import {
   REFUSAL_ROWS,
   type RefusalRow,
   refusalFor as sharedRefusalFor,
-} from "@obsidion/passkey-web"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { phoneInReach } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
-import copy from "@obsidion/wallet-features/identity/PasskeyRefusal/PasskeyRefusal.copy"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/passkey-web"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
+import { phoneInReach } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
+import { codeCopy } from "@zkmoney/wallet-features/errorCatalog"
+import copy from "@zkmoney/wallet-features/identity/PasskeyRefusal/PasskeyRefusal.copy"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   GRANTED_REGISTRATION,
   RESERVED_REGISTRATION,
@@ -36,7 +36,7 @@ import {
   INCONCLUSIVE,
   cardKey,
   type RouteRefusal,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { useSession } from "../../session/session"
 import { useReport } from "../../errors/errorModal"
 import { fmt } from "../../lib/fmt"

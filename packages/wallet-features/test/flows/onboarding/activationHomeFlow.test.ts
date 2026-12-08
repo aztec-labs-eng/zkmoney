@@ -8,7 +8,7 @@ import {
   memoryStore,
   type PendingRegistrationRecord,
   type RegistrationAskFacts,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { openActivationHomeFlow } from "../../../src/flows/onboarding/activationHomeFlow"
 import {
   openRegistration,

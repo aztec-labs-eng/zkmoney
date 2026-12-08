@@ -5,7 +5,7 @@
  * alike.
  */
 import { sha256 } from "@noble/hashes/sha2"
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 

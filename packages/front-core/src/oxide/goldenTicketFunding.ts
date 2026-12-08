@@ -10,8 +10,8 @@ import {
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
   type GoldenTicketQuote,
-} from "@obsidion/core/constants"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+} from "@zkmoney/core/constants"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 
 /** The burn for one signed schedule, with the executor's fee, the relayer tip and remainder. */
 export function goldenTicketBurn(

@@ -10,7 +10,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying } from "@zkmoney/core/oxide"
 import {
   devicePasskeyFacts,
   rotationRecoveryEntries,
@@ -41,7 +41,7 @@ import {
   type KeyedSession,
   type Page,
   type ReadonlyStore,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   RAIL_REGISTERED,
   buildClaimSponsorPayload,
@@ -56,7 +56,7 @@ import {
   sipaFactoryOf,
   type ObsidionWallet,
   type PersistedRotation,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address } from "viem"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */

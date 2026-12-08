@@ -1,11 +1,11 @@
 import { useCallback } from "react"
-import { WalletError, type ReadonlyStore } from "@obsidion/front-core"
-import * as actual from "@obsidion/front-core/react"
+import { WalletError, type ReadonlyStore } from "@zkmoney/front-core"
+import * as actual from "@zkmoney/front-core/react"
 import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { useSession } from "../../../src/session/session"
 import { fixtureState } from "./control"
 import { TOKEN_INFO, ROLLUP } from "./data"
-export * from "@obsidion/front-core/react"
+export * from "@zkmoney/front-core/react"
 
 const unavailable = () => {
   throw new WalletError("invariant", "Unmocked contract operation in a UI capture")

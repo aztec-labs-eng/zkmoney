@@ -5,9 +5,9 @@ import {
   Icon,
   IconCircle,
   PrimaryGradientButton,
-} from "@obsidion/web-ds"
-import { WalletError, serviceStatus, bestEffort } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/design-system"
+import { WalletError, serviceStatus, bestEffort } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../parts/format"
@@ -19,14 +19,14 @@ import {
   selectHeldTotal,
   type CheckStatus,
   type MoveRowView,
-} from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
+} from "@zkmoney/wallet-features/flows/backupPasskey/accountHistory"
 import {
   reportHistoryChecked,
   reportMoveEnded,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
-import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
-import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import { openScreenAttempt } from "@zkmoney/wallet-features/flows/identity/screenAttempt"
+import type { MoveForecast } from "@zkmoney/wallet-features/flows/backupPasskey/previousAccountWatcher"
+import copy from "@zkmoney/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
 
 /**

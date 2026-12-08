@@ -5,7 +5,7 @@
  * subscribed, on a device that opened it with the backup passkey too; a wallet that never rotated
  * pays with its own note and sees no change.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -17,7 +17,7 @@ import {
   type ClaimSponsorContext,
   type ObsidionWallet,
   type RecoveryMetadata,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "../../core/rotation/feePayer"
 import { createKeyedTurn, type KeyedTurn } from "../store/turns"
 import { claimSponsorContext, claimSponsorRail } from "./claimSponsorship"

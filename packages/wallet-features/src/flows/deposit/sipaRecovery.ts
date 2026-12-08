@@ -46,7 +46,7 @@ import {
   readSipaDeployed,
   predictSipaCandidate,
   registrationRecordForSipa,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   predictAccountAddress,
   encodeAccountInitCode,
@@ -54,9 +54,9 @@ import {
   OxideSipaIntent,
   readDepositSIPAImplementation,
   sipaFactoryOf,
-} from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { WalletError } from "@zkmoney/core/errors"
 import { fmt } from "../../fmt"
 import copy from "../../deposit/recovery/sipaRecovery.copy"
 

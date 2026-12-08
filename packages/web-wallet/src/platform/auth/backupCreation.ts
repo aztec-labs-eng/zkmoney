@@ -4,7 +4,7 @@ import type {
   PasskeyCeremony,
   runBackupPasskeyCreation,
   runExistingBackupAssertion,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 
 /** A created backup passkey with the PRF output the master key is sealed under. */
 export type BackupCreation = BackupPasskeyCreation

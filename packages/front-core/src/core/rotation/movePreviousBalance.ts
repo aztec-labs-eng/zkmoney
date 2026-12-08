@@ -3,13 +3,13 @@
  * time. The chunk is saved before its transfer leaves and is resolved by its Operation's hash before
  * anything else, so a reload or a second run never sends twice for one chunk.
  */
-import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
+import { MAX_TX_LIFETIME_MS } from "@zkmoney/core/constants"
 import {
   isSpendEnvelopeRefusal,
   nextOperationId,
   type SpendShape,
   type TxHashCallback,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { WalletError } from "../../engine/errors"
 import type { SavedPreviousAccount } from "../../engine/account/savedPreviousAccount"
 import { operationIndex, withOperation, type Operations } from "../../engine/operations/operations"

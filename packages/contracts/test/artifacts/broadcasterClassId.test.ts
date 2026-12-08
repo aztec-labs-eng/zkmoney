@@ -12,7 +12,7 @@
  *
  * Re-pin when the contract SOURCE changes (a redeploy of unchanged source moves the instance
  * but not the class, and needs no edit):
- * 1. Run `pnpm --filter @obsidion/contracts pin:contracts broadcaster_contract`.
+ * 1. Run `pnpm --filter @zkmoney/contracts pin:contracts broadcaster_contract`.
  * 2. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain, and move
  *    `EXPECTED_CLASS_ID` to the local build. If the two diverge with no pending redeploy,
  *    investigate (toolchain drift or a genuine source-level change).

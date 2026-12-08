@@ -10,7 +10,7 @@ import {
   type Page,
   type ReadonlyStore,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { selectRegistrationAddressWithheld } from "../../registration/registrationAddress"
 import {
   selectRegistrationAsk,

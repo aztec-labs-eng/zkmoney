@@ -8,7 +8,7 @@ import {
   type PendingRegistrationRecord,
   type RegistrationStage,
   type RegistrationTerms,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /**
  * What the registration deposit's detail shows: whether its deposit needs a refund, and the

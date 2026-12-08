@@ -5,16 +5,16 @@
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { ProvingStage } from "@obsidion/core/types"
+import { ProvingStage } from "@zkmoney/core/types"
 import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage } from "../../support/page"
 
 /** Each test is a new page, running as the active tab. */
 async function page() {
   vi.resetModules()
-  const { memoryStore, trackSubmission } = await import("@obsidion/front-core")
-  const { runOperation } = await import("@obsidion/wallet-features/operations/operations")
-  const { flowCancelled } = await import("@obsidion/wallet-features/operations/flowCancelled")
+  const { memoryStore, trackSubmission } = await import("@zkmoney/front-core")
+  const { runOperation } = await import("@zkmoney/wallet-features/operations/operations")
+  const { flowCancelled } = await import("@zkmoney/wallet-features/operations/flowCancelled")
   const { LeaveGuard } = await import("../../../src/ui/operations/LeaveGuard/LeaveGuard")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
   const session = (await import("../../support/operations")).testSession()

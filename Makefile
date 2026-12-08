@@ -114,7 +114,7 @@ wallet-dist: e2e-world
 	$(call build,$@,wallet_dist)
 
 # The v5 migration suite's v5 bundle and Oxide's pinned v5 source runner, fetched with the tokens its container lacks.
-# Its runner fetch runs under plain tsx, which reads @obsidion/migration-lib and @obsidion/l1-contracts from dist.
+# Its runner fetch runs under plain tsx, which reads @zkmoney/migration-lib and @zkmoney/l1-contracts from dist.
 v5-deps: web-deps
 	$(call build,$@,v5_deps)
 

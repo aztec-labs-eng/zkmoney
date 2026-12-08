@@ -20,8 +20,8 @@ import {
   type SessionDeps,
   makeRegistrationDepositSeeder,
   seedRegistrationCandidates,
-} from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import type { Hex } from "viem"
 import {
   detectionCadence,
@@ -30,9 +30,9 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "@obsidion/wallet-features/flows/registration/registrationTasks"
+} from "@zkmoney/wallet-features/flows/registration/registrationTasks"
 import { admissionRules } from "../../../src/app/askRules"
-import type { DetectionDeps } from "@obsidion/wallet-features/flows/registration/registrationDetection"
+import type { DetectionDeps } from "@zkmoney/wallet-features/flows/registration/registrationDetection"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
 import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"

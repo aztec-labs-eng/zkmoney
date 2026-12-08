@@ -28,7 +28,7 @@ import {
 } from "./ObsidionWallet.js"
 import { proveTxWithProgress } from "./proving-progress-helpers.js"
 import { type AztecNode } from "@aztec-labs/aztec.js/node"
-import type { Pace } from "@obsidion/core/cadence"
+import type { Pace } from "@zkmoney/core/cadence"
 import { waitForTx } from "../utils/waitForTx.js"
 import {
   NO_WAIT,
@@ -52,7 +52,7 @@ import type { CompleteFeeOptionsConfig, FeeOptions } from "@aztec-labs/wallet-sd
 import { inspect } from "util"
 import { SimulationError } from "@aztec-labs/stdlib/errors"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, type ContractName } from "@zkmoney/contracts"
 
 type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
 

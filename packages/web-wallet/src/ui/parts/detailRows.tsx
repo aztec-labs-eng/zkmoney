@@ -1,8 +1,8 @@
 /** The pieces every activity detail modal repeats: a timestamp label and a hash linked to its explorer. */
-import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
-import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import type { Page } from "@obsidion/front-core"
-import { ConfirmationSheetDetailRow, Icon } from "@obsidion/web-ds"
+import { formatDateLabel, formatTimeLabel } from "@zkmoney/wallet-features/dateLabels"
+import { truncateMiddle } from "@zkmoney/wallet-features/truncateMiddle"
+import type { Page } from "@zkmoney/front-core"
+import { ConfirmationSheetDetailRow, Icon } from "@zkmoney/design-system"
 import { sepolia } from "viem/chains"
 import type { WebWalletConfig } from "../../config/env"
 import type { DemoMode } from "../../dev/demoFlag"

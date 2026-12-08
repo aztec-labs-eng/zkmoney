@@ -6,8 +6,8 @@ import {
   getBroadcasterArtifact,
   OxideTokenContract,
   type ContractService,
-} from "@obsidion/contracts"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/contracts"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { RAIL_REGISTERED, RAIL_REGISTRATION_BROADCAST } from "../../feePaymentMethod/claimFpc/rails.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { loadClaimFpcPolicy, registerSponsorFpc } from "../claimFpc/claimSponsor.js"

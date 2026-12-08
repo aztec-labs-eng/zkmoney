@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** A move retried by the user, over the session's Task and the real flow, still reaches done. */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import type { BackupRotationRecord } from "@obsidion/front-core"
+import type { BackupRotationRecord } from "@zkmoney/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 import {

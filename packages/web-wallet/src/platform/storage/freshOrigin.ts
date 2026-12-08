@@ -1,6 +1,6 @@
-import { bestEffort } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
-import { opfsAvailable } from "@obsidion/front-core/opfs"
+import { bestEffort } from "@zkmoney/core/errors"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core"
+import { opfsAvailable } from "@zkmoney/front-core/opfs"
 import { walletDatabasesExist } from "./walletStorage"
 
 /**

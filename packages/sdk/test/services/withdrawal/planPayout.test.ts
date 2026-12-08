@@ -5,13 +5,13 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import { SkyRoute } from "@zkmoney/app-client/sky/sky_savings.js"
 import {
   StablecoinWithdrawalRoute,
   decodeStablecoinWithdrawalPayload,
-} from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
-import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/l1-contracts/stablecoin_withdrawal_executor.js"
+import { BroadcasterContract, getBroadcasterArtifact } from "@zkmoney/contracts"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { getAddress, type Address, type Hex } from "viem"
 import { buildAcrossBridgeOut } from "../../../src/oxide/escrow/acrossBridgeOnWithdraw.js"
 import { buildSkyEscrowMove } from "../../../src/oxide/escrow/skySavings.js"
@@ -30,9 +30,9 @@ import {
   decodeWithdrawalMemo,
   encodeWithdrawalMemo,
 } from "../../../src/services/withdrawal/withdrawalMemo.js"
-import { buildFinalizationRequestCall } from "@obsidion/app-client/withdrawal_finalization_request.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { buildFinalizationRequestCall } from "@zkmoney/app-client/withdrawal_finalization_request.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
+import { MAINNET_DAI } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import {
   EXECUTOR,
   MULTI_STEP,

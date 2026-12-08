@@ -4,7 +4,7 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
 import { SiloedTag } from "@aztec-labs/stdlib/logs"
-import type { ContractName } from "@obsidion/core/types"
+import type { ContractName } from "@zkmoney/core/types"
 import { classOnlyAddresses, type ContractClasses } from "../helpers/contractClasses.js"
 
 /** `tag` siloed under each of `contract`'s addresses, in their order. */

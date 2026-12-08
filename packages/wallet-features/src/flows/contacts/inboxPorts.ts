@@ -5,7 +5,7 @@
  * chain-native (the `transferScan` task), not an XMTP port.
  */
 
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   approvedContactTags,
   contactRowFromEntry,
@@ -19,7 +19,7 @@ import {
   type Requests,
   type RequestStoreWrites,
   type RequestTagBindingResolver,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** The book, read once. */
 type ContactReads = { all(): Promise<readonly Contact[]> }

@@ -3,25 +3,25 @@ import { afterEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   fixed,
   loadRecords,
   registrationPendingError,
   type BroadcastJobOf,
   type SipaDepositFields,
-} from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
-import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
+} from "@zkmoney/front-core"
+import type { ObsidionWallet } from "@zkmoney/sdk"
+import { slotExecutor } from "@zkmoney/wallet-features/flows/broadcasts/slotExecutor"
 import {
   rotationExecutor,
   type ExecutorSession,
-} from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
+} from "@zkmoney/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
 import {
   registrationExecutor,
   type RegistrationBroadcastStores,
   type RegistrationRebuildFront,
-} from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
+} from "@zkmoney/wallet-features/flows/broadcasts/registrationExecutor"
 import { closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"

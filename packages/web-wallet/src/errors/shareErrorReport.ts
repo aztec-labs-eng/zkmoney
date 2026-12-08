@@ -1,7 +1,7 @@
-import { reportedErrorLines, scrubReportText } from "@obsidion/front-core"
-import { passkeyDiagnosticsText } from "@obsidion/passkey-web"
+import { reportedErrorLines, scrubReportText } from "@zkmoney/front-core"
+import { passkeyDiagnosticsText } from "@zkmoney/passkey-web"
 import { writeClipboard } from "../ui/parts/hooks"
-import type { Network } from "@obsidion/core/constants"
+import type { Network } from "@zkmoney/core/constants"
 import type { Analytics } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 

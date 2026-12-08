@@ -1,8 +1,8 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Logger } from '@aztec-labs/foundation/log';
 
-import { type BroadcastL1Operation, L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+import { type BroadcastL1Operation, L1OperationConditionKind } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { addressKey } from '@zkmoney/watcher-lib/address-key';
 
 import {
   BaseError,

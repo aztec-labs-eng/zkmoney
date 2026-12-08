@@ -1,4 +1,4 @@
-import { SUSDS, SUSDS_SHARE } from '@obsidion/l1-contracts/multi_step/test_fixtures.js';
+import { SUSDS, SUSDS_SHARE } from '@zkmoney/l1-contracts/multi_step/test_fixtures.js';
 
 import { describe, expect, it } from 'vitest';
 

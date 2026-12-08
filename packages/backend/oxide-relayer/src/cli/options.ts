@@ -1,7 +1,7 @@
 import { type EnvVar, enumConfigHelper, getValueFromEnvWithFallback } from '@aztec-labs/foundation/config';
 import { schemas } from '@aztec-labs/foundation/schemas';
 
-import { OFAC_SDN_LIST_URL } from '@obsidion/watcher-lib/sanctions';
+import { OFAC_SDN_LIST_URL } from '@zkmoney/watcher-lib/sanctions';
 
 import { type Command, InvalidArgumentError, Option } from 'commander';
 

@@ -9,7 +9,7 @@
 import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
 import type { Hex } from "viem"
-import { BN254_FR_MODULUS, ELIGIBILITY_VK_BASE64 } from "@obsidion/core/constants"
+import { BN254_FR_MODULUS, ELIGIBILITY_VK_BASE64 } from "@zkmoney/core/constants"
 
 import { validateRequest } from "../middleware/validation.js"
 import { HttpError, respondHttpError } from "../httpError.js"

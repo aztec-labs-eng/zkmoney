@@ -1,5 +1,5 @@
 import { useId, type AnimationEvent, type ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import styles from "./RingLoader.module.css"
 
 /**

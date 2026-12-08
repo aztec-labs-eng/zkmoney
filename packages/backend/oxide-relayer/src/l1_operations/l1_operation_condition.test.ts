@@ -1,9 +1,9 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { NATIVE_ETH } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+import { NATIVE_ETH } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { MULTICALL3_ADDRESS } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';

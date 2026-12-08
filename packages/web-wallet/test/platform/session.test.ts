@@ -14,7 +14,7 @@ import {
   openSession,
   type Namespace,
   type Session,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { testPage, closeTestSession, openedTestSession } from "../support/page"

@@ -6,7 +6,7 @@ import {
   ConfirmationSheetShell,
   GradientInitialAvatar,
   PrimaryGradientButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 
 const sheet = { background: "var(--surface-sheet)", borderRadius: 24 }
 

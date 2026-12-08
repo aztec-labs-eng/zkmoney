@@ -3,7 +3,7 @@
  * views read the open session through `CurrentSessionContext`, and code outside React receives the
  * session it runs in instead.
  */
-import { memoryStore, type ReadonlyStore, type Session, type Store } from "@obsidion/front-core"
+import { memoryStore, type ReadonlyStore, type Session, type Store } from "@zkmoney/front-core"
 import { createContext } from "react"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 

@@ -1,12 +1,12 @@
-import { ChecklistRow, SheetCard, SheetShell } from "@obsidion/web-ds"
+import { ChecklistRow, SheetCard, SheetShell } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
-import { reportBlockAction } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
+import { reportBlockAction } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
 import {
   keyName,
   type BackupScreenProps,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
 
 /**
  * B4, signed in with the backup: entered from A1's button, or raised over the step only the first

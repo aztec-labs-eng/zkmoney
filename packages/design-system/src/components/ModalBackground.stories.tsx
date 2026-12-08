@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ModalBackground } from "@obsidion/web-ds"
+import { ModalBackground } from "@zkmoney/design-system"
 
 const meta = {
   title: "Backgrounds/ModalBackground",

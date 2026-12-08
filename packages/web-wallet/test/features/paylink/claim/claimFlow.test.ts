@@ -15,21 +15,21 @@ import {
   stashClaimLink,
   TxInFlightError,
   WalletError,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   CLAIM_IO,
   DETECT_BUDGET_MS,
   openClaimFlow,
   reviewQuote,
   type ClaimInputs,
-} from "@obsidion/wallet-features/flows/paylink/claimFlow"
+} from "@zkmoney/wallet-features/flows/paylink/claimFlow"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
-import type { LinkStatus } from "@obsidion/wallet-features/flows/paylink/linkStatus"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { linkIdentity } from "@zkmoney/wallet-features/flows/paylink/linkIdentity"
+import type { LinkStatus } from "@zkmoney/wallet-features/flows/paylink/linkStatus"
+import type { PaymentLink } from "@zkmoney/wallet-features/paylink/types"
 import { onReported } from "../../../support/errors"
 import type { ErrorModalPayload } from "../../../../src/errors/errorModal"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import { errorCatalog } from "@zkmoney/wallet-features/errorCatalog"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,

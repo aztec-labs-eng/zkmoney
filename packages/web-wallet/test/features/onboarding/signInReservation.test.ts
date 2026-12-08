@@ -2,7 +2,7 @@
 // A nameless account account-service holds a claim for: its signup continues as the claim's tag.
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import { WalletError } from "@obsidion/front-core"
+import { WalletError } from "@zkmoney/front-core"
 import { savedIdentity } from "../../support/identity"
 import { pendingRecord } from "../../support/registrationFixtures"
 import { testWalletDbs } from "../../support/fakeWalletDb"

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { FactBox, HoldingRow, RatePill } from "@obsidion/web-ds"
+import { FactBox, HoldingRow, RatePill } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/FactBox",

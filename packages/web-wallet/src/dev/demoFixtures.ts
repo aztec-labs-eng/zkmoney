@@ -7,10 +7,10 @@
  * fail-closes on. That makes the Recover button in the `recovery` scenario a genuine end-to-end
  * run against the fake wallet, not a mocked one.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import { Fr, Point } from "@aztec-labs/aztec.js/fields"
-import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
-import { deriveStealthKey, isSettledSipaPhase, STUCK_SWEEP_MS } from "@obsidion/front-core"
+import { deriveRecoveryAddress, encodePaylinkInline } from "@zkmoney/sdk"
+import { deriveStealthKey, isSettledSipaPhase, STUCK_SWEEP_MS } from "@zkmoney/front-core"
 import type {
   BridgeInRecord,
   Contact,
@@ -19,10 +19,10 @@ import type {
   SipaDeposit,
   Transaction,
   WithdrawalRecord,
-} from "@obsidion/front-core"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
-import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
+} from "@zkmoney/front-core"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { OxideEnvTuple, OxideFeature } from "@zkmoney/core/types"
+import { deploymentOfTuples, type PinnedOxideDeployment } from "@zkmoney/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { DEMO_PENDING_BRIDGE_IN } from "./fakeBridgeIn"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"

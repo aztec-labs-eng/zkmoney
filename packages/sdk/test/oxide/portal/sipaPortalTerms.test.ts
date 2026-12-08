@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionRevertedError, type PublicClient } from "viem"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
 
 import { readSipaPortalTerms } from "../../../src/oxide/portal/sipaPortalTerms.js"
 

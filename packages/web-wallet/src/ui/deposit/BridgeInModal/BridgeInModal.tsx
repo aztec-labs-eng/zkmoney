@@ -7,18 +7,18 @@ import {
   type BridgeInQuote,
   type BridgeInQuoteRequest,
   type DepositTokenOption,
-} from "@obsidion/front-core"
-import { useLookup, useStore } from "@obsidion/front-core/react"
-import type { AcrossBridge } from "@obsidion/config-client"
-import { GradientText } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { useLookup, useStore } from "@zkmoney/front-core/react"
+import type { AcrossBridge } from "@zkmoney/config-client"
+import { GradientText } from "@zkmoney/design-system"
 import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { Modal } from "../../parts/Modal"
 import { PickerList } from "../../parts/PickerList/PickerList"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import { amountError, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../parts/format"
-import { fixedCents } from "@obsidion/wallet-features/money"
-import { coinFigure, displayDecimals, tokenLabel } from "@obsidion/wallet-features/format"
-import { groupedCents } from "@obsidion/wallet-features/groupedCents"
+import { fixedCents } from "@zkmoney/wallet-features/money"
+import { coinFigure, displayDecimals, tokenLabel } from "@zkmoney/wallet-features/format"
+import { groupedCents } from "@zkmoney/wallet-features/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
@@ -26,7 +26,7 @@ import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "../DepositReview/DepositReview"
 import { breakdown, FeeInfoButton } from "../../parts/FeeBreakdown/FeeBreakdown"
 import { BridgeInStatus, bridgeInStatusSheet } from "../BridgeInStatus/BridgeInStatus"
-import { bridgeChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import { bridgeChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 import {
   bridgeCharged,
   bridgeCredit,
@@ -41,37 +41,37 @@ import {
   bridgeValuation,
   isNativeToken,
   tokenAddress,
-} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+} from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
-import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
-import { tokenName } from "@obsidion/wallet-features/token/tokenName"
+import type { CarriedAmount } from "@zkmoney/wallet-features/flows/deposit/depositScreenTransition"
+import { tokenName } from "@zkmoney/wallet-features/token/tokenName"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
-import bridgeCopy from "@obsidion/wallet-features/deposit/BridgeInModal/BridgeInModal.copy"
+import copy from "@zkmoney/wallet-features/deposit/sendFromWallet.copy"
+import bridgeCopy from "@zkmoney/wallet-features/deposit/BridgeInModal/BridgeInModal.copy"
 import brandCopy from "../../parts/brand/brand.copy"
-import type { BridgeInStart } from "@obsidion/wallet-features/deposit/depositStart"
+import type { BridgeInStart } from "@zkmoney/wallet-features/deposit/depositStart"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { openBridgeInFlow } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
+import { openBridgeInFlow } from "@zkmoney/wallet-features/flows/deposit/bridgeInFlow"
 import {
   bridgeInStart,
   bridgeQuoteKey,
   type BridgeInStep,
-} from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
+} from "@zkmoney/wallet-features/flows/deposit/bridgeInTransition"
 import {
   bridgeInFees,
   selectQuote,
-} from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
-import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { useFundingCapacity } from "@obsidion/wallet-features/flows/deposit/useFundingCapacity"
+} from "@zkmoney/wallet-features/flows/deposit/bridgeInQuoteView"
+import { useRowTxAmountCap } from "@zkmoney/wallet-features/flows/token/useTxAmountCap"
+import { useFundingCapacity } from "@zkmoney/wallet-features/flows/deposit/useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
-import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
+import { UNKNOWN_CAPACITY } from "@zkmoney/wallet-features/flows/deposit/fundingPreflight"
 import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import {
   usdFigureGrouped,
   type LimitProblem,
-} from "@obsidion/wallet-features/limits/publicLimitWords"
+} from "@zkmoney/wallet-features/limits/publicLimitWords"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {

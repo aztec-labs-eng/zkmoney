@@ -22,10 +22,10 @@ import {
   paylinkRowView,
   type PaylinkRowState,
   withOperation,
-} from "@obsidion/front-core"
-import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import { PAYLINK_ROW_STATUS } from "@obsidion/wallet-features/paylink/paylinkRow"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { truncateMiddle } from "@zkmoney/wallet-features/truncateMiddle"
+import { PAYLINK_ROW_STATUS } from "@zkmoney/wallet-features/paylink/paylinkRow"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
@@ -34,19 +34,19 @@ import {
   StatusBadge,
   avatarColors,
   type StatusBadgeStyle,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { Modal } from "../../parts/Modal"
 import { usdFigure } from "../../parts/format"
 import { useL2TxUrl } from "../useL2TxUrl"
-import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
-import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
-import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { useBalanceMovingPause } from "@zkmoney/wallet-features/flows/backupPasskey/useBalanceMovingPause"
+import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@zkmoney/front-core"
+import { paylinkRowShareUrl } from "@zkmoney/wallet-features/flows/shortLinks"
 import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
-import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
-import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { useTabLine } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { usePolledChainSeconds } from "@zkmoney/wallet-features/flows/paylink/usePolledChainSeconds"
+import { usePaylinkDeps } from "@zkmoney/wallet-features/flows/paylink/usePaylinkDeps"
+import { useTabLine } from "@zkmoney/wallet-features/flows/operations/useOperations"
 import { HashRow } from "../../parts/detailRows"
 import { useCopy } from "../../parts/hooks"
 import { linkFragmentOf, type ActivityRowView } from "../../parts/activityView"

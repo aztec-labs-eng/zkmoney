@@ -6,12 +6,12 @@
  * leaves the sentinels asserting the one thing that must not drift. `OXIDE_MANIFEST_URL` names
  * the v4 document and `OXIDE_PORTAL` the entry, the same pair every deploy pins.
  */
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@zkmoney/core/oxide"
 import {
   AZTEC_API_KEY_HEADER,
   AZTEC_NODE_API_KEY,
   TESTNET_V6_NODE_URL,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 
 type OxideField = "l2Token" | "l2Broadcaster"
 

@@ -1,6 +1,6 @@
 import { formatUnits } from "viem"
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { tokenDecimalsForNetwork } from "@zkmoney/core/constants"
+import { bestEffort, bestEffortSync } from "@zkmoney/core/errors"
 import {
   LINK_REREAD_MS,
   latestChainSeconds,
@@ -14,7 +14,7 @@ import {
   type Session,
   type TabStash,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { withExpiry } from "../../paylink/claimWindow"
 import { linkIdentity } from "./linkIdentity"
 import { decodeLink, viewLink, type LinkPage, type ViewLinkDeps } from "./sponsoredPaylink"

@@ -1,7 +1,7 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries, type RecoveryLogs } from "@obsidion/front-core"
-import type { RecoveryEntry } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import { memoryStore, queries, type RecoveryLogs } from "@zkmoney/front-core"
+import type { RecoveryEntry } from "@zkmoney/sdk"
 
 const logsOver = (load: (tag: Fr) => Promise<Fr[][]>): RecoveryLogs =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })(

@@ -7,7 +7,7 @@ import {
   type Operations,
   type PlatformTelemetry,
   type Task,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { reportBackupFunnel } from "./backupFunnel"
 
 /**

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@zkmoney/core/constants"
 import { failureReason, REORGED_ERROR } from "../../src/core/failureReason"
 import type { Transaction } from "../../src/types/transactions"
 

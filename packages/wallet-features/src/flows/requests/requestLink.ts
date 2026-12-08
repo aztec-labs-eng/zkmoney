@@ -6,7 +6,7 @@
  * the accountless surface must reject it (token pairing is unverifiable).
  */
 import { formatUnits } from "viem"
-import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import type { RequestInlinePacket } from "@zkmoney/front-core/headless"
 
 export type RequestLinkProblem = "expired" | "wrongNetwork" | "wrongToken" | "legacyUnverifiable"
 

@@ -3,7 +3,7 @@
  * in. They name an action, never its words.
  */
 import { formatUnits, type Hex } from "viem"
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@zkmoney/core/constants"
 import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalAmounts } from "../../core/services/bridge/withdrawalAmounts"

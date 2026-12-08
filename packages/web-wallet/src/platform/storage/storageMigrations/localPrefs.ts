@@ -2,8 +2,8 @@
  * Storage migration: the preferences older builds kept in `localStorage`, carried into device state
  * by its load. Remove when no supported build keeps them in `localStorage`.
  */
-import { bestEffortSync } from "@obsidion/core/errors"
-import type { Write } from "@obsidion/front-core"
+import { bestEffortSync } from "@zkmoney/core/errors"
+import type { Write } from "@zkmoney/front-core"
 
 /**
  * Stages in `w` each of `keys` that older builds kept in `localStorage` with a value `reads`

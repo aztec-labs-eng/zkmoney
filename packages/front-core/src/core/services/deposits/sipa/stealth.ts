@@ -7,4 +7,4 @@ export {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
   deriveRecoveryPrivateKey,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"

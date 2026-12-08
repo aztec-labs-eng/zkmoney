@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { LiquidGlassPill } from "@obsidion/web-ds"
+import { LiquidGlassPill } from "@zkmoney/design-system"
 
 const meta = {
   title: "Foundations/LiquidGlassPill",

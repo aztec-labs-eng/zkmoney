@@ -34,8 +34,8 @@
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
-import { MAX_TAG_LENGTH, TRANSFER_META_LEN } from "@obsidion/core/constants"
-import { plainText } from "@obsidion/core/text"
+import { MAX_TAG_LENGTH, TRANSFER_META_LEN } from "@zkmoney/core/constants"
+import { plainText } from "@zkmoney/core/text"
 import { metaCapacity, packMetaFields, unpackMetaFields } from "./metaFields.js"
 
 export { fieldLikeToFr } from "./metaFields.js"

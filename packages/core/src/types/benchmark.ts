@@ -1,6 +1,6 @@
 // Tx-cycle time benchmark DTOs — pure data, zero runtime logic, zero workspace deps.
 //
-// Produced by @obsidion/sdk (extractor + per-op registry emit `BenchmarkSample`) and consumed by
+// Produced by @zkmoney/sdk (extractor + per-op registry emit `BenchmarkSample`) and consumed by
 // the web wallet's tx_timing analytics. Carries ONLY timing
 // scalars + sample metadata — never tx payload, address, recipient/amount,
 // txHash, oracle names, or RPC method names.

@@ -1,6 +1,6 @@
 /** The "Copied" beat: which copy shows, how long on the page's clock, and which copy can fail it. */
 import { describe, expect, it } from "vitest"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core/headless"
 import { openCopyFlow } from "../../src/flows/copyFlow"
 
 function world() {

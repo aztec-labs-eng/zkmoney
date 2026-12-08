@@ -1,6 +1,6 @@
 /** The rules of the Standard/Faster choice: the speed it opens on, a refused Faster and the tip. */
 import { describe, expect, it } from "vitest"
-import type { FasterWithdrawal } from "@obsidion/front-core/headless"
+import type { FasterWithdrawal } from "@zkmoney/front-core/headless"
 import {
   FASTER_DEFAULT_MAX_TIP,
   opensOnFaster,

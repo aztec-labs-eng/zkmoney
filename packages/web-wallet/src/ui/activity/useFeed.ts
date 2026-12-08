@@ -13,18 +13,18 @@ import {
   type Transaction,
   type Session,
   rotationView,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { selectBackupShares } from "@obsidion/front-core"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { selectBackupShares } from "@zkmoney/front-core"
 import {
   useHoldingPrices,
   useSavingsTokens,
-} from "@obsidion/wallet-features/flows/savings/useSavings"
+} from "@zkmoney/wallet-features/flows/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
-import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
-import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import { useOldVersionHoldings } from "@zkmoney/wallet-features/flows/migration/useOldVersionHoldings"
+import { usePolledChainSeconds } from "@zkmoney/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useSession } from "../../session/session"
-import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
+import { feedSources } from "@zkmoney/wallet-features/flows/feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(

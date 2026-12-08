@@ -2,8 +2,8 @@
  * A registration's terms: what a claim states, the stored quote and the schedule the deployment's
  * registry names on L1.
  */
-import { bestEffort } from "@obsidion/core/errors"
-import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { NameClaimResponse, RegistrationSchedule } from "@zkmoney/core/types"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { requireTupleField, type RegistrationFacts } from "./registrationFacts"
 import type { PendingRegistrationRecord, RegistrationTerms } from "./registrationRecord"

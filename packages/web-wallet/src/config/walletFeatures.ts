@@ -7,7 +7,7 @@ import {
   type FeaturesDocumentErrorCode,
   type ProfileNetwork,
   type RejectedFeature,
-} from "@obsidion/config-client"
+} from "@zkmoney/config-client"
 
 /** The features the wallet boots with. A failure turns features off; it never stops the boot. */
 export interface WalletFeaturesBoot {

@@ -7,7 +7,7 @@ import {
   type SipaDeposit,
   type SipaDepositFields,
   type SipaObservation,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { openTestSession } from "./session"
 
 /** The open session's deposit store; opens the namespace's session when none is. */

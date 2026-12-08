@@ -4,10 +4,10 @@
  * pointer under record stores already loaded: the document is replaced before anything reads them.
  * The page serves PAGE throughout, as the session module keeps the first account a page served.
  */
-import { gateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { gateCancelled } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import type { Session } from "@obsidion/front-core"
+import type { Session } from "@zkmoney/front-core"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { confirmResult, flush, named, nameless } from "../../support/signIn"

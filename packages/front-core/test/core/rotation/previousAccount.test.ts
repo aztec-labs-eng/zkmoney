@@ -1,4 +1,4 @@
-import type { RecoveryMetadata } from "@obsidion/sdk"
+import type { RecoveryMetadata } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import {
   identityRootKey,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import {
   HANDSHAKE_LINK_HOST,
   buildHandshakeLink,

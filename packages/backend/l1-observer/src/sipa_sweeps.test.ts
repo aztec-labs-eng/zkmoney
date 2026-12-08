@@ -2,14 +2,14 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, NATIVE_ETH } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { SIPAAbi } from '@zkmoney/l1-contracts/abis/SIPA.js';
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, NATIVE_ETH } from '@zkmoney/l1-contracts/deposit_tokens.js';
 import {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-} from '@obsidion/l1-contracts/sipa_sweep_operation.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import {

@@ -1,6 +1,6 @@
 /** Where the open registration stands, kept current over the session the view runs in. */
-import type { PendingRegistrationRecord, RegistrationStage } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import type { PendingRegistrationRecord, RegistrationStage } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   nameClaimPending,
   openRegistration,

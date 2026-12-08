@@ -9,7 +9,7 @@ import {
   type Holding,
   type OxideBridge,
   type SkyEscrowHolding,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import {
   arrivingFunds,
   RATE_SCALE,
@@ -19,7 +19,7 @@ import {
   type QueryState,
   type RecordSet,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   moveInLine,
   moveLine,
@@ -36,10 +36,10 @@ import {
   selectSavingsTokens,
   selectVaultSwappable,
   selectHoldingRows,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
-import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
+import type { SavingsPrice, SavingsPriceRead } from "@zkmoney/front-core"
 
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n

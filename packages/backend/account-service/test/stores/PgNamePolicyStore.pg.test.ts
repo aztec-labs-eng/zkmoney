@@ -7,7 +7,7 @@ import {
   REGISTRATION_SCHEDULE_DEFAULTS,
   SIPA_SWAP_MAX_SLIPPAGE_BPS,
   registrationFloor,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 
 import { createPool } from "../../src/db/pool.js"
 import { PgNamePolicyStore, TicketBoundError } from "../../src/stores/PgNamePolicyStore.js"

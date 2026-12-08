@@ -6,12 +6,12 @@ import {
   ONEPASSWORD_AAGUID,
   SECURITY_KEY_AAGUIDS,
   ZERO_AAGUID,
-} from "@obsidion/core/constants"
-import type { PrfSlot } from "@obsidion/core/types"
+} from "@zkmoney/core/constants"
+import type { PrfSlot } from "@zkmoney/core/types"
 
 export type { PrfSlot }
 
-export { MSK_PRF_SALT, MSK_PRF_SALT_LABEL } from "@obsidion/core/constants"
+export { MSK_PRF_SALT, MSK_PRF_SALT_LABEL } from "@zkmoney/core/constants"
 export { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ONEPASSWORD_AAGUID, SECURITY_KEY_AAGUIDS, ZERO_AAGUID }
 
 /**
@@ -52,7 +52,7 @@ export async function contextualize(canonical: Uint8Array): Promise<Uint8Array> 
 
 // ── AAGUID → PRF slot (the unrecoverable-wallet decision; fail closed) ──────
 //
-// The accepted providers are the AAGUID constants in @obsidion/core. Empirically verified
+// The accepted providers are the AAGUID constants in @zkmoney/core. Empirically verified
 // (prf-compat): iCloud Keychain and Apple's security-key path (2026-06-10), and 1Password (live
 // telemetry 2026-06-16), land the browser-reproducible value in `first`; Google Password Manager
 // lands it in `second`. 1Password contextualizes `K` internally on iOS native like iCloud, and our

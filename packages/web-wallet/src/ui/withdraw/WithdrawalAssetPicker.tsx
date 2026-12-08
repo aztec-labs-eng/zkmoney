@@ -1,17 +1,17 @@
 import { useId, useRef, useState } from "react"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { Icon } from "@obsidion/web-ds"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { Icon } from "@zkmoney/design-system"
 import { usePickerDismiss } from "../parts/usePickerDismiss"
 import { useSession } from "../../session/session"
-import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
+import { useOxideTuple } from "@zkmoney/wallet-features/flows/withdraw/useOxideTuple"
 import {
   withdrawalReceiveAsset,
   withdrawalReceiveAssets,
   type WithdrawalReceiveAssetOption,
   type WithdrawalReceiveAsset,
-} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+} from "@zkmoney/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
-import copy from "@obsidion/wallet-features/withdraw/WithdrawalAssetPicker.copy"
+import copy from "@zkmoney/wallet-features/withdraw/WithdrawalAssetPicker.copy"
 
 const PICKER_NAMES: Partial<Record<WithdrawalReceiveAsset, string>> = copy.pickerNames
 

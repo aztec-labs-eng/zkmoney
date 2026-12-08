@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { MAINNET_CHAIN_ID, MAINNET_WBTC, MAINNET_WETH } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { MAINNET_CHAIN_ID, MAINNET_WBTC, MAINNET_WETH } from '@zkmoney/l1-contracts/deposit_tokens.js';
 import {
   type ChainlinkFeedClient,
   ETH_USD_MAX_PRICE_AGE_SECONDS,

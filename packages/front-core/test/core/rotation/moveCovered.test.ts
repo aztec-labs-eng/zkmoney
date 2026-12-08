@@ -5,7 +5,7 @@
  * whatever the approval does not cover falls back to asking.
  */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { TxRejectedError, type TxHashCallback } from "@obsidion/sdk"
+import { TxRejectedError, type TxHashCallback } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   fundRotation,

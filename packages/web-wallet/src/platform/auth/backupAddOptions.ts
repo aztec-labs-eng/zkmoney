@@ -8,7 +8,7 @@ import {
   passkeyExtensionFor,
   providerNameFor,
   providerSlugFor,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 
 /**
  * The Passkeys sheet's backup options for what the probe said, with this page's own reads taken now.

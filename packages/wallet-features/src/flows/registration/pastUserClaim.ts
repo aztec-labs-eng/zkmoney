@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type { Hex } from "viem"
 import {
   AccountServiceClient,
@@ -8,7 +8,7 @@ import {
   requireTupleField,
   type OnboardingKeys,
   type Page,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 export interface PastUserProof {
   proof: Hex

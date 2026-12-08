@@ -1,6 +1,6 @@
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 
-import { L1_OPERATION_BROADCAST_TIERS } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { L1_OPERATION_BROADCAST_TIERS } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import type { L1OperationBroadcaster } from '../broadcaster_calls.js';
 

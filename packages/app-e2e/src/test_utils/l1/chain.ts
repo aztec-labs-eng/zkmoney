@@ -1,4 +1,4 @@
-import { type L1ChainOptions, startL1Sim } from '@obsidion/l1-sim';
+import { type L1ChainOptions, startL1Sim } from '@zkmoney/l1-sim';
 import { type PublicClient, type WalletClient, createPublicClient, createWalletClient, http } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
@@ -20,7 +20,7 @@ export interface L1Chain {
 }
 
 /**
- * Starts zk.money's L1 sim (`@obsidion/l1-sim`) in this process, behind a JSON-RPC URL on a free port. It runs the
+ * Starts zk.money's L1 sim (`@zkmoney/l1-sim`) in this process, behind a JSON-RPC URL on a free port. It runs the
  * `osaka` hardfork by default, so WebAuthn assertions verify P256 signatures through the EIP-7951 precompile.
  */
 export async function startL1Chain(opts: Pick<L1ChainOptions, 'hardfork'> = {}): Promise<L1Chain> {

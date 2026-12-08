@@ -1,5 +1,5 @@
 // @vitest-environment node
-import type { BackupKeyCreation } from "@obsidion/core/types"
+import type { BackupKeyCreation } from "@zkmoney/core/types"
 import {
   createBackupRotations,
   loadRecords,
@@ -10,7 +10,7 @@ import {
   recoverySecret,
   sealMasterKey,
   type MemoryBackend,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   backupPointerEntry,
   decodeBackupPointer,
@@ -19,7 +19,7 @@ import {
   recoveryEntryFromHex,
   RecoveryEntryKind,
   recoveryKey,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import {

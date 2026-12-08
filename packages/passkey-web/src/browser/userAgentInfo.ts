@@ -5,7 +5,7 @@
  * Firefox and Edge keep the frozen token. Nothing else here corrects them, so every consumer treats
  * the values as claims.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import { type TouchSnapshot, iosBehindMacUserAgent } from "./devicePosture.js"
 
 export type OsFamily = "ios" | "macos" | "android" | "windows" | "linux" | "chromeos" | "unknown"

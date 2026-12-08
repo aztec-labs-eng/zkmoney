@@ -12,7 +12,7 @@
  * local cache is missing; a registration gate takes the NamePortal's L1->L2 message, found by
  * scanning the Inbox (`registrationRail.ts`).
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type { Hex } from "viem"
 import {
   requireVerifiedIdentity,
@@ -45,9 +45,9 @@ import {
   type FpcRefuelTarget,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/sdk"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { buildClaimSubscribeWitness } from "../registration/registrationAdapters"

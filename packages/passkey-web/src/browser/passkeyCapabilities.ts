@@ -1,5 +1,5 @@
-import { APPLE_ICLOUD_AAGUIDS, ZERO_AAGUID } from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
+import { APPLE_ICLOUD_AAGUIDS, ZERO_AAGUID } from "@zkmoney/core/constants"
+import { bestEffort } from "@zkmoney/core/errors"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import { type DevicePosture, currentDevicePosture } from "./devicePosture.js"
 import { PASSKEY_MANAGER_AAGUIDS } from "../rules/passkeyProviders.js"

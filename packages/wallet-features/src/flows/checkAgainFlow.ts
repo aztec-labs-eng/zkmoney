@@ -3,7 +3,7 @@
  * is back, so a read that answers at once still shows it ran, then says it checked for CHECKED_MS.
  * Both run on the page's clock, so each ends on the first tick after it.
  */
-import { memoryStore, type Page } from "@obsidion/front-core/headless"
+import { memoryStore, type Page } from "@zkmoney/front-core/headless"
 
 /** The least a press spins for, so a read that answers at once still shows it ran. */
 const CHECK_SPIN_MS = 700

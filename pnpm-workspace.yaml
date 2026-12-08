@@ -80,7 +80,7 @@ packages:
   - vendor/oxide/yarn-project/noir-contracts.js
   - vendor/oxide/yarn-project/oxide-client
   - vendor/oxide/yarn-project/telemetry
-  # Oxide's bridge e2e harness and the two packages it imports, for @obsidion/app-e2e only.
+  # Oxide's bridge e2e harness and the two packages it imports, for @zkmoney/app-e2e only.
   - vendor/oxide/yarn-project/end-to-end
   - vendor/oxide/yarn-project/deploy-lib
   - vendor/oxide/yarn-project/snapshot-service

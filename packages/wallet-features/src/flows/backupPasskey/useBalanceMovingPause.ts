@@ -1,6 +1,6 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { Page, Session } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { WalletError } from "@zkmoney/core/errors"
+import type { Page, Session } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useBalanceMoving } from "./useBackupRotations"
 
 /**

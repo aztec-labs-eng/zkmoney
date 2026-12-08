@@ -1,14 +1,14 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
-import { Network } from "@obsidion/core/constants"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 import {
   CONNECT_FORMAT_VERSION,
   buildHandshakeLink,
   encodeInline,
   encodeRequestInline,
-} from "@obsidion/front-core/headless"
-import { encodePaylinkInline } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { encodePaylinkInline } from "@zkmoney/sdk"
 
 export const PEER_L2 = `0x${"12".repeat(32)}` as const
 export const PEER_L1 = `0x${"23".repeat(20)}` as const

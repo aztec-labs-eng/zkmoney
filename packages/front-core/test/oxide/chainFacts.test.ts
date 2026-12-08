@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The page's manifest reads: one fetch serves the tuple and the table, each kept as long as it holds. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
-import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { Network } from "@zkmoney/core/constants"
+import { pinnedOxideDeployment } from "@zkmoney/core/oxide"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   createChainFacts,

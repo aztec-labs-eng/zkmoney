@@ -1,12 +1,12 @@
 /** What a claim from the account service writes onto its registration record. */
-import { bestEffort } from "@obsidion/core/errors"
-import type { NameClaimResponse } from "@obsidion/core/types"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { NameClaimResponse } from "@zkmoney/core/types"
 import {
   claimTerms,
   updateRegistrationTerms,
   type PendingRegistrationRecord,
   type TermsWriter,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   registrationOffer,
   reportShortAsk,

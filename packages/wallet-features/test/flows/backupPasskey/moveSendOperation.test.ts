@@ -4,7 +4,7 @@
  * move saves the try, and the runner leaves the Operation to the chain, never settling it on return,
  * so the move reads the try's fate by its hash.
  */
-import { ProvingStage } from "@obsidion/core/types"
+import { ProvingStage } from "@zkmoney/core/types"
 import {
   createOperations,
   createProver,
@@ -14,8 +14,8 @@ import {
   operationIndex,
   TxInFlightError,
   type MoveAttempt,
-} from "@obsidion/front-core/headless"
-import type { TxHashCallback } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { TxHashCallback } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import { runMoveSend } from "../../../src/flows/backupPasskey/moveSendOperation"
 

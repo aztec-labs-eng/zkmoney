@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 /** The read surface of a `RecordStorage`-backed store not yet moved onto a persistent store. */

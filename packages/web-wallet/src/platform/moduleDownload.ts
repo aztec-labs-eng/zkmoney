@@ -3,7 +3,7 @@
  * browser keeps a failed dynamic import failed for the document, so only a reload can fetch it again.
  * The wallet's boot chunk and the PXE share the count.
  */
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync } from "@zkmoney/core/errors"
 import { tabStash } from "./storage/tabStash"
 
 const DOWNLOAD_RELOADS_KEY = "pxeBoot.downloadReloads"

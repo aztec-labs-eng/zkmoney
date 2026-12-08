@@ -16,7 +16,7 @@
  *     OXIDE_PORTAL=<portal> \
  *     TESTNET_BRIDGE_RELAYER_URL=https://<oxide-relayer-url> \
  *     TESTNET_L1_RPC_URL=https://<testnet-L1-rpc> \
- *     pnpm --filter @obsidion/front-core test:testnet:tee-smoke
+ *     pnpm --filter @zkmoney/front-core test:testnet:tee-smoke
  *
  * The creator is a Schnorr account (like the fee-service admin) generated from
  * CREATOR_SK; its address is logged on run — fund it with testnet oxideToken.
@@ -35,8 +35,8 @@ import {
   nextOperationId,
   PaylinkService,
   TokenService,
-} from "@obsidion/sdk"
-import type { BenchmarkSample } from "@obsidion/core/types"
+} from "@zkmoney/sdk"
+import type { BenchmarkSample } from "@zkmoney/core/types"
 import {
   buildColdClaimReport,
   PhaseTimer,

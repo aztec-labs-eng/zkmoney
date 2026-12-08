@@ -1,7 +1,7 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { PrivateEventFilter, Wallet } from '@aztec-labs/aztec.js/wallet';
 
-import { OxideTokenContract } from '@obsidion/contracts';
+import { OxideTokenContract } from '@zkmoney/contracts';
 
 import { type SipaEvent, type SipaNotifier, readSipaEvents } from './sipa_event_calls.js';
 

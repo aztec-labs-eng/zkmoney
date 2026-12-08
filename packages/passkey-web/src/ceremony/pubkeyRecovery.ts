@@ -1,5 +1,5 @@
 import { p256 } from "@noble/curves/p256"
-import { WalletError, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffortSync } from "@zkmoney/core/errors"
 import { bytesToHex, hexToBytes } from "./bytes.js"
 import type { PasskeyAssertResult } from "./passkeyCeremony.js"
 

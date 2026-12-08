@@ -5,7 +5,7 @@ import {
   type Balances,
   type BalanceView,
   type RecordSet,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 const NO_RECORDS = memoryStore<RecordSet<BalanceEntry>>({
   records: [],

@@ -18,9 +18,9 @@
  * `incomplete`, so an unread source never reads as an empty one.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
-import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
-import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
+import { bestEffort, bestEffortSync, WalletError } from "@zkmoney/core/errors"
+import type { FrozenDepositDescriptor, OxideEnvTuple } from "@zkmoney/core/types"
+import { TokenService, type ObsidionWallet } from "@zkmoney/sdk"
 import type { Account } from "@aztec-labs/aztec.js/account"
 import {
   scanRefundableDeposits,
@@ -31,7 +31,7 @@ import {
   type PaylinkTransaction,
   type Transaction,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { Address, PublicClient } from "viem"
 
 /** In-flight withdrawals. Informational: their burns are already done, migration leaves them alone. */

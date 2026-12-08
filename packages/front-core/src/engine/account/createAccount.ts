@@ -1,11 +1,11 @@
-import type { SignInRoute } from "@obsidion/core/types"
+import type { SignInRoute } from "@zkmoney/core/types"
 import {
   AUTH_TYPE,
   TESTNET_TIMEOUT,
   type ObsidionAccount,
   type ObsidionWallet,
   type AlphaAuthService,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { AccountRecord } from "./account"
 import { WalletError } from "../errors"
 import { logger } from "../../utils/logger"

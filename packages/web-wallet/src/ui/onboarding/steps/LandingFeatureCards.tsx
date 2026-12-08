@@ -4,9 +4,9 @@ import savingsArt from "../../../assets/onboarding/landing-savings.webp"
 import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
 import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
-import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
-import { useStore } from "@obsidion/front-core/react"
-import type { LandingRate } from "@obsidion/front-core"
+import { apyPercent } from "@zkmoney/wallet-features/flows/savings/apyPercent"
+import { useStore } from "@zkmoney/front-core/react"
+import type { LandingRate } from "@zkmoney/front-core"
 import { useDomEffect } from "../../parts/useDomEffect"
 
 const CARDS: {

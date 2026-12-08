@@ -1,9 +1,9 @@
 // What a holding line's shares are worth and earn: the vault's share price and rate, read on L1,
 // the shares the wallet's sync keeps in the balance store, and the cost of those shares from the
 // moves.
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { Holding } from "@zkmoney/core/oxide"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
 import type { BalanceEntry } from "../../../engine/balances/balances"

@@ -5,14 +5,14 @@
  * reads it starts once the network is known, again on Retry.
  */
 import { beforeEach, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
+import { createPace } from "@zkmoney/core/cadence"
+import { Network } from "@zkmoney/core/constants"
 import {
   linkStatuses,
   memoryStore,
   queries,
   service as realService,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { openLinkPageFlow, type LinkPageSession } from "../../../src/flows/paylink/linkPageFlow"
 import { readLinkStatus, type LinkStatus } from "../../../src/flows/paylink/linkStatus"
 import type { PaymentLink } from "../../../src/paylink/types"

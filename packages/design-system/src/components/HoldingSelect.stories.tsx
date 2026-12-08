@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { HoldingSelect, RatePill } from "@obsidion/web-ds"
+import { HoldingSelect, RatePill } from "@zkmoney/design-system"
 
 const meta = {
   title: "Rows & Lists/HoldingSelect",

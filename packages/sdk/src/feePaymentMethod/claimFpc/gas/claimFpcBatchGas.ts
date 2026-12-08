@@ -36,7 +36,7 @@ import {
   CLAIM_FPC_MAX_BATCH_L2_GAS,
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import {
   CLAIM_FPC_GATE_FUNCTIONS,
   claimFpcPolicySponsorsAnyCall,

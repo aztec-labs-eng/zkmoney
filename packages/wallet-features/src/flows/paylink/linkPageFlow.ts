@@ -3,7 +3,7 @@
  * Home, where it claims. Otherwise the page fetches what the link's reads register next, reports the
  * link's opening once its network is known, and reads the link's status while it can.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   bestEffort,
   memoryStore,
@@ -12,8 +12,8 @@ import {
   type PageChainCore,
   type ReadonlyStore,
   type Session,
-} from "@obsidion/front-core/headless"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/sdk"
 import { fmt } from "../../fmt"
 import copy from "../../paylink/LinkViewScreen/LinkViewScreen.copy"
 import { seededLink, watchLink, type StashPage } from "./linkStatus"

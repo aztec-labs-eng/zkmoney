@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { Card } from "@obsidion/web-ds"
+import { Card } from "@zkmoney/design-system"
 import copy from "./ActionWaitScreen.copy"
 
 /** Shown in place of an action that has to wait: what it waits for, and a way back to the wallet. */

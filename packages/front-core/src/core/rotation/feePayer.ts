@@ -4,7 +4,7 @@
  * previous account on every instance that account subscribed on. The fact is persisted per instance
  * on the root record and never derived from the live key set.
  */
-import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
+import type { FeePayerEntry, RecoveryMetadata } from "@zkmoney/sdk"
 
 export type { FeePayerEntry }
 

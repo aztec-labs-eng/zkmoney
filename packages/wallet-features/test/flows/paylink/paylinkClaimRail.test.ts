@@ -5,8 +5,8 @@
  * retryable error rather than a refusal.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { WalletError } from "@obsidion/core/errors"
-import { registrationPendingError } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import { registrationPendingError } from "@zkmoney/front-core/headless"
 import { claimRail as railOf } from "../../../src/flows/paylink/sponsoredPaylink"
 
 const VOUCHER = { fpcAddress: {}, fpcArtifact: {}, railId: 2 }

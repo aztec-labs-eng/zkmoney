@@ -4,7 +4,7 @@
  * answers its table reads from a fixture.
  */
 import type { Address } from "viem"
-import type { DepositDisplayFacts, DepositTokenOption, DepositTokens } from "@obsidion/front-core"
+import type { DepositDisplayFacts, DepositTokenOption, DepositTokens } from "@zkmoney/front-core"
 
 export const MAINNET_DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 export const MAINNET_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
@@ -88,7 +88,7 @@ export async function mockLoadDepositFacts(
   /** Whether the page's read of unread tokens fails, and what a read after a failed one calls; it never fails unless given. */
   read?: () => { failed: boolean; retry: () => void },
 ) {
-  const actual = (await importOriginal()) as typeof import("@obsidion/front-core")
+  const actual = (await importOriginal()) as typeof import("@zkmoney/front-core")
   const loaded = async () => {
     const value = tokens()
     if (!value) throw new Error("no accepted tokens in this test")

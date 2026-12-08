@@ -5,15 +5,15 @@ import {
   type openMoves,
   type ReadonlyStore,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useAfter, useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useAfter, useStore } from "@zkmoney/front-core/react"
 import { useMemo } from "react"
 import {
   selectHoldingPrices,
   selectSavingsListed,
   selectSavingsTokens,
   type SavingsLine,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { selectSavingsShown } from "../../savings/savingsShown"
 
 /** The Savings surfaces show after the first balance. */
@@ -65,7 +65,7 @@ export function useHoldingPrices({
   return useMemo(() => selectHoldingPrices(holdings, prices), [holdings, prices])
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     moveCommands: ReturnType<typeof openMoves> | null
     savingsLine: ReadonlyStore<SavingsLine>

@@ -1,5 +1,5 @@
-// Re-export everything from @obsidion/contracts so existing consumers don't break
-export * from "@obsidion/contracts"
+// Re-export everything from @zkmoney/contracts so existing consumers don't break
+export * from "@zkmoney/contracts"
 
 // SDK-specific exports
 export * from "./oxide/token/publishDaLogs.js"
@@ -40,12 +40,12 @@ export * from "./oxide/tip/proverTipQuote.js"
 export * from "./oxide/tip/tipQuote.js"
 export { simulateBackupSweep, RevertingSweepError } from "./oxide/tip/l1OperationQuote.js"
 export type { PlainWithdrawalContext } from "./oxide/withdrawal/plainWithdrawal.js"
-export { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
+export { readPlainWithdrawalFee } from "@zkmoney/app-client/executors/plain_withdrawal_executor.js"
 export { Fr } from "@aztec-labs/aztec.js/fields"
 export {
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
-} from "@obsidion/l1-contracts/add_passkey_intent.js"
+} from "@zkmoney/l1-contracts/add_passkey_intent.js"
 export { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
@@ -55,7 +55,7 @@ export * from "./utils/index.js"
 export * from "./xmtp/index.js"
 export * from "./node/createNode.js"
 
-// RegistrationIntent + K1PointArg surface from both @obsidion/contracts (core's
+// RegistrationIntent + K1PointArg surface from both @zkmoney/contracts (core's
 // registration-by-deposit mirror) and services/sipaIntents (oxide's intent type). Both carry the
 // identity record plus the routing; oxide's is canonical, so re-export it explicitly to resolve
 // the star-export ambiguity.

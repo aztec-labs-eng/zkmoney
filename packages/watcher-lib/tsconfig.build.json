@@ -1,7 +1,7 @@
 {
   "extends": [
     "../../tsconfig.json",
-    "@obsidion/lint-config/tsconfig.strict.json"
+    "@zkmoney/lint-config/tsconfig.strict.json"
   ],
   "compilerOptions": {
     "module": "NodeNext",

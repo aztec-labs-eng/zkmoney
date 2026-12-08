@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react"
-import { ComingSoonPill, Icon } from "@obsidion/web-ds"
+import { ComingSoonPill, Icon } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import copy from "./PickerList.copy"
 import styles from "./PickerList.module.css"

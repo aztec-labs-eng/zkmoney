@@ -11,8 +11,8 @@
 //                         and where the tracker reads what the release paid. A
 //                         missing tx is fine, a wrong one is not.
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
+import { StablecoinWithdrawalExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { MAINNET_WETH } from "@zkmoney/app-client/executors/stablecoin_withdrawal_quote.js"
 import {
   erc20Abi,
   isAddressEqual,

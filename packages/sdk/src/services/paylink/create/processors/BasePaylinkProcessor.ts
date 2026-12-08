@@ -1,7 +1,7 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ContractName } from "@obsidion/contracts"
+import type { ContractName } from "@zkmoney/contracts"
 import type { CommitmentInput, ClaimInput, PaylinkWindow } from "../../types.js"
 import { packPaylinkData, paylinkSenderHash, type RawPaylinkNote } from "../../escrow/paylinkNoteData.js"
 

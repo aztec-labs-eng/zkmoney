@@ -1,7 +1,7 @@
 import { erc20Abi, type Address, type PublicClient } from "viem"
-import { bestEffort } from "@obsidion/core/errors"
-import type { Network } from "@obsidion/core/constants"
-import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { Network } from "@zkmoney/core/constants"
+import type { OxideEnvProfile, OxideEnvTuple } from "@zkmoney/core/types"
 import {
   bridgeOfTuple,
   feeTokenBridge,
@@ -18,8 +18,8 @@ import {
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
   sipaGenerations,
-} from "@obsidion/core/oxide"
-import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } from "@obsidion/sdk"
+} from "@zkmoney/core/oxide"
+import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } from "@zkmoney/sdk"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
 import { within } from "../engine/runtime/runtime"
 import { bridgeOfToken, portalContract, readTokenImmutables } from "./oxideToken"

@@ -1,6 +1,6 @@
-import { ZERO_AAGUID } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
-import type { PrfSlot } from "@obsidion/core/types"
+import { ZERO_AAGUID } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
+import type { PrfSlot } from "@zkmoney/core/types"
 import type {
   PasskeyAttachment,
   PasskeyHint,

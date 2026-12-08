@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { Outlet } from "react-router-dom"
-import { AuroraBackground, GradientText, Icon } from "@obsidion/web-ds"
+import { AuroraBackground, GradientText, Icon } from "@zkmoney/design-system"
 import brandCopy from "./brand/brand.copy"
 import "../shell/shell.css"
 

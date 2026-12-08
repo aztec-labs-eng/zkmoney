@@ -1,6 +1,6 @@
 import { getAddress } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   memoryStore,
   upsertSavedL1WalletContact,
@@ -20,9 +20,9 @@ import {
   type ExecutorTerms,
   ETHERFI_PROVIDER,
   lapTimer,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { actionFailed } from "../../failureCode"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { BridgeOutToken } from "@zkmoney/sdk"
 import { failureCodeOf } from "../../operations/operations"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { submitBridgeOut } from "./bridgeOut"
@@ -60,8 +60,8 @@ import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
 import type { WithdrawFlowEntry } from "../../withdrawEntry"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
-import type { SavedL1Wallet } from "@obsidion/front-core/headless"
-import type { L1Wallet } from "@obsidion/front-core/headless"
+import type { SavedL1Wallet } from "@zkmoney/front-core/headless"
+import type { L1Wallet } from "@zkmoney/front-core/headless"
 
 /** What a submitted withdrawal's record tells the flow. */
 export type SentRecord = Pick<WithdrawalRecord, "localId" | "phase" | "rawAmount" | "tokenDecimals">

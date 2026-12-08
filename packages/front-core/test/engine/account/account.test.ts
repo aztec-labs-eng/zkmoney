@@ -6,7 +6,7 @@ import {
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   openAccount,
   createAccountRecord,

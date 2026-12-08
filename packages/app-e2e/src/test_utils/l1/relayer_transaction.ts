@@ -3,8 +3,8 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
-import { gasCostInToken } from '@obsidion/app-client/l1_operation_quote.js';
-import { OperationExecutorAbi } from '@obsidion/l1-contracts/abis/OperationExecutor.js';
+import { gasCostInToken } from '@zkmoney/app-client/l1_operation_quote.js';
+import { OperationExecutorAbi } from '@zkmoney/l1-contracts/abis/OperationExecutor.js';
 import {
   type Address,
   type Hex,

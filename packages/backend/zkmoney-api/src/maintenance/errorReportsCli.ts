@@ -6,7 +6,7 @@
 import "dotenv/config"
 import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@zkmoney/service-runtime/secrets"
 import { metricsEnvironment } from "../environment.js"
 import { createPool } from "../db/pool.js"
 import {

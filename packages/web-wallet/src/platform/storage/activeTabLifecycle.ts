@@ -12,14 +12,14 @@
  * the new tab could see the old one write.
  */
 
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
 import {
   clockPasses,
   memoryStore,
   within,
   type Page,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { noEventWait } from "../noEventWait"
 
 export const ACTIVE_TAB_LOCK = "webwallet.active-tab"

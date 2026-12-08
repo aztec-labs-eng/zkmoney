@@ -1,5 +1,5 @@
-import type { ErrorCode } from "@obsidion/core/errors"
-import type { OperationFailureCause, OperationRecord } from "@obsidion/front-core/headless"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import type { OperationFailureCause, OperationRecord } from "@zkmoney/front-core/headless"
 import { errorCatalog } from "../errorCatalog"
 import type { OperationFlow } from "./operations"
 import copy from "./operation.copy"

@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { encodePlainWithdrawalPayload } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
+import { encodePlainWithdrawalPayload } from '@zkmoney/l1-contracts/plain_withdrawal_executor.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import { describe, expect, it } from 'vitest';

@@ -8,8 +8,8 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isAlreadyClaimedDepositError, type TokenService } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { isAlreadyClaimedDepositError, type TokenService } from "@zkmoney/sdk"
 import { bestEffort, WalletError } from "../engine/errors"
 import type {
   SipaDeposit,

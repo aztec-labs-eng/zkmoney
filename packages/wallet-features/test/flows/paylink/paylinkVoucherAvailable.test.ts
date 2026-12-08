@@ -7,7 +7,7 @@
  * whether the create renews it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fixed } from "@obsidion/front-core/headless"
+import { fixed } from "@zkmoney/front-core/headless"
 import { voucherAvailable as availableFor } from "../../../src/flows/paylink/sponsoredPaylink"
 
 /** The creator's ClaimFPC allowance on its registered rail. */

@@ -4,14 +4,14 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import type { Address, PublicClient } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   ensureContractRegisteredInPXE,
   fetchHistoricalSipaResolverOperators,
   getBroadcasterArtifact,
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { WalletError } from "../engine/errors"
 import { deploymentScanRange } from "./deploymentScanRange"
 import type { DeploymentScans } from "./resolverOperatorRecords"

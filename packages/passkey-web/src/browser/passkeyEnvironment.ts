@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
 import { UNKNOWN, currentUserAgentInfo, type UserAgentInfo } from "./userAgentInfo.js"

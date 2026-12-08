@@ -2,9 +2,9 @@
  * `pnpm holdings <command>`: moves the sandbox account's funds between Main and the holdings the
  * sandbox serves, through the wallet's moves engine. This file parses arguments and prints.
  */
-import { createPace } from "@obsidion/core/cadence"
-import { WalletError } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
+import { createPace } from "@zkmoney/core/cadence"
+import { WalletError } from "@zkmoney/core/errors"
+import type { Holding } from "@zkmoney/core/oxide"
 import { erc4626Abi, formatUnits, type Address } from "viem"
 import { createAccount, fundAccount, openAccount, type AccountEnv } from "./account.js"
 import { baseUnits, parseCommand, type Command } from "./args.js"

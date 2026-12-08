@@ -3,7 +3,7 @@
  * mined. A burn's L2 receipt means its checkpoint is on L1, so that is the whole wait. Proving runs
  * in the browser, so the time depends on the device.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import type { BurnDurations } from "./burnDurations"
 import type { BurnLanding } from "../../core/services/bridge/withdrawalSpeedup"
 

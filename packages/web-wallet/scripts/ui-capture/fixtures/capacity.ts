@@ -1,5 +1,5 @@
-import * as actual from "@obsidion/front-core"
-import { createPace } from "@obsidion/core/cadence"
+import * as actual from "@zkmoney/front-core"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   createPortalCapacityStore,
   memoryStore,
@@ -7,14 +7,14 @@ import {
   queries,
   type PortalCapacityKey,
   type PortalCapacityStore,
-} from "@obsidion/front-core"
-import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { PortalCapacitySnapshot } from "@zkmoney/sdk"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { DEMO_L1_CHAIN_ID } from "../../../src/dev/demoProfile"
 import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 import { captureDemo } from "./control"
 import { ORIGIN_PORTAL } from "./processing-origin"
-export * from "@obsidion/front-core"
+export * from "@zkmoney/front-core"
 
 const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead", "clears"] as const
 type CapacityState = (typeof STATES)[number]

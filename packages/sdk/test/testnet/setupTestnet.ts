@@ -2,12 +2,12 @@
  * Testnet harness for SDK E2E gates.
  *
  * Mirrors the sandbox `setupTest` but targets the public Aztec testnet
- * (URL pinned in `@obsidion/core/constants`) and pays fees via Obsidion's
+ * (URL pinned in `@zkmoney/core/constants`) and pays fees via Obsidion's
  * own `sponsorFPC` — seeded from the committed staging profile document's
  * live version — so the test account does NOT need pre-funded fee juice.
  *
  * Default behavior:
- *   - Connects to `TESTNET_V6_NODE_URL` from `@obsidion/core/constants`.
+ *   - Connects to `TESTNET_V6_NODE_URL` from `@zkmoney/core/constants`.
  *   - Generates a fresh K256 signing key + secret key per process via
  *     `Fr.random()` — no operator setup.
  *   - Seeds Obsidion's `sponsorFPC` and `passwordFPC` from the profile
@@ -38,7 +38,7 @@ import {
   TESTNET_V6_NODE_URL,
   AZTEC_NODE_API_KEY,
   DEFAULT_CONTRACTS,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 
 import {
   ContractService,
@@ -435,7 +435,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
 
 /**
  * Skip-gate for the testnet suite. The testnet URL is pinned in
- * `@obsidion/core/constants`; the only opt-out is the explicit
+ * `@zkmoney/core/constants`; the only opt-out is the explicit
  * `TESTNET_SKIP=1` flag (intended for CI).
  */
 export function skipUnlessTestnet(): boolean {

@@ -1,7 +1,7 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Logger } from '@aztec-labs/foundation/log';
 
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { describe, expect, it, vi } from 'vitest';
 import {

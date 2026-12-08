@@ -1,8 +1,8 @@
 /** The send-from-wallet sheet's state: the form, the review, the chain switch and the transfer. */
 import type { Hex } from "viem"
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import type { FundStart } from "../../deposit/depositStart"
-import type { L1TokenBalance } from "@obsidion/front-core/headless"
+import type { L1TokenBalance } from "@zkmoney/front-core/headless"
 import type { DepositStage } from "../../deposit/depositStart"
 
 /** `switching` waits on the wallet's chain switch; `switched` waits for the wallet to report it. */

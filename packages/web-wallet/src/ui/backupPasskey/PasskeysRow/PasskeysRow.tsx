@@ -1,12 +1,12 @@
-import { ProtectionLevelText, RowChevron, SettingsRow, StatusBadge } from "@obsidion/web-ds"
-import { selectAddBadge } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import { ProtectionLevelText, RowChevron, SettingsRow, StatusBadge } from "@zkmoney/design-system"
+import { selectAddBadge } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
 import { fmt } from "../../../lib/fmt"
-import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
+import { useBackupRotation } from "@zkmoney/wallet-features/flows/backupPasskey/useBackupRotations"
 import { useSession } from "../../../session/session"
-import { useStore } from "@obsidion/front-core/react"
-import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
+import { useStore } from "@zkmoney/front-core/react"
+import levels from "@zkmoney/wallet-features/identity/protectionLevels.copy"
 import { useProtection } from "../useProtection"
-import copy from "@obsidion/wallet-features/backupPasskey/PasskeysRow/PasskeysRow.copy"
+import copy from "@zkmoney/wallet-features/backupPasskey/PasskeysRow/PasskeysRow.copy"
 
 /** Settings' Passkeys row: a saved add's badge, else the account's protection. */
 export function PasskeysRow({ onClick }: { onClick: () => void }) {

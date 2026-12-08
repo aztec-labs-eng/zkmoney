@@ -4,7 +4,7 @@ import {
   savingsTotal,
   type SavingsLine,
   type SavingsLineFigures,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { selectMoving } from "../../src/backupPasskey/moving"
 
 const DAI = 10n ** 18n

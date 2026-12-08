@@ -1,5 +1,5 @@
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
-import type { AccountServiceClient, DeviceStash } from "@obsidion/front-core/headless"
+import { bestEffort, bestEffortSync } from "@zkmoney/core/errors"
+import type { AccountServiceClient, DeviceStash } from "@zkmoney/front-core/headless"
 
 /** A code's shape; account-service checks the exact format. A tag invite (`@tag`) names none. */
 const INVITE_CODE = /^[a-z0-9]{4,16}$/

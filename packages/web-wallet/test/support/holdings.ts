@@ -1,4 +1,4 @@
-import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
+import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@zkmoney/core/oxide"
 
 /** A Sky holding whose held bridge is `held`, as far as a reader keys on it. */
 export const skyHolding = (held: Partial<OxideBridge>, id = "fea-sky"): SkyEscrowHolding =>

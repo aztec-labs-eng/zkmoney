@@ -1,7 +1,7 @@
 /** A shown address's capacity: its eligibility against the bucket it names, and why a fixed amount is held. */
 import { describe, expect, it } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import type { PortalCapacitySnapshot } from "@zkmoney/sdk"
 import {
   capacityHold,
   targetEligibility,

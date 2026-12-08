@@ -5,10 +5,10 @@ import {
   type BridgeInRecord,
   bridgeInReturned,
   type DepositTokenOption,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { tokenFigure } from "../../parts/format"
-import { coinFigure } from "@obsidion/wallet-features/format"
+import { coinFigure } from "@zkmoney/wallet-features/format"
 import { Link } from "react-router-dom"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -19,10 +19,10 @@ import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
 import {
   bridgeCredit,
   bridgeTokenLabel,
-} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
-import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
-import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
+} from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import { bridgeInPhase } from "@zkmoney/wallet-features/deposit/bridgeInView"
+import sendCopy from "@zkmoney/wallet-features/deposit/sendFromWallet.copy"
+import copy from "@zkmoney/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
 import {
   RING_TOKEN_SIZE,
   RingStage,

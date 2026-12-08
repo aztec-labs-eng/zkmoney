@@ -8,7 +8,7 @@ import {
   parsePayLink,
   parseUserTagFromQRPayload,
   type Contact,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { previewConnect } from "../contacts/connectReceive"
 import { pastedLinkRoute } from "../paylink/pastedLink"
 import type { ScanErrorCode, ScanResult } from "../../scan/scanHandoff"

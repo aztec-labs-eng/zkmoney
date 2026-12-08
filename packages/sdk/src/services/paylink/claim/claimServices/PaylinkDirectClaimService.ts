@@ -1,4 +1,4 @@
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@zkmoney/core/constants"
 import type { ObsidionWallet } from "../../../../obsidion/ObsidionWallet.js"
 import { type MethodOptions, ServiceBase } from "../../../ServiceBase.js"
 import type { ClaimService, ClaimSubmitContext, ClaimTransactionResult } from "../../types.js"

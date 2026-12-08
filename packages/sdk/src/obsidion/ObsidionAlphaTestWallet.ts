@@ -4,7 +4,7 @@ import {
   type CreateWalletOptions,
   type ObsidionWalletOptions,
 } from "./ObsidionWallet.js"
-import { DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, type ContractName } from "@zkmoney/contracts"
 import { getPXEConfig, type PXEConfig } from "@aztec-labs/pxe/config"
 import {
   createPXE as createPXELazy,

@@ -53,7 +53,7 @@ import type {
   TransferEventSource,
   WalletBalanceRead,
   WalletSyncSource,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type {
   ContactsByL2,
   ITagForwardResolver,
@@ -68,7 +68,7 @@ import type { Operations } from "../../../engine/operations/operations"
 import { within } from "../../../engine/runtime/runtime"
 import { logger } from "../../../utils/logger"
 import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../../storageMigrations/scanCursors"
-import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, TokenActionEnum } from "@zkmoney/core/constants"
 
 export type { ScannedTransferEvent, TransferEventSource }
 

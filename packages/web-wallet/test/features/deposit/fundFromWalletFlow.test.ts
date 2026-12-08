@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   admitDeposit,
   createContacts,
@@ -14,24 +14,24 @@ import {
   NOMINAL_USD_VALUATION,
   openDatabase,
   type DepositTokenOption,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   SWITCH_WAIT_MS,
   openFundFlow,
   type FundDeps,
   type FundInputs,
-} from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
+} from "@zkmoney/wallet-features/flows/deposit/fundFromWalletFlow"
 import {
   fundStart,
   fundTransition,
-} from "@obsidion/wallet-features/flows/deposit/fundFromWalletTransition"
+} from "@zkmoney/wallet-features/flows/deposit/fundFromWalletTransition"
 import {
   selectFeeChanged,
   selectShortfall,
-} from "@obsidion/wallet-features/deposit/fundFromWalletView"
-import type { FundDepositParams } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
-import { createWalletPrompt } from "@obsidion/front-core"
-import type { L1WalletView } from "@obsidion/front-core"
+} from "@zkmoney/wallet-features/deposit/fundFromWalletView"
+import type { FundDepositParams } from "@zkmoney/wallet-features/flows/deposit/fundDeposit"
+import { createWalletPrompt } from "@zkmoney/front-core"
+import type { L1WalletView } from "@zkmoney/front-core"
 import { testPlatform } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex

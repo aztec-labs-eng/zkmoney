@@ -1,4 +1,4 @@
-import { predictLegacySIPA, type LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
+import { predictLegacySIPA, type LegacySipaDeployArgs } from "@zkmoney/l1-contracts/legacy_sipa.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 /**
  * SIPA intent builders — the wallet-side wrappers over the vendored intent codec.
@@ -8,7 +8,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
  * the intent type (a `DepositSIPA` / `RegistrationSIPA` clone) and the plumbing names the
  * forwarding table that routes its sweeps. `intentData` and any
  * `proofs` are revealed at sweep. The record encoders, the deploy/sweep/predict encoders,
- * and the payload frame all live in `@obsidion/l1-contracts`; these builders assemble the
+ * and the payload frame all live in `@zkmoney/l1-contracts`; these builders assemble the
  * `(implementation, intentHash, intentData, proofs)` tuple one intent at a time and pack it
  * for the L2 broadcast.
  */
@@ -16,19 +16,19 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { encodeDepositIntentData, type RegistrationIntent } from "@obsidion/l1-contracts/intent.js"
+import { encodeDepositIntentData, type RegistrationIntent } from "@zkmoney/l1-contracts/intent.js"
 import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-} from "@obsidion/l1-contracts/sipa_sweep_operation.js"
-import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { DepositSubsidyAbi, SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
+} from "@zkmoney/l1-contracts/sipa_sweep_operation.js"
+import { depositPayoutTokenFor } from "@zkmoney/l1-contracts/deposit_tokens.js"
+import { DepositSubsidyAbi, SIPAAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import {
   predictSIPA,
   readIsSIPA,
   type SipaDeployArgs,
   readSIPAImplementation,
-} from "@obsidion/l1-contracts/sipa_factory.js"
+} from "@zkmoney/l1-contracts/sipa_factory.js"
 import {
   IntentDepositSubsidyAbi,
   IntentSIPAAbi,
@@ -37,9 +37,9 @@ import {
   predictIntentSIPA,
   readIntentSIPAImplementation,
   SipaIntent as OxideSipaIntent,
-} from "@obsidion/l1-contracts/intent_sipa.js"
-import { sipaFactoryFor } from "@obsidion/core/oxide"
-import type { SipaGeneration } from "@obsidion/core/types"
+} from "@zkmoney/l1-contracts/intent_sipa.js"
+import { sipaFactoryFor } from "@zkmoney/core/oxide"
+import type { SipaGeneration } from "@zkmoney/core/types"
 import {
   INTENT_NAMES,
   isIntentDeployArgs,
@@ -49,20 +49,20 @@ import {
 import {
   readForwardingTableRow,
   type ForwardingTableRow,
-} from "@obsidion/l1-contracts/forwarding_table.js"
-import type { DomainAuthArg } from "@obsidion/l1-contracts/name_registry.js"
+} from "@zkmoney/l1-contracts/forwarding_table.js"
+import type { DomainAuthArg } from "@zkmoney/l1-contracts/name_registry.js"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
   type L1OperationBroadcaster,
   type L1OperationPairBroadcaster,
-} from "@obsidion/app-client/broadcaster_calls.js"
-import { notifySipaRecipient, type SipaNotifier } from "@obsidion/app-client/sipa_event_calls.js"
+} from "@zkmoney/app-client/broadcaster_calls.js"
+import { notifySipaRecipient, type SipaNotifier } from "@zkmoney/app-client/sipa_event_calls.js"
 import {
   encodeL1OperationCalldata,
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@obsidion/l1-contracts/l1_operation_calldata.js"
+} from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -451,20 +451,20 @@ export function buildSipaBroadcast(
 
 /** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
 export type { RegistrationIntent, DomainAuthArg }
-export type { RegistrationProofs, R1InstallArg } from "@obsidion/l1-contracts/intent.js"
-export type { K1PointArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
+export type { RegistrationProofs, R1InstallArg } from "@zkmoney/l1-contracts/intent.js"
+export type { K1PointArg } from "@zkmoney/l1-contracts/account_metadata_registry.js"
 /** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
  *  registration intent's `proofs` without importing the vendored package directly. */
-export { encodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"
+export { encodeRegistrationProofs } from "@zkmoney/l1-contracts/intent.js"
 
-export { buildSipaDeployAndSweepOperation } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
+export { buildSipaDeployAndSweepOperation } from "@zkmoney/l1-contracts/sipa_sweep_operation.js"
 export {
   predictAccountAddress,
   predictAccountAddressLocally,
   encodeAccountInitCode,
-} from "@obsidion/l1-contracts/account.js"
-export { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
-export { SipaIntent as OxideSipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+} from "@zkmoney/l1-contracts/account.js"
+export { depositPayoutTokenFor } from "@zkmoney/l1-contracts/deposit_tokens.js"
+export { SipaIntent as OxideSipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
 export {
   isIntentGeneration,
   sipaFactoryOf,
@@ -472,8 +472,8 @@ export {
   sipaRowKey,
   type TypedIntent,
 } from "./sipaGeneration.js"
-export { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-export { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
+export { L1OperationCondition } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
+export { predictLegacySIPA } from "@zkmoney/l1-contracts/legacy_sipa.js"
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

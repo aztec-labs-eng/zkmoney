@@ -1,8 +1,8 @@
-import { AztecPaymentRequestCodec, ConnectBackCodec } from "@obsidion/sdk"
+import { AztecPaymentRequestCodec, ConnectBackCodec } from "@zkmoney/sdk"
 
 /**
  * browser-sdk v7's codec interface is the registry-free content-type-primitives shape
- * (`{contentType, encode(content), decode(content), fallback, shouldPush}`) the shared @obsidion/sdk
+ * (`{contentType, encode(content), decode(content), fallback, shouldPush}`) the shared @zkmoney/sdk
  * codecs already implement, so they register as-is; the `Client.create`/`build` call site casts
  * across the primitives-v2 vs wasm-bindings nominal types (structurally identical).
  */

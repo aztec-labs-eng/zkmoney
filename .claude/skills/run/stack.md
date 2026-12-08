@@ -1,6 +1,6 @@
 # The sandbox stack
 
-`@obsidion/sandbox-env` (`packages/tooling/sandbox-env`) stands up the local sandbox: it deploys and configures the Oxide L1 stack, runs the Obsidion contract deploy against it, funds sandbox accounts, and writes the generated manifest and `.env.sandbox` files the services boot from. It also holds the local stand-ins for services Oxide hosts in production: `mock-oxide-tee/`, `resolver-service/` and `oxide-relayer/`, each started through its `run.sh`, none a workspace member. `pnpm sandbox:up` at the repo root drives all of it.
+`@zkmoney/sandbox-env` (`packages/tooling/sandbox-env`) stands up the local sandbox: it deploys and configures the Oxide L1 stack, runs the Obsidion contract deploy against it, funds sandbox accounts, and writes the generated manifest and `.env.sandbox` files the services boot from. It also holds the local stand-ins for services Oxide hosts in production: `mock-oxide-tee/`, `resolver-service/` and `oxide-relayer/`, each started through its `run.sh`, none a workspace member. `pnpm sandbox:up` at the repo root drives all of it.
 
 ## Prerequisites
 
@@ -85,7 +85,7 @@ Each row prints its bridge's portal, the beneficiary (the stand-in FPC funder, a
    ```
 3. For frozen-source refunds only: every build extracts Oxide's pinned refund circuits. This command fails when a circuit has no pin, where a plain build stubs it, and the wallet refuses to prove with a stub.
    ```shell
-   pnpm --filter @obsidion/oxide-build build:refund-circuits
+   pnpm --filter @zkmoney/oxide-build build:refund-circuits
    ```
 
 If the sdk build fails with `TS2307 Cannot find module '@oxide/refund-proof/...'`, run `pnpm install --frozen-lockfile`.
@@ -113,7 +113,7 @@ A portal roll, a deploy that adopts shared contracts, a mainnet fork, and the E2
 
 ## The Obsidion contracts
 
-`pnpm deploy:contracts [--version <slot>]` runs [`@obsidion/l2-contracts-deployer`](../../../packages/tooling/l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from the package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
+`pnpm deploy:contracts [--version <slot>]` runs [`@zkmoney/l2-contracts-deployer`](../../../packages/tooling/l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from the package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
 
 Because idempotency is against the chain, a restarted sandbox is handled on the next `deploy:contracts`: the recorded addresses no longer exist, so the whole graph deploys fresh.
 

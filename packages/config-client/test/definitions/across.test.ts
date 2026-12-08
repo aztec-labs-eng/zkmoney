@@ -1,6 +1,6 @@
 /** The Across feature's own rules and its `exit` role. Mock addresses throughout. */
 import { describe, expect, it } from "vitest"
-import type { OxideDeployment } from "@obsidion/core/oxide"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
 import {
   acrossEscrowFactory,
   acrossExit,

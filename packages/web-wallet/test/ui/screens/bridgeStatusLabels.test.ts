@@ -11,8 +11,8 @@ import {
   type SIPADepositPhase,
   type SipaDeposit,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
-import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+} from "@zkmoney/front-core"
+import { WITHDRAWAL_PHASE_COPY } from "@zkmoney/wallet-features/withdraw/withdrawalPhase"
 import {
   depositAttribution,
   depositGrossFigure,
@@ -26,8 +26,8 @@ import { depositStatus } from "../../../src/ui/parts/DepositDetailModal/DepositD
 import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/parts/backupFee"
 import { fmt } from "../../../src/lib/fmt"
 import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
-import modalCopy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
-import { statusBadgeStyle } from "@obsidion/web-ds"
+import modalCopy from "@zkmoney/wallet-features/withdraw/WithdrawalDetailModal.copy"
+import { statusBadgeStyle } from "@zkmoney/design-system"
 
 const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
   Object.entries(WITHDRAWAL_PHASE_COPY).map(([phase, copy]) => [phase, copy.pill]),

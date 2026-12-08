@@ -21,33 +21,33 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { Noir, type CompiledCircuit } from "@aztec-foundation/noir-noir_js"
-import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
-import { getUserOpHash, CANONICAL_ENTRY_POINT_V08 } from "@obsidion/l1-contracts/entrypoint.js"
-import { getAuthKeys, predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { buildR1InstallUserOp } from "@zkmoney/l1-contracts/r1_install.js"
+import { getUserOpHash, CANONICAL_ENTRY_POINT_V08 } from "@zkmoney/l1-contracts/entrypoint.js"
+import { getAuthKeys, predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import {
   encodeRegistrationIntentData,
   encodeRegistrationRecord,
   type RegistrationIntent,
-} from "@obsidion/l1-contracts/intent.js"
+} from "@zkmoney/l1-contracts/intent.js"
 import {
   predictSIPA,
   encodeDeploySIPA,
   type SipaDeployArgs,
-} from "@obsidion/l1-contracts/sipa_factory.js"
+} from "@zkmoney/l1-contracts/sipa_factory.js"
 import {
   readRegistrationController,
   readUserAddress,
-} from "@obsidion/l1-contracts/name_registry.js"
-import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
+} from "@zkmoney/l1-contracts/name_registry.js"
+import { MintableTokenAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import { p256 } from "@noble/curves/p256"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { type ContractName, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { type ContractName, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
@@ -55,7 +55,7 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
+import { ensureContractRegisteredInPXE } from "@zkmoney/contracts"
 import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"

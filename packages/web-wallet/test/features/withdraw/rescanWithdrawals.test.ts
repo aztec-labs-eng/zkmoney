@@ -1,11 +1,11 @@
-import type { WithdrawalRecord } from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type { WithdrawalRecord } from "@zkmoney/front-core"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   rescanWithdrawals,
   type RescanDeps,
   type RescanToken,
-} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+} from "@zkmoney/wallet-features/flows/withdraw/withdrawGateway"
 
 const WALLET = {} as ObsidionWallet
 const OWNER = "0xowner"

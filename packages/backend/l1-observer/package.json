@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/l1-observer",
+  "name": "@zkmoney/l1-observer",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -22,16 +22,16 @@
     "@aztec-labs/aztec.js": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
-    "@obsidion/core": "workspace:*",
-    "@obsidion/l1-contracts": "workspace:*",
+    "@zkmoney/core": "workspace:*",
+    "@zkmoney/l1-contracts": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "@oxide/telemetry": "workspace:*",
     "viem": "2.57.1"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
-    "@obsidion/oxide-build": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
+    "@zkmoney/oxide-build": "workspace:*",
     "@types/aws-lambda": "^8.10.147",
     "@types/node": "^22.19.6",
     "typescript": "5.7.3",

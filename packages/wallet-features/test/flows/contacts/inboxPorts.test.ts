@@ -26,7 +26,7 @@ import {
   type IStorageAdapter,
   type ScannedTransferEvent,
   createTagForwardResolver,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   createContactsByL2,
   createRequestSenderPolicy,

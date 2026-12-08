@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { IN_APP_UP_FRONT_COPY as COPY, type InAppUpFront } from "@obsidion/passkey-web"
+import { IN_APP_UP_FRONT_COPY as COPY, type InAppUpFront } from "@zkmoney/passkey-web"
 import { useReport } from "../../errors/errorModal"
 import type { InAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"

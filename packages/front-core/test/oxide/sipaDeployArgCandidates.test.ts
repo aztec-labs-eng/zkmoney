@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { keccak256 } from "viem"
 import type { Address, Hex } from "viem"
-import { buildDepositIntent } from "@obsidion/sdk"
+import { buildDepositIntent } from "@zkmoney/sdk"
 
 import { sipaDeployArgCandidates } from "../../src/oxide/sipaRecovery"
 

@@ -9,13 +9,13 @@
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
  * a status so callers pick their own UI policy. No retry, no persistence.
  *
- * Depends only on `@obsidion/sdk`'s pure builders + the injected `IXmtpSender`
+ * Depends only on `@zkmoney/sdk`'s pure builders + the injected `IXmtpSender`
  * adapter — no XMTP SDK, no PXE imports. The platform supplies the real
  * adapter; tests use a hand-rolled fake.
  */
 
-import { toFailure } from "@obsidion/core/errors"
-import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
+import { toFailure } from "@zkmoney/core/errors"
+import { buildPaymentRequest, buildPaymentRequestDeclined } from "@zkmoney/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 

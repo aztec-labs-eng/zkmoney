@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testCore, closeTestSession } from "../support/page"
 import { sessionPage } from "../support/session"
-import { operationRows, type PaylinkTransaction, type Session } from "@obsidion/front-core"
+import { operationRows, type PaylinkTransaction, type Session } from "@zkmoney/front-core"
 import { activeNamespace } from "../../src/session/session"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
-import { decodePaylinkInline } from "@obsidion/sdk"
+import { PaylinkActionEnum } from "@zkmoney/core/constants"
+import { decodePaylinkInline } from "@zkmoney/sdk"
 import {
   captureDemo,
   captureOn,
@@ -19,7 +19,7 @@ import {
 } from "../../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
 import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
-import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import type { SponsoredPaylinkDeps } from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
 

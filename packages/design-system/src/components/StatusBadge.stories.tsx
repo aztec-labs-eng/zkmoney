@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { StatusBadge } from "@obsidion/web-ds"
+import { StatusBadge } from "@zkmoney/design-system"
 
 const meta = {
   title: "Status & Feedback/StatusBadge",

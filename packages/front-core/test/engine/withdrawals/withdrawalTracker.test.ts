@@ -7,7 +7,7 @@
  */
 
 import { createProver } from "../../../src/engine/runtime/prover"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -16,9 +16,9 @@ import {
   predictSwapEscrow,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 
-import { predictSkyEscrowAddressLocally, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
+import { predictSkyEscrowAddressLocally, SkyRoute } from "@zkmoney/app-client/sky/sky_savings.js"
 import { openDatabase } from "../../../src/engine/store/database"
 import { createOperations } from "../../../src/engine/operations/operations"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"

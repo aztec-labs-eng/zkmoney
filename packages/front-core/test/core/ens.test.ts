@@ -1,6 +1,6 @@
 import { BaseError, ContractFunctionRevertedError, encodeErrorResult, parseAbi } from "viem"
 import { describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   ensAddresses,
   ensNameOf,

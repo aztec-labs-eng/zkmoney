@@ -3,11 +3,11 @@ import {
   rotationView as liveRotationView,
   type BackupRotationRecord,
   type RecordSet,
-} from "@obsidion/front-core/headless"
-import * as actual from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
+} from "@zkmoney/front-core/headless"
+import * as actual from "@zkmoney/wallet-features/flows/backupPasskey/useBackupRotations"
 import { backupFixture } from "./backup-passkey"
-export * from "@obsidion/front-core/headless"
-export * from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
+export * from "@zkmoney/front-core/headless"
+export * from "@zkmoney/wallet-features/flows/backupPasskey/useBackupRotations"
 
 /**
  * The open fixture's saved attempt, as the Passkeys modal reads it: a saved attempt's screen then

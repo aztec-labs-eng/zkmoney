@@ -1,5 +1,5 @@
-import { SOURCE_GENERATION_PROTOCOL } from "@obsidion/core/types"
-import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
+import { SOURCE_GENERATION_PROTOCOL } from "@zkmoney/core/types"
+import { WebAuthnAlphaAuthProvider } from "@zkmoney/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { IPHONE_BB_SETTINGS, offMacUserAgent, onMacUserAgent } from "../support/macUserAgent"
 import {

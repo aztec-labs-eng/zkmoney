@@ -14,7 +14,7 @@ import {
   L1OperationConditionKind,
   extractL1Operations,
   l1OperationEventSelector,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 

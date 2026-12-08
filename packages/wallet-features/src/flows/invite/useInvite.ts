@@ -1,5 +1,5 @@
-import type { QueryEntry } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import type { QueryEntry } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import type { Invite } from "./loadInvite"
 
 const NONE: Invite = { credited: false }

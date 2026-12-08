@@ -9,8 +9,8 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useAfter, useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useAfter, useStore } from "@zkmoney/front-core/react"
 import { gatedLinks } from "../../backupPasskey/backupEntryGate"
 import { upgradeMovedFunds, type oldVersionHoldings } from "../migration/oldVersionBalance"
 import type { CheckedLock, UpgradeLockPage } from "../migration/upgradeLock"

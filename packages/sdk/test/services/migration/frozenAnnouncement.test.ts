@@ -4,9 +4,9 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import { TxExecutionResult, TxStatus, type TxHash } from "@aztec-labs/stdlib/tx"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
+import type { MigrationFundingBatch } from "@zkmoney/core/types"
+import { L1OperationCondition } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import {
   KIND_BY_ANY,
   buildClaimFpcPolicy,

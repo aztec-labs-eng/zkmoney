@@ -1,5 +1,5 @@
-import type { OxideDeployment } from "@obsidion/core/oxide"
-import type { OxideFeature } from "@obsidion/core/types"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
+import type { OxideFeature } from "@zkmoney/core/types"
 import type { FeatureRegistry, FeaturesOf, OxideRole, ResolvedFeaturesOf } from "./define.js"
 import { resolveOxideRole, type RoleProblemCode } from "./oxideRole.js"
 import { FEATURES } from "./registry.js"

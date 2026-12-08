@@ -1,5 +1,5 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { TxRejectedError } from "@obsidion/sdk"
+import { TxRejectedError } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   moveRotation,

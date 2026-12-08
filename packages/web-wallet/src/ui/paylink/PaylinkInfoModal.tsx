@@ -1,11 +1,11 @@
 import { useState } from "react"
-import { NumberedStepRow } from "@obsidion/web-ds"
+import { NumberedStepRow } from "@zkmoney/design-system"
 import { Modal } from "../parts/Modal"
 import { savePrefs } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 import envelope from "../../assets/paylink/paylink-envelope.webp"
 import { StableCopy } from "../parts/StableCopy"
-import copy from "@obsidion/wallet-features/paylink/PaylinkInfoModal/PaylinkInfoModal.copy"
+import copy from "@zkmoney/wallet-features/paylink/PaylinkInfoModal/PaylinkInfoModal.copy"
 
 /** Which variant to show: none while the sponsorship read is in flight. */
 export function shownVariant(voucher: boolean | undefined): number | undefined {

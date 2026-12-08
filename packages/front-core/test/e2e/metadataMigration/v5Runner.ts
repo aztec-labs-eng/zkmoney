@@ -16,15 +16,15 @@ import { createInterface } from "node:readline"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
-import { fetchArtifact, runnerSpawnArgs, unpackArtifact } from "@obsidion/migration-lib/artifact.js"
-import { RunnerClient } from "@obsidion/migration-lib/runner_client.js"
-import { sourceProtocol } from "@obsidion/migration-lib/scenarios.js"
+import type { FrozenDepositDescriptor, OxideEnvTuple } from "@zkmoney/core/types"
+import { fetchArtifact, runnerSpawnArgs, unpackArtifact } from "@zkmoney/migration-lib/artifact.js"
+import { RunnerClient } from "@zkmoney/migration-lib/runner_client.js"
+import { sourceProtocol } from "@zkmoney/migration-lib/scenarios.js"
 import {
   isFromCheckout,
   readSourceList,
   type PinnedSource,
-} from "@obsidion/migration-lib/source_list.js"
+} from "@zkmoney/migration-lib/source_list.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import {
   createPublicClient,

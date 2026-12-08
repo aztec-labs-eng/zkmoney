@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Address, PublicClient } from "viem"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   closeRegistration,
   createIdentity,
@@ -23,7 +23,7 @@ import {
   type PendingRegistrationRecord,
   type Session,
   type WalletIdentity,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { renewRegistrationQuote } from "../../../src/flows/onboarding/renewQuote"
 import type { SignupFront, SignupSession } from "../../../src/flows/onboarding/signupFlow"
 import type { DetectionDeps } from "../../../src/flows/registration/registrationDetection"

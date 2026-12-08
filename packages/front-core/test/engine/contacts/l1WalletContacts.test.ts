@@ -15,7 +15,7 @@ import {
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { ensNames, type EnsClient, type EnsNames } from "../../../src/core/services/ens"
 import { queries } from "../../../src/engine/runtime/query"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { memoryStore } from "../../../src/engine/store/store"
 import { startRuntime } from "../../../src/engine/runtime/runtime"
 import { sessions } from "../taskTable"

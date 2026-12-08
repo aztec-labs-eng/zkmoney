@@ -15,16 +15,16 @@ import {
   verifyWebAuthnUserOpSignature,
   type BackupPasskeyAdd,
   type RotationIntent,
-} from "@obsidion/sdk"
-import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from "@obsidion/l1-contracts/entrypoint.js"
+} from "@zkmoney/sdk"
+import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from "@zkmoney/l1-contracts/entrypoint.js"
 import {
   encodeR1UserOpSignature,
   getAuthKeys,
   type R1PublicKeyArg,
   type WebAuthnAuthArg,
-} from "@obsidion/l1-contracts/account.js"
-import type { AddPasskeyIntent } from "@obsidion/l1-contracts/add_passkey_intent.js"
-import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
+} from "@zkmoney/l1-contracts/account.js"
+import type { AddPasskeyIntent } from "@zkmoney/l1-contracts/add_passkey_intent.js"
+import type { UserRecordArg } from "@zkmoney/l1-contracts/account_metadata_registry.js"
 import { toHex, type Address, type Hex, type PublicClient } from "viem"
 import { WalletError } from "../engine/errors"
 import type { AccountPasskey } from "./accountSignature"

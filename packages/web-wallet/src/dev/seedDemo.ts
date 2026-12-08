@@ -8,9 +8,9 @@
  * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
 import SCENARIO_HELP from "./demoScenarios.json"
-import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
+import { EcdsaK256AlphaAuthProvider } from "@zkmoney/sdk"
 import {
   WalletError,
   fundingOf,
@@ -22,8 +22,8 @@ import {
   type Transaction,
   type WithdrawalRecord,
   type Session,
-} from "@obsidion/front-core"
-import type { Pace } from "@obsidion/core/cadence"
+} from "@zkmoney/front-core"
+import type { Pace } from "@zkmoney/core/cadence"
 import type { WebBootConfig } from "../config/env"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
@@ -38,10 +38,10 @@ import {
   type PrimedReads,
   type ReadonlyStore,
   type TeeSignerSource,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import { DEMO_DEFAULT_SCENARIO, DEMO_SCENARIOS, type DemoMode, type DemoScenario } from "./demoFlag"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { acrossBridge } from "@zkmoney/wallet-features/flows/walletChains"
 import {
   activityDeposits,
   demoBridgeIns,

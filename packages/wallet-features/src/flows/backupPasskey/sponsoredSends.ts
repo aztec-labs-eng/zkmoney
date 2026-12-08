@@ -1,7 +1,7 @@
 import { TxHash } from "@aztec-labs/aztec.js/tx"
-import { WalletError } from "@obsidion/core/errors"
-import type { OutcomeNode, TokenServices } from "@obsidion/front-core/headless"
-import type { ObsidionAccount, ObsidionWallet, RegisteredTeeSigner } from "@obsidion/sdk"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OutcomeNode, TokenServices } from "@zkmoney/front-core/headless"
+import type { ObsidionAccount, ObsidionWallet, RegisteredTeeSigner } from "@zkmoney/sdk"
 import { l2TokenService } from "../../token/l2TokenService"
 
 /** What a sponsored send reads of its page: the token's service, and the co-signer of its sends. */

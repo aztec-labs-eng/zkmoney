@@ -9,9 +9,9 @@ import type { Account } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideBridge } from "@obsidion/core/oxide"
+import { Network } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideBridge } from "@zkmoney/core/oxide"
 import {
   ContractService,
   EcdsaK256AlphaAuthProvider,
@@ -22,8 +22,8 @@ import {
   sendEmptyTxs,
   type ObsidionAccount,
   type OxideTokenImmutablesSource,
-} from "@obsidion/sdk"
-import type { ObsidionWalletTest } from "@obsidion/sdk/test"
+} from "@zkmoney/sdk"
+import type { ObsidionWalletTest } from "@zkmoney/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { createPublicClient, fallback, http, type Address, type Hex, type PublicClient } from "viem"
 import { generatePrivateKey } from "viem/accounts"

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads } from "../../../support/fakeReads"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
-import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@obsidion/front-core"
+import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@zkmoney/front-core"
 import { closeTestSession } from "../../../support/page"
 
 const h = vi.hoisted(() => ({
@@ -14,8 +14,8 @@ const h = vi.hoisted(() => ({
   tuple: { token: `0x${"11".repeat(20)}`, registrationSIPAFactory: `0x${"22".repeat(20)}` },
 }))
 const secret = new Fr(123n)
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   detectHistoricDeployments: async () => ({ historic: [] }),
 }))
 const fakeAuth = () => ({
@@ -35,7 +35,7 @@ vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (im
   return mockLoadDepositFacts(importOriginal, () => singleToken(h.tuple.token as Address))
 })
 
-const { recoverDeposit } = await import("@obsidion/wallet-features/flows/deposit/sipaRecovery")
+const { recoverDeposit } = await import("@zkmoney/wallet-features/flows/deposit/sipaRecovery")
 const { openTestSession } = await import("../../../support/session")
 const { seedRegistration } = await import("../../../support/registrationFixtures")
 let session: ReturnType<typeof openTestSession>

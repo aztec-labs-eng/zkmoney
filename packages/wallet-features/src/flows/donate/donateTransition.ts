@@ -1,5 +1,5 @@
 /** The donate page's state: the amount, the donor's acceptance, and the sheet Donate opens. */
-import { directQuote, type ExecutorTerms, type QueryState } from "@obsidion/front-core/headless"
+import { directQuote, type ExecutorTerms, type QueryState } from "@zkmoney/front-core/headless"
 import {
   DEFAULT_PRESET,
   DONATION_PRESETS,

@@ -1,5 +1,5 @@
-import { MSK_PRF_SALT } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { MSK_PRF_SALT } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 
 /**
  * WebAuthn PRF contextualization `K(x) = SHA-256("WebAuthn PRF" ‖ 0x00 ‖ x)`: the transform a

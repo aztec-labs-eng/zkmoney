@@ -1,8 +1,8 @@
-import { WalletError } from "@obsidion/core/errors"
-import { decodePaylinkInline, readPaylinkEscrowNote } from "@obsidion/sdk"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { ChainFacts } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import { decodePaylinkInline, readPaylinkEscrowNote } from "@zkmoney/sdk"
+import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import type { ChainFacts } from "@zkmoney/front-core/headless"
 import { findHistoricTuple } from "../migration/historicTokenContext"
 
 /** What a link's source reads of its page: the pinned tuple, and the config the old ones are found by. */

@@ -4,28 +4,28 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 
-import { buildMultiStepWithdrawal } from '@obsidion/app-client/executors/multi_step_withdrawal.js';
-import { recordUpdateCalls } from '@obsidion/app-client/record_update.js';
-import { finalizationRequestOf } from '@obsidion/app-client/withdrawal_finalization_request.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { AccountMetadataRegistryAbi } from '@obsidion/l1-contracts/abis/AccountMetadataRegistry.js';
-import { EntryPointAbi } from '@obsidion/l1-contracts/abis/EntryPoint.js';
-import { MintableTokenAbi, MintableTokenBytecode } from '@obsidion/l1-contracts/abis/MintableToken.js';
-import { MockCurve3PoolAbi, MockCurve3PoolBytecode } from '@obsidion/l1-contracts/abis/MockCurve3Pool.js';
-import { NamePortalAbi } from '@obsidion/l1-contracts/abis/NamePortal.js';
+import { buildMultiStepWithdrawal } from '@zkmoney/app-client/executors/multi_step_withdrawal.js';
+import { recordUpdateCalls } from '@zkmoney/app-client/record_update.js';
+import { finalizationRequestOf } from '@zkmoney/app-client/withdrawal_finalization_request.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { AccountMetadataRegistryAbi } from '@zkmoney/l1-contracts/abis/AccountMetadataRegistry.js';
+import { EntryPointAbi } from '@zkmoney/l1-contracts/abis/EntryPoint.js';
+import { MintableTokenAbi, MintableTokenBytecode } from '@zkmoney/l1-contracts/abis/MintableToken.js';
+import { MockCurve3PoolAbi, MockCurve3PoolBytecode } from '@zkmoney/l1-contracts/abis/MockCurve3Pool.js';
+import { NamePortalAbi } from '@zkmoney/l1-contracts/abis/NamePortal.js';
 import {
   type R1PublicKeyArg,
   encodeAddAuthKey,
   encodeExecuteBatch,
   getAuthKeys,
   signK1UserOpHash,
-} from '@obsidion/l1-contracts/account.js';
+} from '@zkmoney/l1-contracts/account.js';
 import {
   type UserRecordArg,
   encodeSetUserRecord,
   getUserRecord,
   setUserRecord,
-} from '@obsidion/l1-contracts/account_metadata_registry.js';
+} from '@zkmoney/l1-contracts/account_metadata_registry.js';
 import {
   CheckAdapterAbi,
   CheckAdapterBytecode,
@@ -35,20 +35,20 @@ import {
   MultiStepExecutorBytecode,
   UserOpAdapterAbi,
   UserOpAdapterBytecode,
-} from '@obsidion/l1-contracts/artifacts.js';
-import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
+} from '@zkmoney/l1-contracts/artifacts.js';
+import { deployNamePortal } from '@zkmoney/l1-contracts/deploy/deploy_name_portal.js';
+import { deployOxideAccountFactory } from '@zkmoney/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
   type PackedUserOperation,
   getUserOpHash,
   handleOps,
   packU128LimbsToBytes32,
-} from '@obsidion/l1-contracts/entrypoint.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { adapters, withdrawalRoute } from '@obsidion/l1-contracts/multi_step/index.js';
-import { readAccountMetadataRegistry } from '@obsidion/l1-contracts/name_registry.js';
-import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
+} from '@zkmoney/l1-contracts/entrypoint.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { adapters, withdrawalRoute } from '@zkmoney/l1-contracts/multi_step/index.js';
+import { readAccountMetadataRegistry } from '@zkmoney/l1-contracts/name_registry.js';
+import { buildR1InstallUserOp } from '@zkmoney/l1-contracts/r1_install.js';
 import {
   type Address,
   type Hex,

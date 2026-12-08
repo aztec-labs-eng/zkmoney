@@ -1,4 +1,4 @@
-import { USDC, USDT } from '@obsidion/l1-contracts/multi_step/test_fixtures.js';
+import { USDC, USDT } from '@zkmoney/l1-contracts/multi_step/test_fixtures.js';
 
 import { describe, expect, it } from 'vitest';
 import type { Address } from 'viem';

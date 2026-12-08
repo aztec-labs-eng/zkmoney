@@ -4,16 +4,16 @@
  * and with no ETH. The relayer that runs each refund takes a flat tip from it.
  */
 import type { Address, Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import {
   runMetadataMigration,
   WalletError,
   type OldVersionWithdrawal,
   type ReadonlyStore,
   type RefundedMoves,
-} from "@obsidion/front-core/headless"
-import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
-import type { Pace } from "@obsidion/core/cadence"
+} from "@zkmoney/front-core/headless"
+import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@zkmoney/sdk"
+import type { Pace } from "@zkmoney/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "./frozenExitRun"
 import {

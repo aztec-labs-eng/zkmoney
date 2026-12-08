@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
-import { GradientSpinner } from "@obsidion/web-ds"
-import copy from "@obsidion/wallet-features/contacts/PayWorking.copy"
-import working from "@obsidion/wallet-features/operations/workingWarning.copy"
+import { GradientSpinner } from "@zkmoney/design-system"
+import copy from "@zkmoney/wallet-features/contacts/PayWorking.copy"
+import working from "@zkmoney/wallet-features/operations/workingWarning.copy"
 
 /**
  * What the user waits on until the passkey ceremony ends and the flow hands off to the bell; a flow

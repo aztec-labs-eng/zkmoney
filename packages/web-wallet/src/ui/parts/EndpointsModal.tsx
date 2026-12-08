@@ -1,10 +1,10 @@
 import { useState } from "react"
-import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, PrimaryGradientButton } from "@zkmoney/design-system"
 import type { WebWalletConfig } from "../../config/env"
 import {
   useLeavingLosesTransaction,
   type OpenSession,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
 import type { EndpointKind } from "../../config/endpointOverrides"
 import { reloadPage } from "../../platform/storage/pageExit"
 import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"

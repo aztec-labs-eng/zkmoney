@@ -1,6 +1,6 @@
 /** The code for a claim the escrow's time gate refused. */
-import type { ErrorCode } from "@obsidion/core/errors"
-import type { PaylinkWindowRevert } from "@obsidion/front-core/headless"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import type { PaylinkWindowRevert } from "@zkmoney/front-core/headless"
 
 /**
  * The code for a claim the escrow's time gate refused, by front-core's `paylinkWindowRevert` of its

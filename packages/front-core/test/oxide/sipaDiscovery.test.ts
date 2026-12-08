@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 const { fetchRecordsMock, historicalRecordsMock, selectResolverMock, FAKE_ARTIFACT } = vi.hoisted(
   () => ({
@@ -13,10 +13,10 @@ const { fetchRecordsMock, historicalRecordsMock, selectResolverMock, FAKE_ARTIFA
 // package; the bundled artifact loader needs no real artifact here. AztecAddress
 // gets a minimal fromString/toString fake. Registration runs through the real
 // `ensureContractRegisteredInPXE`.
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ensureContractRegisteredInPXE: (await importOriginal<typeof import("@obsidion/sdk")>())
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ensureContractRegisteredInPXE: (await importOriginal<typeof import("@zkmoney/sdk")>())
     .ensureContractRegisteredInPXE,
-  sipaResolverOperatorsOf: (await importOriginal<typeof import("@obsidion/sdk")>())
+  sipaResolverOperatorsOf: (await importOriginal<typeof import("@zkmoney/sdk")>())
     .sipaResolverOperatorsOf,
   readSipaResolverOperatorEvents: fetchRecordsMock,
   fetchHistoricalSipaResolverOperators: historicalRecordsMock,
@@ -30,7 +30,7 @@ vi.mock("@aztec-labs/aztec.js/addresses", () => ({
 }))
 import { setupSipaDiscovery as setup } from "../../src/oxide/sipaDiscovery"
 import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { queries } from "../../src/engine/runtime/query"

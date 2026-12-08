@@ -1,4 +1,4 @@
-import type { PaylinkService } from "@obsidion/sdk"
+import type { PaylinkService } from "@zkmoney/sdk"
 import type { PaylinkTransaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"
 import type { Transfers } from "../../../engine/transfers/transfers"

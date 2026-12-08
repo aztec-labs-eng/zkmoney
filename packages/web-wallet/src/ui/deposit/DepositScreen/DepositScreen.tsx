@@ -19,54 +19,54 @@ import {
   type DepositTokens,
   targetEligibility,
   depositValuation,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { ContactRow, GradientText, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { ContactRow, GradientText, Icon, RowChevron, Spinner } from "@zkmoney/design-system"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
-import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
-import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
+import pausedCopy from "@zkmoney/wallet-features/registration/registrationPaused.copy"
+import { useUserFlowActive } from "@zkmoney/wallet-features/flows/operations/useOperations"
+import errorWords from "@zkmoney/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
 import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
-} from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
-import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
-import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
+} from "@zkmoney/wallet-features/flows/registration/useRegistrationEscalated"
+import { registrationDepositTarget } from "@zkmoney/wallet-features/flows/registration/registrationDepositTarget"
+import { settledInCoin } from "@zkmoney/wallet-features/sipa/depositTarget"
 import { RegistrationAskLine } from "../../registration/RegistrationAskLine/RegistrationAskLine"
-import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
-import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
+import { formatDepositDue } from "@zkmoney/wallet-features/registration/depositAmounts"
+import { registrationOwed } from "@zkmoney/wallet-features/flows/registration/openRegistration"
 import {
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { buildErc20TransferUriWithoutAmount } from "@obsidion/wallet-features/eip681"
+} from "@zkmoney/wallet-features/flows/registration/useOpenRegistration"
+import { buildErc20TransferUriWithoutAmount } from "@zkmoney/wallet-features/eip681"
 import { DepositFromWalletModal } from "../DepositFromWalletModal/DepositFromWalletModal"
 import {
   DepositSentStatus,
   depositArrivedFigure,
   depositSentStatusSheet,
 } from "../DepositSentStatus/DepositSentStatus"
-import sentStatusCopy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
+import sentStatusCopy from "@zkmoney/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
 import { Modal } from "../../parts/Modal"
 import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
-import { sentDepositRecord } from "@obsidion/wallet-features/deposit/sentDepositRecord"
+import { sentDepositRecord } from "@zkmoney/wallet-features/deposit/sentDepositRecord"
 import { AddressLimitsDetail } from "../AddressLimits"
-import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@obsidion/wallet-features/limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@zkmoney/wallet-features/limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../parts/InfoButton/InfoButton"
-import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
-import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTargetCapacity"
-import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
+import { sourceFromTarget } from "@zkmoney/wallet-features/limits/capacitySources"
+import { useTargetCapacity } from "@zkmoney/wallet-features/flows/deposit/useTargetCapacity"
+import { fundingCapacityView } from "@zkmoney/wallet-features/limits/fundingCapacity"
 import { pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { ChangeWalletPicker, ConnectedTrailing } from "../ChangeWalletPicker/ChangeWalletPicker"
-import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
+import { useDepositWatch } from "@zkmoney/wallet-features/flows/sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
 import { MethodOption } from "../../parts/MethodOption/MethodOption"
@@ -75,9 +75,9 @@ import { IconStack } from "../../parts/IconStack/IconStack"
 import { ChainStack } from "../../parts/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
-import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import { bridgeRoutes } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import { readsBridgeFills } from "@zkmoney/wallet-features/flows/bridgeFillDetectors"
+import { bridgeRoutes } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import { acrossBridge } from "@zkmoney/wallet-features/flows/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -85,8 +85,8 @@ import {
   type DepositFlowSheet,
 } from "../DepositFlow/DepositFlow"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
-import { balanceAccount } from "@obsidion/wallet-features/deposit/coinBalance"
-import { tokenName } from "@obsidion/wallet-features/token/tokenName"
+import { balanceAccount } from "@zkmoney/wallet-features/deposit/coinBalance"
+import { tokenName } from "@zkmoney/wallet-features/token/tokenName"
 import {
   DepositAddressSheet,
   LimitsRow,
@@ -97,8 +97,8 @@ import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
 import {
   openDepositScreenFlow,
   type DepositScreenInputs,
-} from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import { depositScreenStart } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
+} from "@zkmoney/wallet-features/flows/deposit/depositScreenFlow"
+import { depositScreenStart } from "@zkmoney/wallet-features/flows/deposit/depositScreenTransition"
 import {
   selectDemoAddress,
   selectDepositHold,
@@ -106,27 +106,27 @@ import {
   selectEntrySheet,
   selectQuote,
   selectSwitch,
-} from "@obsidion/wallet-features/flows/deposit/depositScreenView"
+} from "@zkmoney/wallet-features/flows/deposit/depositScreenView"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
-import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
+import { useDepositArrivalMinutes } from "@zkmoney/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import { fmt, fmtNodes } from "../../../lib/fmt"
-import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/spottedFunds"
-import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
-import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
-import walletSendCopy from "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
+import { spottedFunds } from "@zkmoney/wallet-features/deposit/DepositScreen/spottedFunds"
+import depositCopy from "@zkmoney/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+import sendCopy from "@zkmoney/wallet-features/deposit/sendFromWallet.copy"
+import walletSendCopy from "@zkmoney/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
 import styles from "./DepositScreen.module.css"
-import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
-import { useDepositTokensRead } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
+import type { DepositStart } from "@zkmoney/wallet-features/deposit/depositStart"
+import { useDepositTokensRead } from "@zkmoney/wallet-features/flows/sipa/useDepositTokens"
+import { depositCreditNote } from "@zkmoney/wallet-features/sipa/depositCredit"
 import {
   formatPublicLimit,
   usdFigureGrouped,
-} from "@obsidion/wallet-features/limits/publicLimitWords"
-import type { SavedL1Wallet } from "@obsidion/front-core"
-import { permittedAccount } from "@obsidion/front-core"
-import type { WalletKind } from "@obsidion/wallet-features/deposit/depositStart"
+} from "@zkmoney/wallet-features/limits/publicLimitWords"
+import type { SavedL1Wallet } from "@zkmoney/front-core"
+import { permittedAccount } from "@zkmoney/front-core"
+import type { WalletKind } from "@zkmoney/wallet-features/deposit/depositStart"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]

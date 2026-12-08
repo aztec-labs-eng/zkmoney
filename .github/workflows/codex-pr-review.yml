@@ -235,7 +235,7 @@ jobs:
             4. Missing authentication or authorisation checks on backend endpoints
                and contract entrypoints.
             5. Backward compatibility: persisted on-device storage shapes, published
-               @obsidion/* package APIs, deployed contract interfaces.
+               @zkmoney/* package APIs, deployed contract interfaces.
             6. Concurrency and double-processing: duplicate transaction submission,
                deposit sweeping, withdrawal finalization, retry logic.
             7. Missing tests for important changed behaviour.

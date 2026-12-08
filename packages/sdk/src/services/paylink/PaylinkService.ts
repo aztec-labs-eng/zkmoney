@@ -46,8 +46,8 @@ import {
   DEFAULT_CONTRACTS,
   type ContractName,
   ensureContractRegisteredInPXE,
-} from "@obsidion/contracts"
-import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
+} from "@zkmoney/contracts"
+import { OxideTokenContract, type Transfer as TransferEvent } from "@zkmoney/contracts"
 import {
   buildTransferMetaForSend,
   decodeTransferMeta,

@@ -15,9 +15,9 @@ const { PasskeyRefusal } = await import("../../../src/ui/identity/PasskeyRefusal
 const { OpenInBrowser } = await import("../../../src/ui/identity/OpenInBrowser/OpenInBrowser")
 type InAppCardWhen = import("../../../src/telemetry/inAppCardTelemetry").InAppCardWhen
 type RouteRefusal = import("../../../src/ui/identity/PasskeyRefusal").RouteRefusal
-const errors = await import("@obsidion/passkey-web")
-const { stashClaimLink } = await import("@obsidion/front-core")
-const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")
+const errors = await import("@zkmoney/passkey-web")
+const { stashClaimLink } = await import("@zkmoney/front-core")
+const { CONNECT_STASH_KEY } = await import("@zkmoney/wallet-features/connectStash")
 const { openTestSession } = await import("../../support/session")
 
 let container: HTMLDivElement

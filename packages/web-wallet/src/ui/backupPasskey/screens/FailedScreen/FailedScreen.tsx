@@ -5,25 +5,25 @@ import {
   SheetShell,
   type SheetAction,
   type SheetShellProps,
-} from "@obsidion/web-ds"
-import { WalletError } from "@obsidion/core/errors"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+} from "@zkmoney/design-system"
+import { WalletError } from "@zkmoney/core/errors"
+import { errorCopy } from "@zkmoney/wallet-features/errorCatalog"
 import { useSession } from "../../../../session/session"
 import { useSubmit } from "../../../parts/hooks"
 import { useDomEffect } from "../../../parts/useDomEffect"
-import { failureLine } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import { reportFailureAnswered } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { attentionLine, panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/FailedScreen/FailedScreen.copy"
+import { failureLine } from "@zkmoney/wallet-features/flows/backupPasskey/backupFailure"
+import { reportFailureAnswered } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import { attentionLine, panelCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/FailedScreen/FailedScreen.copy"
 import styles from "./FailedScreen.module.css"
 import {
   failedSheet,
   placeUnder,
   type SheetKind,
   type SheetMove,
-} from "@obsidion/wallet-features/backupPasskey/failedSheet"
-import { sendFailureReport } from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
+} from "@zkmoney/wallet-features/backupPasskey/failedSheet"
+import { sendFailureReport } from "@zkmoney/wallet-features/flows/backupPasskey/failureReport"
 
 const backupRefused = (error: unknown): boolean =>
   error instanceof WalletError && error.code === "passkey.backupRefused"

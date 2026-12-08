@@ -2,7 +2,7 @@
  * Types for the deploy entry point.
  */
 
-import type { Network } from "@obsidion/core/types"
+import type { Network } from "@zkmoney/core/types"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 
 export type NetworkType = Network

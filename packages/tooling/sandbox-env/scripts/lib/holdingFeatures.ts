@@ -1,6 +1,6 @@
 /**
  * The manifest features the sandbox writes for the executor rail, in the shapes
- * `@obsidion/core/oxide` reads: the deployment's one `multistep` feature, as oxide's deployer
+ * `@zkmoney/core/oxide` reads: the deployment's one `multistep` feature, as oxide's deployer
  * publishes it, and a vault holding's feature over its base's bridge and its own.
  */
 import {
@@ -10,8 +10,8 @@ import {
   featureBridge,
   oxideManifestDeployments,
   pinnedOxideDeployment,
-} from "@obsidion/core/oxide"
-import type { ConversionKind, OxideBridge } from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
+import type { ConversionKind, OxideBridge } from "@zkmoney/core/oxide"
 import type { Address } from "viem"
 import type { SandboxFeature } from "../sandboxManifest.js"
 

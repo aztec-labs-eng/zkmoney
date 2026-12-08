@@ -3,7 +3,7 @@
  * until the beat ends on the page's clock. A screen with one copy button passes one key, and a list
  * passes the row's id, so the beat shows on the one row that was clicked.
  */
-import { memoryStore, type Page } from "@obsidion/front-core/headless"
+import { memoryStore, type Page } from "@zkmoney/front-core/headless"
 
 /** How long a landed copy shows; the beat ends on the first tick of the page's clock after it. */
 const COPIED_MS = 2000

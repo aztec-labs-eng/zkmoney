@@ -4,7 +4,7 @@ import {
   pinnedHoldings,
   pinnedOxideDeployment,
   type DeploymentHoldings,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import {
   boundRails,
   derived,
@@ -17,7 +17,7 @@ import {
   type MoveRecord,
   type MovesAccount,
   type RecordSet,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import prod from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import staging from "../../../../front-core/test/fixtures/oxideReleases.v6-staging.json"

@@ -22,10 +22,10 @@ import {
   normalizeTag,
   type RequestInlinePacket,
   serviceStatus,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import type { ChainIdentity } from "@obsidion/core/types"
-import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import type { ChainIdentity } from "@zkmoney/core/types"
+import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@zkmoney/sdk"
 import {
   Card,
   Icon,
@@ -33,7 +33,7 @@ import {
   ScreenNavBar,
   Spinner,
   TopNavIconButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { l1Transport, type WebWalletConfig } from "../../../config/env"
 import { useAnalytics, type Analytics } from "../../../lib/analytics"
 import { usdBalance } from "../../parts/format"
@@ -42,25 +42,25 @@ import { BootSplash, usePxeBoot } from "../../shell/PxeBoot/PxeBoot"
 import { enteredIdentity } from "../../../session/account"
 import { identityReads, verifiedIdentity } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
-import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@zkmoney/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
-import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
-import type { TagWarning } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import { resolveAccountlessRequest } from "@zkmoney/wallet-features/flows/requests/accountlessRequest"
+import type { TagWarning } from "@zkmoney/wallet-features/flows/requests/accountlessRequest"
 import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
-import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
+import { requestAmountDisplay } from "@zkmoney/wallet-features/flows/requests/requestLink"
 import {
   landingPacket,
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
-} from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
-import { refusesRequester, type PayProblem } from "@obsidion/wallet-features/requests/payProblem"
-import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
-import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
-import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
-import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
+} from "@zkmoney/wallet-features/flows/requests/requestLandingFlow"
+import { refusesRequester, type PayProblem } from "@zkmoney/wallet-features/requests/payProblem"
+import { fireRequestOpened } from "@zkmoney/wallet-features/flows/requestOpened"
+import { resolveShortRequest } from "@zkmoney/wallet-features/flows/requests/shortRequest"
+import { openShortLinkFlow } from "@zkmoney/wallet-features/flows/shortLinkFlow"
+import type { PayStart } from "@zkmoney/wallet-features/requests/payStart"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
+import copy from "@zkmoney/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 
 function problemCopy(problem: PayProblem, tag: string): string {

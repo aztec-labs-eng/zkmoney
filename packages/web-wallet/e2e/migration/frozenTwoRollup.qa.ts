@@ -3,7 +3,7 @@
 // and a fresh `pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker`. Run it with
 // `pnpm test:e2e:qa:two-rollup`; `QA_PAUSE=1` runs headed and pauses before teardown, both
 // accounts' browsers still open, for a manual pass.
-import { bridgeUnderlying, oxideManifestEntries } from "@obsidion/core/oxide"
+import { bridgeUnderlying, oxideManifestEntries } from "@zkmoney/core/oxide"
 import { execSync, spawn, type ChildProcess } from "node:child_process"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"

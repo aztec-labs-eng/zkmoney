@@ -5,16 +5,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
-import { TxInFlightError, WalletError } from "@obsidion/core/errors"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
-import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import { TxInFlightError, WalletError } from "@zkmoney/core/errors"
+import { errorCopy } from "@zkmoney/wallet-features/errorCatalog"
+import catalogCopy from "@zkmoney/wallet-features/errorCatalog.copy"
 import {
   createPageWallet,
   memoryStore,
   operationRows,
   service,
   type Session,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
@@ -38,11 +38,11 @@ const contacts = {
   removeEntry: h.removeEntry,
 } as never
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   nextOperationId: () => "op",
 }))
-vi.mock("@obsidion/core/constants", async (original) => ({
+vi.mock("@zkmoney/core/constants", async (original) => ({
   ...(await original<object>()),
   QueueStatus: {
     MINING: "mining",
@@ -52,7 +52,7 @@ vi.mock("@obsidion/core/constants", async (original) => ({
     CANCELLED: "cancelled",
   },
 }))
-const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
+const contactPay = await import("@zkmoney/wallet-features/flows/contacts/contactPay")
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
 

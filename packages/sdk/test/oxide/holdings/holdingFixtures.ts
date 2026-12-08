@@ -1,4 +1,4 @@
-import type { ExecutorHolding, MultiStepExecutor, OxideBridge } from "@obsidion/core/oxide"
+import type { ExecutorHolding, MultiStepExecutor, OxideBridge } from "@zkmoney/core/oxide"
 import { getAddress } from "viem"
 import type { Address } from "viem"
 import type { HoldingDeployment } from "../../../src/oxide/holdings/holdingDeployment.js"

@@ -4,7 +4,7 @@ import {
   memoryBackend,
   openDatabase,
   type MintedRequestLink,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { CodeDeps, ReadyAddress } from "../../src/receive/receiveCode"
 
 export const addr = (n: number): ReadyAddress["address"] => `0x${n.toString(16).padStart(40, "0")}`

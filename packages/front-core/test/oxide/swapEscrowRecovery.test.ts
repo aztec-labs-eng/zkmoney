@@ -3,16 +3,16 @@ import { openDatabase } from "../../src/engine/store/database"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
-import { SwapEscrowAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { escrowERC20RecoveryDigest } from "@zkmoney/l1-contracts/escrow.js"
+import { SwapEscrowAbi } from "@zkmoney/l1-contracts/swap_on_withdraw.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import {
   acrossBridgeEscrowArgs,
   encodeAcrossBridgeEscrowDeploy,
   encodeSwapEscrowExecute,
   predictAcrossBridgeEscrowAddressLocally,
   predictSwapEscrow,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { runSwapEscrowExecute, runSwapEscrowRecovery } from "../../src/oxide/swapEscrowRecovery"
 import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"

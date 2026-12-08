@@ -1,5 +1,5 @@
 /** Guards: a halted upgrade's bug report names where it stopped and never carries a hash. */
-import type { MetadataMigrationRecord } from "@obsidion/front-core"
+import type { MetadataMigrationRecord } from "@zkmoney/front-core"
 import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"

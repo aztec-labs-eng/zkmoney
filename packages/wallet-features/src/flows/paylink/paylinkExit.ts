@@ -18,9 +18,9 @@ import {
   decodePaylinkInline,
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
-} from "@obsidion/sdk"
-import { tokenDecimalsForNetwork, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/sdk"
+import { tokenDecimalsForNetwork, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   type AddressScreener,
   bestEffort,
@@ -35,7 +35,7 @@ import {
   withdrawalExecutorFee,
   withdrawalRecipients,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { OperationHandle } from "../../operations/operations"
 import {
   assertPaylinkSwapSource,

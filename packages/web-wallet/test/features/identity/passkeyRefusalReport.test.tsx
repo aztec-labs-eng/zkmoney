@@ -2,8 +2,8 @@
  * Guards: a passkey refusal's Report this issue opens the error modal with the passkey snapshot of
  * the attempt the refusal ended, before any account exists.
  */
-import { backupRefused, noPrf } from "@obsidion/passkey-web"
-import { classifyEntryFailure } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
+import { backupRefused, noPrf } from "@zkmoney/passkey-web"
+import { classifyEntryFailure } from "@zkmoney/wallet-features/flows/onboarding/signInSettle"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"

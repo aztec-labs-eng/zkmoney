@@ -1,13 +1,13 @@
 import { useRef, useState } from "react"
-import { HoldingSelect, RatePill } from "@obsidion/web-ds"
+import { HoldingSelect, RatePill } from "@zkmoney/design-system"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import type { PickerItem } from "../../parts/PickerList/PickerList"
 import { PickerMenu } from "../../parts/PickerMenu/PickerMenu"
 import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
-import type { HoldingRowView } from "@obsidion/front-core"
+import type { HoldingRowView } from "@zkmoney/front-core"
 import type { HoldingWords } from "../../../config/env"
-import copy from "@obsidion/wallet-features/savings/MoveVault/MoveVault.copy"
+import copy from "@zkmoney/wallet-features/savings/MoveVault/MoveVault.copy"
 import styles from "./MoveVault.module.css"
 
 /** The coin size of a transfer widget's chip. */

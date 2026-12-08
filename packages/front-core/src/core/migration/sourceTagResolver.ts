@@ -2,9 +2,9 @@
  * Checks a tag a source rollup's transfer claims for its counterparty. The account's record now names
  * the rollup it moved to, so the address it held on the source is read as of the source portal's freeze.
  */
-import { bestEffort, WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { readPortalFreezeBlock } from "@obsidion/sdk"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { readPortalFreezeBlock } from "@zkmoney/sdk"
 import type { Address, PublicClient } from "viem"
 import { deploymentScanRange } from "../../oxide/deploymentScanRange"
 import { RegistryTagResolver } from "../services/RegistryTagResolver"

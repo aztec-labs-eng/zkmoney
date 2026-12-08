@@ -11,9 +11,9 @@
  * is in memory and nothing persistent is touched.
  */
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
-import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
-import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
+import { WalletError, bestEffort, bestEffortSync } from "@zkmoney/core/errors"
+import type { Database, DatabaseBackend, RangeOptions } from "@zkmoney/front-core"
+import { listWalletDatabases, openWalletDatabase } from "@zkmoney/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
 
 /** One write: a value, or `null` for a removal. */

@@ -2,7 +2,7 @@
  * The copied report carries the error and where it happened, one fact per line. A sent report
  * carries scrubbed text and the wallet's own frames, never the raw message or stack.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ErrorModalPayload } from "../../src/errors/errorModal"
 import { copyErrorReport, sendErrorReport } from "../../src/errors/shareErrorReport"

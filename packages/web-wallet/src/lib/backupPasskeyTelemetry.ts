@@ -1,5 +1,5 @@
-import type { BackupSignInRoute, UnreadableRotationRow } from "@obsidion/front-core"
-import { WalletError, bestEffort, bestEffortSync, isPasskeyRefusal } from "@obsidion/core/errors"
+import type { BackupSignInRoute, UnreadableRotationRow } from "@zkmoney/front-core"
+import { WalletError, bestEffort, bestEffortSync, isPasskeyRefusal } from "@zkmoney/core/errors"
 import {
   type BackupAddChoice,
   type BackupPasskeyFacts,
@@ -17,7 +17,7 @@ import {
   isPasskeyCancelled,
   providerSlugFor,
   windowsReleaseFromHints,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import { userAgentInfoSoon } from "../platform/userAgent"
 import type { Analytics } from "./analytics"
 

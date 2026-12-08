@@ -10,8 +10,8 @@ const h = vi.hoisted(() => ({
   sign: vi.fn(async () => ({ signature: "0x01" })),
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   createLocalMetadataMigrationSource: vi.fn(),
   FrozenMetadataMigrationSource: class {},
   frozenRuntimeFromSourceGeneration: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock("../../../../wallet-features/src/flows/migration/sourceSipaSources", () 
 }))
 
 const { createWebMetadataMigration } = await import(
-  "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
+  "@zkmoney/wallet-features/flows/migration/createWebMetadataMigration"
 )
 const { seedDeviceKeys, testCore, testPlatform } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { Card, Shimmer, SkeletonBlock } from "@obsidion/web-ds"
+import { Card, Shimmer, SkeletonBlock } from "@zkmoney/design-system"
 
 const BalanceCard = () => (
   <Card style={{ width: 280 }} padding={16}>

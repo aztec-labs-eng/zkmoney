@@ -11,7 +11,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { retryUntil } from "@aztec-labs/foundation/retry"
 import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client"
-import { AZTEC_NODE_URL } from "@obsidion/core/constants"
+import { AZTEC_NODE_URL } from "@zkmoney/core/constants"
 
 /**
  * The fee a new tx must actually cover to be admitted. `getCurrentMinFees` is only the

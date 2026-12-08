@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex, hexToBytes } from "../../src/ceremony/bytes.js"
 import { NATIVE_LOCK_KEY } from "../../src/ceremony/nativeLock.js"

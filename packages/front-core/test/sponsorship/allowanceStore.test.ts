@@ -3,8 +3,8 @@
  * open together share one read.
  */
 import { describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import type { ClaimFpcAllowance } from "@zkmoney/sdk"
 import { queries } from "../../src/engine/runtime/query"
 import { memoryStore } from "../../src/engine/store/store"
 import {

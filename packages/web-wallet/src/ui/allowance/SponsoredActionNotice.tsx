@@ -1,6 +1,6 @@
-import { allowanceProvesBlock } from "@obsidion/front-core"
-import { sponsoredActionBlock } from "@obsidion/wallet-features/allowance/allowanceView"
-import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
+import { allowanceProvesBlock } from "@zkmoney/front-core"
+import { sponsoredActionBlock } from "@zkmoney/wallet-features/allowance/allowanceView"
+import { useSponsoredAllowance } from "@zkmoney/wallet-features/flows/allowance/useSponsoredAllowance"
 import { useSession } from "../../session/session"
 
 /**

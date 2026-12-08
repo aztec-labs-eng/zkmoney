@@ -6,7 +6,7 @@ import { reloadIfSessionSwitched } from "../../../src/session/sessionReload"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { savedIdentity, setIdentity } from "../../support/identity"
 import { namespaceOf, switchSession } from "../../../src/session/session"
-import { openSession, type Session } from "@obsidion/front-core"
+import { openSession, type Session } from "@zkmoney/front-core"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 
 const address = `0x${"ab".repeat(32)}`

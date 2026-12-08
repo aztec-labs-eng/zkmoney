@@ -9,7 +9,7 @@ import {
   type SavingsAccount,
   type SavingsMoveEta,
   type SavingsMoveStatus,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { fmt } from "../../fmt"
 import { usdAtomicFloor } from "../../format"
 import { savingsEtaCopy } from "../../savings/savingsEta"

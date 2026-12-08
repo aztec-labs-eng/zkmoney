@@ -11,8 +11,8 @@ import {
   type RecordSet,
   type Session,
   type StoredContact,
-} from "@obsidion/front-core/headless"
-import { useLookup, useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useLookup, useStore } from "@zkmoney/front-core/react"
 import {
   sameFunders,
   selectAddressFactsRead,

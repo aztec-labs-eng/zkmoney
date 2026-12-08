@@ -1,5 +1,5 @@
 /** Dollar figures the Selectors show, in bigint arithmetic that Hermes runs as it is. */
-import type { Money } from "@obsidion/front-core/headless"
+import type { Money } from "@zkmoney/front-core/headless"
 
 /** `1234.57`: a balance rounded half up to cents, ungrouped; `0.00` for none. */
 export function fixedCents(balance: { atomic: bigint; decimals: number } | null): string {

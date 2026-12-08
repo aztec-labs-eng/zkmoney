@@ -2,7 +2,7 @@
  * Storage migration: the request payment holds older builds kept in `localStorage`, carried into
  * device state once. Remove when no supported build keeps them in `localStorage`.
  */
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync } from "@zkmoney/core/errors"
 
 /** The holds older builds kept in `localStorage` under `key`. */
 export function olderPayments(key: string): string | null {

@@ -11,10 +11,10 @@ import {
   queries,
   startRuntime,
   type PendingRegistrationRecord,
-} from "@obsidion/front-core"
-import { createPace } from "@obsidion/core/cadence"
-import type { RegistrationSchedule } from "@obsidion/core/types"
-import { registrationEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
+} from "@zkmoney/front-core"
+import { createPace } from "@zkmoney/core/cadence"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
+import { registrationEntry } from "@zkmoney/wallet-features/flows/registration/registrationTasks"
 import { admissionRules } from "../../../src/app/askRules"
 import {
   pendingRecord,

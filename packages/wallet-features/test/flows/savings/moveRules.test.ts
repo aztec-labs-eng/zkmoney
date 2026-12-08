@@ -1,11 +1,11 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type {
   HoldingLine,
   Lookup,
   SavingsLine,
   SavingsLineFigures,
   SavingsPosition,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   savingsMoveDraft,

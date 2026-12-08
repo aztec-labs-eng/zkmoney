@@ -2,14 +2,14 @@ import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { L1_OPERATION_BROADCAST_TIERS } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { L1_OPERATION_BROADCAST_TIERS } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 import {
   StablecoinWithdrawalRoute,
   decodeStablecoinWithdrawalPayload,
   encodeStablecoinWithdrawalPayload,
-} from '@obsidion/l1-contracts/stablecoin_withdrawal_executor.js';
+} from '@zkmoney/l1-contracts/stablecoin_withdrawal_executor.js';
 
 import { describe, expect, it } from 'vitest';
 import type { Hex } from 'viem';

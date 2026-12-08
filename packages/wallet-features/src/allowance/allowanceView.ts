@@ -1,5 +1,5 @@
 /** What the wallet says about the account's sponsored-transaction allowance. */
-import type { AllowanceSnapshot } from "@obsidion/front-core/headless"
+import type { AllowanceSnapshot } from "@zkmoney/front-core/headless"
 import copy from "./allowanceView.copy"
 
 /** A refill period as a plain duration: "24 hours", "7 days". */

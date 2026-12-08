@@ -2,7 +2,7 @@
  * Receive's code while Receive shows: the Task that opens it, replaces it while it waits for an
  * address or is stale, and mints the next one after a payment, and the turn every write to it takes.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   createTurn,
   task,
@@ -11,7 +11,7 @@ import {
   type ReceiveVisits,
   type Service,
   type Task,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { codeNeedsReplacing, currentCode, openCode, type CodeDeps } from "../../receive/receiveCode"
 
 /** How often a failed, stale or address-less code is retried. */
@@ -87,7 +87,7 @@ export function receiveCodeWork({
   }
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     /** Receive's code work; a visitor has none. */
     receiveCode: ReceiveCodeWork | null

@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
-import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
+import { selectDepositRoute } from "@zkmoney/wallet-features/flows/registration/owedRegistration"
 import { useSession } from "../../session/session"
 
 /**

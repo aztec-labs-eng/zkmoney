@@ -1,4 +1,4 @@
-import type { Pace } from "@obsidion/core/cadence"
+import type { Pace } from "@zkmoney/core/cadence"
 /**
  * Deposit-gated name registration. The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
@@ -24,11 +24,11 @@ import type { Pace } from "@obsidion/core/cadence"
  */
 
 import { type Address, type Hex, zeroAddress } from "viem"
-import { buildR1InstallUserOp, type R1InstallGas } from "@obsidion/l1-contracts/r1_install.js"
-import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
-import type { AuthKeyEntry, R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
-import type { R1InstallArg } from "@obsidion/l1-contracts/intent.js"
-import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { buildR1InstallUserOp, type R1InstallGas } from "@zkmoney/l1-contracts/r1_install.js"
+import { computeUserOpHash } from "@zkmoney/l1-contracts/entrypoint.js"
+import type { AuthKeyEntry, R1PublicKeyArg } from "@zkmoney/l1-contracts/account.js"
+import type { R1InstallArg } from "@zkmoney/l1-contracts/intent.js"
+import type { UserRecordArg } from "@zkmoney/l1-contracts/account_metadata_registry.js"
 import {
   EMPTY_SIGNED_TERMS,
   backupKeyEntry,
@@ -38,7 +38,7 @@ import {
   type RecoveryEntry,
   type SignedTermsArg,
   type SipaDeployArgs,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 
 import { composeWireNameHash } from "../core/services/wireDomain"
 import {
@@ -55,7 +55,7 @@ import {
   type RegistrationStore,
 } from "../engine/registration/registrations"
 import { loadRecords } from "../engine/store/persistentStore"
-import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
+import type { NameClaimResponse, SignedTermsResponse } from "@zkmoney/core/types"
 import type { AccountServiceClient } from "./accountServiceClient"
 import {
   accountServiceRefusal,

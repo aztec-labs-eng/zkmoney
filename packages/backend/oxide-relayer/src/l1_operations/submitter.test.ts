@@ -3,9 +3,9 @@ import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { TimeoutError } from '@aztec-labs/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
-import { OperationExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { NATIVE_ETH } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { buildSipaSweepOperation, MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+import { OperationExecutorAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { NATIVE_ETH } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { buildSipaSweepOperation, MULTICALL3_ADDRESS } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
   MAX_TRANSACTION_GAS,
@@ -13,9 +13,9 @@ import {
   SIMULATED_SENDER_BALANCE,
   UINT256_EXTRA_CALLDATA_GAS,
   WEI_PER_ETH,
-} from '@obsidion/app-client/l1_operation_quote.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
+} from '@zkmoney/app-client/l1_operation_quote.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
 
 import { describe, expect, it, type Mock, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -36,7 +36,7 @@ import {
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
 import type { SentL1Tx } from '../l1/l1_tx_queue.js';
 import { fixedPriceOracle } from '../price_oracle/fixed_price_oracle.js';
-import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
+import type { PriceOracle } from '@zkmoney/app-client/price_oracle/price_oracle.js';
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';

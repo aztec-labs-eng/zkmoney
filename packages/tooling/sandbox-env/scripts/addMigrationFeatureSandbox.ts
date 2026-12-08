@@ -6,20 +6,20 @@
  * by its `variables.sourcePortal`.
  *
  * Usage:
- *   pnpm --filter @obsidion/sandbox-env oxide:sandbox:migration-feature --source-portal <portal>
+ *   pnpm --filter @zkmoney/sandbox-env oxide:sandbox:migration-feature --source-portal <portal>
  *     [--destination-portal <portal>] [--fund <amount>] [--profit <amount>] [--max <amount>] [--min <amount>]
  *     [--redeploy]
  */
 import { parseArgs } from "util"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
-import { findMigrationFeature, type DeploymentFeature } from "@obsidion/l1-contracts/migration.js"
+import { deployMigrationExecutor } from "@zkmoney/l1-contracts/deploy/deploy_migration_executor.js"
+import { findMigrationFeature, type DeploymentFeature } from "@zkmoney/l1-contracts/migration.js"
 import {
   DepositSubsidyAbi,
   MigrationSubsidyAbi,
   MintableTokenAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+} from "@zkmoney/l1-contracts/artifacts.js"
 import {
   formatUnits,
   getAddress,
@@ -32,7 +32,7 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 import { atomicWrite } from "./lib/atomicWrite.js"
-import { oxideManifestEntries } from "@obsidion/core/oxide"
+import { oxideManifestEntries } from "@zkmoney/core/oxide"
 import {
   newestPortal,
   readSandboxManifest,
@@ -62,7 +62,7 @@ const sameAddress = (a: unknown, b: string): boolean =>
   typeof a === "string" && a.toLowerCase() === b.toLowerCase()
 
 const HELP = `Usage:
-  pnpm --filter @obsidion/sandbox-env oxide:sandbox:migration-feature --source-portal <portal>
+  pnpm --filter @zkmoney/sandbox-env oxide:sandbox:migration-feature --source-portal <portal>
     [--destination-portal <portal>] [--fund <amount>] [--profit <amount>] [--max <amount>]
     [--min <amount>] [--redeploy]
 

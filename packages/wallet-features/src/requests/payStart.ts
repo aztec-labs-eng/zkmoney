@@ -1,5 +1,5 @@
 /** Where the pay page opens: its sheet for `request`, in place of the request a link names. */
-import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import type { RequestInlinePacket } from "@zkmoney/front-core/headless"
 import type { BridgeInStart } from "../deposit/depositStart"
 
 export interface PayStart {

@@ -1,6 +1,6 @@
-import * as actual from "@obsidion/front-core/headless"
+import * as actual from "@zkmoney/front-core/headless"
 import { BACKUP_OWNER, backupFixture } from "./backup-passkey"
-export * from "@obsidion/front-core/headless"
+export * from "@zkmoney/front-core/headless"
 
 /** The Passkeys sheet's identity read, answered from the open backup fixture: the account it resolves. */
 export const resolveOxideIdentity: typeof actual.resolveOxideIdentity = async (...args) => {

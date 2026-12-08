@@ -1,6 +1,6 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 
-import { decodePlainWithdrawalPayload } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
+import { decodePlainWithdrawalPayload } from '@zkmoney/l1-contracts/plain_withdrawal_executor.js';
 
 import { describe, expect, it } from 'vitest';
 

@@ -3,20 +3,20 @@
  * own portal domain, and its token service is pinned to its address.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   l1PublicClient,
   portalContract,
   type NodeGenerations,
   type PageChainConfig,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   detectHistoricDeployments,
   TokenService,
   type ObsidionAccount,
   type ObsidionWallet,
   type RegisteredTeeSigner,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address, PublicClient } from "viem"
 
 /** The nodes the profile names for retired portals' rollups, by lower-case portal. */

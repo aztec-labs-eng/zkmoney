@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({
   load: vi.fn(),
 }))
 
-const { generationAddresses } = await import("@obsidion/front-core")
+const { generationAddresses } = await import("@zkmoney/front-core")
 
 const V5_PORTAL = "0x" + "ab".repeat(20)
 const V5_NODE = "https://v5.rpc.example"

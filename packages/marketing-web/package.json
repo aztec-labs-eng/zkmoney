@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/marketing-web",
+  "name": "@zkmoney/marketing-web",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -11,9 +11,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@obsidion/config-client": "workspace:*",
-    "@obsidion/core": "workspace:*",
-    "@obsidion/sdk": "workspace:*",
+    "@zkmoney/config-client": "workspace:*",
+    "@zkmoney/core": "workspace:*",
+    "@zkmoney/sdk": "workspace:*",
     "viem": "2.57.1"
   },
   "devDependencies": {

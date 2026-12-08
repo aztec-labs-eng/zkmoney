@@ -13,7 +13,7 @@ import {
   type SyntheticEvent,
 } from "react"
 import { createPortal } from "react-dom"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, TopNavIconButton } from "@zkmoney/design-system"
 import { afterAnimations } from "./afterAnimations"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"

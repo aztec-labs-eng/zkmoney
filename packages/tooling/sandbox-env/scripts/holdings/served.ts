@@ -7,17 +7,17 @@ import {
   resolveVersion,
   toContractServiceConfig,
   type ConfigProfile,
-} from "@obsidion/config-client"
-import { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/config-client"
+import { Network } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   loadOxideDeployment,
   pinnedHoldings,
   type DeploymentHoldings,
   type OxideBridge,
   type OxideDeployment,
-} from "@obsidion/core/oxide"
-import type { ContractServiceConfig, OxideEnvProfile } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { ContractServiceConfig, OxideEnvProfile } from "@zkmoney/core/types"
 
 export interface Served {
   nodeUrl: string

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { SpendShape } from "@obsidion/sdk"
+import type { SpendShape } from "@zkmoney/sdk"
 import {
   payApprovals,
   planPreauthorizedMoves,

@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import {
   isPaylinkWindowNotOpenRevert,
   isPaylinkWindowRevert,

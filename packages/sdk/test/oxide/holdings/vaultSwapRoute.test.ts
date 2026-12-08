@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { ConversionKind, ExecutorHolding } from "@obsidion/core/oxide"
+import type { ConversionKind, ExecutorHolding } from "@zkmoney/core/oxide"
 import { getAddress } from "viem"
 import type { Address, Hex } from "viem"
 import {
@@ -23,7 +23,7 @@ import {
 import { readVaultMove } from "../../../src/oxide/holdings/moveBurns.js"
 import { buildVaultSwap, compileVaultSwap } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import type { VaultSwapArgs } from "../../../src/oxide/holdings/vaultSwapRoute.js"
-import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
+import { finalizationRequestCallFor } from "@zkmoney/app-client/withdrawal_finalization_request.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {

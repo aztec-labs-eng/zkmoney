@@ -1,10 +1,10 @@
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { signMessage } from "wagmi/actions"
-import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { ELIGIBILITY_SIGN_MESSAGE } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import { zeroAddress } from "viem"
-import type { PageIdentityConfig } from "@obsidion/front-core"
+import type { PageIdentityConfig } from "@zkmoney/front-core"
 import { iosSettings } from "../barretenberg"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
 

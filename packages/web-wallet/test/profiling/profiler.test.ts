@@ -273,7 +273,7 @@ describe("TEE signer interceptor", () => {
     }
   }
 
-  // Mirrors interceptors.ts wrapTeeSigner; the real one reaches through @obsidion/sdk, which
+  // Mirrors interceptors.ts wrapTeeSigner; the real one reaches through @zkmoney/sdk, which
   // pulls the whole wallet stack into a unit test.
   function wrapForTest(signer: any) {
     return new Proxy(signer, {

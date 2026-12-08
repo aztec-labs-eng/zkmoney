@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 
 vi.mock("@aztec-labs/aztec/deploy", () => ({ runDeployment: vi.fn() }))
 vi.mock("../src/fpc/bootstrapPasswordFpcForDeploy.js", () => ({

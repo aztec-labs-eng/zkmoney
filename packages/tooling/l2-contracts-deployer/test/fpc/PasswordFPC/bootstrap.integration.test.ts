@@ -21,21 +21,21 @@ import { Gas, GasFees, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { runDeployment } from "@aztec-labs/aztec/deploy"
-import { DepositContract } from "@obsidion/sdk"
+import { DepositContract } from "@zkmoney/sdk"
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
   L1_CHAIN_ID,
   L1_RPC_URL,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import { L1FeeJuicePortalManager, type L2AmountClaim } from "@aztec-labs/aztec.js/ethereum"
 import { waitForTx } from "@aztec-labs/aztec.js/node"
 import { BatchCall } from "@aztec-labs/aztec.js/contracts"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
-import { PasswordFPCBootstrapPaymentMethod, PasswordFPCPaymentMethod } from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import type { ObsidionWalletTest } from "@obsidion/sdk/test"
+import { PasswordFPCBootstrapPaymentMethod, PasswordFPCPaymentMethod } from "@zkmoney/sdk"
+import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import type { ObsidionWalletTest } from "@zkmoney/sdk/test"
 import { FeeJuiceBridgeHandler } from "../../../src/fpc/FeeJuiceBridgeHandler.js"
 import {
   fileBootstrapClaimStore,

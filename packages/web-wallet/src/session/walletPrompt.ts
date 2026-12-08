@@ -1,7 +1,7 @@
 /** The page's wallet request as a sheet renders it: the stall that offers a way back, and the refusal. */
 import { useState } from "react"
-import { memoryStore, WALLET_PROMPT_STALL_MS } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { memoryStore, WALLET_PROMPT_STALL_MS } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "./session"
 
 /** Read while nothing waits, so the page's clock ticks only during a wait. */

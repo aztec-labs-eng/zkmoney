@@ -1,4 +1,4 @@
-import type { ClaimFpcSubscriptionNote } from "@obsidion/sdk"
+import type { ClaimFpcSubscriptionNote } from "@zkmoney/sdk"
 
 /** The uses the current allowance has spent, by what spent them. */
 export interface AllowanceUsage {

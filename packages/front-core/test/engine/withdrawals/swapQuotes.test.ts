@@ -4,10 +4,10 @@
  * and the page is visible, closed when a simulation fails, and never shown for inputs the user has
  * moved past.
  */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { memoryStore } from "../../../src/engine/store/store"
 import { queries, type QueryState } from "../../../src/engine/runtime/query"
 import {

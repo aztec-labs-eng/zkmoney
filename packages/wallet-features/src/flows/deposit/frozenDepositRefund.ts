@@ -3,9 +3,9 @@
  * portal: the refund proof for that address's deposits alone, paid to an Ethereum address the user
  * picks. The user's L1 wallet submits it and pays the gas.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type { Address } from "viem"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying } from "@zkmoney/core/oxide"
 import {
   portalContract,
   refundedMoves,
@@ -16,8 +16,8 @@ import {
   type Page,
   type Session,
   type SipaDeposit,
-} from "@obsidion/front-core/headless"
-import type { FrozenRefundCandidate } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { FrozenRefundCandidate } from "@zkmoney/sdk"
 import {
   createWebMetadataMigration,
   type MigrationAuth,

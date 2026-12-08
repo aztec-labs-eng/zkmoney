@@ -4,8 +4,8 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { buildWithdrawalFinalizationCalldata as buildCalldata } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
-import { encodeExecutorRelayerPayload } from '@obsidion/l1-contracts/executor.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { encodeExecutorRelayerPayload } from '@zkmoney/l1-contracts/executor.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,

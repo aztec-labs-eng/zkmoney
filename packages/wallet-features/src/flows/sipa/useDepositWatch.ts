@@ -6,8 +6,8 @@ import {
   type Session,
   type SipaDeposit,
   type Task,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /** What the address holds, in fee-token units, and the token holding it once there is one. */
 export interface DepositWatch {

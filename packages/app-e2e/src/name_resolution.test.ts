@@ -2,11 +2,11 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { encodeResolve, resolveWithProof } from '@obsidion/l1-contracts/sipa_resolver.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
-import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
+import { encodeDepositIntentData } from '@zkmoney/l1-contracts/intent.js';
+import { predictSIPA } from '@zkmoney/l1-contracts/sipa_factory.js';
+import { encodeResolve, resolveWithProof } from '@zkmoney/l1-contracts/sipa_resolver.js';
+import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@zkmoney/resolver-lib/resolution.js';
+import { generateResolutionProof } from '@zkmoney/resolver-proof/index.js';
 import {
   type Hex,
   bytesToHex,

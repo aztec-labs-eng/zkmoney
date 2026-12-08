@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ReceiveCode } from "@obsidion/front-core/headless"
+import type { ReceiveCode } from "@zkmoney/front-core/headless"
 import {
   CODE_LIFETIME_MS,
   codeNeedsReplacing,

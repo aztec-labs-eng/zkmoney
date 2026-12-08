@@ -3,11 +3,11 @@ import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
-import type { RequestInlinePacket } from "@obsidion/front-core"
+import type { RequestInlinePacket } from "@zkmoney/front-core"
 import { shortL1Addr } from "../../../src/ui/parts/format"
-import type { LinkDeployment } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import type { LinkDeployment } from "@zkmoney/wallet-features/flows/requests/accountlessRequest"
 import { MAINNET_DAI, MAINNET_USDC } from "../../support/depositTokens"
-import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
+import * as copy from "@zkmoney/wallet-features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
 import { closeTestSession, pageRoot, openedTestSession } from "../../support/page"
 
@@ -40,8 +40,8 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
     capacity.mainnet ? mainnetTokens() : singleToken(L1_TOKEN, "TEST"),
   )
 })
-vi.mock("@obsidion/web-ds", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
+vi.mock("@zkmoney/design-system", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/design-system")>()),
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: ({

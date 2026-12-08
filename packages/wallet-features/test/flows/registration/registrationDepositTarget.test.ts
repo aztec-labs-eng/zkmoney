@@ -5,8 +5,8 @@
  * broadcast lands is still the target, withheld, never a case for the pending step's check.
  */
 import { describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import { createPace } from "@zkmoney/core/cadence"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import {
   createIdentity,
   createRegistrations,
@@ -24,7 +24,7 @@ import {
   type Page,
   type PendingRegistrationRecord,
   type WalletIdentity,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   owedRegistrationStore,
   selectDepositEntry,

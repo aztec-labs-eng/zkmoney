@@ -1,16 +1,16 @@
 // @vitest-environment node
 /** Guards: each failed sheet offers a way on that can work, and a way back. */
-import { backupRefused, type BackupAddOptions } from "@obsidion/passkey-web"
-import { BackupCredentialIdLengthError, BackupSetConflictError } from "@obsidion/sdk"
+import { backupRefused, type BackupAddOptions } from "@zkmoney/passkey-web"
+import { BackupCredentialIdLengthError, BackupSetConflictError } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import {
   backupFailure,
   stateFailure,
   type BackupFailure,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { failedSheet } from "@obsidion/wallet-features/backupPasskey/failedSheet"
-import { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupFailure"
+import type { BackupScreen } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import { failedSheet } from "@zkmoney/wallet-features/backupPasskey/failedSheet"
+import { WalletError } from "@zkmoney/core/errors"
 import { BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")

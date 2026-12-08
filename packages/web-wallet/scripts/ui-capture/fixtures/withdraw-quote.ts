@@ -1,6 +1,6 @@
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
-import * as actual from "@obsidion/front-core"
+import * as actual from "@zkmoney/front-core"
 import { fixtureState, pause } from "./control"
 export * from "./capacity"
 const RELAYER_TIP = 3n * 10n ** 18n

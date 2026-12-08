@@ -8,14 +8,14 @@ import {
   type Session,
   stashClaimLink,
   TICKET_SIGNUP_PREFIX,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   ticketActivation,
   ticketSignupCommitted,
   ticketSignupResumable,
-} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+} from "@zkmoney/wallet-features/flows/paylink/ticketContinuation"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+import { linkIdentity } from "@zkmoney/wallet-features/flows/paylink/linkIdentity"
 import { openTestSession } from "../../../support/session"
 import { SIPA, pendingRecord } from "../../../support/registrationFixtures"
 import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"

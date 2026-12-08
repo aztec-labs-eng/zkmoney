@@ -1,11 +1,11 @@
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import type { Network } from "@obsidion/core/constants"
+import type { Network } from "@zkmoney/core/constants"
 import {
   extractPinnedOxideEnvTuple,
   migrationSources,
   pinnedEntryPolicy,
-} from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, PublicClient } from "viem"
 
 /** The pinned entry's pointer plus the network, so the canonical entry passes the boot-time mainnet gate. */

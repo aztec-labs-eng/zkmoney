@@ -1,4 +1,4 @@
-# @obsidion/xmtp-bot
+# @zkmoney/xmtp-bot
 
 A Node CLI that acts as a persistent full counterparty for development: the web wallet can chat
 with it, send it tokens (which land as spendable balance), and exchange

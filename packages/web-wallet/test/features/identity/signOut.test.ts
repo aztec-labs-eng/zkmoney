@@ -6,7 +6,7 @@
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { browserHost } from "../../../src/app/browserHost"
-import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
+import { signOut } from "@zkmoney/wallet-features/flows/identity/signOut"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {

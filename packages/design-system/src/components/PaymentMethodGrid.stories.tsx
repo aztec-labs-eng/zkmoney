@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { PaymentMethodGrid } from "@obsidion/web-ds"
+import { PaymentMethodGrid } from "@zkmoney/design-system"
 
 const meta = {
   title: "Payments/PaymentMethodGrid",

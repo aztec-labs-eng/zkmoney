@@ -2,15 +2,15 @@
  * Where the card reads a donation link's total: the tier's config profile names the pinned oxide
  * deployment, whose withdrawal executors pay every donation out on Ethereum.
  */
-import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
-import type { Network } from "@obsidion/core/constants"
-import { loadOxideManifestTuple } from "@obsidion/core/oxide"
+import { fetchConfigProfile, resolveVersion } from "@zkmoney/config-client"
+import type { Network } from "@zkmoney/core/constants"
+import { loadOxideManifestTuple } from "@zkmoney/core/oxide"
 import {
   donationSource,
   donationTally,
   type DonationLink,
   type DonationTally,
-} from "@obsidion/sdk/donation"
+} from "@zkmoney/sdk/donation"
 import { createPublicClient, erc20Abi, http, type PublicClient } from "viem"
 
 /** The span most public RPCs allow one log read. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { pinnedOxideDeployment, type OxideDeploymentTable } from "@obsidion/core/oxide"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@zkmoney/l1-contracts/deposit_tokens.js"
+import { pinnedOxideDeployment, type OxideDeploymentTable } from "@zkmoney/core/oxide"
 import { depositRows, mainDepositTokenRoutes } from "../../src/oxide/depositTokenRoutes"
 
 const DAI = "0x00000000000000000000000000000000000000d1"

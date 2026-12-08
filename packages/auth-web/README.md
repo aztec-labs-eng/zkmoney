@@ -1,4 +1,4 @@
-# @obsidion/auth-web
+# @zkmoney/auth-web
 
 Static site served at `auth.zk.money` — the production WebAuthn Relying Party (RP) origin. Production passkeys are registered with `rpId = auth.zk.money` (`WEB_PASSKEY_RP_IDS.production` in `packages/core/src/constants/index.ts`), so this host must serve the file browsers fetch to validate related origins. The page itself is intentionally blank.
 

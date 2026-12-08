@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
-import type { ContractServiceConfig } from "@obsidion/core/types"
+import { Network } from "@zkmoney/core/constants"
+import type { ContractServiceConfig } from "@zkmoney/core/types"
 import { parseConfigProfile } from "../src/schema.js"
 import { toContractServiceConfig } from "../src/toContractServiceConfig.js"
 import { ConfigProfileError, resolveVersion } from "../src/client.js"

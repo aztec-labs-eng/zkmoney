@@ -1,11 +1,11 @@
 import { useState } from "react"
-import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
 import { useAnalytics } from "../../lib/analytics"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
 import { Modal } from "../parts/Modal"
-import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import { cancelRequestById } from "@zkmoney/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
-import copy from "@obsidion/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"
+import copy from "@zkmoney/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"
 
 /**
  * Cancel an unpaid request link. Nothing on chain is revoked: a minted link stays payable until it

@@ -1,7 +1,7 @@
 /** The keys a sponsored batch signs with, and whether they sign for an account. */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
+import type { AlphaAuthProvider, ObsidionAccount } from "@zkmoney/sdk"
 import {
   collectOnboardingKeys,
   sessionOwnsAccount,

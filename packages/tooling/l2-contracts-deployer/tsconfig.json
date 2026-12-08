@@ -1,5 +1,5 @@
 {
-  "extends": "@obsidion/lint-config/tsconfig.strict.json",
+  "extends": "@zkmoney/lint-config/tsconfig.strict.json",
   // Typecheck only: the scripts run from source through tsx. scripts/bridgeFeeJuice.ts carries
   // strict-mode errors, so it stays out of the include until they are fixed.
   "compilerOptions": {

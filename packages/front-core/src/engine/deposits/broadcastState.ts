@@ -1,6 +1,6 @@
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { bestEffort } from "@obsidion/core/errors"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import { isFailedSubmission } from "../../core/services/transactions/trackSubmission"
 import type { BroadcastTxState } from "./sipaBroadcasts"
 

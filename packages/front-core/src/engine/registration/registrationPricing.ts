@@ -1,6 +1,6 @@
 /** The reads that price a registration: the sweep fee and the deployment's schedule, both on L1. */
-import type { RegistrationSchedule } from "@obsidion/core/types"
-import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
+import { OxideSipaIntent, readDepositFee } from "@zkmoney/sdk"
 import { deploymentSipaRoute } from "../../oxide/sipaRoute"
 import type { RegistrationFacts } from "./registrationFacts"
 import { readRegistrationSchedule } from "./registrationTerms"

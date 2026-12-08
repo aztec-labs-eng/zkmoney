@@ -1,5 +1,5 @@
 // hermes-check: skipped until S9 -- ZKM-2271
-import type { QueryState } from "@obsidion/front-core/headless"
+import type { QueryState } from "@zkmoney/front-core/headless"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { getAddress, type Address } from "viem"
 

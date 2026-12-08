@@ -29,7 +29,7 @@ fi
 DIST="packages/web-wallet/dist"
 SOURCE_MAPS="packages/web-wallet/dist-source-maps"
 # hidden: the JavaScript names no map, so the published bytes are those of a build without maps.
-pnpm --filter @obsidion/web-wallet build --sourcemap hidden
+pnpm --filter @zkmoney/web-wallet build --sourcemap hidden
 rm -rf "${SOURCE_MAPS}"
 while IFS= read -r -d '' map; do
   mkdir -p "${SOURCE_MAPS}/$(dirname "${map#"${DIST}/"}")"

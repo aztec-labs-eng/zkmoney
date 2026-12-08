@@ -4,7 +4,7 @@
  * and store write belong to front-core's `runSipaRecovery` and are covered there — here it is a
  * fake, so what these tests assert is the wiring.
  */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
@@ -14,7 +14,7 @@ import {
   sipaDepositTransition,
   type SipaDeposit,
   type SipaDepositEvent,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { LIMIT_USD } from "../../../support/publicLimit"
 import { closeTestSession } from "../../../support/page"
 const pace = createPace()
@@ -38,12 +38,12 @@ vi.mock("../../../../src/platform/desktopBridge", () => ({
   ...bridge,
 }))
 
-const { recoverSipaDeposit } = await import("@obsidion/wallet-features/flows/deposit/sipaRecovery")
+const { recoverSipaDeposit } = await import("@zkmoney/wallet-features/flows/deposit/sipaRecovery")
 const { desktopBridgeChannel, injectedWalletChannel } = await import(
   "../../../../src/session/l1ExitChannels"
 )
-type L1ExitStage = import("@obsidion/front-core").L1ExitStage
-const { unsweepableCopy } = await import("@obsidion/wallet-features/deposit/unsweepableCopy")
+type L1ExitStage = import("@zkmoney/front-core").L1ExitStage
+const { unsweepableCopy } = await import("@zkmoney/wallet-features/deposit/unsweepableCopy")
 afterEach(closeTestSession)
 
 const NOW = 1_700_000_000_000

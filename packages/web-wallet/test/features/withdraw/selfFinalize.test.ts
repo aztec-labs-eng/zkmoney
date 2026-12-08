@@ -4,7 +4,7 @@
  * channels — including that the desktop one asks for no address, because the burn already named
  * the recipient.
  */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../support/page"
@@ -17,7 +17,7 @@ import {
   createWithdrawals,
   type WithdrawalRecord,
   type Withdrawals,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 const pace = createPace()
 
 const PORTAL = `0x${"cc".repeat(20)}` as Address
@@ -43,8 +43,8 @@ vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
   ...l1Clients,
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   buildWithdrawFinalizationCall: sdk.buildWithdrawFinalizationCall,
 }))
 vi.mock("../../../src/platform/desktopBridge", () => bridge)
@@ -53,9 +53,9 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   l1Transport: () => () => ({ request: async () => null }),
 }))
 
-const { WithdrawFinalizationError } = await import("@obsidion/sdk")
+const { WithdrawFinalizationError } = await import("@zkmoney/sdk")
 const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal } = await import(
-  "@obsidion/wallet-features/flows/withdraw/selfFinalize"
+  "@zkmoney/wallet-features/flows/withdraw/selfFinalize"
 )
 
 const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({

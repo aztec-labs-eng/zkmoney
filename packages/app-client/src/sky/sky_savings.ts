@@ -1,13 +1,13 @@
 // TS surface of the experimental Sky savings escrow for the clients and the tests. Its ABIs come from the
 // `@oxide/l1-contracts` generator targets, the experiment's hook in that package.
-import { SkyEscrowFactoryAbi } from '@obsidion/l1-contracts/abis/SkyEscrowFactory.js';
-import { assertRecoveryCommitment, predictEscrowAddressLocally } from '@obsidion/l1-contracts/escrow.js';
+import { SkyEscrowFactoryAbi } from '@zkmoney/l1-contracts/abis/SkyEscrowFactory.js';
+import { assertRecoveryCommitment, predictEscrowAddressLocally } from '@zkmoney/l1-contracts/escrow.js';
 
 import { type Address, type Hex, type PublicClient, encodeAbiParameters, encodeFunctionData } from 'viem';
 
-export { SkyEscrowAbi } from '@obsidion/l1-contracts/abis/SkyEscrow.js';
-export { SkyEscrowFactoryAbi } from '@obsidion/l1-contracts/abis/SkyEscrowFactory.js';
-export { SkyWithdrawalExecutorAbi } from '@obsidion/l1-contracts/abis/SkyWithdrawalExecutor.js';
+export { SkyEscrowAbi } from '@zkmoney/l1-contracts/abis/SkyEscrow.js';
+export { SkyEscrowFactoryAbi } from '@zkmoney/l1-contracts/abis/SkyEscrowFactory.js';
+export { SkyWithdrawalExecutorAbi } from '@zkmoney/l1-contracts/abis/SkyWithdrawalExecutor.js';
 
 /** `SkyEscrow`'s routes: which portal the escrow deposits into. */
 export enum SkyRoute {

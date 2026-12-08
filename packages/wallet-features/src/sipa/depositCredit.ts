@@ -1,4 +1,4 @@
-import type { DepositTokenOption } from "@obsidion/front-core/headless"
+import type { DepositTokenOption } from "@zkmoney/front-core/headless"
 import copy from "./depositCredit.copy"
 
 /**

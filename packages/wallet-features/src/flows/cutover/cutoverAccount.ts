@@ -1,4 +1,4 @@
-import { isLogoutBlockedByRegistration, type Session } from "@obsidion/front-core/headless"
+import { isLogoutBlockedByRegistration, type Session } from "@zkmoney/front-core/headless"
 import { logout } from "../identity/logout"
 
 /** What the pill's menu signs out with: held behind its own ask while a registration lands. */

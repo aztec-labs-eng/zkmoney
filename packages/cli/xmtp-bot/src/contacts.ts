@@ -9,7 +9,7 @@ import type {
   Contacts,
   IStorageAdapter,
   RegistryTagResolution,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { HandshakeInlinePacket } from "./handshake.ts"
 import { log } from "./log.ts"
 

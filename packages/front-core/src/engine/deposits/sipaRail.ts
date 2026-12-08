@@ -6,7 +6,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { Address } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   BroadcasterContract,
   ContractService,
@@ -15,7 +15,7 @@ import {
   sipaNullifierHidingKey,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   deriveBootstrapKey,
   deriveSelfSipaKey,

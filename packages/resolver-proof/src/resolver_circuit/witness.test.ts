@@ -1,8 +1,8 @@
 import type { InputMap } from '@aztec-foundation/noir-noir_js';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
+import { secp256k1 } from '@zkmoney/resolver-lib/libsecp256k1.js';
+import { Secp256k1Point } from '@zkmoney/resolver-lib/secp256k1_point.js';
 
 import { describe, expect, it } from 'vitest';
 

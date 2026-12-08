@@ -3,8 +3,8 @@
  * stored zero that may renew blocks nothing.
  */
 import { describe, expect, it } from "vitest"
-import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core/headless"
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import { deriveAllowanceState, type AllowanceSnapshot } from "@zkmoney/front-core/headless"
+import type { ClaimFpcAllowance } from "@zkmoney/sdk"
 import {
   allowanceRowValue,
   formatPeriod,

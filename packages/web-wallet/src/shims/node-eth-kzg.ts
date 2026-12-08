@@ -6,7 +6,7 @@
  * `getBytesPerBlob`/`getBytesPerCommitment`; the context class fails loudly
  * if a runtime path ever reaches actual KZG computation.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 
 export const BYTES_PER_FIELD_ELEMENT = 32
 export const BYTES_PER_BLOB = 4096 * BYTES_PER_FIELD_ELEMENT // 131072

@@ -4,7 +4,7 @@
  * anvil runs it: the same sends, mines, drops and replacements answer the same reads on both.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { startL1Sim } from "@obsidion/l1-sim"
+import { startL1Sim } from "@zkmoney/l1-sim"
 import {
   createPublicClient,
   createTestClient,
@@ -19,8 +19,8 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { deployContract } from "@obsidion/l1-contracts/deploy/index.js"
-import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
+import { deployContract } from "@zkmoney/l1-contracts/deploy/index.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@zkmoney/l1-contracts/artifacts.js"
 import { FakeTransferNode, type TransferNodeClient, type TransferSend } from "./fakeTransferNode"
 
 const sender = privateKeyToAccount(

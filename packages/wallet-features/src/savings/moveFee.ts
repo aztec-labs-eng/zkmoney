@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { SavingsDirection, SavingsPosition } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import type { SavingsDirection, SavingsPosition } from "@zkmoney/front-core/headless"
 
 /** The tips a quote refused for exceeding the burn, in the burn's units. */
 export const tipsOf = (err: unknown): bigint | undefined =>

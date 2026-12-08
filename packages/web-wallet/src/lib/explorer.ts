@@ -1,5 +1,5 @@
-import { l2ExplorerTxEffectsBase } from "@obsidion/front-core"
-import type { Network } from "@obsidion/sdk"
+import { l2ExplorerTxEffectsBase } from "@zkmoney/front-core"
+import type { Network } from "@zkmoney/sdk"
 
 /** Public explorers: the L1s and the bridge's origin chains. Local anvil has none. */
 const EXPLORERS: Record<number, string> = {

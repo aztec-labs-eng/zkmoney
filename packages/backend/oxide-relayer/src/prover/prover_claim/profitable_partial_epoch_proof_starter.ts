@@ -7,12 +7,12 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type {
   ClaimProverTipsGasModel,
   SubmitEpochProofGasModel,
-} from '@obsidion/app-client/partial_epoch_proof_profit.js';
+} from '@zkmoney/app-client/partial_epoch_proof_profit.js';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import type { PublicClient } from 'viem';
 
-import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
+import type { PriceOracle } from '@zkmoney/app-client/price_oracle/price_oracle.js';
 import { PartialEpochProofStarter } from '../partial_epoch_proof_starter/index.js';
 import { type EarlySubmitPolicy, ProfitablePartialEpochPolicy } from '../profitable_partial_epoch_policy/index.js';
 import { ProverClaimDiscoveryAdaptor } from './adaptor.js';

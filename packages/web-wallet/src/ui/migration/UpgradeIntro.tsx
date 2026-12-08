@@ -1,10 +1,10 @@
-import { GradientText, Icon } from "@obsidion/web-ds"
+import { GradientText, Icon } from "@zkmoney/design-system"
 import badge from "../../assets/migration/upgrade-badge.webp"
 import {
   openMigrationDialog,
   useUpgradeStatus,
-} from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { keepOpenCopy, upgradeBannerCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+} from "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
+import { keepOpenCopy, upgradeBannerCopy } from "@zkmoney/wallet-features/migration/upgradeCopy"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
 import "./migration.css"
 

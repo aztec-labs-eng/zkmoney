@@ -15,8 +15,8 @@
  * Its first published balance reaches `firstBalance`; its first pass to reach head, `historyAtHead`.
  */
 
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { type WalletBalanceRead, type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
+import { type WalletBalanceRead, type WalletSyncSource, TokenActionEnum } from "@zkmoney/sdk"
 import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { ReadonlyStore } from "../../../engine/store/store"

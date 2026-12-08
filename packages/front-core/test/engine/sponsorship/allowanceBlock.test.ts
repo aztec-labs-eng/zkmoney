@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** Whether the allowance proves a sponsored action cannot be sent. A stored zero that may renew proves nothing. */
 import { describe, expect, it } from "vitest"
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import type { ClaimFpcAllowance } from "@zkmoney/sdk"
 import { deriveAllowanceState } from "../../../src/core/sponsorship/allowanceState"
 import type { AllowanceSnapshot } from "../../../src/core/sponsorship/allowanceStore"
 import { allowanceProvesBlock } from "../../../src/engine/sponsorship/allowanceBlock"

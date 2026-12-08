@@ -25,8 +25,8 @@ import { type Hex, encodeAbiParameters, keccak256 } from "viem"
 import {
   encodeRegistrationIntentData,
   encodeRegistrationRecord,
-} from "@obsidion/l1-contracts/intent.js"
-import type { RegistrationIntent, UserRecord } from "@obsidion/core/types"
+} from "@zkmoney/l1-contracts/intent.js"
+import type { RegistrationIntent, UserRecord } from "@zkmoney/core/types"
 
 /** The identity slice the controller decodes and the owner's consent signature covers. */
 export function encodeUserRecord(owner: Hex, nameHash: Hex, record: UserRecord): Hex {

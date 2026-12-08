@@ -4,8 +4,8 @@
  * pool and derives on an answer the case holds. Its refusals run against the real source too.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   createSipaDeposits,
   fixed,
@@ -15,18 +15,18 @@ import {
   service,
   type SipaDeposit,
   type SipaKeys,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type { Address } from "viem"
 import type { ErrorModalPayload } from "../../../src/errors/errorModal"
 import { onReported } from "../../support/errors"
-import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
+import { openDepositHandOutFlow } from "@zkmoney/wallet-features/flows/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,
   type SipaAddresses,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+} from "@zkmoney/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig, testPlatform } from "../../support/page"
 import { answered } from "../../support/query"
-import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { DepositAddress } from "@zkmoney/wallet-features/sipa/depositTarget"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address

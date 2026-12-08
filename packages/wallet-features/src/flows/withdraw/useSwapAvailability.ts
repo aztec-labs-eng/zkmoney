@@ -4,7 +4,7 @@ import {
   swapManifestRead,
   type Page,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { useOxideTuple } from "./useOxideTuple"
 
 /** What the hooks read of the front's page: its config and its manifest tuple. */

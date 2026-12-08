@@ -3,9 +3,9 @@ import { Fragment, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import type { Address } from "viem"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
-import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useActionState } from "@zkmoney/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@zkmoney/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
 import {
   requestAmountBucket,
   accountContacts,
@@ -16,11 +16,11 @@ import {
   selectContactChat,
   updateSavedL1WalletContact,
   type SipaDeposit,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
-import { resolveAssetConstants } from "@obsidion/front-core/assets"
-import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
+import { resolveAssetConstants } from "@zkmoney/front-core/assets"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@zkmoney/sdk"
 import {
   GlassCircleButton,
   GradientInitialAvatar,
@@ -31,7 +31,7 @@ import {
   TextField,
   TwoPartyAmountCard,
   avatarColors,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../parts/hooks"
@@ -40,20 +40,20 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
-import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
+import { peerRows } from "@zkmoney/wallet-features/flows/feedSources"
 import { useFeed } from "../useFeed"
 import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../../contacts/ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
-import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
+import { readsBridgeFills } from "@zkmoney/wallet-features/flows/bridgeFillDetectors"
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../parts/activityView"
 import {
   chatContactOf,
   chatMessageOf,
   type ChatMessage,
-} from "@obsidion/wallet-features/contacts/contactChat"
+} from "@zkmoney/wallet-features/contacts/contactChat"
 import {
   addressKindLabel,
   contactDetail,
@@ -63,29 +63,29 @@ import {
   l2ContactHeader,
   l2ContactLabel,
   removeIdentityOf,
-} from "@obsidion/wallet-features/contacts/contactsView"
+} from "@zkmoney/wallet-features/contacts/contactsView"
 import {
   declineRequestById,
   resolveXmtpAddress,
-} from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { requestBroadcaster } from "@obsidion/wallet-features/flows/contacts/inbox"
-import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
-import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
+} from "@zkmoney/wallet-features/flows/contacts/requestActions"
+import { requestBroadcaster } from "@zkmoney/wallet-features/flows/contacts/inbox"
+import remindCopy from "@zkmoney/wallet-features/contacts/remind.copy"
+import { useRemind } from "@zkmoney/wallet-features/flows/contacts/useRemind"
 import {
   announceOutgoingRequest,
   newOutgoingRequest,
-} from "@obsidion/wallet-features/flows/contacts/requestFlow"
+} from "@zkmoney/wallet-features/flows/contacts/requestFlow"
 import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
-import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
-import { saveUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
+import { recipientNotUpgradedCopy } from "@zkmoney/wallet-features/migration/upgradeCopy"
+import { useRecipientUpgraded } from "@zkmoney/wallet-features/flows/contacts/useRecipientUpgraded"
+import { saveUnsavedContact } from "@zkmoney/wallet-features/flows/contacts/unsavedContact"
 import {
   contactLookupFlowDeps,
   openContactLookupFlow,
-} from "@obsidion/wallet-features/flows/contacts/contactLookupFlow"
+} from "@zkmoney/wallet-features/flows/contacts/contactLookupFlow"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
-import copy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
+import copy from "@zkmoney/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { useScreenFlow } from "../../parts/useScreenFlow"

@@ -9,9 +9,9 @@ import {
   type Session,
   type OnboardingKeys,
   STAGE_NOTHING,
-} from "@obsidion/front-core/headless"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
-import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
+import type { ObsidionAccount, ObsidionWallet } from "@zkmoney/sdk"
 import {
   openRegistration,
   registrationTagConfirmed,

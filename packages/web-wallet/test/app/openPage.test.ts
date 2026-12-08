@@ -1,7 +1,7 @@
 /** One config and one set of reads per page: every session reads what ContractService was built from. */
 import { expect, it, vi } from "vitest"
-import { valueOf, type BridgeInProvider } from "@obsidion/front-core"
-import { createPace } from "@obsidion/core/cadence"
+import { valueOf, type BridgeInProvider } from "@zkmoney/front-core"
+import { createPace } from "@zkmoney/core/cadence"
 import { openPage, pageSessionDeps } from "../../src/app/sessionDeps"
 import { namespaceOf } from "../../src/session/session"
 import { sandboxBoot } from "../support/seedBootConfig"

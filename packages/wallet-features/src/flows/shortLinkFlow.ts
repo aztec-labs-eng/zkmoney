@@ -6,7 +6,7 @@ import {
   type QueryState,
   type ReadonlyStore,
   type Ready,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 export interface ShortLinkInputs {
   /** Opens the full fragment the short link stands for. */

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { useState } from "react"
-import { GradientToggle } from "@obsidion/web-ds"
+import { GradientToggle } from "@zkmoney/design-system"
 
 const meta = {
   title: "Buttons/GradientToggle",

@@ -5,7 +5,7 @@
  */
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { formatUnits } from "viem"
-import type { SipaProcessingState, SipaSweepBlocker } from "@obsidion/front-core/headless"
+import type { SipaProcessingState, SipaSweepBlocker } from "@zkmoney/front-core/headless"
 import processingReasonCopy from "./processingReason.copy"
 
 export interface ProcessingCopy {

@@ -3,8 +3,8 @@
  * auth service once it holds the master secret.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { WalletError } from "@obsidion/core/errors"
-import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
+import { WalletError } from "@zkmoney/core/errors"
+import type { AlphaAuthProvider, ObsidionAccount } from "@zkmoney/sdk"
 import { pubkeyHexFrom } from "../../oxide/oxideWebAuthn"
 
 export interface OnboardingKeys {

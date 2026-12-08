@@ -1,5 +1,5 @@
-import { CctpFinality } from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
-import type { NO_TOKEN, Step, cctpSteps } from '@obsidion/l1-contracts/multi_step/index.js';
+import { CctpFinality } from '@zkmoney/l1-contracts/cctp_bridge_on_withdraw.js';
+import type { NO_TOKEN, Step, cctpSteps } from '@zkmoney/l1-contracts/multi_step/index.js';
 
 import { type Address, isAddressEqual } from 'viem';
 

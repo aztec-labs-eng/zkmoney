@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { floorExceedsAsk, termsUnpriced, type AskRules } from "./registrationAsk"
 
 /**

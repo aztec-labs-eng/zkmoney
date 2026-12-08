@@ -24,7 +24,7 @@ import type {
   FetchFunction,
   OxideEnvProfile,
   OxideEnvTuple,
-} from "@obsidion/core/types"
+} from "@zkmoney/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))

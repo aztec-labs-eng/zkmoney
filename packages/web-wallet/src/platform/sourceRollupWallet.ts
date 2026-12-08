@@ -4,12 +4,12 @@ import {
   ObsidionWallet,
   type AlphaAuthProvider,
   type ObsidionAccount,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./barretenberg"
-import type { SourceChainKeys } from "@obsidion/front-core"
-import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
-import { createPxeStore } from "@obsidion/front-core/opfs"
+import type { SourceChainKeys } from "@zkmoney/front-core"
+import { rootSigner } from "@zkmoney/wallet-features/flows/identity/rootSigner"
+import { createPxeStore } from "@zkmoney/front-core/opfs"
 
 export interface SourceRollupWallet {
   wallet: ObsidionWallet

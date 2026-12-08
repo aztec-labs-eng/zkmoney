@@ -16,9 +16,9 @@ import {
   type FundingRecovery,
   type WithdrawalRecord,
   withdrawalWait,
-} from "@obsidion/front-core"
-import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
-import { displayTokenSymbol } from "@obsidion/core/constants"
+} from "@zkmoney/front-core"
+import { WITHDRAWAL_PHASE_COPY } from "@zkmoney/wallet-features/withdraw/withdrawalPhase"
+import { displayTokenSymbol } from "@zkmoney/core/constants"
 import { formatUnits } from "viem"
 import {
   GradientText,
@@ -26,27 +26,27 @@ import {
   PrimaryGradientButton,
   STATUS_STYLE,
   type StatusBadgeStyle,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { useSession } from "../../session/session"
 import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
-import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
-import { migrationAmounts } from "@obsidion/front-core"
+import backupFunding from "@zkmoney/wallet-features/withdraw/backupFunding.copy"
+import { migrationAmounts } from "@zkmoney/front-core"
 import { TabLine } from "../operations/TabLine"
-import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
+import { waitingNote } from "@zkmoney/wallet-features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
-} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+} from "@zkmoney/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
-import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { bridgeTokenLabel } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
 import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../parts/ActivityRow.copy"
 import { l1Links, whenLabel } from "../parts/detailRows"
-import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
-import chainsCopy from "@obsidion/wallet-features/chains.copy"
+import copy from "@zkmoney/wallet-features/withdraw/WithdrawalDetailModal.copy"
+import chainsCopy from "@zkmoney/wallet-features/chains.copy"
 import { fmt } from "../../lib/fmt"
 import { tokenAmount, usdFigure } from "../parts/format"
 import { L1AddressLabel } from "../parts/L1AddressLabel"

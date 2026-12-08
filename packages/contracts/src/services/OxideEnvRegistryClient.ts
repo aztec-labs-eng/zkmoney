@@ -1,14 +1,14 @@
-import type { FetchFunction, OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
+import type { FetchFunction, OxideEnvProfile, OxideEnvTuple } from "@zkmoney/core/types"
 
 // The canonical manifest validator + extractor live in the leaf package
-// (@obsidion/core/oxide), which carries zero @aztec/* weight, so strict
+// (@zkmoney/core/oxide), which carries zero @aztec/* weight, so strict
 // full-tuple consumers can share one copy. Re-exported here for consumers that
 // import them from this module.
 import {
   type ExtractOxideEnvTupleOptions,
   OxideManifestValidationError,
   extractPinnedOxideEnvTuple,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 
 export { OxideManifestValidationError, extractPinnedOxideEnvTuple }
 

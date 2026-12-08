@@ -13,7 +13,7 @@ const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFp
     registerSponsorFpc: vi.fn(),
     hasClaimFpcSubscription: vi.fn(),
   }))
-async function sdkMock(importOriginal: () => Promise<typeof import("@obsidion/sdk")>) {
+async function sdkMock(importOriginal: () => Promise<typeof import("@zkmoney/sdk")>) {
   return {
     ...(await importOriginal()),
     loadClaimFpcPolicy,
@@ -22,12 +22,12 @@ async function sdkMock(importOriginal: () => Promise<typeof import("@obsidion/sd
     hasClaimFpcSubscription,
   }
 }
-vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: claimSponsorship takes no ClaimFPC seam; as claimSponsorContext.test.ts
+vi.mock("@zkmoney/sdk", sdkMock) // debt-check-ignore: claimSponsorship takes no ClaimFPC seam; as claimSponsorContext.test.ts
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { KIND_BY_ANY, RAIL_REGISTERED } from "@obsidion/sdk"
-import { claimSponsorContext } from "@obsidion/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { KIND_BY_ANY, RAIL_REGISTERED } from "@zkmoney/sdk"
+import { claimSponsorContext } from "@zkmoney/front-core"
 import { fakeReads } from "../../support/fakeReads"
 import { selfPayingSession } from "../../support/sponsors"
 

@@ -1,11 +1,11 @@
 /** A rotation broadcast over records that do not read waits for a reload; it never fails or ends. */
 import { describe, expect, it } from "vitest"
-import { memoryBackend, type BackupRotations, type BroadcastJobOf } from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import { memoryBackend, type BackupRotations, type BroadcastJobOf } from "@zkmoney/front-core"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import {
   rotationExecutor,
   type ExecutorSession,
-} from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
+} from "@zkmoney/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
 import { OWNER, SIPA, signedRecord, testRotations, word } from "../../support/backupAdd"
 
 const job = {

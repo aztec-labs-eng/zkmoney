@@ -16,7 +16,7 @@ import { hmac } from "@noble/hashes/hmac"
 import { sha256 } from "@noble/hashes/sha2"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
+import type { AuthKeyEntry } from "@zkmoney/l1-contracts/account.js"
 import { type Address, type Hex, bytesToHex, concat, getAddress, hexToBytes } from "viem"
 import type { NoticeboardPost } from "../noticeboard/noticeboard.js"
 

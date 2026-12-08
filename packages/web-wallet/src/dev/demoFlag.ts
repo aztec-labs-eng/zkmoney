@@ -8,7 +8,7 @@
  * guarded here to `false` and drops the demo chunk entirely.
  */
 
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
 import { createContext, useContext } from "react"
 import { tabStash } from "../platform/storage/tabStash"
 import scenarios from "./demoScenarios.json"

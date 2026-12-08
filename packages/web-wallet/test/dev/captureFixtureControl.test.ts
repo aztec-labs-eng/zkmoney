@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import type { PortalCapacityState } from "@obsidion/front-core"
+import type { PortalCapacityState } from "@zkmoney/front-core"
 
 const demo = { enabled: true }
 const { captureDemo, fixtureState } = await import("../../scripts/ui-capture/fixtures/control")
@@ -41,7 +41,7 @@ it("explicitly disables a latched fixture and rejects unknown controls", () => {
 
 it("clears: the bucket is empty until a capacity Check again, then full and newer under a frozen clock", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-01T12:00:00Z"))
-  const { portalCapacityKey } = await import("@obsidion/front-core")
+  const { portalCapacityKey } = await import("@zkmoney/front-core")
   const { depositCapacityStore } = await import("../../scripts/ui-capture/fixtures/capacity")
   history.replaceState(null, "", "/?demo=activity&flowFixture=success&capacityFixture=clears")
   const store = depositCapacityStore(

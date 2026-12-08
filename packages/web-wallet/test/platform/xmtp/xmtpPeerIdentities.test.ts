@@ -6,7 +6,7 @@ import {
   memoryBackend,
   openDatabase,
   type RequestReceiverLike,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { WebXmtpClient } from "../../../src/platform/xmtp/WebXmtpClient"
 
 const messagingIdentity = {

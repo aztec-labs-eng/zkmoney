@@ -1,7 +1,7 @@
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
+import { waitForSandboxL1ToL2Message } from "@zkmoney/sdk"
 import { MockNitroValidatorAbi, TeeRegistryAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { TeeRegistryContract } from "@oxide/l1-contracts/tee_registry.js"
 import { fetchUnverifiedAttestation } from "@oxide/oxide-client/enclave_transport.js"

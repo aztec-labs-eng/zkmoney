@@ -3,11 +3,11 @@
  * visitor to the landing to sign up and keeps the link for the account; a short link waits for the
  * wallet, which looks it up.
  */
-import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import { encodeLinkFragment, LinkKind } from "@zkmoney/sdk"
 import { act, StrictMode } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it } from "vitest"
-import { peekClaimStash } from "@obsidion/front-core"
+import { peekClaimStash } from "@zkmoney/front-core"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { PreBootLayer } from "../../src/ui/shell/PreBootLayer"
 import { pageRoot, testPage } from "../support/page"

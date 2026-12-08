@@ -3,8 +3,8 @@
  * A page's resolver-operator records: one read per chain, registry and deployment start, kept 5
  * minutes, saved with the block it reached so a later read scans only past it.
  */
-import { createPace } from "@obsidion/core/cadence"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { createPace } from "@zkmoney/core/cadence"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, PublicClient } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openDatabase, type Database } from "../../src/engine/store/database"

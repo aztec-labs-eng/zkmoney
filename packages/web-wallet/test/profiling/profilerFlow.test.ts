@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import type { ContractServiceFactory, ObsidionWallet } from "@obsidion/sdk"
-import { createPageWallet } from "@obsidion/front-core"
+import type { ContractServiceFactory, ObsidionWallet } from "@zkmoney/sdk"
+import { createPageWallet } from "@zkmoney/front-core"
 import { Profiler, openProfilerFlow } from "../../src/profiling"
 import type { WebWalletConfig } from "../../src/config/env"
 import { sandboxConfig } from "../support/seedBootConfig"

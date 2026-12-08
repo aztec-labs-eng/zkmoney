@@ -10,7 +10,7 @@ import {
   type TransactionSerializable,
 } from "viem"
 
-import { createKmsAccount } from "@obsidion/service-runtime/signers/kmsAccount"
+import { createKmsAccount } from "@zkmoney/service-runtime/signers/kmsAccount"
 import { OperatorSigner } from "../../src/signers/OperatorSigner.js"
 
 // What the fake KMS answers; each test starts from a valid secp256k1 signing key.

@@ -1,7 +1,7 @@
 // The cases every `MoveRoutes` implementation passes.
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { decodeWithdrawalMemo } from "@obsidion/sdk"
+import { decodeWithdrawalMemo } from "@zkmoney/sdk"
 import { isAddressEqual, type Address, type Hash, type Hex } from "viem"
 import { expect, it } from "vitest"
 import type {

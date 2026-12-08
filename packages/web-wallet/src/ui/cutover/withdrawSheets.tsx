@@ -1,9 +1,9 @@
 /** The withdrawal's sheets: the destination (Figma 392:2145) and the review (392:2317, 392:3064, 400:1998). */
 import type { ReactNode } from "react"
 import { isAddress } from "viem"
-import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextField } from "@zkmoney/design-system"
 import { ScreeningNotice, type useScreenedAddress } from "../parts/screening"
-import { destinationCopy, reviewCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import { destinationCopy, reviewCopy } from "@zkmoney/wallet-features/cutover/cutoverCopy"
 import {
   Badge,
   Banner,

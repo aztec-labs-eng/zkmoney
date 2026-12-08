@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The page's Across escrow factory, over the profile's exit its composition root hands the chain. */
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import {
   DEMO_ACROSS_EXIT,
   DEMO_OXIDE_DEPLOYMENT,

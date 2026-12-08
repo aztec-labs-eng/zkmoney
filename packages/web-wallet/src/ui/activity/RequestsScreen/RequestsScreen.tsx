@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { selectRequests } from "@obsidion/front-core"
-import { GradientText, Icon } from "@obsidion/web-ds"
+import { selectRequests } from "@zkmoney/front-core"
+import { GradientText, Icon } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow } from "../ActivityRow/ActivityRow"
@@ -12,7 +12,7 @@ import {
   useNonContactInbox,
 } from "../../requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
-import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
+import copy from "@zkmoney/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
 import styles from "./RequestsScreen.module.css"
 
 type Box = "sent" | "received"

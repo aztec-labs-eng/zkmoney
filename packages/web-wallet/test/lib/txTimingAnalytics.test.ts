@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../support/demo"
-import { benchmarkRegistry, readTimingBenchFlag, setTimingBenchFlag } from "@obsidion/sdk"
-import type { BenchmarkSample } from "@obsidion/core/types"
+import { benchmarkRegistry, readTimingBenchFlag, setTimingBenchFlag } from "@zkmoney/sdk"
+import type { BenchmarkSample } from "@zkmoney/core/types"
 import { stubProvingDevice } from "../support/provingDevice"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")

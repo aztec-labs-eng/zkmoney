@@ -1,4 +1,4 @@
-import type { Pace } from "@obsidion/core/cadence"
+import type { Pace } from "@zkmoney/core/cadence"
 import { DefaultWaitOpts, type WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { TimeoutError } from "@aztec-labs/foundation/error"

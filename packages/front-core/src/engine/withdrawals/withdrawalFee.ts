@@ -1,11 +1,11 @@
 import { requireTupleField } from "../registration/registrationFacts"
 import type { QueryEntry } from "../runtime/query"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   assertExecutorServesPortal,
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address } from "viem"
 
 /** The page's read of the withdrawal executor at an address. */

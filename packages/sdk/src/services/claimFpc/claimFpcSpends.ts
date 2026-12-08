@@ -9,7 +9,7 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import type { NotesFilter } from "@aztec-labs/pxe/client/lazy"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
-import { OxideTokenContract } from "@obsidion/contracts"
+import { OxideTokenContract } from "@zkmoney/contracts"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 

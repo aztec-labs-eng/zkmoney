@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import { type PasskeyRefusalCode, WalletError } from "@obsidion/core/errors"
+import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@zkmoney/core/constants"
+import { type PasskeyRefusalCode, WalletError } from "@zkmoney/core/errors"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"

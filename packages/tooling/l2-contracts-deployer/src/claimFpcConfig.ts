@@ -51,14 +51,14 @@ import {
   type ClaimFpcRail,
   type ClaimFpcRailPolicySpec,
   type ClaimFpcWhitelistEntry,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,
   CLAIM_FPC_MAX_FEE_PER_GAS,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 
 /**
  * The deployer knob: the fee-per-gas the FPC is willing to sponsor, in both dimensions. The circuit

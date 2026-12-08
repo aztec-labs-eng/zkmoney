@@ -1,9 +1,9 @@
 // @vitest-environment node
 /** A failed address read fails the load, so the next read asks again instead of keeping a gap. */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { describe, expect, it } from "vitest"
-import { fixed, memoryStore, queries } from "@obsidion/front-core"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
+import { fixed, memoryStore, queries } from "@zkmoney/front-core"
+import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
 import { contractAddresses } from "../../src/session/contractAddresses"
 
 const ADDRESS = "0x2a"

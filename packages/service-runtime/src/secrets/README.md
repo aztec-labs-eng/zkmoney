@@ -26,7 +26,7 @@ Each parameter is a `SecureString`; its `Value` is the env-var value verbatim (N
 ## Runtime usage (long-lived services)
 
 ```ts
-import { loadSecretsIntoEnv } from "@obsidion/service-runtime/secrets"
+import { loadSecretsIntoEnv } from "@zkmoney/service-runtime/secrets"
 
 await loadSecretsIntoEnv({ environment: "staging", service: "account-service" })
 // process.env now has only the keys under /staging/account-service/

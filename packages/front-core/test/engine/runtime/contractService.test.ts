@@ -5,7 +5,7 @@ import {
   Network,
   ObsidionWallet,
   type ContractServiceFactory,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   contractServiceFactory,
   openContractService,

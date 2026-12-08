@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
-import type { OxideDeployment } from "@obsidion/core/oxide"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
 import {
   FeaturesDocumentError,
   defineFeature,

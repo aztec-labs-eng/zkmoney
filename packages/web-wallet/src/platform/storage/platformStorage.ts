@@ -1,4 +1,4 @@
-import type { WalletPlatform } from "@obsidion/front-core"
+import type { WalletPlatform } from "@zkmoney/front-core"
 import { deviceLocks } from "./deviceLocks"
 import { deviceStash } from "./rollupStorage"
 import { tabStash } from "./tabStash"

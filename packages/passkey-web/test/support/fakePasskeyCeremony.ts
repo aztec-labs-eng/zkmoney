@@ -2,8 +2,8 @@ import { p256 } from "@noble/curves/p256"
 import { hmac } from "@noble/hashes/hmac"
 import { encodeUserHandle } from "../../src/ceremony/userHandle.js"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
-import { MSK_PRF_SALT, ZERO_AAGUID } from "@obsidion/core/constants"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { MSK_PRF_SALT, ZERO_AAGUID } from "@zkmoney/core/constants"
+import { bestEffortSync } from "@zkmoney/core/errors"
 import { bytesToBase64Url } from "../../src/ceremony/bytes.js"
 import type {
   PasskeyAssertRequest,

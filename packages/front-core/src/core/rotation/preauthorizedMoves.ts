@@ -5,7 +5,7 @@
  * intent, is fixed before the user approves. A send the plan does not cover is planned again once
  * the backup is confirmed and asks for its own approval.
  */
-import type { SpendShape } from "@obsidion/sdk"
+import type { SpendShape } from "@zkmoney/sdk"
 import { planMove, spentShape, unreadDeposits, withNotes } from "./planMove"
 
 /** Mirrors the account's `INTENT_HASHES_LEN`: the intents one signature authorizes. */

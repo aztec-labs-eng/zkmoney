@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { QueueStatus } from "@obsidion/sdk"
+import { QueueStatus } from "@zkmoney/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { createTransfers, type Transfers } from "../../../src/engine/transfers/transfers"
 import { openDatabase } from "../../../src/engine/store/database"

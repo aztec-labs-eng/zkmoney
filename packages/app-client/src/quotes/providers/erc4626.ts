@@ -1,4 +1,4 @@
-import type { Step, Vault, erc4626Steps } from '@obsidion/l1-contracts/multi_step/index.js';
+import type { Step, Vault, erc4626Steps } from '@zkmoney/l1-contracts/multi_step/index.js';
 
 import { type Address, type PublicClient, parseAbi } from 'viem';
 

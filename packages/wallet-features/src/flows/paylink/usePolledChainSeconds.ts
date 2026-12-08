@@ -4,8 +4,8 @@ import {
   memoryStore,
   type ChainClock,
   type ChainTime,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /** What the hook reads of the front's page: the chain seconds it polls. */
 type ChainClockPage = { chainClock: ChainClock }

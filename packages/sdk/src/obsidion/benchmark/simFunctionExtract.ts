@@ -13,7 +13,7 @@
 // reviewable source of truth (asserted in the test against a real fixture).
 
 import type { SimulationTimings } from "@aztec-labs/stdlib/tx"
-import type { SimFunctionTiming } from "@obsidion/core/types"
+import type { SimFunctionTiming } from "@zkmoney/core/types"
 
 /** Redaction placeholder for any non-allowlisted function name. */
 export const NON_ALLOWLISTED = "<non-allowlisted>"

@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { IdentityGeneration } from "./oxideIdentityGeneration"
 
 /**

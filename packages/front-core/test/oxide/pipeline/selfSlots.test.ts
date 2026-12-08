@@ -13,7 +13,7 @@ import {
   SELF_BROADCAST_RESWEEPABLE,
   selfSipaNonce,
   SipaSelfResolver,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import { deriveSelfSipaKey, selfSipaResolverKeys } from "../../../src/oxide/oxideAccountKeys"
 import {

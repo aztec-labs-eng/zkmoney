@@ -18,7 +18,7 @@ import {
   type ArtifactManifest,
   type ConfigProfile,
   type ConfigVersion,
-} from "@obsidion/config-client"
+} from "@zkmoney/config-client"
 
 const SHA256 = /^[0-9a-f]{64}$/
 const CLASS_ID = /^0x[0-9a-f]{64}$/

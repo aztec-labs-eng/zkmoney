@@ -10,11 +10,11 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { ForwardingTableAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import type { OxideBridge } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
+import type { OxideBridge } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { defaultConfig, testPage } from "../../support/page"
 
 const DAI = getAddress(`0x${"da".repeat(20)}`)

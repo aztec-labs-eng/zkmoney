@@ -4,7 +4,7 @@
  * Released, the account is current on this version. Both are keyed to the
  * deployment the profile pins.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   UpgradeActivity,
   memoryStore,
@@ -13,8 +13,8 @@ import {
   type PageChainConfig,
   type RotationMarks,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
-import type { AccountRecordState } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { AccountRecordState } from "@zkmoney/sdk"
 
 /** What the lock reads: the deployment the profile pins, and the device's stores. */
 export interface UpgradeLockPage {

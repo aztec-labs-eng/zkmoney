@@ -1,8 +1,8 @@
-import { NO_SERVICE } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import copy from "@obsidion/wallet-features/contacts/MessagingBanner.copy"
-import { messagingState } from "@obsidion/wallet-features/contacts/messaging"
-import words from "@obsidion/wallet-features/errorCatalog.copy"
+import { NO_SERVICE } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import copy from "@zkmoney/wallet-features/contacts/MessagingBanner.copy"
+import { messagingState } from "@zkmoney/wallet-features/contacts/messaging"
+import words from "@zkmoney/wallet-features/errorCatalog.copy"
 import { useSession } from "../../../session/session"
 import styles from "./MessagingBanner.module.css"
 

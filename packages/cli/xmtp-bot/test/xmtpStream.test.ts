@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Client, DecodedMessage } from "@xmtp/node-sdk"
-import { ConnectBackContentTypeId } from "@obsidion/sdk"
+import { ConnectBackContentTypeId } from "@zkmoney/sdk"
 import { streamAllMessages, type StreamHandlers } from "../src/xmtp.ts"
 
 /** A client whose stream hands each message straight to the subscriber. */

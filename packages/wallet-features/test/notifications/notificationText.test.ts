@@ -6,7 +6,7 @@ import {
   type OperationRecord,
   type TokenTransaction,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { truncateMiddle } from "../../src/truncateMiddle"
 import { describe, expect, it } from "vitest"
 import { operationText } from "../../src/operations/operationEntries"

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ComingSoonPill, IconCircle, ListRow, RowChevron } from "@obsidion/web-ds"
+import { ComingSoonPill, IconCircle, ListRow, RowChevron } from "@zkmoney/design-system"
 
 const meta = {
   title: "Rows & Lists/ListRow",

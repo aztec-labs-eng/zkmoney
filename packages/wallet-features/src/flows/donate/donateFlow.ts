@@ -1,7 +1,7 @@
 /** The donate page's flow: the amount, the terms, and Donate's sheet or Withdraw flow. */
 import { formatUnits } from "viem"
-import { memoryStore } from "@obsidion/front-core/headless"
-import type { DonationLink } from "@obsidion/sdk"
+import { memoryStore } from "@zkmoney/front-core/headless"
+import type { DonationLink } from "@zkmoney/sdk"
 import { dollarsAtomic, wholeDollars } from "../../donate/donationAmounts"
 import type { WithdrawStart } from "../withdraw/withdrawStart"
 import {

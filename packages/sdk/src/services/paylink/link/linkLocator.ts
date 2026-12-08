@@ -12,7 +12,7 @@ import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@obsidion/contracts"
+import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@zkmoney/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import {
   bundledClasses,

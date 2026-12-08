@@ -7,12 +7,12 @@ import {
   CctpBridgeRoute,
   CctpFinality,
   encodeCctpBridgeEscrowDeploy,
-} from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
-import { predictEscrowAddressLocally } from '@obsidion/l1-contracts/escrow.js';
-import { LegacyFrozenDepositRefundAbi } from '@obsidion/l1-contracts/l1_operation_kind.js';
-import { MULTICALL3_ADDRESS, buildSipaSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
-import { SwapRoute, encodeSwapEscrowDeploy } from '@obsidion/l1-contracts/swap_on_withdraw.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/cctp_bridge_on_withdraw.js';
+import { predictEscrowAddressLocally } from '@zkmoney/l1-contracts/escrow.js';
+import { LegacyFrozenDepositRefundAbi } from '@zkmoney/l1-contracts/l1_operation_kind.js';
+import { MULTICALL3_ADDRESS, buildSipaSweepOperation } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
+import { SwapRoute, encodeSwapEscrowDeploy } from '@zkmoney/l1-contracts/swap_on_withdraw.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import {

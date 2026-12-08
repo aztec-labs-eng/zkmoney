@@ -1,6 +1,6 @@
 // The `holdings` commands over the engine's fakes: what each returns and leaves in the stores.
-import { createPace } from "@obsidion/core/cadence"
-import type { SkyEscrowHolding } from "@obsidion/core/oxide"
+import { createPace } from "@zkmoney/core/cadence"
+import type { SkyEscrowHolding } from "@zkmoney/core/oxide"
 import {
   bindRail,
   createWithdrawals,
@@ -10,7 +10,7 @@ import {
   TxInFlightError,
   type MoveRecord,
   type MovesAccount,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { Address } from "viem"
 import { describe, expect, it, onTestFinished } from "vitest"
 import {

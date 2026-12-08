@@ -17,8 +17,8 @@ const {
   readClaimFpcIdentityCatalog: vi.fn(),
   findRegistrationMessage: vi.fn(),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   claimFpcPolicySponsorsAnyCall: () => true,
   loadClaimFpcPolicy,
   loadClaimFpcPolicyAt,
@@ -33,8 +33,8 @@ let currentFpc = ""
 /** The L2 address the name's L1 record names: the acting account's, unless a case moves it. */
 let recordNames = ""
 
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractAddress, type Address } from "viem"
 import {
@@ -42,8 +42,8 @@ import {
   deriveBootstrapKey,
   registrationKeyProof,
   claimSponsorContext,
-} from "@obsidion/front-core"
-import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED, railByName } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED, railByName } from "@zkmoney/sdk"
 import { errorMessage } from "../../../src/errors/catalog"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"

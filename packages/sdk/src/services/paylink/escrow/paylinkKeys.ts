@@ -24,7 +24,7 @@ import {
   type KeyPrefix,
   type PublicKey,
 } from "@aztec-labs/stdlib/keys"
-import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@zkmoney/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import {
   type LinkKey,

@@ -1,6 +1,6 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { depositThroughPortal, type SandboxDepositParams } from "@obsidion/sdk/test"
+import { depositThroughPortal, type SandboxDepositParams } from "@zkmoney/sdk/test"
 import {
   createPublicClient,
   createTestClient,

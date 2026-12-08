@@ -2,7 +2,7 @@
 /** Discovery: what the account's `SIPA` events and its own records tell the pass to observe. */
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { tagPriceOf } from "../../../src/engine/feed/feedRules"
 import {
   DAI,

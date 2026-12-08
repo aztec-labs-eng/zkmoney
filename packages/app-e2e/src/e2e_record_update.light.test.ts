@@ -9,27 +9,27 @@ import {
   type RecordUpdate,
   type RecordUpdateResult,
   readRecordUpdateResult,
-} from '@obsidion/app-client/record_update.js';
-import { EntryPointAbi } from '@obsidion/l1-contracts/abis/EntryPoint.js';
-import { ErrorsAbi } from '@obsidion/l1-contracts/abis/Errors.js';
-import { MetadataV2RegistryAbi } from '@obsidion/l1-contracts/abis/MetadataV2Registry.js';
-import { NamePortalAbi } from '@obsidion/l1-contracts/abis/NamePortal.js';
-import { encodeR1UserOpSignature } from '@obsidion/l1-contracts/account.js';
+} from '@zkmoney/app-client/record_update.js';
+import { EntryPointAbi } from '@zkmoney/l1-contracts/abis/EntryPoint.js';
+import { ErrorsAbi } from '@zkmoney/l1-contracts/abis/Errors.js';
+import { MetadataV2RegistryAbi } from '@zkmoney/l1-contracts/abis/MetadataV2Registry.js';
+import { NamePortalAbi } from '@zkmoney/l1-contracts/abis/NamePortal.js';
+import { encodeR1UserOpSignature } from '@zkmoney/l1-contracts/account.js';
 import {
   encodeSetUserRecord,
   getUserRecord,
   userRecordStateHash,
-} from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from '@obsidion/l1-contracts/entrypoint.js';
+} from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { CANONICAL_ENTRY_POINT_V08, getAccountNonce } from '@zkmoney/l1-contracts/entrypoint.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { readNameOf, readUserAddress } from '@obsidion/l1-contracts/name_registry.js';
-import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
-import { resolveWithProof } from '@obsidion/l1-contracts/sipa_resolver.js';
-import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { readNameOf, readUserAddress } from '@zkmoney/l1-contracts/name_registry.js';
+import { readMetadataStateHash } from '@zkmoney/l1-contracts/registration_controller.js';
+import { resolveWithProof } from '@zkmoney/l1-contracts/sipa_resolver.js';
+import { generateResolutionProof } from '@zkmoney/resolver-proof/index.js';
 import {
   type Hex,
   bytesToHex,

@@ -3,9 +3,9 @@
  * routes short links, and on the front's own origins before then.
  */
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
-import type { LinkOrigins } from "@obsidion/front-core/headless"
-import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import { Network } from "@zkmoney/core/constants"
+import type { LinkOrigins } from "@zkmoney/front-core/headless"
+import { encodeLinkFragment, LinkKind } from "@zkmoney/sdk"
 import {
   paylinkRowShareUrl,
   paylinkRowUrl,

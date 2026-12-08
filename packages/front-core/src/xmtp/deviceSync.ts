@@ -16,7 +16,7 @@
  * These are best-effort and never throw. The `local` env has no history server.
  */
 
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 
 export interface DeviceSyncPort {
   readonly installationId?: string | null

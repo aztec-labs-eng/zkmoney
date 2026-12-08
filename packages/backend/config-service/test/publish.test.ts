@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { describe, expect, it } from "vitest"
 import { executePublish, planPublish } from "../src/publish.ts"
-import { parseConfigProfile } from "@obsidion/config-client"
+import { parseConfigProfile } from "@zkmoney/config-client"
 import {
   STAGING_PROFILE_ID,
   STAGING_PROFILE_PATH,

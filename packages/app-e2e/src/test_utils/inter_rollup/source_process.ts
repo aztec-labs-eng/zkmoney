@@ -1,5 +1,5 @@
 // One source's runner, started from the source's pinned artifact, or staged from the checkout for the current-code
-// source. The test talks to it only through the protocol of `@obsidion/migration-lib`, so nothing here knows which Oxide
+// source. The test talks to it only through the protocol of `@zkmoney/migration-lib`, so nothing here knows which Oxide
 // or Aztec version the source runs.
 import {
   ARTIFACT_MANIFEST,
@@ -8,11 +8,11 @@ import {
   parseArtifactManifest,
   runnerSpawnArgs,
   unpackArtifact,
-} from '@obsidion/migration-lib/artifact.js';
-import type { MethodName, Params, Result } from '@obsidion/migration-lib/protocol.js';
-import { RunnerClient } from '@obsidion/migration-lib/runner_client.js';
-import { type RequiredScenario, sourceProtocol } from '@obsidion/migration-lib/scenarios.js';
-import { type SourceEntry, isFromCheckout } from '@obsidion/migration-lib/source_list.js';
+} from '@zkmoney/migration-lib/artifact.js';
+import type { MethodName, Params, Result } from '@zkmoney/migration-lib/protocol.js';
+import { RunnerClient } from '@zkmoney/migration-lib/runner_client.js';
+import { type RequiredScenario, sourceProtocol } from '@zkmoney/migration-lib/scenarios.js';
+import { type SourceEntry, isFromCheckout } from '@zkmoney/migration-lib/source_list.js';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';

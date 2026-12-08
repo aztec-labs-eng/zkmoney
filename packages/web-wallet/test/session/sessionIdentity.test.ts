@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { LEGACY_IDENTITY_KEY } from "@obsidion/front-core"
+import { LEGACY_IDENTITY_KEY } from "@zkmoney/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { enteredIdentity } from "../../src/session/account"
 import { followSavedSession, namespaceOf, switchSession } from "../../src/session/session"

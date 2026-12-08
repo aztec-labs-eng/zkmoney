@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { ContractService } from "@obsidion/contracts"
+import type { ContractService } from "@zkmoney/contracts"
 import { loadClaimFpcPolicyAt } from "../../../src/services/claimFpc/claimSponsor.js"
 
 const V7_FPC = "0x13cf2c5af6b3eeacbea9b6db3b751280944a53681ebf4c5670a8d579e518d919"

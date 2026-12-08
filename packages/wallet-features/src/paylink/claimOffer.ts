@@ -4,8 +4,8 @@
  * values, so a front without React, such as the app's page, calls it over the same stores the web's
  * hook reads, with `refused` from `claimRefused` over the claim's Operations.
  */
-import { WalletError } from "@obsidion/core/errors"
-import type { ClaimsState } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import type { ClaimsState } from "@zkmoney/front-core/headless"
 import type { ClaimState } from "../flows/paylink/claimFlow"
 import { errorCatalog, errorCopy } from "../errorCatalog"
 import { claimWaitSeconds, withExpiry } from "./claimWindow"

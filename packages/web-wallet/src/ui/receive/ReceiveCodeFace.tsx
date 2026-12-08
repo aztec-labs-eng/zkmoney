@@ -4,14 +4,14 @@ import {
   Icon,
   PrimaryGradientButton,
   avatarColors,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import coinLogo from "../../assets/receive/coin.webp"
 import { requestAmountLabel } from "../parts/format"
 import { StyledQr } from "../parts/StyledQr"
-import type { ReceiveCode } from "@obsidion/front-core"
-import type { CodePayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
-import copy from "@obsidion/wallet-features/receive/ReceiveCodeFace/ReceiveCodeFace.copy"
-import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
+import type { ReceiveCode } from "@zkmoney/front-core"
+import type { CodePayment } from "@zkmoney/wallet-features/flows/receive/watchRequestPayment"
+import copy from "@zkmoney/wallet-features/receive/ReceiveCodeFace/ReceiveCodeFace.copy"
+import receiveCodeCopy from "@zkmoney/wallet-features/receive/receiveCode.copy"
 import { fmt } from "../../lib/fmt"
 
 export const CODE_LOGO = coinLogo

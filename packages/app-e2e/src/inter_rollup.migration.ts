@@ -2,7 +2,7 @@
 // user funds from that old deployment to the destination and spend them there.
 //
 // The source runs as a separate process from its own pinned artifact, with its own Aztec version. The test talks to it
-// only through the protocol of `@obsidion/migration-lib`: L1 addresses, chain data and calldata, as in production.
+// only through the protocol of `@zkmoney/migration-lib`: L1 addresses, chain data and calldata, as in production.
 // Everything on this side is the destination: this checkout's rollup, portals, production relayer and wallet flows.
 //
 // Run it with `packages/migration-lib/migration/test.sh`.
@@ -16,30 +16,30 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import { buildMigrationOperation } from '@obsidion/app-client/migration_operation.js';
-import { readRecordUpdateResult } from '@obsidion/app-client/record_update.js';
-import { EntryPointAbi } from '@obsidion/l1-contracts/abis/EntryPoint.js';
-import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { CANONICAL_ENTRY_POINT_V08 } from '@obsidion/l1-contracts/entrypoint.js';
+import { broadcastL1Operation } from '@zkmoney/app-client/broadcaster.js';
+import { buildMigrationOperation } from '@zkmoney/app-client/migration_operation.js';
+import { readRecordUpdateResult } from '@zkmoney/app-client/record_update.js';
+import { EntryPointAbi } from '@zkmoney/l1-contracts/abis/EntryPoint.js';
+import { getUserRecord } from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { CANONICAL_ENTRY_POINT_V08 } from '@zkmoney/l1-contracts/entrypoint.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { buildMigrationExecutorCall } from '@obsidion/l1-contracts/migration_executor.js';
-import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
-import type { Result } from '@obsidion/migration-lib/protocol.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { buildMigrationExecutorCall } from '@zkmoney/l1-contracts/migration_executor.js';
+import { readMetadataStateHash } from '@zkmoney/l1-contracts/registration_controller.js';
+import type { Result } from '@zkmoney/migration-lib/protocol.js';
 import {
   type RequiredScenario,
   ScenarioChecklist,
   migrationPath,
   noteCount,
   requiredScenarios,
-} from '@obsidion/migration-lib/scenarios.js';
-import { parseSourceList, selectSources } from '@obsidion/migration-lib/source_list.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, LogCursorSources } from '@obsidion/oxide-relayer/index.js';
+} from '@zkmoney/migration-lib/scenarios.js';
+import { parseSourceList, selectSources } from '@zkmoney/migration-lib/source_list.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, LogCursorSources } from '@zkmoney/oxide-relayer/index.js';
 import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';

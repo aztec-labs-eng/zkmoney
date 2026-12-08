@@ -3,7 +3,7 @@
  * rebuild reads its funding transaction for a bridge fill, rebuilds the bridge-in from the fill,
  * stamps what it found on the deposit, and asks the bridge for the fill's origin call.
  */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type {

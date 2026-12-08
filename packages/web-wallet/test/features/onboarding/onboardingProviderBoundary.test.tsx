@@ -3,18 +3,18 @@ import { act, Component, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { memoryStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { memoryStore, type PendingRegistrationRecord } from "@zkmoney/front-core"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 async function reactMock(
-  importOriginal: () => Promise<typeof import("@obsidion/front-core/react")>,
+  importOriginal: () => Promise<typeof import("@zkmoney/front-core/react")>,
 ) {
   return {
     ...(await importOriginal()),
     useScreener: () => ({ screen: async () => ({ compliant: true }) }),
   }
 }
-vi.mock("@obsidion/front-core/react", reactMock) // debt-check-ignore: the root mock, moved with useScreener
+vi.mock("@zkmoney/front-core/react", reactMock) // debt-check-ignore: the root mock, moved with useScreener
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract: async () => 0n }),
@@ -31,7 +31,7 @@ vi.mock("../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about what mounts.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   DoubleCheckIcon: () => null,
   Icon: () => null,
   Spinner: () => null,
@@ -71,7 +71,7 @@ const { ClaimRoute } = await import("../../../src/ui/paylink/PaylinkOnboardingSc
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { seedOnboarded } = await import("../../support/identity")
 const { default: onboardingCopy } = await import(
-  "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
+  "@zkmoney/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 )
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { memoryStore } from "@obsidion/front-core/headless"
+import { memoryStore } from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   openTicketIntroFlow,

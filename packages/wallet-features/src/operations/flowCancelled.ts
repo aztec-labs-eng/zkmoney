@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { PasskeyPolicy } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import type { PasskeyPolicy } from "@zkmoney/front-core/headless"
 import type { FlowCancelled } from "./operations"
 
 /**

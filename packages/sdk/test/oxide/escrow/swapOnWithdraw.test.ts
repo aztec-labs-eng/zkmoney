@@ -12,8 +12,8 @@ import {
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+} from "@zkmoney/l1-contracts/swap_on_withdraw.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import { MULTICALL3_ADDRESS } from "../../../src/services/sipa/sipaClaim.js"
 import {
   buildEscrowRecoverCall,

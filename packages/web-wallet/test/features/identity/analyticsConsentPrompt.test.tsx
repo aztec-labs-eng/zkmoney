@@ -6,7 +6,7 @@ import { committed, testPage, closeTestSession, pageRoot } from "../../support/p
 
 const deviceDb = testPage().database
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
     <button onClick={onClick}>{title}</button>

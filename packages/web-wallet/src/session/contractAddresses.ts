@@ -1,8 +1,8 @@
-import { PER_INSTANCE_CONTRACTS } from "@obsidion/config-client"
-import { DEFAULT_CONTRACTS_NAME } from "@obsidion/core/constants"
-import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
-import type { Query, QueryFactory, Service } from "@obsidion/front-core"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
+import { PER_INSTANCE_CONTRACTS } from "@zkmoney/config-client"
+import { DEFAULT_CONTRACTS_NAME } from "@zkmoney/core/constants"
+import type { ContractName, OxideEnvTuple } from "@zkmoney/core/types"
+import type { Query, QueryFactory, Service } from "@zkmoney/front-core"
+import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
 
 type Chain = "L1" | "L2"
 
@@ -163,7 +163,7 @@ async function addressGroups(
   ]
 }
 
-declare module "@obsidion/front-core" {
+declare module "@zkmoney/front-core" {
   interface SessionParts {
     contractAddresses: ReturnType<typeof contractAddresses>
   }

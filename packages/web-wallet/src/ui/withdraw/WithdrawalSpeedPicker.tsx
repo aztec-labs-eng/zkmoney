@@ -1,13 +1,13 @@
 import { useId, useRef, useState } from "react"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { Icon } from "@obsidion/web-ds"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { Icon } from "@zkmoney/design-system"
 import { fmt } from "../../lib/fmt"
 import { tokenAmount } from "../parts/format"
-import type { FasterWithdrawal } from "@obsidion/front-core"
+import type { FasterWithdrawal } from "@zkmoney/front-core"
 import { usePickerDismiss } from "../parts/usePickerDismiss"
-import copy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
-import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import copy from "@zkmoney/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
+import { etaLabel, type WithdrawalSpeed } from "@zkmoney/wallet-features/withdraw/withdrawalSpeed"
 
 /** The Speed row while the first Faster quote is worked out. */
 export function WithdrawalSpeedChecking() {

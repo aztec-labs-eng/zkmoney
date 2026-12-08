@@ -7,11 +7,11 @@ import {
   serviceStatus,
   type Service,
   type ServiceState,
-} from "@obsidion/front-core"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
-import { useStore } from "@obsidion/front-core/react"
-import type { ObsidionAccount } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
+import { WalletError, isPasskeyRefusal } from "@zkmoney/core/errors"
+import { useStore } from "@zkmoney/front-core/react"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { useAnalytics } from "../../../lib/analytics"
 import {
@@ -21,20 +21,20 @@ import {
   type PasskeyAttemptHandle,
   type SignInKeyChoice,
   signInKeyChoices,
-} from "@obsidion/passkey-web"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+} from "@zkmoney/passkey-web"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
 import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
 import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useAsyncAction } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
+import { openScreenAttempt } from "@zkmoney/wallet-features/flows/identity/screenAttempt"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
+import copy from "@zkmoney/wallet-features/identity/UnlockGate/UnlockGate.copy"
 import { PasskeyRefusal, isPasskeyNotOffered, type RouteRefusal } from "../PasskeyRefusal"
 import { KeyCards } from "../KeyCards"
-import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
+import { signOut } from "@zkmoney/wallet-features/flows/identity/signOut"
 import { useSession } from "../../../session/session"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */

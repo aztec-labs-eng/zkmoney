@@ -1,11 +1,11 @@
 import { useState } from "react"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "../../../session/session"
 import {
   clearMovedAccountMark,
   movedAccountMark,
-} from "@obsidion/wallet-features/flows/identity/movedAccount"
-import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
+} from "@zkmoney/wallet-features/flows/identity/movedAccount"
+import copy from "@zkmoney/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import styles from "./MovedAccountLine.module.css"
 
 /**

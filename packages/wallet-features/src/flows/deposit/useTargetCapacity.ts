@@ -22,8 +22,8 @@ import {
   type ReadonlyStore,
   type TargetCapacity,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 const UNPROVEN = unprovenPortal("The portal this address forwards to can't be confirmed.")
 

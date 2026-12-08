@@ -1,7 +1,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
-import { createContacts, createTransfers, RequestBroadcaster } from "@obsidion/front-core/headless"
+import { createContacts, createTransfers, RequestBroadcaster } from "@zkmoney/front-core/headless"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { getOrCreateWallet } from "../aztec.ts"
 import { createXmtpClient } from "../xmtp.ts"

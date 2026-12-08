@@ -10,7 +10,7 @@ import type {
   WithdrawalRecord,
   WithdrawalReleaseEta,
   WithdrawalWait,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import chainsCopy from "../chains.copy"
 import { fmt } from "../fmt"
 import copy from "./waitingNote.copy"

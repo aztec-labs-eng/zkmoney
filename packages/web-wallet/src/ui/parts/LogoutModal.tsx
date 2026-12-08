@@ -1,9 +1,9 @@
 import { Modal } from "./Modal"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
 import {
   useLeavingLosesTransaction,
   type OpenSession,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
 import copy from "./LogoutModal.copy"
 
 export function LogoutModal({

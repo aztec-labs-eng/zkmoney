@@ -1,5 +1,5 @@
 /** Where the withdraw landing and its flow open, in place of their first step. */
-import type { ReadonlyStore } from "@obsidion/front-core/headless"
+import type { ReadonlyStore } from "@zkmoney/front-core/headless"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import type { WithdrawStage } from "./withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"

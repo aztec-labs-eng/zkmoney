@@ -1,5 +1,5 @@
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
-import type { L1Wallet } from "@obsidion/front-core/headless"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core/headless"
+import type { L1Wallet } from "@zkmoney/front-core/headless"
 
 export interface ChangeWalletState {
   /** The wallet's account dialog is up. */

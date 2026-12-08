@@ -10,13 +10,13 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { defaultConfig, testPage } from "../../support/page"
 import {
   amountExceedsBalance,
   readL1DepositTokenBalance,
   type L1TokenBalance,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 const ACCOUNT = getAddress(`0x${"a1".repeat(20)}`)
 const MANIFEST_TOKEN = getAddress(`0x${"da".repeat(20)}`)

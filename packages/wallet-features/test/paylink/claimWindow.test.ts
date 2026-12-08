@@ -5,7 +5,7 @@ import {
   memoryStore,
   type ArrivalGrid,
   type QueryState,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { fmt } from "../../src/fmt"
 import {
   countdownClock,

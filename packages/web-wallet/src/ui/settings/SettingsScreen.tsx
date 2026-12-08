@@ -12,8 +12,8 @@ import {
   SettingsRow,
   StatusBadge,
   type IconName,
-} from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/design-system"
+import { useStore } from "@zkmoney/front-core/react"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
@@ -22,12 +22,12 @@ import { BugReportModal, FeedbackModal } from "../parts/FeedbackModals"
 import { ContractAddressesModal } from "./ContractAddressesModal"
 import { PasskeysSheet } from "../backupPasskey/PasskeysSheet/PasskeysSheet"
 import { PasskeysRow } from "../backupPasskey/PasskeysRow/PasskeysRow"
-import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
-import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
+import { allowanceRowValue } from "@zkmoney/wallet-features/allowance/allowanceView"
+import { useSponsoredAllowance } from "@zkmoney/wallet-features/flows/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../parts/EndpointsModal"
 import { StrandedRecoveryModal } from "../deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
-import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
+import { NON_CONTACT_REQUESTS_PATH } from "@zkmoney/wallet-features/requests/nonContactView"
 import { useNonContactInbox } from "../requests/NonContactRequestsScreen"
 import { RESET_PATH } from "../shell/ResetScreen"
 import {
@@ -35,13 +35,13 @@ import {
   FeaturesModal,
   featuresEditorLabel,
 } from "../../dev/ConfigProfileModal"
-import { useRegistrationTagChangeable } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { useRegistrationTagChangeable } from "@zkmoney/wallet-features/flows/registration/useOpenRegistration"
 import { ChooseNameSheet } from "../deposit/ChooseNameSheet/ChooseNameSheet"
-import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+import { claimChosenName } from "@zkmoney/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "../../app/askRules"
-import { selectHistoryRow } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
+import { selectHistoryRow } from "@zkmoney/wallet-features/flows/backupPasskey/accountHistory"
 import { AccountHistorySheet } from "../backupPasskey/AccountHistorySheet/AccountHistorySheet"
-import historyCopy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
+import historyCopy from "@zkmoney/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import usageDataCopy from "../parts/usageData.copy"
 import copy from "./SettingsScreen.copy"
 

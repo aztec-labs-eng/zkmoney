@@ -4,7 +4,7 @@ title: CI metrics in Grafana
 
 # CI metrics in Grafana
 
-After each completed attempt of the `CI3` workflow, `.github/workflows/ci-metrics-export.yml` reads that attempt from the GitHub API and sends OTLP log records to the shared collector `https://otel.aztec-labs.com`, which writes them to the shared Loki. The exporter is `@obsidion/ci-exporter`; `packages/tooling/ci-exporter/src/records.mjs` defines the fields.
+After each completed attempt of the `CI3` workflow, `.github/workflows/ci-metrics-export.yml` reads that attempt from the GitHub API and sends OTLP log records to the shared collector `https://otel.aztec-labs.com`, which writes them to the shared Loki. The exporter is `@zkmoney/ci-exporter`; `packages/tooling/ci-exporter/src/records.mjs` defines the fields.
 
 Each attempt sends one `ci.run` record, one `ci.job` record per job that got a runner, and one `ci.cache_usage` record. A `ci.job` record's `runner_lost` is true when GitHub reported that the job's runner lost communication mid-job, as after a Spot reclaim or a Gantry termination. `ci.run` and `ci.job` records of a PR run carry `pr_draft`, the PR's draft state when the export ran, so dashboards can show or hide draft runs. A record's body is JSON. Run and job records are timestamped at the attempt's completion, and the cache record when it was read. Query them with `{project="zkmoney", service_name="ci-exporter"} | json`. The labels follow the contract in `aztec-labs-eng/aztec-observability` (`docs/metric-labels.md`). Another repository reuses `service.name=ci-exporter` under its own `project`. `self_hosted_s` is 0 for a CI3 run, because GitHub does not report CI3's EC2 build instances.
 

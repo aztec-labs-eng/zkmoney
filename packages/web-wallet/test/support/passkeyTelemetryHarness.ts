@@ -15,7 +15,7 @@ import type {
   PasskeyRequestScope,
   PasskeyRequestSignal,
   PasskeyTelemetry,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import { testAnalytics } from "./analytics"
 
 type Kind = PasskeyRequestSignal["kind"]

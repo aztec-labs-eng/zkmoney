@@ -13,9 +13,9 @@ import {
   type PasskeyFacts,
   type PersistedRotation,
   type RecoveryEntry,
-} from "@obsidion/sdk"
-import { LEDGER_AAGUIDS, ZERO_AAGUID } from "@obsidion/core/constants"
-import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/sdk"
+import { LEDGER_AAGUIDS, ZERO_AAGUID } from "@zkmoney/core/constants"
+import type { AuthKeyEntry } from "@zkmoney/l1-contracts/account.js"
 import { type Address, type Hex, hexToBytes, pad } from "viem"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"

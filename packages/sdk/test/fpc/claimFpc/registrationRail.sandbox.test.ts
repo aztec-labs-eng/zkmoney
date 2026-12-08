@@ -19,7 +19,7 @@ import {
   DEFAULT_CONTRACTS,
   getHardcodedArtifact,
   registerContractInPXE,
-} from "@obsidion/contracts"
+} from "@zkmoney/contracts"
 import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {

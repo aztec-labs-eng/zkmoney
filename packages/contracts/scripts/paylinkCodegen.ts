@@ -1,6 +1,6 @@
 /**
  * Offline paylink codegen: recompile the zkJWT circuit and the paylink contracts, rewriting the
- * marker-bounded `ZKJWT_VKEY_HASH` section in `@obsidion/core/constants` and printing the class
+ * marker-bounded `ZKJWT_VKEY_HASH` section in `@zkmoney/core/constants` and printing the class
  * ids. No registry, wallet, PXE, or on-chain transactions — class ids are a pure function of the
  * Noir source. Run via `pnpm recompile:paylinks`; the canonical package test
  * runs Check D against the committed verification key and both core pins.
@@ -107,7 +107,7 @@ function splitAroundMarkedSection(
 /**
  * Derive the pinned zkJWT circuit's verification key, compute the plain
  * Poseidon2 hash of the vk fields, and write it to the `ZKJWT_VKEY_HASH`
- * constant in `@obsidion/core/constants` — alongside refreshing the committed
+ * constant in `@zkmoney/core/constants` — alongside refreshing the committed
  * binary vk at `circuits/zkJWT/target/vk/vk`.
  *
  * the vkey hash is no longer a baked global in `paylink_email` (it is a
@@ -177,7 +177,7 @@ export async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult
     writeAtomic(vkBinPath, Buffer.concat(vkFields.map((f) => f.toBuffer())))
 
     // 4. Write ZKJWT_VKEY_HASH into the marker-bounded auto-gen section of
-    //    @obsidion/core/constants. moved the vkey hash out of the
+    //    @zkmoney/core/constants. moved the vkey hash out of the
     //    paylink_email bytecode (it is now a per-deposit note binding) into
     //    this constant, which the SDK supplies as the deposit `vkey_hash`.
     const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")

@@ -5,19 +5,19 @@ import {
   WalletError,
   type BackupFundingOutcome,
   type OperationRecord,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   BACKUP_REFUSAL_KINDS,
   backupRefused,
   markPasskeyWritten,
   WINDOWS_HELLO,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import {
   AccountRecordMismatchError,
   BackupCredentialIdLengthError,
   BackupSetConflictError,
   RotationRouteNotLiveError,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import {
   backupFailure,
@@ -26,10 +26,10 @@ import {
   failureScreen,
   stateFailure,
   type BackupStep,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
-import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupFailure"
+import { panelCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
+import catalogCopy from "@zkmoney/wallet-features/errorCatalog.copy"
+import { errorCopy } from "@zkmoney/wallet-features/errorCatalog"
 import { sent, signedRecord, word, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")

@@ -1,4 +1,4 @@
-import { mapRange } from "@obsidion/front-core"
+import { mapRange } from "@zkmoney/front-core"
 import { stateMap } from "../../../front-core/test/engine/store/stateMap"
 import type { WalletDb, WalletDbBackend, WalletOp } from "../../src/platform/storage/walletStorage"
 

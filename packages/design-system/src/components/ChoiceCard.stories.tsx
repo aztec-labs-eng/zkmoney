@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { useState } from "react"
-import { ChoiceCard, SheetLink } from "@obsidion/web-ds"
+import { ChoiceCard, SheetLink } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/ChoiceCard",

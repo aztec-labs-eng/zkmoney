@@ -9,9 +9,9 @@
  * MetaMask lives), and the app polls until the helper reports the tx hash.
  */
 import type { Hex } from "viem"
-import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import { clockPasses, within, type HelperPageTransfer, type Page } from "@obsidion/front-core"
-import { errorCatalog, errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { WalletError, bestEffort, type ErrorCode } from "@zkmoney/core/errors"
+import { clockPasses, within, type HelperPageTransfer, type Page } from "@zkmoney/front-core"
+import { errorCatalog, errorCopy } from "@zkmoney/wallet-features/errorCatalog"
 
 /** Where the launcher serves its settings page, which a desktop build renders from its own code. */
 export const DESKTOP_SETTINGS_PATH = "/desktop-settings"

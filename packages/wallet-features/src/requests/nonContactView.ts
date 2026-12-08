@@ -1,4 +1,4 @@
-import type { PaymentRequest } from "@obsidion/front-core/headless"
+import type { PaymentRequest } from "@zkmoney/front-core/headless"
 import { fmt } from "../fmt"
 import copy from "./nonContactView.copy"
 

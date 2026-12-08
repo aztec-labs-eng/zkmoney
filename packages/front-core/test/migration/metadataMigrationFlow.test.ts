@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { ApprovalNeededError, MigrationSubsidyNotReadyError, StalePlanError } from "@obsidion/sdk"
-import type { MigrationSendGate } from "@obsidion/sdk"
+import { ApprovalNeededError, MigrationSubsidyNotReadyError, StalePlanError } from "@zkmoney/sdk"
+import type { MigrationSendGate } from "@zkmoney/sdk"
 import {
   advanceMetadataMigration,
   newMetadataMigration,

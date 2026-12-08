@@ -15,7 +15,7 @@ import {
   isTagPresentationPending,
   lostRegistrationNotice,
   registrationRecordForSipa,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { setIdentity } from "../../support/identity"
 import {
@@ -26,14 +26,14 @@ import {
 } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { abandonPendingRegistration } from "@obsidion/wallet-features/flows/registration/abandonRegistration"
-import { registrationScheduleForSipa } from "@obsidion/wallet-features/flows/registration/registrationDetection"
-import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
+import { abandonPendingRegistration } from "@zkmoney/wallet-features/flows/registration/abandonRegistration"
+import { registrationScheduleForSipa } from "@zkmoney/wallet-features/flows/registration/registrationDetection"
+import { useTagPresentationPending } from "@zkmoney/wallet-features/flows/registration/useRegistrationEscalated"
 import {
   openRegistration,
   registrationCustody,
   registrationTagConfirmed,
-} from "@obsidion/wallet-features/flows/registration/openRegistration"
+} from "@zkmoney/wallet-features/flows/registration/openRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {

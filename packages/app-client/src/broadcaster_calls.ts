@@ -10,8 +10,8 @@ import {
   type L1OperationBroadcastTier,
   type L1OperationCondition,
   encodeL1OperationCalldata,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@obsidion/core/constants';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@zkmoney/core/constants';
 
 /** The slice of the Broadcaster bindings that {@link broadcastL1Operation} uses: one method per size tier. */
 export interface L1OperationBroadcaster {

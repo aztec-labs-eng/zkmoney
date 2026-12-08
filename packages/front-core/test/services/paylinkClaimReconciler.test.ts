@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
+import { PaylinkService, type PaylinkParams } from "@zkmoney/sdk"
 import {
   checkSpentViaPaylinkService,
   demotePaylinkClaim,

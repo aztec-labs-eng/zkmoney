@@ -6,8 +6,8 @@ import { asOperation } from "../../support/handOff"
 import { pageRoot } from "../../support/page"
 import { onReported } from "../../support/errors"
 import type { ErrorModalPayload } from "../../../src/errors/errorModal"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
-import copy from "@obsidion/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
+import { errorCatalog } from "@zkmoney/wallet-features/errorCatalog"
+import copy from "@zkmoney/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
 
 const h = vi.hoisted(() => ({
   recoverSponsoredLink: vi.fn(),

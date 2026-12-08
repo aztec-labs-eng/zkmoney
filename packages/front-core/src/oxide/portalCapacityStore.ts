@@ -8,7 +8,7 @@ import {
   PortalCapacityUnsupportedError,
   type PortalCapacitySnapshot,
   type PortalCapacityUnsupportedReason,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { WalletError } from "../engine/errors"
 import type { QueryEntry, QueryFactory, QueryState } from "../engine/runtime/query"
 import { within } from "../engine/runtime/runtime"

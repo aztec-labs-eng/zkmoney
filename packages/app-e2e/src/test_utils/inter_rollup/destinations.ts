@@ -9,18 +9,18 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { defaultForwardingTableFees } from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
 import {
   readSIPAImplementations,
   type SIPAImplementations,
-} from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
-import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
-import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+} from '@zkmoney/l1-contracts/deploy/deploy_sipa_factory.js';
+import { readForwardingTableRow } from '@zkmoney/l1-contracts/forwarding_table.js';
+import { encodeDepositIntentData } from '@zkmoney/l1-contracts/intent.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { predictSIPA } from '@zkmoney/l1-contracts/sipa_factory.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
+import { buildSipaDeployAndSweepOperation } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 import { type Address, type Hex, type PublicClient, bytesToHex, getAddress, getContract, keccak256 } from 'viem';
 
 import { addTestForwardingTableRows } from '../deposit/forwarding_table.js';

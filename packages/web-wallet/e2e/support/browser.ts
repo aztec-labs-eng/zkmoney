@@ -1,4 +1,4 @@
-import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
+import { e2eBuildEnv } from "@zkmoney/e2e-harness/build-env"
 import {
   expect,
   type APIRequestContext,

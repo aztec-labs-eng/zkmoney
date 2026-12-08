@@ -47,18 +47,18 @@ import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SERVICE_PORTS,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import {
   BroadcasterContract,
   getBroadcasterArtifact,
   getHardcodedArtifact,
-} from "@obsidion/contracts"
+} from "@zkmoney/contracts"
 import {
   claimFpcPasswordHash,
   getClaimFpcInstance,
   getSponsoredFPCInstance,
   type getSponsoredFeePaymentMethod,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js"
@@ -83,7 +83,7 @@ import {
   MintableTokenAbi,
   MintableTokenBytecode,
   StablecoinWithdrawalSubsidyAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+} from "@zkmoney/l1-contracts/artifacts.js"
 import {
   MockCertManagerAbi,
   MockCertManagerBytecode,
@@ -100,7 +100,7 @@ import {
   MockWETH9Abi,
   MockWETH9Bytecode,
   deploySwapEscrowFactory,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+} from "@zkmoney/l1-contracts/swap_on_withdraw.js"
 import {
   ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
@@ -126,9 +126,9 @@ import {
   deploySIPAResolver,
   deployDepositSubsidy,
   readSIPAImplementations,
-} from "@obsidion/l1-contracts/deploy/index.js"
-import { readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
-import { setRegistrationFactory } from "@obsidion/l1-contracts/registration_controller.js"
+} from "@zkmoney/l1-contracts/deploy/index.js"
+import { readSIPAImplementation } from "@zkmoney/l1-contracts/sipa_factory.js"
+import { setRegistrationFactory } from "@zkmoney/l1-contracts/registration_controller.js"
 import {
   deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -137,19 +137,19 @@ import {
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from "@oxide/l1-contracts/deploy/index.js"
-import { fundPaymaster } from "@obsidion/l1-contracts/paymaster.js"
+import { fundPaymaster } from "@zkmoney/l1-contracts/paymaster.js"
 import {
   readResolverOperator,
   setResolverOperator,
-} from "@obsidion/l1-contracts/account_metadata_registry.js"
+} from "@zkmoney/l1-contracts/account_metadata_registry.js"
 import {
   updateAccountMetadataRegistry,
   updateRegistrationController,
   updateResolver,
-} from "@obsidion/l1-contracts/name_registry.js"
+} from "@zkmoney/l1-contracts/name_registry.js"
 import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { type PortalArgs, PortalFactoryContract } from "@oxide/l1-contracts/portal_factory.js"
-import { deployCanonicalEntryPoint } from "@obsidion/sdk/test"
+import { deployCanonicalEntryPoint } from "@zkmoney/sdk/test"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
   predictOxideTokenInstanceWithArtifact,

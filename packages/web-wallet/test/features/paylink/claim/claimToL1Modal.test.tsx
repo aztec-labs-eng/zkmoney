@@ -2,8 +2,8 @@
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import claimCopy from "@obsidion/wallet-features/paylink/ClaimToL1Modal/ClaimToL1Modal.copy"
+import type { PaymentLink } from "@zkmoney/wallet-features/paylink/types"
+import claimCopy from "@zkmoney/wallet-features/paylink/ClaimToL1Modal/ClaimToL1Modal.copy"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"

@@ -1,6 +1,6 @@
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
 
-import { redactedHttp } from '@obsidion/l1-contracts/redacted_http.js';
+import { redactedHttp } from '@zkmoney/l1-contracts/redacted_http.js';
 
 import { type Chain, type PublicClient, type Transport, createPublicClient, defineChain, fallback } from 'viem';
 import { foundry, mainnet, sepolia } from 'viem/chains';

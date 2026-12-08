@@ -26,7 +26,7 @@ import { timingSafeEqual } from "crypto"
 import rateLimit, { MemoryStore } from "express-rate-limit"
 import type { Request, RequestHandler } from "express"
 import ipaddr from "ipaddr.js"
-import { PROXY_TOKEN_HEADER, VIEWER_IP_HEADER } from "@obsidion/core/constants"
+import { PROXY_TOKEN_HEADER, VIEWER_IP_HEADER } from "@zkmoney/core/constants"
 
 import type { PgRateLimitStore } from "./PgRateLimitStore.js"
 

@@ -1,5 +1,5 @@
 import type { Hex } from "viem"
-import type { RememberedAccount } from "@obsidion/front-core/headless"
+import type { RememberedAccount } from "@zkmoney/front-core/headless"
 import type { EnterResult } from "./oxideOnboarding"
 import type { Found, KeyOption } from "./rowKeys"
 import type { ByTagNotice } from "../../onboarding/steps/ConfirmTagModal/byTagNotice"

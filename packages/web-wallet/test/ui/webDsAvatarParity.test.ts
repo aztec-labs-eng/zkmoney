@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { avatarColors } from "@obsidion/web-ds"
+import { avatarColors } from "@zkmoney/design-system"
 
 /** Golden pin: web-ds `avatarColors` — the same tag must keep the same gradient. */
 describe("avatar gradient parity", () => {

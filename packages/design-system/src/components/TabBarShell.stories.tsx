@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { useState } from "react"
-import { TabBarShell, type TabBarProps } from "@obsidion/web-ds"
+import { TabBarShell, type TabBarProps } from "@zkmoney/design-system"
 
 const tabs = [
   { name: "home", label: "Home", icon: "home" },

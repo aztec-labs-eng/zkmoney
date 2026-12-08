@@ -1,9 +1,9 @@
 import { useRef, useState } from "react"
-import { bestEffort } from "@obsidion/core/errors"
-import { GradientSpinner, Icon } from "@obsidion/web-ds"
+import { bestEffort } from "@zkmoney/core/errors"
+import { GradientSpinner, Icon } from "@zkmoney/design-system"
 import { L1AddressText } from "../../parts/L1AddressText"
-import copy from "@obsidion/wallet-features/registration/PastUserAddressInput/PastUserAddressInput.copy"
-import { ADDRESS_RE, type LookupState } from "@obsidion/wallet-features/registration/pastUser"
+import copy from "@zkmoney/wallet-features/registration/PastUserAddressInput/PastUserAddressInput.copy"
+import { ADDRESS_RE, type LookupState } from "@zkmoney/wallet-features/registration/pastUser"
 
 /** Truncated address, MetaMask's ends in bold (0x19E7a…Aff2A). */
 function FormattedAddress({ address }: { address: string }) {

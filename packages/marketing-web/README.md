@@ -1,8 +1,8 @@
-# @obsidion/marketing-web
+# @zkmoney/marketing-web
 
 The zk.money marketing site, meant for the apex host **zk.money**. One static page, built from the Figma file `Marketing-Website` (frame `[Desktop] Landing Page`): a full-screen hero, film still, three feature steps, the privacy comparison, passkeys, how it works, FAQ and a closing call to action. Every call to action leaves for the web wallet at `wallet.zk.money`; everything that needs more words links to the product docs at `docs.zk.money`.
 
-Plain HTML and CSS with a few lines of progressive enhancement (`src/main.ts`: the analytics pings, the phone menu, reveal-on-scroll, the darker nav on scroll, the film dialog and the hero card's view flip in `src/vault.ts`). The page reads and links with JavaScript off. Tokens, radii and the Sen font mirror `@obsidion/web-ds`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
+Plain HTML and CSS with a few lines of progressive enhancement (`src/main.ts`: the analytics pings, the phone menu, reveal-on-scroll, the darker nav on scroll, the film dialog and the hero card's view flip in `src/vault.ts`). The page reads and links with JavaScript off. Tokens, radii and the Sen font mirror `@zkmoney/design-system`, copied rather than imported so this site needs no workspace build before `pnpm dev`.
 
 ```shell
 pnpm dev        # Vite dev server
@@ -38,7 +38,7 @@ The apex distribution serves `dist/` from an S3 bucket (`iac/websites`): `zk.mon
 The `Deploy Websites` workflow (`.github/workflows/deploy-websites.yml`) publishes it with `.github/scripts/marketing-web-publish.sh <target>`: a push to `main` publishes staging, and prod is an approved manual dispatch. By hand:
 
 ```shell
-pnpm --filter @obsidion/marketing-web build
+pnpm --filter @zkmoney/marketing-web build
 AWS_PROFILE=zkmoney-staging .github/scripts/marketing-web-publish.sh staging
 ```
 

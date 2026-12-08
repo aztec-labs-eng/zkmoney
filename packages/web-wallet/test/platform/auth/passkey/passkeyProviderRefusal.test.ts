@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { passkeyWritten } from "@obsidion/passkey-web"
+import { passkeyWritten } from "@zkmoney/passkey-web"
 import { describe, expect, it } from "vitest"
 import { testPage, pageOver } from "../../../support/page"
 import { WebAlphaAuthService } from "../../../../src/platform/auth/WebAlphaAuthService"

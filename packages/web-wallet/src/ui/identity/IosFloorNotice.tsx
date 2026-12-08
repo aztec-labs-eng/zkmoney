@@ -1,12 +1,12 @@
-import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
-import { iosFloor } from "@obsidion/wallet-features/errorCatalog.copy"
+import { useOptionalStore } from "@zkmoney/wallet-features/flows/useOptionalStore"
+import { iosFloor } from "@zkmoney/wallet-features/errorCatalog.copy"
 import {
   IOS_PASSKEY_FLOOR,
   currentDevicePosture,
   iosBelowFloor,
   type UserAgentInfo,
-} from "@obsidion/passkey-web"
-import { Icon } from "@obsidion/web-ds"
+} from "@zkmoney/passkey-web"
+import { Icon } from "@zkmoney/design-system"
 import { fmt } from "../../lib/fmt"
 import { useSession } from "../../session/session"
 

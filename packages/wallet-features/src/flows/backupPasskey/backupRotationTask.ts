@@ -3,7 +3,7 @@
  * that resumes each record the account owns, the steps the user's taps run in the record's turn,
  * and the flow's dependencies that both build over.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   createKeyedTurn,
   derived,
@@ -38,7 +38,7 @@ import {
   type ServiceStatus,
   type Session,
   type Task,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { Address } from "viem"
 import { warnFailure } from "./backupFailure"
 import type { BackupFlowDeps } from "./backupFlowDeps"
@@ -240,7 +240,7 @@ export function backupRotationWork({
   }
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     /** The session's saved rotations, moved on by its Task; a visitor has none. */
     backupRotation: BackupRotationWork | null

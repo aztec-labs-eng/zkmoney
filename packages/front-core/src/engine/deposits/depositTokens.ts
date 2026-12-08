@@ -1,6 +1,6 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { formatUnits, getAddress, type Address } from "viem"
-import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { depositPayoutTokenFor } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   bridgeByToken,
@@ -9,8 +9,8 @@ import {
   type PinnedOxideDeployment,
   type OxideTableRow,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
-import { readSipaPortalTerms, sipaIntentOf, sipaRowKey } from "@obsidion/sdk"
+} from "@zkmoney/core/oxide"
+import { readSipaPortalTerms, sipaIntentOf, sipaRowKey } from "@zkmoney/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { depositRows, depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import type { SipaFundingToken } from "../../oxide/sipaFunding"

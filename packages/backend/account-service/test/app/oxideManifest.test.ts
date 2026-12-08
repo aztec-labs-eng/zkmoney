@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { loadOxideManifest } from "../../src/oxideManifest.js"
 import { jsonFetch, MANIFEST_ENTRY, oxideManifest } from "../fixtures/oxideManifest.js"
 

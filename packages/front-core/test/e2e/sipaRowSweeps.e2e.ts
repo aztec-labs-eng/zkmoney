@@ -21,15 +21,15 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
 import {
   DEPOSIT_SWEEP_GAS_CEILING,
   addForwardingTableRow,
   deployDepositSIPAFactory,
   deployForwardingTable,
   setSweepGasCeiling,
-} from "@obsidion/l1-contracts/deploy/index.js"
-import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
+} from "@zkmoney/l1-contracts/deploy/index.js"
+import { MockSUsdsAbi } from "@zkmoney/l1-contracts/abis/MockSUsds.js"
 import {
   createPublicClient,
   createWalletClient,
@@ -43,13 +43,13 @@ import {
 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidion/core/constants"
+import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@zkmoney/core/constants"
 import {
   pinnedOxideDeployment,
   type OxideDeployment,
   type OxideDeploymentTable,
-} from "@obsidion/core/oxide"
-import type { SipaGeneration } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { SipaGeneration } from "@zkmoney/core/types"
 import {
   BroadcasterContract,
   DEFAULT_CONTRACTS,
@@ -68,7 +68,7 @@ import {
   sipaFactoryOf,
   type SelfResolvedSipa,
   type SipaSweepRoute,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { readSweepEvents } from "../../../sdk/test/utils/oxide/sipaSweeps.js"
 import { shareStackTokenImmutables } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import {

@@ -10,8 +10,8 @@ import {
   parseServedProfile,
   resolveWalletProfileDocument,
   type ConfigProfile,
-} from "@obsidion/config-client"
-import { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/config-client"
+import { WalletError } from "@zkmoney/core/errors"
 import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js"
 
 /**

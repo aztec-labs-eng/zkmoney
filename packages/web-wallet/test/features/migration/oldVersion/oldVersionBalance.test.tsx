@@ -1,18 +1,18 @@
 import { act } from "react"
 import { beforeEach, expect, it } from "vitest"
-import { memoryStore, type BalanceEntry, type RecordSet } from "@obsidion/front-core"
+import { memoryStore, type BalanceEntry, type RecordSet } from "@zkmoney/front-core"
 import { setIdentity } from "../../../support/identity"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
   oldVersionScope,
   setOldVersionDestinations,
-} from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
+} from "@zkmoney/wallet-features/flows/migration/oldVersionBalance"
 import {
   acquireUpgradeLock,
   releaseUpgradeLock,
-} from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
+} from "@zkmoney/wallet-features/flows/migration/upgradeLock"
+import { useOldVersionHoldings } from "@zkmoney/wallet-features/flows/migration/useOldVersionHoldings"
 import { useSession } from "../../../../src/session/session"
 import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"

@@ -1,5 +1,5 @@
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import type { ReorgNodeLike } from "../../core/services/chain/receiptTypes"
 import {
   ReorgMonitor,

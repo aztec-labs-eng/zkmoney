@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { testPage, testCore, closeTestSession, openedTestSession } from "../support/page"
 import { sessionPage } from "../support/session"
-import { createAccountRecord, createOperations } from "@obsidion/front-core"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import { createAccountRecord, createOperations } from "@zkmoney/front-core"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import {
   activeNamespace,
@@ -12,10 +12,10 @@ import {
   signedInAccount,
   switchSession,
 } from "../../src/session/session"
-import type { CommitSecretInput } from "@obsidion/sdk"
+import type { CommitSecretInput } from "@zkmoney/sdk"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
-import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { runOperation } from "@zkmoney/wallet-features/operations/operations"
+import { flowCancelled } from "@zkmoney/wallet-features/operations/flowCancelled"
 
 const deviceDb = testPage().database
 

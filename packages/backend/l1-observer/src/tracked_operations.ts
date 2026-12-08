@@ -1,16 +1,16 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
+import { DepositSubsidyAbi } from '@zkmoney/l1-contracts/abis/DepositSubsidy.js';
 import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
-import { MAX_ESCROW_ARGS_SIZE, predictEscrowAddressLocally } from '@obsidion/l1-contracts/escrow.js';
+import { MAX_ESCROW_ARGS_SIZE, predictEscrowAddressLocally } from '@zkmoney/l1-contracts/escrow.js';
 import {
   BRIDGE_ESCROW_FACTORY_ABIS,
   LegacyFrozenDepositRefundAbi,
   SWAP_ESCROW_FACTORY_ABIS,
   classifyL1Operation,
-} from '@obsidion/l1-contracts/l1_operation_kind.js';
-import { type BroadcastL1Operation, L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
+} from '@zkmoney/l1-contracts/l1_operation_kind.js';
+import { type BroadcastL1Operation, L1OperationConditionKind } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
 
 import {
   type Abi,

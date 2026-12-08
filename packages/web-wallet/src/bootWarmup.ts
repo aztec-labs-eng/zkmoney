@@ -1,5 +1,5 @@
-import { bestEffort } from "@obsidion/core/errors"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
+import { bestEffort } from "@zkmoney/core/errors"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/sdk"
 import { warmSyncBackend } from "./platform/barretenberg"
 import { ACTIVE_TAB_LOCK } from "./platform/storage/activeTabLifecycle"
 import type { FreshOrigin } from "./platform/storage/freshOrigin"

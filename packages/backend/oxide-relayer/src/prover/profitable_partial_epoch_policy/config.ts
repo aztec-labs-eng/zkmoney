@@ -4,4 +4,4 @@ export {
   EARLY_SUBMIT_POLICY__PROVING_COST_PER_CHECKPOINT,
   PORTAL__CLAIM_PROVER_TIPS_GAS_MODEL,
   ROLLUP__SUBMIT_EPOCH_PROOF_GAS_MODEL,
-} from '@obsidion/app-client/partial_epoch_proof_profit.js';
+} from '@zkmoney/app-client/partial_epoch_proof_profit.js';

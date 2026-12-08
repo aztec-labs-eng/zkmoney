@@ -1,5 +1,5 @@
 /** The sign-in's pure readings: which card a failure or a miss shows, and the code it reports. */
-import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
+import { WalletError, isPasskeyRefusal } from "@zkmoney/core/errors"
 import {
   type ExtensionAdvice,
   type MismatchVerdict,
@@ -17,7 +17,7 @@ import {
   PASSKEY_NOT_ON_DEVICE,
   REGISTRY_UNANCHORED,
   RESERVED_REGISTRATION,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { failureCode, type FailureCode } from "../../failureCode"
 import { fmt } from "../../fmt"
 import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"

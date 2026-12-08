@@ -1,4 +1,4 @@
-import { NATIVE_LOCK_KEY } from "@obsidion/passkey-web"
+import { NATIVE_LOCK_KEY } from "@zkmoney/passkey-web"
 import { expect, test, type Page } from "../support/test"
 import type { AuthenticatorPosture } from "../support/browser"
 import { addVirtualAuthenticator } from "../support/browser"

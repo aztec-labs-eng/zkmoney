@@ -6,13 +6,13 @@
  */
 
 import type { Address, PublicClient } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   readSipaResolverOperatorEvents,
   sipaResolverOperatorsOf,
   type SipaResolverOperatorEvent,
   type SipaResolverOperatorRecord,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Database } from "../engine/store/database"
 import { persistentStore } from "../engine/store/persistentStore"
 import type { QueryFactory } from "../engine/runtime/query"

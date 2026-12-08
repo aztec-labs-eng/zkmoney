@@ -1,13 +1,13 @@
 import { useRef, useState } from "react"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { RATE_SCALE, projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { RATE_SCALE, projectSavings, projectSavingsMonthly } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
 import { decimalInput, floorToCents } from "../parts/format"
 import { Modal } from "../parts/Modal"
 import { useDomLayoutEffect } from "../parts/useDomEffect"
 import { useSession } from "../../session/session"
-import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
+import { apyPercent } from "@zkmoney/wallet-features/flows/savings/apyPercent"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]

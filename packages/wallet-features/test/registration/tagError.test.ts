@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { normalizeTag } from "@obsidion/front-core/headless"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
+import { normalizeTag } from "@zkmoney/front-core/headless"
 import { tagError as explain } from "../../src/registration/tagError"
 
 /** The reason for `typed`, over `normalizeTag`'s answer as the field's callers pass it. */

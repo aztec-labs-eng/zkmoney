@@ -6,7 +6,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import {
   type ContractService,
   assertGoldenTicketNoteSettled,
@@ -15,7 +15,7 @@ import {
   prepareGoldenTicketWitness,
   type ObsidionWallet,
   type PreparedGoldenTicketWitness,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   type AccountServiceClient,
   accountServiceRefusal,
@@ -24,7 +24,7 @@ import {
   deriveBootstrapKey,
   type GoldenTicketProver,
   type TicketDevice,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { rememberTicketSpent } from "../paylink/ticketSpent"
 
 export type GoldenTicketOutcome =

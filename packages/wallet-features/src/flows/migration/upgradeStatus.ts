@@ -1,5 +1,5 @@
 /** Where the account's upgrade stands: `MigrationDetectionMount` derives it and nothing persists it. */
-import { memoryStore } from "@obsidion/front-core/headless"
+import { memoryStore } from "@zkmoney/front-core/headless"
 import type { UpgradeStatus } from "../../migration/upgradeState"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625

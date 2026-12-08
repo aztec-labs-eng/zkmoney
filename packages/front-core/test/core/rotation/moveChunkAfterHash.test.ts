@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** A move chunk whose send failed after the node took its hash. */
-import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
+import { MAX_TX_LIFETIME_MS } from "@zkmoney/core/constants"
 import { describe, expect, it, vi } from "vitest"
 import { moveRotation } from "../../../src/core/rotation/backupRotationFlow"
 import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"

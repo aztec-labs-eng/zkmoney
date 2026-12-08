@@ -1,13 +1,13 @@
 import type { ReactNode } from "react"
 import { formatUnits } from "viem"
-import type { RegistrationKind } from "@obsidion/core/types"
-import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
+import type { RegistrationKind } from "@zkmoney/core/types"
+import { ConfirmationSheetDetailRow } from "@zkmoney/design-system"
 import { usdBalance } from "../../parts/format"
 import { LimitLine } from "../../limits/publicLimit"
-import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
+import { formatDepositDue } from "@zkmoney/wallet-features/registration/depositAmounts"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/deposit/DepositTermsRows/DepositTermsRows.copy"
-import type { DepositTokens } from "@obsidion/front-core"
+import copy from "@zkmoney/wallet-features/deposit/DepositTermsRows/DepositTermsRows.copy"
+import type { DepositTokens } from "@zkmoney/front-core"
 
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {

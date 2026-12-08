@@ -2,8 +2,8 @@
  * Which Aztec generation each node the page's config names runs: the active node's and every
  * source rollup's, each asked once for the page's lifetime.
  */
-import { bestEffort, toFailure, WalletError } from "@obsidion/core/errors"
-import { createNode } from "@obsidion/sdk"
+import { bestEffort, toFailure, WalletError } from "@zkmoney/core/errors"
+import { createNode } from "@zkmoney/sdk"
 import type { QueryFactory } from "../runtime/query"
 
 /** The config a page's node reads take. */

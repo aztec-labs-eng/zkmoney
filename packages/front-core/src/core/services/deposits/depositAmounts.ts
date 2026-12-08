@@ -1,5 +1,5 @@
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import { parseEscrowAmount } from "../../../utils/escrowAmount"
 import type { SipaDeposit } from "../../../engine/deposits/sipaDeposits"
 

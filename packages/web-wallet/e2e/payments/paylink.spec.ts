@@ -1,4 +1,4 @@
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
+import { suiteHandle } from "@zkmoney/e2e-harness/suite-client"
 import { expect, test, type Page } from "../support/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
@@ -21,7 +21,7 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // Requires the mock enclave
 // registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE txs mined and the
 // escrow paid.
-// Mirror VITE_E2E_PAYLINK_GRACE_SECONDS in @obsidion/e2e-harness/build-env — the grace the e2e
+// Mirror VITE_E2E_PAYLINK_GRACE_SECONDS in @zkmoney/e2e-harness/build-env — the grace the e2e
 // build bakes in so the creator's cancel is reachable inside a test.
 const GRACE_SECONDS = 600
 // The wallet holds Accept back this long past the grace so a PXE trailing the tip cannot prove early.

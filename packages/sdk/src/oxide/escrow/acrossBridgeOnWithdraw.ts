@@ -5,15 +5,15 @@ import {
   encodeAcrossBridgeEscrowDeploy,
   predictAcrossBridgeEscrowAddressLocally,
   type AcrossBridgeEscrowArgs,
-} from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
-import { fetchAcrossFees } from "@obsidion/app-client/withdraw_escrows/across_api.js"
+} from "@zkmoney/l1-contracts/across_bridge_on_withdraw.js"
+import { fetchAcrossFees } from "@zkmoney/app-client/withdraw_escrows/across_api.js"
 import {
   ACROSS_EVM_DESTINATIONS,
   acrossEvmDestination,
   buildAcrossBridgeOnWithdraw,
   quoteAcrossBridge,
   type AcrossBridgeRoute,
-} from "@obsidion/app-client/withdraw_escrows/across_bridge.js"
+} from "@zkmoney/app-client/withdraw_escrows/across_bridge.js"
 import {
   encodeFunctionData,
   keccak256,
@@ -31,9 +31,9 @@ export {
   encodeAcrossBridgeEscrowDeploy,
   predictAcrossBridgeEscrowAddressLocally,
   type AcrossBridgeEscrowArgs,
-} from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
-export type { AcrossBridgeRoute } from "@obsidion/app-client/withdraw_escrows/across_bridge.js"
-export { fetchAcrossDepositStatus } from "@obsidion/app-client/withdraw_escrows/across_api.js"
+} from "@zkmoney/l1-contracts/across_bridge_on_withdraw.js"
+export type { AcrossBridgeRoute } from "@zkmoney/app-client/withdraw_escrows/across_bridge.js"
+export { fetchAcrossDepositStatus } from "@zkmoney/app-client/withdraw_escrows/across_api.js"
 
 /** What Across can land on another chain from a withdrawal: the escrow swaps DAI into one of these. */
 export type BridgeOutToken = keyof typeof ACROSS_EVM_DESTINATIONS

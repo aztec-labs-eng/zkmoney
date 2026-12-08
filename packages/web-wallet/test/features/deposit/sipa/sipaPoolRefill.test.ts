@@ -1,7 +1,7 @@
 /** The pool task, once boot let it run, refills on a hand-out's wake rather than its cadence. */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   createSipaDeposits,
   encodeRecord,
@@ -11,11 +11,11 @@ import {
   openDatabase,
   startRuntime,
   type SipaDeposit,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   createSipaAddresses,
   sipaPoolDeployment,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+} from "@zkmoney/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 

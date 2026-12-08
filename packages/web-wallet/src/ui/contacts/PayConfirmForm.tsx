@@ -1,13 +1,13 @@
-import { ConfirmationSheetDetailRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { ConfirmationSheetDetailRow, Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import { usd } from "../parts/format"
 import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
-import { useCurrentOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useCurrentOperation } from "@zkmoney/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../session/session"
-import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
+import { busyLabelOf } from "@zkmoney/wallet-features/operations/operationCopy"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import balanceCopy from "../parts/balance.copy"
 import { fmt } from "../../lib/fmt"
-import copy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
+import copy from "@zkmoney/wallet-features/contacts/PayConfirmForm.copy"
 
 export function PayConfirmForm({
   title,

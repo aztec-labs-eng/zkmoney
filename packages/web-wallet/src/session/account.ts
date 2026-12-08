@@ -4,12 +4,12 @@ import {
   type WalletIdentity,
   type Session,
   type Write,
-} from "@obsidion/front-core"
-import { bestEffort } from "@obsidion/core/errors"
+} from "@zkmoney/front-core"
+import { bestEffort } from "@zkmoney/core/errors"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
 import { activeNamespace } from "./session"
 
-export { collectOnboardingKeys, sessionOwnsAccount } from "@obsidion/front-core"
+export { collectOnboardingKeys, sessionOwnsAccount } from "@zkmoney/front-core"
 
 /** Where the page's identity writes go: the committed account's namespace. */
 type IdentityPage = Pick<Session["page"], "database" | "device" | "config">

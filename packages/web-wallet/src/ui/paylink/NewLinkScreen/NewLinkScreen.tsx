@@ -1,56 +1,56 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { Modal } from "../../parts/Modal"
 import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, parseEscrowAmount, TxInFlightError, UNREAD } from "@obsidion/front-core"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { useStore } from "@obsidion/front-core/react"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { exceedsBalance, parseEscrowAmount, TxInFlightError, UNREAD } from "@zkmoney/front-core"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
+import { useStore } from "@zkmoney/front-core/react"
+import { isPasskeyCancelled } from "@zkmoney/passkey-web"
+import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@zkmoney/sdk"
 import {
   ConfirmationSheetDetailRow,
   GradientToggle,
   Icon,
   PrimaryGradientButton,
   TextField,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { useAnalytics } from "../../../lib/analytics"
 import { SendScreen } from "../../contacts/SendScreen/SendScreen"
-import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import type { CreateStage, PaymentLink } from "@zkmoney/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
   hasPendingDeposits,
-} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { selectNewLinkVoucher } from "@obsidion/wallet-features/paylink/newLinkVoucher"
-import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import { useGoldenTicketOffer } from "@obsidion/wallet-features/flows/paylink/useGoldenTicketOffer"
+} from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
+import { selectNewLinkVoucher } from "@zkmoney/wallet-features/paylink/newLinkVoucher"
+import { usePaylinkDeps } from "@zkmoney/wallet-features/flows/paylink/usePaylinkDeps"
+import { useGoldenTicketOffer } from "@zkmoney/wallet-features/flows/paylink/useGoldenTicketOffer"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
-} from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
-import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
-import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
+} from "@zkmoney/wallet-features/flows/paylink/ticketThresholdUnits"
+import { linkTicketEligibility } from "@zkmoney/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@zkmoney/wallet-features/paylink/ticketThreshold.copy"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../parts/format"
-import { fixedCents } from "@obsidion/wallet-features/money"
+import { fixedCents } from "@zkmoney/wallet-features/money"
 import {
   useCurrentOperation,
   useUserFlowActive,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
-import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
+import { busyLabelOf } from "@zkmoney/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { paylinkRowUrl } from "@zkmoney/wallet-features/flows/shortLinks"
 import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
-import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
+import copy from "@zkmoney/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
 import balanceCopy from "../../parts/balance.copy"
 import { fmt } from "../../../lib/fmt"
 import { useOpened } from "../../parts/useScreenFlow"

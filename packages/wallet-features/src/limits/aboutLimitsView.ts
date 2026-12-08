@@ -5,7 +5,7 @@
  * allowance. Every value is supplied by its owner; a value that was not read stays unknown rather
  * than falling back to a default.
  */
-import type { AllowanceUsage } from "@obsidion/front-core/headless"
+import type { AllowanceUsage } from "@zkmoney/front-core/headless"
 import { formatPeriod } from "../allowance/allowanceView"
 import { capacityAmount } from "./fundingCapacity"
 import * as copy from "./limitsCopy"

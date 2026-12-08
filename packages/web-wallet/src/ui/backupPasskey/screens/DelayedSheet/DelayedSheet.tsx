@@ -1,12 +1,12 @@
-import { FactBox, SheetShell } from "@obsidion/web-ds"
+import { FactBox, SheetShell } from "@zkmoney/design-system"
 import type {
   BackupActions,
   BackupDelay,
   Tracked,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
 import { AddTracker, closeAction } from "../AddTracker/AddTracker"
-import { delayedLine } from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/DelayedSheet/DelayedSheet.copy"
+import { delayedLine } from "@zkmoney/wallet-features/flows/backupPasskey/addTracker"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/DelayedSheet/DelayedSheet.copy"
 
 /** C6: a paid add held past its time, by the route, or on the sponsor's uses. */
 export function DelayedSheet({

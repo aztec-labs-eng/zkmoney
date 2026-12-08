@@ -1,5 +1,5 @@
 import { getContractAddress, type Address, type Hex } from "viem"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 
 import { WalletError } from "../engine/errors"
 import type { OxideL1Reader } from "./oxideRegistration"

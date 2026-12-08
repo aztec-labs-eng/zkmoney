@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { GlassRowCard } from "@obsidion/web-ds"
+import { GlassRowCard } from "@zkmoney/design-system"
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (

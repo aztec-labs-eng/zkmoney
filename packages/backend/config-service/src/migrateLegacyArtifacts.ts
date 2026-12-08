@@ -3,7 +3,7 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
-import { parseArtifactManifest } from "@obsidion/config-client"
+import { parseArtifactManifest } from "@zkmoney/config-client"
 
 const GENERATION = /^[a-z0-9][a-z0-9-]*$/
 

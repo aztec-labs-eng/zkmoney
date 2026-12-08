@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { describe, expect, it } from "vitest"
 import { getAddress, type Address } from "viem"
 import { vaultSwapQuotes } from "../../../src/core/services/moves/moveQuotes"

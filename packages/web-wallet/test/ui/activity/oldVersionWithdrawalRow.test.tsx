@@ -8,7 +8,7 @@ import {
   SWAP_STUCK_THRESHOLD_MS,
   type FeedItem,
   type OldVersionWithdrawal,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { rowTimestamp } from "../../../src/ui/parts/format"
 import { closeTestSession, pageRoot } from "../../support/page"
 

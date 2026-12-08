@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Address, Hash } from "viem"
-import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { SIPADepositPhase } from "@zkmoney/core/types"
 import {
   sipaDepositTransition,
   type SipaDepositEvent,

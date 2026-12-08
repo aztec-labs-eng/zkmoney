@@ -2,8 +2,8 @@
  * The page's platform, built from the browser: OPFS, the tab's visibility and start, its theme, its
  * passkey identity map and auth errors, and the host the app composes over its session and screens.
  */
-import type { Pace } from "@obsidion/core/cadence"
-import { liveStore } from "@obsidion/front-core"
+import type { Pace } from "@zkmoney/core/cadence"
+import { liveStore } from "@zkmoney/front-core"
 import type {
   AuthErrors,
   IdentityMap,
@@ -14,7 +14,7 @@ import type {
   ReadonlyStore,
   SourceGenerations,
   WalletPlatform,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type {
   AccountKey,
   LaptopCreation,
@@ -22,8 +22,8 @@ import type {
   PhoneReach,
   SheetReopen,
   SignUpChoice,
-} from "@obsidion/passkey-web"
-import type { Network } from "@obsidion/sdk"
+} from "@zkmoney/passkey-web"
+import type { Network } from "@zkmoney/sdk"
 import { mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
 import {
   accountBackupFor,

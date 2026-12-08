@@ -5,7 +5,7 @@
  * L1 client over the web's transport.
  */
 import type { Address, PublicClient } from "viem"
-import { bestEffort, WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { bestEffort, WalletError, type ErrorCode } from "@zkmoney/core/errors"
 import {
   decodeRequestInline,
   loadDepositTokens,
@@ -16,7 +16,7 @@ import {
   type ReadonlyStore,
   type RegistryTagResolution,
   type RequestInlinePacket,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
 import { MISMATCH_PROBLEM, type PayProblem } from "../../requests/payProblem"
 import { resolveTagForCommit } from "../contacts/registryResolution"

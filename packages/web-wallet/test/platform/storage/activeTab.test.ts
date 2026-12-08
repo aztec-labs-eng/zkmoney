@@ -1,4 +1,4 @@
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import { describe, expect, it, vi } from "vitest"
 import {
   activateTab,

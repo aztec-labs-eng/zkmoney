@@ -1,5 +1,5 @@
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { depositPayoutTokenFor, depositTokensFor } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { depositPayoutTokenFor, depositTokensFor } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import {
   feeTokenRow,
   sipaIntentRow,
@@ -9,9 +9,9 @@ import {
   type OxideFeature,
   type OxideTableRow,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import type { Address } from "viem"
-import { SKY_PROJECT, SKY_ROLES, VAULT_PROJECT, VAULT_ROLES } from "@obsidion/core/oxide"
+import { SKY_PROJECT, SKY_ROLES, VAULT_PROJECT, VAULT_ROLES } from "@zkmoney/core/oxide"
 
 /** A token a SIPA of the pinned table accepts, and the row its sweep settles on. */
 export interface DepositTokenRoute {

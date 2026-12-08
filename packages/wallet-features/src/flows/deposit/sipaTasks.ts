@@ -50,15 +50,15 @@ import {
   type openSipaDiscovery,
   type openSipaKeys,
   type RegistrationReads,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   migrationDirectCommitment,
   SipaSelfResolver,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
-} from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { registrationScheduleForSipa } from "../registration/registrationDetection"
 import { l2TokenService } from "../../token/l2TokenService"
 import type { createSipaAddresses } from "./sipaAddresses"
@@ -464,7 +464,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   }
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     sipaKeys: ReturnType<typeof openSipaKeys> | null
     sipaDiscovery: ReturnType<typeof openSipaDiscovery>

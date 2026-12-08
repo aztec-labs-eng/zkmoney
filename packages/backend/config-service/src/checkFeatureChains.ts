@@ -4,7 +4,7 @@ import {
   type FeatureRegistry,
   type FeaturePath,
   type FeaturesDocument,
-} from "@obsidion/config-client"
+} from "@zkmoney/config-client"
 import type { ProfileTarget } from "./features.ts"
 
 /** The reads the checks make on one chain. */

@@ -3,10 +3,10 @@
  * never triggers it: operations outlive the screen that started them. Nor does the reload of a tab
  * another tab took over: taking over already warned that it interrupts this tab's work.
  */
-import type { ReadonlyStore } from "@obsidion/front-core"
+import type { ReadonlyStore } from "@zkmoney/front-core"
 import { useAnalytics } from "../../../lib/analytics"
 import { isActiveTab, type TabState } from "../../../platform/storage/activeTab"
-import { useTabBoundOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useTabBoundOperation } from "@zkmoney/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../../session/session"
 import { useDomEffect } from "../../parts/useDomEffect"
 

@@ -1,5 +1,5 @@
-import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { within } from "@obsidion/front-core"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
+import { within } from "@zkmoney/front-core"
 import { noEventWait } from "../noEventWait"
 
 /**

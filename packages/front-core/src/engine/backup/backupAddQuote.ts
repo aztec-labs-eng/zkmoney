@@ -2,8 +2,8 @@
  * What a backup add costs and how long it takes: the quote before it starts, and where a paid add
  * stands against it. Amounts are in the fee token, an 18-decimal dollar token.
  */
-import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
-import type { FundingAmount } from "@obsidion/sdk"
+import { L1_SETTLED_DEPTH } from "@zkmoney/core/constants"
+import type { FundingAmount } from "@zkmoney/sdk"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { BackupRotationPhase, BackupRotationRecord } from "./backupRotations"
 import { withOperation, type OperationIndex } from "../operations/operations"

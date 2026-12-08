@@ -58,8 +58,8 @@ import {
   type ObsidionWallet,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
-} from "@obsidion/sdk"
-import type { BridgeOutProviderId } from "@obsidion/sdk"
+} from "@zkmoney/sdk"
+import type { BridgeOutProviderId } from "@zkmoney/sdk"
 import type { Address, Hex } from "viem"
 import type { BridgeOutTracking } from "../../core/services/bridge/bridgeOutProvider"
 import { escrowLeg, escrowRunCall, escrowRunPayee } from "../../core/services/bridge/escrowLeg"

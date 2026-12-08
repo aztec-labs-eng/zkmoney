@@ -1,5 +1,5 @@
-import { L1_SWEEP_RECHECK_DEPTH } from "@obsidion/core/constants"
-import type { SpendShape } from "@obsidion/sdk"
+import { L1_SWEEP_RECHECK_DEPTH } from "@zkmoney/core/constants"
+import type { SpendShape } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   dismissRotation,

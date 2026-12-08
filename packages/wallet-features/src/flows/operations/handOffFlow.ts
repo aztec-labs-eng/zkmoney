@@ -11,7 +11,7 @@ import {
   type Operations,
   type Page,
   type Prover,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { currentOperation } from "../../operations/operations"
 
 /** `signing` while a passkey prompt is up; `proving` once the flow's ceremonies are over. */

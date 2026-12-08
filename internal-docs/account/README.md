@@ -150,7 +150,7 @@ CompleteAddress = fromSecretKeyAndInstance(accountSecretKey, instance)
   publicly deployed ([below](#a-private-contract-deployment-and-registration)).
 - The account secret key is derived in
   [`deriveAccountSecretKey`](../../packages/sdk/src/obsidion/alpha/account/accountSecretKey.ts); the label lives in
-  `@obsidion/core/constants`.
+  `@zkmoney/core/constants`.
 - The MSK is **derived from the creating passkey's WebAuthn PRF output** under a fixed salt — not
   a random scalar. Full mechanism (dual-salt, route-bound slot, determinism) in
   [`secret-key.md`](./secret-key.md).
@@ -266,7 +266,7 @@ The signing key is a **WebAuthn P-256 (ES256) credential** — a passkey. It aut
 transactions, and its public key is one of the two inputs to the account address.
 
 Passkeys are created and asserted through `navigator.credentials` by the wrapper in
-[`@obsidion/passkey-web`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts):
+[`@zkmoney/passkey-web`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts):
 
 - **RP ID** `"auth.zk.money"` in production (reached from the wallet origin via related origins),
   `"localhost"` in dev and e2e. `residentKey: "required"`, `userVerification: "required"` (PRF keys

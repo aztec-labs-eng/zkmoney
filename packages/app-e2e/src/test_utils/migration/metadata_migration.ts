@@ -12,22 +12,22 @@ import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { addRollupAsGovernance } from '@oxide/end-to-end/dest/src/test_utils/rollup/make_rollup_non_canonical.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
+import { broadcastL1Operation } from '@zkmoney/app-client/broadcaster.js';
 import {
   type RecordUpdate,
   type RecordWrite,
   buildRecordUpdate,
   buildRecordUpdateOperation,
-} from '@obsidion/app-client/record_update.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { NameNotificationTestContract, getNameNotificationTestArtifact } from '@obsidion/contracts';
+} from '@zkmoney/app-client/record_update.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { NameNotificationTestContract, getNameNotificationTestArtifact } from '@zkmoney/contracts';
 import {
   MetadataV2ControllerAbi,
   MetadataV2ControllerBytecode,
-} from '@obsidion/l1-contracts/abis/MetadataV2Controller.js';
-import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@obsidion/l1-contracts/abis/MetadataV2Registry.js';
-import { NamePortalAbi } from '@obsidion/l1-contracts/abis/NamePortal.js';
-import { deployAccount, getAuthKeys, signK1UserOpHash } from '@obsidion/l1-contracts/account.js';
+} from '@zkmoney/l1-contracts/abis/MetadataV2Controller.js';
+import { MetadataV2RegistryAbi, MetadataV2RegistryBytecode } from '@zkmoney/l1-contracts/abis/MetadataV2Registry.js';
+import { NamePortalAbi } from '@zkmoney/l1-contracts/abis/NamePortal.js';
+import { deployAccount, getAuthKeys, signK1UserOpHash } from '@zkmoney/l1-contracts/account.js';
 import {
   type ResolverOperatorArg,
   type UserRecordArg,
@@ -39,27 +39,27 @@ import {
   setResolverOperator,
   setUserRecord,
   userRecordStateHash,
-} from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { deployAccountMetadataRegistry } from '@obsidion/l1-contracts/deploy/deploy_account_metadata_registry.js';
-import { deployForwardingTable } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
-import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
-import { deployResolverVerifierAndZkTranscriptLib } from '@obsidion/l1-contracts/deploy/deploy_resolver_verifier.js';
+} from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { deployAccountMetadataRegistry } from '@zkmoney/l1-contracts/deploy/deploy_account_metadata_registry.js';
+import { deployForwardingTable } from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployNamePortal } from '@zkmoney/l1-contracts/deploy/deploy_name_portal.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { deployOxideAccountFactory } from '@zkmoney/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { deployRegistrationController } from '@zkmoney/l1-contracts/deploy/deploy_registration_controller.js';
+import { deployResolverVerifierAndZkTranscriptLib } from '@zkmoney/l1-contracts/deploy/deploy_resolver_verifier.js';
 import {
   deployDepositSIPAFactory,
   deployRegistrationSIPAFactory,
-} from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
-import { deploySIPAResolver } from '@obsidion/l1-contracts/deploy/deploy_sipa_resolver.js';
+} from '@zkmoney/l1-contracts/deploy/deploy_sipa_factory.js';
+import { deploySIPAResolver } from '@zkmoney/l1-contracts/deploy/deploy_sipa_resolver.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
   getAccountNonce,
   getUserOpHash,
   handleOps,
-} from '@obsidion/l1-contracts/entrypoint.js';
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { type BroadcastL1Operation, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/entrypoint.js';
+import { encodeDepositIntentData } from '@zkmoney/l1-contracts/intent.js';
+import { type BroadcastL1Operation, computeL1OperationId } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 import {
   claimName,
   readUserAddress,
@@ -67,12 +67,12 @@ import {
   updateAccountMetadataRegistry,
   updateRegistrationController,
   updateResolver,
-} from '@obsidion/l1-contracts/name_registry.js';
-import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
-import { readMetadataStateHash, setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@obsidion/oxide-relayer/index.js';
-import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
+} from '@zkmoney/l1-contracts/name_registry.js';
+import { buildR1InstallUserOp } from '@zkmoney/l1-contracts/r1_install.js';
+import { readMetadataStateHash, setRegistrationFactory } from '@zkmoney/l1-contracts/registration_controller.js';
+import { predictSIPA } from '@zkmoney/l1-contracts/sipa_factory.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@zkmoney/oxide-relayer/index.js';
+import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@zkmoney/resolver-lib/resolution.js';
 import {
   type Address,
   type Hex,

@@ -1,4 +1,4 @@
-import type { PaylinkWindow } from "@obsidion/core/types"
+import type { PaylinkWindow } from "@zkmoney/core/types"
 import { describe, it, expect, beforeAll } from "vitest"
 import {
   type PaylinkInitParams,
@@ -17,7 +17,7 @@ import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import { DEFAULT_CONTRACTS } from "../../../src/index.js"
 import type { ContractName, ContractService } from "../../../src/index.js"
-import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
+import { ZKJWT_VKEY_HASH } from "@zkmoney/core/constants"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 
 describe("PaylinkService Encryption and URL Tests", () => {

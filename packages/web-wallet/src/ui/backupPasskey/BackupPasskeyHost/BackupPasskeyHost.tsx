@@ -1,8 +1,8 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { useAnalytics } from "../../../lib/analytics"
 import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
-import type { DeploymentHoldings } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { DeploymentHoldings } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   cancellable,
   fundingInFlight,
@@ -19,32 +19,32 @@ import {
   type QueryState,
   type BackupRotationState,
   type Service,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { currentDevicePosture, type BackupAddChoice } from "@zkmoney/passkey-web"
 import type { Address } from "viem"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import { useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
-import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
+import { useSponsoredAllowance } from "@zkmoney/wallet-features/flows/allowance/useSponsoredAllowance"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import type { StrandedToken } from "@obsidion/wallet-features/flows/deposit/strandedToken"
+import type { StrandedToken } from "@zkmoney/wallet-features/flows/deposit/strandedToken"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
-} from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
+} from "@zkmoney/wallet-features/flows/registration/useSponsoredRailPending"
 import { backupAddSheetOptions } from "../../../platform/auth/backupAddOptions"
-import { fundingBlock } from "@obsidion/wallet-features/flows/backupPasskey/backupAddTime"
+import { fundingBlock } from "@zkmoney/wallet-features/flows/backupPasskey/backupAddTime"
 import {
   useBackupAddRelease,
   useFundingRow,
-} from "@obsidion/wallet-features/flows/backupPasskey/useBackupAddTime"
+} from "@zkmoney/wallet-features/flows/backupPasskey/useBackupAddTime"
 import {
   backupFailure,
   charged,
   warnFailure,
   type BackupStep,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupFailure"
 import {
   reportAddChecked,
   reportCancelled,
@@ -53,20 +53,20 @@ import {
   reportSheetOpened,
   reportStepFailed,
   type SheetFrom,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
-import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import { useBackupEntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
-import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
-import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
-import { upgradeStatusStore } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
-import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import { startBackupAdd } from "@zkmoney/wallet-features/flows/backupPasskey/backupPasskeyAdd"
+import type { EntryAction } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyEntry"
+import { useBackupEntryFacts } from "@zkmoney/wallet-features/flows/backupPasskey/useBackupEntryFacts"
+import { useOldVersionHoldings } from "@zkmoney/wallet-features/flows/migration/useOldVersionHoldings"
+import { useUpgradeLock } from "@zkmoney/wallet-features/flows/migration/useUpgradeLock"
+import { upgradeStatusStore } from "@zkmoney/wallet-features/flows/migration/upgradeStatus"
+import type { BackupFlowDeps } from "@zkmoney/wallet-features/flows/backupPasskey/backupFlowDeps"
+import { useBackupRotation } from "@zkmoney/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
   openFundFitFlow,
   type FundFit,
-} from "@obsidion/wallet-features/flows/backupPasskey/fundFitFlow"
-import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
+} from "@zkmoney/wallet-features/flows/backupPasskey/fundFitFlow"
+import { useFasterWithdrawal } from "@zkmoney/wallet-features/flows/withdraw/useFasterWithdrawal"
 import {
   entryShows,
   pendingRecord,
@@ -82,13 +82,13 @@ import {
   type CancelFrom,
   type EntryInput,
   type KeysRead,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import type { BackupRotationWork } from "@obsidion/wallet-features/flows/backupPasskey/backupRotationTask"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import type { BackupRotationWork } from "@zkmoney/wallet-features/flows/backupPasskey/backupRotationTask"
 import {
   useRotationDeps,
   useRotationDrive,
-} from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
-import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
+} from "@zkmoney/wallet-features/flows/backupPasskey/useRotationDrive"
+import { openScreenAttempt } from "@zkmoney/wallet-features/flows/identity/screenAttempt"
 import { sessionAaguid } from "../useProtection"
 import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"

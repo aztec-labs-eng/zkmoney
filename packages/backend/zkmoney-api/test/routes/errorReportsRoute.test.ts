@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
-import { sentryEnabled } from "@obsidion/metrics-policy/config"
+import { sentryEnabled } from "@zkmoney/metrics-policy/config"
 
 import { createErrorReportsRouter } from "../../src/routes/errorReports.js"
 import { sentryDelivery } from "../../src/sentry.js"

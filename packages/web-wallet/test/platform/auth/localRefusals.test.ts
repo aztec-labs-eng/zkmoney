@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { memoryBackend, openDatabase } from "@obsidion/front-core"
+import { memoryBackend, openDatabase } from "@zkmoney/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   deviceBound,
@@ -7,7 +7,7 @@ import {
   noPrf,
   phoneRequired,
   providerUnsupported,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import {
   LOCAL_REFUSAL_LIMIT,
   countingLocalRefusals,

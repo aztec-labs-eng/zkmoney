@@ -2,7 +2,7 @@
  * `rollupScanFloor` bounds log scans about a rollup by the earliest deployment the manifest lists on it.
  */
 import { describe, expect, it, vi } from "vitest"
-import type { OxideDeployment } from "@obsidion/core/oxide"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
 import type { PublicClient } from "viem"
 import { rollupScanFloor } from "../../src/config/oxideTuple"
 import { answered, testQuery } from "../support/query"

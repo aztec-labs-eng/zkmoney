@@ -16,8 +16,8 @@ const {
   registerSponsorFpc: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   findRegistrationMessage,
   readPortalChainIdentity,
   registrationInbox,
@@ -28,13 +28,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { RAIL_REGISTERED, bootstrapKeyProof } from "@obsidion/sdk"
+import { RAIL_REGISTERED, bootstrapKeyProof } from "@zkmoney/sdk"
 import {
   deriveBootstrapKey,
   deriveBootstrapScalar,
   registrationGateWitness,
   claimSponsorContext,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { selfPayingSession } from "../../../support/sponsors"
 import { answered } from "../../../support/query"
 

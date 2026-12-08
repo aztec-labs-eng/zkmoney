@@ -1,6 +1,6 @@
 /** Guards: the gate holds its own sheet and a stale pick, and refuses a below-floor creation. */
 import { act } from "react"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
@@ -15,13 +15,13 @@ import type {
   GateResult,
   GateState,
   UnheldPick,
-} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+} from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import {
   type DevicePosture,
   KEPT_PASSKEY_API_KEY,
   type LaptopCreation,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import { pageRoot } from "../../support/page"
 import { useScreenFlow } from "../../../src/ui/parts/useScreenFlow"
 
@@ -88,7 +88,7 @@ const fakeAuth = () => ({
 })
 
 const { isGateCancelled, openCeremonyGate } = await import(
-  "@obsidion/wallet-features/flows/identity/ceremonyGate"
+  "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 )
 
 type Handle = {

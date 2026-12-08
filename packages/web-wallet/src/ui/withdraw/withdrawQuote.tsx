@@ -16,18 +16,18 @@ import {
   swapsTo,
   type RouteKey,
   type SwapKey,
-} from "@obsidion/front-core"
-import { useDebouncedKey, useStore } from "@obsidion/front-core/react"
-import { DEFAULT_DECIMALS, Network } from "@obsidion/core/constants"
+} from "@zkmoney/front-core"
+import { useDebouncedKey, useStore } from "@zkmoney/front-core/react"
+import { DEFAULT_DECIMALS, Network } from "@zkmoney/core/constants"
 import { formatUnits, type Address } from "viem"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../parts/format"
 import {
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,
-} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+} from "@zkmoney/wallet-features/withdraw/withdrawAssets"
 import { fmtNodes } from "../../lib/fmt"
-import copy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
+import copy from "@zkmoney/wallet-features/withdraw/withdrawQuote.copy"
 
 /**
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The

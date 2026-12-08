@@ -1,9 +1,9 @@
 // A signup's passkey made before the claim: held until Activate, given up for a new tag, and its
 // saved account kept for the next claim.
 import { describe, expect, it, vi } from "vitest"
-import { backupRefused } from "@obsidion/passkey-web"
-import { WalletError } from "@obsidion/core/errors"
-import { BackupCredentialIdLengthError } from "@obsidion/sdk"
+import { backupRefused } from "@zkmoney/passkey-web"
+import { WalletError } from "@zkmoney/core/errors"
+import { BackupCredentialIdLengthError } from "@zkmoney/sdk"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { signupBackup } from "../../../src/app/signupBackup"
 import { testCore } from "../../support/page"

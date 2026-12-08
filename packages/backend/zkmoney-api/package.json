@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/zkmoney-api",
+  "name": "@zkmoney/zkmoney-api",
   "module": "app.ts",
   "type": "module",
   "scripts": {
@@ -16,8 +16,8 @@
     "reports:maintenance": "tsx src/maintenance/errorReportsCli.ts"
   },
   "dependencies": {
-    "@obsidion/core": "workspace:*",
-    "@obsidion/service-runtime": "workspace:*",
+    "@zkmoney/core": "workspace:*",
+    "@zkmoney/service-runtime": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -27,9 +27,9 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
-    "@obsidion/metrics-policy": "workspace:*",
-    "@obsidion/passkey-web": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
+    "@zkmoney/metrics-policy": "workspace:*",
+    "@zkmoney/passkey-web": "workspace:*",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",

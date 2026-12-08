@@ -1,4 +1,4 @@
-import type { SignInRoute } from "@obsidion/core/types"
+import type { SignInRoute } from "@zkmoney/core/types"
 import type { LaptopCreation, LocalManager } from "../rules/laptopCreation.js"
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"

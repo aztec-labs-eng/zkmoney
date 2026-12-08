@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { PUBLIC_TX_LIMIT_USD } from "@zkmoney/core/constants"
 import {
   publicLimitAtomic,
   type UsdValuation,

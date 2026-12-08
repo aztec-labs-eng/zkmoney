@@ -1,6 +1,6 @@
 /** The token domain: a token's name, and the shared service per token. */
 import { expect, it } from "vitest"
-import type { TokenServices } from "@obsidion/front-core/headless"
+import type { TokenServices } from "@zkmoney/front-core/headless"
 import { l2TokenService } from "../../src/token/l2TokenService"
 import { tokenName } from "../../src/token/tokenName"
 

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ProtectionCard } from "@obsidion/web-ds"
+import { ProtectionCard } from "@zkmoney/design-system"
 
 const meta = {
   title: "Cards/ProtectionCard",

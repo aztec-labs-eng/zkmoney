@@ -1,10 +1,10 @@
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { AuthWitness } from "@aztec-labs/aztec.js/authorization"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { bridgeUnderlying, sipaGenerations } from "@obsidion/core/oxide"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { bridgeUnderlying, sipaGenerations } from "@zkmoney/core/oxide"
 import {
   backupLinks,
   deriveBootstrapKey,
@@ -51,7 +51,7 @@ import {
   type PageChainCore,
   type SponsorParts,
   INTENTS_PER_SIGNATURE,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   RAIL_REGISTERED,
   backupSweepRefused,
@@ -83,7 +83,7 @@ import {
   type PreauthorizedIntents,
   type RecoveryMetadata,
   type RotationIntent,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import {

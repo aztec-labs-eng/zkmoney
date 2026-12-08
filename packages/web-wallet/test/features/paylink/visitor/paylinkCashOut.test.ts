@@ -8,7 +8,7 @@ import type { Analytics } from "../../../../src/lib/analytics"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import {
@@ -24,7 +24,7 @@ import {
   openDatabase,
   paylinkPh,
   type OwedClaims,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -83,7 +83,7 @@ vi.mock(
   "../../../../../wallet-features/src/flows/withdraw/withdrawGateway",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("@obsidion/wallet-features/flows/withdraw/withdrawGateway")
+      typeof import("@zkmoney/wallet-features/flows/withdraw/withdrawGateway")
     >()),
     planPayoutLeg,
   }),
@@ -103,8 +103,8 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi
     tokenAddress: { toString: () => SOURCE.l2Token },
   })),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   decodePaylinkInline: (fragment: string) => ({
     secret:
       fragment === "fragment"
@@ -121,9 +121,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { cashOutLink, cashOutSummary } = await import(
-  "@obsidion/wallet-features/flows/paylink/paylinkExit"
+  "@zkmoney/wallet-features/flows/paylink/paylinkExit"
 )
-const { reportPaylinkClaims } = await import("@obsidion/front-core")
+const { reportPaylinkClaims } = await import("@zkmoney/front-core")
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")

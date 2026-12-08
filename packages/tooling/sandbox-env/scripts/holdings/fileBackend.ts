@@ -1,7 +1,7 @@
 /** A `DatabaseBackend` kept in one JSON file, so each command reads what the last one wrote. */
 import { existsSync, readFileSync } from "node:fs"
-import { WalletError } from "@obsidion/core/errors"
-import { selectRange, type DatabaseBackend } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import { selectRange, type DatabaseBackend } from "@zkmoney/front-core/headless"
 import { atomicWrite } from "../lib/atomicWrite.js"
 
 function load(path: string): Map<string, string> {

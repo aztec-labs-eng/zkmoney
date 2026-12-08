@@ -1,12 +1,12 @@
 // @vitest-environment node
 // A name of the user's own claimed over the registration still owed its deposit.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PendingRegistrationRecord, Session } from "@obsidion/front-core"
-import { claimWith } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
+import type { PendingRegistrationRecord, Session } from "@zkmoney/front-core"
+import { claimWith } from "@zkmoney/wallet-features/flows/onboarding/tagClaim"
 import {
   chooseOwnName,
   type ClaimOver,
-} from "@obsidion/wallet-features/flows/registration/chooseOwnName"
+} from "@zkmoney/wallet-features/flows/registration/chooseOwnName"
 import { usertagFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { savedIdentity, setIdentity } from "../../support/identity"
 import { openTestSession } from "../../support/session"

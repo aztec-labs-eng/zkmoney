@@ -1,4 +1,4 @@
-import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import type { WithdrawalRecord } from "@zkmoney/front-core/headless"
 
 /**
  * This browser's own cash-out of the link `paylinkId` names, if it made one. A `failed` record is

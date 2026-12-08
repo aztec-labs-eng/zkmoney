@@ -10,7 +10,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { requestFromContact, type ContactSession } from "../../../src/flows/contacts/contactPay"
 
 const NOW = 1_700_000_000_000

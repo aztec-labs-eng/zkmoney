@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   authKeyPubkeyHex,
   deriveBootstrapKey,
@@ -20,7 +20,7 @@ import {
   type Session,
   type WalletPlatform,
   generationAddresses,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { Address } from "viem"
 import type { AccountHistory } from "./accountHistory"
 import type { backupAddReleases } from "./backupAddTime"
@@ -171,7 +171,7 @@ export function readKeysOnDone(
   })
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     accountKeys: ReturnType<typeof accountKeys>
     backupAddRelease: ReturnType<typeof backupAddReleases>

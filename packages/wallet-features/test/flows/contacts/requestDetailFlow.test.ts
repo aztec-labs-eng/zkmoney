@@ -1,6 +1,6 @@
 /** The request detail sheet: the row it loads once, and the cancel chain's beat and races. */
 import { describe, expect, it, vi } from "vitest"
-import { memoryStore, type PaymentRequest } from "@obsidion/front-core/headless"
+import { memoryStore, type PaymentRequest } from "@zkmoney/front-core/headless"
 import {
   openRequestDetailFlow,
   type RequestDetailDeps,

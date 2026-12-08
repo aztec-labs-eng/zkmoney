@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
-import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import {
@@ -18,9 +18,9 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationEntry, operationRecord, testOperations } from "../../../support/operations"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
-import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
-import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { errorCatalog } from "@zkmoney/wallet-features/errorCatalog"
+import catalogCopy from "@zkmoney/wallet-features/errorCatalog.copy"
+import { claimWindowRevertCode } from "@zkmoney/wallet-features/paylink/claimWindowRevert"
 import {
   pendingRecord,
   seedRegistration,
@@ -28,7 +28,7 @@ import {
   ticketBoundTerms,
 } from "../../../support/registrationFixtures"
 import { forceSipaDeposit } from "../../../support/sipaDeposits"
-import { broadcastOperation } from "@obsidion/wallet-features/flows/broadcasts/broadcastOperation"
+import { broadcastOperation } from "@zkmoney/wallet-features/flows/broadcasts/broadcastOperation"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -114,8 +114,8 @@ const noteRead: { hangs: boolean; failsAfterMs: number; note?: { amount: bigint 
   hangs: false,
   failsAfterMs: 0,
 }
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   PaylinkService: class {
     sync_note = () =>
       noteRead.note
@@ -145,9 +145,9 @@ const {
   createSponsoredLink,
   recoverSponsoredLink,
   PUBLISH_SETTLE_MS,
-} = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
+} = await import("@zkmoney/wallet-features/flows/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed, paylinkWindowRevert, registrationPendingError } = await import(
-  "@obsidion/front-core"
+  "@zkmoney/front-core"
 )
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")

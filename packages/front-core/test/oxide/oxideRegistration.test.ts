@@ -9,9 +9,9 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { type Address, type Hex, getAddress, hexToBytes, keccak256, recoverAddress } from "viem"
-import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
-import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
-import { decodeRegistrationIntentData } from "@obsidion/l1-contracts/intent.js"
+import { buildR1InstallUserOp } from "@zkmoney/l1-contracts/r1_install.js"
+import { computeUserOpHash } from "@zkmoney/l1-contracts/entrypoint.js"
+import { decodeRegistrationIntentData } from "@zkmoney/l1-contracts/intent.js"
 
 import {
   encodeRegistrationData,
@@ -38,7 +38,7 @@ import {
   RecoveryEntryKind,
   recoveryKey,
   type RecoveryEntry,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   AMR,
   BACKUP,

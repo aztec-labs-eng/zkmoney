@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { BackupKeyCreation } from "@obsidion/core/types"
+import type { BackupKeyCreation } from "@zkmoney/core/types"
 import {
   devicePasskeyFacts,
   memoryBackend,
@@ -13,7 +13,7 @@ import {
   type OnboardingKeys,
   type StoredRecoveryMetadata,
   type Write,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   assembleAccountRecords,
   BackupCredentialIdLengthError,
@@ -22,7 +22,7 @@ import {
   recoveryKey,
   RecoveryEntryKind,
   type ObsidionAccount,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import type { RerootSession } from "../../../src/flows/backupPasskey/backupFlowDeps"
 import { addSignupBackup } from "../../../src/flows/backupPasskey/signupBackupAdd"

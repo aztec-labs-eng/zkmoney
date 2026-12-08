@@ -6,8 +6,8 @@ import {
   type Page,
   type PendingRegistrationRecord,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { admittedIn, depositShown } from "../../registration/admission"
 
 export const useDepositAdmission = (

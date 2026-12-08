@@ -16,7 +16,7 @@ import {
   startRuntime,
   type PendingRegistrationRecord,
   type Runtime,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { sessions } from "../../../../front-core/test/engine/taskTable"
 import { registrationSavedFunding } from "../../../src/flows/registration/registrationTasks"
 

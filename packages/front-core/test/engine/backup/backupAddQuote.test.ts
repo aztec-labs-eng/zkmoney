@@ -1,4 +1,4 @@
-import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH } from "@zkmoney/core/constants"
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {

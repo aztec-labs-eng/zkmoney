@@ -1,5 +1,5 @@
 import { parseUnits } from "viem"
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@zkmoney/core/constants"
 import {
   backupRefused,
   currentUserAgentInfoSync,
@@ -7,8 +7,8 @@ import {
   noPrf,
   type LaptopCreation,
   type UserAgentInfo,
-} from "@obsidion/passkey-web"
-import type { OnboardingMock as SignupMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
+} from "@zkmoney/passkey-web"
+import type { OnboardingMock as SignupMock } from "@zkmoney/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../platform/browserPlatform"
 import {
   MOCK_BROWSERS,
@@ -17,7 +17,7 @@ import {
   type MockBrowser,
 } from "../app/onboardingMockLinks"
 import type { OnboardingMockName } from "../app/devRoutes"
-import type { PastUserVerified } from "@obsidion/wallet-features/registration/pastUser"
+import type { PastUserVerified } from "@zkmoney/wallet-features/registration/pastUser"
 
 type OnboardingMock = SignupMock<BrowserPasskey>
 

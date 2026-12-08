@@ -4,8 +4,8 @@
  * input: it stays in the browser, and only the proof leaves it.
  */
 import type { BarretenbergSync } from "@aztec-foundation/bb.js"
-import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { ELIGIBILITY_SIGN_MESSAGE } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import { syncBackend } from "../barretenberg"
 import type { IosSettings } from "../barretenberg"
 import {

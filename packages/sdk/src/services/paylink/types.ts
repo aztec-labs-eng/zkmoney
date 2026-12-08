@@ -1,5 +1,5 @@
 // Paylink types that depend on SDK-local runtime references (wallet, contract, and TEE
-// types) live here. The pure-data set lives in @obsidion/core/types and is re-exported
+// types) live here. The pure-data set lives in @zkmoney/core/types and is re-exported
 // below so existing imports from this path keep working.
 export type {
   EmailCommitmentInput,
@@ -9,7 +9,7 @@ export type {
   DirectClaimInput,
   ZkProofClaimInput,
   PaylinkWindow,
-} from "@obsidion/core/types"
+} from "@zkmoney/core/types"
 
 import type { Account } from "@aztec-labs/aztec.js/account"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -22,7 +22,7 @@ import type { MethodOptions } from "../ServiceBase.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { TokenService } from "../token/TokenService.js"
 import type { PaylinkKeyMaterial } from "./escrow/paylinkKeys.js"
-import type { DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
+import type { DirectClaimInput, ZkProofClaimInput } from "@zkmoney/core/types"
 
 /**
  * Shared submit context for the `outerCall` paylink dispatch path. Carries

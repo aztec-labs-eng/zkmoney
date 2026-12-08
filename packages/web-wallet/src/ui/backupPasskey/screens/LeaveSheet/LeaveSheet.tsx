@@ -1,9 +1,9 @@
-import type { BackupRotationPhase } from "@obsidion/front-core"
-import { SheetShell } from "@obsidion/web-ds"
+import type { BackupRotationPhase } from "@zkmoney/front-core"
+import { SheetShell } from "@zkmoney/design-system"
 import { useSession } from "../../../../session/session"
 import { Modal } from "../../../parts/Modal"
-import { reportLeavePrompted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/LeaveSheet/LeaveSheet.copy"
+import { reportLeavePrompted } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/LeaveSheet/LeaveSheet.copy"
 
 /** Asks before a saved add's sheet closes (`leave`) or drops the attempt (`cancel`). */
 export function LeaveSheet({

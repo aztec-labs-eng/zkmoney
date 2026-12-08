@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { PaylinkProcessorFactory } from "../../../../src/services/paylink/create/PaylinkProcessorFactory.js"
-import type { ContractName } from "@obsidion/core/types"
+import type { ContractName } from "@zkmoney/core/types"
 
 describe("PaylinkProcessorFactory", () => {
   it("throws for a paylink type it does not route", () => {

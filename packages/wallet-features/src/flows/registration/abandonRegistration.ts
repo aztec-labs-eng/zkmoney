@@ -7,7 +7,7 @@ import {
   loadedRegistrations,
   stageIdentity,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { hasCustody } from "../../registration/admission"
 
 /**

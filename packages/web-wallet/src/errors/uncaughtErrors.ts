@@ -1,4 +1,4 @@
-import type { PlatformErrors } from "@obsidion/front-core"
+import type { PlatformErrors } from "@zkmoney/front-core"
 import { isExtensionError } from "./extensionError"
 import { isWalletConnectChainSwitchError } from "./walletConnectError"
 

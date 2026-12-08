@@ -1,6 +1,6 @@
 /** The Settings recovery of a token stranded at a deposit address: its check and what it found. */
 import type { Address } from "viem"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core/headless"
 import {
   readStrandedToken,
   type OpenSourceChain,

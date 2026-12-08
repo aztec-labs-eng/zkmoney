@@ -1,6 +1,6 @@
 import { formatUnits } from "viem"
 import type { Address, Hash } from "viem"
-import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { SIPADepositPhase } from "@zkmoney/core/types"
 import { notElsewhere, type OnNetwork } from "../../types/networkStamp"
 import { WalletError, type Failure } from "../errors"
 import type {

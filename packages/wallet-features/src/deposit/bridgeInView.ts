@@ -1,5 +1,5 @@
 /** How a bridge-in's status reads in its sheet and its Activity row. */
-import type { BridgeInRecord } from "@obsidion/front-core/headless"
+import type { BridgeInRecord } from "@zkmoney/front-core/headless"
 
 type Status = Pick<BridgeInRecord, "status" | "pays">
 

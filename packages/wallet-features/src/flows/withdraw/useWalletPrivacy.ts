@@ -7,8 +7,8 @@ import {
   type QueryState,
   type SavedL1Wallet,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useDepositFunders, type AddressReadsPage } from "./useAddressFacts"
 import { useWithdrawals } from "./useWithdrawals"
 import { rateWallets, type WalletPrivacy, type WalletReads } from "../../withdraw/walletPrivacy"

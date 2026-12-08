@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   checkSpentViaPaylinkService,
   createTransferEventSource,
@@ -17,8 +17,8 @@ import {
   type Task,
   type TransferScanDeps,
   type Transfers,
-} from "@obsidion/front-core/headless"
-import { PaylinkService } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { PaylinkService } from "@zkmoney/sdk"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
@@ -153,7 +153,7 @@ export const chainPass =
     }
   }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     paylinkSweep: Omit<PaylinkSweep, "task">
   }

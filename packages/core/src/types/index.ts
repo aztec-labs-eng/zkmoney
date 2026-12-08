@@ -1,7 +1,7 @@
-// @obsidion/core/types — leaf type declarations for the obsidion workspace.
+// @zkmoney/core/types — leaf type declarations for the obsidion workspace.
 //
 // Invariant: this module must not transitively import contract artifacts,
-// any @obsidion workspace package, or @aztec/* runtime entry points.
+// any @zkmoney workspace package, or @aztec/* runtime entry points.
 // All @aztec/* references are type-only.
 
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -130,7 +130,7 @@ export interface ContractServiceConfigEntry {
 /**
  * The config a ContractService runs on, as data. Hand-written here rather than derived from the
  * profile schema because core carries no zod and never imports the config package: the arrow
- * points the other way, and `@obsidion/config-client` maps a fetched profile onto this shape.
+ * points the other way, and `@zkmoney/config-client` maps a fetched profile onto this shape.
  */
 export interface ContractServiceConfig {
   /** Must agree with the network the service was constructed for; a mismatch is rejected. */
@@ -542,7 +542,7 @@ export interface PendingTxRecord {
 
 // ── Pure-data paylink commitment / claim types ─
 // Types whose import chains stay clean (only @aztec/* in type position) live
-// here. Types carrying SDK-local runtime references stay in @obsidion/sdk's
+// here. Types carrying SDK-local runtime references stay in @zkmoney/sdk's
 // services/paylink/types.ts.
 
 /**

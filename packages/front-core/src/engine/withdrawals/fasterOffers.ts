@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import { within, type Needs, type Ready } from "../runtime/runtime"
 import type { QueryFactory } from "../runtime/query"
 import { fasterWithdrawalOffer, type QuotedOffer } from "./fasterWithdrawal"

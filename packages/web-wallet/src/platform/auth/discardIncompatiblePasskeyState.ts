@@ -1,4 +1,4 @@
-import type { Database, ReadonlyStore, Write } from "@obsidion/front-core"
+import type { Database, ReadonlyStore, Write } from "@zkmoney/front-core"
 import { NO_SESSION, cachedMsk, clearCachedMsk } from "../storage/activeStorage"
 import { stageDeviceKeys, type DeviceState } from "../storage/deviceKeys"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"

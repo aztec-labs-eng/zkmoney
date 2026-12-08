@@ -1,7 +1,7 @@
 /** One announce per request: a tap while it publishes joins it, and a failed one re-keys the link. */
-import { createPace } from "@obsidion/core/cadence"
-import { fixed, memoryStore, queries } from "@obsidion/front-core/headless"
-import type { LinkAnnouncer, LinkKey } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import { fixed, memoryStore, queries } from "@zkmoney/front-core/headless"
+import type { LinkAnnouncer, LinkKey } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import { shortLinks } from "../../../src/flows/requests/shortLinks"
 

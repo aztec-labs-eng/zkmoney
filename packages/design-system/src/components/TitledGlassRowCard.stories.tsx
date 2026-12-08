@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { RowChevron, SettingsRow, TitledGlassRowCard } from "@obsidion/web-ds"
+import { RowChevron, SettingsRow, TitledGlassRowCard } from "@zkmoney/design-system"
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (

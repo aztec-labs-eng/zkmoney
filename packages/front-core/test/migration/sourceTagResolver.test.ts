@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { PublicClient } from "viem"
 import { sourceTagResolver } from "../../src/core/migration/sourceTagResolver"
 

@@ -9,9 +9,9 @@ import {
   registrationId,
   type PendingRegistrationRecord,
   type RegistrationTerms,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type { WebWalletConfig } from "../config/env"
-import type { Session } from "@obsidion/front-core"
+import type { Session } from "@zkmoney/front-core"
 import type { HomeMockName } from "../app/devRoutes"
 import { DEMO_L1_TOKEN, registerDemoSipaPrediction } from "./fakeL1Rpc"
 import { writeDeviceKeys } from "../platform/storage/deviceKeys"

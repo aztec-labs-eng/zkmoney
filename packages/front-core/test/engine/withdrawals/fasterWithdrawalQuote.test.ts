@@ -1,8 +1,8 @@
 /** One faster-withdrawal quote: where this device's burn lands, and the tip for its checkpoint. */
 import { describe, expect, it, vi } from "vitest"
 import type { PublicClient } from "viem"
-import { createPace } from "@obsidion/core/cadence"
-import { quoteWithdrawalProverTip } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import { quoteWithdrawalProverTip } from "@zkmoney/sdk"
 import { createBurnDurations } from "../../../src/engine/withdrawals/burnDurations"
 import { DEFAULT_BURN_LANDING } from "../../../src/engine/withdrawals/burnTiming"
 import { loadFasterWithdrawal } from "../../../src/engine/withdrawals/fasterWithdrawalQuote"

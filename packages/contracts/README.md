@@ -1,4 +1,4 @@
-# @obsidion/contracts
+# @zkmoney/contracts
 
 ## What belongs here
 
@@ -11,32 +11,32 @@ loads compiled artifacts into PXE. Specifically:
   and the base class every per-contract service inherits from.
 - The transformed-injectable artifact format produced by
   `scripts/transform-artifact.cjs` and the loader on the consumer side.
-- Backward-compat re-exports of `@obsidion/core` types/constants so
-  consumers that pull them from `@obsidion/contracts` keep working.
+- Backward-compat re-exports of `@zkmoney/core` types/constants so
+  consumers that pull them from `@zkmoney/contracts` keep working.
 - The offline paylink codegen under `scripts/` (see below).
 
-This package depends only on `@obsidion/core` (its leaf). It never
+This package depends only on `@zkmoney/core` (its leaf). It never
 depends on sdk / front-core / web-wallet.
 
 What does NOT belong here:
 
 - Anything that calls `contract.methods.X()` against a deployed instance
-  → `@obsidion/sdk`. Per-contract services like `PaylinkService`,
+  → `@zkmoney/sdk`. Per-contract services like `PaylinkService`,
   `TokenService`, `OidcKeyRegistryService` extend
   `ServiceContractBase` (defined here) but live in sdk because they
   drive contract methods, not artifact loading.
-- Storage classes and HTTP services → `@obsidion/front-core`.
-- Business logic that doesn't load artifacts → `@obsidion/front-core`
+- Storage classes and HTTP services → `@zkmoney/front-core`.
+- Business logic that doesn't load artifacts → `@zkmoney/front-core`
   when it is one of the engine's building blocks, and
-  `@obsidion/wallet-features` when it combines them, however many
+  `@zkmoney/wallet-features` when it combines them, however many
   features use it.
 - Browser-only runtime adapters → `web-wallet/src/`.
 - Pure type aliases or runtime-free constants used by 2+ packages →
-  `@obsidion/core` (the leaf).
+  `@zkmoney/core` (the leaf).
 
 See the root `CLAUDE.md` "Package Layering" section for the full rule
 set, decision tree, and gotchas.
 
 ## Paylink recompilation (`pnpm recompile:paylinks`)
 
-Run it when the paylink Noir source or the zkJWT circuit changes. It re-pins zkJWT and both paylink contracts (email, direct) with `pin:contracts`, refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` (and the committed vk) from the new circuit, and prints the paylinks' class ids. No registry, wallet, PXE, or node connection is needed. The canonical package test runs Check D against the committed verification key and both core pins.
+Run it when the paylink Noir source or the zkJWT circuit changes. It re-pins zkJWT and both paylink contracts (email, direct) with `pin:contracts`, refreshes `ZKJWT_VKEY_HASH` in `@zkmoney/core/constants` (and the committed vk) from the new circuit, and prints the paylinks' class ids. No registry, wallet, PXE, or node connection is needed. The canonical package test runs Check D against the committed verification key and both core pins.

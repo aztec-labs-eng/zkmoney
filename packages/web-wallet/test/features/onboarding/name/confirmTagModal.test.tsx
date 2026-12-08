@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SignInStart } from "../../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   PrimaryGradientButton: ({
     title,
     testId,

@@ -1,6 +1,6 @@
 /** Where a router deep link lands: the sheet of the row it names, once that row is listed. */
 import { describe, expect, it } from "vitest"
-import type { Feed, FeedItem } from "@obsidion/front-core/headless"
+import type { Feed, FeedItem } from "@zkmoney/front-core/headless"
 import { routedDetail, type RouterState } from "../../../src/flows/activity/routedDetail"
 
 const tx = { kind: "tx", id: "t1", tx: { txHash: "0xT1" } } as unknown as FeedItem

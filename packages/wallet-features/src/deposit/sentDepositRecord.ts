@@ -5,7 +5,7 @@
  * placeholder, stamped from the manifest token before anything was sent there, so the merge keeps
  * the charged figures over a placeholder's and takes every other field the store holds.
  */
-import type { SipaDeposit, DepositDisplayFacts } from "@obsidion/front-core/headless"
+import type { SipaDeposit, DepositDisplayFacts } from "@zkmoney/front-core/headless"
 import type { Address, Hex } from "viem"
 
 /**

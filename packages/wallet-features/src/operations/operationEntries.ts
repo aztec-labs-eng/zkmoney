@@ -2,8 +2,8 @@
  * An ended operation as the notifications panel lists it, read straight off the record: nothing is
  * written for it, so the list follows the store and the active scope with nothing to reconcile.
  */
-import { isSponsorshipRefusal } from "@obsidion/core/errors"
-import type { OperationRecord } from "@obsidion/front-core/headless"
+import { isSponsorshipRefusal } from "@zkmoney/core/errors"
+import type { OperationRecord } from "@zkmoney/front-core/headless"
 import { errorCatalog } from "../errorCatalog"
 import { flowCopy } from "./operationCopy"
 

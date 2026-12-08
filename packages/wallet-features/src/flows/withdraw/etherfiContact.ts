@@ -1,11 +1,11 @@
 /** The saved ether.fi Cash contact: its name, and the save that keeps its address. */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   ETHERFI_PROVIDER,
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
   type Contacts,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { Address } from "viem"
 
 export const ETHERFI_CONTACT_NAME = "ether.fi Cash"

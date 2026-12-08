@@ -6,9 +6,9 @@ import {
   MockOncePerBlockOperationBytecode,
   OperationExecutorAbi,
   OperationExecutorBytecode,
-} from '@obsidion/l1-contracts/artifacts.js';
+} from '@zkmoney/l1-contracts/artifacts.js';
 import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts/artifacts.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';

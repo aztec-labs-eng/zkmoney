@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** A lookup reads a typed key's query entry once the key holds, and drops what a newer key replaces. */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { describe, expect, it, vi } from "vitest"
 import { debounced, lookup, type LookupState } from "../../../src/engine/runtime/lookup"
 import { queries } from "../../../src/engine/runtime/query"

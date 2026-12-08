@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from "express"
-import { ERROR_REPORT_MAX_FRAMES } from "@obsidion/core/constants"
+import { ERROR_REPORT_MAX_FRAMES } from "@zkmoney/core/constants"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 

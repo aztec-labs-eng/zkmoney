@@ -2,7 +2,7 @@ import type {
   MetadataMigrationPhase,
   MetadataMigrationRecord,
   SavingsAccount,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { WalletAction } from "../actionGate"
 import type { UpgradeStatus } from "./upgradeState"
 import { codeCopy } from "../errorCatalog"

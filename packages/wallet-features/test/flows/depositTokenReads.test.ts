@@ -2,14 +2,14 @@
 /** The accepted tokens: a failure retries while shown, a late reader reads the table again, intents stay apart. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   DEPLOYMENT_TABLE_TTL_MS,
   memoryStore,
   queries,
   type DepositTokens,
   type QueryEntry,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   DEPOSIT_TOKENS_RETRY_MS,
   depositTokenReads,

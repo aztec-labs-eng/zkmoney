@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ComingSoonPill, HoldingRow, RatePill, SkeletonBlock } from "@obsidion/web-ds"
+import { ComingSoonPill, HoldingRow, RatePill, SkeletonBlock } from "@zkmoney/design-system"
 
 const coin = (color: string) => (
   <span

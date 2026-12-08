@@ -12,7 +12,7 @@ import {
   trustsAttachmentLabel,
 } from "../../src/browser/passkeyCapabilities.js"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
-import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@zkmoney/core/constants"
 
 describe("macCopyMayBeWrong", () => {
   const mac = { posture: "laptop" as const, osFamily: "macos" as const, labelTrusted: true }

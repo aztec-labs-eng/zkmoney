@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionRevertedError, type PublicClient } from "viem"
-import { pinnedOxideDeployment, SIPA_INTENT_NAMES, sipaIntentRow } from "@obsidion/core/oxide"
+import { pinnedOxideDeployment, SIPA_INTENT_NAMES, sipaIntentRow } from "@zkmoney/core/oxide"
 
 import { readDeploymentTable } from "../../../src/oxide/portal/deploymentTable.js"
 

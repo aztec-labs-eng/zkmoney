@@ -1,8 +1,8 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
 
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import type { SanctionsList } from '@obsidion/watcher-lib/sanctions';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import type { SanctionsList } from '@zkmoney/watcher-lib/sanctions';
 
 import { describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

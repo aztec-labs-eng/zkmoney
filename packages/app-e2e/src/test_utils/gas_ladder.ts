@@ -3,7 +3,7 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
-import type { PendingL1Operation } from '@obsidion/oxide-relayer/index.js';
+import type { PendingL1Operation } from '@zkmoney/oxide-relayer/index.js';
 import { readFileSync } from 'node:fs';
 import { type Address, type Hex, parseGwei } from 'viem';
 import { expect } from 'vitest';

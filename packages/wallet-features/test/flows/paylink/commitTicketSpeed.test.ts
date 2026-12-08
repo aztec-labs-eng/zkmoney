@@ -10,7 +10,7 @@ import {
   type PendingRegistrationRecord,
   registrationId,
   stashTicketSignup,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { commitTicketSpeed } from "../../../src/flows/paylink/ticketContinuation"
 import type { SpeedDecision } from "../../../src/paylink/registrationSpeed"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"

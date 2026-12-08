@@ -5,7 +5,7 @@
  * resume the Task drops mid-send is not sent again.
  */
 import { DAI } from "../../../../front-core/test/core/rotation/rotationFlowHarness"
-import type { BackupRotationRecord, MovePreauth } from "@obsidion/front-core/headless"
+import type { BackupRotationRecord, MovePreauth } from "@zkmoney/front-core/headless"
 import { afterEach, expect, it, vi } from "vitest"
 import { fakeClock, flush } from "../../../../front-core/test/engine/taskTable"
 import { harness, VERIFIED } from "../../../../front-core/test/core/rotation/rotationFlowHarness"

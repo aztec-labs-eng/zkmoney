@@ -16,18 +16,18 @@ import {
   type DepositLanding,
   type UsdValuation,
   type DepositTokenOption,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   fundDeposit,
   type FundDepositDeps,
-} from "@obsidion/wallet-features/flows/deposit/fundDeposit"
-import { openFundFlow } from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
-import { openBridgeInFlow } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
-import { bridgeInStart } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
+} from "@zkmoney/wallet-features/flows/deposit/fundDeposit"
+import { openFundFlow } from "@zkmoney/wallet-features/flows/deposit/fundFromWalletFlow"
+import { openBridgeInFlow } from "@zkmoney/wallet-features/flows/deposit/bridgeInFlow"
+import { bridgeInStart } from "@zkmoney/wallet-features/flows/deposit/bridgeInTransition"
 import { FAKE_ACTIVE_KEY, fakeCapacityStore } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
-import { createWalletPrompt } from "@obsidion/front-core"
-import type { L1WalletView } from "@obsidion/front-core"
+import { createWalletPrompt } from "@zkmoney/front-core"
+import type { L1WalletView } from "@zkmoney/front-core"
 import { testPlatform } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address

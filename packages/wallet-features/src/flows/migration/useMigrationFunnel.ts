@@ -7,14 +7,14 @@
  * page load reports its true duration and the page loads it took.
  */
 import { useEffect } from "react"
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
 import {
   type MetadataMigrationPhase,
   type MetadataMigrationRecord,
   type PlatformTelemetry,
   type WalletPlatform,
   lap,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 const STAGES: Partial<Record<MetadataMigrationPhase, MigrationStage>> = {
   preparing: "preparing",

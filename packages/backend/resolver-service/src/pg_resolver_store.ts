@@ -1,6 +1,6 @@
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { MAX_NONCE } from '@obsidion/core/constants';
+import { MAX_NONCE } from '@zkmoney/core/constants';
 
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';

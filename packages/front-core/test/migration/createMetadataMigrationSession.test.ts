@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   accountRecordState: vi.fn(async () => "other"),
 }))
 
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@zkmoney/sdk", () => ({
   MetadataMigrationService: class {
     constructor(o: { signRecordUpdate: RecordSigner }) {
       h.services.push(o)

@@ -1,6 +1,6 @@
 import { getAddress, keccak256, type Address, type Hash, type Hex } from "viem"
-import type { SIPADepositPhase } from "@obsidion/core/types"
-import { isIntentDeployArgs, type SipaSweepDeployArgs } from "@obsidion/sdk"
+import type { SIPADepositPhase } from "@zkmoney/core/types"
+import { isIntentDeployArgs, type SipaSweepDeployArgs } from "@zkmoney/sdk"
 import type { Database, Reads, Write } from "../store/database"
 import { WalletError, type Failure } from "../errors"
 import {

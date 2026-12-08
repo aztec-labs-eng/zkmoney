@@ -7,8 +7,8 @@ const h = vi.hoisted(() => ({
   readClaimFpcIdentityCatalog: vi.fn(),
   retired: vi.fn(async (): Promise<Record<string, unknown>[]> => []),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   readClaimFpcIdentityCatalog: h.readClaimFpcIdentityCatalog,
 }))
 
@@ -16,7 +16,7 @@ import {
   requireVerifiedIdentity,
   resolveOxideIdentity,
   loadOxideGenerations,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 const REGISTRY = "0x1111111111111111111111111111111111111111"
 const TUPLE = { registry: REGISTRY }

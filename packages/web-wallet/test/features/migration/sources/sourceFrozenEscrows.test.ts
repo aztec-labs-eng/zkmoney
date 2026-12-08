@@ -4,7 +4,7 @@
  * links on the source's chain and rollup, read for one account.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { stillCommitted } from "../../../../src/session/stillCommitted"
 
 const h = vi.hoisted(() => ({
@@ -20,8 +20,8 @@ const h = vi.hoisted(() => ({
   locked: 0,
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   createTransferEventSource: () => ({}),
   discoverFrozenEscrows: h.discover,
   PaylinkService: class {},
@@ -29,7 +29,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } = await import(
-  "@obsidion/wallet-features/flows/migration/sourceFrozenEscrows"
+  "@zkmoney/wallet-features/flows/migration/sourceFrozenEscrows"
 )
 
 const linkRows = {

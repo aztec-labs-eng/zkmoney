@@ -1,4 +1,4 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 
 /** What the wallet is waiting on the user for, in the callout the sheets use for it. */
 export function WalletCallout({ text }: { text: string }) {

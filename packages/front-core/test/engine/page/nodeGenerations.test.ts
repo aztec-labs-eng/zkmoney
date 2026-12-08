@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** Which Aztec generation each node a page's config names runs, each asked once for the page. */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { describe, expect, it, vi } from "vitest"
 import { nodeGenerations } from "../../../src/engine/page/nodeGenerations"
 import { queries } from "../../../src/engine/runtime/query"

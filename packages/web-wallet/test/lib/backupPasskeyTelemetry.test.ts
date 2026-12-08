@@ -2,12 +2,12 @@
  * Backup passkey reporters: one row per add attempt and per sign-in, through the consent-gated
  * events path, kept apart from the wallet's passkey tracker.
  */
-import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
-import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES, createClock } from "@obsidion/front-core"
+import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@zkmoney/core/constants"
+import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES, createClock } from "@zkmoney/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { testDemo } from "../support/demo"
 import { FORWARDED_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
-import type { BackupAddChoice } from "@obsidion/passkey-web"
+import type { BackupAddChoice } from "@zkmoney/passkey-web"
 import type { BackupAddContext } from "../../src/lib/backupPasskeyTelemetry"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "../support/fakePasskeyCeremony"
 import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
@@ -46,7 +46,7 @@ async function load(consent = true) {
   return {
     analytics,
     telemetry: await import("../../src/lib/backupPasskeyTelemetry"),
-    policy: await import("@obsidion/passkey-web"),
+    policy: await import("@zkmoney/passkey-web"),
     tracker: analytics.passkeys.tracker,
   }
 }
@@ -335,7 +335,7 @@ describe("the backup ceremony", () => {
     })
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
 
-    const addOn = (ceremony?: import("@obsidion/passkey-web").PasskeyCeremony) =>
+    const addOn = (ceremony?: import("@zkmoney/passkey-web").PasskeyCeremony) =>
       loaded.tracker.track({ ceremony: "create", flow: "onboarding" }, () =>
         loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, clock, noRequest, (own, observe) =>
           loaded.policy.runBackupPasskeyCreation(ceremony ?? own, {

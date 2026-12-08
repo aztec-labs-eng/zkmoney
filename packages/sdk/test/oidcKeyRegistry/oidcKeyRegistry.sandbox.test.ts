@@ -25,7 +25,7 @@ import { beforeAll, afterAll, describe, it, expect } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { ContractService } from "@obsidion/contracts"
+import type { ContractService } from "@zkmoney/contracts"
 import {
   setupTest,
   setupJwtMocking,

@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/app-client",
+  "name": "@zkmoney/app-client",
   "version": "0.0.0",
   "private": true,
   "description": "The zk.money app modules that Oxide's client held: Broadcaster calls, withdrawal executors, quotes, withdraw escrows, record updates and the Sky savings client",
@@ -22,17 +22,17 @@
     "@aztec-labs/ethereum": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
-    "@obsidion/contracts": "workspace:*",
-    "@obsidion/core": "workspace:*",
-    "@obsidion/l1-contracts": "workspace:*",
+    "@zkmoney/contracts": "workspace:*",
+    "@zkmoney/core": "workspace:*",
+    "@zkmoney/l1-contracts": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "viem": "2.57.1"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
-    "@obsidion/oxide-build": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
+    "@zkmoney/oxide-build": "workspace:*",
     "@types/node": "^22.19.6",
     "typescript": "5.7.3",
     "vitest": "^4.1.12"

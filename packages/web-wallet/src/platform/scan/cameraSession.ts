@@ -1,4 +1,4 @@
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
 import { createQrDecoder, type QrDecoder } from "./qrDecoder"
 import { MAX_QR_FRAME_SIDE } from "./qrFrame"
 

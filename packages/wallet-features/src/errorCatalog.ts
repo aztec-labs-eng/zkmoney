@@ -1,4 +1,4 @@
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { WalletError, type ErrorCode } from "@zkmoney/core/errors"
 import copy, {
   backupRefusalDefault,
   backupRefusals,

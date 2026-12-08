@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { assignReads } from "../../support/fakeReads"
-import type { OnNetwork, Transaction, Session } from "@obsidion/front-core"
+import type { OnNetwork, Transaction, Session } from "@zkmoney/front-core"
 
 const m = vi.hoisted(() => ({
   typeAhead: vi.fn(),
@@ -9,12 +9,12 @@ const m = vi.hoisted(() => ({
 }))
 
 const { WalletError, createContacts, memoryBackend, openDatabase } = await import(
-  "@obsidion/front-core"
+  "@zkmoney/front-core"
 )
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
-  "@obsidion/wallet-features/flows/contacts/unsavedContact"
+  "@zkmoney/wallet-features/flows/contacts/unsavedContact"
 )
 
 const ADDRESS = `0x${"2c".repeat(32)}`

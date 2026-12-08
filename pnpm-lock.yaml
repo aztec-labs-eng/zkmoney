@@ -92,15 +92,6 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../l1-contracts
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
@@ -110,19 +101,28 @@ importers:
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib
+      '@zkmoney/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../l1-contracts
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../oxide-build
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -156,45 +156,6 @@ importers:
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
-      '@obsidion/app-client':
-        specifier: workspace:*
-        version: link:../app-client
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../l1-contracts
-      '@obsidion/l1-sim':
-        specifier: workspace:*
-        version: link:../tooling/l1-sim
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
-      '@obsidion/migration-lib':
-        specifier: workspace:*
-        version: link:../migration-lib
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../oxide-build
-      '@obsidion/oxide-relayer':
-        specifier: workspace:*
-        version: link:../backend/oxide-relayer
-      '@obsidion/resolver-lib':
-        specifier: workspace:*
-        version: link:../resolver-lib
-      '@obsidion/resolver-proof':
-        specifier: workspace:*
-        version: link:../resolver-proof
-      '@obsidion/resolver-service':
-        specifier: workspace:*
-        version: link:../backend/resolver-service
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@oxide/deploy-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/deploy-lib
@@ -219,6 +180,45 @@ importers:
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/app-client':
+        specifier: workspace:*
+        version: link:../app-client
+      '@zkmoney/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../l1-contracts
+      '@zkmoney/l1-sim':
+        specifier: workspace:*
+        version: link:../tooling/l1-sim
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@zkmoney/migration-lib':
+        specifier: workspace:*
+        version: link:../migration-lib
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
+      '@zkmoney/oxide-relayer':
+        specifier: workspace:*
+        version: link:../backend/oxide-relayer
+      '@zkmoney/resolver-lib':
+        specifier: workspace:*
+        version: link:../resolver-lib
+      '@zkmoney/resolver-proof':
+        specifier: workspace:*
+        version: link:../resolver-proof
+      '@zkmoney/resolver-service':
+        specifier: workspace:*
+        version: link:../backend/resolver-service
+      '@zkmoney/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       expect:
         specifier: ^30.0.0
         version: 30.4.1
@@ -257,16 +257,16 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/config-client':
+      '@zkmoney/config-client':
         specifier: workspace:*
         version: link:../../config-client
-      '@obsidion/core':
+      '@zkmoney/core':
         specifier: workspace:*
         version: link:../../core
-      '@obsidion/l1-contracts':
+      '@zkmoney/l1-contracts':
         specifier: workspace:*
         version: link:../../l1-contracts
-      '@obsidion/service-runtime':
+      '@zkmoney/service-runtime':
         specifier: workspace:*
         version: link:../../service-runtime
       cors:
@@ -306,12 +306,6 @@ importers:
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../../oxide-build
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
@@ -324,6 +318,12 @@ importers:
       '@types/pg':
         specifier: ^8.11.11
         version: 8.20.0
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../../oxide-build
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -345,10 +345,10 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/config-client':
+      '@zkmoney/config-client':
         specifier: workspace:*
         version: link:../../config-client
-      '@obsidion/core':
+      '@zkmoney/core':
         specifier: workspace:*
         version: link:../../core
       cors:
@@ -370,9 +370,6 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
@@ -382,6 +379,9 @@ importers:
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.20)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.22.4))
@@ -406,12 +406,6 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../../l1-contracts
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/l1-contracts
@@ -421,22 +415,28 @@ importers:
       '@oxide/telemetry':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/telemetry
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../../l1-contracts
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../../oxide-build
       '@types/aws-lambda':
         specifier: ^8.10.147
         version: 8.10.164
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../../oxide-build
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -461,21 +461,6 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/app-client':
-        specifier: workspace:*
-        version: link:../../app-client
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../../l1-contracts
-      '@obsidion/watcher-lib':
-        specifier: workspace:*
-        version: link:../../watcher-lib
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/l1-contracts
@@ -488,6 +473,21 @@ importers:
       '@oxide/telemetry':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/telemetry
+      '@zkmoney/app-client':
+        specifier: workspace:*
+        version: link:../../app-client
+      '@zkmoney/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../../l1-contracts
+      '@zkmoney/watcher-lib':
+        specifier: workspace:*
+        version: link:../../watcher-lib
       commander:
         specifier: ^15.0.0
         version: 15.1.0
@@ -507,15 +507,15 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../../oxide-build
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../../oxide-build
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -537,21 +537,6 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../../l1-contracts
-      '@obsidion/resolver-lib':
-        specifier: workspace:*
-        version: link:../../resolver-lib
-      '@obsidion/resolver-proof':
-        specifier: workspace:*
-        version: link:../../resolver-proof
-      '@obsidion/watcher-lib':
-        specifier: workspace:*
-        version: link:../../watcher-lib
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/l1-contracts
@@ -561,6 +546,21 @@ importers:
       '@oxide/telemetry':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/telemetry
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../../l1-contracts
+      '@zkmoney/resolver-lib':
+        specifier: workspace:*
+        version: link:../../resolver-lib
+      '@zkmoney/resolver-proof':
+        specifier: workspace:*
+        version: link:../../resolver-proof
+      '@zkmoney/watcher-lib':
+        specifier: workspace:*
+        version: link:../../watcher-lib
       ioredis:
         specifier: ^5.6.1
         version: 5.11.1
@@ -571,18 +571,18 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../../oxide-build
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
       '@types/pg':
         specifier: ^8.15.0
         version: 8.20.0
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../../oxide-build
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -592,10 +592,10 @@ importers:
 
   packages/backend/zkmoney-api:
     dependencies:
-      '@obsidion/core':
+      '@zkmoney/core':
         specifier: workspace:*
         version: link:../../core
-      '@obsidion/service-runtime':
+      '@zkmoney/service-runtime':
         specifier: workspace:*
         version: link:../../service-runtime
       cors:
@@ -623,15 +623,6 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
-      '@obsidion/metrics-policy':
-        specifier: workspace:*
-        version: link:../../metrics-policy
-      '@obsidion/passkey-web':
-        specifier: workspace:*
-        version: link:../../passkey-web
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
@@ -644,6 +635,15 @@ importers:
       '@types/pg':
         specifier: ^8.11.11
         version: 8.20.0
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
+      '@zkmoney/metrics-policy':
+        specifier: workspace:*
+        version: link:../../metrics-policy
+      '@zkmoney/passkey-web':
+        specifier: workspace:*
+        version: link:../../passkey-web
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -680,21 +680,6 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.2
         version: 1.8.0
-      '@obsidion/config-client':
-        specifier: workspace:*
-        version: link:../../config-client
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/front-core':
-        specifier: workspace:*
-        version: link:../../front-core
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../../sdk
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/l1-contracts
@@ -707,6 +692,21 @@ importers:
       '@xmtp/node-sdk':
         specifier: ^6.0.0
         version: 6.1.0
+      '@zkmoney/config-client':
+        specifier: workspace:*
+        version: link:../../config-client
+      '@zkmoney/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@zkmoney/front-core':
+        specifier: workspace:*
+        version: link:../../front-core
+      '@zkmoney/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
       cbor-x:
         specifier: ^1.6.4
         version: 1.6.4
@@ -732,15 +732,15 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
       '@types/node':
         specifier: ^20.11.0
         version: 20.19.42
       '@types/qrcode':
         specifier: ^1.5.5
         version: 1.5.6
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -750,19 +750,19 @@ importers:
 
   packages/config-client:
     dependencies:
-      '@obsidion/core':
+      '@zkmoney/core':
         specifier: workspace:*
         version: link:../core
       zod:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -790,19 +790,19 @@ importers:
       '@aztec-labs/wallet-sdk':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@obsidion/core':
+      '@zkmoney/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../oxide-build
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
       '@vitest/coverage-v8':
         specifier: ^4.1.12
         version: 4.1.12(vitest@4.1.12)
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       tsx:
         specifier: ^4.7.0
         version: 4.22.4
@@ -821,12 +821,12 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@types/node':
         specifier: ^18.19.83
         version: 18.19.130
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -894,7 +894,7 @@ importers:
       '@mdx-js/react':
         specifier: ^3.1.0
         version: 3.1.1(@types/react@19.1.17)(react@19.2.0)
-      '@obsidion/web-ds':
+      '@zkmoney/design-system':
         specifier: workspace:*
         version: link:../design-system
       clsx:
@@ -934,12 +934,12 @@ importers:
 
   packages/e2e-harness:
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@types/node':
         specifier: ^18.19.83
         version: 18.19.130
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       tsx:
         specifier: ^4.21.0
         version: 4.22.4
@@ -985,18 +985,6 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.0
         version: 1.8.0
-      '@obsidion/app-client':
-        specifier: workspace:*
-        version: link:../app-client
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../l1-contracts
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
@@ -1006,6 +994,18 @@ importers:
       '@sentry/browser':
         specifier: 11.11.0
         version: 11.11.0
+      '@zkmoney/app-client':
+        specifier: workspace:*
+        version: link:../app-client
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../l1-contracts
+      '@zkmoney/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       cbor-x:
         specifier: ^1.6.4
         version: 1.6.4
@@ -1025,24 +1025,6 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@obsidion/e2e-harness':
-        specifier: workspace:*
-        version: link:../e2e-harness
-      '@obsidion/generation-v5':
-        specifier: workspace:*
-        version: link:../generation-v5
-      '@obsidion/l1-sim':
-        specifier: workspace:*
-        version: link:../tooling/l1-sim
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
-      '@obsidion/migration-lib':
-        specifier: workspace:*
-        version: link:../migration-lib
-      '@obsidion/oxide-relayer':
-        specifier: workspace:*
-        version: link:../backend/oxide-relayer
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
@@ -1067,6 +1049,24 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^4.1.12
         version: 4.1.12(vitest@4.1.12)
+      '@zkmoney/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
+      '@zkmoney/generation-v5':
+        specifier: workspace:*
+        version: link:../generation-v5
+      '@zkmoney/l1-sim':
+        specifier: workspace:*
+        version: link:../tooling/l1-sim
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@zkmoney/migration-lib':
+        specifier: workspace:*
+        version: link:../migration-lib
+      '@zkmoney/oxide-relayer':
+        specifier: workspace:*
+        version: link:../backend/oxide-relayer
       buffer:
         specifier: ^6.0.3
         version: 6.0.3
@@ -1117,15 +1117,15 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../core
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -1136,12 +1136,6 @@ importers:
       '@account-abstraction/contracts':
         specifier: 0.8.0
         version: 0.8.0
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../oxide-build
       '@openzeppelin/contracts':
         specifier: 5.6.1
         version: 5.6.1
@@ -1160,6 +1154,12 @@ importers:
       '@uniswap/v4-periphery':
         specifier: 1.0.3
         version: 1.0.3
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1190,13 +1190,13 @@ importers:
 
   packages/marketing-web:
     dependencies:
-      '@obsidion/config-client':
+      '@zkmoney/config-client':
         specifier: workspace:*
         version: link:../config-client
-      '@obsidion/core':
+      '@zkmoney/core':
         specifier: workspace:*
         version: link:../core
-      '@obsidion/sdk':
+      '@zkmoney/sdk':
         specifier: workspace:*
         version: link:../sdk
       viem:
@@ -1230,12 +1230,12 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1250,19 +1250,19 @@ importers:
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
-      '@obsidion/core':
+      '@zkmoney/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
       '@noble/hashes':
         specifier: ^1.7.0
         version: 1.8.0
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -1284,31 +1284,31 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../l1-contracts
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../l1-contracts
       secp256k1:
         specifier: ^5.0.1
         version: 5.0.1
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../oxide-build
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
       '@types/secp256k1':
         specifier: ^4.0.6
         version: 4.0.7
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1330,19 +1330,19 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/contracts':
+      '@zkmoney/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@obsidion/resolver-lib':
+      '@zkmoney/resolver-lib':
         specifier: workspace:*
         version: link:../resolver-lib
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1406,18 +1406,6 @@ importers:
       '@noble/hashes':
         specifier: ^1.4.0
         version: 1.8.0
-      '@obsidion/app-client':
-        specifier: workspace:*
-        version: link:../app-client
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../l1-contracts
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
@@ -1436,6 +1424,18 @@ importers:
       '@xmtp/content-type-primitives':
         specifier: ^2.0.2
         version: 2.0.3
+      '@zkmoney/app-client':
+        specifier: workspace:*
+        version: link:../app-client
+      '@zkmoney/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../l1-contracts
       '@zkpassport/poseidon2':
         specifier: 0.6.2
         version: 0.6.2
@@ -1503,21 +1503,6 @@ importers:
       '@aztec-labs/world-state':
         specifier: 6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/account-service':
-        specifier: workspace:*
-        version: link:../backend/account-service
-      '@obsidion/e2e-harness':
-        specifier: workspace:*
-        version: link:../e2e-harness
-      '@obsidion/l1-sim':
-        specifier: workspace:*
-        version: link:../tooling/l1-sim
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
-      '@obsidion/oxide-build':
-        specifier: workspace:*
-        version: link:../oxide-build
       '@oxide/oxide-lib-tee':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib-tee
@@ -1536,6 +1521,21 @@ importers:
       '@xmtp/node-sdk':
         specifier: ^4.5.0
         version: 4.6.0
+      '@zkmoney/account-service':
+        specifier: workspace:*
+        version: link:../backend/account-service
+      '@zkmoney/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
+      '@zkmoney/l1-sim':
+        specifier: workspace:*
+        version: link:../tooling/l1-sim
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@zkmoney/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -1558,12 +1558,12 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1575,12 +1575,12 @@ importers:
 
   packages/tooling/deployctl:
     devDependencies:
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../../core
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1618,12 +1618,12 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       tsx:
         specifier: ^4.7.0
         version: 4.22.4
@@ -1652,12 +1652,12 @@ importers:
         specifier: ^1.6.0
         version: 1.8.0
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -1694,24 +1694,24 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../../l1-contracts
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../../sdk
-      '@obsidion/service-runtime':
-        specifier: workspace:*
-        version: link:../../service-runtime
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/oxide-lib
+      '@zkmoney/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../../l1-contracts
+      '@zkmoney/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+      '@zkmoney/service-runtime':
+        specifier: workspace:*
+        version: link:../../service-runtime
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1
@@ -1722,12 +1722,12 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1779,39 +1779,6 @@ importers:
       '@hpke/core':
         specifier: ^1.9.0
         version: 1.9.0
-      '@obsidion/config-client':
-        specifier: workspace:*
-        version: link:../../config-client
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@obsidion/e2e-harness':
-        specifier: workspace:*
-        version: link:../../e2e-harness
-      '@obsidion/front-core':
-        specifier: workspace:*
-        version: link:../../front-core
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../../l1-contracts
-      '@obsidion/l1-deployer':
-        specifier: workspace:*
-        version: link:../l1-deployer
-      '@obsidion/l2-contracts-deployer':
-        specifier: workspace:*
-        version: link:../l2-contracts-deployer
-      '@obsidion/oxide-relayer':
-        specifier: workspace:*
-        version: link:../../backend/oxide-relayer
-      '@obsidion/resolver-service':
-        specifier: workspace:*
-        version: link:../../backend/resolver-service
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../../sdk
       '@oxide/deployer':
         specifier: workspace:*
         version: link:../../../vendor/oxide/deployer
@@ -1833,6 +1800,39 @@ importers:
       '@oxide/tee-enclave':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/tee-enclave
+      '@zkmoney/config-client':
+        specifier: workspace:*
+        version: link:../../config-client
+      '@zkmoney/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@zkmoney/e2e-harness':
+        specifier: workspace:*
+        version: link:../../e2e-harness
+      '@zkmoney/front-core':
+        specifier: workspace:*
+        version: link:../../front-core
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../../l1-contracts
+      '@zkmoney/l1-deployer':
+        specifier: workspace:*
+        version: link:../l1-deployer
+      '@zkmoney/l2-contracts-deployer':
+        specifier: workspace:*
+        version: link:../l2-contracts-deployer
+      '@zkmoney/oxide-relayer':
+        specifier: workspace:*
+        version: link:../../backend/oxide-relayer
+      '@zkmoney/resolver-service':
+        specifier: workspace:*
+        version: link:../../backend/resolver-service
+      '@zkmoney/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1
@@ -1846,21 +1846,21 @@ importers:
       '@electric-sql/pglite':
         specifier: 0.3.14
         version: 0.3.14
-      '@obsidion/account-service':
-        specifier: workspace:*
-        version: link:../../backend/account-service
-      '@obsidion/config-service-host':
-        specifier: workspace:*
-        version: link:../../backend/config-service
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
       '@openzeppelin/contracts':
         specifier: 5.6.1
         version: 5.6.1
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/account-service':
+        specifier: workspace:*
+        version: link:../../backend/account-service
+      '@zkmoney/config-service':
+        specifier: workspace:*
+        version: link:../../backend/config-service
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -1879,13 +1879,13 @@ importers:
       '@aztec-labs/aztec.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@obsidion/core':
+      '@zkmoney/core':
         specifier: workspace:*
         version: link:../core
-      '@obsidion/front-core':
+      '@zkmoney/front-core':
         specifier: workspace:*
         version: link:../front-core
-      '@obsidion/sdk':
+      '@zkmoney/sdk':
         specifier: workspace:*
         version: link:../sdk
       viem:
@@ -1895,9 +1895,6 @@ importers:
       '@aztec-labs/foundation':
         specifier: v6.0.0
         version: 6.0.0
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@react-native/metro-babel-transformer':
         specifier: 0.88.1
         version: 0.88.1(@babel/core@7.29.7)
@@ -1907,6 +1904,9 @@ importers:
       '@types/react':
         specifier: ^19.1.0
         version: 19.1.17
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       encoding:
         specifier: 0.1.14
         version: 0.1.14
@@ -1947,12 +1947,12 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1992,33 +1992,6 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.0
         version: 1.8.0
-      '@obsidion/config-client':
-        specifier: workspace:*
-        version: link:../config-client
-      '@obsidion/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
-      '@obsidion/front-core':
-        specifier: workspace:*
-        version: link:../front-core
-      '@obsidion/generation-v5':
-        specifier: workspace:*
-        version: link:../generation-v5
-      '@obsidion/passkey-web':
-        specifier: workspace:*
-        version: link:../passkey-web
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../sdk
-      '@obsidion/wallet-features':
-        specifier: workspace:*
-        version: link:../wallet-features
-      '@obsidion/web-ds':
-        specifier: workspace:*
-        version: link:../design-system
       '@rainbow-me/rainbowkit':
         specifier: ^2.2.11
         version: 2.2.11(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.7.3)(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(wagmi@2.19.5(@tanstack/query-core@5.101.4)(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.92)(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)))(bufferutil@4.1.0)(encoding@0.1.14)(ioredis@5.11.1)(react@19.2.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(zod@4.4.3))
@@ -2028,6 +2001,33 @@ importers:
       '@xmtp/browser-sdk':
         specifier: 7.0.0
         version: 7.0.0(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))
+      '@zkmoney/config-client':
+        specifier: workspace:*
+        version: link:../config-client
+      '@zkmoney/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@zkmoney/core':
+        specifier: workspace:*
+        version: link:../core
+      '@zkmoney/design-system':
+        specifier: workspace:*
+        version: link:../design-system
+      '@zkmoney/front-core':
+        specifier: workspace:*
+        version: link:../front-core
+      '@zkmoney/generation-v5':
+        specifier: workspace:*
+        version: link:../generation-v5
+      '@zkmoney/passkey-web':
+        specifier: workspace:*
+        version: link:../passkey-web
+      '@zkmoney/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@zkmoney/wallet-features':
+        specifier: workspace:*
+        version: link:../wallet-features
       blo:
         specifier: ^2.1.1
         version: 2.1.1
@@ -2056,24 +2056,6 @@ importers:
       '@aztec-labs/sqlite3mc-wasm':
         specifier: v6.0.0
         version: 6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)
-      '@obsidion/e2e-harness':
-        specifier: workspace:*
-        version: link:../e2e-harness
-      '@obsidion/l1-contracts':
-        specifier: workspace:*
-        version: link:../l1-contracts
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../lint-config
-      '@obsidion/metrics-policy':
-        specifier: workspace:*
-        version: link:../metrics-policy
-      '@obsidion/sandbox-env':
-        specifier: workspace:*
-        version: link:../tooling/sandbox-env
-      '@obsidion/zkmoney-api':
-        specifier: workspace:*
-        version: link:../backend/zkmoney-api
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
@@ -2098,6 +2080,24 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.0.1
         version: 6.0.4(vite@8.3.7(@types/node@18.19.130)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.22.4))
+      '@zkmoney/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
+      '@zkmoney/l1-contracts':
+        specifier: workspace:*
+        version: link:../l1-contracts
+      '@zkmoney/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@zkmoney/metrics-policy':
+        specifier: workspace:*
+        version: link:../metrics-policy
+      '@zkmoney/sandbox-env':
+        specifier: workspace:*
+        version: link:../tooling/sandbox-env
+      '@zkmoney/zkmoney-api':
+        specifier: workspace:*
+        version: link:../backend/zkmoney-api
       buffer:
         specifier: ^6.0.3
         version: 6.0.3

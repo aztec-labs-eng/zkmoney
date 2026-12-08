@@ -1,5 +1,5 @@
 /** The registration's detection deps over the page's passkey identity map and onboarding telemetry. */
-import type { OxideResumeDeps, Page, ReadonlyStore } from "@obsidion/front-core/headless"
+import type { OxideResumeDeps, Page, ReadonlyStore } from "@zkmoney/front-core/headless"
 import {
   buildDetectionDeps,
   type DetectionDeps,

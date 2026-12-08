@@ -6,7 +6,7 @@ import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir } from "./helpers.ts"
 /**
  * The documents this package ships, the file layer that loads them, and the deploy envelope this
  * host accepts. Profile-schema *rules* are the contract's own concern and are tested in
- * @obsidion/config-client.
+ * @zkmoney/config-client.
  */
 
 describe("shipped profiles", () => {

@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import {
   activityCsv,
   activityCsvFileName,
@@ -12,17 +12,17 @@ import {
   type ActivityCsvToken,
   type ActivityFilter,
   type TransferPages,
-} from "@obsidion/front-core"
-import { formatDateLabel, localDay } from "@obsidion/wallet-features/dateLabels"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { formatDateLabel, localDay } from "@zkmoney/wallet-features/dateLabels"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "../../../session/session"
-import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
+import { readsBridgeFills } from "@zkmoney/wallet-features/flows/bridgeFillDetectors"
 import { useDemoMode } from "../../../dev/demoFlag"
-import { GradientText, Icon } from "@obsidion/web-ds"
+import { GradientText, Icon } from "@zkmoney/design-system"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
-import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
+import { getOldVersionWithdrawalStore } from "@zkmoney/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { fmt } from "../../../lib/fmt"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../ActivityRow/ActivityRow"

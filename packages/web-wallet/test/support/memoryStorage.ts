@@ -1,4 +1,4 @@
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "@zkmoney/front-core"
 
 /** A Map-backed storage adapter for tests: every call resolves at once. */
 export class InMemoryStorageAdapter implements IStorageAdapter {

@@ -1,8 +1,8 @@
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import { setIdentity } from "../../../support/identity"
 import { closeTestSession, pageRoot } from "../../../support/page"
 
@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
   networkReady: true,
   refundable: 10n * 10n ** 18n,
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
   Icon: () => null,
   TopNavIconButton: () => null,
@@ -33,8 +33,8 @@ vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({}),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   planFrozenSelfRefunds: () => [{ kind: "note" }],
   estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
 }))
@@ -53,7 +53,7 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
   isWalletRejection: () => false,
 }))
 vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
-vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("@zkmoney/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
   // One list for each `m.extra`, as the store keeps one until it changes.
   const lists = new WeakMap<unknown[], unknown[]>()
@@ -82,7 +82,7 @@ vi.mock("../../../../../wallet-features/src/flows/withdraw/zkMoneyExit", () => (
 }))
 
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
-  "@obsidion/wallet-features/cutover/cutoverCopy"
+  "@zkmoney/wallet-features/cutover/cutoverCopy"
 )
 const { shortL1Addr } = await import("../../../../src/ui/parts/format")
 const { OldVersionWithdrawScreen } = await import(

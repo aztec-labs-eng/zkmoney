@@ -5,7 +5,7 @@ import {
   TxInFlightError,
   WalletError,
   type Contact,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { PayStage } from "../../../src/flows/contacts/contactPay"
 import {
   openContactPayFlow,

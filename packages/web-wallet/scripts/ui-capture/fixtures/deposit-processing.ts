@@ -1,12 +1,12 @@
 import * as actual from "../../../src/app/depositProcessing"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   createSipaProcessingObserver,
   derived,
   memoryStore,
   queries,
   type SipaDeposit,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { depositCapacityStore } from "./capacity"
 import { fixtureState } from "./control"
 import { DEMO_ORIGIN, captureSipaPortalTerms } from "./processing-origin"

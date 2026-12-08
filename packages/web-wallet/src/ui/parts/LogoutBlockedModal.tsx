@@ -1,5 +1,5 @@
 import { Modal } from "./Modal"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
 import copy from "./LogoutBlockedModal.copy"
 
 /**

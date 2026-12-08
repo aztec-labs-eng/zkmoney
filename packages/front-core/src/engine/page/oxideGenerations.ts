@@ -1,10 +1,10 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import type { Address } from "viem"
 import {
   readClaimFpcIdentityCatalog,
   type ContractService,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
 import { retiredIdentityGenerations } from "../../oxide/retiredIdentityGenerations"
 import { requireTupleField, type RegistrationPage } from "../registration/registrationFacts"

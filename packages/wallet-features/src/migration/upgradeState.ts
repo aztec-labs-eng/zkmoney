@@ -1,4 +1,4 @@
-import type { MetadataMigrationPhase } from "@obsidion/front-core/headless"
+import type { MetadataMigrationPhase } from "@zkmoney/front-core/headless"
 import type { UpgradeLock } from "../flows/migration/upgradeLock"
 
 /**

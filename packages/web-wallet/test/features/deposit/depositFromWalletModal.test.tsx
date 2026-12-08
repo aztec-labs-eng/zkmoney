@@ -12,9 +12,9 @@ import {
   type UsdValuation,
   type DepositTokenOption,
   type L1TokenBalance,
-} from "@obsidion/front-core"
-import type { PortalCapacitySnapshot } from "@obsidion/sdk"
-import type { fundDeposit } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
+} from "@zkmoney/front-core"
+import type { PortalCapacitySnapshot } from "@zkmoney/sdk"
+import type { fundDeposit } from "@zkmoney/wallet-features/flows/deposit/fundDeposit"
 import {
   MAINNET_DAI,
   MAINNET_USDC,
@@ -25,7 +25,7 @@ import {
 } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure } from "../../../src/ui/parts/format"
-import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import sendCopy from "@zkmoney/wallet-features/deposit/sendFromWallet.copy"
 import amountCopy from "../../../src/ui/parts/flow/AmountStep/AmountStep.copy"
 import flowCopy from "../../../src/ui/parts/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
@@ -602,7 +602,7 @@ describe("DepositFromWalletModal shared capacity", () => {
   ] as const)(
     "approves nothing when the hold %s, and returns to the form",
     async (_case, code, note) => {
-      const { WalletError } = await import("@obsidion/front-core")
+      const { WalletError } = await import("@zkmoney/front-core")
       onApproving.mockImplementation(async () => {
         throw new WalletError(code)
       })
@@ -624,7 +624,7 @@ describe("DepositFromWalletModal shared capacity", () => {
   ] as const)(
     "when %s, reports the submission as never approved: %s",
     async (_case, notApproved, code) => {
-      const { WalletError } = await import("@obsidion/core/errors")
+      const { WalletError } = await import("@zkmoney/core/errors")
       onApproving.mockResolvedValue(undefined)
       await render("0.5")
       await type("2")
@@ -651,7 +651,7 @@ describe("DepositFromWalletModal shared capacity", () => {
   })
 
   it("hands a possibly funded address back to the caller instead of the form", async () => {
-    const { WalletError } = await import("@obsidion/core/errors")
+    const { WalletError } = await import("@zkmoney/core/errors")
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())

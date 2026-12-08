@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { createClock, memoryStore } from "@obsidion/front-core"
+import { createClock, memoryStore } from "@zkmoney/front-core"
 import { delay } from "../../src/dev/delay"
 import { playJourney } from "../../src/dev/demoMock"
 import { demoCodeDeps } from "../../src/dev/demoReceiveCode"

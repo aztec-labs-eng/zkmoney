@@ -4,7 +4,7 @@
  * cannot be read off the record, so the copy names both and ends on the exit that is left. A
  * bridge-out whose bridge refunded holds the refund instead.
  */
-import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import type { WithdrawalRecord } from "@zkmoney/front-core/headless"
 
 /** What front-core's `isBridgeRefund` and `escrowLeg` read off a stuck escrow's record. */
 export interface StuckEscrow {

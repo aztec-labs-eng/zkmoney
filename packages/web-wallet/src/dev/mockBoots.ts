@@ -4,7 +4,7 @@ import {
   memoryStore,
   type QueryEntry,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type { Page, PageBoot } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
 import { stopSession } from "../session/currentSession"

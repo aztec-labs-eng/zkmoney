@@ -2,7 +2,7 @@ import type { Logger } from "@aztec-labs/foundation/log"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { TxExecutionRequest, TxProvingResult } from "@aztec-labs/stdlib/tx"
 import type { PXE } from "@aztec-labs/pxe/client/lazy"
-import { ProvingStage } from "@obsidion/core/types"
+import { ProvingStage } from "@zkmoney/core/types"
 import type { SendProgress } from "./sendTurns.js"
 
 /**

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** What the rotation flow reads of a move send's failure, converted where the send is made. */
-import { toFailure, type ErrorCode } from "@obsidion/core/errors"
-import { PreauthorizationMismatchError } from "@obsidion/sdk"
+import { toFailure, type ErrorCode } from "@zkmoney/core/errors"
+import { PreauthorizationMismatchError } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import { moveSendFailure } from "../../../src/flows/backupPasskey/moveSendFailure"
 

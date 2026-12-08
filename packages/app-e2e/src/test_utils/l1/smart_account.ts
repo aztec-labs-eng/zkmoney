@@ -5,8 +5,8 @@ import {
   encodeR1UserOpSignature,
   getAuthKeys,
   signK1UserOpHash,
-} from '@obsidion/l1-contracts/account.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
+} from '@zkmoney/l1-contracts/account.js';
+import { deployOxideAccountFactory } from '@zkmoney/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
   type PackedUserOperation,
@@ -14,7 +14,7 @@ import {
   getAccountNonce,
   getUserOpHash,
   handleOps,
-} from '@obsidion/l1-contracts/entrypoint.js';
+} from '@zkmoney/l1-contracts/entrypoint.js';
 import { type Address, type Hex, parseEther } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';
 import { expect } from 'vitest';

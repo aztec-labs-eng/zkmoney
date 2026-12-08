@@ -9,8 +9,8 @@ const { active, historic, readNote, findHistoric } = vi.hoisted(() => ({
 vi.mock("../../../../wallet-features/src/flows/migration/historicTokenContext", () => ({
   findHistoricTuple: findHistoric,
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   decodePaylinkInline: () => ({ secret: "link" }),
   readPaylinkEscrowNote: readNote,
 }))

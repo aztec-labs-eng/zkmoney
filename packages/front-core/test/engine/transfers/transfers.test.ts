@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@zkmoney/core/constants"
 import {
   transferPages,
   createTransfers,

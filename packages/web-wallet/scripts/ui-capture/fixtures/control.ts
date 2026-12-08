@@ -1,12 +1,12 @@
 import { createDemoMode } from "../../../src/dev/demoFlag"
-import { ProvingStage } from "@obsidion/core/types"
-import type { Prover, Session } from "@obsidion/front-core"
+import { ProvingStage } from "@zkmoney/core/types"
+import type { Prover, Session } from "@zkmoney/front-core"
 import {
   runOperation,
   type OperationFlow,
   type OperationHandle,
-} from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+} from "@zkmoney/wallet-features/operations/operations"
+import { flowCancelled } from "@zkmoney/wallet-features/operations/flowCancelled"
 import { activeNamespace } from "../../../src/session/session"
 import type { Page } from "../../../src/app/sessionDeps"
 import { TX_HASH } from "./data"

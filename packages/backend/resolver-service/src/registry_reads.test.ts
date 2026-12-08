@@ -1,5 +1,5 @@
-import { ForwardingTableAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { MAINNET_CHAIN_ID, MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { ForwardingTableAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { MAINNET_CHAIN_ID, MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@zkmoney/l1-contracts/deposit_tokens.js';
 
 import { describe, expect, it } from 'vitest';
 import { type Address, ContractFunctionRevertedError, type Hex, type PublicClient, zeroAddress, zeroHash } from 'viem';

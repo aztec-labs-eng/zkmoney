@@ -1,8 +1,8 @@
-import { WalletError, type Service } from "@obsidion/front-core"
-import * as actual from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import { WalletError, type Service } from "@zkmoney/front-core"
+import * as actual from "@zkmoney/wallet-features/flows/backupPasskey/accountKeys"
 import type { Hex } from "viem"
 import { backupFixture, keyPubkey, sessionPubkeyHex, type FixtureKey } from "./backup-passkey"
-export * from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+export * from "@zkmoney/wallet-features/flows/backupPasskey/accountKeys"
 
 // The backup fixture answers every read the key list makes, so nothing uses these values.
 const unread = new Proxy(

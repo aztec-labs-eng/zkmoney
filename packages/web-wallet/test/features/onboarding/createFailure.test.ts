@@ -9,14 +9,14 @@ import {
   phoneRequired,
   recordRequestHeld,
   type LaptopCreation,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import {
   classifyCreateFailure,
   reopenChoiceFor,
   retryChoiceFor,
   type CreateAttempt,
   type CreateRefusal,
-} from "@obsidion/wallet-features/flows/onboarding/createFailure"
+} from "@zkmoney/wallet-features/flows/onboarding/createFailure"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"

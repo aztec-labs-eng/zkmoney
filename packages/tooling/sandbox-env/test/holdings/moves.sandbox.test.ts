@@ -2,11 +2,11 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createPace } from "@obsidion/core/cadence"
-import type { SkyEscrowHolding } from "@obsidion/core/oxide"
-import { savingsHoldings, type MoveDirection, type MoveRecord } from "@obsidion/front-core/headless"
-import { MockDaiUsdsAbi } from "@obsidion/l1-contracts/abis/MockDaiUsds.js"
-import { SkyWithdrawalExecutorAbi } from "@obsidion/l1-contracts/abis/SkyWithdrawalExecutor.js"
+import { createPace } from "@zkmoney/core/cadence"
+import type { SkyEscrowHolding } from "@zkmoney/core/oxide"
+import { savingsHoldings, type MoveDirection, type MoveRecord } from "@zkmoney/front-core/headless"
+import { MockDaiUsdsAbi } from "@zkmoney/l1-contracts/abis/MockDaiUsds.js"
+import { SkyWithdrawalExecutorAbi } from "@zkmoney/l1-contracts/abis/SkyWithdrawalExecutor.js"
 import {
   concat,
   createTestClient,

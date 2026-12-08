@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The open registration's ask facts: when a lapsed quote drops them, and what reads the schedule. */
 import { describe, expect, it } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import { createPace } from "@zkmoney/core/cadence"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import { createIdentity, type WalletIdentity } from "../../../src/engine/account/identity"
 import { createSipaDeposits } from "../../../src/engine/deposits/sipaDeposits"
 import { registrationAsk } from "../../../src/engine/registration/registrationAsk"

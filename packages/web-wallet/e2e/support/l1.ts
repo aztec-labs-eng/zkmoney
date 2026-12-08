@@ -6,13 +6,13 @@
  * deployer: anvil #0 — `mint` is owner-gated). Addresses come from the manifest the config-service
  * serves, never from a constant that can drift from the deployment under test.
  */
-import { oxideManifestEntries } from "@obsidion/core/oxide"
+import { oxideManifestEntries } from "@zkmoney/core/oxide"
 import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Locator, Page } from "@playwright/test"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
-import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@zkmoney/core/constants"
+import { fixtureRequest, sharedStack } from "@zkmoney/e2e-harness/suite-client"
 import {
   createPublicClient,
   createWalletClient,

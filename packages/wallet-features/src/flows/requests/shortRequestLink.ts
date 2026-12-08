@@ -1,4 +1,4 @@
-import type { Network } from "@obsidion/core/constants"
+import type { Network } from "@zkmoney/core/constants"
 import {
   derived,
   NO_SERVICE,
@@ -7,7 +7,7 @@ import {
   type Page,
   type ReadonlyStore,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { shortRequestUrl } from "../shortLinks"
 import { codePayload, type ShareableRequest } from "./shortRequest"
 import type { ShortLink, ShortLinkStatus, shortLinks } from "./shortLinks"

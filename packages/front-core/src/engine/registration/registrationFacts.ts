@@ -2,8 +2,8 @@
  * What registration's reads take from the page: the pinned tuple, the page's L1 client and the
  * oxide env every onboarding rail builds. The web's page holds them as they are.
  */
-import type { Network } from "@obsidion/core/constants"
-import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
+import type { Network } from "@zkmoney/core/constants"
+import type { OxideEnvProfile, OxideEnvTuple } from "@zkmoney/core/types"
 import type { PublicClient } from "viem"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import type { createRegistrationSipaDeriver } from "../../oxide/oxideRegistrationDeps"

@@ -3,7 +3,7 @@
  * escrow note (and on this device's create row). Compare against chain-tip seconds, never the wall
  * clock: the sandbox ticker and `Date.now()` routinely diverge.
  */
-import type { ArrivalGrid, QueryState, ReadonlyStore } from "@obsidion/front-core/headless"
+import type { ArrivalGrid, QueryState, ReadonlyStore } from "@zkmoney/front-core/headless"
 import { fmt } from "../fmt"
 import copy from "./claimWindow.copy"
 import type { LinkStatus, PaymentLink } from "./types"

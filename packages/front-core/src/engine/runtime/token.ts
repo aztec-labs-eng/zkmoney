@@ -5,7 +5,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type RegisteredTeeSigner,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { TeeSignerSource } from "../../tee/teeSignerSource"
 import { logger } from "../../utils/logger"
 import { within } from "./runtime"

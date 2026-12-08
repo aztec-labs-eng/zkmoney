@@ -6,7 +6,7 @@ import {
   type WithdrawalSpeedupEstimate,
 } from "../../core/services/bridge/withdrawalSpeedup"
 import type { BurnDurations } from "./burnDurations"
-import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@obsidion/sdk"
+import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { burnLanding } from "./burnTiming"
 

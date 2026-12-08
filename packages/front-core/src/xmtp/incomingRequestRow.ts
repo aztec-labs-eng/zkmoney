@@ -1,4 +1,4 @@
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import type { StoredRequest } from "../engine/messaging/requests.js"
 import type { IncomingRequestInput } from "./requestReceiverTypes.js"
 

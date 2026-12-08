@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/e2e-harness",
+  "name": "@zkmoney/e2e-harness",
   "version": "0.0.0",
   "private": true,
   "description": "Shared-sandbox E2E harness: the suite manifest, the fixture coordinator, the unprivileged suite client and the provider-neutral runner.",
@@ -40,7 +40,7 @@
     "shared": "tsx src/run.mts"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^18.19.83",
     "tsx": "^4.21.0",
     "typescript": "5.7.3"

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 import {
   CONNECT_FORMAT_VERSION,
   HandshakeDecodeError,

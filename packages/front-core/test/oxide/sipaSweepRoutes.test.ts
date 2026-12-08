@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import {
   deploymentOfTuples,
   type OxideDeploymentTable,
   type OxideRowTerms,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { sipaSweepRoutes } from "../../src/oxide/sipaSweepRoutes"
 
 const DAI = MAINNET_DAI.toString()

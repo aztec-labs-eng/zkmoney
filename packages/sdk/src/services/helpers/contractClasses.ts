@@ -9,8 +9,8 @@ import {
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
-import type { ContractName } from "@obsidion/core/types"
-import { type ContractService, getHardcodedArtifact } from "@obsidion/contracts"
+import type { ContractName } from "@zkmoney/core/types"
+import { type ContractService, getHardcodedArtifact } from "@zkmoney/contracts"
 
 /** A contract's classes here and their artifacts. */
 export type ContractClasses = Pick<ContractService, "getArtifactForClass" | "getKnownClassIds">

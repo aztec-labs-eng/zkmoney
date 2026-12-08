@@ -3,7 +3,7 @@
  * to: the target that names the bucket, what a front reads for it, and the eligibility and holds of an amount there.
  */
 import { formatUnits } from "viem"
-import type { SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@zkmoney/sdk"
 import { admitDeposit, type DepositAdmission } from "../../core/services/limits/depositAdmission"
 import { NOMINAL_USD_VALUATION } from "../../core/services/limits/amountLimits"
 import {

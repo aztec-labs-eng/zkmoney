@@ -1,15 +1,15 @@
-import { InfoBox, StepTracker, type SheetAction } from "@obsidion/web-ds"
-import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { InfoBox, StepTracker, type SheetAction } from "@zkmoney/design-system"
+import { relandingCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupActions,
   Tracked,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import { stepCounter } from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/trackerSteps"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import { stepCounter } from "@zkmoney/wallet-features/backupPasskey/screens/AddTracker/trackerSteps"
 import {
   trackerSteps,
   type StepLine,
-} from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
+} from "@zkmoney/wallet-features/flows/backupPasskey/addTracker"
 import styles from "./AddTracker.module.css"
 
 /** The passkey that approves, by the key list's name for it. */

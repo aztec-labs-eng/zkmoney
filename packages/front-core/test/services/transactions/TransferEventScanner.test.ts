@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@zkmoney/core/constants"
 import {
   TRANSFER_SCAN_CATCH_UP_BLOCKS,
   TRANSFER_SCAN_REORG_MARGIN,

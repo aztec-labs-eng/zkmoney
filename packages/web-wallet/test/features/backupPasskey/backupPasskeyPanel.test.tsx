@@ -1,10 +1,10 @@
 /** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
-import { WalletError } from "@obsidion/core/errors"
-import { createPace } from "@obsidion/core/cadence"
+import { WalletError } from "@zkmoney/core/errors"
+import { createPace } from "@zkmoney/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import type { Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH } from "@zkmoney/core/constants"
 import {
   type BackupAddRelease,
   type BackupRotations,
@@ -14,11 +14,11 @@ import {
   queries,
   type BackupRotationRecord,
   fasterOffers,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@obsidion/web-ds", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
+vi.mock("@zkmoney/design-system", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/design-system")>()),
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -71,21 +71,21 @@ vi.mock("../../../src/ui/deposit/DepositExitModal/DepositExitModal", () => ({
 }))
 
 import { BackupPasskeyScreens } from "../../../src/ui/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
-import { startBackupAdd } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
+import { startBackupAdd } from "@zkmoney/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import {
   holdCopy,
   panelCopy,
   recoveryCopy,
-} from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
+} from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
+import trackerCopy from "@zkmoney/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import moveCopy from "@zkmoney/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import { BackupStandIn } from "../../../src/ui/backupPasskey/BackupPasskeyPanel"
-import type { BackupActions } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import type { BackupActions } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/ui/withdraw/speedChoice"
-import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
-import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
+import { etaLabel, type WithdrawalSpeed } from "@zkmoney/wallet-features/withdraw/withdrawalSpeed"
+import speedCopy from "@zkmoney/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { fmt } from "../../../src/lib/fmt"
-import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
+import type { BackupFlowDeps } from "@zkmoney/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { openTestSession } from "../../support/session"
 import { balancesOf } from "../../support/balances"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"

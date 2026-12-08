@@ -13,7 +13,7 @@
 
 import { p256 } from "@noble/curves/p256"
 import { type Hex, bytesToHex } from "viem"
-import type { R1PublicKeyArg, WebAuthnAuthArg } from "@obsidion/l1-contracts/account.js"
+import type { R1PublicKeyArg, WebAuthnAuthArg } from "@zkmoney/l1-contracts/account.js"
 
 import { WalletError } from "../engine/errors"
 import { bytes32 } from "./oxideAccountKeys"

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { OnchainPrivacyBanner } from "@obsidion/web-ds"
+import { OnchainPrivacyBanner } from "@zkmoney/design-system"
 
 const meta = {
   title: "Banners/OnchainPrivacyBanner",

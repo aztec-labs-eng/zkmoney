@@ -3,7 +3,7 @@
  * provider's approvals and then its bridge call on the origin chain.
  */
 import { isAddressEqual, type Address, type Hex, type PublicClient } from "viem"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
 import {
   memoryStore,
   type BridgeInPays,
@@ -19,7 +19,7 @@ import {
   type L1Wallet,
   type PlatformErrors,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { bridgeCharged, isUnreachable } from "./bridgeChains"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {

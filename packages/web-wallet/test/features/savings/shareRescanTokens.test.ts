@@ -1,12 +1,12 @@
 // @vitest-environment node
-import type { OxideBridge } from "@obsidion/core/oxide"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import type { OxideBridge } from "@zkmoney/core/oxide"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import {
   moveFinalizeDeployment,
   shareRescanTokens,
-} from "@obsidion/wallet-features/flows/savings/movesSession"
+} from "@zkmoney/wallet-features/flows/savings/movesSession"
 import { holdingsOf } from "../../support/holdings"
 
 type Page = Parameters<typeof shareRescanTokens>[0]

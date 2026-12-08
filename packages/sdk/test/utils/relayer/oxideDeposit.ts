@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { fixtureRequest, sharedStack } from "@zkmoney/e2e-harness/suite-client"
 import type { SandboxDepositParams } from "../../../src/sandbox/depositRail.js"
 
 /**

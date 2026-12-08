@@ -13,8 +13,8 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { MULTICALL3_ADDRESS } from "@zkmoney/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { l1MulticallClient } from "../../../src/engine/page/pageChain"
 import {
   createRegistrationSipaDeriver,

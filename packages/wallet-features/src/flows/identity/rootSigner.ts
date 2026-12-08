@@ -1,13 +1,13 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { WalletError } from "@obsidion/core/errors"
-import { identityRootKey, type SourceChainKeys } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import { identityRootKey, type SourceChainKeys } from "@zkmoney/front-core/headless"
 import {
   normalizePubkeyHex,
   pubkeyHexOf,
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
   type ObsidionAccount,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 
 /**
  * The session's master key and the identity's root key, with a signer over the root alone: the

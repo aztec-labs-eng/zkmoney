@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** Settings' Passkeys row and the Account protection card read the account's protection here. */
-import type { QueryState } from "@obsidion/front-core/headless"
+import type { QueryState } from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   recordProtection,

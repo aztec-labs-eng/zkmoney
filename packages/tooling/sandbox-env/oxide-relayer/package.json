@@ -2,7 +2,7 @@
   "name": "oxide-relayer-runner",
   "version": "0.0.1",
   "private": true,
-  "description": "Runs @obsidion/oxide-relayer (packages/backend/oxide-relayer) against the local sandbox. Not a pnpm workspace member: it holds the sandbox's relayer configuration and state, not code.",
+  "description": "Runs @zkmoney/oxide-relayer (packages/backend/oxide-relayer) against the local sandbox. Not a pnpm workspace member: it holds the sandbox's relayer configuration and state, not code.",
   "scripts": {
     "start": "./run.sh",
     "start:dry": "OXIDE_RELAYER_DRY=1 ./run.sh"

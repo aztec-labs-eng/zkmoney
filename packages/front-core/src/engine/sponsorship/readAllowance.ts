@@ -11,8 +11,8 @@ import {
   type ClaimSponsorContext,
   type ContractService,
   type ObsidionWallet,
-} from "@obsidion/sdk"
-import { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/sdk"
+import { WalletError } from "@zkmoney/core/errors"
 import type { AllowanceRead } from "../../core/sponsorship/allowanceStore"
 import type { AccountService } from "../account/account"
 import type { Service } from "../runtime/service"

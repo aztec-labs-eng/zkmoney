@@ -12,8 +12,8 @@
  */
 
 import { createPublicClient, formatUnits, type Address, type Hex, type PublicClient } from "viem"
-import { registrationFloor } from "@obsidion/core/constants"
-import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
+import { registrationFloor } from "@zkmoney/core/constants"
+import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@zkmoney/sdk"
 import {
   accountServiceFor,
   buildRegistrationR1Install,
@@ -56,9 +56,9 @@ import {
   readSipaDeployed,
   revertedSweepError,
   submitSweep,
-} from "@obsidion/front-core/headless"
-import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+} from "@zkmoney/front-core/headless"
+import type { OxideEnvTuple, RegistrationSchedule } from "@zkmoney/core/types"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
 import { fmt } from "../../fmt"
 import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../registration/registrationSweep.copy"

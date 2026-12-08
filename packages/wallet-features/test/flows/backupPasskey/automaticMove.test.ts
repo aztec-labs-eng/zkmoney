@@ -5,7 +5,7 @@ import type {
   MoveChunkRecord,
   MovePreauth,
   OperationRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   offersClose,

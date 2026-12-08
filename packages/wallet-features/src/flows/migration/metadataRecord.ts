@@ -5,8 +5,8 @@ import {
   type QueryFactory,
   type Service,
   type Task,
-} from "@obsidion/front-core/headless"
-import type { AccountRecordState, ObsidionAccount } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { AccountRecordState, ObsidionAccount } from "@zkmoney/sdk"
 
 /** How the account's L1 metadata record names it, read once a session for every reader. */
 export const metadataRecordStates = (

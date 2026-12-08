@@ -1,6 +1,6 @@
 /** The "Check again" pill's beat: the least spin, the wait for the read, and "Checked" after. */
 import { describe, expect, it } from "vitest"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core/headless"
 import { openCheckAgainFlow } from "../../src/flows/checkAgainFlow"
 
 function world(start = 10_000) {

@@ -7,7 +7,7 @@ import {
   TREZOR_AAGUID,
   YUBICO_AAGUIDS,
   ZERO_AAGUID,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import { describe, expect, it } from "vitest"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import {

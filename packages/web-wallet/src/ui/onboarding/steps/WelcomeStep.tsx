@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { OnboardingCard } from "../OnboardingCard"
 import { SignupStepper } from "./SignupStepper"
 

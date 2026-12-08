@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** The pay hint for a recipient still on an old version names that recipient. */
-import { hardHalt, type MetadataMigrationRecord } from "@obsidion/front-core/headless"
+import { hardHalt, type MetadataMigrationRecord } from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
   continueLabel,

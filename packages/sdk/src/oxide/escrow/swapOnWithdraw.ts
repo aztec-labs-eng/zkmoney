@@ -10,21 +10,21 @@ import {
   predictSwapEscrowAddressLocally,
   type LegacySwapEscrowArgs,
   type SwapEscrowArgs,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { encodeEscrowRecoverERC20 } from "@obsidion/l1-contracts/escrow.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+} from "@zkmoney/l1-contracts/swap_on_withdraw.js"
+import { encodeEscrowRecoverERC20 } from "@zkmoney/l1-contracts/escrow.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex } from "viem"
-import type { SwapEscrowOutput } from "@obsidion/core/types"
+import type { SwapEscrowOutput } from "@zkmoney/core/types"
 import { MULTICALL3_ADDRESS } from "../../services/sipa/sipaClaim.js"
 
 /** The escrow's committed values, re-exported so consumers name the vendored types directly. */
 export type {
   LegacySwapEscrowArgs,
   SwapEscrowArgs,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
-export { SWAP_ON_WITHDRAW_OUTPUTS } from "@obsidion/core/constants"
-export type { SwapEscrowOutput, SwapOnWithdrawOutput } from "@obsidion/core/types"
+} from "@zkmoney/l1-contracts/swap_on_withdraw.js"
+export { SWAP_ON_WITHDRAW_OUTPUTS } from "@zkmoney/core/constants"
+export type { SwapEscrowOutput, SwapOnWithdrawOutput } from "@zkmoney/core/types"
 
 /**
  * The values an escrow address commits to, in the layout of the factory that derives it. Every new

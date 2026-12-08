@@ -2,7 +2,7 @@
  * "Notify me when ready": a browser notification when a run this page watches ends. It reaches an
  * open tab only.
  */
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import { useSyncExternalStore } from "react"
 
 /** A page can show a notification. Android's browsers show them only from a service worker. */

@@ -5,8 +5,8 @@
  * sign-in. Nothing is copied here: that sign-in writes this rollup's session.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffort } from "@obsidion/core/errors"
-import type { ReadonlyStore } from "@obsidion/front-core"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { ReadonlyStore } from "@zkmoney/front-core"
 import { SESSION_TUPLE_KEYS, sessionCacheIn, storageIdFromSecret } from "../storage/activeStorage"
 import type { DeviceState } from "../storage/deviceKeys"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "../storage/storageKeys"

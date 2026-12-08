@@ -1,4 +1,4 @@
-import type { Pace } from "@obsidion/core/cadence"
+import type { Pace } from "@zkmoney/core/cadence"
 import { startRuntime, task, type Task } from "../runtime/runtime"
 import type { Service } from "../runtime/service"
 import type { Database } from "../store/database"

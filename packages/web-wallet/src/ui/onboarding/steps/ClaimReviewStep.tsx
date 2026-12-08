@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react"
-import { GradientSpinner, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
+import { GradientSpinner, Icon, PrimaryGradientButton } from "@zkmoney/design-system"
+import type { PaylinkSignupQuote } from "@zkmoney/wallet-features/paylink/paylinkSignupQuote"
 import {
   OperationHandOff,
   type OperationHandOffHandle,
@@ -9,8 +9,8 @@ import { OnboardingCard } from "../OnboardingCard"
 import { ticketAmountFigure } from "./GoldenTicketHead"
 import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"
 import { SignupStepper } from "./SignupStepper"
-import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
-import copy from "@obsidion/wallet-features/onboarding/steps/ClaimReviewStep.copy"
+import { senderLine } from "@zkmoney/wallet-features/paylink/senderLine"
+import copy from "@zkmoney/wallet-features/onboarding/steps/ClaimReviewStep.copy"
 
 /**
  * Step three of a paylink-funded signup (Figma 11118:54014): the payment, its memo and the exact

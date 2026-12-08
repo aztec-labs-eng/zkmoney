@@ -1,12 +1,12 @@
 import type { ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { InfoButton } from "../parts/InfoButton/InfoButton"
-import { maximumNow, OVER_LIMIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
+import { maximumNow, OVER_LIMIT, SHEET_TITLE } from "@zkmoney/wallet-features/limits/limitsCopy"
 import {
   formatPublicLimit,
   LIMIT_LINE,
   type LimitProblem,
-} from "@obsidion/wallet-features/limits/publicLimitWords"
+} from "@zkmoney/wallet-features/limits/publicLimitWords"
 import "./aboutLimits.css"
 
 type Operation = "deposit" | "withdrawal" | "move"

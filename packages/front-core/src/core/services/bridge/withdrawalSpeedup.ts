@@ -24,7 +24,7 @@ import {
 import { MAX_RPC_CHECKPOINTS_DATA_LEN } from "@aztec-labs/stdlib/interfaces/api-limit"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { Address, PublicClient } from "viem"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 
 export type SpeedupRollupConstants = Pick<
   L1RollupConstants,

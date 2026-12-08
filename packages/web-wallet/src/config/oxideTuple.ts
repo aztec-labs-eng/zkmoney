@@ -3,4 +3,4 @@ export {
   l1PublicClient,
   requireTupleField,
   rollupScanFloor,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"

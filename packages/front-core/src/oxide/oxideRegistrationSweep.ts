@@ -8,7 +8,7 @@
  * submitted over the same L1 channel a plain deposit self-sweep uses; the on-chain registration fee
  * still comes out of the deposit — bypassing the relayer changes who submits, not what is charged.
  */
-import { buildRegistrationSweepCall, type SipaSweepCall } from "@obsidion/sdk"
+import { buildRegistrationSweepCall, type SipaSweepCall } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import type { RegistrationBroadcastPayload } from "./oxideRegistration"
 

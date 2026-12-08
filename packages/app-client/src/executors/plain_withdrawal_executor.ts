@@ -1,8 +1,8 @@
 import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { PlainWithdrawalExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { assertPlainWithdrawalTip, encodePlainWithdrawalPayload } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
+import { PlainWithdrawalExecutorAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { assertPlainWithdrawalTip, encodePlainWithdrawalPayload } from '@zkmoney/l1-contracts/plain_withdrawal_executor.js';
 
 import type { PublicClient } from 'viem';
 

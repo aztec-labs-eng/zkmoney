@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { Contact, ContactRow, InlineResolveResult } from "@obsidion/front-core"
+import type { Contact, ContactRow, InlineResolveResult } from "@zkmoney/front-core"
 import {
   addressKindLabel,
   contactDetail,
@@ -13,7 +13,7 @@ import {
   l2ContactLabel,
   removeIdentityOf,
   shouldResolveInline,
-} from "@obsidion/wallet-features/contacts/contactsView"
+} from "@zkmoney/wallet-features/contacts/contactsView"
 
 const ADDR_A = "0x" + "a".repeat(64)
 const ADDR_B = "0x" + "b".repeat(64)

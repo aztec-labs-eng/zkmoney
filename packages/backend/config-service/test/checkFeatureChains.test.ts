@@ -1,7 +1,7 @@
 /** The live checks of what features name on chains, over a mock feature. */
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
-import { defineFeature, type FeaturesDocument } from "@obsidion/config-client"
+import { defineFeature, type FeaturesDocument } from "@zkmoney/config-client"
 import { type ChainReader, checkFeatureChains } from "../src/checkFeatureChains.ts"
 import type { ProfileTarget } from "../src/features.ts"
 

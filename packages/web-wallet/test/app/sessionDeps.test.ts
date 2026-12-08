@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { namespaceOf } from "../../src/session/session"
-import { openSession } from "@obsidion/front-core"
+import { openSession } from "@zkmoney/front-core"
 import { testPage } from "../support/page"
 
 describe("a page's sessions", () => {

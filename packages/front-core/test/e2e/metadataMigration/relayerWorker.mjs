@@ -1,10 +1,10 @@
-// The relayer, @obsidion/oxide-relayer's build, in a process of its own so a test can restart it over its state.
+// The relayer, @zkmoney/oxide-relayer's build, in a process of its own so a test can restart it over its state.
 import { readFile, rename, writeFile } from "node:fs/promises"
 
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { runRelayer } from "@obsidion/oxide-relayer/main.js"
+import { runRelayer } from "@zkmoney/oxide-relayer/main.js"
 import { PortalLink } from "@oxide/oxide-lib/types.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"

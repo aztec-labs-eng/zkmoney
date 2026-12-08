@@ -1,6 +1,6 @@
-import { Network } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { stablecoinSwapsOffered } from "@obsidion/sdk"
+import { Network } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { stablecoinSwapsOffered } from "@zkmoney/sdk"
 import type { PageChainConfig } from "../page/pageChain"
 
 /** What a withdrawal route's availability reads of the page config. */

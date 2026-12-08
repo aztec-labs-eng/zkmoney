@@ -5,7 +5,7 @@ import type {
   TokenService,
   WalletBalanceRead,
   WalletBalances,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { WalletSyncCoordinator } from "../../core/services/transactions/WalletSyncCoordinator"
 import {
   TRANSFER_SCAN_POLL_INTERVAL_MS,

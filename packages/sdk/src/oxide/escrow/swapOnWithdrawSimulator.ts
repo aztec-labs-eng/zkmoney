@@ -13,7 +13,7 @@ import {
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+} from "@zkmoney/l1-contracts/swap_on_withdraw.js"
 import {
   decodeAbiParameters,
   decodeFunctionResult,
@@ -29,7 +29,7 @@ import {
   type PublicClient,
   type StateOverride,
 } from "viem"
-import type { SwapEscrowOutput } from "@obsidion/core/types"
+import type { SwapEscrowOutput } from "@zkmoney/core/types"
 import { MULTICALL3_ADDRESS } from "../../services/sipa/sipaClaim.js"
 import { quoteL1OperationTip, type RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"

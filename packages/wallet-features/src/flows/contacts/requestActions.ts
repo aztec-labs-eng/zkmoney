@@ -3,15 +3,15 @@
  * requests. Decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import {
   requestAmountBucket,
   valueOf,
   type Page,
   type Requests,
   type Session,
-} from "@obsidion/front-core/headless"
-import { tokenDecimalsForNetwork } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { tokenDecimalsForNetwork } from "@zkmoney/sdk"
 import { requestBroadcaster } from "./inbox"
 import { verifyTag } from "./registryResolution"
 import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"

@@ -1,6 +1,6 @@
-import type { SipaIntentName } from "@obsidion/core/oxide"
-import type { DepositTokens, QueryEntry } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import type { SipaIntentName } from "@zkmoney/core/oxide"
+import type { DepositTokens, QueryEntry } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 type TokensSession = { page: { depositTokens(intent: SipaIntentName): QueryEntry<DepositTokens> } }
 

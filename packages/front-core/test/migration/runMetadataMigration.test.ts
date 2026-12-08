@@ -1,4 +1,4 @@
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createClock } from "../../src/engine/store/clock"
 import { memoryStore } from "../../src/engine/store/store"

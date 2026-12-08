@@ -1,4 +1,4 @@
-import type { Session } from "@obsidion/front-core/headless"
+import type { Session } from "@zkmoney/front-core/headless"
 import { useEffect, useState } from "react"
 import { elapsedSince } from "../../cutover/cutoverView"
 

@@ -1,4 +1,4 @@
-import { redactedHttp } from '@obsidion/l1-contracts/redacted_http.js';
+import { redactedHttp } from '@zkmoney/l1-contracts/redacted_http.js';
 import { Attributes, Metrics, initTelemetry } from '@oxide/telemetry';
 
 import { S3Client } from '@aws-sdk/client-s3';

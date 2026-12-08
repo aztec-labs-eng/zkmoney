@@ -5,9 +5,9 @@
  * draws another: every later request hangs. While such a request is out, open sheets drop to
  * non-modal so the prompt mounts on the body. The wallet's entry builds one per page.
  */
-import { WalletError } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
-import { extensionAnswersPasskeys, type TabRequestSink } from "@obsidion/passkey-web"
+import { WalletError } from "@zkmoney/core/errors"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core"
+import { extensionAnswersPasskeys, type TabRequestSink } from "@zkmoney/passkey-web"
 import { createContext, useContext } from "react"
 
 export interface DialogLayers {

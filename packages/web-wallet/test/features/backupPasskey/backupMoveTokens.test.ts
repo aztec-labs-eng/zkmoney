@@ -1,9 +1,9 @@
 // @vitest-environment node
-import type { HoldingPrice } from "@obsidion/front-core"
-import type { SpendShape } from "@obsidion/sdk"
+import type { HoldingPrice } from "@zkmoney/front-core"
+import type { SpendShape } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
-import copy from "@obsidion/wallet-features/operations/operation.copy"
-import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
+import copy from "@zkmoney/wallet-features/operations/operation.copy"
+import moveCopy from "@zkmoney/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { fakeReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"
@@ -19,9 +19,9 @@ const h = vi.hoisted(() => ({
 }))
 
 const { backupMoveTokens, moveCap, moveValue, readMoveBalances } = await import(
-  "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
+  "@zkmoney/wallet-features/flows/backupPasskey/backupMoveTokens"
 )
-const { moveSummary } = await import("@obsidion/wallet-features/flows/backupPasskey/fundingFigures")
+const { moveSummary } = await import("@zkmoney/wallet-features/flows/backupPasskey/fundingFigures")
 
 const reads = fakeReads({
   feeTokenBridgeTuple: async () => MAIN,

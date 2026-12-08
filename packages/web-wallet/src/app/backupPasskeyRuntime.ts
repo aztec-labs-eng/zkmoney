@@ -1,4 +1,4 @@
-import { accountRotations, sealMasterKey, type Session } from "@obsidion/front-core"
+import { accountRotations, sealMasterKey, type Session } from "@zkmoney/front-core"
 import {
   base64UrlToBytes,
   isPasskeyCancelled,
@@ -7,8 +7,8 @@ import {
   type BackupAddChoice,
   type BackupPasskeyCreation,
   type ExistingBackupPasskey,
-} from "@obsidion/passkey-web"
-import { backupPointerEntry } from "@obsidion/sdk"
+} from "@zkmoney/passkey-web"
+import { backupPointerEntry } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import {
   backupFlowDeps,
@@ -16,17 +16,17 @@ import {
   type BackupFlowDeps,
   type BackupFlowFront,
   type BackupFlowInput,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupFlowDeps"
+import type { BackupAddDeps } from "@zkmoney/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
 import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
-import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import type { ReadonlyStore } from "@obsidion/front-core"
+import { upgradeLockNow } from "@zkmoney/wallet-features/flows/migration/upgradeLock"
+import type { ReadonlyStore } from "@zkmoney/front-core"
 import {
   upgradeRunUnfinished,
   type UpgradeStatus,
-} from "@obsidion/wallet-features/migration/upgradeState"
+} from "@zkmoney/wallet-features/migration/upgradeState"
 import { linkFragmentOf } from "../ui/parts/activityView"
 import { handOffAccount } from "../session/session"
 

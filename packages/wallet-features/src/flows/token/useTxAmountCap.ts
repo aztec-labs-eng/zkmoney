@@ -1,8 +1,8 @@
-import { UNREAD, type Page, type QueryEntry, type QueryState } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { UNREAD, type Page, type QueryEntry, type QueryState } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import type { Address } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { tableRowByToken } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { tableRowByToken } from "@zkmoney/core/oxide"
 
 type CapSession = { page: Pick<Page, "chain"> }
 

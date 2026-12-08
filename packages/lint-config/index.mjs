@@ -130,7 +130,7 @@ const SINGLETON = "Take this page-wide value from the Page or Session you were g
 // A module by its file name, through any relative path.
 const relative = (name) => `^\\.\\.?/(?:.*/)?${name}(?:\\.[jt]sx?)?$`
 const frontCore = (dir, name) =>
-  `^@obsidion/front-core(?:/.*)?$|${relative(name)}|^\\.\\.?/(?:.*/)?${dir}(?:/index)?(?:\\.[jt]sx?)?$`
+  `^@zkmoney/front-core(?:/.*)?$|${relative(name)}|^\\.\\.?/(?:.*/)?${dir}(?:/index)?(?:\\.[jt]sx?)?$`
 const PAGE_READS = {
   [relative("env")]: ["getConfig", "getContractServiceOptions", "fetchLiveProfilePortal"],
   [frontCore("contexts", "useContractServiceContext")]: ["useContractServiceContext"],
@@ -156,10 +156,10 @@ const PAGE_READS = {
   [relative("oxideToken")]: ["currentTxAmountCap"],
 }
 // The page's static instance, through any import of the class.
-const PAGE_STATICS = { "^@obsidion/(sdk|contracts)(?:/.*)?$": { ContractService: "getInstance" } }
+const PAGE_STATICS = { "^@zkmoney/(sdk|contracts)(?:/.*)?$": { ContractService: "getInstance" } }
 // A view reads a service's status, never its value: the flow it starts awaits the value.
 const HELD_SERVICE = "Read the service's status with serviceStatus, and let the flow await its value with ready()."
-const RESOURCE_HOOK = /^@obsidion\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$/
+const RESOURCE_HOOK = /^@zkmoney\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$/
 const EFFECT = "Move this effect's work into a screen flow, a runtime task or a store."
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
 const DOM_EFFECTS = "^(useDomEffect|useDomLayoutEffect)$"

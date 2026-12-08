@@ -5,7 +5,7 @@
  * buffered copies, and an absent key for the selected environment disables forwarding.
  */
 
-import { structuredLogRecord } from "@obsidion/service-runtime/logging"
+import { structuredLogRecord } from "@zkmoney/service-runtime/logging"
 
 import { posthogDestination } from "./environment.js"
 

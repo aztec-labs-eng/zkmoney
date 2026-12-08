@@ -1,4 +1,4 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import copy from "./WalletPill.copy"
 import styles from "./WalletPill.module.css"

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { memoryBackend, openDatabase } from "@obsidion/front-core"
+import { memoryBackend, openDatabase } from "@zkmoney/front-core"
 import {
   clearPayment,
   holdPayment,
   paymentHeld,
-} from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
+} from "@zkmoney/wallet-features/flows/requests/unresolvedPayment"
 import { DEVICE_KEYS, deviceState } from "../../../src/platform/storage/deviceKeys"
 
 const A = "0x00000000000000000000000000000000000000aA"

@@ -1,5 +1,5 @@
-import { ERROR_REPORT_MAX_FRAMES } from "@obsidion/core/constants"
-import { scrubErrorText } from "@obsidion/core/errors"
+import { ERROR_REPORT_MAX_FRAMES } from "@zkmoney/core/constants"
+import { scrubErrorText } from "@zkmoney/core/errors"
 import { defaultStackParser } from "@sentry/browser"
 
 export interface ReportFrame {

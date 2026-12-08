@@ -179,9 +179,9 @@ test("a React file the config lets keep module state still follows the React fil
 
 test("the contract service's static instance is a page singleton through any import", async () => {
   for (const code of [
-    'import { ContractService } from "@obsidion/sdk"\nexport const s = () => ContractService.getInstance()\n',
-    'import { ContractService as C } from "@obsidion/sdk"\nexport const s = () => C.getInstance()\n',
-    'import * as sdk from "@obsidion/sdk"\nexport const s = () => sdk.ContractService.getInstance()\n',
+    'import { ContractService } from "@zkmoney/sdk"\nexport const s = () => ContractService.getInstance()\n',
+    'import { ContractService as C } from "@zkmoney/sdk"\nexport const s = () => C.getInstance()\n',
+    'import * as sdk from "@zkmoney/sdk"\nexport const s = () => sdk.ContractService.getInstance()\n',
   ])
     assert.equal(count(await lint(code), "local/page-singleton"), 1, code)
 })
@@ -189,22 +189,22 @@ test("the contract service's static instance is a page singleton through any imp
 const held = async (code) => count(await lint(code), "local/held-service")
 test("each useResource call or alias is debt, through any import of the hook", async () => {
   for (const code of [
-    'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => useResource(s.wallet)\n',
-    'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => useResource(s.token)\n',
-    'import { useResource as r } from "@obsidion/front-core/hooks"\nexport const a = (s: any) => r(s?.contractService)\n',
-    'import * as fc from "@obsidion/front-core"\nexport const a = (s: any) => fc.useResource(s.savings)\n',
+    'import { useResource } from "@zkmoney/front-core"\nexport const a = (s: any) => useResource(s.wallet)\n',
+    'import { useResource } from "@zkmoney/front-core"\nexport const a = (s: any) => useResource(s.token)\n',
+    'import { useResource as r } from "@zkmoney/front-core/hooks"\nexport const a = (s: any) => r(s?.contractService)\n',
+    'import * as fc from "@zkmoney/front-core"\nexport const a = (s: any) => fc.useResource(s.savings)\n',
     'import { useResource } from "../hooks/useResource"\nexport const a = (wallet: any) => useResource(wallet)\n',
-    'import { useResource } from "@obsidion/front-core"\nexport const read = useResource\n',
+    'import { useResource } from "@zkmoney/front-core"\nexport const read = useResource\n',
   ])
     assert.equal(await held(code), 1, code)
-  const twice = 'import { useResource } from "@obsidion/front-core"\nexport const a = (s: any) => [useResource(s.a), useResource(s.b)]\n'
+  const twice = 'import { useResource } from "@zkmoney/front-core"\nexport const a = (s: any) => [useResource(s.a), useResource(s.b)]\n'
   assert.equal(await held(twice), 2)
 })
 
 test("another module's useResource, or a type of the hook, is no held service", async () => {
   for (const code of [
     'import { useResource } from "./other"\nexport const a = (s: any) => useResource(s.wallet)\n',
-    'import type { useResource } from "@obsidion/front-core"\nexport type R = typeof useResource\n',
+    'import type { useResource } from "@zkmoney/front-core"\nexport type R = typeof useResource\n',
   ])
     assert.equal(await held(code), 0, code)
 })

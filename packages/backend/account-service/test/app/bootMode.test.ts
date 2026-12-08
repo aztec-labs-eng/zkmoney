@@ -1,4 +1,4 @@
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@zkmoney/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { configResolvedEvent, resolveBootConfig } from "../../app.js"
 import {

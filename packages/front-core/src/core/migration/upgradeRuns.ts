@@ -1,4 +1,4 @@
-import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { SIPADepositPhase } from "@zkmoney/core/types"
 import type { ActivityItem } from "../../engine/feed/feedRules"
 import {
   isSettledSipaPhase,

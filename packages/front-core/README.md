@@ -1,4 +1,4 @@
-# @obsidion/front-core
+# @zkmoney/front-core
 
 ## What belongs here
 
@@ -6,7 +6,7 @@ The wallet engine: the `Database` and the **Stores** whose values outlive a scre
 **Transitions** that change them, the **Services** and **Queries** that reach the outside (relayer,
 gateway, ENS/CCIP-Read clients), the **Coordinators**, and the **Runtime** that runs every **Task**.
 These are the engine's building blocks. Anything that combines them is a feature, however many
-features use it, and belongs in `@obsidion/wallet-features`, which the fronts share. The engine has
+features use it, and belongs in `@zkmoney/wallet-features`, which the fronts share. The engine has
 no React, DOM, copy or display formatting; outside it, `src/react/` holds the React bindings over
 the engine, such as `useStore`. The engine follows the
 [wallet architecture and coding guidelines](../../internal-docs/conventions/wallet-architecture.md#the-engine).
@@ -24,20 +24,20 @@ Concrete examples already in this package:
 What does NOT belong here:
 
 - `contract.methods.X()` calls or on-chain-typed payloads →
-  `@obsidion/sdk`.
-- Noir source or contract codegen → `@obsidion/contracts`.
+  `@zkmoney/sdk`.
+- Noir source or contract codegen → `@zkmoney/contracts`.
 - Screen flows, view **Selectors**, hooks, words, **Tasks** and anything else that combines the
-  building blocks, however many features use it → `@obsidion/wallet-features`.
+  building blocks, however many features use it → `@zkmoney/wallet-features`.
 - Browser-only runtime adapters (the OPFS `DatabaseBackend`, the OPFS
   PXE store, WebAuthn glue) → `web-wallet/src/`.
 
-This package depends on `@obsidion/sdk` for shared types (account /
+This package depends on `@zkmoney/sdk` for shared types (account /
 wallet / address / network shapes) and for a small number of utility
 helpers and service entry points that the asset and account flows
 compose against at runtime.
 What it does NOT do is originate contract method calls of its own —
 no `contract.methods.X()` lives in this package. If a future PR adds
-one, that code belongs in `@obsidion/sdk`, not here.
+one, that code belongs in `@zkmoney/sdk`, not here.
 
 See the root `CLAUDE.md` "Package Layering" section for the full rule
 set, decision tree, and gotchas.

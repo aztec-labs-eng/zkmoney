@@ -11,7 +11,7 @@ import {
   openL1Wallet,
   type L1WalletOwn,
 } from "../../src/session/l1Wallet"
-import type { L1Wallet } from "@obsidion/front-core"
+import type { L1Wallet } from "@zkmoney/front-core"
 
 const A = getAddress(`0x${"a1".repeat(20)}`)
 const B = getAddress(`0x${"b2".repeat(20)}`)

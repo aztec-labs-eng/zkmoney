@@ -4,7 +4,7 @@ import type {
   BridgeInQuote,
   BridgeInQuoteRequest,
   BridgeInStatus,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 /** Pays the bridge-in sent in `originTxHash`; `undefined` if it knows no such bridge-in. */
 export type FakeFill = (originTxHash: Hex) => Promise<Hex | undefined>

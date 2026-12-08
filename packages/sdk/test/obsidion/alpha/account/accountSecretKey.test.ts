@@ -1,7 +1,7 @@
 /** The account secret derivation, pinned so a change to it (which moves every account) is loud. No sandbox. */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { ACCOUNT_SECRET_KEY_LABEL } from "@obsidion/core/constants"
+import { ACCOUNT_SECRET_KEY_LABEL } from "@zkmoney/core/constants"
 import { deriveAccountSecretKey } from "../../../../src/obsidion/alpha/account/accountSecretKey.js"
 
 const MSK = new Fr(0x1234567890abcdefn)

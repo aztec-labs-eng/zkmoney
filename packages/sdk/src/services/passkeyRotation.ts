@@ -9,32 +9,32 @@ import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { p256 } from "@noble/curves/p256"
 import { sha256 } from "@noble/hashes/sha2"
-import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import {
   AccountMetadataRegistryAbi,
   EntryPointAbi,
   ISIPAFactoryAbi,
   OxideAccountAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
-import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
-import { readSIPAImplementation, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
-import type { IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
-import type { SipaGeneration } from "@obsidion/core/types"
+} from "@zkmoney/l1-contracts/artifacts.js"
+import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@zkmoney/l1-contracts/entrypoint.js"
+import { readSIPAImplementation, type SipaDeployArgs } from "@zkmoney/l1-contracts/sipa_factory.js"
+import type { IntentSipaDeployArgs } from "@zkmoney/l1-contracts/intent_sipa.js"
+import type { SipaGeneration } from "@zkmoney/core/types"
 import {
   encodeAddAuthKey,
   getAuthKeys,
   type AuthKeyEntry,
   type R1PublicKeyArg,
-} from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/l1-contracts/account.js"
 import {
   encodeAddPasskeyIntentData,
   type AddPasskeyIntent,
-} from "@obsidion/l1-contracts/add_passkey_intent.js"
+} from "@zkmoney/l1-contracts/add_passkey_intent.js"
 import {
   getUserRecord,
   hasUserRecord,
   type UserRecordArg,
-} from "@obsidion/l1-contracts/account_metadata_registry.js"
+} from "@zkmoney/l1-contracts/account_metadata_registry.js"
 import {
   MAX_ADD_PASSKEY_CALL_GAS,
   buildAddPasskeySipa,
@@ -42,17 +42,17 @@ import {
   buildAddPasskeyUserOp,
   passkeyMetadata,
   type AddPasskeySipa,
-} from "@obsidion/app-client/add_passkey.js"
-import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
-import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@obsidion/app-client/record_update.js"
+} from "@zkmoney/app-client/add_passkey.js"
+import { readPlainWithdrawalFee } from "@zkmoney/app-client/executors/plain_withdrawal_executor.js"
+import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@zkmoney/app-client/record_update.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { assertPlainWithdrawalTip } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+} from "@zkmoney/l1-contracts/l1_operation_calldata.js"
+import { assertPlainWithdrawalTip } from "@zkmoney/l1-contracts/plain_withdrawal_executor.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { computeSIPAAddress } from "@zkmoney/l1-contracts/sipa_address.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import {
   concatHex,
   decodeAbiParameters,

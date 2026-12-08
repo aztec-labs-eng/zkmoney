@@ -7,7 +7,7 @@ import {
   type CctpFinality,
   encodeCctpBridgeEscrowArgs,
   encodeCctpBridgeEscrowDeploy,
-} from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
+} from '@zkmoney/l1-contracts/cctp_bridge_on_withdraw.js';
 
 import { type CctpFee, cctpMaxFee } from '../quotes/providers/cctp_api.js';
 import {

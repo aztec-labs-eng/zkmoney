@@ -8,9 +8,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Chain, Hex, PublicClient } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
-import { createPace } from "@obsidion/core/cadence"
-import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { createPace } from "@zkmoney/core/cadence"
+import { l1ChainIdForNetwork, Network } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   memoryBackend,
   memoryStore,

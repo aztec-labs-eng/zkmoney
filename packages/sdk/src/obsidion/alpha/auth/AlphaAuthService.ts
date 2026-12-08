@@ -1,5 +1,5 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PrfSlot, SignInRoute } from "@obsidion/core/types"
+import type { PrfSlot, SignInRoute } from "@zkmoney/core/types"
 import type { AlphaAuthProvider } from "./AlphaAuthProvider.js"
 
 /** Both candidate MSKs from a dual-salt recovery, one per PRF slot. */

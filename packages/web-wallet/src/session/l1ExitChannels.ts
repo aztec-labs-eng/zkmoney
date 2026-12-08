@@ -6,17 +6,17 @@
  */
 import type { Hex, PublicClient } from "viem"
 import type { Config } from "wagmi"
-import type { Pace } from "@obsidion/core/cadence"
-import { WalletError } from "@obsidion/core/errors"
+import type { Pace } from "@zkmoney/core/cadence"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   L1_RECEIPT_POLL_MS,
   type HelperPageChannelParams,
   type L1ExitChannel,
   type L1ExitStage,
   type Page,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type { WebWalletConfig } from "../config/env"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import { l1ChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 import { l1PublicClient } from "../config/oxideTuple"
 import { submitViaDesktopBridge } from "../platform/desktopBridge"
 import { getL1Clients } from "./l1Wallet"

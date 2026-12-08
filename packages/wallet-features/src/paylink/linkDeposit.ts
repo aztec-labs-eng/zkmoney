@@ -1,4 +1,4 @@
-import type { TicketSignupStash } from "@obsidion/front-core/headless"
+import type { TicketSignupStash } from "@zkmoney/front-core/headless"
 
 /** A link with no ticket for this signup, which pays the name's own deposit when it covers it. */
 export interface LinkDeposit {

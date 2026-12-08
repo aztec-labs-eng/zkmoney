@@ -4,13 +4,13 @@
  * in one write once the two-key account is built. A sign-out during it saves nothing.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createAccountRecord, loadRecords, STAGE_NOTHING, type Session } from "@obsidion/front-core"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import { createAccountRecord, loadRecords, STAGE_NOTHING, type Session } from "@zkmoney/front-core"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import { afterEach, describe, expect, it } from "vitest"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { rerootDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import { rerootToPasskeySet } from "@obsidion/wallet-features/flows/backupPasskey/rerootToPasskeySet"
-import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
+import { rerootDeps } from "@zkmoney/wallet-features/flows/backupPasskey/backupFlowDeps"
+import { rerootToPasskeySet } from "@zkmoney/wallet-features/flows/backupPasskey/rerootToPasskeySet"
+import { signOut } from "@zkmoney/wallet-features/flows/identity/signOut"
 import { walletAuth } from "../../../src/platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { DEVICE_KEYS } from "../../../src/platform/storage/deviceKeys"

@@ -1,6 +1,6 @@
 /** The connect landing: the stash it takes once, the preview it shows, and the add it confirms. */
 import { describe, expect, it, vi } from "vitest"
-import { toFailure, type ErrorCode } from "@obsidion/core/errors"
+import { toFailure, type ErrorCode } from "@zkmoney/core/errors"
 import {
   createContacts,
   decodeInline,
@@ -9,7 +9,7 @@ import {
   memoryBackend,
   openDatabase,
   type Contact,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { ConnectStash } from "../../../src/connectStash"
 import {
   previewConnect,

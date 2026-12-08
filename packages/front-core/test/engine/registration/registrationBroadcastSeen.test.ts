@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   createRegistrationSipaDeriver,
   NO_NAME_PORTAL_RECIPIENT,

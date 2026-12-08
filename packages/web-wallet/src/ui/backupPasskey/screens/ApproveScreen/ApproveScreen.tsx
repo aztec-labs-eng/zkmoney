@@ -1,11 +1,11 @@
 import { useRef } from "react"
-import { InfoBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@obsidion/web-ds"
+import { InfoBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { useDomLayoutEffect } from "../../../parts/useDomEffect"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { signFacts } from "@obsidion/wallet-features/flows/backupPasskey/addSheets"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import { signFacts } from "@zkmoney/wallet-features/flows/backupPasskey/addSheets"
 import { MoveFundsScreen } from "../MoveFundsScreen/MoveFundsScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 
 /**
  * B6: step 2 approves the backup; B8, on the same step, then pays for it and authorizes the move. C3 is a

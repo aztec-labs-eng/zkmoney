@@ -21,8 +21,8 @@ import {
   type PublicClient,
 } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
-import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
+import { extractPinnedOxideEnvTuple } from "@zkmoney/core/oxide"
+import { predictSIPA, readDepositSIPAImplementation } from "@zkmoney/sdk"
 import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 
 const INPUTS = {

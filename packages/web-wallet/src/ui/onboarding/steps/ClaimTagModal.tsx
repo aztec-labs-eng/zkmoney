@@ -1,4 +1,4 @@
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import { OnboardingCard, OnboardingSpinnerBody } from "../OnboardingCard"
 
 /**

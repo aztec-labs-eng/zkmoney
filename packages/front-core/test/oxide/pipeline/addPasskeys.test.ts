@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
-import type { WalletError } from "@obsidion/core/errors"
+import type { WalletError } from "@zkmoney/core/errors"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,

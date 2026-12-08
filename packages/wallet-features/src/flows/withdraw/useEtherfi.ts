@@ -9,8 +9,8 @@ import {
   type RecordSet,
   type Session,
   type StoredContact,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useOxideTuple } from "./useOxideTuple"
 
 /** `etherfiAvailable` on this page's manifest; `false` while not `enabled`, which reads nothing. */

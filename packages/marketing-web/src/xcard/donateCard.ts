@@ -6,7 +6,7 @@
  * so there the card points to the post's link, and an amount copies its wallet link to paste
  * into a browser.
  */
-import type { DonationLink } from "@obsidion/sdk/donation"
+import type { DonationLink } from "@zkmoney/sdk/donation"
 import copy from "./donateCard.copy"
 import {
   DEFAULT_PRESET,

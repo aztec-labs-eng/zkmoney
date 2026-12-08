@@ -17,9 +17,9 @@ import {
   type RegistrationStore,
   type SignupStash,
   type OnboardingKeys,
-} from "@obsidion/front-core/headless"
-import type { NameClaimResponse } from "@obsidion/core/types"
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+} from "@zkmoney/front-core/headless"
+import type { NameClaimResponse } from "@zkmoney/core/types"
+import { WalletError, type ErrorCode } from "@zkmoney/core/errors"
 import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../registration/registrationSweep.copy"
 import { rememberReissuedClaim } from "./receivedClaims"

@@ -6,8 +6,8 @@
  * lands, and an `unknown` the glue can tell apart. Plus the lookup glue over the L1 reader.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
-import { credentialListEntries } from "@obsidion/sdk"
+import type { AnchorTier, CandidateProbe, Page } from "@zkmoney/front-core"
+import { credentialListEntries } from "@zkmoney/sdk"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/app/signInDeps"
@@ -24,7 +24,7 @@ import {
   rememberUsertag,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
-import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { isGateCancelled } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
 const h = vi.hoisted(() => ({
@@ -77,13 +77,13 @@ vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) =>
 })
 
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+  "@zkmoney/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const { isCommittedFailure } = await import(
-  "@obsidion/wallet-features/flows/identity/passkeyAccount"
+  "@zkmoney/wallet-features/flows/identity/passkeyAccount"
 )
 const { collectOnboardingKeys } = await import("../../../src/session/account")
-const byTag = await import("@obsidion/wallet-features/flows/onboarding/findPasskeyByTag")
+const byTag = await import("@zkmoney/wallet-features/flows/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
 const {
   composeWireNameHash,
@@ -95,7 +95,7 @@ const {
   parseKeyMetadata,
   readInstalledPasskeyKey,
   sealMasterKey,
-} = await import("@obsidion/front-core")
+} = await import("@zkmoney/front-core")
 /** The page's L1 reads: an account's installed keys, and the installed-key read over them. */
 const l1Reads = {
   readAuthKeys: (account: string) => h.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
@@ -119,7 +119,7 @@ const registryPage = {
 } as never
 const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage })
 const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, registryPage)
-const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
+const { predictAccountAddressLocally } = await import("@zkmoney/l1-contracts/account.js")
 
 const ADDR = `0x${"aa".repeat(32)}`
 const OTHER = `0x${"bb".repeat(32)}`

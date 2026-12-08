@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import type { Address, Hash } from "viem"
 import { noteRefundedMoves, type MoveStore } from "../moves/moves"
 

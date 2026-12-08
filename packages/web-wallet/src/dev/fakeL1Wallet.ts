@@ -1,11 +1,11 @@
 /** The demo's connected L1 wallet: the page's `L1Wallet` over a memory Store that it writes. */
 import { createWalletClient, custom, type EIP1193Provider, type Hex } from "viem"
 import type { Config } from "wagmi"
-import { WalletError } from "@obsidion/core/errors"
-import { clockPasses, memoryStore, type Page } from "@obsidion/front-core"
-import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import { WalletError } from "@zkmoney/core/errors"
+import { clockPasses, memoryStore, type Page } from "@zkmoney/front-core"
+import { walletChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 import { DEMO_L1_ACCOUNT } from "./fakeL1Rpc"
-import type { L1Wallet, L1WalletView } from "@obsidion/front-core"
+import type { L1Wallet, L1WalletView } from "@zkmoney/front-core"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import type { PasskeyCeremony } from "@obsidion/passkey-web"
+import type { PasskeyCeremony } from "@zkmoney/passkey-web"
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
 import {
   type SigningSteering,

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
-import type { EtherfiAddressVerdict, Lookup } from "@obsidion/front-core/headless"
+import type { EtherfiAddressVerdict, Lookup } from "@zkmoney/front-core/headless"
 import { selectEtherfiAddressVerdict } from "../../src/withdraw/etherfi"
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)

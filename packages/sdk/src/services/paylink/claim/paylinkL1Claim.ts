@@ -3,7 +3,7 @@ import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
 import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import { EmailPaylinkProcessor } from "../create/processors/EmailPaylinkProcessor.js"
 import type { ClaimInput } from "../types.js"
 

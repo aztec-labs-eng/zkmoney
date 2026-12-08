@@ -1,5 +1,5 @@
 /** The one-key account a rotated wallet left. */
-import { normalizePubkeyHex, type RecoveryMetadata } from "@obsidion/sdk"
+import { normalizePubkeyHex, type RecoveryMetadata } from "@zkmoney/sdk"
 
 function normalKey(hex: string): string | undefined {
   try {

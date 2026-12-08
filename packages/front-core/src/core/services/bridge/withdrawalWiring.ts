@@ -7,7 +7,7 @@
  * test pin the mapping so a future edit can't regress it.
  */
 
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Hex } from "viem"
 
 export interface WithdrawalWiring {

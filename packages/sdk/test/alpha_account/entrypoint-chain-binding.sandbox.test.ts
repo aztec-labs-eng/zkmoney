@@ -25,7 +25,7 @@ import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { PXE } from "@aztec-labs/pxe/server"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
 
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {

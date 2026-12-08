@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WalletError } from "@obsidion/core/errors"
+import type { WalletError } from "@zkmoney/core/errors"
 import { DeferredSetItemAdapter } from "../../__test-helpers__/DeferredSetItemAdapter"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { RecordStorage } from "../../../src/core/services/bridge/RecordStorage"

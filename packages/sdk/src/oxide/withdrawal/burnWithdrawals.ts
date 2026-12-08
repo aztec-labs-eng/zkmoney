@@ -16,7 +16,7 @@ import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_tx.js"
-import { OxideTokenContract } from "@obsidion/contracts"
+import { OxideTokenContract } from "@zkmoney/contracts"
 
 export { computeWithdrawalId }
 

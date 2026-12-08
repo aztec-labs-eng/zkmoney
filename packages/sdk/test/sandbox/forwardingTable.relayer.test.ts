@@ -6,14 +6,14 @@
 import { expect, it } from "vitest"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
+import { readForwardingTableRow } from "@zkmoney/l1-contracts/forwarding_table.js"
 import {
   feeTokenBridge,
   featureBridge,
   oxideManifestGroups,
   pinnedOxideDeployment,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import { sipaRowKey, type TypedIntent } from "../../src/services/sipa/sipaGeneration.js"
 
 const ZERO = /^0x0{40}$/i

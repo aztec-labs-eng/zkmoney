@@ -11,8 +11,8 @@ import {
   type RegistrationRecovery,
   type ReadonlyStore,
   type RegistrationAskFacts,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import type { PastUser } from "../../registration/pastUser"
 import { retryPricing, type RegistrationPricing } from "./registrationPricing"
 
@@ -38,7 +38,7 @@ export function useRegistrationPricing(
   }
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts extends RegistrationPricing {
     signup: SignupStash
     pastUser: PastUser

@@ -3,12 +3,12 @@
  * the user's own L1 address. The user's L1 wallet submits each refund and pays its gas, so no relayer
  * and no sponsorship on this version is needed.
  */
-import { WalletError } from "@obsidion/core/errors"
-import { memoryStore, type PageChainCore } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import { memoryStore, type PageChainCore } from "@zkmoney/front-core/headless"
 import { erc20Abi, type Address } from "viem"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
+import { bridgeUnderlying } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { FrozenMetadataMigrationSource } from "@zkmoney/sdk"
 import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 

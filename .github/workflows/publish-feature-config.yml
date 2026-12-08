@@ -65,7 +65,7 @@ jobs:
 
       - uses: ./.github/actions/setup-pnpm
         with:
-          install-args: --filter '@obsidion/config-service-host...' --ignore-scripts
+          install-args: --filter '@zkmoney/config-service...' --ignore-scripts
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:

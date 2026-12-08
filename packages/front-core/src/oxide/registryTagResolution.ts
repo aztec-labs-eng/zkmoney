@@ -1,6 +1,6 @@
 import type { Address, PublicClient } from "viem"
-import type { Network } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { Network } from "@zkmoney/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 import {
   RegistryTagResolver,

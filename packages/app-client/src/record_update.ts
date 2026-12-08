@@ -7,7 +7,7 @@ import {
   buildUserOp,
   computeUserOpHash,
   getAccountNonce,
-} from '@obsidion/l1-contracts/entrypoint.js';
+} from '@zkmoney/l1-contracts/entrypoint.js';
 import {
   type Call,
   type R1PublicKeyArg,
@@ -15,16 +15,16 @@ import {
   encodeExecuteBatch,
   encodeR1UserOpSignature,
   getAuthKeys,
-} from '@obsidion/l1-contracts/account.js';
-import { EntryPointAbi, ErrorsAbi, NamePortalAbi } from '@obsidion/l1-contracts/artifacts.js';
+} from '@zkmoney/l1-contracts/account.js';
+import { EntryPointAbi, ErrorsAbi, NamePortalAbi } from '@zkmoney/l1-contracts/artifacts.js';
 import {
   type UserRecordArg,
   encodeSetUserRecord,
   userRecordStateHash,
-} from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { readAccountMetadataRegistry, readRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
-import { readMetadataStateHash } from '@obsidion/l1-contracts/registration_controller.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { readAccountMetadataRegistry, readRegistrationController } from '@zkmoney/l1-contracts/name_registry.js';
+import { readMetadataStateHash } from '@zkmoney/l1-contracts/registration_controller.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import {
   type Address,

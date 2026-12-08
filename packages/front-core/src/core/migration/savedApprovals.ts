@@ -1,4 +1,4 @@
-import { ApprovalNeededError, ApprovalSavedError } from "@obsidion/sdk"
+import { ApprovalNeededError, ApprovalSavedError } from "@zkmoney/sdk"
 import { bytesToHex, hexToBytes, keccak256, stringToHex, type Hex } from "viem"
 import type { IStorageAdapter } from "../storages/adapter"
 

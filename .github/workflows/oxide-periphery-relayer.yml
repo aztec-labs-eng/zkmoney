@@ -40,9 +40,9 @@ env:
   AWS_REGION: eu-west-2
   DEPLOY_TARGET: ${{ inputs.target }}
   DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-  # What `pnpm build:l1-deployer` needs installed: the deployer, and @obsidion/l1-contracts alone for the
+  # What `pnpm build:l1-deployer` needs installed: the deployer, and @zkmoney/l1-contracts alone for the
   # libraries its forge project compiles against.
-  DEPLOYER_INSTALL_ARGS: "--filter '@obsidion/l1-deployer...' --filter '@obsidion/l1-contracts'"
+  DEPLOYER_INSTALL_ARGS: "--filter '@zkmoney/l1-deployer...' --filter '@zkmoney/l1-contracts'"
   DEPLOYER: packages/tooling/l1-deployer
   RELAYER_ID: ${{ inputs.relayer_id }}
   UNIT_ID: ${{ inputs.relayer_id }}

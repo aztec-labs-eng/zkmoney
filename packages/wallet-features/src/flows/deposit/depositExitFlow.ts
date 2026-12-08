@@ -1,6 +1,6 @@
 /** The exit modal's flow: one exit from the registration's sign-in to its hash, and the sign-in it ends when the modal goes. */
 import type { Address, Hex } from "viem"
-import { isPasskeyRefusal } from "@obsidion/core/errors"
+import { isPasskeyRefusal } from "@zkmoney/core/errors"
 import {
   canManualRegistrationSweep,
   memoryStore,
@@ -20,7 +20,7 @@ import {
   isSweepRefusal,
   registrationRecordForSipa,
   lapTimer,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../deposit/DepositExitModal/DepositExitModal.copy"

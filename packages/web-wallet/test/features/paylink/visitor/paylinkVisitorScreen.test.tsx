@@ -19,9 +19,9 @@ import {
   type GoldenTicketOffer,
   type QueryState,
   type Store,
-} from "@obsidion/front-core"
-import type { LinkPageState } from "@obsidion/wallet-features/flows/paylink/linkPageTransition"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+} from "@zkmoney/front-core"
+import type { LinkPageState } from "@zkmoney/wallet-features/flows/paylink/linkPageTransition"
+import type { PaymentLink } from "@zkmoney/wallet-features/paylink/types"
 import type { Analytics } from "../../../../src/lib/analytics"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 
@@ -142,7 +142,7 @@ vi.mock("../../../../src/ui/paylink/ClaimToL1Modal", () => ({
   ),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about which CTA appears.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   Icon: () => null,
   Shimmer: ({ children }: { children?: React.ReactNode }) => <div data-skeleton>{children}</div>,
   SkeletonBlock: () => <div aria-hidden />,

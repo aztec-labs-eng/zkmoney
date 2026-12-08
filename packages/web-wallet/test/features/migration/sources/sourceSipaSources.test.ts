@@ -6,17 +6,17 @@ import {
   deriveStealthKey,
   directDepositKey,
   registrationCommitments,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 const h = vi.hoisted(() => ({
   keys: vi.fn(async () => [] as unknown[]),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   fetchHistoricalSipaResolverOperators: async () => [],
   fetchHistoricalResolverKeys: h.keys,
 }))
-const { sourceSipaSources } = await import("@obsidion/wallet-features/flows/migration/sourceSipaSources")
+const { sourceSipaSources } = await import("@zkmoney/wallet-features/flows/migration/sourceSipaSources")
 
 beforeEach(() => {
   h.keys.mockReset().mockResolvedValue([])

@@ -4,15 +4,15 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { setIdentity } from "../../support/identity"
 import { assignReads } from "../../support/fakeReads"
-import type { RegistryTagResolution } from "@obsidion/front-core"
+import type { RegistryTagResolution } from "@zkmoney/front-core"
 
 import { useSession } from "../../../src/session/session"
 import { useScreenFlow } from "../../../src/ui/parts/useScreenFlow"
-import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import { useInlineContactSearch } from "@zkmoney/wallet-features/flows/contacts/useInlineContactSearch"
 import {
   contactSearchFlowDeps,
   openContactSearchFlow,
-} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+} from "@zkmoney/wallet-features/flows/contacts/contactSearchFlow"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 const mocks = { resolve: vi.fn(), fresh: vi.fn() }

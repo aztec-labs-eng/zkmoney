@@ -1,7 +1,7 @@
 /** A token's immutables are stored from the artifact of the rollup its wallet runs on. */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { ContractService } from "@obsidion/contracts"
+import type { ContractService } from "@zkmoney/contracts"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 

@@ -1,4 +1,4 @@
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -13,7 +13,7 @@ import type {
   ObsidionWallet,
   ScannedTransferEvent,
   TokenService,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { seededActivity } from "../../utils/transferFixture"
 import type { RecordSet } from "../../../src/engine/store/persistentStore"
 import type { Transaction } from "../../../src/types/transactions"

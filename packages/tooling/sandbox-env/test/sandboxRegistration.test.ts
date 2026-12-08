@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import { REGISTRATION_SWEEP_FEE } from "@zkmoney/l1-contracts/deploy/index.js"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@zkmoney/core/constants"
 import {
   assertSandboxRegistrationPricing,
   SANDBOX_REGISTRATION_EARNED_MIN,

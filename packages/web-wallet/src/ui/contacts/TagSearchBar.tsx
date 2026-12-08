@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { normalizeTag } from "@obsidion/front-core"
-import { WalletError } from "@obsidion/core/errors"
+import { normalizeTag } from "@zkmoney/front-core"
+import { WalletError } from "@zkmoney/core/errors"
 import { useContactDirectory } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import {
@@ -12,25 +12,25 @@ import {
   ListRow,
   RowChevron,
   avatarColors,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { PhoneIcon } from "../parts/PhoneIcon"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
-import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { recipientNotUpgradedCopy } from "@zkmoney/wallet-features/migration/upgradeCopy"
 import {
   filterContacts,
   shownContactName,
   shownContactTag,
-} from "@obsidion/wallet-features/contacts/contactsView"
-import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+} from "@zkmoney/wallet-features/contacts/contactsView"
+import { useInlineContactSearch } from "@zkmoney/wallet-features/flows/contacts/useInlineContactSearch"
 import {
   contactSearchFlowDeps,
   openContactSearchFlow,
-} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+} from "@zkmoney/wallet-features/flows/contacts/contactSearchFlow"
 import { useDomEffect } from "../parts/useDomEffect"
 import { useScreenFlow } from "../parts/useScreenFlow"
 import { fmt } from "../../lib/fmt"
 import { errorMessage } from "../../errors/catalog"
-import copy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
+import copy from "@zkmoney/wallet-features/contacts/TagSearchBar.copy"
 
 /**
  * Top-bar @tag search: the Contacts search (local filter + inline registry resolution) in a pill

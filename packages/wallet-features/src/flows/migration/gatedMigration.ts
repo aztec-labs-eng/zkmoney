@@ -9,8 +9,8 @@ import {
   type OperationInput,
 } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import type { MigrationSendGate } from "@obsidion/sdk"
-import type { Page, Session } from "@obsidion/front-core/headless"
+import type { MigrationSendGate } from "@zkmoney/sdk"
+import type { Page, Session } from "@zkmoney/front-core/headless"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
 
 /** The session an upgrade's sends run in: its operations, and the page's prover, clock and platform. */

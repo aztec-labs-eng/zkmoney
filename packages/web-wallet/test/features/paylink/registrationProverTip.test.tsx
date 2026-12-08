@@ -6,13 +6,13 @@ import {
   type WithdrawalSpeedupEstimate,
   fasterOffers,
   type FasterWithdrawalQuote,
-} from "@obsidion/front-core"
-import type { ProverTipQuote } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { ProverTipQuote } from "@zkmoney/sdk"
 import {
   useRegistrationSpeed,
   type RegistrationSpeed,
-} from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
-import copy from "@obsidion/wallet-features/paylink/registrationSpeed.copy"
+} from "@zkmoney/wallet-features/flows/paylink/useRegistrationSpeed"
+import copy from "@zkmoney/wallet-features/paylink/registrationSpeed.copy"
 import { useSession } from "../../../src/session/session"
 import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"

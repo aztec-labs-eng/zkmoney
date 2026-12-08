@@ -1,4 +1,4 @@
-import { Shimmer, SkeletonBlock } from "@obsidion/web-ds"
+import { Shimmer, SkeletonBlock } from "@zkmoney/design-system"
 
 /** Placeholder mirroring an ActivityListRow while the feed hydrates. */
 function ActivityRowSkeleton() {

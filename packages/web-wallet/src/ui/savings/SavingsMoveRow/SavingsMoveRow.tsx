@@ -1,14 +1,14 @@
-import { ActivityListRow } from "@obsidion/web-ds"
+import { ActivityListRow } from "@zkmoney/design-system"
 import type {
   HoldingPrice,
   MoveRecord,
   MoveState,
   SavingsAccount,
   SavingsMoveEta,
-} from "@obsidion/front-core"
-import { savingsMoveRow } from "@obsidion/wallet-features/flows/savings/savingsMoveRow"
+} from "@zkmoney/front-core"
+import { savingsMoveRow } from "@zkmoney/wallet-features/flows/savings/savingsMoveRow"
 import { rowTimestamp } from "../../parts/format"
-import copy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
+import copy from "@zkmoney/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import styles from "./SavingsMoveRow.module.css"
 
 /**

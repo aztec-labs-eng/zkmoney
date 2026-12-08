@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { runInNewContext } from "node:vm"
-import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import type { WalletError } from "@obsidion/core/errors"
+import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@zkmoney/core/constants"
+import type { WalletError } from "@zkmoney/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../../src/ceremony/bytes.js"
 import { timerClock } from "../support/clock.js"

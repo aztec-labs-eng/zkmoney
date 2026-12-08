@@ -2,7 +2,7 @@
  * Types for the payment-request receiver. Pure ports — mounts inject store / binding / verification adapters.
  */
 
-import type { AztecPaymentRequestContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent } from "@zkmoney/sdk"
 
 /** Store writes the receiver needs. */
 export interface RequestStoreWrites {

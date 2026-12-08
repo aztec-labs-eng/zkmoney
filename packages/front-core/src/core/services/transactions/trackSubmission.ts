@@ -1,5 +1,5 @@
-import { bestEffort } from "@obsidion/core/errors"
-import { ProvingStage } from "@obsidion/core/types"
+import { bestEffort } from "@zkmoney/core/errors"
+import { ProvingStage } from "@zkmoney/core/types"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { Hex } from "viem"

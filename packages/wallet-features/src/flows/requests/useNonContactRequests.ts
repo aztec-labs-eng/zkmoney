@@ -6,8 +6,8 @@ import {
   type PaymentRequest,
   type ReadonlyStore,
   type Requests,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
 export function useNonContactRequests(

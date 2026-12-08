@@ -7,9 +7,9 @@ import {
   CONFIG_STORAGE_KEY_PREFIX,
   LOCAL_CONFIG_DEFAULTS,
   type LocalConfig,
-} from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
-import type { Database } from "@obsidion/front-core"
+} from "@zkmoney/core/constants"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { Database } from "@zkmoney/front-core"
 import { PREF_KEYS, readsPref } from "./deviceKeys"
 import { WEB_STORAGE_PREFIX } from "./storageKeys"
 import { readEntriesFromOtherDatabases } from "./walletStorage"

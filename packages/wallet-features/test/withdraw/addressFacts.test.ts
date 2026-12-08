@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   l1AddressActivities,
   memoryStore,
@@ -16,7 +16,7 @@ import {
   type QueryState,
   type SipaDeposit,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   addressFacts,
   selectAddressFactsRead,

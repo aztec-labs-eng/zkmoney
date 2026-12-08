@@ -8,8 +8,8 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
-import { sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { sipaFactoryFor, sipaGenerationOf } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   RAIL_REGISTERED,
   assertSubsidySweepsSipa,
@@ -26,7 +26,7 @@ import {
   type ClaimSponsorContext,
   type ObsidionWallet,
   type SipaIntent,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   balanceMovingNow,
   BROADCAST_WAIT_MS,
@@ -46,7 +46,7 @@ import {
   noteSubscribed,
   getOxideToken,
   requireTupleField,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
 import { deriveSipa, sipaPoolDeployment, type SipaPage } from "../deposit/sipaAddresses"
 

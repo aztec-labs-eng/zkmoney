@@ -3,7 +3,7 @@
 // chain. The wallet checks the node against this and pins it; the node is never the source.
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import type { Hex, PublicClient } from "viem"
-import type { ChainIdentity } from "@obsidion/core/types"
+import type { ChainIdentity } from "@zkmoney/core/types"
 
 export type PortalIdentityCall = "eth_chainId" | "ROLLUP_VERSION" | "ROLLUP" | "INBOX"
 

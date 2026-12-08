@@ -6,7 +6,7 @@
  */
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testAnalytics } from "../../support/analytics"
 
@@ -26,8 +26,8 @@ const resolveTagViaRegistry = vi.fn()
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
 const config = await (await import("../../support/seedBootConfig")).sandboxConfig()
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   decodePaylinkInline: () => ({
     paylinkType: "direct",
     chainId: CHAIN,
@@ -49,8 +49,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   },
 }))
 
-const { viewLink } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const { readLinkStatus } = await import("@obsidion/wallet-features/flows/paylink/linkStatus")
+const { viewLink } = await import("@zkmoney/wallet-features/flows/paylink/sponsoredPaylink")
+const { readLinkStatus } = await import("@zkmoney/wallet-features/flows/paylink/linkStatus")
 const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
 const page = {

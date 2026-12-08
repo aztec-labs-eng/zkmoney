@@ -1,18 +1,18 @@
-import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
-import { errorQueue, type PlatformErrors, type ReadonlyStore } from "@obsidion/front-core"
+import { bestEffortSync, toFailure, WalletError } from "@zkmoney/core/errors"
+import { errorQueue, type PlatformErrors, type ReadonlyStore } from "@zkmoney/front-core"
 import {
   type PasskeyDiagnostics,
   type PasskeyReportEnv,
   type PasskeyTelemetry,
   passkeyReportEnvFor,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import {
   codeCopy,
   errorCatalog,
   errorCopy,
   type ErrorEntry,
-} from "@obsidion/wallet-features/errorCatalog"
-import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
+} from "@zkmoney/wallet-features/errorCatalog"
+import { reload } from "@zkmoney/wallet-features/errorCatalog.copy"
 import { createContext, useContext } from "react"
 import { LIMITS_DOCS_URL } from "../lib/links"
 import { reloadPage } from "../platform/storage/pageExit"

@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   isUnfundedSipaDeposit,
   loadRecords,
@@ -10,7 +10,7 @@ import {
   type Requests,
   type Session,
   type SipaDeposit,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 export interface CodePayment {
   amount: number

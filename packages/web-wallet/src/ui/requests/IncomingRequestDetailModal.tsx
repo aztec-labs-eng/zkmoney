@@ -1,16 +1,16 @@
 import { Modal } from "../parts/Modal"
-import type { PaymentRequest } from "@obsidion/front-core"
+import type { PaymentRequest } from "@zkmoney/front-core"
 import {
   ConfirmationSheetDetailRow,
   Icon,
   PrimaryGradientButton,
   StatusBadge,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { whenLabel } from "../parts/detailRows"
 import { requestAmountLabel } from "../parts/format"
 import { PayModalChrome } from "../parts/PayModalChrome"
 import { fmt } from "../../lib/fmt"
-import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/IncomingRequestDetailModal.copy"
+import copy from "@zkmoney/wallet-features/requests/IncomingRequestDetailModal/IncomingRequestDetailModal.copy"
 
 /**
  * "You owe" sheet for a pending incoming request: Decline or go pay it. A request from outside the

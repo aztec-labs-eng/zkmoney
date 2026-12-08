@@ -2,9 +2,9 @@
  * The boot screen index.html paints before any script runs, kept up while any `BootSplash` is
  * mounted. The wallet's entry builds one per page.
  */
-import { WalletError } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { WalletError } from "@zkmoney/core/errors"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { createContext, useContext } from "react"
 import { sinceLoad } from "../platform/wallClock"
 import { afterAnimations } from "../ui/parts/afterAnimations"

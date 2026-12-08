@@ -13,7 +13,7 @@ import type {
   Operation as TokenOperationCall,
   WithdrawOperation,
 } from "@oxide/oxide-client/l2_operations.js"
-import type { BenchmarkFlow } from "@obsidion/core/types"
+import type { BenchmarkFlow } from "@zkmoney/core/types"
 
 /**
  * Wallet + node + fee context shared across submissions.

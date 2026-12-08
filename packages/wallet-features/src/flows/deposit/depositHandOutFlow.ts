@@ -9,7 +9,7 @@ import {
   WalletError,
   type WalletPlatform,
   lapTimer,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { failureCode } from "../../failureCode"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"

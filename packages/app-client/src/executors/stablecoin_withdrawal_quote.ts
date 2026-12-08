@@ -1,13 +1,13 @@
 // Bindings-free: external clients (the zk.money wallet) import this module without the Noir contract bindings.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { StablecoinWithdrawalExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { MAINNET_WETH } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { encodeExecutorRelayerPayload, withdrawalExecutionAmount } from '@obsidion/l1-contracts/executor.js';
+import { StablecoinWithdrawalExecutorAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { MAINNET_WETH } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { encodeExecutorRelayerPayload, withdrawalExecutionAmount } from '@zkmoney/l1-contracts/executor.js';
 import {
   StablecoinWithdrawalRoute,
   encodeStablecoinWithdrawalPayload,
-} from '@obsidion/l1-contracts/stablecoin_withdrawal_executor.js';
+} from '@zkmoney/l1-contracts/stablecoin_withdrawal_executor.js';
 
 import {
   type Address,

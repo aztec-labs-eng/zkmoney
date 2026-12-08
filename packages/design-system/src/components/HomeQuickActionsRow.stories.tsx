@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { HomeQuickActionsRow } from "@obsidion/web-ds"
+import { HomeQuickActionsRow } from "@zkmoney/design-system"
 
 const meta = {
   title: "Buttons/HomeQuickActionsRow",

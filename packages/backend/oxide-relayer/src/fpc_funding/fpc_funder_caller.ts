@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { RunningPromise } from '@aztec-labs/foundation/running-promise';
 
-import { ErrorsAbi, IFPCFunderAbi, OperationExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
+import { ErrorsAbi, IFPCFunderAbi, OperationExecutorAbi } from '@zkmoney/l1-contracts/artifacts.js';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
   type OperationExecutorVersion,
@@ -10,7 +10,7 @@ import {
   UINT256_EXTRA_CALLDATA_GAS,
   encodeOperationExecute,
   gasCostInToken,
-} from '@obsidion/app-client/l1_operation_quote.js';
+} from '@zkmoney/app-client/l1_operation_quote.js';
 
 import { type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
@@ -21,7 +21,7 @@ import {
   type TokenPriceSource,
   assertTokenPriced,
   readTokenUnitsPerEth,
-} from '@obsidion/app-client/price_oracle/price_oracle.js';
+} from '@zkmoney/app-client/price_oracle/price_oracle.js';
 
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
 

@@ -6,30 +6,30 @@ import {
   type AddPasskeyIntent,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
-} from '@obsidion/l1-contracts/add_passkey_intent.js';
-import { AddPasskeySIPAAbi } from '@obsidion/l1-contracts/artifacts.js';
+} from '@zkmoney/l1-contracts/add_passkey_intent.js';
+import { AddPasskeySIPAAbi } from '@zkmoney/l1-contracts/artifacts.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
   type PackedUserOperation,
   computeUserOpHash,
   getAccountNonce,
   packU128LimbsToBytes32,
-} from '@obsidion/l1-contracts/entrypoint.js';
+} from '@zkmoney/l1-contracts/entrypoint.js';
 import {
   type R1PublicKeyArg,
   encodeAddAuthKey,
   encodeExecuteBatch,
   getAuthKeys,
-} from '@obsidion/l1-contracts/account.js';
-import { type SipaDeployArgs, predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
-import { type UserRecordArg, encodeSetUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
-import { readAccountMetadataRegistry } from '@obsidion/l1-contracts/name_registry.js';
+} from '@zkmoney/l1-contracts/account.js';
+import { type SipaDeployArgs, predictSIPA, readSIPAImplementation } from '@zkmoney/l1-contracts/sipa_factory.js';
+import { type UserRecordArg, encodeSetUserRecord } from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { buildSipaDeployAndSweepOperation } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
+import { readAccountMetadataRegistry } from '@zkmoney/l1-contracts/name_registry.js';
 import { padGasEstimate } from '@oxide/l1-contracts/write_receipt.js';
-import type { BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import type { BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { computeSIPAAddress } from '@obsidion/l1-contracts/sipa_address.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { computeSIPAAddress } from '@zkmoney/l1-contracts/sipa_address.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 
 import {
   type Address,

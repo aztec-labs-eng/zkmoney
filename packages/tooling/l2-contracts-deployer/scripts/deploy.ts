@@ -4,7 +4,7 @@
  * Usage:
  *   pnpm run:deploy -n testnet --version 0.0.3
  *
- * The sandbox deploy runs through `pnpm deploy:contracts` in @obsidion/sandbox-env, which supplies
+ * The sandbox deploy runs through `pnpm deploy:contracts` in @zkmoney/sandbox-env, which supplies
  * the sandbox's oxide pointer and domain owner key.
  *
  * Options:
@@ -38,14 +38,14 @@
  * MANIFEST_SLICE_PATH and DEPLOY_SOURCE_COMMIT are a pair, set by the deployment pipeline. Without
  * them the run is chain-only, which is what the direct `run:deploy:*` commands are.
  *
- * Paylink recompilation is `pnpm recompile:paylinks` in @obsidion/contracts.
+ * Paylink recompilation is `pnpm recompile:paylinks` in @zkmoney/contracts.
  */
 
 import { parseArgs } from "node:util"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deployContracts, planContracts } from "../src/deploy.js"
-import { Network } from "@obsidion/sdk"
-import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/sdk"
+import { CONTRACT_SERVICE_VERSION } from "@zkmoney/core/constants"
 
 const { values } = parseArgs({
   options: {
@@ -85,7 +85,7 @@ Options:
   -h, --help                  Show this help message
 
 The run always walks the whole step graph; the on-chain inventory decides what deploys.
-Sandbox: pnpm deploy:contracts in @obsidion/sandbox-env
+Sandbox: pnpm deploy:contracts in @zkmoney/sandbox-env
 `)
   process.exit(0)
 }

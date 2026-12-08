@@ -12,7 +12,7 @@ import {
   type RegistrationStage,
   type Session,
   type SipaDeposit,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** What a stage reads: the session's deposits and withdrawals. */
 export type StageReads = Pick<Session, "sipaDeposits" | "withdrawals">

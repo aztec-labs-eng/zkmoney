@@ -1,5 +1,5 @@
-import { remindedRecently } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { remindedRecently } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useCallback, useRef, useState } from "react"
 import { remindState, without, type RemindState } from "../../contacts/remind"
 import type { ContactSession } from "./contactPay"

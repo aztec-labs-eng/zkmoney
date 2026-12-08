@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { Shimmer, SkeletonBlock } from "@obsidion/web-ds"
+import { Shimmer, SkeletonBlock } from "@zkmoney/design-system"
 
 const meta = {
   title: "Status & Feedback/SkeletonBlock",

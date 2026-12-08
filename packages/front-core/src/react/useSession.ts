@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type { Session } from "../engine/session/session"
 import type { ReadonlyStore } from "../engine/store/store"
 import { useStore } from "./useStore"

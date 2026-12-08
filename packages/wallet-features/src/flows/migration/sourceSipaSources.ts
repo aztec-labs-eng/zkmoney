@@ -4,7 +4,7 @@
  * logs. A new device finds them too.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@obsidion/core/types"
+import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@zkmoney/core/types"
 import {
   deploymentScanRange,
   composeWireNameHash,
@@ -19,13 +19,13 @@ import {
   type Page,
   type RefundableSipaSource,
   type SourceChain,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   fetchHistoricalResolverKeys,
   fetchHistoricalSipaResolverOperators,
   fetchSipaEvents,
   predictAccountAddress,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address, Hex, PublicClient } from "viem"
 
 /** The derivations a scan finds the account's SIPAs with. */

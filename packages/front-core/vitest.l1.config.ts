@@ -1,7 +1,7 @@
 import path from "path"
 import { defineConfig } from "vitest/config"
 
-// L1 tests, each on a chain of its own in this process (@obsidion/l1-sim). They run in node, not
+// L1 tests, each on a chain of its own in this process (@zkmoney/l1-sim). They run in node, not
 // the unit config's jsdom with its browser polyfills, which is why the unit config excludes them.
 export default defineConfig({
   resolve: {

@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { TRANSFER_META_LEN } from "@zkmoney/core/constants"
 
 async function metaParamLength(artifact: ContractArtifact, fn = "transfer"): Promise<number> {
   const found = artifact.functions.find((f) => f.name === fn)

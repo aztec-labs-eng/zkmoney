@@ -1,4 +1,4 @@
-import { Icon, type IconName } from "@obsidion/web-ds"
+import { Icon, type IconName } from "@zkmoney/design-system"
 
 const STEPS: readonly { label: string; icon: IconName }[] = [
   { label: "Choose tag", icon: "at" },

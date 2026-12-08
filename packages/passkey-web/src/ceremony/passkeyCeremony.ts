@@ -5,8 +5,8 @@
  * fake and Playwright exercises the real one.
  */
 
-import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
-import type { BackupKeyCreation } from "@obsidion/core/types"
+import { WalletError, bestEffort, bestEffortSync } from "@zkmoney/core/errors"
+import type { BackupKeyCreation } from "@zkmoney/core/types"
 import { markPasskeyWritten, relatedOrigin } from "../refusals/passkeyErrors.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"

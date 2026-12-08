@@ -3,7 +3,7 @@
  * for a send or a withdrawal: a deposit from its sweep, a migration or a Savings move from its burn.
  */
 import { describe, expect, it } from "vitest"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@zkmoney/core/constants"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { MoveQuote, MoveRecord } from "../../../src/engine/moves/moveTransition"

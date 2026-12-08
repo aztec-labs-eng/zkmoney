@@ -1,17 +1,17 @@
-import { WalletError } from "@obsidion/core/errors"
-import { base64UrlToBytes, bytesToBase64Url, decodeUserHandle } from "@obsidion/passkey-web"
+import { WalletError } from "@zkmoney/core/errors"
+import { base64UrlToBytes, bytesToBase64Url, decodeUserHandle } from "@zkmoney/passkey-web"
 import { hexToBytes } from "viem"
-import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
+import { recordProtection } from "@zkmoney/wallet-features/backupPasskey/protection"
 import {
   addSignupBackup,
   makeSignupBackup,
   saveSignupBackup,
-} from "@obsidion/wallet-features/flows/backupPasskey/signupBackupAdd"
+} from "@zkmoney/wallet-features/flows/backupPasskey/signupBackupAdd"
 import type {
   MadeSignupBackup,
   SignupBackupFront,
-} from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
+} from "@zkmoney/wallet-features/flows/onboarding/signupFlow"
+import type { SignupPasskey } from "@zkmoney/wallet-features/flows/onboarding/signupTransition"
 import {
   accountBackupFor,
   accountRootFor,

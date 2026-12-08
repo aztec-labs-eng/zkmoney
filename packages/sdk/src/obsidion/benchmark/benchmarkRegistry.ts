@@ -12,7 +12,7 @@
 // Emits core DTOs only; never imports front-core. All public methods are
 // defensively wrapped — a benchmark bug must NEVER throw into the real send.
 
-import type { BenchmarkFlow, BenchmarkSample, SimFunctionTiming } from "@obsidion/core/types"
+import type { BenchmarkFlow, BenchmarkSample, SimFunctionTiming } from "@zkmoney/core/types"
 
 /** TEE-leg contribution (the `enclave` phase + spent-note count), from the finalizer. */
 export interface TeeLegContribution {

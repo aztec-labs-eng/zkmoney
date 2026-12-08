@@ -3,7 +3,7 @@ import {
   encodeR1UserOpSignature,
   type R1PublicKeyArg,
   type WebAuthnAuthArg,
-} from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/l1-contracts/account.js"
 import type { Address, Hex, PrivateKeyAccount } from "viem"
 import { WalletError } from "../engine/errors"
 import type { OxideL1Reader } from "./oxideRegistration"

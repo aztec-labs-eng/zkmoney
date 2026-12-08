@@ -5,7 +5,7 @@ import {
   type SignInKey,
   type SignInKeyChoice,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { SignInHints } from "./oxideOnboarding"
 
 /** What a tap pins the sign-in to: the tag's account and keys as L1 lists them, or a remembered credential. */

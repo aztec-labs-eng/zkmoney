@@ -3,7 +3,7 @@
  * the kept list lacks is looked up in a fresh fetch.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { createChainFacts, type ChainFactsConfig } from "../../src/oxide/chainFacts"
 import { chainDeps } from "./chainFactsDeps"
 

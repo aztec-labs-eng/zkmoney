@@ -1,4 +1,4 @@
-import { nativeLockScript } from "@obsidion/passkey-web"
+import { nativeLockScript } from "@zkmoney/passkey-web"
 import type { Plugin } from "vite"
 
 const HEAD_OPEN = /<head\b[^>]*>/i

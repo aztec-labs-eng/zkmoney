@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/service-runtime",
+  "name": "@zkmoney/service-runtime",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -47,7 +47,7 @@
     "viem": "2.57.1"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^22.19.6",
     "typescript": "5.7.3",
     "vitest": "^4.1.12"

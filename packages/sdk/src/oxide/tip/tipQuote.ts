@@ -8,19 +8,19 @@ import {
   priceFeedForChainId,
   readUsdPerEth,
   weiToUSD,
-} from "@obsidion/app-client/eth_usd_price_feed.js"
+} from "@zkmoney/app-client/eth_usd_price_feed.js"
 import {
   WEI_PER_ETH,
   gasCostAtQuotePrice,
   type L1OperationQuoteBlock,
-} from "@obsidion/app-client/l1_operation_quote.js"
+} from "@zkmoney/app-client/l1_operation_quote.js"
 import {
   PAR_TOKEN_PRICE,
   type PortalTokenPrice,
-} from "@obsidion/app-client/partial_epoch_proof_profit.js"
+} from "@zkmoney/app-client/partial_epoch_proof_profit.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, FeeValuesEIP1559, PublicClient } from "viem"
-import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
+import { L1_OPERATION_TIP_MARGIN_BPS } from "@zkmoney/core/constants"
 
 /** How a tip token is valued in USD. */
 export type TipTokenPrice =

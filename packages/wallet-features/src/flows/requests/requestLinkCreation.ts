@@ -7,8 +7,8 @@ import {
   type MintRequestLinkArgs,
   type StoredRequest,
   type SipaOrigin,
-} from "@obsidion/front-core/headless"
-import type { Network } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { Network } from "@zkmoney/sdk"
 
 /** Request links land on `origin`, this deploy's pay page, unless a scanner would refuse it. */
 export function requestLinkOrigin(origin: string, network: Network): string {

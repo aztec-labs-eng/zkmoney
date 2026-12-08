@@ -1,4 +1,4 @@
-import type { Leaving, Store, Task, WalletPlatform } from "@obsidion/front-core/headless"
+import type { Leaving, Store, Task, WalletPlatform } from "@zkmoney/front-core/headless"
 import { signOut, type SignOutPage } from "./signOut"
 
 /** What a logout reads of the front beside its sign-out: its session holder and its report. */

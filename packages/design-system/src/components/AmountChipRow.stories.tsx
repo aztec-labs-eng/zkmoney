@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { useState } from "react"
-import { AmountChipRow, type AmountChipRowProps } from "@obsidion/web-ds"
+import { AmountChipRow, type AmountChipRowProps } from "@zkmoney/design-system"
 
 const meta = {
   title: "Payments/AmountChipRow",

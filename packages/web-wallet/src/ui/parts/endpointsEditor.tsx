@@ -4,7 +4,7 @@
  * or operation state.
  */
 import { Fragment, useState } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import {
   readEndpointOverrides,
   sameOverrides,

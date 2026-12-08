@@ -1,7 +1,7 @@
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { SipaDeposit, Session } from "@obsidion/front-core"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
+import type { SipaDeposit, Session } from "@zkmoney/front-core"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { deriveRecoveryAddress } from "@obsidion/sdk"
+import { deriveRecoveryAddress } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import {
   DEMO_L1_FUNDER,

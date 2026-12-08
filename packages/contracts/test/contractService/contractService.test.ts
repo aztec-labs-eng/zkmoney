@@ -30,7 +30,7 @@
 
 import { describe, it, expect, vi } from "vitest"
 import { ContractService, NodeContractServiceStorage, DEFAULT_CONTRACTS, Network } from "../../src"
-import type { ContractName, ContractServiceConfig, FetchFunction } from "@obsidion/core/types"
+import type { ContractName, ContractServiceConfig, FetchFunction } from "@zkmoney/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { Fr } from "@aztec-labs/aztec.js/fields"

@@ -5,7 +5,7 @@
  * `other` provider by its AAGUID.
  */
 
-import { WalletError, bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
+import { WalletError, bestEffortSync, type ErrorCode } from "@zkmoney/core/errors"
 import {
   type PasskeyAnswerEvidence,
   type PasskeyAssertRequest,

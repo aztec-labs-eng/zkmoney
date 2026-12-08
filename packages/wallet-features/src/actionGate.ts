@@ -7,7 +7,7 @@
  * shows that itself and holds its code. Withdraw refunds an old version's funds to L1 before
  * anything else, since that needs none of them.
  */
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import type { UpgradeState } from "./migration/upgradeState"
 
 export type WalletAction =

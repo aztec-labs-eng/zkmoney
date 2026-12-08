@@ -2,7 +2,7 @@
 import type { FundNote } from "../flows/deposit/fundFromWalletTransition"
 import type { CarriedAmount } from "../flows/deposit/depositScreenTransition"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
-import type { SavedL1Wallet } from "@obsidion/front-core/headless"
+import type { SavedL1Wallet } from "@zkmoney/front-core/headless"
 import type { SentDeposit } from "./sentDepositRecord"
 
 /** The deposit modal's steps. */

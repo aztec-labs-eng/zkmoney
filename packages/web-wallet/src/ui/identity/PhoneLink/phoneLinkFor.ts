@@ -1,5 +1,5 @@
-import { peekClaimStash } from "@obsidion/front-core"
-import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
+import { peekClaimStash } from "@zkmoney/front-core"
+import { hasConnectStash } from "@zkmoney/wallet-features/connectStash"
 import type { Landing } from "../../../lib/trafficSource"
 import type { tabStash } from "../../../platform/storage/tabStash"
 

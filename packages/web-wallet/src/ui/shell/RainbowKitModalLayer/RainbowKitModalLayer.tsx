@@ -1,10 +1,10 @@
 import type { ReactNode } from "react"
 import { useAccountModal, useChainModal, useConnectModal } from "@rainbow-me/rainbowkit"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import { ModalSuspension } from "../../parts/Modal"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { Opened } from "../../parts/useScreenFlow"
-import type { L1Wallet } from "@obsidion/front-core"
+import type { L1Wallet } from "@zkmoney/front-core"
 
 /**
  * RainbowKit's modals over the page's sheets. RainbowKit portals to body, outside the native dialog

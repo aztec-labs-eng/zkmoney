@@ -1,6 +1,6 @@
 import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
 
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import type { Hex } from 'viem';
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The row a funding settles on, and what a deposit of a picked token credits. */
 import { describe, expect, it } from "vitest"
-import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
+import type { PinnedOxideDeployment } from "@zkmoney/core/oxide"
 import type { WebWalletConfig } from "../../../src/config/env"
 import {
   MAINNET_DAI,
@@ -11,13 +11,13 @@ import {
   mainnetTokens,
   twoRowTokens,
 } from "../../support/depositTokens"
-import { depositCreditNote } from "@obsidion/wallet-features/sipa/depositCredit"
+import { depositCreditNote } from "@zkmoney/wallet-features/sipa/depositCredit"
 import {
   recordedRowToken,
   settlementDecimals,
   settlementSymbol,
   settlementToken,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 const UNLISTED = `0x${"99".repeat(20)}`
 

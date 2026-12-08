@@ -7,9 +7,9 @@
  * It also remembers, per deposit, the last confirmed reason a manual sweep cannot land (`SipaSweepBlocker`), and keeps
  * it until a later read shows it is gone. The memory lives for the session.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import { parseUnits, type Address } from "viem"
-import type { SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@zkmoney/sdk"
 import type { RecordSet } from "../engine/store/persistentStore"
 import { isUnfundedSipaDeposit, type SipaDeposit } from "../engine/deposits/sipaDeposits"
 import { liveStore } from "../engine/store/liveStore"

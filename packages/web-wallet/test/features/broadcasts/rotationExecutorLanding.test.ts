@@ -1,12 +1,12 @@
 /** A rotation broadcast's landing: the block its receipt names is what a republish is judged against. */
 import { describe, expect, it } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import type { BroadcastJobOf } from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type { BroadcastJobOf } from "@zkmoney/front-core"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import {
   rotationExecutor,
   type ExecutorSession,
-} from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
+} from "@zkmoney/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
 import {
   OWNER,
   SIPA,

@@ -16,8 +16,8 @@ import {
   getHardcodedArtifact,
   Network,
   NodeContractServiceStorage,
-} from "@obsidion/contracts"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+} from "@zkmoney/contracts"
+import { emptyTransferMeta } from "@zkmoney/core/constants"
 import {
   buildClaimSponsorPayload,
   type ClaimFpcRailPolicy,

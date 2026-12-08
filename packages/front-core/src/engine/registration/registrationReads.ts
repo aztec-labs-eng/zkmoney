@@ -4,7 +4,7 @@
  * rendering as claiming-in-progress until a confirmation write settles the identity, the logout
  * gate, and the one-shot notice a lost name owes the user.
  */
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import type { Address, Hex } from "viem"
 import { matchWireNameHash } from "../../core/services/wireDomain"
 import type { RegistrationClose } from "../../oxide/oxideRegistration"

@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** A coded refusal from the add or the older network's signer names its failure by its code. */
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { WalletError, type ErrorCode } from "@zkmoney/core/errors"
 import { describe, expect, it } from "vitest"
 import { backupFailure, failureLine } from "../../../src/flows/backupPasskey/backupFailure"
 import type { BackupScreenPasskey } from "../../../src/flows/backupPasskey/backupScreen"

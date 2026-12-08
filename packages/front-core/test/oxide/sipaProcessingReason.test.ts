@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import type { PortalCapacitySnapshot, SipaPortalTerms } from "@obsidion/sdk"
+import type { PortalCapacitySnapshot, SipaPortalTerms } from "@zkmoney/sdk"
 
 import {
   evaluateCapacityEligibility,

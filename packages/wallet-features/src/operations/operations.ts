@@ -2,14 +2,14 @@
  * Every user-started transaction runs through {@link runOperation}, as one record of its session's
  * `operations` store, and everything that says whether the tab may close reads it.
  */
-import { bestEffort, TxInFlightError, WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { bestEffort, TxInFlightError, WalletError, type ErrorCode } from "@zkmoney/core/errors"
 import type {
   OperationEvent,
   OperationKind,
   OperationRecord,
   Page,
   Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** Named as the analytics `flow` prop, so events about an operation forward as they are. */
 export type OperationFlow =

@@ -63,8 +63,8 @@ import {
   registrationSessionDeps,
   restoreRecordedRegistration,
   within,
-} from "@obsidion/front-core/headless"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/front-core/headless"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import {
   backupKeyEntry,
   predictAccountAddressLocally,
@@ -72,7 +72,7 @@ import {
   type ContractService,
   type ObsidionWallet,
   type ObsidionAccount,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { AskRules } from "../../registration/registrationAsk"
 import { lookupPasskeyByTag, type PasskeyByTagLookup, type TagPage } from "./findPasskeyByTag"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"

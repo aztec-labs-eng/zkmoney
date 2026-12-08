@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   REGISTRATION_SCHEDULE_DEFAULTS,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import type { RegistrationStage } from "../../../src/core/services/registration"
 import {
   pendingRecordState,

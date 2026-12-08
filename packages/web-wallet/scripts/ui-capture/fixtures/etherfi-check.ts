@@ -1,6 +1,6 @@
-import * as actual from "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
+import * as actual from "@zkmoney/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
 import { fixtureState } from "./control"
-export * from "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
+export * from "@zkmoney/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
 // ether.fi's factories live on public mainnet and Optimism RPCs; no capture address is a Cash account.
 export const useEtherfiAddressVerdict: typeof actual.useEtherfiAddressVerdict = (
   session,

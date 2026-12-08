@@ -1,4 +1,4 @@
-import type { GoldenTicketOffer, QueryState, WithdrawalRecord } from "@obsidion/front-core/headless"
+import type { GoldenTicketOffer, QueryState, WithdrawalRecord } from "@zkmoney/front-core/headless"
 import { voucherAnswer } from "./linkVoucher"
 import { linkTicketEligibility } from "./ticketThreshold"
 

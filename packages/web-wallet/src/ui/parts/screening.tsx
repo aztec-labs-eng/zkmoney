@@ -1,6 +1,6 @@
 import { useCallback } from "react"
-import type { ScreeningReason } from "@obsidion/front-core"
-import { useLookup, useScreener, useScreenings } from "@obsidion/front-core/react"
+import type { ScreeningReason } from "@zkmoney/front-core"
+import { useLookup, useScreener, useScreenings } from "@zkmoney/front-core/react"
 import { useAnalytics } from "../../lib/analytics"
 import copy from "./screening.copy"
 import { Opened } from "./useScreenFlow"

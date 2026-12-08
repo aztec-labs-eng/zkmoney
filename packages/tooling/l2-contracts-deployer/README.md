@@ -1,6 +1,6 @@
 # L2 contract deployer
 
-`@obsidion/l2-contracts-deployer` deploys, seeds and funds the Obsidion L2 (Aztec) contract graph on sandbox, testnet and mainnet. It sends L1 transactions only to bridge fee juice and to check Oxide's account factory; it deploys no L1 contracts. The contract sources and artifacts live in `@obsidion/contracts`; this package consumes them. The sandbox deploy runs through `pnpm deploy:contracts` in [`@obsidion/sandbox-env`](../sandbox-env/README.md), which supplies the sandbox's oxide pointer and domain-owner key.
+`@zkmoney/l2-contracts-deployer` deploys, seeds and funds the Obsidion L2 (Aztec) contract graph on sandbox, testnet and mainnet. It sends L1 transactions only to bridge fee juice and to check Oxide's account factory; it deploys no L1 contracts. The contract sources and artifacts live in `@zkmoney/contracts`; this package consumes them. The sandbox deploy runs through `pnpm deploy:contracts` in [`@zkmoney/sandbox-env`](../sandbox-env/README.md), which supplies the sandbox's oxide pointer and domain-owner key.
 
 ## Quick start
 
@@ -116,7 +116,7 @@ Re-running is safe at any time: the on-chain inventory decides whether a step de
 
 ### "no oxide manifest pointer"
 
-Every network takes the oxide manifest from `OXIDE_MANIFEST_URL` and `OXIDE_PORTAL`. On sandbox, run `pnpm deploy:contracts` in `@obsidion/sandbox-env`, which sets both.
+Every network takes the oxide manifest from `OXIDE_MANIFEST_URL` and `OXIDE_PORTAL`. On sandbox, run `pnpm deploy:contracts` in `@zkmoney/sandbox-env`, which sets both.
 
 ### "L1_PRIVATE_KEY env is required"
 

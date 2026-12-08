@@ -31,10 +31,10 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
-import { buildSipaDeployAndSweepOperation } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
-import { encodeDeploySIPA } from "@obsidion/l1-contracts/sipa_factory.js"
-import { encodeSweep } from "@obsidion/l1-contracts/sipa.js"
-import { BroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
+import { buildSipaDeployAndSweepOperation } from "@zkmoney/l1-contracts/sipa_sweep_operation.js"
+import { encodeDeploySIPA } from "@zkmoney/l1-contracts/sipa_factory.js"
+import { encodeSweep } from "@zkmoney/l1-contracts/sipa.js"
+import { BroadcasterContract, getHardcodedArtifact } from "@zkmoney/contracts"
 import {
   SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,
@@ -58,7 +58,7 @@ import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionA
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"

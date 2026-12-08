@@ -1,5 +1,5 @@
 import * as actual from "../../../../front-core/src/engine/sponsorship/readAllowance"
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import type { ClaimFpcAllowance } from "@zkmoney/sdk"
 import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { fixtureState } from "./control"
 import { field } from "./data"

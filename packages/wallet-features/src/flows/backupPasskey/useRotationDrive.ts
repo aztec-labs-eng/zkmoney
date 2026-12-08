@@ -5,8 +5,8 @@ import {
   serviceStatus,
   type RotationDrive,
   type ServiceStatus,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { rotationDepsRead, type BackupRotationWork } from "./backupRotationTask"
 
 const NO_DRIVES = memoryStore<ReadonlyMap<string, RotationDrive>>(new Map()).readonly

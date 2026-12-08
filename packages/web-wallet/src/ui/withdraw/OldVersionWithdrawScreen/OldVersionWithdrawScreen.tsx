@@ -3,7 +3,7 @@
  * Ethereum sends them privately to any address. Withdraw with my own wallet sends each refund from
  * the user's Ethereum wallet, which pays the gas. Funds on this version stay.
  */
-import type { Pace } from "@obsidion/core/cadence"
+import type { Pace } from "@zkmoney/core/cadence"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits, isAddress, type Address, type Hex } from "viem"
@@ -11,12 +11,12 @@ import {
   DEFAULT_DECIMALS,
   WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
-import { bestEffort, savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
+} from "@zkmoney/core/constants"
+import { bestEffort, savingsValue, refundedMoves, type L1ExitStage } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@zkmoney/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
-import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
+import type { PageFacts } from "@zkmoney/wallet-features/flows/pageChain"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../parts/format"
 import { useScreenedAddress } from "../../parts/screening"
@@ -29,10 +29,10 @@ import {
   skipUnrefundableSource,
   withdrawableSources,
   type WithdrawableSource,
-} from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
-import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+} from "@zkmoney/wallet-features/flows/migration/oldVersionWithdraw"
+import { openMigrationDialog } from "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
+import { runOperation } from "@zkmoney/wallet-features/operations/operations"
+import { flowCancelled } from "@zkmoney/wallet-features/operations/flowCancelled"
 import {
   frozenExitSummary,
   runFrozenExit,
@@ -41,13 +41,13 @@ import {
   type FrozenExitSent,
   type FrozenFunds,
   type FrozenSourceFunds,
-} from "@obsidion/wallet-features/flows/withdraw/frozenExitRun"
+} from "@zkmoney/wallet-features/flows/withdraw/frozenExitRun"
 import {
   reviewCopy,
   withdrawDoneCopy,
   withdrawingCopy,
-} from "@obsidion/wallet-features/cutover/cutoverCopy"
-import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
+} from "@zkmoney/wallet-features/cutover/cutoverCopy"
+import { useNetworkReady } from "@zkmoney/wallet-features/flows/cutover/useNetworkReady"
 import { notifyIfArmed } from "../../../platform/notify"
 import { TextButton } from "../../cutover/parts"
 import { DestinationSheet, ReviewSheet } from "../../cutover/withdrawSheets"
@@ -57,7 +57,7 @@ import {
   type AccountAmounts,
   type ZkMoneyExitStage,
   type ZkMoneyQuote,
-} from "@obsidion/wallet-features/flows/withdraw/zkMoneyExit"
+} from "@zkmoney/wallet-features/flows/withdraw/zkMoneyExit"
 import { useSession } from "../../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }

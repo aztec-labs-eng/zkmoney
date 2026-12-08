@@ -25,9 +25,9 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { TxHash, Capsule } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import type { TestTokenContract } from "@obsidion/contracts"
-import { claimFpcOverheadGas } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
+import type { TestTokenContract } from "@zkmoney/contracts"
+import { claimFpcOverheadGas } from "@zkmoney/contracts"
 import {
   type ClassWitnessInput,
   buildClaimSponsorPayload,
@@ -64,7 +64,7 @@ import {
   type BenchmarkEntry,
   writeBenchmarkReport,
 } from "../utils/bench/benchmarkReporter.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@zkmoney/core/constants"
 
 const TEST_TOKEN_TRANSFER = "sponsor[authorize_intents,test_token.transfer]"
 const REPORT_NAME = "transfer-flow"

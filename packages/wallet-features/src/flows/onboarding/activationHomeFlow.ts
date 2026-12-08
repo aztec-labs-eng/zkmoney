@@ -1,4 +1,4 @@
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import {
   claimRecord,
   collectOnboardingKeys,
@@ -9,9 +9,9 @@ import {
   type RegistrationAskFacts,
   type Service,
   type Store,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import { openRegistration, registrationTagConfirmed } from "../registration/openRegistration"
 import { renewRegistrationQuote } from "./renewQuote"
 import { signedWithoutSchedule } from "../../registration/registrationAsk"

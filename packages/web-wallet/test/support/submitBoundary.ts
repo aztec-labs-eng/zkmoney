@@ -1,4 +1,4 @@
-import { ProvingStage } from "@obsidion/core/types"
+import { ProvingStage } from "@zkmoney/core/types"
 import { testWalletDbs } from "./fakeWalletDb"
 import { testSession } from "./operations"
 

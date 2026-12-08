@@ -1,5 +1,5 @@
-import type { PublicKeyRegistry } from "@obsidion/sdk/backend"
-import { retryWithBackoff } from "@obsidion/service-runtime/retry"
+import type { PublicKeyRegistry } from "@zkmoney/sdk/backend"
+import { retryWithBackoff } from "@zkmoney/service-runtime/retry"
 
 /** Resolve the issuer keys before any deployment writes; never seed an unavailable issuer as empty. */
 export async function loadDeploymentJwks(

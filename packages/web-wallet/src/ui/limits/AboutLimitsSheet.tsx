@@ -1,26 +1,26 @@
 import { useState, type ReactNode } from "react"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import { Modal } from "../parts/Modal"
-import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
-import type { SipaCapacityKey } from "@obsidion/front-core"
+import { useSponsoredAllowance } from "@zkmoney/wallet-features/flows/allowance/useSponsoredAllowance"
+import type { SipaCapacityKey } from "@zkmoney/front-core"
 import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
-import { sourceFromSipaKey } from "@obsidion/wallet-features/limits/capacitySources"
-import type { CapacitySource } from "@obsidion/wallet-features/limits/capacitySources"
-import { useAboutLimitsCapacity } from "@obsidion/wallet-features/flows/limits/useAboutLimitsCapacity"
+import { sourceFromSipaKey } from "@zkmoney/wallet-features/limits/capacitySources"
+import type { CapacitySource } from "@zkmoney/wallet-features/limits/capacitySources"
+import { useAboutLimitsCapacity } from "@zkmoney/wallet-features/flows/limits/useAboutLimitsCapacity"
 import {
   productLimitFacts,
   sponsorshipFacts,
-} from "@obsidion/wallet-features/limits/aboutLimitsFacts"
+} from "@zkmoney/wallet-features/limits/aboutLimitsFacts"
 import type {
   AboutLimitsFacts,
   AboutLimitsFormat,
   LimitsTopic,
   SponsorshipFacts,
-} from "@obsidion/wallet-features/limits/aboutLimitsView"
+} from "@zkmoney/wallet-features/limits/aboutLimitsView"
 import { InfoButton } from "../parts/InfoButton/InfoButton"
-import { ABOUT_THIS_WAIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
-import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { ABOUT_THIS_WAIT, SHEET_TITLE } from "@zkmoney/wallet-features/limits/limitsCopy"
+import { useDepositTokens } from "@zkmoney/wallet-features/flows/sipa/useDepositTokens"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({

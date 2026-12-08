@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { QueryState } from "@obsidion/front-core/headless"
+import type { QueryState } from "@zkmoney/front-core/headless"
 import { elapsedSince, networkProven } from "../../src/cutover/cutoverView"
 
 const held = { refreshing: false }

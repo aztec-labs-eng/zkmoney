@@ -1,19 +1,19 @@
 /** The withdrawal's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI: W2 to W8 and F1). */
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { useL1Links } from "../parts/detailRows"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
-import { cutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
+import { cutoverAccount } from "@zkmoney/wallet-features/flows/cutover/cutoverAccount"
 import {
   upgradingCopy,
   withdrawChoiceCopy as choiceCopy,
   withdrawDoneCopy as doneCopy,
   withdrawingCopy as copy,
-} from "@obsidion/wallet-features/cutover/cutoverCopy"
-import { useElapsed } from "@obsidion/wallet-features/flows/cutover/useElapsed"
-import { SLOW_AFTER_MS } from "@obsidion/wallet-features/cutover/cutoverView"
+} from "@zkmoney/wallet-features/cutover/cutoverCopy"
+import { useElapsed } from "@zkmoney/wallet-features/flows/cutover/useElapsed"
+import { SLOW_AFTER_MS } from "@zkmoney/wallet-features/cutover/cutoverView"
 import { useSession } from "../../session/session"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import {
@@ -26,8 +26,8 @@ import {
   Title,
   type Step,
 } from "../cutover/parts"
-import type { ZkMoneyExitStage } from "@obsidion/wallet-features/flows/withdraw/zkMoneyExit"
-import type { L1ExitStage } from "@obsidion/front-core"
+import type { ZkMoneyExitStage } from "@zkmoney/wallet-features/flows/withdraw/zkMoneyExit"
+import type { L1ExitStage } from "@zkmoney/front-core"
 
 export type WithdrawRoute = "zk-money" | "wallet"
 

@@ -4,7 +4,7 @@ import {
   type Holding,
   type HoldingCatalog,
   type SkyEscrowHolding,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import type { Address } from "viem"
 import type { SkyHoldingRef } from "../../storageMigrations/savingsMoves"
 import type { BalanceEntry } from "./balances"

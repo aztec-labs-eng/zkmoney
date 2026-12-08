@@ -1,5 +1,5 @@
 import { createPublicClient, http, type Address, type PublicClient } from "viem"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { memoryBackend, memoryStore, openDatabase, queries } from "../../src/engine"
 import { createChainFacts, type ChainFactsConfig } from "../../src/oxide/chainFacts"
 import type { ChainReadsDeps } from "../../src/oxide/chainReads"

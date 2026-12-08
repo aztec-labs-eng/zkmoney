@@ -167,7 +167,7 @@ it again before its HMAC sees it. The wallet never computes the MSK from `C` dir
 The wallet defines the label, the salt bytes, and the accepted-provider AAGUIDs once, in
 [`packages/core/src/constants/index.ts`](../../packages/core/src/constants/index.ts), with the salt
 pinned by core's own test. The wallet runs the ceremony
-and the contextualization from [`@obsidion/passkey-web`](../../packages/passkey-web/README.md).
+and the contextualization from [`@zkmoney/passkey-web`](../../packages/passkey-web/README.md).
 The SDK's `Fr`-typed `deriveMskFromPrfOutput` reduces the PRF output to the master key, and a shared
 fixture ([`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)) pins it to fixed vectors.
 
@@ -442,7 +442,7 @@ and the steps name the key instead of showing a QR code. Only a browser below th
 (Safari before 26, Firefox before 139) is refused outright, and only at creation: a sign-in there
 still runs, and the browser's prompt offers this computer's own copy or a security key. These
 rules, the gates, the refusals and the WebAuthn wrapper live in
-[`@obsidion/passkey-web`](../../packages/passkey-web/README.md) (`src/policy/`, `src/ceremony/`),
+[`@zkmoney/passkey-web`](../../packages/passkey-web/README.md) (`src/policy/`, `src/ceremony/`),
 which the wallet composes: the wallet keeps its anchors, identity map and key cache and takes the
 ceremony sequence and every decision in it from the package.
 
@@ -685,7 +685,7 @@ detect-and-fail-closed**.
 | **Windows Hello**                                                   | ✅ Windows 11            | Admitted as the first passkey on Windows 11 in any browser, under This computer ([Laptop creation](#laptop-creation)), measured in Chrome; Windows 10 gives no key material, and Firefox, which cannot tell the two apart, refuses a Windows 10 answer after creation; on a row that admits it a Hello without TPM backing reports no id and is refused in its name, with the row's other managers as the retry. Device-bound, so exempt from the backup gate like a security key, and the sign-up's record rates the account's protection Poor until a backup passkey is added; binds `second`. Also a backup passkey candidate on Windows — see [Backup passkeys](#backup-passkeys). |
 | **Chrome-profile, Apple-managed (MDM), any unknown**                | ❌ Refused (fail-closed) | Unmeasured → fail closed.                                                                                                                                                                                                                                                                                                     |
 
-The refusal names the provider when its id is known (the display-name table in `@obsidion/passkey-web`
+The refusal names the provider when its id is known (the display-name table in `@zkmoney/passkey-web`
 is best-effort; an unrecognized id yields generic copy) and steers the user to a supported one.
 
 This table is the first passkey's. A backup passkey admits a wider set; see
@@ -909,7 +909,7 @@ on).
   still missing. A value in the other slot only is refused as a one-salt provider, not accepted. A
   creation the Safari correction relabelled is never chained: it is refused at once
   (`passkey.creationIncomplete`, Route rules).
-- Every policy refusal on the create path is an error code `@obsidion/passkey-web`
+- Every policy refusal on the create path is an error code `@zkmoney/passkey-web`
   raises (`passkey.providerUnsupported`, `passkey.noPrf`, `passkey.securityKeyNoPrf`, `passkey.singleSalt`,
   `passkey.deviceBound`, `passkey.phoneRequired`, `passkey.localPasskeyRequired`, `passkey.securityKeyRequired`, `passkey.creationIncomplete`),
   worded in wallet-features' error catalog; the wallet adds

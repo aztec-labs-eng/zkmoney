@@ -1,5 +1,5 @@
-import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, pageSponsors, queries, createSubscriptionChecks } from "@obsidion/front-core"
+import { createPace } from "@zkmoney/core/cadence"
+import { memoryStore, pageSponsors, queries, createSubscriptionChecks } from "@zkmoney/front-core"
 
 /**
  * A session's sponsor parts over an auth that records no account, so every batch pays with its

@@ -1,7 +1,7 @@
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { UNREAD, type QueryFactory } from "../runtime/query"
 import type { Service } from "../runtime/service"
-import { loadClaimFpcMaxFeePerGas, type ContractService, type ObsidionWallet } from "@obsidion/sdk"
+import { loadClaimFpcMaxFeePerGas, type ContractService, type ObsidionWallet } from "@zkmoney/sdk"
 import type { PublicClient } from "viem"
 
 const POLL_MS = 60_000

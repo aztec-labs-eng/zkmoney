@@ -3,9 +3,9 @@
  * generation's bundle is loaded only when this browser's own retired databases lack the address.
  * The cutover's import carries settled deposits only, so the record is copied here in any phase.
  */
-import { WalletError } from "@obsidion/core/errors"
-import { isRetiredRollupSource } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import { isRetiredRollupSource } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple, SourceGenerationSession } from "@zkmoney/core/types"
 import {
   deploymentScanRange,
   retiredDatabaseOf,
@@ -15,8 +15,8 @@ import {
   type RegistrationSeedStores,
   type SipaDepositFields,
   type Session,
-} from "@obsidion/front-core/headless"
-import { epochDay, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { epochDay, type ObsidionAccount, type ObsidionWallet } from "@zkmoney/sdk"
 import type { Address, PublicClient } from "viem"
 import { readSourceHistory } from "../migration/sourceHistoryReplay"
 import { sourceResolverKeys } from "../migration/sourceSipaSources"

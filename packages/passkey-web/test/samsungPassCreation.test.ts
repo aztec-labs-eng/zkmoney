@@ -1,5 +1,5 @@
 /** Samsung Pass at sign-up, over the fake ceremony: admitted only on its own Android phone. */
-import type { WalletError } from "@obsidion/core/errors"
+import type { WalletError } from "@zkmoney/core/errors"
 import { describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import type { DevicePosture } from "../src/browser/devicePosture.js"

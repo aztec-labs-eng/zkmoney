@@ -2,7 +2,7 @@
  * What a move's time note is built from: the slot grid the deposit screen reads, and
  * the release ETA the withdrawal flow's estimator gives for a burn landing at a given time.
  */
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import {
   estimateWithdrawalSpeedup,
   type WithdrawalSpeedupEstimator,

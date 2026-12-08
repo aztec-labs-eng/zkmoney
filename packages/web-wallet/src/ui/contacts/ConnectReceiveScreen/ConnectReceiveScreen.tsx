@@ -1,13 +1,13 @@
 import { Navigate, useNavigate } from "react-router-dom"
-import type { Contact } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import type { Contact } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   GradientInitialAvatar,
   GradientText,
   PrimaryGradientButton,
   Spinner,
   avatarColors,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { Modal } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
@@ -15,9 +15,9 @@ import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import {
   connectReceiveFlowDeps,
   openConnectReceiveFlow,
-} from "@obsidion/wallet-features/flows/contacts/connectReceiveFlow"
-import { stashInboundConnect, takeConnectStash } from "@obsidion/wallet-features/connectStash"
-import copy from "@obsidion/wallet-features/contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
+} from "@zkmoney/wallet-features/flows/contacts/connectReceiveFlow"
+import { stashInboundConnect, takeConnectStash } from "@zkmoney/wallet-features/connectStash"
+import copy from "@zkmoney/wallet-features/contacts/ConnectReceiveScreen/ConnectReceiveScreen.copy"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { fmt } from "../../../lib/fmt"
 

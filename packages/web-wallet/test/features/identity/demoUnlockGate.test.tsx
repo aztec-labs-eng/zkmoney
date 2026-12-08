@@ -18,7 +18,7 @@ let root: Root
 
 async function render(): Promise<string> {
   const { UnlockGate } = await import("../../../src/ui/identity/UnlockGate/UnlockGate")
-  const { memoryStore } = await import("@obsidion/front-core")
+  const { memoryStore } = await import("@zkmoney/front-core")
   const { openTestSession } = await import("../../support/session")
   // A cold session before the account record loads: no wallet, no account, no error to retry from.
   const unread = memoryStore({ value: undefined, loaded: false }).readonly

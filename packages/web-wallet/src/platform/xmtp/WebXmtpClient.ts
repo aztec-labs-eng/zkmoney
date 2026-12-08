@@ -31,7 +31,7 @@ import {
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
-import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync } from "@zkmoney/core/errors"
 import {
   clockPasses,
   deriveBootstrapKey,
@@ -43,8 +43,8 @@ import {
   type Page,
   type XmtpClientManagerLike,
   type XmtpInbox,
-} from "@obsidion/front-core"
-import { buildConnectBack, type AztecPaymentRequestContent } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { buildConnectBack, type AztecPaymentRequestContent } from "@zkmoney/sdk"
 import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
 
 export type WebXmtpEnv = "local" | "dev" | "production"

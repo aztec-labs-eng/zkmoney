@@ -11,23 +11,23 @@ import {
   CCTP_FORWARDING_EVM_DOMAINS,
   buildCctpBridgeOnWithdraw,
   cctpEvmDestination,
-} from '@obsidion/app-client/withdraw_escrows/cctp_bridge.js';
-import { finalizationRequestOf } from '@obsidion/app-client/withdrawal_finalization_request.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { MockCurve3PoolAbi, MockCurve3PoolBytecode } from '@obsidion/l1-contracts/abis/MockCurve3Pool.js';
+} from '@zkmoney/app-client/withdraw_escrows/cctp_bridge.js';
+import { finalizationRequestOf } from '@zkmoney/app-client/withdrawal_finalization_request.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { MockCurve3PoolAbi, MockCurve3PoolBytecode } from '@zkmoney/l1-contracts/abis/MockCurve3Pool.js';
 import {
   MockTokenMessengerV2Abi,
   MockTokenMessengerV2Bytecode,
-} from '@obsidion/l1-contracts/abis/MockTokenMessengerV2.js';
+} from '@zkmoney/l1-contracts/abis/MockTokenMessengerV2.js';
 import {
   CctpFinality,
   deployCctpBridgeEscrowFactory,
   predictCctpBridgeEscrowAddress,
-} from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { findEscrowExecutionTx } from '@obsidion/l1-contracts/escrow.js';
-import { computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
+} from '@zkmoney/l1-contracts/cctp_bridge_on_withdraw.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { findEscrowExecutionTx } from '@zkmoney/l1-contracts/escrow.js';
+import { computeL1OperationId } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@zkmoney/oxide-relayer/index.js';
 import { type Address, createPublicClient, getContract, http, pad } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

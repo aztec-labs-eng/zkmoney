@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
-import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
+import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID } from "@zkmoney/core/constants"
+import type { AuthKeyEntry } from "@zkmoney/l1-contracts/account.js"
 import {
   assembleAccountRecords,
   openAccountRecord,
@@ -16,7 +16,7 @@ import {
   RecoveryEntryKind,
   type PasskeyFacts,
   type RecoveryEntry,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { getAddress, hexToBytes, type Hex } from "viem"
 import { composeWireNameHash } from "../../../src/core/services/wireDomain"
 import {

@@ -8,7 +8,7 @@ import {
   liveStore,
   memoryStore,
   mergedRows,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type {
   After,
   FeedBase,
@@ -29,7 +29,7 @@ import type {
   WalletIdentity,
   Transaction,
   UpgradePricing,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
 
@@ -216,7 +216,7 @@ export function bell(
   )
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     bell: ReadonlyStore<Bell>
   }

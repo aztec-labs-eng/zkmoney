@@ -9,7 +9,7 @@ import {
   wireTermsFundTicket,
   termsUnpriced,
   reportShortAsk,
-} from "@obsidion/wallet-features/registration/registrationAsk"
+} from "@zkmoney/wallet-features/registration/registrationAsk"
 import { askedTotal, askRules } from "../../../src/app/askRules"
 import { PAID_ASK, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 import { dai } from "../../support/registrationFixtures"

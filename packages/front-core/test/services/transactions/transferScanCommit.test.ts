@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
-import type { ScannedTransferEvent } from "@obsidion/sdk"
+import type { ScannedTransferEvent } from "@zkmoney/sdk"
 import { seededActivity } from "../../utils/transferFixture"
 import { harness } from "./transferScannerHarness"
 

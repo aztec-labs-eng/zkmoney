@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple, SourceSavingsMove } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple, SourceSavingsMove } from "@zkmoney/core/types"
 import {
   deploymentScanRange,
   refundableSavingsDeposits,
@@ -7,10 +7,10 @@ import {
   type FieldLike,
   type Page,
   type SourceChain,
-} from "@obsidion/front-core/headless"
-import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { createWithdrawEventSource, readWithdrawalExecutor } from "@zkmoney/sdk"
 import type { Address, PublicClient } from "viem"
-import { portalContract } from "@obsidion/front-core/headless"
+import { portalContract } from "@zkmoney/front-core/headless"
 
 /** Recover the deposits of Savings moves between the retired rollup's tokens. */
 export async function sourceSavingsDeposits(o: {

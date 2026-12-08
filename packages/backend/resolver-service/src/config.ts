@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
+import { secp256k1 } from '@zkmoney/resolver-lib/libsecp256k1.js';
+import { Secp256k1Point } from '@zkmoney/resolver-lib/secp256k1_point.js';
 
 import { type Hex, hexToBytes, isHex } from 'viem';
 

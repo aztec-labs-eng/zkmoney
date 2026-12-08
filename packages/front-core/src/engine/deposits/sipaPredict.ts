@@ -1,5 +1,5 @@
 import { decodeAbiParameters, type Address, type PublicClient } from "viem"
-import { predictSipaAddress } from "@obsidion/sdk"
+import { predictSipaAddress } from "@zkmoney/sdk"
 import type { EncodedSipaDeploy, SipaRecoverCandidate } from "../../oxide/sipaRecovery"
 import { WalletError } from "../errors"
 

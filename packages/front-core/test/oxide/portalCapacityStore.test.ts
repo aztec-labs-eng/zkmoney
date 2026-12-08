@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@zkmoney/sdk"
 import {
   createPortalCapacityRegistry,
   createPortalCapacityStore,

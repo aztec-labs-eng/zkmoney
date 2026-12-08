@@ -4,7 +4,7 @@
  * so it never pins every later sign-in attempt on the same stuck request.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   createChainFacts,

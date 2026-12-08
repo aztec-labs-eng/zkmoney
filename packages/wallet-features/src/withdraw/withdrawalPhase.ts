@@ -1,4 +1,4 @@
-import type { WithdrawalPhase } from "@obsidion/front-core/headless"
+import type { WithdrawalPhase } from "@zkmoney/front-core/headless"
 import copy from "./withdrawalPhase.copy"
 
 interface WithdrawalPhaseCopy {

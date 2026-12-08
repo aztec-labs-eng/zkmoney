@@ -1,5 +1,5 @@
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import type { PersistedRotationVerdict, SpendShape } from "@obsidion/sdk"
+import type { PersistedRotationVerdict, SpendShape } from "@zkmoney/sdk"
 import { vi } from "vitest"
 import type {
   FundingRow,

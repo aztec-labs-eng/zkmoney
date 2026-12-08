@@ -3,8 +3,8 @@
  * session it opens shares it. It reaches the host only through `WalletPlatform`.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { Pace } from "@obsidion/core/cadence"
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { Pace } from "@zkmoney/core/cadence"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import type {
   PasskeyChoice,
   PasskeyCreation,
@@ -15,7 +15,7 @@ import type {
   SourceAccountKeys,
   SourceGenerationModule,
   SourceGenerationSession,
-} from "@obsidion/core/types"
+} from "@zkmoney/core/types"
 import type {
   AlphaAuthProvider,
   AlphaAuthService,
@@ -27,7 +27,7 @@ import type {
   ObsidionWallet,
   RecoverPasskeyResult,
   RecoveryMetadata,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"

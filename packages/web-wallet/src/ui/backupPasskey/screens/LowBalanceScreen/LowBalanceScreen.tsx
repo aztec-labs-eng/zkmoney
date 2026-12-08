@@ -1,13 +1,13 @@
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { useStore } from "@obsidion/front-core/react"
-import { SheetShell } from "@obsidion/web-ds"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { useStore } from "@zkmoney/front-core/react"
+import { SheetShell } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../parts/format"
-import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
-import { reportBlockAction } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen.copy"
+import { formatDepositDue } from "@zkmoney/wallet-features/registration/depositAmounts"
+import { reportBlockAction } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen.copy"
 
 /** B1 when a short balance is all that holds the add: what the add takes, and where to deposit. */
 export function LowBalanceScreen({ screen, actions }: BackupScreenProps<"lowBalance">) {

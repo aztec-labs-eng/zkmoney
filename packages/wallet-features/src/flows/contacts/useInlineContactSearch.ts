@@ -3,8 +3,8 @@ import {
   normalizeTag,
   type ContactRow,
   type RegistryTagResolution,
-} from "@obsidion/front-core/headless"
-import { useLookup, useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useLookup, useStore } from "@zkmoney/front-core/react"
 import type { ContactSession, TagResolutionPage } from "./contactPay"
 import type { ContactSearchFlow } from "./contactSearchFlow"
 import {

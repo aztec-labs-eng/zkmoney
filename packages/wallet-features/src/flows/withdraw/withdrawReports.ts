@@ -11,7 +11,7 @@ import {
   type WithdrawalRecord,
   type Withdrawals,
   withdrawTransitions,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /**
  * Reports both each time the withdrawals change, once they are read: before that, an expired claim

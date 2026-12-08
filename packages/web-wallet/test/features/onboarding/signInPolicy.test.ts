@@ -6,12 +6,12 @@ import {
   stashClaimLink,
   judgedMismatch,
   WalletError,
-} from "@obsidion/front-core"
-import { deviceBound, phoneRequired } from "@obsidion/passkey-web"
-import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
-import { missDiagnosisCard } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
-import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
-import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+} from "@zkmoney/front-core"
+import { deviceBound, phoneRequired } from "@zkmoney/passkey-web"
+import copy from "@zkmoney/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+import { missDiagnosisCard } from "@zkmoney/wallet-features/flows/onboarding/signInSettle"
+import { BY_TAG_FAILURE_CODES } from "@zkmoney/wallet-features/flows/onboarding/findPasskeyByTag"
+import { linkIdentity } from "@zkmoney/wallet-features/flows/paylink/linkIdentity"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 import { savedIdentity } from "../../support/identity"

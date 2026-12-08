@@ -9,8 +9,8 @@ import {
   createPasskeyTelemetry,
   providerSlugFor,
   readPasskeyCapabilities,
-} from "@obsidion/passkey-web"
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+} from "@zkmoney/passkey-web"
+import { WalletError, type ErrorCode } from "@zkmoney/core/errors"
 import { sinceLoad, wallNow } from "../platform/wallClock"
 
 const PASSKEY_MISMATCH: PasskeyClassification = { outcome: "refused", reason: "passkey_mismatch" }

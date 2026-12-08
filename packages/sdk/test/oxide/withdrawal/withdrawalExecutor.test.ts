@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { getAddress, zeroAddress, type Abi, type Address } from "viem"
-import { SkyWithdrawalExecutorAbi } from "@obsidion/app-client/sky/sky_savings.js"
-import { PlainWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { SkyWithdrawalExecutorAbi } from "@zkmoney/app-client/sky/sky_savings.js"
+import { PlainWithdrawalExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import {
   assertExecutorServesPortal,
   readExecutorSubsidy,

@@ -3,8 +3,8 @@ import {
   planPreauthorizedMoves,
   type MoveRecord,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
-import type { FundingAmount, SpendShape } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { FundingAmount, SpendShape } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import {
   chainFacts,

@@ -1,4 +1,4 @@
-import type { ProvingStage } from "@obsidion/core/types"
+import type { ProvingStage } from "@zkmoney/core/types"
 
 /** Where a send reports the stage it reached, under its operation's id. */
 export interface SendProgress {

@@ -6,11 +6,11 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type {
   ClaimProverTipsGasModel,
   SubmitEpochProofGasModel,
-} from '@obsidion/app-client/partial_epoch_proof_profit.js';
+} from '@zkmoney/app-client/partial_epoch_proof_profit.js';
 
 import type { PublicClient } from 'viem';
 
-import type { PriceOracle } from '@obsidion/app-client/price_oracle/price_oracle.js';
+import type { PriceOracle } from '@zkmoney/app-client/price_oracle/price_oracle.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { PROVER_CLAIM__MIN_BATCH_PROFIT } from '../prover_claim_reward_collector/config.js';
 import { createRollupContract } from '../rollup.js';

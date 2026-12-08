@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import jsQR from "jsqr"
 import { MAX_QR_FRAME_SIDE } from "./qrFrame"
 

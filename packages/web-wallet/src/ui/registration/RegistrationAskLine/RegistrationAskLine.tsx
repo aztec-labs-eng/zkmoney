@@ -1,13 +1,13 @@
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { useStore } from "@obsidion/front-core/react"
-import { selectRegistrationAsk } from "@obsidion/wallet-features/registration/registrationAskView"
+import { tokenDecimalsForNetwork } from "@zkmoney/core/constants"
+import { useStore } from "@zkmoney/front-core/react"
+import { selectRegistrationAsk } from "@zkmoney/wallet-features/registration/registrationAskView"
 import {
   formatDepositDue,
   formatDepositSeen,
-} from "@obsidion/wallet-features/registration/depositAmounts"
+} from "@zkmoney/wallet-features/registration/depositAmounts"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import copy from "@obsidion/wallet-features/registration/RegistrationAskLine/RegistrationAskLine.copy"
+import copy from "@zkmoney/wallet-features/registration/RegistrationAskLine/RegistrationAskLine.copy"
 
 /** The registration's ask on the deposit screen, less what its address already holds. */
 export function RegistrationAskLine() {

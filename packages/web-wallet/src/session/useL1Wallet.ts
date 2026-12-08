@@ -2,10 +2,10 @@ import { useCallback } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "./session"
 import { wrongChain } from "./l1Wallet"
-import type { ConnectedWallet } from "@obsidion/front-core"
+import type { ConnectedWallet } from "@zkmoney/front-core"
 
 interface L1WalletState {
   /** The account deposits send from: the app's selection, not the wallet's. */

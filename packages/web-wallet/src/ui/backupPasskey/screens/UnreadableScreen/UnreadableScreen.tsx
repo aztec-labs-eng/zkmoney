@@ -1,10 +1,10 @@
-import { InfoBox, SheetShell } from "@obsidion/web-ds"
-import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { InfoBox, SheetShell } from "@zkmoney/design-system"
+import { panelCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupRead,
   BackupScreenProps,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 
 const RETRY_IDS: Record<BackupRead, string> = {
   keys: "backup-keys-retry",

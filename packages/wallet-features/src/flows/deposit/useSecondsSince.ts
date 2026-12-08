@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { memoryStore, type Page } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { memoryStore, type Page } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /**
  * Whole seconds since `at`, unix ms, on the page's once-a-second clock. Unknown while `at` is, and

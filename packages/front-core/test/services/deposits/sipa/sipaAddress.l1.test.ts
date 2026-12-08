@@ -26,15 +26,15 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { deployContract, deployMockLegacyDepositPool } from "@obsidion/l1-contracts/deploy/index.js"
-import { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
-import { startL1Sim } from "@obsidion/l1-sim"
+import { deployContract, deployMockLegacyDepositPool } from "@zkmoney/l1-contracts/deploy/index.js"
+import { predictLegacySIPA } from "@zkmoney/l1-contracts/legacy_sipa.js"
+import { startL1Sim } from "@zkmoney/l1-sim"
 import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 import {
   encodeRegistrationData,
   registrationCommitment,
 } from "../../../../src/oxide/oxideRegistrationData"
-import type { RegistrationIntent } from "@obsidion/core/types"
+import type { RegistrationIntent } from "@zkmoney/core/types"
 
 const deployer = privateKeyToAccount(
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",

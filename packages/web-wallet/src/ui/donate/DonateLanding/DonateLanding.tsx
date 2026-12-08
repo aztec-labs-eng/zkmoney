@@ -5,8 +5,8 @@
  */
 import { useState } from "react"
 import { Navigate, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom"
-import { useStore } from "@obsidion/front-core/react"
-import { wholeDollars } from "@obsidion/wallet-features/donate/donationAmounts"
+import { useStore } from "@zkmoney/front-core/react"
+import { wholeDollars } from "@zkmoney/wallet-features/donate/donationAmounts"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { useSession } from "../../../session/session"

@@ -1,7 +1,7 @@
 import { useSession } from "../../../session/session"
 import { LogoutBlockedModal } from "../../parts/LogoutBlockedModal"
 import { LogoutModal } from "../../parts/LogoutModal"
-import { logout } from "@obsidion/wallet-features/flows/identity/logout"
+import { logout } from "@zkmoney/wallet-features/flows/identity/logout"
 
 /** `blocked`: the warning while the tag is still registering. */
 export type LogoutKind = "confirm" | "blocked"

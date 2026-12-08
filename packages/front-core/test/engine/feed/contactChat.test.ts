@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { QueueStatus } from "@obsidion/core/constants"
+import { QueueStatus } from "@zkmoney/core/constants"
 import type { Hex } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"

@@ -1,5 +1,5 @@
-import { benchmarkRegistry, setTimingBenchFlag } from "@obsidion/sdk"
-import type { BenchmarkSample } from "@obsidion/core/types"
+import { benchmarkRegistry, setTimingBenchFlag } from "@zkmoney/sdk"
+import type { BenchmarkSample } from "@zkmoney/core/types"
 import type { Analytics, AnalyticsProps } from "./analytics"
 import { provingDevice } from "./provingDevice"
 

@@ -5,8 +5,8 @@
  * the others.
  */
 import { describe, expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { TokenService } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { TokenService } from "@zkmoney/sdk"
 
 import {
   countPendingWithdrawals,

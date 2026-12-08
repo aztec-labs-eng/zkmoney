@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { GradientText } from "@obsidion/web-ds"
+import { GradientText } from "@zkmoney/design-system"
 
 const meta = {
   title: "Foundations/GradientText",

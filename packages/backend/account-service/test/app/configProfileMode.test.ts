@@ -1,4 +1,4 @@
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@zkmoney/core/constants"
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { loadConfig, type ProfileSuppliedConfig } from "../../src/config.js"

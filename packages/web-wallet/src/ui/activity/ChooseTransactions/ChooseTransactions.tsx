@@ -1,8 +1,8 @@
 /** The transactions sheet over the wallet's activity feed. */
 import { useMemo } from "react"
-import { transferPages, mergedRows, type TransferPages, type FeedItem } from "@obsidion/front-core"
-import { formatDateLabel, localDay } from "@obsidion/wallet-features/dateLabels"
-import { useStore } from "@obsidion/front-core/react"
+import { transferPages, mergedRows, type TransferPages, type FeedItem } from "@zkmoney/front-core"
+import { formatDateLabel, localDay } from "@zkmoney/wallet-features/dateLabels"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { PageEnd, pagedItems } from "../../parts/pagedRows/pagedRows"

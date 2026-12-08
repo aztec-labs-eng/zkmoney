@@ -336,7 +336,7 @@ jobs:
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
-          # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
+          # Registration asks in 18-dp DAI; unset falls back to @zkmoney/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
@@ -383,7 +383,7 @@ jobs:
           prefix=POSTHOG_$(echo "$SEED_ENV" | tr '[:lower:]' '[:upper:]')
           export "${prefix}_PERSONAL_API_KEY=$SEED_API_KEY" "${prefix}_PROJECT_ID=$SEED_PROJECT_ID"
           no_aws="env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN"
-          $no_aws pnpm install --frozen-lockfile --filter @obsidion/zkmoney-api
+          $no_aws pnpm install --frozen-lockfile --filter @zkmoney/zkmoney-api
           $no_aws pnpm posthog:seed --env "$SEED_ENV"
 
       # The build's source maps, for Sentry to resolve an error report's frames to source lines

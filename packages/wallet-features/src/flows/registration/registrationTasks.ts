@@ -2,8 +2,8 @@
  * The registration rail's background work: detection, seeding, refunds and the pending entry. Each
  * Task runs front-core directly, and takes the front's chain reads and its build's asks as arguments.
  */
-import { WalletError } from "@obsidion/core/errors"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import { erc20Abi, TransactionReceiptNotFoundError, type Address, type PublicClient } from "viem"
 import {
   currentRegistration,
@@ -34,7 +34,7 @@ import {
   type Task,
   type TransferScanDeps,
   type WalletIdentity,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   depositAdmitted,
   depositShown,

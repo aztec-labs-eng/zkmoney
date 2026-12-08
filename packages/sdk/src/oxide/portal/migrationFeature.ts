@@ -1,9 +1,9 @@
-import type { OxideDeployment } from "@obsidion/core/oxide"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
 import {
   findMigrationFeature,
   type DeploymentFeature,
   type MigrationFeature,
-} from "@obsidion/l1-contracts/migration.js"
+} from "@zkmoney/l1-contracts/migration.js"
 import type { Address } from "viem"
 
 export type { MigrationFeature }

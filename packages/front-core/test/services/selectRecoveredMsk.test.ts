@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { RecoverPasskeyResult } from "@obsidion/sdk"
+import type { RecoverPasskeyResult } from "@zkmoney/sdk"
 import { selectRecoveredMsk } from "../../src/core/services/selectRecoveredMsk"
 
 // Sentinel "MSK" candidates — selectRecoveredMsk never calls Fr methods; it

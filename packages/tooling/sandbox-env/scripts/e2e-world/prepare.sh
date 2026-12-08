@@ -12,7 +12,7 @@ mkdir -p "$LOG_DIR"
 say() { echo "[e2e-world prepare] $*"; }
 
 # ── 3. Generated noir-contracts.js ──────────────────────────────────────────
-# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts reads too, so every
+# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @zkmoney/contracts reads too, so every
 # deploy and binding uses one class.
 BUILT_ARTIFACTS=(
   "$REPO_ROOT/packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json"

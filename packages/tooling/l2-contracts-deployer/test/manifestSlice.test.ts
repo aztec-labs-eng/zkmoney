@@ -13,7 +13,7 @@ import {
   SchnorrInitializerlessAccountContractArtifact,
 } from "@aztec-labs/accounts/schnorr"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import type { ContractName } from "@obsidion/core/types"
+import type { ContractName } from "@zkmoney/core/types"
 import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,

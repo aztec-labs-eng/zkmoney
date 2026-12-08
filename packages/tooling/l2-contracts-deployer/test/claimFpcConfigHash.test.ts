@@ -20,7 +20,7 @@ import {
   buildClaimFpcPolicy,
   padClaimFpcRails,
   type ClaimFpcWhitelistEntry,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 
 import { hashClaimFpcConfig } from "../src/claimFpcConfig.js"
 

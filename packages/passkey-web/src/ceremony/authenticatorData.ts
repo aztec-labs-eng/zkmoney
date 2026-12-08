@@ -1,5 +1,5 @@
-import { ZERO_AAGUID } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { ZERO_AAGUID } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 
 /**
  * The flags byte of a WebAuthn `authenticatorData` buffer (Level 3 §6.1: 32-byte rpIdHash, then

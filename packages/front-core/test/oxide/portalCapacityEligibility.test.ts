@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+import type { PortalCapacitySnapshot } from "@zkmoney/sdk"
 import {
   evaluateCapacityEligibility,
   isCapacityAffirmative,

@@ -1,4 +1,4 @@
-import { QueueStatus } from "@obsidion/core/constants"
+import { QueueStatus } from "@zkmoney/core/constants"
 import type { Transaction } from "../types/transactions"
 import type { PaymentRequest } from "../engine/messaging/requests"
 import { l1WalletProvidersMatch, type ContactRow } from "../engine/contacts/contacts"

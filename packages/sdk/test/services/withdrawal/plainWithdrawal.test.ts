@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { decodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { decodePlainWithdrawalPayload } from "@zkmoney/l1-contracts/plain_withdrawal_executor.js"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   planPayout,
   plainUserPayload,

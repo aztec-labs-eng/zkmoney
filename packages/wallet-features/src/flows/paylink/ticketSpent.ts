@@ -2,7 +2,7 @@ import {
   TICKET_SPENT_KEY,
   type TicketDevice,
   type TicketDeviceKeys,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { linkIdentity } from "./linkIdentity"
 
 /**

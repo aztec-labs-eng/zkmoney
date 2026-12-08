@@ -1,4 +1,4 @@
-import type { CurvePool, Step, curveSteps } from '@obsidion/l1-contracts/multi_step/index.js';
+import type { CurvePool, Step, curveSteps } from '@zkmoney/l1-contracts/multi_step/index.js';
 
 import { type Address, type PublicClient, isAddressEqual, parseAbi } from 'viem';
 

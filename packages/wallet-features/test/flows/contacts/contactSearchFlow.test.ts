@@ -4,7 +4,7 @@ import type {
   InlineResolveResult,
   RegistryTagResolution,
   StoredContact,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   openContactSearchFlow,
   type ContactSearchDeps,

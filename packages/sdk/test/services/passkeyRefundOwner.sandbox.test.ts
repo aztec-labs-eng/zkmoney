@@ -9,7 +9,7 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { ContractName } from "@obsidion/contracts"
+import type { ContractName } from "@zkmoney/contracts"
 import { DEFAULT_CONTRACTS } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { alphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySet.js"

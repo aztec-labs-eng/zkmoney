@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { BackupKeyCreation } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { BackupKeyCreation } from "@zkmoney/core/types"
 import {
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
@@ -7,13 +7,13 @@ import {
   stageTicketSignupAccount,
   type OnboardingKeys,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   backupKeyPayload,
   backupPointerEntry,
   predictAccountAddressLocally,
   type ObsidionAccount,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { bytesToHex, type Address } from "viem"
 import { rerootDeps, type RerootSession } from "./backupFlowDeps"
 import { sealBackup } from "./backupPasskeyAdd"

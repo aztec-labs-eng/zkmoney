@@ -2,8 +2,8 @@ import {
   UNREAD,
   type fundingTransfers,
   type PendingRegistrationRecord,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /**
  * Who funded the SIPA, with which token and tx and how much, read from the accepted tokens'

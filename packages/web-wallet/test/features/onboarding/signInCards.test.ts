@@ -2,13 +2,13 @@
 // The sign-in cards a browser earns: a Windows manager's advice, and an app's built-in browser.
 import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
-import { WalletError } from "@obsidion/core/errors"
-import { noPrf } from "@obsidion/passkey-web"
-import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+import { WalletError } from "@zkmoney/core/errors"
+import { noPrf } from "@zkmoney/passkey-web"
+import copy from "@zkmoney/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import {
   classifyEntryFailure,
   type SignInKind,
-} from "@obsidion/wallet-features/flows/onboarding/signInSettle"
+} from "@zkmoney/wallet-features/flows/onboarding/signInSettle"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { walletInAppUpFront } from "../../../src/platform/auth/inAppUpFront"

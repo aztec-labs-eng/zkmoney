@@ -12,7 +12,7 @@ import {
   type HoldingPrice,
   type MoveRecord,
   type SavingsAccount,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 export interface OldVersionLeftovers {
   /** What stranded Savings moves left there, in 18-decimal USD. */

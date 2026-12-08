@@ -1,6 +1,6 @@
 /** The upgrade's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI). */
 import { useEffect, useState, type ReactNode } from "react"
-import { GradientSpinner, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientSpinner, PrimaryGradientButton } from "@zkmoney/design-system"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { usdAtomicFloor } from "../parts/format"
 import { useWakeLock } from "../parts/hooks"
@@ -10,7 +10,7 @@ import {
   stoppedCopy,
   upgradeDoneCopy,
   upgradingCopy,
-} from "@obsidion/wallet-features/cutover/cutoverCopy"
+} from "@zkmoney/wallet-features/cutover/cutoverCopy"
 import {
   Badge,
   BalanceCard,
@@ -24,13 +24,13 @@ import {
   Title,
   type Step,
 } from "../cutover/parts"
-import { cutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
-import { useElapsed } from "@obsidion/wallet-features/flows/cutover/useElapsed"
-import { SLOW_AFTER_MS } from "@obsidion/wallet-features/cutover/cutoverView"
+import { cutoverAccount } from "@zkmoney/wallet-features/flows/cutover/cutoverAccount"
+import { useElapsed } from "@zkmoney/wallet-features/flows/cutover/useElapsed"
+import { SLOW_AFTER_MS } from "@zkmoney/wallet-features/cutover/cutoverView"
 import { useSession } from "../../session/session"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
-import type { UpgradeRing } from "@obsidion/wallet-features/cutover/upgradeProgress"
+import type { UpgradeRing } from "@zkmoney/wallet-features/cutover/upgradeProgress"
 
 /** Where a run step stands. */
 export type StepState = "done" | "active" | "todo" | "failed"

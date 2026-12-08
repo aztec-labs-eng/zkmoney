@@ -1,4 +1,4 @@
-import { ETH, type Step, type UniswapV3Path, type uniswapV3Steps } from '@obsidion/l1-contracts/multi_step/index.js';
+import { ETH, type Step, type UniswapV3Path, type uniswapV3Steps } from '@zkmoney/l1-contracts/multi_step/index.js';
 
 import { type Address, getAddress, isAddressEqual } from 'viem';
 

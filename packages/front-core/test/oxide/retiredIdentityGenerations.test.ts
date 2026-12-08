@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { retiredIdentityGenerations } from "../../src/oxide/retiredIdentityGenerations"
 
 const tuple = (over: Partial<OxideEnvTuple>): OxideEnvTuple =>

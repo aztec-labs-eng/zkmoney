@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { ZKJWT_VKEY_HASH, ZKJWT_VK_BASE64 } from "@obsidion/core/constants"
+import { ZKJWT_VKEY_HASH, ZKJWT_VK_BASE64 } from "@zkmoney/core/constants"
 import {
   DriftError,
   assertHexAddress,

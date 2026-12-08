@@ -33,7 +33,7 @@ import {
   type TransferOperation,
   type UpgradeActivity,
   type Withdrawals,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
@@ -221,7 +221,7 @@ export function contactActivity(
   )
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     reads: ActivityReads
     feedBase: ReturnType<typeof feedBase>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
+import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID, ZERO_AAGUID } from "@zkmoney/core/constants"
+import type { AuthKeyEntry } from "@zkmoney/l1-contracts/account.js"
 import { type Hex, bytesToHex, getAddress, hexToBytes } from "viem"
 import {
   type AccountRecord,

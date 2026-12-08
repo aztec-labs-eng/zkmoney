@@ -2,39 +2,39 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
-import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
+import { broadcastL1Operation } from "@zkmoney/app-client/broadcaster_calls.js"
+import { readPlainWithdrawalFee } from "@zkmoney/app-client/executors/plain_withdrawal_executor.js"
 import {
   buildStablecoinWithdrawal,
   readStablecoinWithdrawalExecutor,
-} from "@obsidion/app-client/executors/stablecoin_withdrawal_executor.js"
+} from "@zkmoney/app-client/executors/stablecoin_withdrawal_executor.js"
 import {
   assertSwapEscrowDeployable,
   buildSwapOnWithdraw,
-} from "@obsidion/app-client/withdraw_escrows/swap.js"
+} from "@zkmoney/app-client/withdraw_escrows/swap.js"
 import {
   type FinalizationRequestBroadcastParams,
   finalizationRequestCallFor,
-} from "@obsidion/app-client/withdrawal_finalization_request.js"
-import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+} from "@zkmoney/app-client/withdrawal_finalization_request.js"
+import type { BroadcastL1Operation } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
+import { encodePlainWithdrawalPayload } from "@zkmoney/l1-contracts/plain_withdrawal_executor.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import {
   StablecoinWithdrawalRoute,
   encodeStablecoinWithdrawalPayload,
-} from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
-import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
-import { MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
+} from "@zkmoney/l1-contracts/stablecoin_withdrawal_executor.js"
+import { decodeMultiStepPayload } from "@zkmoney/l1-contracts/multi_step/index.js"
+import { MAINNET_USDC, MAINNET_USDT } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import {
   BroadcasterContract,
   type ContractService,
   ensureContractRegisteredInPXE,
   getBroadcasterArtifact,
-} from "@obsidion/contracts"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
-import type { MultiStepExecutor } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/contracts"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
+import type { MultiStepExecutor } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, Hex, PublicClient } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type {

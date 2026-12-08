@@ -1,5 +1,5 @@
-import { bestEffort } from "@obsidion/core/errors"
-import type { MigrationDirectDeposit, MigrationFundingBatch } from "@obsidion/core/types"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { MigrationDirectDeposit, MigrationFundingBatch } from "@zkmoney/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { depositAmounts } from "../services/deposits/depositAmounts"
 import {

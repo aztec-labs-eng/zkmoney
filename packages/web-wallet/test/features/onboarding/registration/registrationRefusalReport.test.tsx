@@ -32,7 +32,7 @@ let root: Root
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 beforeEach(async () => {
-  const { noPrf } = await import("@obsidion/passkey-web")
+  const { noPrf } = await import("@zkmoney/passkey-web")
   const { openTestSession } = await import("../../../support/session")
   const { fakeL1Wallet, withL1Wallet } = await import("../../../support/fakeL1Wallet")
   const session = openTestSession({ wallet: {}, auth: refusingAuth(noPrf()) })
@@ -76,7 +76,7 @@ describe("a registration screen's passkey refusal report", () => {
       "../../../../src/ui/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
     )
     const { pendingRecord } = await import("../../../support/registrationFixtures")
-    const { ScreeningProvider } = await import("@obsidion/front-core/react")
+    const { ScreeningProvider } = await import("@zkmoney/front-core/react")
     const { testScreenings } = await import("../../../support/page")
     await act(async () =>
       root.render(
@@ -106,7 +106,7 @@ describe("a registration screen's passkey refusal report", () => {
     const { pendingRecord } = await import("../../../support/registrationFixtures")
     const copy = (
       await import(
-        "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
+        "@zkmoney/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
       )
     ).default
     await act(async () =>

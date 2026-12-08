@@ -23,7 +23,7 @@ import { siloNullifier } from "@aztec-labs/stdlib/hash"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { GasFees } from "@aztec-labs/stdlib/gas"
 import { createLogger } from "@aztec-labs/foundation/log"
-import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
+import { ensureContractRegisteredInPXE } from "@zkmoney/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { claimFpcRefuelFee } from "../../feePaymentMethod/claimFpc/claimFpcRefuel.js"
 

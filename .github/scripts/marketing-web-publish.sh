@@ -4,7 +4,7 @@
 # for pages still open.
 #
 # Usage: marketing-web-publish.sh <staging|prod>
-#   (after pnpm --filter @obsidion/marketing-web build)
+#   (after pnpm --filter @zkmoney/marketing-web build)
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "${REPO_ROOT}"
@@ -12,7 +12,7 @@ TARGET="${1:?target required (staging|prod)}"
 DIST="packages/marketing-web/dist"
 
 [ -f "${DIST}/index.html" ] || {
-  echo "no ${DIST}/index.html — build first (pnpm --filter @obsidion/marketing-web build)" >&2
+  echo "no ${DIST}/index.html — build first (pnpm --filter @zkmoney/marketing-web build)" >&2
   exit 1
 }
 

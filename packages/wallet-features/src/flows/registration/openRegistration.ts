@@ -19,7 +19,7 @@ import {
   type WalletIdentity,
   openRegistrationRecordOf,
   registrationAddressPublished,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { readRegistrationStage, stageIn, stageOf, type StageReads } from "./registrationStage"
 
 /** What the open registration reads. */

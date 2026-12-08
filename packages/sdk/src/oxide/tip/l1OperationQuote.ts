@@ -1,15 +1,15 @@
-import { OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { LegacyOperationExecutorAbi } from "@obsidion/l1-contracts/legacy_operation_executor.js"
+import { OperationExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { LegacyOperationExecutorAbi } from "@zkmoney/l1-contracts/legacy_operation_executor.js"
 import {
   estimateL1OperationFeeValues,
   quoteL1Operation,
   readOperationExecutorVersion,
   simulateL1Operation,
-} from "@obsidion/app-client/l1_operation_quote.js"
-import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+} from "@zkmoney/app-client/l1_operation_quote.js"
+import type { BroadcastL1Operation } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import { decodeFunctionResult, numberToHex, type Address, type Hex, type PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
-import { RoutedPriceOracle } from "@obsidion/app-client/price_oracle/routed_price_oracle.js"
+import { RoutedPriceOracle } from "@zkmoney/app-client/price_oracle/routed_price_oracle.js"
 import { withTipMargin } from "./tipQuote.js"
 
 type QuoteArgs = Parameters<typeof quoteL1Operation>[1]

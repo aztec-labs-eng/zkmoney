@@ -1,6 +1,6 @@
 /** Which self-derived addresses a view may take, and which slot the next derivation uses. */
 import { describe, expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   createSipaDeposits,
   fixed,
@@ -10,14 +10,14 @@ import {
   SELF_SLOTS,
   type IdentityView,
   type SipaDeposit,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   createSipaAddresses,
   inSipaPool,
   nextSipaSlot,
   sipaPoolDeployment,
   unpublishedSlots,
-} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+} from "@zkmoney/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 

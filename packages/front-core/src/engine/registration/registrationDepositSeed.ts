@@ -9,8 +9,8 @@
 
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import type { RegistrationSipaSeed } from "../../oxide/oxideRegistration"
 import { createRegistrationSipaDeriver } from "../../oxide/oxideRegistrationDeps"
 import type { IdentityView } from "../account/identity"

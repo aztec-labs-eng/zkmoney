@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { InboxConversation } from "@obsidion/front-core/headless"
+import type { InboxConversation } from "@zkmoney/front-core/headless"
 import { NodeXmtpClient } from "../src/pipeline/nodeXmtpClient"
 
 function fixture() {

@@ -3,8 +3,8 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { passThroughScreener } from "@obsidion/front-core"
-import { ScreeningProvider } from "@obsidion/front-core/react"
+import { passThroughScreener } from "@zkmoney/front-core"
+import { ScreeningProvider } from "@zkmoney/front-core/react"
 import type { Hex } from "viem"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
@@ -60,7 +60,7 @@ const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/De
 const { ModalSteps } = await import("../../../src/ui/parts/Modal")
 const { setIdentity } = await import("../../support/identity")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
-import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
+import * as copy from "@zkmoney/wallet-features/limits/limitsCopy"
 import { ROW_USDC } from "../../support/depositTokens"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 

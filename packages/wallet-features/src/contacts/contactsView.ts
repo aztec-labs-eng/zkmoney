@@ -16,8 +16,8 @@ import {
   type NameProbe,
   type QueryState,
   type RegistryTagResolution,
-} from "@obsidion/front-core/headless"
-import type { ErrorCode } from "@obsidion/core/errors"
+} from "@zkmoney/front-core/headless"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import { errorCatalog } from "../errorCatalog"
 import type { ContactSearchState } from "../flows/contacts/contactSearchTransition"
 import { shortenAddressSm } from "../shortenAddr"

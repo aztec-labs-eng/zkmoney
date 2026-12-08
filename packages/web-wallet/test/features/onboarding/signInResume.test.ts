@@ -1,9 +1,9 @@
 // The sign-in's ways on past a result: reservations, bound grants, the confirm step and the cards.
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import { envelopeUnopened } from "@obsidion/front-core"
-import { phoneRequired } from "@obsidion/passkey-web"
+import { envelopeUnopened } from "@zkmoney/front-core"
+import { phoneRequired } from "@zkmoney/passkey-web"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {

@@ -2,8 +2,8 @@
  * A contact's payments chat: the feed's items between the user and this contact, plus the requests
  * exchanged with them, oldest first. It reads the feed, so its rows follow the feed's rules.
  */
-import { DEFAULT_DECIMALS, QueueStatus } from "@obsidion/core/constants"
-import { plainText } from "@obsidion/core/text"
+import { DEFAULT_DECIMALS, QueueStatus } from "@zkmoney/core/constants"
+import { plainText } from "@zkmoney/core/text"
 import { parseUnits } from "viem"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import {

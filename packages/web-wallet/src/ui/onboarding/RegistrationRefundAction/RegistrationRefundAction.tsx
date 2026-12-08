@@ -5,29 +5,29 @@ import {
   WalletError,
   serviceStatus,
   type OnboardingKeys,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { errorCopy } from "@zkmoney/wallet-features/errorCatalog"
+import { tokenDecimalsForNetwork } from "@zkmoney/core/constants"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import {
   isGateCancelled,
   openCeremonyGate,
-} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+} from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RouteRefusal } from "../../identity/PasskeyRefusal"
-import { isPasskeyRefusal } from "@obsidion/core/errors"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
-import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
+import { isPasskeyRefusal } from "@zkmoney/core/errors"
+import { isPasskeyCancelled } from "@zkmoney/passkey-web"
+import { reusePasskeyAccount } from "@zkmoney/wallet-features/flows/identity/passkeyAccount"
+import { openScreenAttempt } from "@zkmoney/wallet-features/flows/identity/screenAttempt"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
+import { useRegistrationRefunded } from "@zkmoney/wallet-features/flows/registration/useRegistrationRefunded"
 import { askedTotal } from "../../../app/askRules"
-import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
+import { formatDepositDue } from "@zkmoney/wallet-features/registration/depositAmounts"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
+import copy from "@zkmoney/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
 /**

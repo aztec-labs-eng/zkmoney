@@ -16,8 +16,8 @@ import type { Account } from "@aztec-labs/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, type FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
-import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { waitForSandboxL1ToL2Message } from "@zkmoney/sdk"
+import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -79,7 +79,7 @@ export class FeeJuiceBridgeHandler {
    * @returns Extended L1 client
    *
    * @example
-   * import { ANVIL_TEST_MNEMONIC, L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
+   * import { ANVIL_TEST_MNEMONIC, L1_CHAIN_ID, L1_RPC_URL } from "@zkmoney/core/constants"
    * const l1Client = FeeJuiceBridgingService.createL1ClientFromMnemonic(
    *   ANVIL_TEST_MNEMONIC,
    *   0,

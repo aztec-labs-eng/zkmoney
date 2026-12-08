@@ -5,7 +5,7 @@
  * the one before it to release the wallet's anchor pin.
  */
 import { beforeEach, describe, expect, it } from "vitest"
-import { ProvingStage } from "@obsidion/core/types"
+import { ProvingStage } from "@zkmoney/core/types"
 import {
   createProver,
   provingBusy,

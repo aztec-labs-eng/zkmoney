@@ -4,7 +4,7 @@
  * port sends answer the same on both, rounding included, at the fake's share price.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { startL1Sim } from "@obsidion/l1-sim"
+import { startL1Sim } from "@zkmoney/l1-sim"
 import {
   createPublicClient,
   createWalletClient,
@@ -16,9 +16,9 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { deployContract } from "@obsidion/l1-contracts/deploy/index.js"
-import { MintableTokenAbi, MintableTokenBytecode } from "@obsidion/l1-contracts/artifacts.js"
-import { MockSUsdsAbi, MockSUsdsBytecode } from "@obsidion/l1-contracts/abis/MockSUsds.js"
+import { deployContract } from "@zkmoney/l1-contracts/deploy/index.js"
+import { MintableTokenAbi, MintableTokenBytecode } from "@zkmoney/l1-contracts/artifacts.js"
+import { MockSUsdsAbi, MockSUsdsBytecode } from "@zkmoney/l1-contracts/abis/MockSUsds.js"
 import { SKY_HOLDING, fakeL1 } from "./fixtures"
 
 const deployer = privateKeyToAccount(

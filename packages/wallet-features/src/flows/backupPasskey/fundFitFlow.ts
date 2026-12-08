@@ -1,10 +1,10 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   memoryStore,
   type BalanceView,
   type ReadonlyStore,
   type Service,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 export interface FundFit {
   /** Whether one transfer funds an amount; none after a failed read, which lets the tip through. */

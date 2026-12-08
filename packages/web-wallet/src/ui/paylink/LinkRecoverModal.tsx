@@ -9,35 +9,35 @@ import { Modal } from "../parts/Modal"
  * the one mapped to friendly copy, everything else stays reportable.
  */
 import { useRef, useState } from "react"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
   TxInFlightError,
-} from "@obsidion/front-core"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+} from "@zkmoney/front-core"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
+import { isPasskeyCancelled } from "@zkmoney/passkey-web"
 import {
   ConfirmationSheetDetailRow,
   PrimaryGradientButton,
   TopNavIconButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { useAnalytics } from "../../lib/analytics"
 import { whenLabel } from "../parts/detailRows"
-import copy from "@obsidion/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
-import type { CreatorLinkAction } from "@obsidion/front-core"
+import copy from "@zkmoney/wallet-features/paylink/LinkRecoverModal/LinkRecoverModal.copy"
+import type { CreatorLinkAction } from "@zkmoney/front-core"
 import {
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
-} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+} from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   useCurrentOperation,
   useUserFlowActive,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { useOpenSession, useSession } from "../../session/session"
-import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
+import { busyLabelOf } from "@zkmoney/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
 
 const ACTION_TAG: Record<CreatorLinkAction, string> = {

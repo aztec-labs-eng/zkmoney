@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { Toast } from "@obsidion/web-ds"
+import { Toast } from "@zkmoney/design-system"
 
 const meta = {
   title: "Status & Feedback/Toast",

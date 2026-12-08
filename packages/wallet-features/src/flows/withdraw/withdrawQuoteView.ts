@@ -3,7 +3,7 @@
  * fee, what arrives, the limit and balance checks, the speed's tip and the plan it submits.
  */
 import type { Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   decimalPlaces,
@@ -15,8 +15,8 @@ import {
   type FasterWithdrawal,
   type WithdrawalEta,
   type WithdrawalQuoteState,
-} from "@obsidion/front-core/headless"
-import type { BridgeOutToken } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { BridgeOutToken } from "@zkmoney/sdk"
 import { parseUnits } from "viem"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import type { BridgeOutChoice } from "./bridgeOut"

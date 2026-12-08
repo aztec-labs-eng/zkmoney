@@ -6,7 +6,7 @@ import {
   loadRecords,
   registrationForFeed,
   type PendingRegistrationRecord,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 const IDENTITY = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
 

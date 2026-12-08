@@ -2,7 +2,7 @@
 // The link codec's byte checks need one realm, which jsdom splits.
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import {
   beginTicketSignupAccount,
   boundToTicketSignup,
@@ -13,13 +13,13 @@ import {
   openDatabase,
   restartTicketSignupAccount,
   saveTicketSignupAccount,
-} from "@obsidion/front-core"
-import { encodePaylinkInline } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { encodePaylinkInline } from "@zkmoney/sdk"
 import { deviceState } from "../../../../src/platform/storage/deviceKeys"
 import {
   rememberTicketSpent,
   ticketKnownSpent,
-} from "@obsidion/wallet-features/flows/paylink/ticketSpent"
+} from "@zkmoney/wallet-features/flows/paylink/ticketSpent"
 import { installNodeWebStorage } from "../../../support/nodeWebStorage"
 
 installNodeWebStorage()

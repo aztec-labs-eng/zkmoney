@@ -13,7 +13,7 @@ import { deployAztecL1Contracts } from "@aztec-labs/ethereum/deploy-aztec-l1-con
 import { getVKTreeRoot } from "@aztec-labs/noir-protocol-circuits-types/vk-tree"
 import { protocolContractsHash } from "@aztec-labs/protocol-contracts"
 import { getGenesisValues } from "@aztec-labs/world-state/testing"
-import { ANVIL_KEYS, L1Chain, createL1Provider, serveHttp } from "@obsidion/l1-sim"
+import { ANVIL_KEYS, L1Chain, createL1Provider, serveHttp } from "@zkmoney/l1-sim"
 import { getSponsoredFPCAddress } from "../../src/feePaymentMethod/sponsored_fpc.js"
 
 const out = process.argv[2] ?? new URL("./fixtures/aztec-l1.json", import.meta.url).pathname

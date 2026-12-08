@@ -13,23 +13,23 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionSelector } from "@aztec-labs/stdlib/abi"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import { predictSIPA, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
+import { predictSIPA, type SipaDeployArgs } from "@zkmoney/l1-contracts/sipa_factory.js"
 import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   type RegistrationIntent,
-} from "@obsidion/l1-contracts/intent.js"
-import { extractL1Operations } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/l1-contracts/intent.js"
+import { extractL1Operations } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
+import type { AuthKeyEntry } from "@zkmoney/l1-contracts/account.js"
 import { keccak256, toBytes, toHex, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import {
   DEFAULT_CONTRACTS,
   ensureContractRegisteredInPXE,
   getHardcodedArtifact,
-} from "@obsidion/contracts"
-import { WITHDRAW_RELAYER_TIP, emptyTransferMeta } from "@obsidion/core/constants"
+} from "@zkmoney/contracts"
+import { WITHDRAW_RELAYER_TIP, emptyTransferMeta } from "@zkmoney/core/constants"
 import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,

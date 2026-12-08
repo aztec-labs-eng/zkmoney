@@ -5,9 +5,9 @@ import {
   type MoveDeposit,
   type MoveQuote,
   type MoveState,
-} from "@obsidion/front-core"
-import { savingsMoveFigure, savingsMoveStatus, vaultSwapFigures } from "@obsidion/front-core"
-import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+} from "@zkmoney/front-core"
+import { savingsMoveFigure, savingsMoveStatus, vaultSwapFigures } from "@zkmoney/front-core"
+import { savingsEtaCopy } from "@zkmoney/wallet-features/savings/savingsEta"
 import { moveRecord as move } from "../../support/moves"
 
 const ONE = 10n ** 18n

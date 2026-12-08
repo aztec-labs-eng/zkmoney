@@ -8,7 +8,7 @@ import {
   type SavingsDirection,
   type SavingsLine,
   type SavingsLineFigures,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   sharesBurnLimitProblem,
   sharesBurnMax,

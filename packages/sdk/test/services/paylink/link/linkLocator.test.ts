@@ -4,7 +4,7 @@ import {
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
 import { classOnlyAddresses } from "../../../../src/services/helpers/contractClasses.js"
 import {
   bundledLinkLocator,

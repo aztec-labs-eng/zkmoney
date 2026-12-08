@@ -3,9 +3,9 @@
  * leaves; any other move keeps the page.
  */
 import { afterEach, describe, expect, it } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import type { PageBoot } from "../../src/app/sessionDeps"
-import type { Leaving } from "@obsidion/front-core"
+import type { Leaving } from "@zkmoney/front-core"
 import { mockBoots, opensMock } from "../../src/dev/mockBoots"
 import { currentSession } from "../../src/session/currentSession"
 import { answered, testQuery } from "../support/query"

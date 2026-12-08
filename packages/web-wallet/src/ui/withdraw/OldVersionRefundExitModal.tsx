@@ -1,17 +1,17 @@
 /** Process manually: the user sends an old-version withdrawal's refund no relayer sent. */
-import type { OldVersionRefund, OldVersionWithdrawal } from "@obsidion/front-core"
-import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import type { OldVersionRefund, OldVersionWithdrawal } from "@zkmoney/front-core"
+import { ConfirmationSheetDetailRow } from "@zkmoney/design-system"
+import { l1ChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 import { useAnalytics } from "../../lib/analytics"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { ManualExitSheet } from "./ManualExitSheet"
-import { selfRefundOldVersion } from "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
+import { selfRefundOldVersion } from "@zkmoney/wallet-features/flows/withdraw/oldVersionSelfRefund"
 import { useSession } from "../../session/session"
-import { refundedMoves } from "@obsidion/front-core"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
+import { refundedMoves } from "@zkmoney/front-core"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
 import { fmt } from "../../lib/fmt"
-import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
-import copy from "@obsidion/wallet-features/withdraw/OldVersionRefundExitModal.copy"
+import recovery from "@zkmoney/wallet-features/withdraw/withdrawalRecovery.copy"
+import copy from "@zkmoney/wallet-features/withdraw/OldVersionRefundExitModal.copy"
 
 export function OldVersionRefundExitModal({
   record,

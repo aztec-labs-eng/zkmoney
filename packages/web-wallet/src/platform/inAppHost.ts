@@ -1,4 +1,4 @@
-import { currentIsInAppBrowser } from "@obsidion/passkey-web"
+import { currentIsInAppBrowser } from "@zkmoney/passkey-web"
 
 /**
  * Marks the document when an app's built-in browser hosts it, so the styles can keep the host's own

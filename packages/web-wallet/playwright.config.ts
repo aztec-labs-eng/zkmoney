@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test"
-import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
-import { sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { e2eBuildEnv } from "@zkmoney/e2e-harness/build-env"
+import { sharedStack } from "@zkmoney/e2e-harness/suite-client"
 
 // E2e against the LOCAL SANDBOX stack (bring it up first: `pnpm sandbox:up`).
 // Serves a production build via `vite preview` — the dev server's dep

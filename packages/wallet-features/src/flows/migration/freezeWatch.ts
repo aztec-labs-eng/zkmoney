@@ -1,8 +1,8 @@
-import { bestEffort } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, PublicClient } from "viem"
-import { portalContract } from "@obsidion/front-core/headless"
-import type { Pace } from "@obsidion/core/cadence"
+import { portalContract } from "@zkmoney/front-core/headless"
+import type { Pace } from "@zkmoney/core/cadence"
 
 /** How often a live portal of another generation is checked for its freeze. */
 export const FREEZE_POLL_MS = 30_000

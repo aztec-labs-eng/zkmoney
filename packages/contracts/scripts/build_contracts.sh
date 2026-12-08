@@ -189,7 +189,7 @@ compile_args() {
   echo --silence-warnings $(node "$REPO_ROOT/packages/contracts/scripts/noir-source.mjs" flags "$1")
 }
 
-# Circuits whose VK is pinned in @obsidion/core/constants — a stale pin ships the proof/VK mismatch class the SSoT
+# Circuits whose VK is pinned in @zkmoney/core/constants — a stale pin ships the proof/VK mismatch class the SSoT
 # generator below exists to prevent, so their compile and VK derivation are both fatal rather than best-effort.
 vk_pinned() {
   [[ "$1" == "golden_ticket" || "$1" == "eligibility" ]]
@@ -519,7 +519,7 @@ fi
 # runs `pnpm build` immediately after this script anyway).
 if [[ "${SKIP_CONTRACTS_DIST_REBUILD:-0}" != "1" ]]; then
   echo "============================================================"
-  echo "Rebuilding @obsidion/contracts to propagate artifacts to dist/"
+  echo "Rebuilding @zkmoney/contracts to propagate artifacts to dist/"
   echo "============================================================"
   (cd "$REPO_ROOT" && pnpm build:contracts)
 fi

@@ -37,7 +37,7 @@ import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { waitForTx } from "@aztec-labs/aztec.js/node"
-import { sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { sharedProgress, sharedStack } from "@zkmoney/e2e-harness/suite-client"
 import { sandboxTokenImmutables } from "./oxide/sandboxTokenImmutables.js"
 dotenv.config()
 

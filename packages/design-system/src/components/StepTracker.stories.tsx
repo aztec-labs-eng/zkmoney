@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { StepTracker } from "@obsidion/web-ds"
+import { StepTracker } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/StepTracker",

@@ -1,4 +1,4 @@
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
 import {
   type DepositBreakEvenInput,
   MAX_FEE_HEADROOM_PERCENT,

@@ -1,5 +1,5 @@
 import { ActionWaitScreen } from "../parts/ActionWaitScreen"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import { errorCatalog } from "@zkmoney/wallet-features/errorCatalog"
 
 const { title, words } = errorCatalog["backupPasskey.balanceMoving"]
 

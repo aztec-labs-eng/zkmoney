@@ -8,8 +8,8 @@ import {
   type Page,
   type RegistrationReads,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /** Re-renders on the records of the session the view runs in, and reads them. */
 function useRegistrationReads({

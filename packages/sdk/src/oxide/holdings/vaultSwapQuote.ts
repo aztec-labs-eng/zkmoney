@@ -3,8 +3,8 @@
  * for each step that returns a token, read down the route from what the tip leaves. The simulated
  * route, held to those floors, is what says the swap runs.
  */
-import { WalletError } from "@obsidion/core/errors"
-import { calculateMultiStepRemainder } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
+import { WalletError } from "@zkmoney/core/errors"
+import { calculateMultiStepRemainder } from "@zkmoney/app-client/executors/multi_step_withdrawal.js"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import type { EthUsdSource } from "../tip/tipQuote.js"
 import type { HoldingRoute } from "./holdingDeployment.js"

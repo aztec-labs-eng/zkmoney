@@ -54,7 +54,7 @@ export AWS_REGION
 
 # deploy.ts imports the dist-only service-runtime package before it reads any deploy configuration.
 # Build it here so both CI and direct deployctl calls work from a clean checkout.
-pnpm --filter @obsidion/service-runtime build
+pnpm --filter @zkmoney/service-runtime build
 
 # The deploy-state bucket holds only the bridge-claim resume state; no CDN serves it, and object
 # reads stay in-account. A plan never touches it, so it also runs before the tier's first apply.

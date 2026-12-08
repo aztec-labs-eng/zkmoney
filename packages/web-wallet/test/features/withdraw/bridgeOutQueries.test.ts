@@ -1,7 +1,7 @@
 /** The bridge-out quote and routes Queries, and the floor an answer names. */
 import { describe, expect, it, vi } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError, SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { WalletError, SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@zkmoney/front-core"
 import {
   ACROSS_INPUT_TO_DAI,
   acrossBridgeOut,
@@ -9,7 +9,7 @@ import {
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutPriced,
-} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+} from "@zkmoney/wallet-features/flows/withdraw/bridgeOutQuote"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
 import { testQuery } from "../../support/query"

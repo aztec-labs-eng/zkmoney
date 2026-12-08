@@ -1,4 +1,4 @@
-// Pin a circuit's UltraHonk verification key in @obsidion/core and write it beside the circuit
+// Pin a circuit's UltraHonk verification key in @zkmoney/core and write it beside the circuit
 // (target/vk/vk), the way zkJWT's is.
 //
 // `packages/contracts/scripts/build_contracts.sh` runs this on every circuit build with `--in`

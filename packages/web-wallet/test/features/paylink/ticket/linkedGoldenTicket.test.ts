@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { CLAIM_STASH_KEY, fixed, peekTicketSignup, stashTicketSignup } from "@obsidion/front-core"
+import { CLAIM_STASH_KEY, fixed, peekTicketSignup, stashTicketSignup } from "@zkmoney/front-core"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import type { WebWalletConfig } from "../../../../src/config/env"
 import { answered } from "../../../support/query"
@@ -13,7 +13,7 @@ vi.mock("../../../../../wallet-features/src/flows/onboarding/goldenTicket", () =
 }))
 
 const { redeemLinkedGoldenTicket } = await import(
-  "@obsidion/wallet-features/flows/onboarding/tagClaim"
+  "@zkmoney/wallet-features/flows/onboarding/tagClaim"
 )
 
 const keys = {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { ApprovalNeededError, ApprovalSavedError } from "@obsidion/sdk"
+import { ApprovalNeededError, ApprovalSavedError } from "@zkmoney/sdk"
 import {
   ApprovalGate,
   approvalsPrefix,

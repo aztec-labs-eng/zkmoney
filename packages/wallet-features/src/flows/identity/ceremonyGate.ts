@@ -1,11 +1,11 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { PasskeyTypes, SignInRoute } from "@zkmoney/core/types"
 import {
   memoryStore,
   type PasskeyPolicy,
   type ReadonlyStore,
   type RouteRefusal,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen

@@ -15,7 +15,7 @@ import {
 } from "@aztec-labs/stdlib/contract"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
 import { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, Network } from "@zkmoney/core/constants"
 import type {
   ContractServiceConfig,
   ContractServiceOptions,
@@ -25,8 +25,8 @@ import type {
   FetchFunction,
   OxideEnvProfile,
   OxideEnvTuple,
-} from "@obsidion/core/types"
-import { pinnedEntryPolicy, requireNonZeroL1Address } from "@obsidion/core/oxide"
+} from "@zkmoney/core/types"
+import { pinnedEntryPolicy, requireNonZeroL1Address } from "@zkmoney/core/oxide"
 import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec-labs/pxe/client/lazy"

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import copy from "./Warning.copy"
 
 export type WarningTone = "warning" | "success" | "error" | "info"

@@ -11,14 +11,14 @@ import {
   type SipaDeposit,
   type StoredRequest,
   type TokenTransaction,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   ethereumPayment,
   shownPayment,
   watchRequestPayment,
   type PaidCode,
 } from "../../../src/flows/receive/watchRequestPayment"
-import type { ReceiveCode } from "@obsidion/front-core/headless"
+import type { ReceiveCode } from "@zkmoney/front-core/headless"
 
 const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)

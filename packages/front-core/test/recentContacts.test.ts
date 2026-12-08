@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
+import { PaylinkActionEnum, QueueStatus } from "@zkmoney/core/constants"
 import { recentContacts, type ContactActivitySources } from "../src/utils/recentContacts"
 import type { ContactRow } from "../src/engine/contacts/contacts"
 import type { PaylinkTransaction, TokenTransaction } from "../src/types/transactions"

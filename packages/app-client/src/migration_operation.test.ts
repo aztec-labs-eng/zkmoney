@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { L1OperationConditionKind } from '@obsidion/l1-contracts/l1_operation_calldata.js';
+import { L1OperationConditionKind } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { describe, expect, it } from 'vitest';
 

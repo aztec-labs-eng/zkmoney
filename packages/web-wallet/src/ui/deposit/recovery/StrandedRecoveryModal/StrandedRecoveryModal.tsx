@@ -6,16 +6,16 @@ import {
   PrimaryGradientButton,
   SettingsRow,
   TextField,
-} from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/design-system"
+import { useStore } from "@zkmoney/front-core/react"
 import { sourceChainOpener } from "../../../../platform/sourceChain"
 import { useSession } from "../../../../session/session"
 import { Modal } from "../../../parts/Modal"
 import { useScreenFlow } from "../../../parts/useScreenFlow"
 import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
 import { FrozenDepositRefundModal } from "../FrozenDepositRefundModal"
-import { openStrandedRecoveryFlow } from "@obsidion/wallet-features/flows/deposit/strandedRecoveryFlow"
-import copy from "@obsidion/wallet-features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal.copy"
+import { openStrandedRecoveryFlow } from "@zkmoney/wallet-features/flows/deposit/strandedRecoveryFlow"
+import copy from "@zkmoney/wallet-features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal.copy"
 import { errorMessage } from "../../../../errors/catalog"
 
 /**

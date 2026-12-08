@@ -3,14 +3,14 @@ import { existsSync, readFileSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { extname, join, normalize } from "node:path"
 import { chromium, type Browser, type Page } from "@playwright/test"
-import { dist } from "@obsidion/generation-v5/check"
+import { dist } from "@zkmoney/generation-v5/check"
 import {
   SOURCE_GENERATION_PROTOCOL,
   type FrozenDepositDescriptor,
   type OxideEnvTuple,
   type SourceGenerationOpenParams,
   type SourceRefundRuntime,
-} from "@obsidion/core/types"
+} from "@zkmoney/core/types"
 import type { SoftwareWebauthnKey } from "../../../../sdk/test/utils/wallet/softwareWebauthn.js"
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -25,7 +25,7 @@ const ISOLATION = {
   "cross-origin-embedder-policy": "require-corp",
 }
 
-const REBUILD = "pnpm --filter @obsidion/generation-v5 build:bundle (or fetch:bundle)"
+const REBUILD = "pnpm --filter @zkmoney/generation-v5 build:bundle (or fetch:bundle)"
 
 /** Stops on a `dist/` that holds no bundle or a bundle of another protocol than this checkout's. */
 function assertBundleProtocol() {

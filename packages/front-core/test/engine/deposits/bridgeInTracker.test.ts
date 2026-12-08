@@ -2,7 +2,7 @@
  * Bridge-ins are followed in the background: the tracker asks the provider about every pending
  * record and saves where it ends, whether or not a view is open.
  */
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import type {

@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/wallet-features",
+  "name": "@zkmoney/wallet-features",
   "version": "0.0.0",
   "private": true,
   "description": "Each wallet domain's view Selectors, screen flows, Tasks, hooks and copy, with no views, DOM or browser globals, so the web and React Native fronts run the same code",
@@ -20,14 +20,14 @@
   },
   "dependencies": {
     "@aztec-labs/aztec.js": "v6.0.0",
-    "@obsidion/core": "workspace:*",
-    "@obsidion/front-core": "workspace:*",
-    "@obsidion/sdk": "workspace:*",
+    "@zkmoney/core": "workspace:*",
+    "@zkmoney/front-core": "workspace:*",
+    "@zkmoney/sdk": "workspace:*",
     "viem": "2.57.1"
   },
   "devDependencies": {
     "@aztec-labs/foundation": "v6.0.0",
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@react-native/metro-babel-transformer": "0.88.1",
     "@types/node": "^22.19.6",
     "@types/react": "^19.1.0",

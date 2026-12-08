@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/xmtp-bot",
+  "name": "@zkmoney/xmtp-bot",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -24,11 +24,11 @@
     "@aztec-labs/pxe": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@noble/hashes": "^1.7.2",
-    "@obsidion/config-client": "workspace:*",
-    "@obsidion/contracts": "workspace:*",
-    "@obsidion/core": "workspace:*",
-    "@obsidion/front-core": "workspace:*",
-    "@obsidion/sdk": "workspace:*",
+    "@zkmoney/config-client": "workspace:*",
+    "@zkmoney/contracts": "workspace:*",
+    "@zkmoney/core": "workspace:*",
+    "@zkmoney/front-core": "workspace:*",
+    "@zkmoney/sdk": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@xmtp/content-type-primitives": "^3.0.0",
@@ -43,7 +43,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^20.11.0",
     "@types/qrcode": "^1.5.5",
     "typescript": "5.7.3",

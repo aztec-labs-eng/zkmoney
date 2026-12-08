@@ -10,12 +10,12 @@ import { chunkRecoveryData } from "@oxide/oxide-lib/withdrawal_recovery_data.js"
 import {
   assertPlainWithdrawalTip,
   decodePlainWithdrawalPayload,
-} from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+} from "@zkmoney/l1-contracts/plain_withdrawal_executor.js"
 import {
   assertStablecoinWithdrawalTip,
   decodeStablecoinWithdrawalPayload,
   type StablecoinWithdrawalPayload,
-} from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
+} from "@zkmoney/l1-contracts/stablecoin_withdrawal_executor.js"
 
 import type { Operation } from "../token/l2_operations.js"
 

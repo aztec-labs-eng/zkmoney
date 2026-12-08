@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "fs"
 import { basename, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { z } from "zod"
-import { type ConfigProfile, formatProfileIssues, parseConfigProfile } from "@obsidion/config-client"
+import { type ConfigProfile, formatProfileIssues, parseConfigProfile } from "@zkmoney/config-client"
 
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 export const DEFAULT_PROFILES_DIR = join(PACKAGE_ROOT, "profiles")

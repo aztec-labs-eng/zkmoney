@@ -5,14 +5,14 @@ import {
   PrimaryGradientButton,
   Spinner,
   TopNavIconButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { Modal } from "../../parts/Modal"
 import { usePickerDismiss } from "../../parts/usePickerDismiss"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { useSession } from "../../../session/session"
-import copy from "@obsidion/wallet-features/deposit/DepositCoinModal/DepositCoinModal.copy"
+import copy from "@zkmoney/wallet-features/deposit/DepositCoinModal/DepositCoinModal.copy"
 import styles from "./DepositCoinModal.module.css"
-import type { DepositTokenOption } from "@obsidion/front-core"
+import type { DepositTokenOption } from "@zkmoney/front-core"
 
 /** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({

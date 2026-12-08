@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ContactRow, PaymentRequest, Transaction } from "@obsidion/front-core/headless"
+import type { ContactRow, PaymentRequest, Transaction } from "@zkmoney/front-core/headless"
 import { holdOrder, recentPeople } from "../../src/contacts/recentPeople"
 
 const addr = (byte: string) => `0x${byte.repeat(32)}`

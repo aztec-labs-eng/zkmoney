@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { OFAC_SDN_LIST_URL } from '@obsidion/watcher-lib/sanctions';
+import { OFAC_SDN_LIST_URL } from '@zkmoney/watcher-lib/sanctions';
 
 import { describe, expect, it } from 'vitest';
 

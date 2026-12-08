@@ -12,7 +12,7 @@ import {
 import type { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import { ExecutionPayload, HashedValues, type Capsule } from "@aztec-labs/stdlib/tx"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
+import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@zkmoney/core/constants"
 import {
   MAX_SPONSORED_CALLS,
   buildIntentCapsule,

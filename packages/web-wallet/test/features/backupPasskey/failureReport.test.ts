@@ -3,17 +3,17 @@
  * ended, and never carries the error's message.
  */
 import { testErrors } from "../../support/errors"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 // Before the report's endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
-import { backupFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { backupFailure } from "@zkmoney/wallet-features/flows/backupPasskey/backupFailure"
 import {
   failureId,
   sendFailureReport,
-} from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
+} from "@zkmoney/wallet-features/flows/backupPasskey/failureReport"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { BACKUP_PASSKEY } from "../../support/backupAdd"

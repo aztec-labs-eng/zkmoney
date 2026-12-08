@@ -1,20 +1,20 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   adapters,
   decodeMultiStepPayload,
   withdrawalRoute,
-} from "@obsidion/l1-contracts/multi_step/index.js"
+} from "@zkmoney/l1-contracts/multi_step/index.js"
 import type {
   CompiledRoute,
   LaneBuilder,
   MultiStepPayload,
   Step,
-} from "@obsidion/l1-contracts/multi_step/index.js"
-import { buildMultiStepWithdrawal } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
-import type { FeePoolCut } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
+} from "@zkmoney/l1-contracts/multi_step/index.js"
+import { buildMultiStepWithdrawal } from "@zkmoney/app-client/executors/multi_step_withdrawal.js"
+import type { FeePoolCut } from "@zkmoney/app-client/executors/multi_step_withdrawal.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { zeroHash } from "viem"
 import type { Address, Hex } from "viem"

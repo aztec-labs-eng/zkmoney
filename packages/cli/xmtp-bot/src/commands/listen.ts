@@ -7,7 +7,7 @@ import { NodeXmtpClient } from "../pipeline/nodeXmtpClient.ts"
 import { buildInboxPipeline } from "../pipeline/mount.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
 import { handleIncomingRequest } from "../autoRespond.ts"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   createCatchUp,
   createMilestones,
@@ -16,7 +16,7 @@ import {
   startRuntime,
   memoryStore,
   transferScanTask,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 export interface ListenOptions {
   tag: string

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
 import {
   deriveDeterministicPaylinkKeys,
   deriveLegacyPaylinkKeys,

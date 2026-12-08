@@ -26,8 +26,8 @@
  */
 
 import { getAddress, isAddress, isAddressEqual, type Address, type Hex } from "viem"
-import { SkyRoute, predictSkyEscrowAddressLocally } from "@obsidion/app-client/sky/sky_savings.js"
-import type { SwapEscrowOutput } from "@obsidion/core/types"
+import { SkyRoute, predictSkyEscrowAddressLocally } from "@zkmoney/app-client/sky/sky_savings.js"
+import type { SwapEscrowOutput } from "@zkmoney/core/types"
 import {
   acrossBridgeEscrowArgs,
   predictAcrossBridgeEscrowAddressLocally,

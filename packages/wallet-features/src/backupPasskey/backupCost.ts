@@ -1,5 +1,5 @@
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { BackupFundingSplit } from "@obsidion/front-core/headless"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import type { BackupFundingSplit } from "@zkmoney/front-core/headless"
 import { toCents } from "../format"
 
 /** What the add takes from the balance, in whole cents. */

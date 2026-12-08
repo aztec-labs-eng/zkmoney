@@ -1,6 +1,6 @@
 /** A ticket registration's speed: what a tap commits, and which decision a ceremony gate keeps. */
-import type { RegistrationSchedule } from "@obsidion/core/types"
-import type { FasterWithdrawal } from "@obsidion/front-core/headless"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
+import type { FasterWithdrawal } from "@zkmoney/front-core/headless"
 import type { WithdrawalSpeed } from "../withdraw/withdrawalSpeed"
 
 /** A tap's commit: the tip, its speed, and the withdrawal fee the split was priced with. */

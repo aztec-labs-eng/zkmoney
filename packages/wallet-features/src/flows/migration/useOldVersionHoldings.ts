@@ -4,8 +4,8 @@ import {
   type BalanceEntry,
   type RecordSet,
   type Session,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import type { metadataRecordStates } from "./metadataRecord"
 import { oldVersionHoldings, oldVersionReads, savedOldSavingsSources } from "./oldVersionBalance"
 import type { UpgradeLockSession } from "./upgradeLock"

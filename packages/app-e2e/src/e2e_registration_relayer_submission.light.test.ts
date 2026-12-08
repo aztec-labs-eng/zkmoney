@@ -8,32 +8,32 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 
-import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
-import { fetchSipaEvents, notifySipaRecipient } from '@obsidion/app-client/sipa_events.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { ErrorsAbi } from '@obsidion/l1-contracts/abis/Errors.js';
-import { ForwardingTableAbi } from '@obsidion/l1-contracts/abis/ForwardingTable.js';
-import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
-import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
-import { getAuthKeys, getBootstrapOwner } from '@obsidion/l1-contracts/account.js';
-import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { deployDepositSubsidy, defaultSweepGasCeilings } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
-import { REGISTRATION_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
+import { broadcastL1Operation } from '@zkmoney/app-client/broadcaster.js';
+import { fetchSipaEvents, notifySipaRecipient } from '@zkmoney/app-client/sipa_events.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { ErrorsAbi } from '@zkmoney/l1-contracts/abis/Errors.js';
+import { ForwardingTableAbi } from '@zkmoney/l1-contracts/abis/ForwardingTable.js';
+import { ISIPAFactoryAbi } from '@zkmoney/l1-contracts/abis/ISIPAFactory.js';
+import { SIPAAbi } from '@zkmoney/l1-contracts/abis/SIPA.js';
+import { getAuthKeys, getBootstrapOwner } from '@zkmoney/l1-contracts/account.js';
+import { getUserRecord } from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { deployDepositSubsidy, defaultSweepGasCeilings } from '@zkmoney/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { REGISTRATION_SWEEP_FEE } from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { deployRegistrationController } from '@zkmoney/l1-contracts/deploy/deploy_registration_controller.js';
 import {
   L1OperationCondition,
   computeL1OperationId,
   encodeL1OperationCalldata,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { readAccountMetadataRegistry, readNameOf, readUserAddress, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
-import { R1_INSTALL_GAS, readR1InstallGas } from '@obsidion/l1-contracts/r1_install.js';
-import { setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
-import { getSipaSweeps } from '@obsidion/l1-contracts/sipa.js';
-import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
-import { buildSipaSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation } from '@obsidion/oxide-relayer/index.js';
-import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { readAccountMetadataRegistry, readNameOf, readUserAddress, updateRegistrationController } from '@zkmoney/l1-contracts/name_registry.js';
+import { R1_INSTALL_GAS, readR1InstallGas } from '@zkmoney/l1-contracts/r1_install.js';
+import { setRegistrationFactory } from '@zkmoney/l1-contracts/registration_controller.js';
+import { getSipaSweeps } from '@zkmoney/l1-contracts/sipa.js';
+import { readSIPAImplementation } from '@zkmoney/l1-contracts/sipa_factory.js';
+import { buildSipaSweepOperation } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
+import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation } from '@zkmoney/oxide-relayer/index.js';
+import { deriveRecoveryCommitment } from '@zkmoney/resolver-lib/resolution.js';
 import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http, zeroAddress } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

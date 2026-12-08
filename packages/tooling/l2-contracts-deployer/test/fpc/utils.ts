@@ -19,15 +19,15 @@ import {
   DepositContract,
   Network,
   NodeContractServiceStorage,
-} from "@obsidion/sdk"
-import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+} from "@zkmoney/sdk"
+import { ObsidionWalletTest } from "@zkmoney/sdk/test"
+import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
   L1_CHAIN_ID,
   L1_RPC_URL,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 

@@ -13,7 +13,7 @@ import {
   type CapacityEligibility,
   type PortalCapacityState,
   type UnknownCapacityPolicy,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
 export type FundingMode = "editable" | "fixed" | "address"

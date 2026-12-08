@@ -1,9 +1,9 @@
 import type { ReactNode } from "react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { useSecondsSince } from "@obsidion/wallet-features/flows/deposit/useSecondsSince"
+import { useSecondsSince } from "@zkmoney/wallet-features/flows/deposit/useSecondsSince"
 import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
-import copy from "@obsidion/wallet-features/deposit/WaitingBlock/WaitingBlock.copy"
+import copy from "@zkmoney/wallet-features/deposit/WaitingBlock/WaitingBlock.copy"
 
 /**
  * A watched address while its deposit is awaited: what it holds, when it was last read, and the

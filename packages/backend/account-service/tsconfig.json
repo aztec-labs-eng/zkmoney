@@ -1,5 +1,5 @@
 {
-  "extends": "@obsidion/lint-config/tsconfig.strict.json",
+  "extends": "@zkmoney/lint-config/tsconfig.strict.json",
   "compilerOptions": {
     "lib": ["ESNext", "DOM"],
     "target": "ESNext",

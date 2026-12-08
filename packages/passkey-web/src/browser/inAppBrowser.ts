@@ -1,4 +1,4 @@
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync } from "@zkmoney/core/errors"
 import { currentDevicePosture } from "./devicePosture.js"
 import { IN_APP_BROWSER_REFUSAL } from "../refusals/refusalCopy.js"
 import {

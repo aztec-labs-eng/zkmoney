@@ -2,8 +2,8 @@
  * The action gate over a session: each action's verdict over the session's state. The policy is
  * `actionGate`, and `openActionGuard` starts an action from a press.
  */
-import type { RailQuery } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import type { RailQuery } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import {
   actionVerdict,
   type ActionState,

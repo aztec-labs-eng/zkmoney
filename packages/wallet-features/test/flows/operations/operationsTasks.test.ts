@@ -4,7 +4,7 @@
  * later is this tab's own. Both wait for the wallet; the proving marks run from the start.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ProvingStage } from "@obsidion/core/types"
+import { ProvingStage } from "@zkmoney/core/types"
 import {
   createOperations,
   createWithdrawals,
@@ -13,7 +13,7 @@ import {
   openDatabase,
   startRuntime,
   type ProvingProgress,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   interruptedSweep,
   operationsSettle,

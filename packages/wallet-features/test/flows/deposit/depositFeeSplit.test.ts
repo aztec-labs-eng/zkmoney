@@ -1,7 +1,7 @@
 /** The fee a deposit's detail lists: a registration's tag price apart, and the fee left. */
 import { describe, expect, it } from "vitest"
-import type { SipaDeposit } from "@obsidion/front-core/headless"
-import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import type { SipaDeposit } from "@zkmoney/front-core/headless"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@zkmoney/core/constants"
 import { selectDepositFeeSplit } from "../../../src/flows/deposit/depositFeeSplit"
 
 const E16 = 10n ** 16n

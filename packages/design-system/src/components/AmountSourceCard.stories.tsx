@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { AmountSourceCard } from "@obsidion/web-ds"
+import { AmountSourceCard } from "@zkmoney/design-system"
 
 const amount = (text: string) => (
   <span style={{ fontFamily: "var(--font-display)", fontSize: 32, fontWeight: 600 }}>{text}</span>

@@ -11,7 +11,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
-import { ClaimFPCContract } from "@obsidion/contracts"
+import { ClaimFPCContract } from "@zkmoney/contracts"
 import {
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,

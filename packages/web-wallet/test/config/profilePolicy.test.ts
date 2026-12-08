@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { describe, expect, it } from "vitest"
 import { assertProfilePolicy, parseNetwork } from "../../src/config/profilePolicy"
 

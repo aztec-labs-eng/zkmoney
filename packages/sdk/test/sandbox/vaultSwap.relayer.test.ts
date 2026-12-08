@@ -13,7 +13,7 @@ import {
   pinnedHoldings,
   pinnedOxideDeployment,
   type ExecutorHolding,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"

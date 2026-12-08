@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS } from "@zkmoney/contracts"
 import {
   deriveDeterministicPaylinkKeys,
   deriveLegacyPaylinkKeys,

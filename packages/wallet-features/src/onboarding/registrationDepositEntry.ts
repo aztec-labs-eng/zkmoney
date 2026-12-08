@@ -7,14 +7,14 @@ import {
   WALLET_TOKEN_SYMBOL,
   tokenDecimalsForNetwork,
   type Network,
-} from "@obsidion/core/constants"
-import type { RegistrationKind, RegistrationSchedule } from "@obsidion/core/types"
+} from "@zkmoney/core/constants"
+import type { RegistrationKind, RegistrationSchedule } from "@zkmoney/core/types"
 import type {
   PendingRegistrationRecord,
   RegistrationDepositRow,
   RegistrationFunding,
   RegistrationTerms,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { usdFigure } from "../format"
 import type { AdmissionRules } from "../registration/admission"
 import {

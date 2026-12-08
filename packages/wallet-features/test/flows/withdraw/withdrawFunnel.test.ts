@@ -4,7 +4,7 @@ import {
   memoryBackend,
   openDatabase,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { reportWithdrawFunnel } from "../../../src/flows/withdraw/withdrawReports"
 
 function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {

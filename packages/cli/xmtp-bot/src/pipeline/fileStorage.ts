@@ -7,7 +7,7 @@ import {
   type DatabaseBackend,
   type Op,
   selectRange,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { ResolvedConfig } from "../config.ts"
 
 /** A `DatabaseBackend` over a JSON map whose `apply` saves the file before memory takes it. */

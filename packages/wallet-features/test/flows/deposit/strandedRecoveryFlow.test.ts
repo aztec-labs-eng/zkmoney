@@ -2,8 +2,8 @@
 /** The Settings recovery's check: what it found or why it failed, once at a time, and nothing after the modal closed. */
 import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionZeroDataError, HttpRequestError, type Address } from "viem"
-import { WalletError } from "@obsidion/core/errors"
-import { memoryStore, type SipaDeposit } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import { memoryStore, type SipaDeposit } from "@zkmoney/front-core/headless"
 import { openStrandedRecoveryFlow } from "../../../src/flows/deposit/strandedRecoveryFlow"
 import type { StrandedSession, StrandedToken } from "../../../src/flows/deposit/strandedToken"
 

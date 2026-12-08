@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The engine's page, built from its platform alone: no DOM is in reach of this suite. */
-import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import { Network } from "@zkmoney/sdk"
 import { expect, it, vi } from "vitest"
 import { openPage, type WalletPlatform } from "../../../src/engine/page/page"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"

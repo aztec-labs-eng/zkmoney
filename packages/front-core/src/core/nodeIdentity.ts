@@ -5,10 +5,10 @@
  */
 
 import type { NodeInfo } from "@aztec-labs/stdlib/contract"
-import type { ChainIdentity } from "@obsidion/core/types"
+import type { ChainIdentity } from "@zkmoney/core/types"
 import { WalletError } from "../engine/errors"
 
-export { L1IdentityUnavailableError, PortalIdentityMismatchError } from "@obsidion/sdk"
+export { L1IdentityUnavailableError, PortalIdentityMismatchError } from "@zkmoney/sdk"
 
 export type NodeIdentityField = keyof ChainIdentity
 

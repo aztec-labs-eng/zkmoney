@@ -7,13 +7,13 @@ import type { Logger } from '@aztec-labs/foundation/log';
 import { PortalFactory as BridgePortalFactory } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
 import { ProverSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
 
-import { PlainWithdrawalSubsidyAbi, StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { deployDepositSubsidy, defaultSweepGasCeilings } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { deployPlainWithdrawalExecutor } from '@obsidion/l1-contracts/deploy/deploy_plain_withdrawal_executor.js';
-import { type SIPAFactories } from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
-import { deployStablecoinWithdrawalExecutor } from '@obsidion/l1-contracts/deploy/deploy_stablecoin_withdrawal_executor.js';
-import { deployStablecoinWithdrawalSubsidy } from '@obsidion/l1-contracts/deploy/deploy_stablecoin_withdrawal_subsidy.js';
+import { PlainWithdrawalSubsidyAbi, StablecoinWithdrawalSubsidyAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { deployDepositSubsidy, defaultSweepGasCeilings } from '@zkmoney/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { deployPlainWithdrawalExecutor } from '@zkmoney/l1-contracts/deploy/deploy_plain_withdrawal_executor.js';
+import { type SIPAFactories } from '@zkmoney/l1-contracts/deploy/deploy_sipa_factory.js';
+import { deployStablecoinWithdrawalExecutor } from '@zkmoney/l1-contracts/deploy/deploy_stablecoin_withdrawal_executor.js';
+import { deployStablecoinWithdrawalSubsidy } from '@zkmoney/l1-contracts/deploy/deploy_stablecoin_withdrawal_subsidy.js';
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import type { AppRollupRoot } from '../rollup/rollup_setup.js';

@@ -1,5 +1,5 @@
 import { readdirSync } from "node:fs"
-import { migrated } from "@obsidion/lint-config"
+import { migrated } from "@zkmoney/lint-config"
 
 const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
@@ -88,7 +88,7 @@ const REACT = [
   { regex: folder("react"), message: "Only src/react/ imports src/react/." },
 ]
 const SELF = {
-  regex: "^@obsidion/front-core(/.*)?$",
+  regex: "^@zkmoney/front-core(/.*)?$",
   message: "Import front-core's own files by path.",
 }
 const IMAGES = [

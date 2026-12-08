@@ -88,7 +88,7 @@ The deployment planner (`planDeployment`) has a page of its own:
 Outside the boundary rule, recorded here so every patch is in one place.
 
 - **What**: EIP-3607 (refuse a transaction whose sender has code) skips the senders
-  `vm.contractSendersAllowed` names. `@obsidion/l1-sim` sets it to its impersonated accounts, as
+  `vm.contractSendersAllowed` names. `@zkmoney/l1-sim` sets it to its impersonated accounts, as
   anvil exempts them, and to every caller for `eth_call`, as geth does.
 - **Test**: `packages/sdk/test/services/passkeyRotation.sandbox.test.ts` and the other light-node
   suites that send from a contract account.
@@ -113,7 +113,7 @@ Not a patch, but the same boundary rule applies, so the copies are recorded here
 - **What**: `packages/sdk/src/utils/waitForTx.ts` is aztec.js's `waitForTx`, and
   `waitForRegistrationMessage` in `packages/sdk/src/services/name/registrationMessage.ts` is its
   `waitForL1ToL2MessageReady` at the latest tip. Each copy waits between reads on the page's
-  `Pace` (`@obsidion/core/cadence`) where aztec.js calls its own `sleep`, and marks the pace
+  `Pace` (`@zkmoney/core/cadence`) where aztec.js calls its own `sleep`, and marks the pace
   before each read, so a wake that comes during the read ends the wait after it. Everything else is
   aztec.js's: the options and their defaults, the order of the status checks, the grace for
   DROPPED receipts, and the errors. The receipt read decides whether a send is mined, dropped or

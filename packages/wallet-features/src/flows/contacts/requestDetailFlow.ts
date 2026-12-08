@@ -2,14 +2,14 @@
  * The request detail sheet's flow: it loads the request's row once per open, and runs the cancel
  * chain (confirm, local flip, "Request cancelled", then close).
  */
-import { toFailure } from "@obsidion/core/errors"
+import { toFailure } from "@zkmoney/core/errors"
 import {
   clockPasses,
   memoryStore,
   type Page,
   type PaymentRequest,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import { cancelRequestById } from "./requestActions"
 import {

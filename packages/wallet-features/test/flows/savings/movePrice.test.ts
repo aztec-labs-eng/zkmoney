@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   memoryStore,
   MOVE_QUOTE_STALE_MS,
@@ -7,7 +7,7 @@ import {
   WalletError,
   type MoveDirection,
   type MoveQuote,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { movePrices, type MovePriceRequest } from "../../../src/flows/savings/movePrice"
 

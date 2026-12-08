@@ -1,7 +1,7 @@
 // Wallet-side profile boot: obtain the document (live; the build's baked snapshot when the server
 // is unreachable or the consumer forces it), verify identity, resolve the version `current` names.
 
-import type { ContractServiceConfig, SourceArtifactManifest } from "@obsidion/core/types"
+import type { ContractServiceConfig, SourceArtifactManifest } from "@zkmoney/core/types"
 import {
   ConfigProfileError,
   type ConfigProfileErrorCode,

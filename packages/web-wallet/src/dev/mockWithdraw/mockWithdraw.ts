@@ -5,7 +5,7 @@
  */
 import { formatUnits, parseUnits } from "viem"
 import type { Address, Hex } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import {
   ACROSS_INPUT_DECIMALS,
   WalletError,
@@ -18,10 +18,10 @@ import {
   type LoadFasterWithdrawal,
   type SwapQuote,
   type Page,
-} from "@obsidion/front-core"
-import type { BridgeOutToken } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { BridgeOutToken } from "@zkmoney/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
+import type { PageLoaders } from "@zkmoney/wallet-features/flows/pageChain"
 import { delay } from "../delay"
 import {
   ACROSS_INPUT_TO_DAI,
@@ -29,15 +29,15 @@ import {
   bridgeOutDecimals,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { ETHERFI_PROVIDER, type L1AddressActivity } from "@obsidion/front-core"
-import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
-import type { FreshQuote } from "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
-import type { WithdrawStep } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
-import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
-import type { WithdrawSent } from "@obsidion/wallet-features/flows/withdraw/withdrawTransition"
-import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+} from "@zkmoney/wallet-features/flows/withdraw/bridgeOutQuote"
+import { ETHERFI_PROVIDER, type L1AddressActivity } from "@zkmoney/front-core"
+import { ETHERFI_CONTACT_NAME } from "@zkmoney/wallet-features/flows/withdraw/etherfiContact"
+import type { FreshQuote } from "@zkmoney/wallet-features/flows/withdraw/freshAddressGateway"
+import type { WithdrawStep } from "@zkmoney/wallet-features/flows/withdraw/withdrawQuoteView"
+import type { WithdrawStart } from "@zkmoney/wallet-features/flows/withdraw/withdrawStart"
+import type { WithdrawSent } from "@zkmoney/wallet-features/flows/withdraw/withdrawTransition"
+import type { WithdrawStage } from "@zkmoney/wallet-features/flows/withdraw/withdrawGateway"
+import type { WithdrawalReceiveAsset } from "@zkmoney/wallet-features/withdraw/withdrawAssets"
 import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE } from "../demoFixtures"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"

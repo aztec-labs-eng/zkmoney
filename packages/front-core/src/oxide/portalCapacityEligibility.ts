@@ -5,7 +5,7 @@
  * A capacity read reserves nothing. `fits` means the amount fits the observed capacity, not that a later deposit
  * will be processed without waiting.
  */
-import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+import type { PortalCapacitySnapshot } from "@zkmoney/sdk"
 import {
   DEFAULT_PORTAL_CAPACITY_POLICY,
   type CapacityUnsupportedReason,

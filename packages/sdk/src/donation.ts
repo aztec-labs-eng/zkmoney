@@ -1,4 +1,4 @@
-// `@obsidion/sdk/donation`: a donation link's query and total, with no Aztec client or contract artifacts.
+// `@zkmoney/sdk/donation`: a donation link's query and total, with no Aztec client or contract artifacts.
 
 export {
   donationSource,

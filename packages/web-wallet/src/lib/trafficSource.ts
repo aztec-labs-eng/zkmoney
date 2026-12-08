@@ -1,5 +1,5 @@
-import { bestEffortSync } from "@obsidion/core/errors"
-import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey-web"
+import { bestEffortSync } from "@zkmoney/core/errors"
+import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@zkmoney/passkey-web"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
 /**

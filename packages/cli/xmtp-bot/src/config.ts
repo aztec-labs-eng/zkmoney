@@ -4,9 +4,9 @@ import {
   resolveVersion,
   toContractServiceConfig,
   type ConfigProfile,
-} from "@obsidion/config-client"
-import type { ContractServiceConfig, OxideEnvProfile } from "@obsidion/core/types"
-import { Network } from "@obsidion/sdk"
+} from "@zkmoney/config-client"
+import type { ContractServiceConfig, OxideEnvProfile } from "@zkmoney/core/types"
+import { Network } from "@zkmoney/sdk"
 import { z } from "zod"
 
 export const XMTP_ENVS = ["dev", "production", "local"] as const

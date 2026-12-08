@@ -21,7 +21,7 @@ import {
   registrationInbox,
   type ClaimFpcGateWitness,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
 import { registrationKeyProof } from "../../oxide/metadataMigrationBinding"
 import type { OnboardingKeys } from "../registration/onboardingKeys"

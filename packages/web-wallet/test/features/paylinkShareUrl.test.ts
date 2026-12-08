@@ -2,11 +2,11 @@
 /** A link is shared as its short form: a paylink when it carries a seed, a request by its key. */
 import { testErrors } from "../support/errors"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { decodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"
+import { decodeLinkFragment, encodePaylinkInline, LinkKind } from "@zkmoney/sdk"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { browserHost } from "../../src/app/browserHost"
 import { currentSession } from "../../src/session/currentSession"
-import { paylinkRowShareUrl, shortRequestUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { paylinkRowShareUrl, shortRequestUrl } from "@zkmoney/wallet-features/flows/shortLinks"
 import { defaultConfig } from "../support/page"
 import { testAnalytics } from "../support/analytics"
 

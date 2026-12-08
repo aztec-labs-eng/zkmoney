@@ -2,9 +2,9 @@ import type {
   BackupRotationRecord,
   RerootCheckpoints,
   StoredRecoveryMetadata,
-} from "@obsidion/front-core/headless"
-import { WalletError } from "@obsidion/front-core/headless"
-import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { WalletError } from "@zkmoney/front-core/headless"
+import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@zkmoney/sdk"
 
 /** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */
 export const sessionChanged = () => new WalletError("aborted", "the session changed")

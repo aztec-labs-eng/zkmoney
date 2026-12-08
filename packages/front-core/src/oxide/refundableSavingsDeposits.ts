@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { FrozenDepositDescriptor, SourceSavingsMove } from "@obsidion/core/types"
-import { chunkedContractEvents } from "@obsidion/sdk"
+import type { FrozenDepositDescriptor, SourceSavingsMove } from "@zkmoney/core/types"
+import { chunkedContractEvents } from "@zkmoney/sdk"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import type { Address, GetContractEventsReturnType, Hex, PublicClient } from "viem"

@@ -45,23 +45,23 @@ describe("wallet-features lint", () => {
     ],
     [
       "the web design system",
-      'import { Button } from "@obsidion/web-ds"\n\nexport const button = Button\n',
+      'import { Button } from "@zkmoney/design-system"\n\nexport const button = Button\n',
     ],
     [
       "front-core's root",
-      'import { memoryStore } from "@obsidion/front-core"\n\nexport const store = memoryStore\n',
+      'import { memoryStore } from "@zkmoney/front-core"\n\nexport const store = memoryStore\n',
     ],
     [
       "front-core's ./react",
-      'import { useStore } from "@obsidion/front-core/react"\n\nexport const hook = useStore\n',
+      'import { useStore } from "@zkmoney/front-core/react"\n\nexport const hook = useStore\n',
     ],
     [
       "front-core's ./assets",
-      'import * as assets from "@obsidion/front-core/assets"\n\nexport const all = assets\n',
+      'import * as assets from "@zkmoney/front-core/assets"\n\nexport const all = assets\n',
     ],
     [
       "its own package name",
-      'import { selectOther } from "@obsidion/wallet-features/demo/selectOther"\n\nexport const other = selectOther\n',
+      'import { selectOther } from "@zkmoney/wallet-features/demo/selectOther"\n\nexport const other = selectOther\n',
     ],
     [
       "a barrel by its index",
@@ -78,11 +78,11 @@ describe("wallet-features lint", () => {
   it.each([
     [
       "front-core's ./headless",
-      'import { memoryStore } from "@obsidion/front-core/headless"\n\nexport const store = memoryStore\n',
+      'import { memoryStore } from "@zkmoney/front-core/headless"\n\nexport const store = memoryStore\n',
     ],
     [
       "the SDK",
-      'import { PaylinkService } from "@obsidion/sdk"\n\nexport const service = PaylinkService\n',
+      'import { PaylinkService } from "@zkmoney/sdk"\n\nexport const service = PaylinkService\n',
     ],
     [
       "src/flows/",
@@ -100,11 +100,11 @@ describe("wallet-features lint", () => {
   it.each([
     [
       "front-core's ./headless",
-      'import type { ReadonlyStore } from "@obsidion/front-core/headless"\n\nexport type Store = ReadonlyStore<number>\n',
+      'import type { ReadonlyStore } from "@zkmoney/front-core/headless"\n\nexport type Store = ReadonlyStore<number>\n',
     ],
     [
       "the SDK",
-      'import type { PaylinkService } from "@obsidion/sdk"\n\nexport type Service = PaylinkService\n',
+      'import type { PaylinkService } from "@zkmoney/sdk"\n\nexport type Service = PaylinkService\n',
     ],
     [
       "src/flows/",
@@ -117,14 +117,14 @@ describe("wallet-features lint", () => {
 
   it("still rejects a type import of front-core's root outside src/flows/", async () => {
     const code =
-      'import type { ReadonlyStore } from "@obsidion/front-core"\n\nexport type Store = ReadonlyStore<number>\n'
+      'import type { ReadonlyStore } from "@zkmoney/front-core"\n\nexport type Store = ReadonlyStore<number>\n'
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
   })
 
   it("accepts a value import of front-core's ./headless, the SDK and viem in src/flows/", async () => {
     const code = [
-      'import { memoryStore } from "@obsidion/front-core/headless"',
-      'import { PaylinkService } from "@obsidion/sdk"',
+      'import { memoryStore } from "@zkmoney/front-core/headless"',
+      'import { PaylinkService } from "@zkmoney/sdk"',
       'import { formatUnits } from "viem"',
       "",
       "export const parts = { memoryStore, PaylinkService, formatUnits }",
@@ -135,7 +135,7 @@ describe("wallet-features lint", () => {
 
   it("rejects an import of front-core's root in src/flows/", async () => {
     const code =
-      'import { memoryStore } from "@obsidion/front-core"\n\nexport const store = memoryStore\n'
+      'import { memoryStore } from "@zkmoney/front-core"\n\nexport const store = memoryStore\n'
     expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toContain(IMPORT)
   })
 
@@ -143,7 +143,7 @@ describe("wallet-features lint", () => {
     ["react", 'import { useMemo } from "react"\n\nexport const memo = useMemo\n'],
     [
       "front-core's ./react",
-      'import { useStore } from "@obsidion/front-core/react"\n\nexport const read = useStore\n',
+      'import { useStore } from "@zkmoney/front-core/react"\n\nexport const read = useStore\n',
     ],
   ])("rejects an import of %s in a flow or a Task, which is not a hook file", async (_, code) => {
     expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toContain(IMPORT)
@@ -156,8 +156,8 @@ describe("wallet-features lint", () => {
 
   it("accepts a hook over react and front-core's ./react in a hook file in src/flows/", async () => {
     const code = [
-      'import type { Session } from "@obsidion/front-core/headless"',
-      'import { useStore } from "@obsidion/front-core/react"',
+      'import type { Session } from "@zkmoney/front-core/headless"',
+      'import { useStore } from "@zkmoney/front-core/react"',
       'import { useMemo } from "react"',
       "",
       'export function useDemo({ page }: Pick<Session, "page">): number {',
@@ -177,11 +177,11 @@ describe("wallet-features lint", () => {
     ["react-native", 'import { Platform } from "react-native"\n\nexport const os = Platform.OS\n'],
     [
       "the web design system",
-      'import { Button } from "@obsidion/web-ds"\n\nexport const button = Button\n',
+      'import { Button } from "@zkmoney/design-system"\n\nexport const button = Button\n',
     ],
     [
       "front-core's ./assets",
-      'import * as assets from "@obsidion/front-core/assets"\n\nexport const all = assets\n',
+      'import * as assets from "@zkmoney/front-core/assets"\n\nexport const all = assets\n',
     ],
   ])("rejects an import of %s in src/flows/", async (_, code) => {
     expect(await rulesFor("src/flows/demo/useDemo.ts", code)).toContain(IMPORT)
@@ -202,13 +202,13 @@ describe("wallet-features lint", () => {
   })
 
   it.each([
-    ["front-core's ./react", 'export const load = () => import("@obsidion/front-core/react")\n'],
+    ["front-core's ./react", 'export const load = () => import("@zkmoney/front-core/react")\n'],
     ["react", 'export const load = () => import("react")\n'],
     ["react, named by a template literal", "export const load = () => import(`react`)\n"],
     ["a barrel", 'export const load = () => import("./other/index")\n'],
     [
       "front-core's root as a type",
-      'export type Store = import("@obsidion/front-core").ReadonlyStore<number>\n',
+      'export type Store = import("@zkmoney/front-core").ReadonlyStore<number>\n',
     ],
   ])("rejects a dynamic import of %s", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(DYNAMIC)
@@ -217,21 +217,21 @@ describe("wallet-features lint", () => {
   it.each([
     [
       "front-core's ./headless",
-      'export const load = () => import("@obsidion/front-core/headless")\n',
+      'export const load = () => import("@zkmoney/front-core/headless")\n',
     ],
-    ["the SDK", 'export const load = () => import("@obsidion/sdk")\n'],
+    ["the SDK", 'export const load = () => import("@zkmoney/sdk")\n'],
     ["viem", 'export const load = () => import("viem")\n'],
   ])("rejects a dynamic import of %s outside src/flows/", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(DYNAMIC)
   })
 
   it("accepts the SDK as an import() type outside src/flows/", async () => {
-    const code = 'export type Service = import("@obsidion/sdk").PaylinkService\n'
+    const code = 'export type Service = import("@zkmoney/sdk").PaylinkService\n'
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toEqual([])
   })
 
   it("accepts a dynamic import of front-core's ./headless in src/flows/", async () => {
-    const code = 'export const load = () => import("@obsidion/front-core/headless")\n'
+    const code = 'export const load = () => import("@zkmoney/front-core/headless")\n'
     expect(await rulesFor("src/flows/demo/demoTask.ts", code)).toEqual([])
   })
 
@@ -280,7 +280,7 @@ describe("wallet-features lint", () => {
 
   it("accepts a Selector over its domain's files and front-core's ./headless", async () => {
     const code = [
-      'import type { ReadonlyStore } from "@obsidion/front-core/headless"',
+      'import type { ReadonlyStore } from "@zkmoney/front-core/headless"',
       'import { selectOther } from "./selectOther"',
       "",
       "export function selectDemo(store: ReadonlyStore<number>, now: number) {",

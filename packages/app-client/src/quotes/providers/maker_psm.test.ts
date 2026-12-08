@@ -1,4 +1,4 @@
-import { DAI, LITE_PSM, USDC, USDS, USDS_PSM } from '@obsidion/l1-contracts/multi_step/test_fixtures.js';
+import { DAI, LITE_PSM, USDC, USDS, USDS_PSM } from '@zkmoney/l1-contracts/multi_step/test_fixtures.js';
 
 import { describe, expect, it } from 'vitest';
 

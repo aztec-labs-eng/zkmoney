@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { NextSteps } from "@obsidion/web-ds"
+import { NextSteps } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/NextSteps",

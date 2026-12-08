@@ -1,4 +1,4 @@
-import type { BridgeOutProviderId } from "@obsidion/sdk"
+import type { BridgeOutProviderId } from "@zkmoney/sdk"
 import type { Address, Hex } from "viem"
 import type { BridgeInStatus } from "../crossChain/types"
 

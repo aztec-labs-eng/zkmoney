@@ -1,6 +1,6 @@
 import { z } from "zod"
-import type { OxideDeployment } from "@obsidion/core/oxide"
-import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
+import type { OxideDeployment } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple, OxideFeature } from "@zkmoney/core/types"
 import { assetSymbol, httpUrl, l1Address, nonEmpty, tokenLabel } from "../../fields.js"
 import {
   defineFeature,

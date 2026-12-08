@@ -9,20 +9,20 @@ import {
   accountPersonalSignHash,
   deployAccount,
   predictAccountAddressLocally,
-} from '@obsidion/l1-contracts/account.js';
-import { type UserRecordArg } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { CANONICAL_ENTRY_POINT_V08, getAccountNonce, getUserOpHash } from '@obsidion/l1-contracts/entrypoint.js';
+} from '@zkmoney/l1-contracts/account.js';
+import { type UserRecordArg } from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { CANONICAL_ENTRY_POINT_V08, getAccountNonce, getUserOpHash } from '@zkmoney/l1-contracts/entrypoint.js';
 import {
   EMPTY_SIGNED_TERMS,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   encodeRegistrationRecord,
-} from '@obsidion/l1-contracts/intent.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { claimName, signDomainAuth, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
-import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
-import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
-import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+} from '@zkmoney/l1-contracts/intent.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { claimName, signDomainAuth, updateRegistrationController } from '@zkmoney/l1-contracts/name_registry.js';
+import { buildR1InstallUserOp } from '@zkmoney/l1-contracts/r1_install.js';
+import { predictSIPA } from '@zkmoney/l1-contracts/sipa_factory.js';
+import { buildSipaDeployAndSweepOperation } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 import {
   type Address,
   type Hex,

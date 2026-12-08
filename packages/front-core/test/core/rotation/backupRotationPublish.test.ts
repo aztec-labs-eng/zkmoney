@@ -1,4 +1,4 @@
-import { BackupSetConflictError } from "@obsidion/sdk"
+import { BackupSetConflictError } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   fundRotation,

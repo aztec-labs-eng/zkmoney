@@ -8,7 +8,7 @@
  * finds its moves. Remove when no supported build older than the one that writes `acct/moves` v1
  * remains and the rollup migration (ZKM-1625) reads no retired database.
  */
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
 import type { Address, Hex } from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { Database } from "../engine/store/database"

@@ -1,10 +1,10 @@
 // @vitest-environment node
 /** A deployment's withdrawal executor: read once per session, checked against the portal. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
 import { mainnet } from "viem/chains"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { withdrawalExecutor } from "../../../src/engine/withdrawals/withdrawalFee"
 import { withdrawalReads } from "../../../src/engine/withdrawals/executorReads"
 import { l1PublicClient } from "../../../src/engine/page/pageChain"

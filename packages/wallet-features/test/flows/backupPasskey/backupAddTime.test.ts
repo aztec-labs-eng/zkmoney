@@ -12,8 +12,8 @@ import {
   fixed,
   memoryStore,
   queries,
-} from "@obsidion/front-core/headless"
-import { createPace } from "@obsidion/core/cadence"
+} from "@zkmoney/front-core/headless"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   backupAddReleases,
   fundingBlock,

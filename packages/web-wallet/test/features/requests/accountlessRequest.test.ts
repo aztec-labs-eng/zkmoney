@@ -1,19 +1,19 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import type { RegistryTagResolution, RequestInlinePacket } from "@zkmoney/front-core"
 import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
   encodeErrorResult,
   type PublicClient,
 } from "viem"
-import { SIPAResolverAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { SipaNameUndepositableError } from "@obsidion/sdk"
+import { SIPAResolverAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { SipaNameUndepositableError } from "@zkmoney/sdk"
 import {
   linkDeployment,
   MISMATCH_REASON_TIMEOUT_MS,
   resolveAccountlessRequest,
-} from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+} from "@zkmoney/wallet-features/flows/requests/accountlessRequest"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
@@ -28,8 +28,8 @@ const HEAD = 500n
 const resolveSipaAddressMock = vi.fn(async (..._args: unknown[]) => CCIP_SIPA)
 const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => FEE)
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   resolveSipaAddress: (...args: unknown[]) => resolveSipaAddressMock(...args),
   readDepositFee: (...args: unknown[]) => readDepositFeeMock(...args),
   readDepositSIPAImplementation: async () => IMPLEMENTATION,

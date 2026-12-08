@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { loadOxideTupleForDeploy } from "../src/oxideEnv.js"
 import { manifestOxideProvenance } from "../src/manifestSlice.js"
 

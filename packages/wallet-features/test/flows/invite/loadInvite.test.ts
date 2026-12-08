@@ -1,8 +1,8 @@
 /** The invite read: the code and whether a referral is credited. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createPace } from "@obsidion/core/cadence"
-import { memoryStore, queries, type QueryEntry } from "@obsidion/front-core/headless"
+import { createPace } from "@zkmoney/core/cadence"
+import { memoryStore, queries, type QueryEntry } from "@zkmoney/front-core/headless"
 import {
   INVITE_POLL_MS,
   loadInvite,

@@ -1,8 +1,8 @@
 import { useCallback } from "react"
 import type { Address } from "viem"
-import { isUserLabel } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import type { Contact, RecordSet, SavedL1Wallet } from "@obsidion/front-core"
+import { isUserLabel } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import type { Contact, RecordSet, SavedL1Wallet } from "@zkmoney/front-core"
 import { contactBook } from "./contacts"
 import { useSession } from "./session"
 

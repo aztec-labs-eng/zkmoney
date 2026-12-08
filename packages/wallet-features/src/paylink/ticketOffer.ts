@@ -1,4 +1,4 @@
-import type { GoldenTicketOffer, QueryState } from "@obsidion/front-core/headless"
+import type { GoldenTicketOffer, QueryState } from "@zkmoney/front-core/headless"
 
 /**
  * The offer a view shows: none while it is read again or after a failed re-read, so a stale read

@@ -12,8 +12,8 @@ import {
   type PageChainCore,
   type RefundedMoves,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
-import { OxidePortalAbi } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { OxidePortalAbi } from "@zkmoney/sdk"
 
 type AccountStorage = WalletPlatform["storage"]["account"]
 

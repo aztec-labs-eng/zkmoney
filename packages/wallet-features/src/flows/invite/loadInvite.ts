@@ -4,7 +4,7 @@ import {
   type Page,
   type QueryEntry,
   type QueryFactory,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** How often a shown invite is read again, until a referral is credited. */
 export const INVITE_POLL_MS = 60_000

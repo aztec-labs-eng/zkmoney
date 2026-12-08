@@ -1,27 +1,27 @@
-# @obsidion/sdk
+# @zkmoney/sdk
 
 ## What belongs here
 
 Direct contract interaction. Anything that calls `contract.methods.doFunc()` against a deployed
 instance, models types around on-chain values, drives account-contract interaction (entrypoints,
-nullifiers, witness derivation), or deploys contracts. Re-exports from `@obsidion/contracts` (and
-therefore `@obsidion/core`) for backward compatibility.
+nullifiers, witness derivation), or deploys contracts. Re-exports from `@zkmoney/contracts` (and
+therefore `@zkmoney/core`) for backward compatibility.
 
 **Calling an Aztec NODE is NOT contract interaction.** A `createAztecNodeClient`
 
 - `node.getBlockNumber()` call hits the node's RPC, not a contract. Code that does only that and
-  then runs business logic belongs in `@obsidion/front-core` when it is one of the engine's building
-  blocks, and in `@obsidion/wallet-features` when it combines them, however many features use it.
+  then runs business logic belongs in `@zkmoney/front-core` when it is one of the engine's building
+  blocks, and in `@zkmoney/wallet-features` when it combines them, however many features use it.
   The line is: contract method calls earn you sdk; node RPC alone does not.
 
 What does NOT belong here:
 
 - Storage classes, HTTP services, in-memory aggregators, persistence-layer code and the **Runtime**
-  → `@obsidion/front-core`. All current storage classes live in front-core; this package no longer
+  → `@zkmoney/front-core`. All current storage classes live in front-core; this package no longer
   hosts persistence.
-- A screen flow or a **Task**, however many features use it → `@obsidion/wallet-features`.
+- A screen flow or a **Task**, however many features use it → `@zkmoney/wallet-features`.
 - Browser-only runtime adapters → `web-wallet/src/`.
-- Noir source or codegen pipeline → `@obsidion/contracts`.
+- Noir source or codegen pipeline → `@zkmoney/contracts`.
 
 ### Run Tests
 

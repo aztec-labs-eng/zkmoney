@@ -1,4 +1,4 @@
-import { holdingCatalog } from "@obsidion/core/oxide"
+import { holdingCatalog } from "@zkmoney/core/oxide"
 import type { ChainReads } from "../../oxide/chainReads"
 import { bestEffort } from "../errors"
 import type { QueryEntry, QueryFactory } from "../runtime/query"

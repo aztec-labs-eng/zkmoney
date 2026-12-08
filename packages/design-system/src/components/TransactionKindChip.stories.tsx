@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { TransactionKindChip } from "@obsidion/web-ds"
+import { TransactionKindChip } from "@zkmoney/design-system"
 
 const meta = {
   title: "Status & Feedback/TransactionKindChip",

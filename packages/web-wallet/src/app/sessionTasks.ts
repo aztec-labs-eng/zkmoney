@@ -3,10 +3,10 @@
  * web has and the parts it types itself. `openSession` takes it through its deps, so `session/`
  * imports no feature.
  */
-import { WalletError } from "@obsidion/core/errors"
-import type { MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"
-import { sessionFront, type FrontPorts } from "@obsidion/wallet-features/flows/sessionFront"
-import type { SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import { WalletError } from "@zkmoney/core/errors"
+import type { MessagingPort } from "@zkmoney/wallet-features/flows/contacts/inbox"
+import { sessionFront, type FrontPorts } from "@zkmoney/wallet-features/flows/sessionFront"
+import type { SessionFront } from "@zkmoney/wallet-features/flows/sessionTasks"
 import type { DemoMode } from "../dev/demoFlag"
 import { contractAddresses } from "../session/contractAddresses"
 import { signedInAccount } from "../session/session"

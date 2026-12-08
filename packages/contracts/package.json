@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/contracts",
+  "name": "@zkmoney/contracts",
   "version": "1.0.0",
   "main": "./dist/index.js",
   "author": "porco",
@@ -28,10 +28,10 @@
     "@aztec-labs/pxe": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@aztec-labs/wallet-sdk": "v6.0.0",
-    "@obsidion/core": "workspace:*"
+    "@zkmoney/core": "workspace:*"
   },
   "devDependencies": {
-    "@obsidion/oxide-build": "workspace:*",
+    "@zkmoney/oxide-build": "workspace:*",
     "@types/node": "^18.7.23",
     "@vitest/coverage-v8": "^4.1.12",
     "tsx": "^4.7.0",

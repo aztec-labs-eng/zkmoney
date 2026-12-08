@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { KeyStatusRow, SheetCard } from "@obsidion/web-ds"
+import { KeyStatusRow, SheetCard } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/KeyStatusRow",

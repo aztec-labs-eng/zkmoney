@@ -3,7 +3,7 @@
  * grounds, what each promises, and what it says when one lands.
  */
 import { testErrors } from "../../support/errors"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
@@ -14,12 +14,12 @@ import {
   type MoveRecord,
   type WithdrawalRecord,
   type Session,
-} from "@obsidion/front-core"
-import { ScreeningProvider } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { ScreeningProvider } from "@zkmoney/front-core/react"
 import {
   l1ExitChannel,
   type MoveSendWatch,
-} from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
+} from "@zkmoney/wallet-features/flows/withdraw/swapRecovery"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { moveRecord } from "../../support/moves"
 import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
@@ -44,13 +44,13 @@ vi.mock("../../../src/session/useL1Wallet", () => ({
 }))
 vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@obsidion/wallet-features/flows/withdraw/swapRecovery")
+    typeof import("@zkmoney/wallet-features/flows/withdraw/swapRecovery")
   >()),
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label}

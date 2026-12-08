@@ -2,7 +2,7 @@
 import { act } from "react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, expect, it } from "vitest"
-import { fixed, memoryStore } from "@obsidion/front-core"
+import { fixed, memoryStore } from "@zkmoney/front-core"
 import { AssetGate } from "../../src/App"
 import { activeNamespace, namespaceOf } from "../../src/session/session"
 import { PxeBootProvider } from "../../src/ui/shell/PxeBoot/PxeBoot"

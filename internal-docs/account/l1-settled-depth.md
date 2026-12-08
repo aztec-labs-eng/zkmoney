@@ -10,7 +10,7 @@ finality.
 
 ## The rule
 
-`L1_SETTLED_DEPTH` in `@obsidion/core/constants` is 1. The backup add counts an Ethereum event once
+`L1_SETTLED_DEPTH` in `@zkmoney/core/constants` is 1. The backup add counts an Ethereum event once
 its block is at least one block behind the latest block and the block's hash still matches: the
 sweep of the deposit address, the install of the new key, a funding's release on the portal, and a
 recovery. The sdk's `settledBlockNumber` derives the block number, the wallet reads the block in

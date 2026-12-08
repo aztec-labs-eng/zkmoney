@@ -1,5 +1,5 @@
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { OxideManifestValidationError } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { OxideManifestValidationError } from "@zkmoney/core/oxide"
 import {
   ContractService,
   type ContractServiceFactory,
@@ -7,7 +7,7 @@ import {
   type IContractServiceStorage,
   Network,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { logger } from "../../utils/logger"
 import { bestEffort, WalletError } from "../errors"
 import { service, type Backoff, type Service } from "./service"

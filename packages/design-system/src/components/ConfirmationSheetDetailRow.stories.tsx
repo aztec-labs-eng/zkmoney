@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
+import { ConfirmationSheetDetailRow } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/ConfirmationSheetDetailRow",

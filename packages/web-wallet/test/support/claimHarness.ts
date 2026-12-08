@@ -6,9 +6,9 @@ import {
   createRegistrationRecovery,
   type Session,
   makeRegistrationDepositSeeder,
-} from "@obsidion/front-core"
-import type { ClaimDeps } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
-import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
+} from "@zkmoney/front-core"
+import type { ClaimDeps } from "@zkmoney/wallet-features/flows/onboarding/tagClaim"
+import { admissionFloor, refundedEntry } from "@zkmoney/wallet-features/registration/admission"
 import { askRules } from "../../src/app/askRules"
 
 export const OWNER = `0x${"11".repeat(20)}` as Address

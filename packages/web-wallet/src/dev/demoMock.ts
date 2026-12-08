@@ -3,15 +3,15 @@
  * Stores, and where its screen opens. Demo mode only: its fakes keep the rest off the network.
  */
 import type { Address } from "viem"
-import { bestEffort } from "@obsidion/core/errors"
-import { clockPasses, type BridgeInProvider, type Session } from "@obsidion/front-core"
+import { bestEffort } from "@zkmoney/core/errors"
+import { clockPasses, type BridgeInProvider, type Session } from "@zkmoney/front-core"
 import type { WebWalletConfig } from "../config/env"
 import type { PageScreens } from "../app/sessionDeps"
-import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
-import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { PageLoaders } from "@zkmoney/wallet-features/flows/pageChain"
+import { acrossBridge } from "@zkmoney/wallet-features/flows/walletChains"
+import type { SavedL1Wallet } from "@zkmoney/front-core"
 import type { SipaPredictions } from "./fakeL1Rpc"
-import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
+import type { ShownAddress } from "@zkmoney/wallet-features/sipa/depositTarget"
 
 export interface DemoMock {
   loaders: Partial<PageLoaders>

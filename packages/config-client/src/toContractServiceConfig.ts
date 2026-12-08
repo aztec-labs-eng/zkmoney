@@ -1,9 +1,9 @@
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import type {
   ContractServiceConfig,
   ContractServiceConfigEntry,
   ContractName,
-} from "@obsidion/core/types"
+} from "@zkmoney/core/types"
 import { type ConfigProfile, type ProfileNetwork, isL2ContractEntry } from "./schema.js"
 import { resolveVersion } from "./client.js"
 

@@ -14,7 +14,7 @@ import {
   maximumSendForCapacity,
 } from "../../../src/core/services/limits/addressLimits"
 import type { CapacityEligibility } from "../../../src/oxide/portalCapacityEligibility"
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { PUBLIC_TX_LIMIT_USD } from "@zkmoney/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   type UsdValuation,

@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** Whether a new link can carry a voucher, over the real session while one of its services builds. */
 import { afterEach, expect, it, vi } from "vitest"
-import { service } from "@obsidion/front-core"
-import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { service } from "@zkmoney/front-core"
+import { voucherAvailable } from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 import { openTestSession } from "../../support/session"
 import { closeTestSession } from "../../support/page"
 

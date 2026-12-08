@@ -1,9 +1,9 @@
 // @vitest-environment node
 // The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
-import { fixed, linkStatuses, memoryStore, queries, service } from "@obsidion/front-core/headless"
+import { createPace } from "@zkmoney/core/cadence"
+import { Network } from "@zkmoney/core/constants"
+import { fixed, linkStatuses, memoryStore, queries, service } from "@zkmoney/front-core/headless"
 import {
   readLinkStatus,
   seededLink,

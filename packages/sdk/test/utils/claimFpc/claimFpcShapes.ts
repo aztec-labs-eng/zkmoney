@@ -5,7 +5,7 @@
  * follows the fixture's policy, so a suite on a per-call policy declares that policy's inventory
  * while an open one declares the flat caps.
  */
-import { PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@obsidion/core/constants"
+import { PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@zkmoney/core/constants"
 import {
   claimFpcSponsoredFee,
   type SponsorableCall,

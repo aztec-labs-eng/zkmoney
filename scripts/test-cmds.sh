@@ -62,7 +62,7 @@ await Promise.all(
   pkgs
     .filter((p) => p.path !== root && !p.name?.startsWith("@oxide/")) // the vendored oxide workspace runs its own CI
     // app-e2e reads Oxide's e2e harness, which only app-deps builds, so the app kind lists its typecheck.
-    .filter((p) => p.name !== "@obsidion/app-e2e")
+    .filter((p) => p.name !== "@zkmoney/app-e2e")
     .map(async (p) => {
       const dir = rel(p.path)
       const scripts = JSON.parse(readFileSync(`${p.path}/package.json`, "utf8")).scripts ?? {}

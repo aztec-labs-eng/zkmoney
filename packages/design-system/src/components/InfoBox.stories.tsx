@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { InfoBox } from "@obsidion/web-ds"
+import { InfoBox } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/InfoBox",

@@ -12,7 +12,7 @@ import {
   type RegistrationRecovery,
   type RegistrationRecoveryDeps,
   type RegistrationSeedStores,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { admissionFloor, refundedEntry } from "../../registration/admission"
 import type { AskRules } from "../../registration/registrationAsk"
 

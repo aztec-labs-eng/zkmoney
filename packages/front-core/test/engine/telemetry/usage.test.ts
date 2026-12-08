@@ -1,5 +1,5 @@
-import { ERROR_REPORT_MAX_FRAMES } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { ERROR_REPORT_MAX_FRAMES } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createUsage,

@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs"
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
+import { suiteHandle } from "@zkmoney/e2e-harness/suite-client"
 import { test, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,

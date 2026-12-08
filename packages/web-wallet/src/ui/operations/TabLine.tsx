@@ -1,6 +1,6 @@
 /** The one line that says whether the tab may close for an operation, read off its record. */
-import type { TabLine as TabLineState } from "@obsidion/wallet-features/operations/operations"
-import { useTabLine } from "@obsidion/wallet-features/flows/operations/useOperations"
+import type { TabLine as TabLineState } from "@zkmoney/wallet-features/operations/operations"
+import { useTabLine } from "@zkmoney/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../session/session"
 
 /** A visitor's page is not a wallet tab to them. */

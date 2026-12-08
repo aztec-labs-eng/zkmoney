@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
-import { PaylinkActionEnum, encodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
+import { PaylinkActionEnum, encodePaylinkInline, type PaylinkParams } from "@zkmoney/sdk"
 import {
   TxInFlightError,
   linkIdFor,
@@ -18,7 +18,7 @@ import {
   sweepLinks,
   type Transfers,
   type PaylinkTransaction,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
@@ -31,7 +31,7 @@ import {
   savePreparedLink,
   saveRefundSubmitted,
   type LinkDraft,
-} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+} from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const TX_HASH = `0x${"ab".repeat(32)}`

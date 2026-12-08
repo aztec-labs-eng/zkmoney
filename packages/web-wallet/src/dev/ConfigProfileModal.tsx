@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
 import {
   featuresUrlOf,
   parseFeaturesDocument,
@@ -8,15 +8,15 @@ import {
   parseServedProfile,
   resolveWalletProfileDocument,
   type FeaturesDocument,
-} from "@obsidion/config-client"
-import { useLeavingLosesTransaction } from "@obsidion/wallet-features/flows/operations/useOperations"
+} from "@zkmoney/config-client"
+import { useLeavingLosesTransaction } from "@zkmoney/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../session/session"
 import { reloadPage } from "../platform/storage/pageExit"
 import { Modal, PageModal, PageModalPanel } from "../ui/parts/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
 import { useDomEffect } from "../ui/parts/useDomEffect"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { fmt } from "../lib/fmt"
 import copy from "./ConfigProfileModal.copy"
 

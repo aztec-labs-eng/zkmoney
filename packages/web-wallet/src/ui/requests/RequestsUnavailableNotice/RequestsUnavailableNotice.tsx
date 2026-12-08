@@ -1,6 +1,6 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { reloadPage } from "../../../platform/storage/pageExit"
-import copy from "@obsidion/wallet-features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice.copy"
+import copy from "@zkmoney/wallet-features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice.copy"
 
 /**
  * Requests sent to the user are hidden because the contacts could not be read. Nothing reads them

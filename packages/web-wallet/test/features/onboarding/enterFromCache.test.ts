@@ -4,8 +4,8 @@
  * between a named account and a nameless one.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { RecoverPasskeyResult } from "@obsidion/sdk"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import type { RecoverPasskeyResult } from "@zkmoney/sdk"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/app/signInDeps"
@@ -52,7 +52,7 @@ const fakeAuth = () => ({
   // A held key answered no route, so a record mismatch is never the certain wrong key.
   mismatchVerdict: () => "not-reproduced",
 })
-const { deriveBootstrapKey } = await import("@obsidion/front-core")
+const { deriveBootstrapKey } = await import("@zkmoney/front-core")
 const msk = Fr.random()
 const ACTIVE_FACTORY = `0x${"11".repeat(20)}` as const
 const PREVIOUS_FACTORY = `0x${"19".repeat(20)}` as const
@@ -91,12 +91,12 @@ const oxideGenerations = async () => ({
   catalog: published.catalog,
 })
 const { enterWithPasskey } = await import(
-  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
+  "@zkmoney/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const { reusePasskeyAccount } = await import(
-  "@obsidion/wallet-features/flows/identity/passkeyAccount"
+  "@zkmoney/wallet-features/flows/identity/passkeyAccount"
 )
-const { isGateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
+const { isGateCancelled } = await import("@zkmoney/wallet-features/flows/identity/ceremonyGate")
 
 const ADDR = `0x${"aa".repeat(32)}`
 /** The two-key account a backup add on another browser moved the wallet to. */
@@ -448,7 +448,7 @@ describe("enterWithPasskey as the arrival probe", () => {
 describe("an account the previous factory holds, after the factory roll", () => {
   /** The roll moves the address a key predicts, so the active factory holds nothing for this user. */
   const rolledOver = async () => {
-    const { composeWireNameHash } = await import("@obsidion/front-core")
+    const { composeWireNameHash } = await import("@zkmoney/front-core")
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     h.previousName.mockResolvedValue(composeWireNameHash("alice", "zkmoney.eth"))
   }
@@ -539,7 +539,7 @@ describe("a record the chain's list has moved past", () => {
   let stash: Map<string, string>
 
   beforeEach(async () => {
-    const { composeWireNameHash } = await import("@obsidion/front-core")
+    const { composeWireNameHash } = await import("@zkmoney/front-core")
     stash = new Map()
     vi.stubGlobal("sessionStorage", {
       getItem: (key: string) => stash.get(key) ?? null,

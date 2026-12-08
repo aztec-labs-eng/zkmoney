@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 
 import { WalletError } from "../engine/errors"
 import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"

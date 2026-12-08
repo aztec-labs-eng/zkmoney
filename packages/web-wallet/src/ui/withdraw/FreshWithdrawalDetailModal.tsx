@@ -13,11 +13,11 @@ import {
   type WithdrawalGroup,
   type WithdrawalRecord,
   withdrawalWait,
-} from "@obsidion/front-core"
-import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
-import copy from "@obsidion/wallet-features/withdraw/FreshWithdrawalDetailModal.copy"
-import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
-import { GradientText, Icon } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import withdrawalPhaseCopy from "@zkmoney/wallet-features/withdraw/withdrawalPhase.copy"
+import copy from "@zkmoney/wallet-features/withdraw/FreshWithdrawalDetailModal.copy"
+import { WITHDRAWAL_PHASE_COPY } from "@zkmoney/wallet-features/withdraw/withdrawalPhase"
+import { GradientText, Icon } from "@zkmoney/design-system"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { fmt } from "../../lib/fmt"
 import { useL1Links, whenLabel } from "../parts/detailRows"
@@ -27,7 +27,7 @@ import { Modal } from "../parts/Modal"
 import { DepositFact } from "../parts/DepositFact"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
-import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
+import { waitingNote } from "@zkmoney/wallet-features/withdraw/waitingNote"
 
 export function FreshWithdrawalDetailModal({
   group,

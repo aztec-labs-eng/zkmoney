@@ -14,7 +14,7 @@ import {
   recordOf,
   type BalanceView,
   type PaylinkTransaction,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -48,8 +48,8 @@ vi.mock(
     },
   }),
 )
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   readBridgeDestination: async () => ({}),
   fundingAmount: async () => ({
     amount: 2n * DAI,
@@ -60,10 +60,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { useBackupEntryFacts } = await import(
-  "@obsidion/wallet-features/flows/backupPasskey/useBackupEntryFacts"
+  "@zkmoney/wallet-features/flows/backupPasskey/useBackupEntryFacts"
 )
 const { backupChainReads } = await import(
-  "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
+  "@zkmoney/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 )
 const { activeNamespace, switchSession, useSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")

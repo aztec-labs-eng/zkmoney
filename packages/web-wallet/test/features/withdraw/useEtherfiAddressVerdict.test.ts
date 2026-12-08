@@ -6,7 +6,7 @@ import { act, createElement } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 const h = vi.hoisted(() => ({
@@ -28,7 +28,7 @@ vi.mock("viem", async (importOriginal) => ({
 }))
 
 const { useEtherfiAddressVerdict } = await import(
-  "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
+  "@zkmoney/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
 )
 const { openTestSession } = await import("../../support/session")
 

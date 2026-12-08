@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { openPageTasks } from "../../../src/engine/page/pageLeave"
 import type { Leaving } from "../../../src/engine/page/page"

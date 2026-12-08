@@ -1,4 +1,4 @@
-import { AZTEC_NODE_URL, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
+import { AZTEC_NODE_URL, L1_RPC_URL as CORE_L1_RPC_URL } from "@zkmoney/core/constants"
 import type { PayLinkAsset } from "../../src/services/paylink/types.js"
 
 export const SHARED_MUTABLE_DELAY_BLOCKS = 25 // 10 blocks == 360 secs

@@ -1,4 +1,4 @@
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 import { normalize } from "viem/ens"
 
 /** The wallet's `normalizeTag` charset: lowercase, digits, underscore, internal hyphens. */

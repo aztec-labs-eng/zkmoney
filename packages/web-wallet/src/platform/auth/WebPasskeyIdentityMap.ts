@@ -6,10 +6,10 @@ import {
   type WalletKey as KeyOfWallet,
   type Write,
   type StoredRecoveryMetadata,
-} from "@obsidion/front-core"
-import { base64UrlToBytes, type AccountKey } from "@obsidion/passkey-web"
+} from "@zkmoney/front-core"
+import { base64UrlToBytes, type AccountKey } from "@zkmoney/passkey-web"
 import { bytesToHex, type Hex } from "viem"
-import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
+import type { FeePayerEntry, RecoveryMetadata } from "@zkmoney/sdk"
 import { DEVICE_KEYS } from "../storage/deviceKeys"
 import { readFromOtherDatabases } from "../storage/walletStorage"
 const MAP_VERSION = 1

@@ -6,7 +6,7 @@
  *
  * Unknown methods log and resolve `null`: a demo must degrade to a blank field, never to a throw.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from "viem"
 
 /** The demo's L1 EOA — connected wallet, transaction sender, recovery destination and tip target. */

@@ -17,15 +17,15 @@ import dotenv from "dotenv"
 import { randomUUID } from "node:crypto"
 import { pathToFileURL } from "url"
 import type { Address, Hex } from "viem"
-import { createArtifactCatalog } from "@obsidion/config-client"
-import { ELIGIBILITY_ROOT } from "@obsidion/core/constants"
+import { createArtifactCatalog } from "@zkmoney/config-client"
+import { ELIGIBILITY_ROOT } from "@zkmoney/core/constants"
 
 import {
   fingerprintUrl,
   safeErrorDetail,
   structuredLogRecord,
-} from "@obsidion/service-runtime/logging"
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
+} from "@zkmoney/service-runtime/logging"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@zkmoney/service-runtime/secrets"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
 import { createLimiterPool, createPool, type Pool } from "./src/db/pool.js"

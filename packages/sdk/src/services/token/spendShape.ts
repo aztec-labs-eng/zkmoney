@@ -5,7 +5,7 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { NotesFilter } from "@aztec-labs/pxe/client/lazy"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
-import { OxideTokenContract } from "@obsidion/contracts"
+import { OxideTokenContract } from "@zkmoney/contracts"
 
 export interface SpendShape {
   /** Active note amounts, largest first. */

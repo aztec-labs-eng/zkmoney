@@ -33,7 +33,7 @@ A new checkout has no `vendor/oxide` submodule, no `node_modules` and no contrac
 
 ## Package graph
 
-[The root pnpm manifests](./internal-docs/conventions/package-graph.md) own the package graph. A package is listed in `pnpm-workspace.yaml` under a unique name and declares every workspace dependency, build-only and test-only ones included. Its `build`, `test` and `typecheck` stay package-local. Its `test` is sandbox-free and collects tests by a directory or filename convention, never an allowlist. Sandbox, network and credential-backed tests run in their own suite. A package that uses compiled `@oxide/*` output depends on `@obsidion/oxide-build`. Run `pnpm graph:check` after a change.
+[The root pnpm manifests](./internal-docs/conventions/package-graph.md) own the package graph. A package is listed in `pnpm-workspace.yaml` under a unique name and declares every workspace dependency, build-only and test-only ones included. Its `build`, `test` and `typecheck` stay package-local. Its `test` is sandbox-free and collects tests by a directory or filename convention, never an allowlist. Sandbox, network and credential-backed tests run in their own suite. A package that uses compiled `@oxide/*` output depends on `@zkmoney/oxide-build`. Run `pnpm graph:check` after a change.
 
 ## Package layering
 
@@ -67,7 +67,7 @@ All under `packages/`:
 - `app-client`: the app half of Oxide's client.
 - `watcher-lib`, `resolver-lib`, `resolver-proof`, `migration-lib`: libraries of the relayer, the resolver and the migration tests.
 - `generation-v5`: the bundle that reads and refunds a frozen Aztec v5 deployment.
-- `design-system`: `@obsidion/web-ds`, with Storybook. `lint-config`: lint rules and `tsconfig.strict.json`.
+- `design-system`: `@zkmoney/design-system`, with Storybook. `lint-config`: lint rules and `tsconfig.strict.json`.
 - `e2e-harness`: the shared-sandbox E2E harness. `app-e2e`: the app E2E suites moved from Oxide.
 - `backend/`: `account-service`, `config-service`, `l1-observer`, `oxide-relayer`, `resolver-service`, `zkmoney-api`.
 - `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `local-review-vscode`, `package-graph`, `sandbox-env`.
@@ -87,14 +87,14 @@ pnpm sandbox:down [--wipe]  # stop it; --wipe drops its state
 cd packages/<pkg> && pnpm typecheck && pnpm test
 ```
 
-`typecheck`, `test` and the dev server read workspace packages from source, except `@obsidion/contracts`, which needs `pnpm build:contracts`. After you change more than 3 files across backend services, run `pnpm build:backend`. The [`run`](.claude/skills/run/SKILL.md) skill runs the local stack and the web wallet.
+`typecheck`, `test` and the dev server read workspace packages from source, except `@zkmoney/contracts`, which needs `pnpm build:contracts`. After you change more than 3 files across backend services, run `pnpm build:backend`. The [`run`](.claude/skills/run/SKILL.md) skill runs the local stack and the web wallet.
 
 ## Style
 
 - US spelling everywhere, in copy, docs, comments and identifiers. "cancelled" is the one exception.
 - "Funds", not "money", for anything the product acts on. "Money" is for the `zk.money` brand and marketing voice.
 - Markdown is not hard-wrapped: a paragraph is one line.
-- Prettier: double quotes, no semicolons, trailing commas, 2-space indent, 100-column lines. Every package extends `@obsidion/lint-config/tsconfig.strict.json`.
+- Prettier: double quotes, no semicolons, trailing commas, 2-space indent, 100-column lines. Every package extends `@zkmoney/lint-config/tsconfig.strict.json`.
 
 ## Code comments
 

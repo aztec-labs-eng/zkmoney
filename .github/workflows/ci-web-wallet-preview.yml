@@ -167,7 +167,7 @@ jobs:
           aztec-version: ${{ env.AZTEC_VERSION }}
 
       # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
-      # selected fixes the RP (@obsidion/core): a suffix of every preview host, so one passkey works on
+      # selected fixes the RP (@zkmoney/core): a suffix of every preview host, so one passkey works on
       # every preview and any origin under it can assert it. Prod-backed PR bundles use real accounts.
       - name: Build web wallet
         env:
@@ -196,12 +196,12 @@ jobs:
           VITE_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
-          # Registration asks in 18-dp DAI; unset falls back to @obsidion/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
+          # Registration asks in 18-dp DAI; unset falls back to @zkmoney/core's REGISTRATION_ASK_DEPOSIT_TOTAL.
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
         run: |
-          pnpm --filter @obsidion/web-wallet build
+          pnpm --filter @zkmoney/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"
 
       - name: Assert baked config reached the bundle

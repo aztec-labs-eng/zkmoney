@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { sepolia } from "viem/chains"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@zkmoney/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
@@ -28,7 +28,7 @@ const l1 = vi.hoisted(() => ({
 
 vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@obsidion/wallet-features/flows/withdraw/selfFinalize")
+    typeof import("@zkmoney/wallet-features/flows/withdraw/selfFinalize")
   >()),
   selfFinalize: h.selfFinalize,
 }))
@@ -36,11 +36,11 @@ vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => l1,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+vi.mock("@zkmoney/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/front-core")>()),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label}

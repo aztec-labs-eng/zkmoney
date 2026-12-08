@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/core",
+  "name": "@zkmoney/core",
   "version": "1.0.0",
   "author": "porco",
   "license": "MIT",
@@ -49,7 +49,7 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@aztec-labs/aztec.js": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@types/node": "^18.19.83",

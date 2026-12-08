@@ -1,6 +1,6 @@
-import { bubbleViewOf, type ChatMessage } from "@obsidion/wallet-features/contacts/contactChat"
-import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
-import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@obsidion/web-ds"
+import { bubbleViewOf, type ChatMessage } from "@zkmoney/wallet-features/contacts/contactChat"
+import copy from "@zkmoney/wallet-features/contacts/contactChat.copy"
+import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@zkmoney/design-system"
 import styles from "./ChatBubble.module.css"
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)

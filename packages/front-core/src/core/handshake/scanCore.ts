@@ -1,4 +1,4 @@
-import { bestEffort, type ErrorCode } from "@obsidion/core/errors"
+import { bestEffort, type ErrorCode } from "@zkmoney/core/errors"
 import type { Contact } from "../../engine/contacts/contacts"
 import type { HandshakeInlinePacket } from "./handshakeInlineCodec"
 import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"

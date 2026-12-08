@@ -1,4 +1,4 @@
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import { formatUnits } from "viem"
 import { fmt } from "../../fmt"
 import { tokenFigure, usdAtomicFloor, usdBalance } from "../../format"

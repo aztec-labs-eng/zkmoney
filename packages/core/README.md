@@ -1,4 +1,4 @@
-# @obsidion/core
+# @zkmoney/core
 
 Leaf-level workspace package for dependency-free, platform-neutral foundations shared across the obsidion monorepo.
 
@@ -8,18 +8,18 @@ Shared type aliases and constants belong here, along with narrowly scoped domain
 
 ## Why
 
-Other obsidion packages (`@obsidion/contracts`, `@obsidion/sdk`, `@obsidion/front-core`) include heavy artifact JSON, `@aztec-labs/pxe` runtime entry points, and Noir circuit data through their barrel exports. Backend services that only need a handful of primitives (`Network`, `ContractName`, `L1_CHAIN_ID`, registry URLs, transaction-result types, …) used to either pay the full artifact-build cost at typecheck time or build CI workarounds around it.
+Other obsidion packages (`@zkmoney/contracts`, `@zkmoney/sdk`, `@zkmoney/front-core`) include heavy artifact JSON, `@aztec-labs/pxe` runtime entry points, and Noir circuit data through their barrel exports. Backend services that only need a handful of primitives (`Network`, `ContractName`, `L1_CHAIN_ID`, registry URLs, transaction-result types, …) used to either pay the full artifact-build cost at typecheck time or build CI workarounds around it.
 
-`@obsidion/core` is the leaf those services depend on instead. It is artifact-free, has zero workspace or runtime dependencies, and references `@aztec/*` only through `import type` (declared as `devDependencies`, so they do not enter a consumer's production dependency tree). A backend package that needs only shared foundations can avoid dependencies on `@obsidion/sdk` and `@obsidion/contracts`.
+`@zkmoney/core` is the leaf those services depend on instead. It is artifact-free, has zero workspace or runtime dependencies, and references `@aztec/*` only through `import type` (declared as `devDependencies`, so they do not enter a consumer's production dependency tree). A backend package that needs only shared foundations can avoid dependencies on `@zkmoney/sdk` and `@zkmoney/contracts`.
 
 ## Subpath exports
 
 Three named exports — there is intentionally **no** root `.` export. Pick the right axis at the import site:
 
 ```ts
-import { Network, ContractName, BaseTransactionResult, AUTH_TYPE } from "@obsidion/core/types"
-import { Network, DEFAULT_CONTRACTS, L1_CHAIN_ID, DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { loadOxideManifestTuple } from "@obsidion/core/oxide"
+import { Network, ContractName, BaseTransactionResult, AUTH_TYPE } from "@zkmoney/core/types"
+import { Network, DEFAULT_CONTRACTS, L1_CHAIN_ID, DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { loadOxideManifestTuple } from "@zkmoney/core/oxide"
 ```
 
 - `./types` — type aliases, interfaces, enum *type* identities (transaction result types, `ContractName`, `IContractServiceStorage`, paylink commitment types, etc.).
@@ -39,7 +39,7 @@ The canonical test in `test/isolation.test.mjs` verifies that compiled public en
 ## Build
 
 ```sh
-pnpm --filter @obsidion/core build
+pnpm --filter @zkmoney/core build
 ```
 
 `tsc -b` only. Single-second build on a cold cache.

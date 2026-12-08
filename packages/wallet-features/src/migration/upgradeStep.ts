@@ -1,4 +1,4 @@
-import type { UpgradeStep } from "@obsidion/front-core/headless"
+import type { UpgradeStep } from "@zkmoney/front-core/headless"
 import { DEPOSIT_PHASE_COPY } from "../depositPhase"
 import copy from "./upgradeStep.copy"
 

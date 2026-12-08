@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import type { RequestInlinePacket } from "@zkmoney/front-core/headless"
 import {
   requestAmountDisplay,
   validateRequestPacket,

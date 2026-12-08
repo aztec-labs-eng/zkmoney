@@ -1,4 +1,4 @@
-import { FpcRefuelService, type FpcRefuelTarget, type ObsidionWallet } from "@obsidion/sdk"
+import { FpcRefuelService, type FpcRefuelTarget, type ObsidionWallet } from "@zkmoney/sdk"
 import type { PublicClient } from "viem"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { rollupScanFloor } from "../../oxide/deploymentScanRange"

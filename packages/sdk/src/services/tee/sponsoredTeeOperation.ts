@@ -55,7 +55,7 @@ import {
   type OperationCallBuilder,
 } from "./teeOperation.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import type { BenchmarkFlow } from "@obsidion/core/types"
+import type { BenchmarkFlow } from "@zkmoney/core/types"
 import { benchmarkRegistry } from "../../obsidion/benchmark/benchmarkRegistry.js"
 import { readTimingBenchFlag } from "../../obsidion/proving-progress-helpers.js"
 

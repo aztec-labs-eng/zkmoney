@@ -13,18 +13,18 @@ import {
   memoryBackend,
   openDatabase,
   type SavedPreviousAccount,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   ObsidionAccount,
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
   type TxHashCallback,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type {
   PreviousAccountReads,
   PreviousAccountState,
-} from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
-import copy from "@obsidion/wallet-features/operations/operation.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/previousAccountWatcher"
+import copy from "@zkmoney/wallet-features/operations/operation.copy"
 import { fmt } from "../../../src/lib/fmt"
 
 const h = vi.hoisted(() => {
@@ -67,13 +67,13 @@ vi.mock("../../../../wallet-features/src/flows/backupPasskey/backupMoveTokens", 
   moveCap: async (_reads: unknown, token: string) =>
     h.caps[token === SAVINGS_L2 ? SAVINGS_PORTAL : h.feeTuple.portal!] ?? 10n ** 19n,
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   readSpendShape: h.shape,
 }))
 
 const { PreviousAccountWatcher } = await import(
-  "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
+  "@zkmoney/wallet-features/flows/backupPasskey/previousAccountWatcher"
 )
 const { openTestSession } = await import("../../support/session")
 

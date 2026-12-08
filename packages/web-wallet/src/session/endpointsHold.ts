@@ -3,8 +3,8 @@
  * endpoints reloads the page, so the invitation frame's endpoints pill stays disabled while any
  * screen holds. The page holds the count, so one holder's release never frees another's.
  */
-import type { ReadonlyStore, Store } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import type { ReadonlyStore, Store } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 
 export function useEndpointsHeld(holds: ReadonlyStore<number>): boolean {
   return useStore(holds, (count) => count > 0)

@@ -9,11 +9,11 @@ import {
   type RollupRootContext,
 } from '@oxide/end-to-end/dest/src/test_utils/rollup/rollup_setup.js';
 
-import { MockVerifierAbi, MockVerifierBytecode } from '@obsidion/l1-contracts/artifacts.js';
-import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
-import { deployForwardingTable } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployNameRegistryStack } from '@obsidion/l1-contracts/deploy/deploy_name_registry_stack.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { MockVerifierAbi, MockVerifierBytecode } from '@zkmoney/l1-contracts/artifacts.js';
+import { deployContract } from '@zkmoney/l1-contracts/deploy/deploy_contract.js';
+import { deployForwardingTable } from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployNameRegistryStack } from '@zkmoney/l1-contracts/deploy/deploy_name_registry_stack.js';
+import { deployOxideAccountFactory } from '@zkmoney/l1-contracts/deploy/deploy_oxide_account_factory.js';
 import { type Address, createPublicClient, custom } from 'viem';
 
 import { installPriceFeedStub } from '../l1/price_feed_stub.js';

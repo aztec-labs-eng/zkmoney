@@ -43,8 +43,8 @@ import {
   getBlockBaseMaxFees,
   PasswordFPCBootstrapPaymentMethod,
   PasswordFPCPaymentMethod,
-} from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+} from "@zkmoney/sdk"
+import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
 import {
   isClaimRecord,
   type BootstrapClaimStore,
@@ -395,7 +395,7 @@ export async function bootstrapBatchCalls(
   ]
 
   if (action.initialise) {
-    const { PasswordFPCContract } = await import("@obsidion/sdk")
+    const { PasswordFPCContract } = await import("@zkmoney/sdk")
     const deployMethod = PasswordFPCContract.deployWithOpts(
       {
         method: "constructor_and_pay",

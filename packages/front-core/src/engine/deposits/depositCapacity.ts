@@ -6,8 +6,8 @@
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { PublicClient } from "viem"
-import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
-import { readPortalCapacity, type ObsidionWallet } from "@obsidion/sdk"
+import { bridgeByToken, bridgeUnderlying } from "@zkmoney/core/oxide"
+import { readPortalCapacity, type ObsidionWallet } from "@zkmoney/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import type { ChainReads } from "../../oxide/chainReads"
 import { nodeCapacityReference } from "../../oxide/portalCapacityReference"

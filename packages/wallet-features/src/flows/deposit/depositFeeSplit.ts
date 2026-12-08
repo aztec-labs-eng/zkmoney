@@ -4,7 +4,7 @@ import {
   isFirstSipaPayment,
   tagPriceOf,
   type SipaDeposit,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** A deposit's fee in base units: the tag price its registration paid, and the fee left. */
 export interface DepositFeeSplit {

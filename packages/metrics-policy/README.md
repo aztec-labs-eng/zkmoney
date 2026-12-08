@@ -1,4 +1,4 @@
-# `@obsidion/metrics-policy`
+# `@zkmoney/metrics-policy`
 
 Private build and deployment policy for analytics environment separation in the web wallet. It selects and stamps the intended analytics target, rejects artifacts built for another deployment slot, and audits the live proxy, database, ingest-key and PostHog configuration. The same audit checks that a tier's Sentry DSN for error reports is a US-region one.
 

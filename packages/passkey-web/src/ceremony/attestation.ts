@@ -6,7 +6,7 @@
  * is a property of its bytes, and the bytes are always here.
  */
 
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { parseAuthenticatorDataFlags } from "./authenticatorData.js"
 
 type Cbor = number | string | Uint8Array | Cbor[] | Map<Cbor, Cbor> | null | boolean | undefined

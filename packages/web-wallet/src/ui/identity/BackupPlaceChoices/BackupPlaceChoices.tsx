@@ -4,8 +4,8 @@ import {
   type BackupAddChoice,
   type BackupAddOption,
   type BackupAddOptions,
-} from "@obsidion/passkey-web"
-import { SheetLink } from "@obsidion/web-ds"
+} from "@zkmoney/passkey-web"
+import { SheetLink } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import { PASSKEYS_DOCS_URL } from "../../../lib/links"
 import { SIGN_UP_ICONS } from "../PhoneSteps"

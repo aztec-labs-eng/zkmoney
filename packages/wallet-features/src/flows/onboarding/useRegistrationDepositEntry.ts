@@ -10,8 +10,8 @@ import {
   type RegistrationTerms,
   type Session,
   type Task,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useFundingTransfer } from "../registration/useFundingTransfer"
 import { useDepositAdmission, useDepositShown } from "../registration/useDepositAdmission"
 import { signedWithoutSchedule } from "../../registration/registrationAsk"

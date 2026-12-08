@@ -3,7 +3,7 @@ import {
   sipaDeploymentTag,
   type StoredRequest,
   type SipaOrigin,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { describe, expect, it, vi } from "vitest"
 import { createAndStoreRequestLink } from "../../../src/flows/requests/requestLinkCreation"
 

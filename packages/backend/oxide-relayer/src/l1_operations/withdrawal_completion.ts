@@ -10,7 +10,7 @@ import { PermanentError } from '@oxide/oxide-client/errors.js';
 import { portalInboxMessageLog } from '@oxide/oxide-client/l1_to_l2_history.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import { type WithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
-import { encodeExecutorRelayerPayload } from '@obsidion/l1-contracts/executor.js';
+import { encodeExecutorRelayerPayload } from '@zkmoney/l1-contracts/executor.js';
 import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
 import type { Hex } from 'viem';

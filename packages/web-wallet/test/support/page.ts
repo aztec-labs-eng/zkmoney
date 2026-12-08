@@ -1,5 +1,5 @@
-import { createPace } from "@obsidion/core/cadence"
-import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "@obsidion/passkey-web"
+import { createPace } from "@zkmoney/core/cadence"
+import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "@zkmoney/passkey-web"
 import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
 import { createElement } from "react"
 import type { Root } from "react-dom/client"
@@ -36,8 +36,8 @@ import {
   l1Balances,
   openPageTasks,
   stopPageWallet,
-} from "@obsidion/front-core"
-import { createNode, Network } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { createNode, Network } from "@zkmoney/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
 import {
   browserAuthErrors,
@@ -55,13 +55,13 @@ import {
 } from "../../src/session/currentSession"
 import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
 import { createPreBoot } from "../../src/session/preBoot"
-import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
-import { pageTicketOffer } from "@obsidion/front-core"
+import { createPreparedTicket } from "@zkmoney/wallet-features/flows/onboarding/goldenTicket"
+import { pageTicketOffer } from "@zkmoney/front-core"
 import {
   createPageReads,
   depositTokenReads,
   slotGrids,
-} from "@obsidion/wallet-features/flows/pageChain"
+} from "@zkmoney/wallet-features/flows/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
 import {
@@ -74,15 +74,15 @@ import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
-import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
+import { createPastUser } from "@zkmoney/wallet-features/flows/registration/pastUserCheck"
 import {
   pastUserListing,
   provePastUser,
   provePastUserForGrant,
   signPastUserMessage,
 } from "../../src/platform/pastUser/pastUserProver"
-import { createClaims } from "@obsidion/front-core"
-import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
+import { createClaims } from "@zkmoney/front-core"
+import { verifyTag } from "@zkmoney/wallet-features/flows/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
@@ -90,14 +90,14 @@ import { testPageChain } from "./pageChain"
 import { recoveryLogsHolding } from "./recoveryLogs"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
-import { rollupMigrationStores } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
+import { rollupMigrationStores } from "@zkmoney/wallet-features/flows/migration/rollupMigrationStores"
 import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
-import { chainClock, checkpointedTip } from "@obsidion/front-core"
-import { SAVINGS_ESTIMATE_TICK_MS } from "@obsidion/front-core"
-import { networkReadiness } from "@obsidion/wallet-features/flows/cutover/networkReadiness"
+import { chainClock, checkpointedTip } from "@zkmoney/front-core"
+import { SAVINGS_ESTIMATE_TICK_MS } from "@zkmoney/front-core"
+import { networkReadiness } from "@zkmoney/wallet-features/flows/cutover/networkReadiness"
 import { l1PublicClient } from "../../src/config/oxideTuple"
-import { createWalletPrompt } from "@obsidion/front-core"
+import { createWalletPrompt } from "@zkmoney/front-core"
 import type { TabState } from "../../src/platform/storage/activeTab"
 import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
 import { testDialogs, uiRoot } from "./uiRoot"

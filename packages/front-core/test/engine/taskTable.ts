@@ -1,6 +1,6 @@
 // The lifecycle table every task passes, and the engine tests' shared fakes: front-core's here,
 // web-wallet's through a relative import. `start` is the package's own `startRuntime`.
-import { createPace, type Pace } from "@obsidion/core/cadence"
+import { createPace, type Pace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, expect, vi } from "vitest"
 import { openDatabase, type Database } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"

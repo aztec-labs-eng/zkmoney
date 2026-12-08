@@ -5,7 +5,7 @@ import {
   StalePlanError,
   type MigrationHalt,
   type MigrationSendGate,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { toFailure, WalletError, type ErrorCode, type Failure } from "../../engine/errors"
 import { within } from "../../engine/runtime/runtime"
 import { logger } from "../../utils/logger"

@@ -1,4 +1,4 @@
-import { ETH, lifiSteps } from '@obsidion/l1-contracts/multi_step/index.js';
+import { ETH, lifiSteps } from '@zkmoney/l1-contracts/multi_step/index.js';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Address, type Hex, decodeFunctionData, encodeFunctionData, pad, zeroAddress } from 'viem';

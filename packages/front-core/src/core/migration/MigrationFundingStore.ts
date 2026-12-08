@@ -1,4 +1,4 @@
-import type { MigrationFundingBatch } from "@obsidion/core/types"
+import type { MigrationFundingBatch } from "@zkmoney/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 
 /** Access is serialized by the owning MetadataMigrationController's account-scoped lock. */

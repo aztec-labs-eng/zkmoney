@@ -7,9 +7,9 @@
  * matching the local one the wallets use.
  */
 
-import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { OxideAccountFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { requireNonZeroL1Address } from "@zkmoney/core/oxide"
+import { OxideAccountFactoryAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import type { Address, Hex } from "viem"
 
 /**

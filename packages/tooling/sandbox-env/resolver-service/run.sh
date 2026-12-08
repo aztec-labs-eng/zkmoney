@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the resolver service (@obsidion/resolver-service, packages/backend/resolver-service: the CCIP deposit-address
+# Runs the resolver service (@zkmoney/resolver-service, packages/backend/resolver-service: the CCIP deposit-address
 # gateway and SIPA watcher) against the local sandbox, from the workspace package's build: run `pnpm build:backend`
 # first. Its store lives in ./data (gitignored).
 #

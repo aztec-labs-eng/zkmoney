@@ -1,6 +1,6 @@
 /** The words of a bell entry, from its `about`. */
 import { formatUnits, parseUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import {
   depositAmounts,
   isNativeEth,
@@ -17,7 +17,7 @@ import {
   bridgeInReturned,
   INTERRUPTED_ERRORS,
   shownSipaPhase,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { savingsMoveLabel } from "../../savings/savingsMoveLabel"
 import processingReasonCopy from "../../deposit/processingReason.copy"
 import { WITHDRAWAL_PHASE_COPY } from "../../withdraw/withdrawalPhase"

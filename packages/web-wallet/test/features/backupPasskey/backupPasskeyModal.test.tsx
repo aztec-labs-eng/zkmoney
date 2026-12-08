@@ -5,8 +5,8 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 
-vi.mock("@obsidion/web-ds", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
+vi.mock("@zkmoney/design-system", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/design-system")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: (p: {
@@ -34,8 +34,8 @@ const page = vi.hoisted(() => ({
   posture: "laptop" as string,
   userAgent: "",
 }))
-vi.mock("@obsidion/passkey-web", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@obsidion/passkey-web")>()
+vi.mock("@zkmoney/passkey-web", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@zkmoney/passkey-web")>()
   return {
     ...original,
     passkeyExtensionFor: () => page.extension,
@@ -66,8 +66,8 @@ const h = vi.hoisted(() => ({
   authenticators: {} as Record<string, AuthenticatorRecord | undefined>,
   obsidionWallet: {},
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+vi.mock("@zkmoney/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/front-core")>()),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
@@ -98,7 +98,7 @@ vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts
   },
 }))
 
-import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
+import { L1_SETTLED_DEPTH } from "@zkmoney/core/constants"
 import {
   credentialIdToMetadata,
   fasterOffers,
@@ -115,9 +115,9 @@ import {
   type ReadonlyStore,
   type Store,
   type RegistrationPending,
-} from "@obsidion/front-core"
-import { RotationRouteNotLiveError } from "@obsidion/sdk"
-import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
+} from "@zkmoney/front-core"
+import { RotationRouteNotLiveError } from "@zkmoney/sdk"
+import unreadableCopy from "@zkmoney/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
@@ -139,9 +139,9 @@ import { openTestSession } from "../../support/session"
 import { testQuery } from "../../support/query"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 import { later } from "../../../../front-core/test/engine/taskTable"
-import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
-import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
+import { holdCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
+import introCopy from "@zkmoney/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
+import keysCopy from "@zkmoney/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 const { PasskeysModal } = await import("../../../src/ui/backupPasskey/PasskeysModal")
 const { PasskeysSheet } = await import("../../../src/ui/backupPasskey/PasskeysSheet/PasskeysSheet")

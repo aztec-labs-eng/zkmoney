@@ -1,11 +1,11 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@zkmoney/core/errors"
 import {
   PaylinkService,
   type CreatedPaylinkParams,
   type PaylinkParams,
   type PaylinkWindow,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { isPaylinkTransaction } from "../../../types"
 import type { LinkFacts, PaylinkTransaction, Transaction, TransactionStatus } from "../../../types"
 

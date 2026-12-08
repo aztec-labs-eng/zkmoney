@@ -16,14 +16,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
 import { dirname, resolve } from "path"
-import { Network } from "@obsidion/core/constants"
-import { pinnedEntryPolicy } from "@obsidion/core/oxide"
+import { Network } from "@zkmoney/core/constants"
+import { pinnedEntryPolicy } from "@zkmoney/core/oxide"
 import {
   OxideEnvRegistryClient,
   OxideManifestValidationError,
   extractPinnedOxideEnvTuple,
 } from "../../src/services/OxideEnvRegistryClient.js"
-import type { FetchFunction, OxideEnvProfile } from "@obsidion/core/types"
+import type { FetchFunction, OxideEnvProfile } from "@zkmoney/core/types"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const FIXTURE_PATH = resolve(__dirname, "fixtures/manifest.v4.json")

@@ -1,7 +1,7 @@
 import { useMemo } from "react"
-import { UNREAD } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
-import type { AccountRecordState } from "@obsidion/sdk"
+import { UNREAD } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
+import type { AccountRecordState } from "@zkmoney/sdk"
 import type { metadataRecordStates } from "./metadataRecord"
 
 /** How the account's L1 metadata record names it, once read; undefined before, on failure, or for a visitor. */

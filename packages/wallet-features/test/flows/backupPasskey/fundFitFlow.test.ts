@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** The Fund step's fit read over held `fundable` answers and the session's shown balance. */
-import { memoryStore, type BalanceView, type Store } from "@obsidion/front-core/headless"
+import { memoryStore, type BalanceView, type Store } from "@zkmoney/front-core/headless"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openFundFitFlow } from "../../../src/flows/backupPasskey/fundFitFlow"
 

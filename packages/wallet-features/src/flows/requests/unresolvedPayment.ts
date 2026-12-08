@@ -4,7 +4,7 @@
  * page device state, one entry per payee address, saved before a desktop approval or a browser
  * wallet's prompt. Another send's hold refuses a new one until the payer chooses to pay again.
  */
-import { WalletError, type Database } from "@obsidion/front-core/headless"
+import { WalletError, type Database } from "@zkmoney/front-core/headless"
 import type { Address } from "viem"
 
 /** The device key the holds are saved under, as one JSON object. */

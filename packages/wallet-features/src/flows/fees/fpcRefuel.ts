@@ -14,8 +14,8 @@ import {
   type Service,
   type Store,
   type Task,
-} from "@obsidion/front-core/headless"
-import type { FpcRefuelTarget } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { FpcRefuelTarget } from "@zkmoney/sdk"
 
 /** The least time between two bursts of checks: the flows owing one meanwhile share the next. */
 export const REFUEL_COOLDOWN_MS = 60_000
@@ -124,7 +124,7 @@ export function fpcRefuels(deps: {
   })
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     oweFpcRefuel: (fpc: FpcRefuelTarget) => void
   }

@@ -1,5 +1,5 @@
-import { LOCAL_MANAGER_AAGUIDS } from "@obsidion/passkey-web"
-import { managerNames } from "@obsidion/wallet-features/errorCatalog.copy"
+import { LOCAL_MANAGER_AAGUIDS } from "@zkmoney/passkey-web"
+import { managerNames } from "@zkmoney/wallet-features/errorCatalog.copy"
 import { expect, it } from "vitest"
 
 it("names each manager a laptop may create on in its refusals' words", () => {

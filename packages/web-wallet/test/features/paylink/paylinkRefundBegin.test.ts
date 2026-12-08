@@ -4,15 +4,15 @@
 import { afterEach, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { encodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
+import { encodePaylinkInline, type PaylinkParams } from "@zkmoney/sdk"
 import {
   loadRecords,
   operationIndex,
   withOperation,
   type PaylinkTransaction,
-} from "@obsidion/front-core"
-import { recoverSponsoredLink } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+} from "@zkmoney/front-core"
+import { recoverSponsoredLink } from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 import { openTestSession } from "../../support/session"
 import { closeTestSession } from "../../support/page"
 

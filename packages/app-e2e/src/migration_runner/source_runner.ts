@@ -47,13 +47,13 @@ import {
   type ExecutorCall,
   decodeExecutorRelayerPayload,
   encodeExecutorRelayerPayload,
-} from '@obsidion/l1-contracts/executor.js';
+} from '@zkmoney/l1-contracts/executor.js';
 import {
   buildPlainExecutorCall,
   decodePlainWithdrawalPayload,
-} from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
-import type { Params, ProtocolVersion, RecoveryKind, Result } from '@obsidion/migration-lib/protocol.js';
-import type { RunnerHandlers } from '@obsidion/migration-lib/runner_server.js';
+} from '@zkmoney/l1-contracts/plain_withdrawal_executor.js';
+import type { Params, ProtocolVersion, RecoveryKind, Result } from '@zkmoney/migration-lib/protocol.js';
+import type { RunnerHandlers } from '@zkmoney/migration-lib/runner_server.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

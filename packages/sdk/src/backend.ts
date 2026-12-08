@@ -4,7 +4,7 @@
 export * from "./obsidion/ObsidionWalletBackend.js"
 export * from "./services/oidc/OidcKeyRegistryServer.js"
 
-export { ContractService, NodeContractServiceStorage } from "@obsidion/contracts"
+export { ContractService, NodeContractServiceStorage } from "@zkmoney/contracts"
 export {
   GOOGLE_OIDC_ISSUER,
   APPLE_OIDC_ISSUER,

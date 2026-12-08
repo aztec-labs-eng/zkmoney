@@ -7,7 +7,7 @@ import {
   type QueryFactory,
   type SavingsDirection,
   type VaultSwapQuotes,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { tipsOf } from "../../savings/moveFee"
 
 /** A move's quote as the sheet shows it, in DAI: what leaves the source, what lands, the fee. */

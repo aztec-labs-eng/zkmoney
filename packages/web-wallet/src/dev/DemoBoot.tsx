@@ -5,9 +5,9 @@
  * over it.
  */
 import { useState } from "react"
-import type { Pace } from "@obsidion/core/cadence"
-import type { QueryEntry, ReadonlyStore } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import type { Pace } from "@zkmoney/core/cadence"
+import type { QueryEntry, ReadonlyStore } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { BootGate } from "../BootGate"
 import { useAnalytics } from "../lib/analytics"
 import { useErrorModal } from "../errors/errorModal"

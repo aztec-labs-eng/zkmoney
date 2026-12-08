@@ -12,7 +12,7 @@ vi.mock("../../../src/ui/parts/Skeletons", () => ({
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { ProgressScreen } from "../../../src/ui/cutover/ProgressScreen"
-import { upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import { upgradingCopy } from "@zkmoney/wallet-features/cutover/cutoverCopy"
 
 let root: Root | undefined
 afterEach(() => {

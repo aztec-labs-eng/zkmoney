@@ -7,14 +7,14 @@
  * upgrade to tell an account still being set up on this version.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import {
   RAIL_REGISTERED,
   waitForRegistrationMessage,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { After, Milestones } from "../runtime/milestones"
 import type { QueryEntry, QueryFactory, QueryState } from "../runtime/query"
 import { within } from "../runtime/runtime"

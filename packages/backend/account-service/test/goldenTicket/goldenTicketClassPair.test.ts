@@ -10,7 +10,7 @@ import express, { type Express } from "express"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex } from "viem"
-import { createArtifactCatalog } from "@obsidion/config-client"
+import { createArtifactCatalog } from "@zkmoney/config-client"
 
 import type { DomainService } from "../../src/services/domain/domain_service.js"
 import { GOLDEN_TICKET_PREIMAGE, createDomainRouter } from "../../src/services/domain/router.js"

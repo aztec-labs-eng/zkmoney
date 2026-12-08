@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   createPublicClient,
   erc20Abi,
@@ -10,8 +10,8 @@ import {
   type Transport,
 } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { OxideDeployment, SipaIntentName } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideDeployment, SipaIntentName } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   type BridgeOutProviderId,
   type RegisteredTeeSigner,
@@ -23,7 +23,7 @@ import {
   type DonationTally,
   type DonationTotal,
   readEthUsd,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   createChainReads,
   etherfiDeps,
@@ -71,7 +71,7 @@ import {
   type FasterWithdrawalQuote,
   trackerRails,
   withdrawalReads,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   bridgeInQueries,
   bridgeInSource,

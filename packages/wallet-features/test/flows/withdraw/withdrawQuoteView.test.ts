@@ -1,8 +1,8 @@
 /** What a withdrawal pays and lands on each route, and when it may continue. */
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { BalanceView, WithdrawalQuoteState } from "@obsidion/front-core/headless"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { BalanceView, WithdrawalQuoteState } from "@zkmoney/front-core/headless"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
 import type { WithdrawState } from "../../../src/flows/withdraw/withdrawTransition"
 import {

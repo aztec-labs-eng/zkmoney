@@ -1,14 +1,14 @@
 import { Modal } from "../ui/parts/Modal"
 import { useState } from "react"
-import { bestEffort } from "@obsidion/core/errors"
-import { useStore } from "@obsidion/front-core/react"
-import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { bestEffort } from "@zkmoney/core/errors"
+import { useStore } from "@zkmoney/front-core/react"
+import { PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
 import { useAnalytics } from "../lib/analytics"
-import { reportIncludesPasskey, reportReference } from "@obsidion/wallet-features/errorCatalog.copy"
+import { reportIncludesPasskey, reportReference } from "@zkmoney/wallet-features/errorCatalog.copy"
 import { useErrorModal } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 import words from "./ErrorModalHost.copy"
-import type { Network } from "@obsidion/core/constants"
+import type { Network } from "@zkmoney/core/constants"
 
 /**
  * The failure on screen in the page's error modal, over every route. The boot failure screen and

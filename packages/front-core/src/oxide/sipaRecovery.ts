@@ -1,14 +1,14 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, Hex } from "viem"
-import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
-import type { IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
+import type { LegacySipaDeployArgs } from "@zkmoney/l1-contracts/legacy_sipa.js"
+import type { IntentSipaDeployArgs } from "@zkmoney/l1-contracts/intent_sipa.js"
 import {
   sipaERC20RecoveryDigest,
   sipaETHRecoveryDigest,
-} from "@obsidion/l1-contracts/sipa_recovery.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
-import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@obsidion/sdk"
+} from "@zkmoney/l1-contracts/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
+import { buildDepositIntent, buildSipaRecoverCall, type SipaDeployArgs } from "@zkmoney/sdk"
 import { WalletError } from "../engine/errors"
 import { logger } from "../utils/logger"
 

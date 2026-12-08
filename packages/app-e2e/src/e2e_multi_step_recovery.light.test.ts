@@ -5,10 +5,10 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { getArchiveRootForReceipt } from '@oxide/end-to-end/dest/src/test_utils/rollup/rollup_setup.js';
 import { buildWithdrawArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 
-import { buildMultiStepWithdrawal } from '@obsidion/app-client/executors/multi_step_withdrawal.js';
-import { MultiStepExecutorAbi, MultiStepExecutorBytecode } from '@obsidion/l1-contracts/artifacts.js';
-import { encodeExecutorRelayerPayload } from '@obsidion/l1-contracts/executor.js';
-import { encodeMultiStepRecover, multiStepRecoveryDigest } from '@obsidion/l1-contracts/multi_step/index.js';
+import { buildMultiStepWithdrawal } from '@zkmoney/app-client/executors/multi_step_withdrawal.js';
+import { MultiStepExecutorAbi, MultiStepExecutorBytecode } from '@zkmoney/l1-contracts/artifacts.js';
+import { encodeExecutorRelayerPayload } from '@zkmoney/l1-contracts/executor.js';
+import { encodeMultiStepRecover, multiStepRecoveryDigest } from '@zkmoney/l1-contracts/multi_step/index.js';
 import type { Address } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

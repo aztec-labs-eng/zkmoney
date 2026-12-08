@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { describe, expect, it, vi } from "vitest"
 import { linkVouchers, newLinkVouchers } from "../../../src/engine/paylinks/linkVouchers"
 import { queries } from "../../../src/engine/runtime/query"

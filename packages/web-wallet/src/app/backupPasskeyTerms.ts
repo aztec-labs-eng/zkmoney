@@ -1,9 +1,9 @@
-import type { BackupAddChoice, BackupAddOptions, UserAgentInfo } from "@obsidion/passkey-web"
+import type { BackupAddChoice, BackupAddOptions, UserAgentInfo } from "@zkmoney/passkey-web"
 
 type PasskeyAddChoice = BackupAddChoice
 type PasskeyAddOptions = BackupAddOptions
 
-declare module "@obsidion/wallet-features/flows/identity/backupPasskeyTerms" {
+declare module "@zkmoney/wallet-features/flows/identity/backupPasskeyTerms" {
   interface BackupPasskeyTerms {
     choice: PasskeyAddChoice
     options: PasskeyAddOptions

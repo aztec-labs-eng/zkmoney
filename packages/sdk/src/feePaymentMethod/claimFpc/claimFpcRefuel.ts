@@ -14,7 +14,7 @@ import {
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
-import { FEE_MULTIPLIER } from "@obsidion/core/constants"
+import { FEE_MULTIPLIER } from "@zkmoney/core/constants"
 import { CLAIM_FPC_GAS_TABLE } from "./gas/claimFpcGasTable.js"
 import type { claimFpcSponsoredFee } from "./gas/claimFpcBatchGas.js"
 

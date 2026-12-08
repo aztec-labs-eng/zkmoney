@@ -1,4 +1,4 @@
-# @obsidion/passkey-web
+# @zkmoney/passkey-web
 
 The browser passkey policy for the web wallet: which device may answer a ceremony, which PRF slot becomes the master key, the backup and provider gates, the refusals it raises as `passkey.*` error codes, and the WebAuthn ceremony wrapper that produces the evidence those rules read. The web wallet and the mobile app's engine (`packages/mobile-engine`, which lives on the mobile app's branches) take it.
 
@@ -41,7 +41,7 @@ These rules are worth knowing before reading the code.
 ## Commands
 
 ```shell
-pnpm build            # builds @obsidion/core first, then tsc -b
+pnpm build            # builds @zkmoney/core first, then tsc -b
 pnpm test             # vitest; test/isolation.test.ts reads dist/, so build first
 pnpm typecheck:test   # typecheck the suite
 ```

@@ -5,9 +5,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import type { PaylinkTransaction } from "@obsidion/front-core"
-import type { TxHashCallback } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
+import type { PaylinkTransaction } from "@zkmoney/front-core"
+import type { TxHashCallback } from "@zkmoney/sdk"
 
 const ONE_KEY = `0x${"11".repeat(32)}`
 const TWO_KEY = `0x${"22".repeat(32)}`
@@ -15,8 +15,8 @@ const SECRET = `0x${"44".repeat(32)}`
 const NOW = 1_800_000_000
 
 const refund = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => `0x${"77".repeat(32)}`))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   PaylinkService: class {
     refundSponsoredPaylink = refund
     on() {}
@@ -29,7 +29,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { recoverSponsoredLink } = await import(
-  "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+  "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 )
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")

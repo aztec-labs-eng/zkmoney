@@ -1,6 +1,6 @@
-import { UNREAD, type Page, type Session } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { UNREAD, type Page, type Session } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 /** The manifest tuple: `undefined` while pending or disabled, `null` when it cannot be read. */
 export function useOxideTuple(

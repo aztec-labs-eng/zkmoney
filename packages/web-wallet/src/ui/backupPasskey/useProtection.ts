@@ -1,12 +1,12 @@
-import { UNREAD } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { providerNameFor } from "@obsidion/passkey-web"
+import { UNREAD } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { providerNameFor } from "@zkmoney/passkey-web"
 import {
   selectProtection,
   selectSecondKey,
   type Protection,
-} from "@obsidion/wallet-features/backupPasskey/protection"
-import { useAccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/useAccountKeys"
+} from "@zkmoney/wallet-features/backupPasskey/protection"
+import { useAccountKeys } from "@zkmoney/wallet-features/flows/backupPasskey/useAccountKeys"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"

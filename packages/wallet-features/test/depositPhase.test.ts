@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { LIVE_DEPOSIT_PHASES } from "@obsidion/front-core/headless"
+import { LIVE_DEPOSIT_PHASES } from "@zkmoney/front-core/headless"
 import { DEPOSIT_PHASE_COPY } from "../src/depositPhase"
 
 describe("the live phases", () => {

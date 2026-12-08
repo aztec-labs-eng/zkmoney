@@ -1,4 +1,4 @@
-import { holdingUsd, type HoldingPrice, type MoveDirection } from "@obsidion/front-core/headless"
+import { holdingUsd, type HoldingPrice, type MoveDirection } from "@zkmoney/front-core/headless"
 import { fmt } from "../../fmt"
 import { usdAtomicFloor } from "../../format"
 import copy from "../../savings/moveSummary.copy"

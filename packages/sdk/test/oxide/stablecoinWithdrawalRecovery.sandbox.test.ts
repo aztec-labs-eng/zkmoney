@@ -9,11 +9,11 @@ import { beforeAll, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
-import { MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { MintableTokenAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import { getAddress, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { L1_RPC_URL } from "@obsidion/core/constants"
+import { L1_RPC_URL } from "@zkmoney/core/constants"
 import {
   buildBurnReleaseArgs,
   buildWithdrawFinalizationCall,

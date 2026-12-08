@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { getOxideToken } from "../../oxide/oxideTokenContract"
 /**
  * D3a: publish a registration SIPA to relayers. It rides the
@@ -35,7 +35,7 @@ import {
   RAIL_REGISTRATION_BROADCAST,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
 import type {
@@ -46,8 +46,8 @@ import type {
 import type { ClaimSponsorDeps } from "../sponsorship/claimSponsorship"
 import { readSipaDeployed } from "../deposits/sipaSweep"
 import { getSipaSweepRoutes } from "../deposits/sipaSweepRoutes"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { bridgeUnderlying } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 export interface RegistrationBroadcasterDeps {
   wallet: ObsidionWallet

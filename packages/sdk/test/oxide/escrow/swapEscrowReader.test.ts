@@ -20,7 +20,7 @@ import {
   LegacySwapEscrowEventsAbi,
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+} from "@zkmoney/l1-contracts/swap_on_withdraw.js"
 import { L1SwapEscrowReader } from "../../../src/oxide/escrow/swapEscrowReader.js"
 import { encodeSwapEscrowExecute } from "../../../src/oxide/escrow/swapOnWithdraw.js"
 

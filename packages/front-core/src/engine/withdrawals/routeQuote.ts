@@ -3,8 +3,8 @@ import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
 import type { QueryState } from "../runtime/query"
 import type { Service } from "../runtime/service"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   stablecoinPayoutDecimals,
   SwapTipExceedsInputError,
@@ -13,7 +13,7 @@ import {
   type SwapEscrowOutput,
   type SwapOnWithdrawSimulator,
   type WithdrawalExecutor,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { withdrawalExecutor, type ExecutorReads } from "./withdrawalFee"
 

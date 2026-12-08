@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/generation-v5",
+  "name": "@zkmoney/generation-v5",
   "version": "0.0.0",
   "private": true,
   "description": "The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded beside the app to read and refund a v5 deployment",

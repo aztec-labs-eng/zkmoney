@@ -2,14 +2,14 @@
 // One `passkey_ceremony` per sign-in, read from what the sign-in returned or threw.
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { WalletError } from "@obsidion/front-core"
+import { WalletError } from "@zkmoney/front-core"
 import {
   createPasskeyTelemetry,
   type PasskeyCeremonyProps,
   type PasskeyRequestScope,
   type PasskeyTelemetry,
-} from "@obsidion/passkey-web"
-import { openSignInFlow, signInIo } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
+} from "@zkmoney/passkey-web"
+import { openSignInFlow, signInIo } from "@zkmoney/wallet-features/flows/onboarding/signInFlow"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { signInDeps } from "../../../src/app/signInDeps"

@@ -1,4 +1,4 @@
-import type { Pace } from "@obsidion/core/cadence"
+import type { Pace } from "@zkmoney/core/cadence"
 import { clockPasses } from "../../engine/store/clock"
 import type { ReadonlyStore } from "../../engine/store/store"
 import type { MetadataMigrationController } from "./MetadataMigrationController"

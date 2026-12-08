@@ -1,7 +1,7 @@
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';

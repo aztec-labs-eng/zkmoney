@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 // of aztec.js when a package's optional peers differ, so this package has to resolve the copy sdk
 // resolves.
 const root = path.resolve(import.meta.dirname, "..")
-const sdkRoot = realpathSync(path.join(root, "node_modules/@obsidion/sdk"))
+const sdkRoot = realpathSync(path.join(root, "node_modules/@zkmoney/sdk"))
 const fromFeatures = createRequire(path.join(root, "package.json"))
 const fromSdk = createRequire(path.join(sdkRoot, "package.json"))
 

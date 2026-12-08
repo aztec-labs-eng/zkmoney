@@ -1,5 +1,5 @@
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { envelopeUnopened } from "@obsidion/front-core/headless"
+import { WalletError, type ErrorCode } from "@zkmoney/core/errors"
+import { envelopeUnopened } from "@zkmoney/front-core/headless"
 import { describe, expect, it, vi } from "vitest"
 import { errorCatalog } from "../src/errorCatalog"
 import { actionFailed, failureCode } from "../src/failureCode"

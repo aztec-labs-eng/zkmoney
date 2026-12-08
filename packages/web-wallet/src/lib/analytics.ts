@@ -1,5 +1,5 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
-import { createUsage, deviceBaseId, type Usage } from "@obsidion/front-core"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
+import { createUsage, deviceBaseId, type Usage } from "@zkmoney/front-core"
 import { createContext, useContext } from "react"
 import type { DemoMode } from "../dev/demoFlag"
 import { deviceStash } from "../platform/storage/rollupStorage"
@@ -94,7 +94,7 @@ export type AnalyticsEvent =
   // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
   // code under action `enter:by-tag`.
   | "passkey_by_tag_lookup_resolved"
-  // ── Passkeys ── One per passkey attempt, in the closed vocabulary `@obsidion/passkey-web` owns.
+  // ── Passkeys ── One per passkey attempt, in the closed vocabulary `@zkmoney/passkey-web` owns.
   | "passkey_ceremony"
   // One per backup passkey add attempt and per backup passkey sign-in (lib/backupPasskeyTelemetry.ts).
   | "backup_passkey_add"

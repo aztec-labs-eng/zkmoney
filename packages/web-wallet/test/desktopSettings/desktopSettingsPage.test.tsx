@@ -5,14 +5,14 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import type { DesktopSettingsState } from "../../src/desktopSettings/state"
 
 vi.hoisted(() => {
   process.env.TZ = "America/Los_Angeles"
 })
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   Icon: () => null,
   PrimaryGradientButton: ({
     title,

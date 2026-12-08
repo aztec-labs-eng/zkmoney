@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// The repository root, Oxide's checkout and the forge output of @obsidion/l1-contracts. The deployer reads Oxide's
+// The repository root, Oxide's checkout and the forge output of @zkmoney/l1-contracts. The deployer reads Oxide's
 // bridge seeds from the checkout, and every contract it deploys from the forge output.
 export const repoRoot = path.resolve(root, '../../..');
 export const oxideRoot = path.join(repoRoot, 'vendor/oxide');
@@ -12,7 +12,7 @@ export const l1Artifacts = path.join(repoRoot, 'packages/l1-contracts/solidity/o
 export function environmentsDirectory(): string {
   return process.env.ZKMONEY_ENVIRONMENTS_DIR || path.join(root, 'environments');
 }
-// The Noir artifacts that @obsidion/contracts pins: its pin list, and the Broadcaster artifact that its extract writes.
+// The Noir artifacts that @zkmoney/contracts pins: its pin list, and the Broadcaster artifact that its extract writes.
 export const contractPins = path.join(repoRoot, 'packages/contracts/pinned/pins.json');
 export const broadcasterArtifact = path.join(
   repoRoot,

@@ -54,7 +54,7 @@ if [[ -z "${SKIP_MONOREPO_BUILD:-}" ]]; then
 
   # A bare glob accepts any single leftover JSON, so a partial set — or one built from
   # another vendor/oxide pin, which renames that pin's contracts — reads as present and
-  # fails later in the @obsidion/contracts typecheck. Ask the two real questions instead:
+  # fails later in the @zkmoney/contracts typecheck. Ask the two real questions instead:
   # is every artifact the lazy loaders import on disk, and was the set built from these
   # sources. The loaders are the list because they are what the typecheck compiles.
   ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"

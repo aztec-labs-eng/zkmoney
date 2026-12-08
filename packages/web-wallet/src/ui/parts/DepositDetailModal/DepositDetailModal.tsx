@@ -5,7 +5,7 @@
  * identity it claimed (`registrationTag`) and lists the tag's price apart from the fee.
  */
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import {
   depositAmounts,
   fundingUnread,
@@ -18,36 +18,36 @@ import {
   settlementDecimals,
   settlementSymbol as settledSymbol,
   settlementToken,
-} from "@obsidion/front-core"
-import { GradientText, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
+} from "@zkmoney/front-core"
+import { GradientText, PrimaryGradientButton, type StatusBadgeStyle } from "@zkmoney/design-system"
 import walletLineIcon from "../../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
-import { addDollars, bridgeFeeUsd } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { addDollars, bridgeFeeUsd } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
 import { OriginTokenIcon } from "../CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../CoinIcon/coinIcons"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { Modal } from "../Modal"
-import { unsweepableCopy } from "@obsidion/wallet-features/deposit/unsweepableCopy"
-import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
+import { unsweepableCopy } from "@zkmoney/wallet-features/deposit/unsweepableCopy"
+import { DEPOSIT_PHASE_COPY } from "@zkmoney/wallet-features/depositPhase"
 import copy from "./DepositDetailModal.copy"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
-import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
+import { useSipaProcessing } from "@zkmoney/wallet-features/flows/deposit/useSipaProcessing"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import { originAddressUrl, originTxUrl } from "../../../lib/explorer"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { useL1Links, whenLabel } from "../detailRows"
 import { tokenFigure, usdFigure } from "../format"
-import { coinFigure } from "@obsidion/wallet-features/format"
+import { coinFigure } from "@zkmoney/wallet-features/format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Hops } from "../MoveReview/MoveReview"
 import { depositAttribution, depositGrossFigure, depositHeadline } from "../activityView"
 import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
-import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
-import { selectDepositFeeSplit } from "@obsidion/wallet-features/flows/deposit/depositFeeSplit"
-import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { useRowTxAmountCap } from "@zkmoney/wallet-features/flows/token/useTxAmountCap"
+import { selectDepositFeeSplit } from "@zkmoney/wallet-features/flows/deposit/depositFeeSplit"
+import { useDepositTokens } from "@zkmoney/wallet-features/flows/sipa/useDepositTokens"
 
 /** The sheet's badge per phase; the word is `DEPOSIT_PHASE_COPY`'s. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {

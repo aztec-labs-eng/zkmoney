@@ -1,4 +1,4 @@
-import type { PaymentRequest } from "@obsidion/front-core/headless"
+import type { PaymentRequest } from "@zkmoney/front-core/headless"
 import { requestAmountLabel } from "../format"
 
 const MS_PER_DAY = 86_400_000

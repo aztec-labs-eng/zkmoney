@@ -2,7 +2,7 @@
  * Handshake connect-link builder/parser plus the legacy bare-tag QR parsers. A leaf helper shared
  * by every QR display and scanner surface so they all use the same parser.
  */
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 
 /**
  * Parse a bare user tag out of a QR-code payload.
@@ -50,7 +50,7 @@ export function parseUserTagFromQRPayload(payload: string): string | null {
  * wallet is the only surface that handles `/connect`.
  *
  *   • `<packet>` — the WHOLE handshake packet, base64url-encoded CBOR
- *     (see `@obsidion/front-core` `encodeInline`). It rides ONLY in the
+ *     (see `@zkmoney/front-core` `encodeInline`). It rides ONLY in the
  *     hash fragment so it never reaches any web server (the fragment is
  *     not sent on an HTTP request); the scanner decodes it locally. The
  *     base64url alphabet (`A-Za-z0-9_-`) excludes `.` and `#`.

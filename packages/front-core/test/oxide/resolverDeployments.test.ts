@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Address, PublicClient } from "viem"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   readResolverDeployments,
   type ResolverDeploymentSource,

@@ -17,23 +17,23 @@ import {
   type BridgeInQuote,
   type BridgeInQuoteRequest,
   type BridgeIns,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   openBridgeInFlow,
   type BridgeInSend,
-} from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
+} from "@zkmoney/wallet-features/flows/deposit/bridgeInFlow"
 import {
   bridgeInStart,
   bridgeQuoteKey,
-} from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
+} from "@zkmoney/wallet-features/flows/deposit/bridgeInTransition"
 import {
   bridgeInFees,
   selectQuote,
-} from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
-import { bridgeSize } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+} from "@zkmoney/wallet-features/flows/deposit/bridgeInQuoteView"
+import { bridgeSize } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"
-import type { L1WalletView } from "@obsidion/front-core"
+import type { L1WalletView } from "@zkmoney/front-core"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const FRESH = `0x${"f0".repeat(20)}` as Address

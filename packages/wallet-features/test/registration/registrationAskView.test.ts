@@ -9,7 +9,7 @@ import type {
   RegistrationAskFacts,
   RegistrationTerms,
   SipaDeposit,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { AdmissionRules } from "../../src/registration/admission"
 import { selectRegistrationAsk } from "../../src/registration/registrationAskView"
 

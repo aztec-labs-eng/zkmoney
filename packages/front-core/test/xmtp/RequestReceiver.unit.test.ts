@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import type { AztecPaymentRequestContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent } from "@zkmoney/sdk"
 
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
 import type { TokenTransaction } from "../../src/types/transactions"

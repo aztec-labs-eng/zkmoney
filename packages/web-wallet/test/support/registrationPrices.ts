@@ -2,7 +2,7 @@ import { formatUnits } from "viem"
 import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   REGISTRATION_SCHEDULE_DEFAULTS,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 
 /** The default registration prices, so tests follow a price change instead of restating it. */
 export const PAID = REGISTRATION_SCHEDULE_DEFAULTS.standard

@@ -4,7 +4,7 @@
  * never admitted at that ask, and a refund carries the entry only when it met the same floor.
  */
 import { describe, expect, it } from "vitest"
-import type { PendingRegistrationRecord, SipaDeposit } from "@obsidion/front-core/headless"
+import type { PendingRegistrationRecord, SipaDeposit } from "@zkmoney/front-core/headless"
 import {
   admissionFloor,
   depositAdmitted,

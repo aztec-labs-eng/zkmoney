@@ -15,8 +15,8 @@ import {
   TxInFlightError,
   userFlowActive,
   within,
-} from "@obsidion/front-core/headless"
-import { decodePaylinkInline } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { decodePaylinkInline } from "@zkmoney/sdk"
 import { retryableFailure } from "../../operations/operations"
 import { CLAIM_IO, claimFailureReason, retryable, showClaimFailure } from "./claimFlow"
 import { claimWaitSeconds, withExpiry } from "../../paylink/claimWindow"

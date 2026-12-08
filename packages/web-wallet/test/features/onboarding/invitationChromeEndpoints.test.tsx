@@ -1,7 +1,7 @@
 /** Guards: the endpoints pill waits out a PXE boot and every screen that holds it. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { memoryStore, type Store } from "@obsidion/front-core"
+import { memoryStore, type Store } from "@zkmoney/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { EndpointsHold } from "../../../src/ui/onboarding/EndpointsHold/EndpointsHold"
 

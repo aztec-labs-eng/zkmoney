@@ -24,7 +24,7 @@ import {
   type InboxMessage,
   type InboxState,
   type WalletIdentity,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   messagingClient,
   openInboxDriver,

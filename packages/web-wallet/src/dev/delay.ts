@@ -1,4 +1,4 @@
-import { clockPasses, type Page } from "@obsidion/front-core"
+import { clockPasses, type Page } from "@zkmoney/front-core"
 
 /** A mock's fake latency on the page's clock, so its loading frame shows. It ends on a whole second. */
 export const delay = (clock: Pick<Page, "now" | "seconds">, ms: number) =>

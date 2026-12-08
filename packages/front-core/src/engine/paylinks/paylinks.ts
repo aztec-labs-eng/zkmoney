@@ -1,5 +1,5 @@
-import { DEFAULT_CONTRACTS, PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
-import { decodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS, PaylinkActionEnum, QueueStatus } from "@zkmoney/core/constants"
+import { decodePaylinkInline, type PaylinkParams } from "@zkmoney/sdk"
 import { keccak256, toBytes } from "viem"
 import type { PaylinkTransaction, Transaction } from "../../types/transactions"
 import type { Database, Write } from "../store/database"

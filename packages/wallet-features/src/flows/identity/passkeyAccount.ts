@@ -2,9 +2,9 @@
  * A passkey's account adopted on this wallet: the key source, the ceremony behind the screen's gate,
  * the settle of the passkey's key, and the commit and save of the account it opens.
  */
-import { WalletError } from "@obsidion/core/errors"
-import type { PrfSlot } from "@obsidion/core/types"
-import type { PasskeyFacts } from "@obsidion/sdk"
+import { WalletError } from "@zkmoney/core/errors"
+import type { PrfSlot } from "@zkmoney/core/types"
+import type { PasskeyFacts } from "@zkmoney/sdk"
 import {
   collectingDeriver,
   pubkeyHexFrom,
@@ -15,7 +15,7 @@ import {
   type Session,
   type SignInDeps as EngineSignIn,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { gateCancelled, type AttemptGate } from "./ceremonyGate"
 
 const sessionChanged = () =>

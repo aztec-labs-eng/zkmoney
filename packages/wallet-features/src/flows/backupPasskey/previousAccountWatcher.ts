@@ -3,7 +3,7 @@
  * the session's record, registers it, runs the check and the move Settings → Account history asks
  * for, and publishes one state for that sheet.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import {
@@ -31,7 +31,7 @@ import {
   within,
   type Query,
   type QueryEntry,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   RAIL_REGISTERED,
   normalizePubkeyHex,
@@ -41,7 +41,7 @@ import {
   type ObsidionWallet,
   type RecoveryMetadata,
   type TokenService,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { usdAtomicFloor } from "../../format"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { l2TokenService } from "../../token/l2TokenService"

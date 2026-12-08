@@ -6,9 +6,9 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hex } from "viem"
-import { buildDepositIntent, deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
-import type { SipaDeposit } from "@obsidion/front-core/headless"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { buildDepositIntent, deriveSelfSipaSecret, selfSipaNonce } from "@zkmoney/sdk"
+import type { SipaDeposit } from "@zkmoney/front-core/headless"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { isKnownSipaSet, publishInputsFromRecord } from "../../../src/flows/broadcasts/slotExecutor"
 import { slotFloor } from "../../../src/flows/deposit/sipaAddresses"
 

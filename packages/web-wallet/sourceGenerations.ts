@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import type { Plugin } from "vite"
-import { dist as v5Dist, readBundle } from "@obsidion/generation-v5/check"
+import { dist as v5Dist, readBundle } from "@zkmoney/generation-v5/check"
 
 /** Each source generation's bundle, served at `generations/v<major>/`. */
 const GENERATIONS = [{ major: "5", dist: v5Dist }]

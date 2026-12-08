@@ -1,4 +1,4 @@
-import type { NO_TOKEN, Step } from '@obsidion/l1-contracts/multi_step/index.js';
+import type { NO_TOKEN, Step } from '@zkmoney/l1-contracts/multi_step/index.js';
 
 import type { Address } from 'viem';
 

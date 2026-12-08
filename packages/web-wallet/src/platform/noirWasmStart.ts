@@ -1,4 +1,4 @@
-import { keyedService } from "@obsidion/front-core"
+import { keyedService } from "@zkmoney/front-core"
 import { initNoirWasm, type NoirWasm } from "./noirProver"
 
 /** The page's witness wasm: made on a proof's first wait, and again once it failed. */

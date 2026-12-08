@@ -1,28 +1,28 @@
 import { useMemo } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core/react"
-import { WalletError } from "@obsidion/core/errors"
+import { useStore } from "@zkmoney/front-core/react"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   decodeLinkFragment,
   encodePaylinkInline,
   LinkKind,
   resolveShortPaylink,
-} from "@obsidion/sdk"
-import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
+} from "@zkmoney/sdk"
+import { Card, ScreenNavBar, Spinner } from "@zkmoney/design-system"
 import { errorMessage } from "../../../errors/catalog"
 import { enteredIdentity } from "../../../session/account"
 import { OnboardingLayout } from "../../parts/OnboardingLayout"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { PaylinkVisitorScreen } from "../PaylinkVisitorScreen/PaylinkVisitorScreen"
-import { openLinkPageFlow } from "@obsidion/wallet-features/flows/paylink/linkPageFlow"
-import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
-import { withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
-import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
+import { openLinkPageFlow } from "@zkmoney/wallet-features/flows/paylink/linkPageFlow"
+import { usePolledChainSeconds } from "@zkmoney/wallet-features/flows/paylink/usePolledChainSeconds"
+import { withExpiry } from "@zkmoney/wallet-features/paylink/claimWindow"
+import { openShortLinkFlow } from "@zkmoney/wallet-features/flows/shortLinkFlow"
 import { useOpenSession, useSession } from "../../../session/session"
 import { ReloadPrompt } from "../../shell/ReloadPrompt/ReloadPrompt"
-import { useReloadAsked } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useReloadAsked } from "@zkmoney/wallet-features/flows/operations/useOperations"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import copy from "@obsidion/wallet-features/paylink/LinkViewScreen/LinkViewScreen.copy"
+import copy from "@zkmoney/wallet-features/paylink/LinkViewScreen/LinkViewScreen.copy"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full

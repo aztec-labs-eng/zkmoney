@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   derived,
   isUnfundedSipaDeposit,
@@ -7,7 +7,7 @@ import {
   type ReadonlyStore,
   type Requests,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
 import { CODE_ADDRESS_MAX_AGE_MS, receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
 import type { SipaAddresses } from "../deposit/sipaAddresses"

@@ -1,8 +1,8 @@
 /** Read-only L1 assertions shared by the SDK and browser relayer tests. */
 import { createPublicClient, http, erc20Abi, type Address } from "viem"
 import { foundry } from "viem/chains"
-import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"
+import { SwapEscrowAbi, SwapEscrowFactoryAbi } from "@zkmoney/l1-contracts/swap_on_withdraw.js"
+import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@zkmoney/core/oxide"
 
 export async function liveSwapSandbox() {
   const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"

@@ -1,6 +1,6 @@
 // One account's moves over one fake L1: the real stores on a memory database, the fake ports, and
 // the service and passes built over them. A second device shares the L1 and the account's burns.
-import type { ExecutorHolding } from "@obsidion/core/oxide"
+import type { ExecutorHolding } from "@zkmoney/core/oxide"
 import type { Address } from "viem"
 import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
 import { openMoves } from "../../../src/core/services/moves/openMoves"

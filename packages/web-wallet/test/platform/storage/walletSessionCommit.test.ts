@@ -8,7 +8,7 @@ import {
   openedTestSession,
 } from "../../support/page"
 import { afterEach, describe, expect, it } from "vitest"
-import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
+import { signOut } from "@zkmoney/wallet-features/flows/identity/signOut"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { followSavedSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"

@@ -1,4 +1,4 @@
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import {
   WalletError,
   broadcastSettled,
@@ -6,9 +6,9 @@ import {
   type BackupRotationRecord,
   type Session,
   type SipaDeposit,
-} from "@obsidion/front-core/headless"
-import type { PersistedRotation } from "@obsidion/sdk"
-import type { SipaGeneration } from "@obsidion/core/types"
+} from "@zkmoney/front-core/headless"
+import type { PersistedRotation } from "@zkmoney/sdk"
+import type { SipaGeneration } from "@zkmoney/core/types"
 import type { Address } from "viem"
 import { oweRotationBroadcast, type RotationSession } from "../broadcasts/rotationBroadcastExecutor"
 

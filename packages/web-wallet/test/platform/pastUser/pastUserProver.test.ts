@@ -7,7 +7,7 @@ import type {
 } from "../../../src/platform/pastUser/pastUserProof.worker"
 import { pastUserListing, provePastUser } from "../../../src/platform/pastUser/pastUserProver"
 import { IPHONE_BB_SETTINGS, offMacUserAgent, onMacUserAgent } from "../../support/macUserAgent"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 
 const PROOF = { proof: "0xaa", publicInputs: ["0x01", "0x02", "0x03", "0x04"] }
 

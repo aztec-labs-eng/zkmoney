@@ -10,7 +10,7 @@ Per-test V8 coverage of this package's own code marks each listed test as **redu
 
 Coverage records which code ran, never what was asserted, so redundancy alone is not a verdict. Its blind spots:
 
-- **Other packages.** Code outside this package is not measured, so a test of a dependency's rule (another `@obsidion/*` package, viem, a Solidity contract through a parity check) looks redundant. Grep the owning package's tests. Owner tests it: DELETE (tests live with the package that owns the code). Owner does not: KEEP and say "belongs in <package>".
+- **Other packages.** Code outside this package is not measured, so a test of a dependency's rule (another `@zkmoney/*` package, viem, a Solidity contract through a parity check) looks redundant. Grep the owning package's tests. Owner tests it: DELETE (tests live with the package that owns the code). Owner does not: KEEP and say "belongs in <package>".
 - **Boundaries.** Empty, zero, too long, off-by-one: the same lines, distinct rules.
 - **Concurrency.** Races, idempotency and ordering run the same lines as a single call.
 - **Security.** Credentials, rate limits, proxy trust, CORS: the assertion is the protection.

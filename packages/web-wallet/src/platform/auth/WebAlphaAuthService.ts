@@ -1,7 +1,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
-import type { SignInRoute } from "@obsidion/core/types"
-import { bestEffort, isPasskeyRefusal } from "@obsidion/core/errors"
+import { PASSKEY_RP_NAME } from "@zkmoney/core/constants"
+import type { SignInRoute } from "@zkmoney/core/types"
+import { bestEffort, isPasskeyRefusal } from "@zkmoney/core/errors"
 import {
   DOMAIN_SEPARATORS,
   answeringKey,
@@ -26,7 +26,7 @@ import {
   type SigningReport,
   type StoredRecoveryMetadata,
   within,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   appleRefusedHere,
   type BackupAddChoice,
@@ -64,7 +64,7 @@ import {
   runPasskeyCreation,
   decodeUserHandle,
   withoutManager,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import type { Address } from "viem"
 import {
   type BackupSignInAnalytics,
@@ -95,7 +95,7 @@ import {
   type RecoveryMetadata,
   WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { userAgentInfoSoon } from "../userAgent"
 import { countingLocalRefusals } from "./localRefusals"
 import { type RetiredSession, findRetiredSession } from "./retiredSession"
@@ -294,7 +294,7 @@ export type WebAlphaAuthServiceOptions = {
  * Browser `AlphaAuthService`: passkey signing + PRF-derived MSK.
  *
  * The ceremony sequence and every rule in it (which device may answer, which slot binds, the
- * backup, PRF and provider gates) come from `@obsidion/passkey-web`; this service adds what only
+ * backup, PRF and provider gates) come from `@zkmoney/passkey-web`; this service adds what only
  * the wallet knows: its record of the credential, the anchors and the cache.
  *
  * The MSK is held in memory and, once committed with its passkey, cached in the clear in this

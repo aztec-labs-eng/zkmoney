@@ -59,13 +59,13 @@ import {
   within,
   STAGE_NOTHING,
   lapTimer,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
 import { actionFailed, failureCode } from "../../failureCode"
-import { bestEffort, bestEffortSync, isPasskeyRefusal } from "@obsidion/core/errors"
-import { Network } from "@obsidion/core/constants"
-import type { NameClaimResponse } from "@obsidion/core/types"
-import { BackupCredentialIdLengthError, type ObsidionAccount } from "@obsidion/sdk"
+import { bestEffort, bestEffortSync, isPasskeyRefusal } from "@zkmoney/core/errors"
+import { Network } from "@zkmoney/core/constants"
+import type { NameClaimResponse } from "@zkmoney/core/types"
+import { BackupCredentialIdLengthError, type ObsidionAccount } from "@zkmoney/sdk"
 import { afterGate, type SpeedDecision } from "../../paylink/registrationSpeed"
 import {
   expectsEarned,

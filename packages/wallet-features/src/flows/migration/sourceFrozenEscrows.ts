@@ -5,8 +5,8 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple, SourceGenerationSession } from "@zkmoney/core/types"
 import {
   creatorLinksFromRows,
   linkedActivity,
@@ -17,7 +17,7 @@ import {
   type Transaction,
   type Session,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   createTransferEventSource,
   discoverFrozenEscrows,
@@ -27,7 +27,7 @@ import {
   type FrozenEscrow,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
 const sessionChanged = () =>

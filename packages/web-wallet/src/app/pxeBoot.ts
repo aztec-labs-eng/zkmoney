@@ -9,10 +9,10 @@ import {
   type IdentityView,
   type NodeIdentityField,
   type PlatformErrors,
-} from "@obsidion/front-core"
-import { toFailure } from "@obsidion/core/errors"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
-import { L1RpcSimulationUnsupportedError } from "@obsidion/core/oxide"
+} from "@zkmoney/front-core"
+import { toFailure } from "@zkmoney/core/errors"
+import { errorCatalog } from "@zkmoney/wallet-features/errorCatalog"
+import { L1RpcSimulationUnsupportedError } from "@zkmoney/core/oxide"
 import { SqliteCorruptionError } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { WebWalletConfig } from "../config/env"
 import { errorMessage } from "../errors/catalog"

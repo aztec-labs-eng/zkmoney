@@ -18,7 +18,7 @@ import {
   TxStatus,
   type TxReceipt,
 } from "@aztec-labs/stdlib/tx"
-import { createPace, type Pace } from "@obsidion/core/cadence"
+import { createPace, type Pace } from "@zkmoney/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { waitForRegistrationMessage } from "../../src/services/name/registrationMessage"
 import { waitForTx } from "../../src/utils/waitForTx"

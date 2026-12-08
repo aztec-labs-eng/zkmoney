@@ -1,6 +1,6 @@
 /** The deposit screen's flow: its sheets, the wallet steps it holds, and the router's start. */
 import type { Address } from "viem"
-import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { SipaIntentName } from "@zkmoney/core/oxide"
 import {
   isTagPresentationPending,
   memoryStore,
@@ -22,7 +22,7 @@ import {
   type WalletPlatform,
   amountBucket,
   clockPasses,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
 import type { SipaAddresses } from "./sipaAddresses"

@@ -1,5 +1,5 @@
 import { createServer, get } from "node:http"
-import { oxideManifestEntries } from "@obsidion/core/oxide"
+import { oxideManifestEntries } from "@zkmoney/core/oxide"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { appendFileSync } from "node:fs"
@@ -16,15 +16,15 @@ import {
 } from "viem"
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
+import { ANVIL_TEST_MNEMONIC } from "@zkmoney/core/constants"
 import {
   ChainCoordinator,
   Once,
   SerialQueue,
   SuiteLifecycle,
   assertSafeChainDrift,
-} from "@obsidion/e2e-harness/coordinator"
-import { findSuite } from "@obsidion/e2e-harness/manifest"
+} from "@zkmoney/e2e-harness/coordinator"
+import { findSuite } from "@zkmoney/e2e-harness/manifest"
 import { depositThroughPortal } from "../../src/sandbox/depositRail.js"
 
 const execFileAsync = promisify(execFile)

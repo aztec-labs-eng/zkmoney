@@ -4,9 +4,9 @@ import {
   APPLE_ICLOUD_AAGUID,
   LEDGER_NANO_X_AAGUID,
   ONEPASSWORD_AAGUID,
-} from "@obsidion/core/constants"
-import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
-import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
+} from "@zkmoney/core/constants"
+import type { SignupPasskey } from "@zkmoney/wallet-features/flows/onboarding/signupTransition"
+import copy from "@zkmoney/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { selectAccountPasskeys } from "../../../src/app/signupBackup"
 import { signupPasskeyRow } from "../../../src/ui/onboarding/steps/SignupBackup/signupPasskeyRow"
 import type { DeviceState } from "../../../src/platform/storage/deviceKeys"

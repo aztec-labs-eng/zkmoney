@@ -2,7 +2,7 @@
  * The wallet's passkey tracker: what it sends through the consent-gated events path, and how it
  * reads the wallet's own errors.
  */
-import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
+import { type PasskeyRequestHook, parseUserAgent } from "@zkmoney/passkey-web"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { testDemo } from "../support/demo"
 import { testPage, pageOver } from "../support/page"
@@ -153,9 +153,9 @@ describe("sending", () => {
 describe("the wallet's own errors", () => {
   it("reads each by its name or code, and rethrows it unchanged", async () => {
     const { passkeyTelemetry } = await load()
-    const { envelopeUnopened } = await import("@obsidion/front-core")
-    const { WalletError } = await import("@obsidion/core/errors")
-    const { gateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
+    const { envelopeUnopened } = await import("@zkmoney/front-core")
+    const { WalletError } = await import("@zkmoney/core/errors")
+    const { gateCancelled } = await import("@zkmoney/wallet-features/flows/identity/ceremonyGate")
     const cases: [Error, string, string][] = [
       [new WalletError("passkey.claimMismatch"), "refused", "passkey_mismatch"],
       [new WalletError("passkey.hintedKeyMismatch"), "refused", "passkey_mismatch"],

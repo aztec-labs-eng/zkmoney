@@ -8,7 +8,7 @@
  */
 
 import type { Address, Hex } from "viem"
-import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
+import type { AuthKeyEntry } from "@zkmoney/l1-contracts/account.js"
 
 import type { RegistryTagResolution } from "../core/services/RegistryTagResolver"
 import { WalletError } from "../engine/errors"

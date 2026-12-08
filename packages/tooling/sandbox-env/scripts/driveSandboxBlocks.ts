@@ -11,7 +11,7 @@
  *   DRIVE_BLOCKS_COUNT=N: one-shot — drive N blocks and exit (e2e specs advance the
  *   chain clock deterministically under --no-ticker sandboxes).
  */
-import { sendEmptyTxs } from "@obsidion/sdk"
+import { sendEmptyTxs } from "@zkmoney/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 
 const NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"

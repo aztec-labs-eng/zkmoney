@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   WalletError,
   deriveSwapEscrowRecoverySalt,
@@ -9,7 +9,7 @@ import {
   type Chain,
   requireTupleField,
   withdrawalExecutor,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   acrossBridgeRoute,
   buildAcrossBridgeOut,
@@ -18,7 +18,7 @@ import {
   type BridgeOutBroadcaster,
   type BridgeOutToken,
   type WithdrawalOptions,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { formatUnits, type Address, type Hex } from "viem"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { usdBalance } from "../../format"

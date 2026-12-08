@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { GasFees } from "@aztec-labs/stdlib/gas"
-import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
+import { createPace } from "@zkmoney/core/cadence"
+import { Network } from "@zkmoney/core/constants"
 import {
   KIND_BY_ANY,
   ObsidionWallet,
@@ -12,7 +12,7 @@ import {
   loadClaimFpcMaxFeePerGas,
   serializeClaimFpcPolicyManifest,
   type ContractService,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"

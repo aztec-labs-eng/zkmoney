@@ -1,6 +1,6 @@
 import { Modal, useHostedCard, useModalFrame } from "../parts/Modal"
 import type { ReactNode } from "react"
-import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientSpinner, Icon, TopNavIconButton } from "@zkmoney/design-system"
 import { ExtensionWarning } from "../identity/PhoneSteps"
 
 /**

@@ -1,6 +1,6 @@
-import { decodeLinkFragment, decodePaylinkInline, LinkKind } from "@obsidion/sdk"
-import { decodeRequestInline } from "@obsidion/front-core/headless"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { decodeLinkFragment, decodePaylinkInline, LinkKind } from "@zkmoney/sdk"
+import { decodeRequestInline } from "@zkmoney/front-core/headless"
+import { bestEffortSync } from "@zkmoney/core/errors"
 
 /**
  * In-app route for pasted link text — a full URL from any host (`…/link#…`, `…/request#…`,

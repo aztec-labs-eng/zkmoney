@@ -1,4 +1,4 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { isAddress } from "viem"
 import { shortAddr } from "./format"
 import { L1AddressLabel } from "./L1AddressLabel"

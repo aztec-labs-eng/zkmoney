@@ -5,8 +5,8 @@
  */
 import type { Address, PublicClient } from "viem"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
-import type { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { readForwardingTableRow } from "@zkmoney/l1-contracts/forwarding_table.js"
+import type { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
 
 /** The forwarding-table row a sweep routes through. */
 export interface SipaRoute {

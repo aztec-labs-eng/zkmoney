@@ -4,7 +4,7 @@
  * declares what it builds over the core in `SessionParts` and `SessionTasks`, and so does the front
  * for the parts only it has.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import type {
   AlphaAuthService,
   ContractService,
@@ -13,7 +13,7 @@ import type {
   ObsidionWallet,
   Token,
   TokenService,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { OldVersionWithdrawal } from "../../core/migration/OldVersionWithdrawalStorage"
 import type { UpgradeActivity } from "../../core/migration/upgradeActivity"
 import type { ChainReads } from "../../oxide/chainReads"

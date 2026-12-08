@@ -12,7 +12,7 @@
  * The window arithmetic and every material/lifecycle guard come from the shared
  * `isPaylinkInRefundWindow` / `paylinkRefundEligibility`.
  */
-import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
+import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@zkmoney/core/constants"
 import type { LinkFacts, TransactionStatus } from "../../../types/transactions"
 import type { PaylinkStatusKind } from "./paylinkStatus"
 import { isPaylinkInRefundWindow, linkRefundEligibility } from "./refundParamsFromRow"

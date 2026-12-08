@@ -8,7 +8,7 @@ import {
   startRuntime,
   type OnNetwork,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { withdrawReports } from "../../../src/flows/withdraw/withdrawReports"
 import { sessions } from "../../../../front-core/test/engine/taskTable"
 

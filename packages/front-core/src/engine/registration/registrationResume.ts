@@ -1,9 +1,9 @@
 /** The unlocked session's keys, and what tells whether a registration's broadcast mined. */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { fetchSipaEvents, type ObsidionWallet } from "@zkmoney/sdk"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { pubkeyHexFrom } from "../../oxide/oxideWebAuthn"
 import type { SipaDeposits } from "../deposits/sipaDeposits"
 import type { KeyedSession, OnboardingKeys } from "./onboardingKeys"

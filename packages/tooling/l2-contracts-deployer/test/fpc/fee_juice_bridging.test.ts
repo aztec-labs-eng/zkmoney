@@ -5,7 +5,7 @@ import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import type { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 import { setupFeesTestHarnessWithBridge, deployDepositContract } from "./utils.js"
-import type { ObsidionWalletTest } from "@obsidion/sdk/test"
+import type { ObsidionWalletTest } from "@zkmoney/sdk/test"
 
 import dotenv from "dotenv"
 dotenv.config()

@@ -1,7 +1,7 @@
 import type { AztecAsyncMap } from '@aztec-labs/kv-store';
 import { type AztecLMDBStoreV2, openStoreAt, openTmpStore } from '@aztec-labs/kv-store/lmdb-v2';
 
-import { MAX_NONCE } from '@obsidion/core/constants';
+import { MAX_NONCE } from '@zkmoney/core/constants';
 
 import type { Hex } from 'viem';
 

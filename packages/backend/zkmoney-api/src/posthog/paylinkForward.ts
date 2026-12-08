@@ -14,7 +14,7 @@
 import { createHmac } from "node:crypto"
 import type { PoolClient } from "pg"
 
-import { structuredLogRecord } from "@obsidion/service-runtime/logging"
+import { structuredLogRecord } from "@zkmoney/service-runtime/logging"
 
 import type { Pool } from "../db/pool.js"
 import { forwardedAppVersion } from "../routes/events.js"

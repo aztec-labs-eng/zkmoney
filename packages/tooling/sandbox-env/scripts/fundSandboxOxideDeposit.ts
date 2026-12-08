@@ -9,8 +9,8 @@
  * Output line to parse: `DEPOSIT_PARAMS: {"leafIndex":..,"amount":..,"recipient":..,"messageSecret":..}`
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
-import { sendEmptyTxs } from "@obsidion/sdk"
+import { ANVIL_TEST_MNEMONIC } from "@zkmoney/core/constants"
+import { sendEmptyTxs } from "@zkmoney/sdk"
 import { toHex, type Address } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 import { depositSandboxToken } from "./lib/sandboxTokenDeposit.js"

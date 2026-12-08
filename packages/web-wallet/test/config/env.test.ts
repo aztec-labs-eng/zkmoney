@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { Network } from "@obsidion/sdk"
-import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/sdk"
+import { CLAIM_FPC_FUNDING } from "@zkmoney/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { loadConfig } from "../../src/config/env"
 

@@ -1,10 +1,10 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { encodeAcrossBridgeEscrowDeploy, predictAcrossBridgeEscrowAddressLocally } from '@obsidion/l1-contracts/across_bridge_on_withdraw.js';
-import { MAINNET_USDC, MAINNET_USDT } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { encodeAcrossBridgeEscrowDeploy, predictAcrossBridgeEscrowAddressLocally } from '@zkmoney/l1-contracts/across_bridge_on_withdraw.js';
+import { MAINNET_USDC, MAINNET_USDT } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 
 import { describe, expect, it } from 'vitest';
 

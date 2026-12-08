@@ -6,8 +6,8 @@
  */
 
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
-import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
-import type { DrawnNameResponse, NameClaimResponse } from "@obsidion/core/types"
+import { BOOTSTRAP_SIGNATURE_HEADER } from "@zkmoney/core/constants"
+import type { DrawnNameResponse, NameClaimResponse } from "@zkmoney/core/types"
 import type { Hex } from "viem"
 import { WalletError } from "../engine/errors"
 import { within } from "../engine/runtime/runtime"

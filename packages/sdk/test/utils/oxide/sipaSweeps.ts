@@ -6,7 +6,7 @@
 import { decodeEventLog, type Address, type Hex, type PublicClient } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
-import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { SIPAAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import { chunkedContractEvents } from "../../../src/services/helpers/l1Logs.js"
 
 export interface SipaSweepEvent {

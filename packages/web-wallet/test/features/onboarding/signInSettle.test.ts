@@ -7,16 +7,16 @@ import {
   judgedMismatch,
   type MismatchVerdict,
   WalletError,
-} from "@obsidion/front-core"
-import { phoneRequired } from "@obsidion/passkey-web"
-import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
+} from "@zkmoney/front-core"
+import { phoneRequired } from "@zkmoney/passkey-web"
+import { BY_TAG_FAILURE_CODES } from "@zkmoney/wallet-features/flows/onboarding/findPasskeyByTag"
 import {
   classifyEntryFailure,
   pinnedMiss,
   walletPath,
   type SignInKind,
-} from "@obsidion/wallet-features/flows/onboarding/signInSettle"
-import type { FailureCode } from "@obsidion/wallet-features/failureCode"
+} from "@zkmoney/wallet-features/flows/onboarding/signInSettle"
+import type { FailureCode } from "@zkmoney/wallet-features/failureCode"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { browserAuthErrors } from "../../../src/platform/browserPlatform"

@@ -3,14 +3,14 @@ import {
   type SourceAccountKeys,
   type SourceGenerationModule,
   type SourceGenerationSession,
-} from "@obsidion/core/types"
-import { aztecMajorOf, type NodeGenerations } from "@obsidion/front-core"
-import { WalletError } from "@obsidion/core/errors"
-import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
+} from "@zkmoney/core/types"
+import { aztecMajorOf, type NodeGenerations } from "@zkmoney/front-core"
+import { WalletError } from "@zkmoney/core/errors"
+import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@zkmoney/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { iosSettings } from "./barretenberg"
-import type { SourceChainKeys } from "@obsidion/front-core"
-import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
+import type { SourceChainKeys } from "@zkmoney/front-core"
+import { rootSigner } from "@zkmoney/wallet-features/flows/identity/rootSigner"
 
 /** Where the build serves each source generation's bundle, by Aztec major version. */
 const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/index.js" }

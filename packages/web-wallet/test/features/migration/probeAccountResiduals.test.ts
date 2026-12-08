@@ -1,6 +1,6 @@
-import { HISTORIC_ACTIVITY_IMPORTED_KEY, type Session } from "@obsidion/front-core"
+import { HISTORIC_ACTIVITY_IMPORTED_KEY, type Session } from "@zkmoney/front-core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { ProbeSteps } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
+import type { ProbeSteps } from "@zkmoney/wallet-features/flows/migration/probeAccountResiduals"
 import { assignReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"
 import { testPage, closeTestSession } from "../../support/page"
@@ -56,8 +56,8 @@ const steps: ProbeSteps = {
     return { reconcile: h.reconcile, recordPending: h.recordPending, retire: h.retire }
   },
 }
-vi.mock("@obsidion/sdk", async (original) => ({
-  ...(await original<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (original) => ({
+  ...(await original<typeof import("@zkmoney/sdk")>()),
   detectHistoricDeployments: h.detect,
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: h.fetchSipaEvents,
@@ -96,17 +96,17 @@ vi.mock("../../../../wallet-features/src/flows/migration/historicActivityImport"
 }))
 vi.mock("../../../../wallet-features/src/flows/migration/historicResiduals", async (original) => ({
   ...(await original<
-    typeof import("@obsidion/wallet-features/flows/migration/historicResiduals")
+    typeof import("@zkmoney/wallet-features/flows/migration/historicResiduals")
   >()),
   probeHistoricResiduals: h.probe,
   countPendingWithdrawals: () => 0,
 }))
 
 const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks } = await import(
-  "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
+  "@zkmoney/wallet-features/flows/migration/probeAccountResiduals"
 )
 const { switchSession } = await import("../../../src/session/session")
-const { fixed } = await import("@obsidion/front-core")
+const { fixed } = await import("@zkmoney/front-core")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const NETWORK = "0xrollup"
@@ -767,8 +767,8 @@ describe("probeAccountResiduals — pending paylinks", () => {
   })
 
   it("stamps a link with the wallet's network and leaves another network's link alone", async () => {
-    const real = await vi.importActual<typeof import("@obsidion/front-core")>(
-      "@obsidion/front-core",
+    const real = await vi.importActual<typeof import("@zkmoney/front-core")>(
+      "@zkmoney/front-core",
     )
     const { InMemoryStorageAdapter } = await import("../../support/memoryStorage")
     h.latestChainSeconds.mockResolvedValue(42)

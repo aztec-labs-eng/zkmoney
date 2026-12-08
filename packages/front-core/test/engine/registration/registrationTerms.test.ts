@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** A registration's terms: what a claim states, the stored quote, and the writes that change it. */
 import { describe, expect, it } from "vitest"
-import type { NameClaimResponse } from "@obsidion/core/types"
+import type { NameClaimResponse } from "@zkmoney/core/types"
 import { createSipaDeposits } from "../../../src/engine/deposits/sipaDeposits"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"

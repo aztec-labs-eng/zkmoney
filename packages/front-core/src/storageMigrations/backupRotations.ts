@@ -3,7 +3,7 @@
  * `RecordStorage` blob, and version 2 hands each send's state and hash to its Operation. Remove when
  * no supported build older than the one that writes `acct/backupRotations` v2 remains (ZKM-1992).
  */
-import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
+import { MAX_TX_LIFETIME_MS } from "@zkmoney/core/constants"
 import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import type { OperationRecord } from "../engine/operations/operationTransition"

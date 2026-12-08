@@ -1,6 +1,6 @@
-import * as actual from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+import * as actual from "@zkmoney/wallet-features/flows/paylink/usePolledChainSeconds"
 import { fixtureState } from "./control"
-export * from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
+export * from "@zkmoney/wallet-features/flows/paylink/usePolledChainSeconds"
 
 /**
  * The chain time the claim sheet and a paylink's details read while a fixture is active, as the

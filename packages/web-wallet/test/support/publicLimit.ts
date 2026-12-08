@@ -1,5 +1,5 @@
 /** The published per-operation limit as the wallet types and shows it, so tests follow the policy. */
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { PUBLIC_TX_LIMIT_USD } from "@zkmoney/core/constants"
 
 export const LIMIT = PUBLIC_TX_LIMIT_USD
 

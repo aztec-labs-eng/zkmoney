@@ -1,12 +1,12 @@
 /** Guards: only a verified passkey unlock opens the wallet, and a stale one shows nothing. */
-import type { PasskeyRequestScope } from "@obsidion/passkey-web"
+import type { PasskeyRequestScope } from "@zkmoney/passkey-web"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage, committed, seedDeviceKeys } from "../../support/page"
-import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import catalogCopy from "@zkmoney/wallet-features/errorCatalog.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -37,7 +37,7 @@ const h = vi.hoisted(() => ({
   assign: vi.fn(),
 }))
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   PrimaryGradientButton: ({
     title,
     testId,
@@ -66,7 +66,7 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
  * with `h.unlockError`, and each retry runs `h.retryUnlock` first.
  */
 async function openLockedSession() {
-  const { service } = await import("@obsidion/front-core")
+  const { service } = await import("@zkmoney/front-core")
   const { openTestSession } = await import("../../support/session")
   const { giveAccountRecord } = await import("../../support/accountRecord")
   const auth = {
@@ -228,7 +228,7 @@ describe("UnlockGate", () => {
     const backupCard = () => card("Unlock with the backup passkey")
 
     it("offers the backup this browser recorded and unlocks with that key alone; its refusal offers the other key", async () => {
-      const { phoneRequired } = await import("@obsidion/passkey-web")
+      const { phoneRequired } = await import("@zkmoney/passkey-web")
       await seedWallet(true)
       h.wallet = new FakeWallet()
       h.unlock.mockRejectedValueOnce(phoneRequired()).mockRejectedValueOnce(phoneRequired())
@@ -266,7 +266,7 @@ describe("UnlockGate", () => {
     })
 
     it("a chosen key's wrong-key card keeps that key: the phone asks for it, and the exit hides it", async () => {
-      const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
+      const { judgedMismatch, WalletError } = await import("@zkmoney/front-core")
       const wrongKey = () =>
         judgedMismatch(new WalletError("passkey.storedAddressMismatch"), "wrong-key", {
           attachment: "platform",
@@ -391,7 +391,7 @@ describe("UnlockGate", () => {
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {
-    const { phoneRequired } = await import("@obsidion/passkey-web")
+    const { phoneRequired } = await import("@zkmoney/passkey-web")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(phoneRequired())
     await render()
@@ -408,7 +408,7 @@ describe("UnlockGate", () => {
   })
 
   it("a backup record whose envelope did not open shows the wallet's card by name, with a retry", async () => {
-    const { envelopeUnopened } = await import("@obsidion/front-core")
+    const { envelopeUnopened } = await import("@zkmoney/front-core")
     h.wallet = new FakeWallet()
     await render()
     h.unlock.mockRejectedValueOnce(envelopeUnopened("decrypt"))
@@ -423,15 +423,15 @@ describe("UnlockGate", () => {
   })
 
   it.each([
-    ["a policy refusal's", async () => (await import("@obsidion/passkey-web")).phoneRequired()],
+    ["a policy refusal's", async () => (await import("@zkmoney/passkey-web")).phoneRequired()],
     [
       "an unopened envelope's",
-      async () => (await import("@obsidion/front-core")).envelopeUnopened("decrypt"),
+      async () => (await import("@zkmoney/front-core")).envelopeUnopened("decrypt"),
     ],
     [
       "a mismatch's",
       async () => {
-        const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
+        const { judgedMismatch, WalletError } = await import("@zkmoney/front-core")
         return judgedMismatch(
           new WalletError("passkey.storedAddressMismatch"),
           "wrong-key",
@@ -452,7 +452,7 @@ describe("UnlockGate", () => {
   })
 
   it("a certain wrong-key mismatch shows the wrong-key card: Show passkeys, no retry, the failing credential avoided", async () => {
-    const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
+    const { judgedMismatch, WalletError } = await import("@zkmoney/front-core")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(
       judgedMismatch(new WalletError("passkey.storedAddressMismatch"), "wrong-key", undefined),
@@ -500,7 +500,7 @@ describe("UnlockGate", () => {
   })
 
   it("a session that changed while the prompt was open ends the click quietly", async () => {
-    const { WalletError } = await import("@obsidion/core/errors")
+    const { WalletError } = await import("@zkmoney/core/errors")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new WalletError("account.sessionChanged"))
     await render()
@@ -531,7 +531,7 @@ describe("UnlockGate", () => {
   })
 
   it("an unlock that finds no passkey session goes to /enter", async () => {
-    const { WalletError } = await import("@obsidion/core/errors")
+    const { WalletError } = await import("@zkmoney/core/errors")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new WalletError("account.noPasskeySession"))
     await render()

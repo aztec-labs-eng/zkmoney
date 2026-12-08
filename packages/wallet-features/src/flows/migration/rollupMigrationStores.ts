@@ -5,7 +5,7 @@ import {
   type Loaded,
   type OldVersionWithdrawal,
   type ReadonlyStore,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { getOldVersionWithdrawalStore } from "../withdraw/oldVersionWithdrawals"
 
 /** The rollup migration's page-wide stores (ZKM-1625), which every session of a page reads. */

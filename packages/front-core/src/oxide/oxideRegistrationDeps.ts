@@ -1,33 +1,33 @@
 /**
  * Wiring helpers that assemble the real collaborators the registration session and
  * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
- * L1 reads backed by a viem PublicClient + @obsidion/l1-contracts.
+ * L1 reads backed by a viem PublicClient + @zkmoney/l1-contracts.
  */
 
 import type { Address, Hex, PublicClient } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { type SipaDeployArgs, predictSIPA } from "@obsidion/l1-contracts/sipa_factory.js"
+import { type SipaDeployArgs, predictSIPA } from "@zkmoney/l1-contracts/sipa_factory.js"
 import {
   NamePortalAbi,
   OxideAccountAbi,
   OxideAccountFactoryAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
-import { getAccountNonce } from "@obsidion/l1-contracts/entrypoint.js"
-import { getAuthKeys, predictAccountAddress } from "@obsidion/l1-contracts/account.js"
-import { getUserRecord, hasUserRecord } from "@obsidion/l1-contracts/account_metadata_registry.js"
+} from "@zkmoney/l1-contracts/artifacts.js"
+import { getAccountNonce } from "@zkmoney/l1-contracts/entrypoint.js"
+import { getAuthKeys, predictAccountAddress } from "@zkmoney/l1-contracts/account.js"
+import { getUserRecord, hasUserRecord } from "@zkmoney/l1-contracts/account_metadata_registry.js"
 import {
   readAccountMetadataRegistry,
   readNameOf,
   readRegistrationController,
   readUserAddress,
-} from "@obsidion/l1-contracts/name_registry.js"
-import { readR1InstallGas } from "@obsidion/l1-contracts/r1_install.js"
-import { readIsRegistrationFactory } from "@obsidion/l1-contracts/registration_controller.js"
-import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
-import { registrationFloor } from "@obsidion/core/constants"
-import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
+} from "@zkmoney/l1-contracts/name_registry.js"
+import { readR1InstallGas } from "@zkmoney/l1-contracts/r1_install.js"
+import { readIsRegistrationFactory } from "@zkmoney/l1-contracts/registration_controller.js"
+import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@zkmoney/core/types"
+import { registrationFloor } from "@zkmoney/core/constants"
+import { requireNonZeroL1Address, sipaIntentToken } from "@zkmoney/core/oxide"
 import type { DeploymentScans } from "./resolverOperatorRecords"
 import { sipaOriginOf, type SipaDeposits } from "../engine/deposits/sipaDeposits"
 import {
@@ -43,7 +43,7 @@ import {
   selectManifestResolverOperator,
   type SipaK1Point,
   type SipaResolverOperatorRecord,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { WalletError, bestEffort } from "../engine/errors"
 import { logger } from "../utils/logger"
 

@@ -1,6 +1,6 @@
-import * as actual from "@obsidion/wallet-features/flows/registration/registrationFront"
+import * as actual from "@zkmoney/wallet-features/flows/registration/registrationFront"
 import { fixtureState } from "./control"
-export * from "@obsidion/wallet-features/flows/registration/registrationFront"
+export * from "@zkmoney/wallet-features/flows/registration/registrationFront"
 
 export const buildPageDetectionDeps: typeof actual.buildPageDetectionDeps = async (...args) => {
   if (!fixtureState()) return actual.buildPageDetectionDeps(...args)

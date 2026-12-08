@@ -12,14 +12,14 @@ import {
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
   type SkyEscrowArgs,
-} from "@obsidion/app-client/sky/sky_savings.js"
-import { buildSkyEscrowWithdrawal } from "@obsidion/app-client/sky/withdraw_escrow.js"
-import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
-import type { L1OperationBroadcaster } from "@obsidion/app-client/broadcaster_calls.js"
+} from "@zkmoney/app-client/sky/sky_savings.js"
+import { buildSkyEscrowWithdrawal } from "@zkmoney/app-client/sky/withdraw_escrow.js"
+import { PlainWithdrawalSubsidyAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import type { L1OperationBroadcaster } from "@zkmoney/app-client/broadcaster_calls.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
-} from "@obsidion/app-client/l1_operation_quote.js"
+} from "@zkmoney/app-client/l1_operation_quote.js"
 import {
   decodeFunctionResult,
   encodeFunctionData,

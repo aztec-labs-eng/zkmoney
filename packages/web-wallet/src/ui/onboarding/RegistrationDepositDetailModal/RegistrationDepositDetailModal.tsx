@@ -4,9 +4,9 @@ import { Link } from "react-router-dom"
 import {
   useDepositAdmission,
   useDepositShown,
-} from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
+} from "@zkmoney/wallet-features/flows/registration/useDepositAdmission"
 import type { Address } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import {
   fundsIn,
   isTerminalRegistrationPhase,
@@ -16,20 +16,20 @@ import {
   serviceStatus,
   reservedUntil,
   type L1ExitStage,
-} from "@obsidion/front-core"
-import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import { useScreener, useStore } from "@obsidion/front-core/react"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+} from "@zkmoney/front-core"
+import { actionFailed } from "@zkmoney/wallet-features/failureCode"
+import { truncateMiddle } from "@zkmoney/wallet-features/truncateMiddle"
+import { useScreener, useStore } from "@zkmoney/front-core/react"
+import { errorCopy } from "@zkmoney/wallet-features/errorCatalog"
 import { errorMessage } from "../../../errors/catalog"
-import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { useSipaRecord } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
+import { useRegistrationStage } from "@zkmoney/wallet-features/flows/registration/useOpenRegistration"
+import { useSipaRecord } from "@zkmoney/wallet-features/flows/sipa/useDepositWatch"
 import {
   ConfirmationSheetDetailRow,
   StatusBadge,
   TopNavIconButton,
   type StatusBadgeStyle,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { AddressRow, DetectingRow, HashRow, useL1Links, whenLabel } from "../../parts/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -38,33 +38,33 @@ import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNot
 import {
   isGateCancelled,
   openCeremonyGate,
-} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+} from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import { PasskeyRefusal, type RouteRefusal } from "../../identity/PasskeyRefusal"
-import { isPasskeyRefusal } from "@obsidion/core/errors"
+import { isPasskeyRefusal } from "@zkmoney/core/errors"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
-import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
-import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
+import { reusePasskeyAccount } from "@zkmoney/wallet-features/flows/identity/passkeyAccount"
+import { openScreenAttempt } from "@zkmoney/wallet-features/flows/identity/screenAttempt"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useAnalytics } from "../../../lib/analytics"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { selectRegistrationDeposit } from "@obsidion/wallet-features/flows/onboarding/registrationDepositView"
-import { manualRegistrationSweep } from "@obsidion/wallet-features/flows/registration/registrationSweep"
+import { canManualRegistrationSweep } from "@zkmoney/front-core"
+import { selectRegistrationDeposit } from "@zkmoney/wallet-features/flows/onboarding/registrationDepositView"
+import { manualRegistrationSweep } from "@zkmoney/wallet-features/flows/registration/registrationSweep"
 import { askRules } from "../../../app/askRules"
-import type { PasskeyAttempt } from "@obsidion/front-core"
-import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
+import type { PasskeyAttempt } from "@zkmoney/front-core"
+import { useRegistrationRefunded } from "@zkmoney/wallet-features/flows/registration/useRegistrationRefunded"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
-import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
-import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
+import exitCopy from "@zkmoney/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+import { useSipaProcessing } from "@zkmoney/wallet-features/flows/deposit/useSipaProcessing"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
-import type { RegistrationDepositDetail } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
-import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
+import type { RegistrationDepositDetail } from "@zkmoney/wallet-features/flows/onboarding/useRegistrationDepositEntry"
+import copy from "@zkmoney/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
-import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { WalletError, type WalletPromptToken } from "@obsidion/front-core"
+import { useDepositTokens } from "@zkmoney/wallet-features/flows/sipa/useDepositTokens"
+import { WalletError, type WalletPromptToken } from "@zkmoney/front-core"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(

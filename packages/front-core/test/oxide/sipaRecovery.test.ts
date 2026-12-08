@@ -16,7 +16,7 @@ vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
   deriveRecoveryAddress: mocks.deriveRecoveryAddress,
   deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
 }))
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@zkmoney/sdk", () => ({
   buildSipaRecoverCall: mocks.buildSipaRecoverCall,
 }))
 vi.mock("@aztec-labs/aztec.js/fields", () => ({

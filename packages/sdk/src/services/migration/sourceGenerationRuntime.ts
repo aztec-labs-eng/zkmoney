@@ -1,12 +1,12 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
+import { buildMigrationOperation } from "@zkmoney/app-client/migration_operation.js"
+import { L1OperationCondition } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
+import { buildMigrationExecutorCall } from "@zkmoney/l1-contracts/migration_executor.js"
 import type {
   FrozenRefundKind,
   SourceExecutorCall,
   SourceRefundRuntime,
-} from "@obsidion/core/types"
+} from "@zkmoney/core/types"
 import type { PublicClient } from "viem"
 import { sameAddress } from "../../oxide/address.js"
 import type {

@@ -4,8 +4,8 @@
 // as the chain advances. The session's reorg task (engine/runtime/reorg.ts) runs the passes — the
 // receipt is the source of truth, so reorgs need no separate detection channel.
 
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
-import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
+import { bestEffort, bestEffortSync } from "@zkmoney/core/errors"
+import { QueueStatus, TokenActionEnum } from "@zkmoney/sdk"
 import {
   hasBlockMoved,
   INCLUDED_TIERS,

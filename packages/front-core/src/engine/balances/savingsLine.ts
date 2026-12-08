@@ -1,5 +1,5 @@
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { holdingCatalog, type DeploymentHoldings } from "@zkmoney/core/oxide"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import {
   assetUsd,
@@ -31,7 +31,7 @@ import {
   type LedgerBurn,
 } from "./holdingLedger"
 import { savingsHoldings, selectHoldings, type HoldingLine } from "./holdings"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 
 /** The shares held, valued at the vault's price. */
 export interface SavingsPosition {

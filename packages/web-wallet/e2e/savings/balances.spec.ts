@@ -1,4 +1,4 @@
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
+import { suiteHandle } from "@zkmoney/e2e-harness/suite-client"
 import { expect, signalledPolls, test, type Page } from "../support/test"
 import { pacedMiner } from "../support/chain"
 import {

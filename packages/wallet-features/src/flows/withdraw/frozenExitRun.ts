@@ -7,9 +7,9 @@ import {
   nextFrozenSelfRefund,
   type FrozenMigrationRuntime,
   type RefundedDeposit,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address, Hex } from "viem"
-import { WalletError, type L1ExitChannel, type RefundedMoves } from "@obsidion/front-core/headless"
+import { WalletError, type L1ExitChannel, type RefundedMoves } from "@zkmoney/front-core/headless"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 

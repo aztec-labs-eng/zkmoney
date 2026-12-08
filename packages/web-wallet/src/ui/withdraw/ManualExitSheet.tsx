@@ -1,4 +1,4 @@
-import type { Pace } from "@obsidion/core/cadence"
+import type { Pace } from "@zkmoney/core/cadence"
 import { Modal } from "../parts/Modal"
 /**
  * The confirm sheet for sending funds out from the user's own L1 wallet, such as a withdrawal no
@@ -7,7 +7,7 @@ import { Modal } from "../parts/Modal"
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
-import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
+import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@zkmoney/design-system"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
@@ -17,11 +17,11 @@ import { useSession } from "../../session/session"
 import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
-import type { L1ExitStage } from "@obsidion/front-core"
-import { WalletError, type WalletPromptToken, lapTimer } from "@obsidion/front-core"
-import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
+import type { L1ExitStage } from "@zkmoney/front-core"
+import { WalletError, type WalletPromptToken, lapTimer } from "@zkmoney/front-core"
+import promptCopy from "@zkmoney/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { fmtNodes } from "../../lib/fmt"
-import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
+import sheetCopy from "@zkmoney/wallet-features/withdraw/ManualExitSheet.copy"
 
 export interface ManualExitRunOptions {
   wagmi: Config

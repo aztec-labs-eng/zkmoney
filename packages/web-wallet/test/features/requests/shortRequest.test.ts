@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
-import { TxInFlightError, type Session, type ClaimSponsorDeps } from "@obsidion/front-core"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
+import { TxInFlightError, type Session, type ClaimSponsorDeps } from "@zkmoney/front-core"
 import {
   RAIL_REGISTERED,
   bundledLinkLocator,
@@ -18,14 +18,14 @@ import {
   loadClaimFpcPolicy,
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
-} from "@obsidion/sdk"
-import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
+} from "@zkmoney/sdk"
+import type { OperationHandle } from "@zkmoney/wallet-features/operations/operations"
 import {
   announceCode,
   codePayload,
   publishCode,
   requestLinkSummary,
-} from "@obsidion/wallet-features/flows/requests/shortRequest"
+} from "@zkmoney/wallet-features/flows/requests/shortRequest"
 import { requestAmountLabel } from "../../../src/ui/parts/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"

@@ -1,5 +1,5 @@
-import { UNREAD } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { UNREAD } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { selectRecipientUpgraded } from "../../contacts/contactsView"
 import type { TagResolutionPage } from "./contactPay"
 

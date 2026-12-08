@@ -10,7 +10,7 @@ import {
   type PendingRegistrationRecord,
   type RecordSet,
   type SipaDeposit,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   registrationOwed,
   type OpenRegistrationReads,

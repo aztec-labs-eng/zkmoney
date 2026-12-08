@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   fundingTransfers,
   registrationFunding,

@@ -1,7 +1,7 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideBridge } from "@obsidion/core/oxide"
-import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@obsidion/sdk"
+import type { OxideBridge } from "@zkmoney/core/oxide"
+import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@zkmoney/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type { ReadonlyStore } from "../../../engine/store/store"
 import type {

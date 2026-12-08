@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 const sdkMocks = vi.hoisted(() => ({
   readSipaResolverOperatorEvents: vi.fn(),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   readSipaResolverOperatorEvents: sdkMocks.readSipaResolverOperatorEvents,
 }))
 
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { deriveSharedSecret } from "@obsidion/sdk"
+import { deriveSharedSecret } from "@zkmoney/sdk"
 import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 import {
   createOxideL1Reader,
@@ -22,7 +22,7 @@ import {
   resolveOxideAccountFactory,
 } from "../../src/oxide/oxideRegistrationDeps"
 import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { queries } from "../../src/engine/runtime/query"

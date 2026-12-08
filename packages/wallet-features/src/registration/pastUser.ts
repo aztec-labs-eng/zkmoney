@@ -3,9 +3,9 @@
  * and the old wallet's address as the past-user modal reads it.
  */
 import type { Hex } from "viem"
-import type { ErrorCode } from "@obsidion/core/errors"
-import type { ReadonlyStore } from "@obsidion/front-core/headless"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import type { ReadonlyStore } from "@zkmoney/front-core/headless"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import type { PastUserProof } from "../flows/registration/pastUserClaim"
 
 /** `not_found` and `claimed` end a check that cannot pass with this wallet. */

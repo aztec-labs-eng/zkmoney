@@ -5,7 +5,7 @@ import {
   type DepositTokenOption,
   type SavedL1Wallet,
   type UnresolvedSend,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { DepositStart } from "../../deposit/depositStart"
 import type { DepositIntent, WalletKind } from "../../deposit/depositStart"
 import type { SentDeposit } from "../../deposit/sentDepositRecord"

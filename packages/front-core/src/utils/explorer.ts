@@ -1,4 +1,4 @@
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 
 /**
  * L2 (Aztec) explorer tx-effects base URL; sandbox routes at the given local node. The plain hosts

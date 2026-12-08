@@ -5,7 +5,7 @@ import {
   WebPasskeyIdentityMap,
   hasOpeningBreadcrumb,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { readIdentity, stageIdentity, type Write } from "@obsidion/front-core"
+import { readIdentity, stageIdentity, type Write } from "@zkmoney/front-core"
 import { activeNamespace, namespaceOf } from "../../../src/session/session"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"

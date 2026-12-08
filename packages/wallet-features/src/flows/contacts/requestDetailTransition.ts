@@ -1,6 +1,6 @@
 /** The request detail sheet's state: the saved row it shows, and the cancel chain's step. */
-import type { ErrorCode } from "@obsidion/core/errors"
-import type { PaymentRequest } from "@obsidion/front-core/headless"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import type { PaymentRequest } from "@zkmoney/front-core/headless"
 
 export type RequestDetailStep = "detail" | "confirm" | "cancelled"
 

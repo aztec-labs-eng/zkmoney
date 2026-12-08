@@ -5,8 +5,8 @@ import {
   goldenTicketQuote,
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
-import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
+} from "@zkmoney/core/constants"
+import { REGISTRATION_SWEEP_FEE } from "@zkmoney/l1-contracts/deploy/index.js"
 
 import { loadConfig, type ProfileSuppliedConfig } from "../../src/config.js"
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import { l2ExplorerTxEffectsBase } from "../../src/utils/explorer"
 
 describe("l2ExplorerTxEffectsBase", () => {

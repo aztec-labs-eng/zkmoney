@@ -10,7 +10,7 @@ import {
   type ReadonlyStore,
   type RegistrationRecovery,
   type RegistrationTerms,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { admittedIn } from "../../registration/admission"
 import {
   openRegistration,

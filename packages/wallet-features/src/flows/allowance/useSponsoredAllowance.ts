@@ -3,8 +3,8 @@ import {
   type AllowanceSnapshot,
   type Session,
   type SponsoredAllowance,
-} from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 import { useState } from "react"
 
 /**
@@ -23,7 +23,7 @@ export function useSponsoredAllowance(
   return { snapshot, refresh: () => allowance?.refresh() }
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     sponsoredAllowance: SponsoredAllowance | null
   }

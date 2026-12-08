@@ -4,7 +4,7 @@
  * Imports front-core through `./headless`, the entry that reaches no React and no images.
  */
 
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import { createPublicClient, http, type PublicClient } from "viem"
 import {
   XmtpInboxReceiverDriver,
@@ -31,9 +31,9 @@ import {
   resolveTagViaRegistry,
   WalletError,
   type RegistryTagResolution,
-} from "@obsidion/front-core/headless"
-import { createTransferEventSource } from "@obsidion/sdk"
-import type { Network } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { createTransferEventSource } from "@zkmoney/sdk"
+import type { Network } from "@zkmoney/sdk"
 import type { AztecWallet } from "../aztec.ts"
 import type { ResolvedConfig } from "../config.ts"
 import type { FileStorageAdapter } from "./fileStorage.ts"

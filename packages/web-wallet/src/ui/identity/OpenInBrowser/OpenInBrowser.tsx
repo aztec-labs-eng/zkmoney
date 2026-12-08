@@ -7,14 +7,14 @@ import {
   UPDATE_CHROME_COPY as UPDATE,
   currentAppDropsOpenLink,
   currentOpenInBrowserHref,
-} from "@obsidion/passkey-web"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+} from "@zkmoney/passkey-web"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
 import { useCopy } from "../../parts/hooks"
 import { Opened } from "../../parts/useScreenFlow"
-import words from "@obsidion/wallet-features/identity/OpenInBrowser/OpenInBrowser.copy"
+import words from "@zkmoney/wallet-features/identity/OpenInBrowser/OpenInBrowser.copy"
 import styles from "./OpenInBrowser.module.css"
-import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
-import { peekClaimStash } from "@obsidion/front-core"
+import { hasConnectStash } from "@zkmoney/wallet-features/connectStash"
+import { peekClaimStash } from "@zkmoney/front-core"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { useSession } from "../../../session/session"
 import type { Landing } from "../../../lib/trafficSource"

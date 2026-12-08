@@ -18,7 +18,7 @@ import { Gas } from "@aztec-labs/stdlib/gas"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
-import { type TestTokenContract, claimFpcOverheadGas } from "@obsidion/contracts"
+import { type TestTokenContract, claimFpcOverheadGas } from "@zkmoney/contracts"
 import {
   type ClaimFpcMeasuredTx,
   type ClaimFpcRailPolicy,

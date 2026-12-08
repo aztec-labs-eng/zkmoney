@@ -19,7 +19,7 @@
  */
 
 import type { Address, PublicClient } from "viem"
-import { readUserByNameHash, readUserL2AddressAt } from "@obsidion/sdk"
+import { readUserByNameHash, readUserL2AddressAt } from "@zkmoney/sdk"
 import { WalletError } from "../../engine/errors"
 import { normalizeTag } from "../../utils/normalizeTag"
 import { composeWireNameHash } from "./wireDomain"

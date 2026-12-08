@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** Where the messaging banner says messaging stands, read from the client Service's state. */
 import { describe, expect, it } from "vitest"
-import { WalletError } from "@obsidion/core/errors"
-import type { ServiceState } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import type { ServiceState } from "@zkmoney/front-core/headless"
 import { messagingState, type MessagingState } from "../../src/contacts/messaging"
 
 const failed = (error: unknown): ServiceState<unknown> => ({ status: "failed", error })

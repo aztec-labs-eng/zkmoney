@@ -1,4 +1,4 @@
-import { migrated } from "@obsidion/lint-config"
+import { migrated } from "@zkmoney/lint-config"
 
 const VAULTS = [
   "scripts/lib/{etherplan,holdingFeatures,sandboxHoldings,sandboxMultiStep}.ts",

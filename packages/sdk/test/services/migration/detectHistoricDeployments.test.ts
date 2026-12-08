@@ -3,7 +3,7 @@
  * the oxide env registry schema v4.
  */
 
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { PublicClient } from "viem"
 import { describe, expect, it } from "vitest"
 

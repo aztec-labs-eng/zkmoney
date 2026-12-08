@@ -1,7 +1,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 // @vitest-environment node
-import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
-import type { PrfSlot } from "@obsidion/core/types"
+import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@zkmoney/core/constants"
+import type { PrfSlot } from "@zkmoney/core/types"
 import {
   type InstalledPasskey,
   credentialIdHash,
@@ -12,8 +12,8 @@ import {
   memoryBackend,
   openDatabase,
   type Database,
-} from "@obsidion/front-core"
-import { deriveMskFromPrfOutput } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { deriveMskFromPrfOutput } from "@zkmoney/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import {
@@ -29,9 +29,9 @@ import {
   type SignUpChoice,
   type UserAgentInfo,
   parseUserAgent,
-} from "@obsidion/passkey-web"
-import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
-import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
+} from "@zkmoney/passkey-web"
+import { recordProtection } from "@zkmoney/wallet-features/backupPasskey/protection"
+import { protectionLevel } from "@zkmoney/wallet-features/identity/protectionLevel"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -49,7 +49,7 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
 import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page"
-import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
+import { adoptRecoveredAccount } from "@zkmoney/wallet-features/flows/identity/passkeyAccount"
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
@@ -3326,7 +3326,7 @@ describe("WebAlphaAuthService cached key restore", () => {
   it("a demo commit without a passkey caches nothing and drops a passkey session's cache", async () => {
     const restore = stubLocalStorage()
     try {
-      const { EcdsaK256AlphaAuthProvider } = await import("@obsidion/sdk")
+      const { EcdsaK256AlphaAuthProvider } = await import("@zkmoney/sdk")
       const { service } = laptop()
       const created = await service.createPasskey("@alice")
       await service.commitSecret({

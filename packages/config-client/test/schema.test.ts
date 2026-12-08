@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { L1_CHAIN_ID_BY_NETWORK, Network } from "@obsidion/core/constants"
+import { L1_CHAIN_ID_BY_NETWORK, Network } from "@zkmoney/core/constants"
 import {
   isL2ContractEntry,
   isSupportedVersion,
@@ -492,12 +492,12 @@ describe("contracts map", () => {
 })
 
 /**
- * The network vocabulary restates values @obsidion/core also carries, on purpose: these literals
+ * The network vocabulary restates values @zkmoney/core also carries, on purpose: these literals
  * govern what an already-published document may contain, so they move by a deliberate schema
  * change rather than by following an app constant. Silent divergence is the hazard —
  * it would leave the validator and the wallet disagreeing about the same network.
  */
-describe("network vocabulary is pinned to @obsidion/core", () => {
+describe("network vocabulary is pinned to @zkmoney/core", () => {
   it("accepts exactly the networks core defines", () => {
     expect([...PROFILE_NETWORKS].sort()).toEqual(Object.values(Network).sort())
   })

@@ -1,10 +1,10 @@
-import { WalletError } from "@obsidion/front-core"
-import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
+import { WalletError } from "@zkmoney/front-core"
+import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   rerootToPasskeySet,
   type RerootDeps,
-} from "@obsidion/wallet-features/flows/backupPasskey/rerootToPasskeySet"
+} from "@zkmoney/wallet-features/flows/backupPasskey/rerootToPasskeySet"
 import { OWNER, PLAN, TWO_KEY, signedRecord, word } from "../../support/backupAdd"
 
 /** The root key the support record's change was built on. */

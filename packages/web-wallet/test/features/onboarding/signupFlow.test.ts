@@ -5,8 +5,8 @@ import {
   loadRegistrationTerms,
   peekTicketSignup,
   stashTicketSignup,
-} from "@obsidion/front-core"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+} from "@zkmoney/front-core"
+import type { PendingRegistrationRecord } from "@zkmoney/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testCore } from "../../support/page"
@@ -14,8 +14,8 @@ import { pageHide } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { deviceStash } from "../../../src/platform/storage/rollupStorage"
-import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import type { PastUserVerified } from "@obsidion/wallet-features/registration/pastUser"
+import type { PaylinkKit } from "@zkmoney/wallet-features/flows/paylink/usePaylinkDeps"
+import type { PastUserVerified } from "@zkmoney/wallet-features/registration/pastUser"
 import { setIdentity } from "../../support/identity"
 import { openTestSession } from "../../support/session"
 import {
@@ -122,7 +122,7 @@ describe("the signup's failure counts", () => {
   })
 
   it("count nothing for a create the session moved under", async () => {
-    const { WalletError } = await import("@obsidion/front-core")
+    const { WalletError } = await import("@zkmoney/front-core")
     const { flow, io } = await open()
     io.makePasskey.mockRejectedValueOnce(new WalletError("account.sessionChanged"))
     flow.leaveTerms(true)
@@ -134,7 +134,7 @@ describe("the signup's failure counts", () => {
   })
 
   it("count nothing for a claim the session moved under", async () => {
-    const { WalletError } = await import("@obsidion/front-core")
+    const { WalletError } = await import("@zkmoney/front-core")
     const { flow, io, session } = await open()
     const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
     const made = {
@@ -154,7 +154,7 @@ describe("the signup's failure counts", () => {
   })
 
   it("count nothing for a draw the session moved under", async () => {
-    const { WalletError } = await import("@obsidion/front-core")
+    const { WalletError } = await import("@zkmoney/front-core")
     const { flow, io } = await open(
       vi.fn(async () => {
         throw new WalletError("account.sessionChanged")

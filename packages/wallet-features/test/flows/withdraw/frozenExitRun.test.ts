@@ -8,12 +8,12 @@ import {
   openDatabase,
   type MoveRecord,
   type MoveStore,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 const { frozenExitSummary, runFrozenExit } = await import(
   "../../../src/flows/withdraw/frozenExitRun"
 )
-const { refundedMoves } = await import("@obsidion/front-core/headless")
+const { refundedMoves } = await import("@zkmoney/front-core/headless")
 
 const USER = `0x${"44".repeat(20)}` as Address
 

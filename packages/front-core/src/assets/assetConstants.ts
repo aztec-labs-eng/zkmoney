@@ -1,5 +1,5 @@
-import { DEFAULT_DECIMALS, tokenDecimalsForNetwork, type Network } from "@obsidion/sdk"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, tokenDecimalsForNetwork, type Network } from "@zkmoney/sdk"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import daiLogo from "./dai.png"
 import unknownLogo from "./unknown.png"
 

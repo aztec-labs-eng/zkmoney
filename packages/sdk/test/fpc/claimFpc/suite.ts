@@ -19,7 +19,7 @@ import {
   Network,
   NodeContractServiceStorage,
   getHardcodedArtifact,
-} from "@obsidion/contracts"
+} from "@zkmoney/contracts"
 import {
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
@@ -46,7 +46,7 @@ import {
   testNamePortalAccount,
   type TestRegistrant,
 } from "../../utils/claimFpc/claimFpcFixture.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@zkmoney/core/constants"
 
 export const TRANSFER_AMOUNT = 10n ** 18n
 export const BOOTSTRAP_PK =

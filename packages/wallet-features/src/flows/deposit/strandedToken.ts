@@ -25,8 +25,8 @@ import {
   type SipaDeposit,
   type SipaFundingToken,
   type openSipaKeys,
-} from "@obsidion/front-core/headless"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/front-core/headless"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 
 /** What opens the account's chain on a retired tuple, for the previous version's lookups. */

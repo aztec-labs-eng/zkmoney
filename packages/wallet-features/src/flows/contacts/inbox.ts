@@ -7,7 +7,7 @@
  * and Tasks run it while the client is built. Transfer receive is chain-native (the
  * `transferScan` task) and independent of XMTP.
  */
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import {
   ARCHIVE_PUBLISH_INTERVAL_MS,
   derived,
@@ -38,7 +38,7 @@ import {
   type XmtpClientManagerLike,
   type XmtpCursors,
   type XmtpInbox,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { ConnectConfirmDeps } from "./connectReceive"
 import {
   createRequestBindingResolver,
@@ -314,7 +314,7 @@ export function requestBroadcaster(
   })
 }
 
-declare module "@obsidion/front-core/headless" {
+declare module "@zkmoney/front-core/headless" {
   interface SessionParts {
     /** The account's XMTP client; null for a visitor, or a front that runs no messaging. */
     xmtpClient: Service<MessagingClient> | null

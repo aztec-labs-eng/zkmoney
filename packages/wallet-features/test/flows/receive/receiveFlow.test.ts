@@ -17,7 +17,7 @@ import {
   WalletError,
   type IdentityView,
   type SipaDepositFields,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { ContactRequest } from "../../../src/flows/contacts/contactPay"
 import {
   openReceiveFlow,

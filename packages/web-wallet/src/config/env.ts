@@ -1,5 +1,5 @@
-import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
-import { Network, createClassArtifactResolver } from "@obsidion/sdk"
+import { selectWebPasskeyRpId } from "@zkmoney/passkey-web"
+import { Network, createClassArtifactResolver } from "@zkmoney/sdk"
 import {
   createArtifactCatalog,
   retiredRollupNodes,
@@ -11,7 +11,7 @@ import {
   type ConfigVersion,
   type HoldingWords,
   type WalletProfileBoot,
-} from "@obsidion/config-client"
+} from "@zkmoney/config-client"
 import { DEMO_ROLLUP } from "../platform/storage/rollupStorage"
 import { openWalletStore } from "../platform/storage/walletStorage"
 import {
@@ -22,14 +22,14 @@ import {
   type EndpointOverrides,
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
-import { CLAIM_FPC_FUNDING, l1ChainIdForNetwork, PASSKEY_RP_NAME } from "@obsidion/core/constants"
-import type { SavingsPortal } from "@obsidion/core/oxide"
-import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
+import { CLAIM_FPC_FUNDING, l1ChainIdForNetwork, PASSKEY_RP_NAME } from "@zkmoney/core/constants"
+import type { SavingsPortal } from "@zkmoney/core/oxide"
+import type { ContractServiceOptions, OxideEnvProfile } from "@zkmoney/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
-import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
+import { WalletError, type PredicateScreeningConfig } from "@zkmoney/front-core"
 import type { Chain } from "viem/chains"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import { l1ChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 
 export type EndpointSource = "settings" | "default"
 
@@ -633,4 +633,4 @@ export async function resolveBootConfig(
   }
 }
 
-export { l1Transport } from "@obsidion/front-core"
+export { l1Transport } from "@zkmoney/front-core"

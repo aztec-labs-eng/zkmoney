@@ -13,7 +13,7 @@ import {
   isSupportedVersion,
   parseArtifactManifest,
   parseConfigProfile,
-} from "@obsidion/config-client"
+} from "@zkmoney/config-client"
 
 /**
  * Explode one profile document into the store's layout: every version as its own document at

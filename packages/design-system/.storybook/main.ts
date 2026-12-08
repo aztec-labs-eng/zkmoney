@@ -19,13 +19,13 @@ const config: StorybookConfig = {
   viteFinal: async (viteConfig) => {
     // Stories import the package by name (matches the design-sync bundler's import redirection).
     const dsAlias = {
-      "@obsidion/web-ds": resolve(dirname(fileURLToPath(import.meta.url)), "../src/index.ts"),
+      "@zkmoney/design-system": resolve(dirname(fileURLToPath(import.meta.url)), "../src/index.ts"),
     }
     viteConfig.resolve ??= {}
     viteConfig.resolve.alias = Array.isArray(viteConfig.resolve.alias)
       ? [
           ...viteConfig.resolve.alias,
-          { find: "@obsidion/web-ds", replacement: dsAlias["@obsidion/web-ds"] },
+          { find: "@zkmoney/design-system", replacement: dsAlias["@zkmoney/design-system"] },
         ]
       : { ...viteConfig.resolve.alias, ...dsAlias }
     // Prebundle react with CJS interop so ESM deps (e.g. @samasante/liquid-glass) that

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Early factory gate: the deploy binds oxide's manifest `accountFactory` immutably into ClaimFPC,
 # so refuse BEFORE anything mutates (terraform, contracts) when the pinned deployment carries
-# none. Uses the same @obsidion/core/oxide parser as the tuple loader. Mainnet publishes a zero
+# none. Uses the same @zkmoney/core/oxide parser as the tuple loader. Mainnet publishes a zero
 # placeholder until oxide ships their ERC-4337 stack there — this gate is what makes that a clean
 # early refusal.
 #

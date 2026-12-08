@@ -1,21 +1,21 @@
 /**
  * The asks in `REGISTRATION_ASK_DEPOSIT_TOTAL` must clear the floors of the schedules the account
  * service signs, read from the secrets manifest's defaults, after the stablecoin swap's worst-case
- * loss. The swap's slippage bound comes from @obsidion/l1-contracts' `ThreePoolLib.sol`, read as
+ * loss. The swap's slippage bound comes from @zkmoney/l1-contracts' `ThreePoolLib.sol`, read as
  * text.
  */
 
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
-import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
+import { REGISTRATION_SWEEP_FEE } from "@zkmoney/l1-contracts/deploy/index.js"
 import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   REGISTRATION_SCHEDULE_DEFAULTS,
   SIPA_SWAP_MAX_SLIPPAGE_BPS,
   registrationFloor,
-} from "@obsidion/core/constants"
-import type { RegistrationKind, RegistrationSchedule } from "@obsidion/core/types"
+} from "@zkmoney/core/constants"
+import type { RegistrationKind, RegistrationSchedule } from "@zkmoney/core/types"
 
 const L1_CONTRACTS = resolve(__dirname, "../../../../l1-contracts/solidity")
 const threePoolLibSource = readFileSync(

@@ -4,8 +4,8 @@
  * of failing loudly. Every status a feed row can name is pinned here against the real lookup.
  */
 import { describe, expect, it } from "vitest"
-import { statusBadgeStyle } from "@obsidion/web-ds"
-import { recoveryCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { statusBadgeStyle } from "@zkmoney/design-system"
+import { recoveryCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
 import copy from "../../../src/ui/parts/ActivityRow.copy"
 
 describe("feed row badges", () => {

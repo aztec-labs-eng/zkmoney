@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { VaultMoveBurn } from "@obsidion/sdk"
+import type { VaultMoveBurn } from "@zkmoney/sdk"
 import { getAddress, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import { executorMoveBurns, executorRoutes } from "../../../src/core/services/moves/executorRoutes"

@@ -1,6 +1,6 @@
 import type { AztecAsyncMap } from '@aztec-labs/kv-store';
 
-import { MAX_NONCE } from '@obsidion/core/constants';
+import { MAX_NONCE } from '@zkmoney/core/constants';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';

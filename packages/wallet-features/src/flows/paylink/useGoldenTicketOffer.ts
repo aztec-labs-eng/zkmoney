@@ -1,5 +1,5 @@
-import { useStore } from "@obsidion/front-core/react"
-import type { GoldenTicketOffer, PageTicketOffer, Session } from "@obsidion/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
+import type { GoldenTicketOffer, PageTicketOffer, Session } from "@zkmoney/front-core/headless"
 import { offerFailed, shownOffer } from "../../paylink/ticketOffer"
 
 /** The offer read as a page sees it. `offer` is undefined while the read is in flight or failed. */

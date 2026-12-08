@@ -1,6 +1,6 @@
 import { vi } from "vitest"
 import type { Address } from "viem"
-import { liveStore, memoryStore, type Task } from "@obsidion/front-core"
+import { liveStore, memoryStore, type Task } from "@zkmoney/front-core"
 import { openTestSession } from "./session"
 import { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } from "./sipaDeposits"
 

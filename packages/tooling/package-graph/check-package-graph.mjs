@@ -248,8 +248,8 @@ for (const { name, root, manifest } of packages) {
   }
 
   const hasOxideDependency = [...declared].some((dependency) => dependency.startsWith("@oxide/"))
-  if (hasOxideDependency && !reaches(name, "@obsidion/oxide-build", dependenciesByName)) {
-    errors.push(`${name} imports @oxide/* but its dependency closure lacks @obsidion/oxide-build`)
+  if (hasOxideDependency && !reaches(name, "@zkmoney/oxide-build", dependenciesByName)) {
+    errors.push(`${name} imports @oxide/* but its dependency closure lacks @zkmoney/oxide-build`)
   }
 }
 

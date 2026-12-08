@@ -5,7 +5,7 @@
  * connect-back queue happen in `confirmConnect`, after the user's explicit confirmation (AE10).
  * The fragment is the whole identity: the sharer's tag is inside the packet, not the URL.
  */
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import {
   HANDSHAKE_LINK_HOST,
   buildHandshakeLink,
@@ -15,7 +15,7 @@ import {
   type Contact,
   type HandshakeInlinePacket,
   type QRHandshakePreview,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { ConnectStash } from "../../connectStash"
 
 /**

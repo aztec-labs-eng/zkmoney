@@ -8,7 +8,7 @@ import {
   openDatabase,
   type FieldLike,
   type XmtpInbox,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 
 const {

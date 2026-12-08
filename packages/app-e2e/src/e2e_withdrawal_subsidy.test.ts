@@ -4,10 +4,10 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { TestERC20Abi } from '@oxide/l1-contracts';
 
-import { WEI_PER_ETH, gasCostInToken } from '@obsidion/app-client/l1_operation_quote.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
-import { StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/abis/StablecoinWithdrawalSubsidy.js';
+import { WEI_PER_ETH, gasCostInToken } from '@zkmoney/app-client/l1_operation_quote.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
+import { StablecoinWithdrawalSubsidyAbi } from '@zkmoney/l1-contracts/abis/StablecoinWithdrawalSubsidy.js';
 import { type Address, type Hex, getContract, parseEventLogs } from 'viem';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 

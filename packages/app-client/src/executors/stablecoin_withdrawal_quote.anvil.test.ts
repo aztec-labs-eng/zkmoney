@@ -6,10 +6,10 @@ import {
   MockV3AggregatorBytecode,
   StablecoinWithdrawalExecutorAbi,
   StablecoinWithdrawalExecutorBytecode,
-} from '@obsidion/l1-contracts/artifacts.js';
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { encodeExecutorRelayerPayload } from '@obsidion/l1-contracts/executor.js';
-import { encodeStablecoinWithdrawalPayload } from '@obsidion/l1-contracts/stablecoin_withdrawal_executor.js';
+} from '@zkmoney/l1-contracts/artifacts.js';
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@zkmoney/l1-contracts/deposit_tokens.js';
+import { encodeExecutorRelayerPayload } from '@zkmoney/l1-contracts/executor.js';
+import { encodeStablecoinWithdrawalPayload } from '@zkmoney/l1-contracts/stablecoin_withdrawal_executor.js';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';

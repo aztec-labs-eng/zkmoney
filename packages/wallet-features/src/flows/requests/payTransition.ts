@@ -1,5 +1,5 @@
 /** The external-wallet pay sheet's state: which sheet shows over the flow, and how the payment went. */
-import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import type { RequestInlinePacket } from "@zkmoney/front-core/headless"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import type { PayStart } from "../../requests/payStart"
 

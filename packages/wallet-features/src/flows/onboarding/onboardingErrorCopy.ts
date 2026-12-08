@@ -2,7 +2,7 @@ import {
   isClaimAttemptsExhausted,
   isClaimConflict,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { isNameTaken } from "./tagClaim"
 
 const OTHER_VERSION_LINK =

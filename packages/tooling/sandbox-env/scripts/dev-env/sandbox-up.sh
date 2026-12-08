@@ -58,17 +58,17 @@ mkdir -p "$LOG_DIR"
 hold_sandbox_up_lock "$LOG_DIR"
 
 # The config leaf, built before anything starts. Both the profile generator and the config server
-# import its compiled output, and its build wipes @obsidion/core's dist — harmless here, but not
+# import its compiled output, and its build wipes @zkmoney/core's dist — harmless here, but not
 # once services are running off that dist. Unconditional by default: a stale dist would have the
 # generator and the app exercising code the checkout no longer contains.
 # SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1 opts out, for a caller that just built the leaf itself and
 # knows the dist is current — CI's web-wallet-e2e job, which builds the chain two steps earlier.
 if [ "${SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD:-0}" = "1" ]; then
-  say "skipping @obsidion/config-client build (SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1)"
+  say "skipping @zkmoney/config-client build (SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1)"
 else
-  say "building @obsidion/config-client"
+  say "building @zkmoney/config-client"
   (cd "$REPO_ROOT" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
-    echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
+    echo "@zkmoney/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
 fi
 
 say "seeding the bb.js CRS cache"
@@ -226,7 +226,7 @@ export OXIDE_RESOLVER_SDN_URL="${OXIDE_RESOLVER_SDN_URL:-http://127.0.0.1:$SDN_F
 ZKM_DIR="$BACKEND_DIR/zkmoney-api"
 ZKM_DB_URL="postgresql://postgres:postgres@localhost:5434/zkmoney_api"
 # Its postgres needs nothing, so it starts under the deploys. Migrate and serve import
-# @obsidion/service-runtime's dist, which the obsidion deploy (4) builds, so they start after it,
+# @zkmoney/service-runtime's dist, which the obsidion deploy (4) builds, so they start after it,
 # beside the service launcher, and are collected at 5a.
 start_zkmoney() {
   # Retry: a fresh postgres container reports healthy during initdb's temp server, then
@@ -342,14 +342,14 @@ fi
 
 # ── 3. Vendored oxide packages + generated noir-contracts.js ────────────────
 say "building vendored @oxide/* (idempotent)"
-# The deploy scripts read their version pins from @obsidion/core's BUILT output; a stale dist
+# The deploy scripts read their version pins from @zkmoney/core's BUILT output; a stale dist
 # silently deploys under the previous keys.
 mkdir -p "$LOG_DIR"
 (cd "$REPO_ROOT/packages/core" && pnpm build) > "$LOG_DIR/core-build.log" 2>&1 || {
-  echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
+  echo "@zkmoney/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node packages/oxide-build/scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
-# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @obsidion/contracts and the relayer and
+# The token and Broadcaster reuse `pnpm build-contracts`' artifacts, which @zkmoney/contracts and the relayer and
 # resolver runtime builds read too, so every deploy and binding uses one class.
 BUILT_ARTIFACTS=(
   "$REPO_ROOT/packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json"
@@ -406,7 +406,7 @@ wait_http http://localhost:8083/health 1 && wait_http http://localhost:$ACCOUNT_
 # run.sh calls read. They build here, before the deploys load the workspace packages they share.
 if [ "$BACKEND_UP" = 0 ]; then
   say "building the relayer and the resolver"
-  (cd "$REPO_ROOT" && pnpm --filter '@obsidion/oxide-relayer...' --filter '@obsidion/resolver-service...' \
+  (cd "$REPO_ROOT" && pnpm --filter '@zkmoney/oxide-relayer...' --filter '@zkmoney/resolver-service...' \
     --filter '!@oxide/*' -r --if-present run build) > "$LOG_DIR/services-build.log" 2>&1 || {
     echo "relayer and resolver build failed (see $LOG_DIR/services-build.log)"; exit 1; }
 fi
@@ -432,8 +432,8 @@ export L1_TX_MONITOR_CHECK_INTERVAL_MS="${L1_TX_MONITOR_CHECK_INTERVAL_MS:-100}"
 if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   # The roots' runners: Oxide's deployer (run_local_bridges) and zk.money's l1-deployer (run_local_root).
   say "building the roots' deployers"
-  (cd "$REPO_ROOT" && pnpm --filter @obsidion/oxide-build run build:deployer &&
-    pnpm --filter @obsidion/l1-deployer run build) > "$LOG_DIR/deployers-build.log" 2>&1 || {
+  (cd "$REPO_ROOT" && pnpm --filter @zkmoney/oxide-build run build:deployer &&
+    pnpm --filter @zkmoney/l1-deployer run build) > "$LOG_DIR/deployers-build.log" 2>&1 || {
     echo "the roots' deployers failed to build (see $LOG_DIR/deployers-build.log)"; exit 1; }
   say "deploying oxide sandbox stack"
   drop_oxide_service_state
@@ -451,7 +451,7 @@ if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
 fi
 
 ENVELOPE_JSON="$SANDBOX_DEPLOY_STATE/manifest-slice.json"
-DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$SANDBOX_ENV_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
+DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$SANDBOX_ENV_DIR" && node -e "import('@zkmoney/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
 # oxide stack deployed above). Idempotent against the chain, so re-runs self-heal.
 say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"

@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import type { TransferPages, FeedItem, Transaction } from "@obsidion/front-core"
+import type { TransferPages, FeedItem, Transaction } from "@zkmoney/front-core"
 import { useDomEffect } from "../useDomEffect"
 
 /** Calls `onReach` whenever the end of the list scrolls into view. */

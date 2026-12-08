@@ -10,7 +10,7 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
     "paths": {
-      "@obsidion/web-ds": ["./src/index.ts"]
+      "@zkmoney/design-system": ["./src/index.ts"]
     }
   },
   "include": ["src", ".storybook", "test", "vitest.config.ts"]

@@ -1,4 +1,4 @@
-import type { ReadonlyStore } from "@obsidion/front-core"
+import type { ReadonlyStore } from "@zkmoney/front-core"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import type { Analytics } from "./analytics"
 

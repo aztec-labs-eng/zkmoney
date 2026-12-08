@@ -12,7 +12,7 @@ import type { Address, Hex, LocalAccount } from "viem"
 import {
   createKmsAccount,
   type KmsAccountConfig,
-} from "@obsidion/service-runtime/signers/kmsAccount"
+} from "@zkmoney/service-runtime/signers/kmsAccount"
 
 type SignTypedDataArg = Parameters<LocalAccount["signTypedData"]>[0]
 

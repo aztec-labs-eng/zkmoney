@@ -72,25 +72,25 @@ resolve_pnpm() {
 resolve_node
 resolve_pnpm
 
-: "${CONTRACT_VERSION:=$(cd "$SANDBOX_ENV_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
+: "${CONTRACT_VERSION:=$(cd "$SANDBOX_ENV_DIR" && node -e "import('@zkmoney/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
 echo ""
 
-# Backend services import compiled @obsidion/sdk → @obsidion/contracts dist output.
+# Backend services import compiled @zkmoney/sdk → @zkmoney/contracts dist output.
 CONTRACTS_DIST="$BACKEND_DIR/../contracts/dist/index.js"
 SDK_DIST="$BACKEND_DIR/../sdk/dist/index.js"
 if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
-  echo "Building @obsidion/sdk (missing compiled contracts/sdk dist)..."
+  echo "Building @zkmoney/sdk (missing compiled contracts/sdk dist)..."
   (cd "$REPO_ROOT" && "${PNPM[@]}" build:sdk)
   echo ""
 fi
 
-# The profile generator and config-service import the compiled @obsidion/config-client leaf.
+# The profile generator and config-service import the compiled @zkmoney/config-client leaf.
 CONFIG_LEAF_DIST="$REPO_ROOT/packages/config-client/dist/index.js"
 if [ ! -f "$CONFIG_LEAF_DIST" ]; then
-  echo "Building @obsidion/config-client (missing compiled leaf dist)..."
+  echo "Building @zkmoney/config-client (missing compiled leaf dist)..."
   (cd "$REPO_ROOT" && "${PNPM[@]}" build:config-client)
   echo ""
 fi

@@ -8,17 +8,17 @@ import {
   type MoveSend,
   type OperationRecord,
   type ResumeAnswer,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   backupAddOptionsFor,
   backupRefused,
   markPasskeyWritten,
   type BackupAddOptions,
   type UserAgentInfo,
-} from "@obsidion/passkey-web"
-import { APPLE_ICLOUD_AAGUID } from "@obsidion/core/constants"
-import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
-import type { EntryFacts } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
+} from "@zkmoney/passkey-web"
+import { APPLE_ICLOUD_AAGUID } from "@zkmoney/core/constants"
+import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@zkmoney/sdk"
+import type { EntryFacts } from "@zkmoney/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import type { Address, Hex } from "viem"
 import { DEMO_SIGNING_KEY_HEX } from "../../../src/dev/demoFixtures"
 import { captureDemo } from "./control"
@@ -27,7 +27,7 @@ import type {
   BackupScreenId,
   BackupScreenInput,
   EntryInput,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
 
 /*
  * `?backupFixture=<name>` opens the Passkeys sheet on one screen of the backup passkey flow. Each

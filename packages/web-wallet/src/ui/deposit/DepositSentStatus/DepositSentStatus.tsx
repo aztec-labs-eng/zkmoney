@@ -6,8 +6,8 @@ import {
   settlementDecimals,
   settlementSymbol,
   type DepositTokens,
-} from "@obsidion/front-core"
-import type { SIPADepositPhase } from "@obsidion/core/types"
+} from "@zkmoney/front-core"
+import type { SIPADepositPhase } from "@zkmoney/core/types"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { shortL1Addr, tokenFigure } from "../../parts/format"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
@@ -19,8 +19,8 @@ import {
   type RingStageBlock,
 } from "../../parts/flow/RingStage/RingStage"
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
-import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
-import copy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
+import sendCopy from "@zkmoney/wallet-features/deposit/sendFromWallet.copy"
+import copy from "@zkmoney/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
 
 /** For the sheet that shows the status. */
 export const depositSentStatusSheet = ringStageSheet

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP as TIP } from "@zkmoney/core/constants"
 
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
@@ -9,7 +9,7 @@ vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw",
 vi.mock("../../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", () => ({}))
 
 const { selfRefundOldVersionWithdrawal } = await import(
-  "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
+  "@zkmoney/wallet-features/flows/withdraw/oldVersionSelfRefund"
 )
 
 const TO = `0x${"f1".repeat(20)}`

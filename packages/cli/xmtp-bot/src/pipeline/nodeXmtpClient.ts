@@ -11,13 +11,13 @@ import type {
   InboxMessage,
   XmtpClientManagerLike,
   IXmtpSender,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   AztecPaymentRequestCodec,
   ConnectBackCodec,
   buildConnectBack,
   type AztecPaymentRequestContent,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 
 /** Ambient const enums from `@xmtp/node-bindings` (cannot cross verbatimModuleSyntax). */
 const IDENTIFIER_KIND_ETHEREUM = 0 as const

@@ -6,7 +6,7 @@
 import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
-import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@obsidion/contracts"
+import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@zkmoney/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import {
   bundledClasses,

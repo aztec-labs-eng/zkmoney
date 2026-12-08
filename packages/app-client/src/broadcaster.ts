@@ -2,7 +2,7 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
 
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
 
 import type { L1OperationBroadcaster, L1OperationPairBroadcaster } from './broadcaster_calls.js';
 

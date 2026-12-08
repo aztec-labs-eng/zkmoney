@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { warpChainTo } from "./chain"
-import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { fixtureRequest, sharedStack } from "@zkmoney/e2e-harness/suite-client"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const RELAYER_BIN = resolve(here, "../../../backend/oxide-relayer/dist/bin/oxide-relayer.js")

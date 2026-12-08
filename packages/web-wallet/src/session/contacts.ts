@@ -6,8 +6,8 @@ import {
   type RecordSet,
   type StoredContact,
   type Session,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "./session"
 
 const NO_CONTACTS = memoryStore<RecordSet<StoredContact>>({

@@ -7,13 +7,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, parseAbi, type Address, type Hex } from "viem"
 import { foundry } from "viem/chains"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import type { WebWalletConfig } from "../../../src/config/env"
-import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
+import type { PageFacts } from "@zkmoney/wallet-features/flows/pageChain"
 
 const { testPageChain } = await import("../../support/pageChain")
 const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =
-  await import("@obsidion/front-core")
+  await import("@zkmoney/front-core")
 
 const RPC_URL = "http://l1.test/"
 const TABLE = `0x${"fb".repeat(20)}` as Address

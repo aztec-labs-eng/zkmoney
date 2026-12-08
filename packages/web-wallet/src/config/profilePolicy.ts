@@ -4,10 +4,10 @@
  * wallet would refuse at boot cannot be baked. Nothing here may import browser or sdk code.
  */
 
-import { assertProfileUrlShape, type ResolvedWalletProfile } from "@obsidion/config-client"
-import { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvProfile } from "@obsidion/core/types"
+import { assertProfileUrlShape, type ResolvedWalletProfile } from "@zkmoney/config-client"
+import { Network } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideEnvProfile } from "@zkmoney/core/types"
 
 const NETWORKS: Record<string, Network> = {
   sandbox: Network.SANDBOX,

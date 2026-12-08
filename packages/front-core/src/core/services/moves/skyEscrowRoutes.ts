@@ -2,7 +2,7 @@
 // the escrow into the destination portal: the sUSDS one moving in (stake), the DAI one moving out
 // (unstake).
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { OxideBridge } from "@obsidion/core/oxide"
+import type { OxideBridge } from "@zkmoney/core/oxide"
 import {
   buildSkyEscrowMove,
   quoteSkyEscrowTip,
@@ -13,14 +13,14 @@ import {
   readWithdrawalExecutor,
   recoverSkyEscrowBurns,
   SkyTipExceedsFundingError,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type {
   SkyEscrowMoveArgs,
   SwapRecovery,
   WithdrawalExecutor,
   WithdrawEventSource,
-} from "@obsidion/sdk"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+} from "@zkmoney/sdk"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import { erc20Abi, erc4626Abi, getAddress, isAddressEqual } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"

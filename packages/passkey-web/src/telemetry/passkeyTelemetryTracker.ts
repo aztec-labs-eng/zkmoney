@@ -4,7 +4,7 @@
  * the user was doing and how it ended. Nothing here throws into, waits on, or changes a ceremony.
  */
 
-import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync } from "@zkmoney/core/errors"
 import type {
   PasskeyAnswerEvidence,
   PasskeyAssertRequest,

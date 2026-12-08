@@ -13,8 +13,8 @@ import {
   fundingEligibility,
   type UnknownCapacityPolicy,
   WalletError,
-} from "@obsidion/front-core"
-import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { PortalCapacitySnapshot } from "@zkmoney/sdk"
 import {
   CAPACITY_CHECKING,
   CAPACITY_FITS,
@@ -29,13 +29,13 @@ import {
   capacityNeeds,
   capacityNotCheckableFor,
   notCurrent,
-} from "@obsidion/wallet-features/limits/limitsCopy"
+} from "@zkmoney/wallet-features/limits/limitsCopy"
 import {
   capacityAmount,
   capacityStateLabel,
   fundingCapacityView,
   type FundingMode,
-} from "@obsidion/wallet-features/limits/fundingCapacity"
+} from "@zkmoney/wallet-features/limits/fundingCapacity"
 
 const DAI = 10n ** 18n
 const TX_AMOUNT_CAP = 5166n * DAI

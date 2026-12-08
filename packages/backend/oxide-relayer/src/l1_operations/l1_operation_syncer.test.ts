@@ -6,18 +6,18 @@ import { BlockHash } from '@aztec-labs/stdlib/block';
 import type { Tx } from '@aztec-labs/stdlib/tx';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { MAINNET_CHAIN_ID, MAINNET_DAI } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { MAINNET_CHAIN_ID, MAINNET_DAI } from '@zkmoney/l1-contracts/deposit_tokens.js';
 import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-} from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+} from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 import {
   L1OperationCondition,
   L1OperationConditionKind,
   computeL1OperationId,
   encodeL1OperationCalldata,
   l1OperationEventSelector,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 
 import { describe, expect, it, type Mock, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';

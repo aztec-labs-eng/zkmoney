@@ -11,9 +11,9 @@ import {
   type Session,
   loadRegistrationTerms,
   registrationRecordForSipa,
-} from "@obsidion/front-core"
-import { claimWith, type ClaimRequest } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
-import { hasDepositAdmission } from "@obsidion/wallet-features/registration/admission"
+} from "@zkmoney/front-core"
+import { claimWith, type ClaimRequest } from "@zkmoney/wallet-features/flows/onboarding/tagClaim"
+import { hasDepositAdmission } from "@zkmoney/wallet-features/registration/admission"
 import { admissionRules } from "../../../src/app/askRules"
 import { setIdentity } from "../../support/identity"
 import { openTestSession } from "../../support/session"

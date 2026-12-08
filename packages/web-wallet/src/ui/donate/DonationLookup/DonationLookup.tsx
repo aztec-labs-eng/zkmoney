@@ -4,12 +4,12 @@
  */
 import type { ReactNode } from "react"
 import { useSearchParams } from "react-router-dom"
-import { useStore } from "@obsidion/front-core/react"
-import { donationFromQuery, type DonationLink } from "@obsidion/sdk"
-import { donationDecimals } from "@obsidion/wallet-features/donate/donationAmounts"
+import { useStore } from "@zkmoney/front-core/react"
+import { donationFromQuery, type DonationLink } from "@zkmoney/sdk"
+import { donationDecimals } from "@zkmoney/wallet-features/donate/donationAmounts"
 import { useSession } from "../../../session/session"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
-import copy from "@obsidion/wallet-features/donate/DonationLookup/DonationLookup.copy"
+import copy from "@zkmoney/wallet-features/donate/DonationLookup/DonationLookup.copy"
 import styles from "./DonationLookup.module.css"
 
 export function DonationLookup({

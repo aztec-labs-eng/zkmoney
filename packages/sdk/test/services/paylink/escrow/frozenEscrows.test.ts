@@ -14,7 +14,7 @@ import {
 } from "@aztec-labs/stdlib/contract"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { deriveRefundOwnerAddress } from "@oxide/oxide-lib/migration_signature.js"
-import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS } from "@zkmoney/contracts"
 import { PaylinkService } from "../../../../src/services/paylink/PaylinkService.js"
 import {
   discoverFrozenEscrows,

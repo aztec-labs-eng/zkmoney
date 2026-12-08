@@ -1,4 +1,4 @@
-import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { SIPADepositPhase } from "@zkmoney/core/types"
 import copy from "./depositPhase.copy"
 
 interface DepositPhaseCopy {

@@ -1,6 +1,6 @@
 // Wallet helpers for the migration feature: `MigrationExecutor` and the `MigrationSubsidy` that it creates.
 // Bindings-free: a wallet can import this module without the Noir contract bindings.
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
 
 import { type Address, type Hex, type PublicClient, parseAbi, parseAbiItem } from 'viem';
 

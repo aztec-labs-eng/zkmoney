@@ -8,7 +8,7 @@ The compiled artifacts of every Noir package the wallet builds are committed und
 
 ## Which packages
 
-`pins.json` lists them, and `pinnedContracts.test.ts` fails when a compilable package is missing. Circuits have no class id, so their entries record only a sha256. The verification keys of `golden_ticket` and `eligibility` stay in `@obsidion/core/constants`.
+`pins.json` lists them, and `pinnedContracts.test.ts` fails when a compilable package is missing. Circuits have no class id, so their entries record only a sha256. The verification keys of `golden_ticket` and `eligibility` stay in `@zkmoney/core/constants`.
 
 The Oxide token is an `upstream` entry. It records the sha256 and class id of Oxide's pin, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` extracts Oxide's other pins, the three refund circuits and the passkey test account, into the vendor tree without a check.
 
@@ -45,7 +45,7 @@ A dependency change, such as an aztec-nr fix, reaches a deployed artifact only a
 A contract re-pin deploys a new class: an account migration, an FPC redeploy, a new paylink escrow class or a new link-locator address. A circuit re-pin can change its verification key, and every contract that verifies the circuit must accept the new key. Decide that first.
 
 1. Install the pinned Aztec toolchain. `pnpm bootstrap` does this, and `pin:contracts` compiles with it whatever `PATH` holds.
-2. Run `pnpm --filter @obsidion/contracts pin:contracts <package...>`. It compiles only those packages, regenerates their TS wrappers, and rewrites their archives and `pins.json` entries. For `golden_ticket` and `eligibility` it also rewrites the key in `@obsidion/core/constants`. For `zkJWT`, first run `pnpm --filter @obsidion/contracts recompile:paylinks`, which rewrites its key, then pin `zkJWT paylink_email paylink_direct`.
+2. Run `pnpm --filter @zkmoney/contracts pin:contracts <package...>`. It compiles only those packages, regenerates their TS wrappers, and rewrites their archives and `pins.json` entries. For `golden_ticket` and `eligibility` it also rewrites the key in `@zkmoney/core/constants`. For `zkJWT`, first run `pnpm --filter @zkmoney/contracts recompile:paylinks`, which rewrites its key, then pin `zkJWT paylink_email paylink_direct`.
 3. Review the class ids it prints. Commit `packages/contracts/pinned/` and any changed constants.
 
 For an `upstream` entry, the command compiles nothing and records Oxide's new pin. Run `pnpm codegen` afterwards.

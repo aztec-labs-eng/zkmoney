@@ -7,8 +7,8 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffort } from "@obsidion/core/errors"
-import { RAIL_REGISTERED, nextOperationId } from "@obsidion/sdk"
+import { bestEffort } from "@zkmoney/core/errors"
+import { RAIL_REGISTERED, nextOperationId } from "@zkmoney/sdk"
 import {
   accountContacts,
   trackSubmission,
@@ -25,7 +25,7 @@ import {
   type SponsorParts,
   RequestBroadcaster,
   noteSubscribed,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"

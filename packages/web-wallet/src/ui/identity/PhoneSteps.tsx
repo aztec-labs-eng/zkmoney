@@ -10,14 +10,14 @@ import {
   type SignUpOptions,
   type SignUpSheetLine,
   type StepsHero,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import { useId, useRef, useState, type ReactNode } from "react"
-import { Icon, PrimaryGradientButton, type IconName } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
+import { Icon, PrimaryGradientButton, type IconName } from "@zkmoney/design-system"
+import { useStore } from "@zkmoney/front-core/react"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../parts/TipRow"
-import type { GateState } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import type { GateState } from "@zkmoney/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../platform/browserPlatform"
 import { PhoneLink } from "./PhoneLink/PhoneLink"
 import type { PhoneLinkTarget } from "./PhoneLink/phoneLinkFor"

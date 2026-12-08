@@ -3,13 +3,13 @@
  * wait at the address.
  */
 import type { ReactNode } from "react"
-import { ProvingStage } from "@obsidion/core/types"
-import { selectSipaDeposit } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { Spinner } from "@obsidion/web-ds"
+import { ProvingStage } from "@zkmoney/core/types"
+import { selectSipaDeposit } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import { Spinner } from "@zkmoney/design-system"
 import { useSession } from "../../../session/session"
-import { broadcastStatus } from "@obsidion/wallet-features/broadcasts/broadcastStatus"
-import copy from "@obsidion/wallet-features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.copy"
+import { broadcastStatus } from "@zkmoney/wallet-features/broadcasts/broadcastStatus"
+import copy from "@zkmoney/wallet-features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.copy"
 
 const STAGE: Record<ProvingStage, string> = {
   [ProvingStage.Simulating]: copy.stage.preparing,

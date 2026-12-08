@@ -1,6 +1,6 @@
 import { useId, useState } from "react"
 import { formatUnits } from "viem"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, TopNavIconButton } from "@zkmoney/design-system"
 import { InfoButton } from "../InfoButton/InfoButton"
 import { Modal } from "../Modal"
 import { DepositFact } from "../DepositFact"

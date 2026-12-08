@@ -48,7 +48,7 @@ export PATH="$toolchain/bin:$PATH"
 echo "Installing and building $commit with Aztec $AZTEC_TOOLCHAIN_VERSION"
 # Oxide's e2e harness reads the generated @oxide/noir-contracts.js, which the E2E runtime (e2e-world/prepare.sh) writes.
 (cd "$checkout" && pnpm bootstrap build:packages && packages/tooling/sandbox-env/scripts/e2e-world/prepare.sh &&
-  pnpm --filter @obsidion/oxide-build build:e2e-harness)
+  pnpm --filter '{packages/oxide-build}' build:e2e-harness)
 
 "$checkout/packages/migration-lib/migration/stage-source-artifact.sh" "$checkout" "$work/stage"
 

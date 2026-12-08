@@ -254,8 +254,8 @@ before a service's first roll.
 2. Run the package's migrate script from a checkout at the deployed commit:
 
    ```sh
-   pnpm --filter @obsidion/zkmoney-api db:migrate
-   ENS_DOMAIN=<profile wire domain> pnpm --filter @obsidion/account-service db:migrate
+   pnpm --filter @zkmoney/zkmoney-api db:migrate
+   ENS_DOMAIN=<profile wire domain> pnpm --filter @zkmoney/account-service db:migrate
    ```
 
 account-service needs `ENS_DOMAIN` because its migration seeds the reserved-name blocklist under the

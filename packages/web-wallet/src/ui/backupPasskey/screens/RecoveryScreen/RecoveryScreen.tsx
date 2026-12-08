@@ -1,6 +1,6 @@
-import { SheetShell } from "@obsidion/web-ds"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { SheetShell } from "@zkmoney/design-system"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import { panelCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
 
 /**

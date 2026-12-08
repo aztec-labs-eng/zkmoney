@@ -1,4 +1,4 @@
-import type { AUTH_TYPE } from "@obsidion/sdk"
+import type { AUTH_TYPE } from "@zkmoney/sdk"
 
 export type WebAuthnData = {
   credentialId: string

@@ -1,7 +1,7 @@
 /** The sandbox's DAI and Sky savings bridges, from the Sky feature of the manifest it serves, with read-only L1 checks. */
 import { createPublicClient, erc20Abi, http, type Address } from "viem"
 import { foundry } from "viem/chains"
-import { featureBridge, oxideManifestEntries, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { featureBridge, oxideManifestEntries, pinnedOxideDeployment } from "@zkmoney/core/oxide"
 
 export async function liveSkySandbox() {
   const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"

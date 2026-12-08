@@ -1,10 +1,10 @@
-import { SheetShell } from "@obsidion/web-ds"
+import { SheetShell } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
-import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
 import { AddTracker, closeAction, retryAction } from "../AddTracker/AddTracker"
-import { minutes, type StepLine } from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
+import { minutes, type StepLine } from "@zkmoney/wallet-features/flows/backupPasskey/addTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
 
 /**
  * A5 and B9: the add waits on the network after paying, safe to close. C6 once it is delayed.

@@ -1,6 +1,6 @@
 /** The sponsored rail's readiness as the session's `sponsoredRail` query answers it, for views. */
-import { railPendingOf, type RailQuery } from "@obsidion/front-core/headless"
-import { useStore } from "@obsidion/front-core/react"
+import { railPendingOf, type RailQuery } from "@zkmoney/front-core/headless"
+import { useStore } from "@zkmoney/front-core/react"
 
 /**
  * Whether the account still waits to ride the sponsored rail, from the `sponsoredRail` task.

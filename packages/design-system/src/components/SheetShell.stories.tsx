@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import type { TrackerStep } from "@obsidion/web-ds"
+import type { TrackerStep } from "@zkmoney/design-system"
 import type { CSSProperties, ReactNode } from "react"
 import { useState } from "react"
 import {
@@ -15,7 +15,7 @@ import {
   SheetShell,
   StepTracker,
   TopNavIconButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 
 // Each story rebuilds one frame of Figma Web Wallet › Settings › Passkeys: A = adding a backup,
 // B = can't start yet, C = errors while adding.

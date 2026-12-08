@@ -1,5 +1,5 @@
 // The entry of the source runner: the process that runs this release's own code for the inter-rollup migration tests
-// of a later release. It speaks the protocol of `@obsidion/migration-lib` on stdin and file descriptor 3, and logs to
+// of a later release. It speaks the protocol of `@zkmoney/migration-lib` on stdin and file descriptor 3, and logs to
 // stderr.
 //
 // The runner reuses the e2e test utilities outside vitest, so it first maps `vitest` to a shim and gives upstream
@@ -24,7 +24,7 @@ process.env.L1_PRIORITY_FEE_BUMP_PERCENTAGE = '0';
 const { expect } = await import('expect');
 (globalThis as { expect?: unknown }).expect = expect;
 
-const { serveRunner } = await import('@obsidion/migration-lib/runner_server.js');
+const { serveRunner } = await import('@zkmoney/migration-lib/runner_server.js');
 const { SourceRunner } = await import('./source_runner.js');
 
 try {

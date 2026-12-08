@@ -3,11 +3,11 @@
  * paylink signup spends first, and the registration session whose checkpoint makes the quote
  * durable. The plaintext tag a recovered claim names is matched here too.
  */
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import type { Hex } from "viem"
-import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type { NameClaimResponse, RegistrationSchedule } from "@zkmoney/core/types"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import {
   accountServiceFor,
   activeWithdrawalFee,
@@ -29,7 +29,7 @@ import {
   type Session,
   type TicketDevice,
   type TicketSignupStash,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { refundedEntry } from "../../registration/admission"
 import { assertEarnedQuote } from "../../registration/earnedQuote"
 import type { LinkDeposit } from "../../paylink/linkDeposit"

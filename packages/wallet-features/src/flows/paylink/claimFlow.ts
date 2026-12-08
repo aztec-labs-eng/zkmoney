@@ -1,6 +1,6 @@
 /** Home's claim sheet for one stashed link: its state, its commands, and the reads it runs. */
-import type { ErrorCode } from "@obsidion/core/errors"
-import { toFailure } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import { toFailure } from "@zkmoney/core/errors"
 import {
   bestEffort,
   clearClaimStash,
@@ -21,10 +21,10 @@ import {
   WalletError,
   paylinkWindowRevert,
   ticketSignupFunding,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { actionFailed } from "../../failureCode"
-import type { RegistrationSchedule } from "@obsidion/core/types"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { fmt } from "../../fmt"
 import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"

@@ -1,6 +1,6 @@
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import type { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
+import type { Secp256k1Point } from '@zkmoney/resolver-lib/secp256k1_point.js';
 
 export interface ResolutionProofInput {
   day: number;

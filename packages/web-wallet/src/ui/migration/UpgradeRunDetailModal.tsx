@@ -4,8 +4,8 @@
  * before its deposit is funded.
  */
 import { Fragment } from "react"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
+import { GradientText, Icon, type StatusBadgeStyle } from "@zkmoney/design-system"
 import { formatUnits } from "viem"
 import {
   legDeposit,
@@ -16,8 +16,8 @@ import {
   type UpgradeRun,
   type SipaDeposit,
   type UpgradeBatchItem,
-} from "@obsidion/front-core"
-import copy from "@obsidion/wallet-features/migration/UpgradeRunDetailModal.copy"
+} from "@zkmoney/front-core"
+import copy from "@zkmoney/wallet-features/migration/UpgradeRunDetailModal.copy"
 import { fmt } from "../../lib/fmt"
 import { whenLabel } from "../parts/detailRows"
 import { usdFigure } from "../parts/format"

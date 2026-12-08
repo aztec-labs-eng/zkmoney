@@ -3,7 +3,7 @@ import {
   encodeSwapEscrowExecute,
   predictSwapEscrow,
   swapRouteForOutput,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { EscrowKind, SwapLeg } from "./escrowLeg"
 
 /** A swap-on-withdraw's escrow, in its factory's `Args` layout. */

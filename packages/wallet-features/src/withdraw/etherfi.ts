@@ -1,5 +1,5 @@
 import type { Address } from "viem"
-import type { EtherfiAddressVerdict, Lookup } from "@obsidion/front-core/headless"
+import type { EtherfiAddressVerdict, Lookup } from "@zkmoney/front-core/headless"
 import type { BridgeOutChain } from "../flows/withdraw/bridgeOutQuote"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 

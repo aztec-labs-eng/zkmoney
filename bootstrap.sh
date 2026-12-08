@@ -248,7 +248,7 @@ function oxide_build_outputs {
 }
 function build_oxide_build {
   # The frozen-source refund circuits from Oxide's pins, not stubbed: the two-rollup migration suite proves with them.
-  OXIDE_REFUND_CIRCUITS=required pnpm --filter @obsidion/oxide-build build
+  OXIDE_REFUND_CIRCUITS=required pnpm --filter @zkmoney/oxide-build build
 }
 function oxide_build {
   cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
@@ -261,13 +261,13 @@ function oxide_build {
 function web_deps_outputs {
   local d
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
-  # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
+  # The ABIs that @zkmoney/l1-contracts' build generates from its forge output: consumers typecheck its source.
   echo packages/l1-contracts/src/abis
   # The forge output itself: l1-deployer's unit tests derive addresses from its artifacts, such as FPCFunderDAI's.
   echo packages/l1-contracts/solidity/out
 }
 function build_web_deps {
-  pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
+  pnpm $(web_deps_filters) --filter '!@zkmoney/oxide-build' -r --if-present run build
 }
 function web_deps {
   cached web-deps "${WEB_DEPS_HASH:-$(hash_of web_deps_patterns)}" build_web_deps web_deps_outputs
@@ -371,7 +371,7 @@ function build_v5_deps {
   local fetch="import(\"$root/packages/front-core/test/e2e/metadataMigration/v5Runner.ts\")"
   fetch+='.then((m) => m.downloadPinnedV5Runner(process.argv[1]))'
   # Through sandbox-env's tsx, a dependency of that package (front-core has none).
-  GH_TOKEN=${OXIDE_PAT:-${GH_TOKEN:-}} pnpm --filter @obsidion/sandbox-env exec tsx -e "$fetch" "$V5_RUNNER_DIR"
+  GH_TOKEN=${OXIDE_PAT:-${GH_TOKEN:-}} pnpm --filter @zkmoney/sandbox-env exec tsx -e "$fetch" "$V5_RUNNER_DIR"
 }
 function v5_deps_outputs {
   echo packages/generation-v5/dist .test-all/v5-runner
@@ -385,7 +385,7 @@ function v5_deps {
 # @oxide/noir-contracts.js, so it builds after e2e-runtime.
 function app_deps {
   toolchain
-  pnpm --filter @obsidion/oxide-build run build:e2e-harness
+  pnpm --filter @zkmoney/oxide-build run build:e2e-harness
 }
 
 # The web wallet built against the world's placeholder profile, which the build bakes in, so one build serves every
@@ -394,7 +394,7 @@ function build_wallet_dist {
   local env_sh
   env_sh=$(mktemp)
   (cd packages/web-wallet && node --input-type=module -e '
-    import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
+    import { e2eBuildEnv } from "@zkmoney/e2e-harness/build-env"
     for (const [k, v] of Object.entries(e2eBuildEnv)) console.log(`export ${k}=${JSON.stringify(v)}`)' > "$env_sh")
   # shellcheck disable=SC1090
   local bake_route=$root/packages/tooling/sandbox-env/scripts/e2e-world/bake-route.mjs

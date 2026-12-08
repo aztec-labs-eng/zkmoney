@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { WalletError, type NameClaimRecord } from "@obsidion/front-core"
+import { WalletError, type NameClaimRecord } from "@zkmoney/front-core"
 import { openTestSession } from "../../../support/session"
-import { requireNameClaim } from "@obsidion/wallet-features/flows/registration/nameClaim"
-import copy from "@obsidion/wallet-features/registration/registrationSweep.copy"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
-import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import { requireNameClaim } from "@zkmoney/wallet-features/flows/registration/nameClaim"
+import copy from "@zkmoney/wallet-features/registration/registrationSweep.copy"
+import { errorCopy } from "@zkmoney/wallet-features/errorCatalog"
+import catalogCopy from "@zkmoney/wallet-features/errorCatalog.copy"
 import { askRules } from "../../../../src/app/askRules"
 import {
   earnedTerms,

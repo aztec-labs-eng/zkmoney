@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { memoryStore } from "@obsidion/front-core/headless"
+import { memoryStore } from "@zkmoney/front-core/headless"
 import { cutoverAccount } from "../../../src/flows/cutover/cutoverAccount"
 
 type Session = Parameters<typeof cutoverAccount>[0]

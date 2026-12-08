@@ -1,4 +1,4 @@
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
+import { suiteHandle } from "@zkmoney/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT } from "../support/browser"
 import { onboard } from "../support/onboarding"

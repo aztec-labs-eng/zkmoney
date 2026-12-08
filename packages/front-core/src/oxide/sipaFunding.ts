@@ -5,14 +5,14 @@
  * the same answer.
  */
 import { zeroAddress, type Address, type Hash, type PublicClient } from "viem"
-import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
-import { NATIVE_ETH as ROUTE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@zkmoney/core/constants"
+import { NATIVE_ETH as ROUTE_ETH } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import {
   readSipaFundingStatus,
   type SipaFundingStatus,
   type SipaFundingTransfer,
   type TokenTransfer,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { WalletError } from "../engine/errors"
 
 /** An L1 ERC-20 a SIPA can be funded with. */

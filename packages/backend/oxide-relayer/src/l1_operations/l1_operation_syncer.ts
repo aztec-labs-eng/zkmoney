@@ -6,16 +6,16 @@ import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { FunctionSelector } from '@aztec-labs/stdlib/abi';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { classifyL1Operation } from '@obsidion/l1-contracts/l1_operation_kind.js';
-import { BroadcasterContract } from '@obsidion/contracts';
+import { classifyL1Operation } from '@zkmoney/l1-contracts/l1_operation_kind.js';
+import { BroadcasterContract } from '@zkmoney/contracts';
 import {
   type BroadcastL1Operation,
   L1OperationConditionKind,
   computeL1OperationId,
   extractL1Operations,
   l1OperationEventSelector,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { addressKey } from '@zkmoney/watcher-lib/address-key';
 
 import type { RelayerSkipReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import {

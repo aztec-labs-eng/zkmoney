@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { PortalCapacityKey } from "@obsidion/front-core/headless"
+import type { PortalCapacityKey } from "@zkmoney/front-core/headless"
 import { sourceFromSipaKey, sourceFromTarget } from "../../src/limits/capacitySources"
 
 const ORIGINAL: PortalCapacityKey = { chainId: 1, portal: "0xoriginal", token: "0xdai" }

@@ -1,5 +1,5 @@
-import { featureBridge, isAllZeroHex, type OxideDeployment } from "@obsidion/core/oxide"
-import type { OxideFeature } from "@obsidion/core/types"
+import { featureBridge, isAllZeroHex, type OxideDeployment } from "@zkmoney/core/oxide"
+import type { OxideFeature } from "@zkmoney/core/types"
 import type { OxideRole } from "./define.js"
 
 export type RoleProblemCode =

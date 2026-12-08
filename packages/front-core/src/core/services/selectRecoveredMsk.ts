@@ -1,5 +1,5 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PrfSlot } from "@obsidion/core/types"
+import type { PrfSlot } from "@zkmoney/core/types"
 import { WalletError } from "../../engine/errors"
 import type { RecoveredCandidates } from "./resolveRecoveredMsk"
 

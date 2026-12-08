@@ -5,7 +5,7 @@
  * salt and under the resolver salt addresses used before it.
  */
 import type { Address, Hex } from "viem"
-import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
+import { REGISTRATION_SIGNED_FEES } from "@zkmoney/core/constants"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"

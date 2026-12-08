@@ -1,5 +1,5 @@
-import type { MetadataMigrationRecord } from "@obsidion/front-core"
-import { WalletError } from "@obsidion/core/errors"
+import type { MetadataMigrationRecord } from "@zkmoney/front-core"
+import { WalletError } from "@zkmoney/core/errors"
 import { beforeEach, expect, it, vi } from "vitest"
 import { testDemo } from "../../support/demo"
 import { FORWARDED_PROPS } from "../../../../backend/zkmoney-api/src/routes/events"
@@ -9,7 +9,7 @@ const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as
 const { createAnalytics } = await import("../../../src/lib/analytics")
 const { captureLanding } = await import("../../../src/lib/trafficSource")
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
-const f = await import("@obsidion/wallet-features/flows/migration/useMigrationFunnel")
+const f = await import("@zkmoney/wallet-features/flows/migration/useMigrationFunnel")
 
 const A = "0xabc"
 const analytics = createAnalytics(captureLanding(Date.now()), testDemo())

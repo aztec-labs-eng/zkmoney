@@ -28,7 +28,7 @@ const obsidionWalletStub = {
 const addWebauthnAccountMock = vi.fn(async () => undefined)
 
 import { createAccount } from "src/engine/account/createAccount"
-import { AUTH_TYPE } from "@obsidion/sdk"
+import { AUTH_TYPE } from "@zkmoney/sdk"
 
 const recordRecoveryMetadataMock = vi.fn(async () => undefined)
 const commitSecretMock = vi.fn(async () => undefined)

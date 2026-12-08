@@ -5,7 +5,7 @@
  * the 18 smallest deposits cover it. Which deposits a chunk spends is only known from the next read,
  * so a plan over deposits is an upper bound and each chunk is re-cut from the live shape.
  */
-import { SPEND_LADDER, SPONSORED_SPEND_RECURSIONS, type SpendShape } from "@obsidion/sdk"
+import { SPEND_LADDER, SPONSORED_SPEND_RECURSIONS, type SpendShape } from "@zkmoney/sdk"
 import { WalletError } from "../../engine/errors"
 
 export const MOVE_NOTES_PER_CHUNK =

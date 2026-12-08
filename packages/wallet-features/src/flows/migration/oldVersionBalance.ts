@@ -4,8 +4,8 @@
  * upgraded is abandoned, unless a later check offers to move it. Everything is keyed by the deployment
  * the profile pins, so a repoint never mixes another deployment's old versions in.
  */
-import { balanceScope, memoryStore, type BalanceEntry } from "@obsidion/front-core/headless"
-import type { AccountRecordState } from "@obsidion/sdk"
+import { balanceScope, memoryStore, type BalanceEntry } from "@zkmoney/front-core/headless"
+import type { AccountRecordState } from "@zkmoney/sdk"
 import { accountCurrent, type UpgradeLock, type UpgradeLockPage } from "./upgradeLock"
 
 const pin = (page: UpgradeLockPage) => page.config.oxideProfile.portal.toLowerCase()

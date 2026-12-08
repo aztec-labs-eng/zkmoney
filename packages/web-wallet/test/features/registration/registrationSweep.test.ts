@@ -12,12 +12,12 @@ import {
   UNKNOWN_HASH_MS,
   type Session,
   isSweepRefusal,
-} from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   runRegistrationSweep,
   type RegistrationSweepDeps,
-} from "@obsidion/wallet-features/flows/registration/registrationSweep"
+} from "@zkmoney/wallet-features/flows/registration/registrationSweep"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {

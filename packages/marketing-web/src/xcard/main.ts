@@ -1,5 +1,5 @@
 import "./donateCard.css"
-import { donationFromQuery } from "@obsidion/sdk/donation"
+import { donationFromQuery } from "@zkmoney/sdk/donation"
 import { xBrowser } from "../xBrowser"
 import { parseDollars } from "./donateAmount"
 import { mountDonateCard } from "./donateCard"

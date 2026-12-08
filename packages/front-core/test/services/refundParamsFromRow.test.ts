@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { PaylinkService, type PaylinkParams } from "@obsidion/sdk"
+import { PaylinkService, type PaylinkParams } from "@zkmoney/sdk"
 import {
   creatorLinksFromRows,
   refundParamsFromRow,

@@ -4,7 +4,7 @@ import {
   findBridgeItem,
   type Feed,
   type FeedItem,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 /** A transfer or a created link: the items a transaction row shows. */
 type RowItem = Extract<FeedItem, { kind: "tx" | "link" }>

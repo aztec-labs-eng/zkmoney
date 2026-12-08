@@ -3,7 +3,7 @@
  * `mint(address,uint256)`, which is also the mocks' mint, behind `wards`, so a ward on each dev account and on a
  * deposit's own key keeps every funding path minting.
  */
-import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
+import { ANVIL_TEST_MNEMONIC } from "@zkmoney/core/constants"
 import { encodeAbiParameters, keccak256, type Address, type Hex } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 

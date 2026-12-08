@@ -19,7 +19,7 @@ const loadPackage = (name) => import(pathToFileURL(require.resolve(name)).href)
 
 const { Fr } = await loadPackage("@aztec/aztec.js/fields")
 const { getContractInstanceFromInstantiationParams } = await loadPackage("@aztec/stdlib/contract")
-const { ContractService, DEFAULT_CONTRACTS } = await loadPackage("@obsidion/contracts")
+const { ContractService, DEFAULT_CONTRACTS } = await loadPackage("@zkmoney/contracts")
 const { derivePaylinkKeys } = await load("dist/services/paylink/paylinkKeys.js")
 const { encodePaylinkInline } = await load("dist/services/paylink/paylinkInlineCodec.js")
 

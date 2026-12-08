@@ -2,8 +2,8 @@
 /** The rail keys the scan with the account's own deposit nullifier hiding key. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { fixed, openSipaKeys } from "@obsidion/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { fixed, openSipaKeys } from "@zkmoney/front-core"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -13,7 +13,7 @@ import {
   getHardcodedArtifact,
   sipaNullifierHidingKey,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 

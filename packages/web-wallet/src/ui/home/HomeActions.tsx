@@ -1,4 +1,4 @@
-import { HomeQuickActionsRow, Icon } from "@obsidion/web-ds"
+import { HomeQuickActionsRow, Icon } from "@zkmoney/design-system"
 import { PhoneIcon, type PhoneIconName } from "../parts/PhoneIcon"
 
 export interface HomeAction {

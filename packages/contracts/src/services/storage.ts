@@ -1,7 +1,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { Network } from "@obsidion/core/constants"
-import type { ContractName, ILocalLedgerStorage } from "@obsidion/core/types"
+import { Network } from "@zkmoney/core/constants"
+import type { ContractName, ILocalLedgerStorage } from "@zkmoney/core/types"
 
 /**
  * In-memory storage for `source: "local-ledger"` — deploy tooling and the sdk/backend test

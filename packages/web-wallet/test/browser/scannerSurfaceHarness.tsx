@@ -6,7 +6,7 @@ import "../../../design-system/src/styles/cards-modals.css"
 import "../../src/ui/shell/shell.css"
 import { ScannerModal } from "../../src/ui/scan/ScannerModal/ScannerModal"
 import { createDialogLayers, DialogLayersContext } from "../../src/app/dialogLayers"
-import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
+import type { ScanResult } from "@zkmoney/wallet-features/scan/scanHandoff"
 
 const events: Array<{ type: string; text?: string }> = []
 

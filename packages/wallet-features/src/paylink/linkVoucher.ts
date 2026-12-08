@@ -1,4 +1,4 @@
-import type { QueryState } from "@obsidion/front-core/headless"
+import type { QueryState } from "@zkmoney/front-core/headless"
 
 /**
  * Deadline for checking withdrawal funding. A timeout is unknown, never an empty voucher.

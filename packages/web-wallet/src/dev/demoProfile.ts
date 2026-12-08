@@ -5,8 +5,8 @@
  * a placeholder: the PXE never boots, `fakeL1Rpc` answers the L1 URL, and the oxide tuple is primed
  * from `DEMO_OXIDE_TUPLE` (whose portal this pointer names) before anything could dial the manifest.
  */
-import { featuresUrlOf } from "@obsidion/config-client/features-url"
-import { MAINNET_CHAIN_ID } from "@obsidion/l1-contracts/deposit_tokens.js"
+import { featuresUrlOf } from "@zkmoney/config-client/features-url"
+import { MAINNET_CHAIN_ID } from "@zkmoney/l1-contracts/deposit_tokens.js"
 import type { ResolveBootConfigInput } from "../config/env"
 import { DEMO_ACROSS_EXIT, DEMO_OXIDE_TUPLE } from "./demoFixtures"
 

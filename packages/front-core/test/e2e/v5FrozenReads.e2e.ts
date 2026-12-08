@@ -4,12 +4,12 @@ import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideEnvTuple, SourceRefundRuntime } from "@obsidion/core/types"
-import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
+import type { OxideEnvTuple, SourceRefundRuntime } from "@zkmoney/core/types"
+import { buildMigrationExecutorCall } from "@zkmoney/l1-contracts/migration_executor.js"
 import { createWalletClient, http, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@zkmoney/core/constants"
 import { migrationRouteFor } from "../../../sdk/src/services/migration/FrozenRefundMigrationRuntime.js"
 import { SoftwareWebauthnKey } from "../../../sdk/test/utils/wallet/softwareWebauthn.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
@@ -52,7 +52,7 @@ type Row = Record<string, unknown>
 function makeLinks(rollupVersion: string, count: number) {
   if (!existsSync(`${V5_SOURCE}/packages/sdk/dist`))
     throw new Error(
-      `No built v5 wallet at ${V5_SOURCE}: run pnpm --filter @obsidion/generation-v5 build:bundle`,
+      `No built v5 wallet at ${V5_SOURCE}: run pnpm --filter @zkmoney/generation-v5 build:bundle`,
     )
   const script = fileURLToPath(new URL("./metadataMigration/v5Links.mjs", import.meta.url))
   const out = execFileSync("node", [script, V5_SOURCE, rollupVersion, String(count)], {

@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
 import { ActionWaitScreen } from "../parts/ActionWaitScreen"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import { errorCatalog } from "@zkmoney/wallet-features/errorCatalog"
 
 const { title, words } = errorCatalog["backupPasskey.linkWaits"]
 

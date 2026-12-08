@@ -20,12 +20,12 @@ import {
   SwapEscrowFactoryAbi,
   SwapRoute,
   predictSwapEscrowAddressLocally,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+} from "@zkmoney/l1-contracts/swap_on_withdraw.js"
 import {
   ETH_USD_MAX_PRICE_AGE_SECONDS,
   priceFeedForChainId,
   weiToUSD,
-} from "@obsidion/app-client/eth_usd_price_feed.js"
+} from "@zkmoney/app-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   SIMULATED_SENDER_BALANCE,
@@ -33,8 +33,8 @@ import {
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
   relayerGasCost,
-} from "@obsidion/app-client/l1_operation_quote.js"
-import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
+} from "@zkmoney/app-client/l1_operation_quote.js"
+import { L1_OPERATION_TIP_MARGIN_BPS } from "@zkmoney/core/constants"
 import { MULTICALL3_ADDRESS } from "../../../src/services/sipa/sipaClaim.js"
 import {
   SwapOnWithdrawSimulator,

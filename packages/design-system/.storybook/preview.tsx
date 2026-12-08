@@ -1,5 +1,5 @@
 import type { Preview } from "@storybook/react-vite"
-import { ZkMoneyRoot } from "@obsidion/web-ds"
+import { ZkMoneyRoot } from "@zkmoney/design-system"
 
 import "../src/styles/styles.css"
 import "../src/styles/cards-modals.css"

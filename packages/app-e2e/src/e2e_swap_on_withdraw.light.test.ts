@@ -7,28 +7,28 @@ import {
   type SwapOnWithdrawArgs,
   assertSwapEscrowDeployable,
   buildSwapOnWithdraw,
-} from '@obsidion/app-client/withdraw_escrows/swap.js';
-import { finalizationRequestOf } from '@obsidion/app-client/withdrawal_finalization_request.js';
-import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
-import { MintableTokenAbi, MintableTokenBytecode } from '@obsidion/l1-contracts/abis/MintableToken.js';
-import { MockCurve3PoolAbi, MockCurve3PoolBytecode } from '@obsidion/l1-contracts/abis/MockCurve3Pool.js';
-import { MockUniswapV2PairAbi, MockUniswapV2PairBytecode } from '@obsidion/l1-contracts/abis/MockUniswapV2Pair.js';
+} from '@zkmoney/app-client/withdraw_escrows/swap.js';
+import { finalizationRequestOf } from '@zkmoney/app-client/withdrawal_finalization_request.js';
+import { BroadcasterContract, getBroadcasterArtifact } from '@zkmoney/contracts';
+import { MintableTokenAbi, MintableTokenBytecode } from '@zkmoney/l1-contracts/abis/MintableToken.js';
+import { MockCurve3PoolAbi, MockCurve3PoolBytecode } from '@zkmoney/l1-contracts/abis/MockCurve3Pool.js';
+import { MockUniswapV2PairAbi, MockUniswapV2PairBytecode } from '@zkmoney/l1-contracts/abis/MockUniswapV2Pair.js';
 import {
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
-} from '@obsidion/l1-contracts/abis/MockUniversalRouter.js';
-import { MockWETH9Abi, MockWETH9Bytecode } from '@obsidion/l1-contracts/abis/MockWETH9.js';
-import { SwapEscrowAbi } from '@obsidion/l1-contracts/abis/SwapEscrow.js';
-import { SwapEscrowFactoryAbi } from '@obsidion/l1-contracts/abis/SwapEscrowFactory.js';
-import { L1OperationCondition, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+} from '@zkmoney/l1-contracts/abis/MockUniversalRouter.js';
+import { MockWETH9Abi, MockWETH9Bytecode } from '@zkmoney/l1-contracts/abis/MockWETH9.js';
+import { SwapEscrowAbi } from '@zkmoney/l1-contracts/abis/SwapEscrow.js';
+import { SwapEscrowFactoryAbi } from '@zkmoney/l1-contracts/abis/SwapEscrowFactory.js';
+import { L1OperationCondition, computeL1OperationId } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 import {
   MAX_DAI_FOR_GAS,
   SwapRoute,
   deploySwapEscrowFactory,
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddress,
-} from '@obsidion/l1-contracts/swap_on_withdraw.js';
+} from '@zkmoney/l1-contracts/swap_on_withdraw.js';
 import { type Address, createPublicClient, getContract, http } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 

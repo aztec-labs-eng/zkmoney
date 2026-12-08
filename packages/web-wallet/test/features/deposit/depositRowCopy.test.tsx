@@ -19,8 +19,8 @@ import {
   fundingAssetsLabel,
   swapAssetsLabel,
 } from "../../../src/ui/deposit/DepositTermsRows/DepositTermsRows"
-import copy from "@obsidion/wallet-features/deposit/DepositTermsRows/DepositTermsRows.copy"
-import { settlementToken } from "@obsidion/front-core"
+import copy from "@zkmoney/wallet-features/deposit/DepositTermsRows/DepositTermsRows.copy"
+import { settlementToken } from "@zkmoney/front-core"
 
 describe("what a row's token credits", () => {
   it("finds the row a funding token settles on", () => {

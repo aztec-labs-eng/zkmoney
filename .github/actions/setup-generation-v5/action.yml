@@ -28,7 +28,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
       run: |
         status=0
-        pnpm --filter @obsidion/generation-v5 fetch:bundle || status=$?
+        pnpm --filter @zkmoney/generation-v5 fetch:bundle || status=$?
         if [ "$status" = 2 ]; then
           echo "build=true" >> "$GITHUB_OUTPUT"
         elif [ "$status" != 0 ]; then
@@ -77,10 +77,10 @@ runs:
         auth=$(printf 'x-access-token:%s' "${OXIDE_PAT}" | base64 | tr -d '\n')
         echo "::add-mask::${auth}"
         export GIT_CONFIG_VALUE_1="AUTHORIZATION: basic ${auth}"
-        pnpm --filter @obsidion/generation-v5 build:bundle
+        pnpm --filter @zkmoney/generation-v5 build:bundle
 
     - shell: bash
-      run: pnpm --filter @obsidion/generation-v5 check:bundle
+      run: pnpm --filter @zkmoney/generation-v5 check:bundle
 
     - if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

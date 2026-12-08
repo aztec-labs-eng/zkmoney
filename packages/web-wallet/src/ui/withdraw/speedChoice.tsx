@@ -6,7 +6,7 @@
 import type {
   SpeedChoice,
   SpeedOutcome,
-} from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
+} from "@zkmoney/wallet-features/flows/withdraw/useSpeedChoice"
 import { WithdrawalSpeedChecking, WithdrawalSpeedPicker } from "./WithdrawalSpeedPicker"
 
 export const FASTER_BLOCKED_COPY = "The amount can't cover the tip"

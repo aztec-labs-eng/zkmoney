@@ -37,25 +37,25 @@ import {
   readL1DepositTokenBalance,
   registrationFunnel,
   pageSpeedupEstimator,
-} from "@obsidion/front-core"
-import type { Pace } from "@obsidion/core/cadence"
-import { createNode, Network, TokenService, type ObsidionWallet } from "@obsidion/sdk"
-import { sessionTasks } from "@obsidion/wallet-features/flows/sessionTasks"
+} from "@zkmoney/front-core"
+import type { Pace } from "@zkmoney/core/cadence"
+import { createNode, Network, TokenService, type ObsidionWallet } from "@zkmoney/sdk"
+import { sessionTasks } from "@zkmoney/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
 import { createPublicClient, type Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { SipaIntentName } from "@obsidion/core/oxide"
-import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
-import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
+import type { SipaIntentName } from "@zkmoney/core/oxide"
+import type { PhoneReach, UserAgentInfo } from "@zkmoney/passkey-web"
+import { acrossEscrowFactory, acrossExit } from "@zkmoney/config-client"
 import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
-import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
-import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
-import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
-import { createClaims, type Claims } from "@obsidion/front-core"
-import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
-import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
+import { registrationCustody } from "@zkmoney/wallet-features/flows/registration/openRegistration"
+import type { PastUser } from "@zkmoney/wallet-features/registration/pastUser"
+import { createPastUser } from "@zkmoney/wallet-features/flows/registration/pastUserCheck"
+import { createClaims, type Claims } from "@zkmoney/front-core"
+import { verifyTag } from "@zkmoney/wallet-features/flows/contacts/registryResolution"
+import type { OnboardingMock } from "@zkmoney/wallet-features/flows/onboarding/signupFlow"
 import { createAnalytics, type Analytics } from "../lib/analytics"
 import { createDialogLayers, type DialogLayers } from "./dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
@@ -63,17 +63,17 @@ import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
 import { sinceLoad, wallNow } from "../platform/wallClock"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
-import { landingRate, type LandingRate } from "@obsidion/front-core"
+import { landingRate, type LandingRate } from "@zkmoney/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import {
   createPreparedTicket,
   type PreparedTicket,
-} from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
-import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
+} from "@zkmoney/wallet-features/flows/onboarding/goldenTicket"
+import { pageTicketOffer, type PageTicketOffer } from "@zkmoney/front-core"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
-} from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
+} from "@zkmoney/wallet-features/flows/migration/rollupMigrationStores"
 import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -116,16 +116,16 @@ import {
   checkpointedTip,
   type ChainClock,
   type CheckpointedTip,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   networkReadiness,
   type NetworkReady,
-} from "@obsidion/wallet-features/flows/cutover/networkReadiness"
+} from "@zkmoney/wallet-features/flows/cutover/networkReadiness"
 import {
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
   type SavingsMoveTimings,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { wagmiConfig } from "../session/wagmi"
 import { openL1Wallet } from "../session/l1Wallet"
 import {
@@ -137,19 +137,19 @@ import {
   type PageChain,
   type PageLoaders,
   type PageReads,
-} from "@obsidion/wallet-features/flows/pageChain"
-import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+} from "@zkmoney/wallet-features/flows/pageChain"
+import { l1ChainFor } from "@zkmoney/wallet-features/flows/walletChains"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
-import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
-import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
-import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
+import type { DepositStart } from "@zkmoney/wallet-features/deposit/depositStart"
+import type { WithdrawStart } from "@zkmoney/wallet-features/flows/withdraw/withdrawStart"
+import type { PayStart } from "@zkmoney/wallet-features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
-import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
-import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
+import type { ShownAddress } from "@zkmoney/wallet-features/sipa/depositTarget"
+import { createWalletPrompt, type WalletPrompt } from "@zkmoney/front-core"
 import { signInDeps } from "./signInDeps"
 import { signupFront } from "./signupFront"
-import type { L1Wallet } from "@obsidion/front-core"
+import type { L1Wallet } from "@zkmoney/front-core"
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
 export interface Page extends EnginePage, PageSessions, PageReads {
@@ -525,7 +525,7 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
   },
 })
 
-declare module "@obsidion/front-core" {
+declare module "@zkmoney/front-core" {
   interface SessionParts {
     page: Page
     /** The page's, as are `device` and `sessionLock`. */

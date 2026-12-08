@@ -19,8 +19,8 @@ import {
   hasUserRecord,
   readResolverOperator,
   type ResolverOperatorArg,
-} from "@obsidion/l1-contracts/account_metadata_registry.js"
-import { readResolverOperatorHistory } from "@obsidion/l1-contracts/resolver_operator_history.js"
+} from "@zkmoney/l1-contracts/account_metadata_registry.js"
+import { readResolverOperatorHistory } from "@zkmoney/l1-contracts/resolver_operator_history.js"
 import type { SipaK1Point } from "./sipaStealth.js"
 
 export interface SipaResolverOperatorRecord {

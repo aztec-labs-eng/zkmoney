@@ -1,4 +1,4 @@
-import { errorCatalog, errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorCatalog, errorCopy } from "@zkmoney/wallet-features/errorCatalog"
 
 /** What a surface shows for a failure: a `WalletError`'s words, else the generic words. Raw error text never renders. */
 export function errorMessage(e: unknown): string {

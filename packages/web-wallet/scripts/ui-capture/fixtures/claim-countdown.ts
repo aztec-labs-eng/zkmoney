@@ -1,8 +1,8 @@
 import { useMemo } from "react"
-import type { ArrivalGrid, Page, QueryEntry } from "@obsidion/front-core/headless"
-import * as actual from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
+import type { ArrivalGrid, Page, QueryEntry } from "@zkmoney/front-core/headless"
+import * as actual from "@zkmoney/wallet-features/flows/paylink/useClaimCountdown"
 import { fixtureState } from "./control"
-export * from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
+export * from "@zkmoney/wallet-features/flows/paylink/useClaimCountdown"
 
 /** One-second slots, as the deposit mocks read them: no capture node answers the rollup's grid. */
 const grids = new WeakMap<Page, QueryEntry<ArrivalGrid>>()

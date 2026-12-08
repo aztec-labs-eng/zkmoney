@@ -9,7 +9,7 @@ import {
   keptPasskeyApiFor,
   passkeyExtensionFor,
   signUpOptionsFor,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import { localRefusalsOverLimit } from "./localRefusals"
 
 /**

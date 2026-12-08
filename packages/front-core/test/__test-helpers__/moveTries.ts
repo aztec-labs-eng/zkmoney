@@ -1,4 +1,4 @@
-import type { TxHashCallback } from "@obsidion/sdk"
+import type { TxHashCallback } from "@zkmoney/sdk"
 import type {
   FundingTxHash,
   MoveAttempt,

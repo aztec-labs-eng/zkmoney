@@ -8,7 +8,7 @@ import {
   type Page,
   type ReadonlyStore,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { chooseOwnName, type ChosenNameClaim } from "./chooseOwnName"
 import { ADDRESS_RE, type LookupState, type PastUser } from "../../registration/pastUser"
 

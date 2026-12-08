@@ -2,8 +2,8 @@
 /** The sponsored-rail check: asked while subscribed and pending, waiting out a message import. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createPace } from "@obsidion/core/cadence"
-import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import { createPace } from "@zkmoney/core/cadence"
+import type { ContractService, ObsidionAccount, ObsidionWallet } from "@zkmoney/sdk"
 import { createMilestones, type Milestones } from "../../../src/engine/runtime/milestones"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"

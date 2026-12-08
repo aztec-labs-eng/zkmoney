@@ -3,8 +3,8 @@ import {
   sipaGenerationOf,
   type OxideDeploymentTable,
   type SipaIntentName,
-} from "@obsidion/core/oxide"
-import type { SipaSweepRoute } from "@obsidion/sdk"
+} from "@zkmoney/core/oxide"
+import type { SipaSweepRoute } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { WalletError } from "../engine/errors"
 import { depositTokenRoutes } from "./depositTokenRoutes"

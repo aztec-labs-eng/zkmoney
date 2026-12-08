@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
-import type { PaymentRequest } from "@obsidion/front-core"
+import type { PaymentRequest } from "@zkmoney/front-core"
 import {
   linkExpiryLabel,
   requestShareStatus,
   requestShareText,
-} from "@obsidion/wallet-features/requests/shareView"
+} from "@zkmoney/wallet-features/requests/shareView"
 import { requestAmountLabel } from "../../../src/ui/parts/format"
 
 const DAY = 86_400_000

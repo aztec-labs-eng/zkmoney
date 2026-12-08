@@ -18,8 +18,8 @@
  * passkey keeps its raw credential id as metadata, so the readers accept both layouts.
  */
 
-import { bestEffort, WalletError } from "@obsidion/core/errors"
-import type { PrfSlot } from "@obsidion/core/types"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
+import type { PrfSlot } from "@zkmoney/core/types"
 import {
   type Address,
   type Hex,

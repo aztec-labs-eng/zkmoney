@@ -4,9 +4,9 @@
  * quotes at a buffered gas price, since the relayer decides minutes after the burn.
  */
 import { ProverSubsidyAbi } from "@oxide/l1-contracts/artifacts.js"
-import { quoteProverTip } from "@obsidion/app-client/partial_epoch_proof_profit.js"
+import { quoteProverTip } from "@zkmoney/app-client/partial_epoch_proof_profit.js"
 import type { Address, PublicClient } from "viem"
-import { PROVER_TIP_GAS_PRICE_BUFFER_BPS } from "@obsidion/core/constants"
+import { PROVER_TIP_GAS_PRICE_BUFFER_BPS } from "@zkmoney/core/constants"
 import { readTipPrices, type TipTokenPrice } from "./tipQuote.js"
 
 /** Tips are rounded up to one hundredth of a whole token: a cent of a dollar token. */

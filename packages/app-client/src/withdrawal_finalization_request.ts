@@ -6,7 +6,7 @@ import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
-} from '@obsidion/l1-contracts/l1_operation_calldata.js';
+} from '@zkmoney/l1-contracts/l1_operation_calldata.js';
 import {
   type WithdrawalFinalizationData,
   encodeFinalizationData,

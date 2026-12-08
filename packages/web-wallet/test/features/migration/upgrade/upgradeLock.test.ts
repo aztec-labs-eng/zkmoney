@@ -5,7 +5,7 @@ import {
   loadRecords,
   memoryBackend,
   openDatabase,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   acquireUpgradeLock,
   checkUpgradeLock,
@@ -16,8 +16,8 @@ import {
   retiredSourceCandidate,
   retiredSourceSettled,
   upgradeLock,
-} from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
+} from "@zkmoney/wallet-features/flows/migration/upgradeLock"
+import { useUpgradeLock } from "@zkmoney/wallet-features/flows/migration/useUpgradeLock"
 import { useSession } from "../../../../src/session/session"
 import { platformStorage } from "../../../../src/platform/storage/platformStorage"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"

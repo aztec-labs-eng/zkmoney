@@ -15,9 +15,9 @@ import { retryUntil } from "@aztec-labs/foundation/retry"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { GasSettings } from "@aztec-labs/stdlib/gas"
 import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client"
-import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
-import { createNode } from "@obsidion/sdk"
+import { getDeployAdminAccount, ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import { ANVIL_TEST_MNEMONIC } from "@zkmoney/core/constants"
+import { createNode } from "@zkmoney/sdk"
 import { fileBootstrapClaimStore, type ChainIdentity } from "./bootstrapClaimStore.js"
 import {
   bootstrapPasswordFpc,

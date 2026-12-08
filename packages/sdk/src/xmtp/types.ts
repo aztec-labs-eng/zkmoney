@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH } from "@zkmoney/core/constants"
 import { TRANSFER_MEMO_MAX_BYTES } from "../services/token/transferMeta.js"
 
 /**

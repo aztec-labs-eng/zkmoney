@@ -9,9 +9,9 @@ import {
   parseFeaturesDocument,
   resolveFeatureRoles,
   resolveVersion,
-} from "@obsidion/config-client"
-import type { Network } from "@obsidion/core/constants"
-import { loadOxideDeployment } from "@obsidion/core/oxide"
+} from "@zkmoney/config-client"
+import type { Network } from "@zkmoney/core/constants"
+import { loadOxideDeployment } from "@zkmoney/core/oxide"
 
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 export const DEFAULT_FEATURES_DIR = join(PACKAGE_ROOT, "features")

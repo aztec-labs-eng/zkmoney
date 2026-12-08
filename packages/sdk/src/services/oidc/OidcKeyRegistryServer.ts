@@ -3,8 +3,8 @@
 
 import type { Account } from "@aztec-labs/aztec.js/account"
 import { BatchCall, type SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
-import type { ContractService, OidcKeyRegistryContract } from "@obsidion/contracts"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import type { ContractService, OidcKeyRegistryContract } from "@zkmoney/contracts"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import { PublicKeyRegistry, SUPPORTED_OIDC_ISSUERS } from "../../email/PublicKeyRegistry.js"
 import { processAud, processIssuer } from "../../email/utils.js"
 import type { ObsidionWalletBackend } from "../../obsidion/ObsidionWalletBackend.js"

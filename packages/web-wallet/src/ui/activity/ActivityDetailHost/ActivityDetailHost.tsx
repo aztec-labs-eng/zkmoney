@@ -6,7 +6,7 @@ import {
   type Context,
   type ReactNode,
 } from "react"
-import type { Network } from "@obsidion/sdk"
+import type { Network } from "@zkmoney/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
@@ -44,43 +44,43 @@ import {
   WalletError,
   serviceStatus,
   settlementDecimals,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
-import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
-import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
-import type { LinkOrigins } from "@obsidion/front-core"
-import { useBalanceMovingPause } from "@obsidion/wallet-features/flows/backupPasskey/useBalanceMovingPause"
+import { useActionState } from "@zkmoney/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@zkmoney/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
+import { openCopyFlow } from "@zkmoney/wallet-features/flows/copyFlow"
+import type { LinkOrigins } from "@zkmoney/front-core"
+import { useBalanceMovingPause } from "@zkmoney/wallet-features/flows/backupPasskey/useBalanceMovingPause"
 import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
-import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
-import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
-import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
+import { declineRequestById } from "@zkmoney/wallet-features/flows/contacts/requestActions"
+import type { RemindState } from "@zkmoney/wallet-features/contacts/remind"
+import { useRemind } from "@zkmoney/wallet-features/flows/contacts/useRemind"
 import { BridgeInDetailModal } from "../../deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
-import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
+import { acrossBridge } from "@zkmoney/wallet-features/flows/walletChains"
+import { upgradeRunTitle } from "@zkmoney/wallet-features/migration/upgradeCopy"
+import { upgradeRunAccount } from "@zkmoney/wallet-features/flows/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
+import { readsBridgeFills } from "@zkmoney/wallet-features/flows/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
   type RegistrationDepositEntry,
-} from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
+} from "@zkmoney/wallet-features/flows/onboarding/useRegistrationDepositEntry"
 import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
-import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { usePaylinkDeps } from "@zkmoney/wallet-features/flows/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
-import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
-import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/useSavingsMoveTiming"
+import { moveFinalizeDeployment } from "@zkmoney/wallet-features/flows/savings/movesSession"
+import { useSavingsMoveTiming } from "@zkmoney/wallet-features/flows/savings/useSavingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../withdraw/OldVersionRefundExitModal"
-import { useHoldingPrices } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useHoldingPrices } from "@zkmoney/wallet-features/flows/savings/useSavings"
 import { SwapExitModal } from "../../withdraw/SwapExitModal"
-import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
+import { useWithdrawals } from "@zkmoney/wallet-features/flows/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
@@ -105,15 +105,15 @@ import copy from "../../parts/ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
-import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { bridgeTokenLabel } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import { useDepositTokens } from "@zkmoney/wallet-features/flows/sipa/useDepositTokens"
 import {
   routedDetail,
   rowHash,
   type DetailNotice,
   type DetailTarget,
   type RouterState,
-} from "@obsidion/wallet-features/flows/activity/routedDetail"
+} from "@zkmoney/wallet-features/flows/activity/routedDetail"
 import { Opened } from "../../parts/useScreenFlow"
 
 export function detailNoticeFor(

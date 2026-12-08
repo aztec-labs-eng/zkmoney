@@ -1,8 +1,8 @@
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import { useSession } from "../../session/session"
 import { useCopy } from "../parts/hooks"
-import type { Invite } from "@obsidion/wallet-features/flows/invite/loadInvite"
-import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
+import type { Invite } from "@zkmoney/wallet-features/flows/invite/loadInvite"
+import { inviteLink } from "@zkmoney/wallet-features/invite/inviteLink"
 import "./invite.css"
 
 export function InviteFriendRow(props: {

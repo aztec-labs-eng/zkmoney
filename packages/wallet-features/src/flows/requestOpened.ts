@@ -1,4 +1,4 @@
-import type { PlatformTelemetry } from "@obsidion/front-core/headless"
+import type { PlatformTelemetry } from "@zkmoney/front-core/headless"
 
 /** Where a payer opened a request. `pay_page` is a payee's standing `/pay/<tag>` page. */
 export type RequestSource = "contact" | "link" | "pay_page"

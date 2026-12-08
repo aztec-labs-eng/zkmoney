@@ -4,8 +4,8 @@ import {
   recentContacts,
   type ContactActivitySources,
   type ContactRow as DirectoryRow,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+} from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
 import { contactBook, useContactDirectory } from "../../../session/contacts"
 import {
   ContactRow,
@@ -15,26 +15,26 @@ import {
   StatusBadge,
   TopNavIconButton,
   avatarColors,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { useShellActions } from "../../shell/AppShell/AppShell"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useBack } from "../../parts/hooks"
-import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
-import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
+import { recipientNotUpgradedCopy } from "@zkmoney/wallet-features/migration/upgradeCopy"
+import { REQUESTS_PATH } from "@zkmoney/wallet-features/requests/nonContactView"
+import { shownContactName, shownContactTag } from "@zkmoney/wallet-features/contacts/contactsView"
 import { TagSearchBar } from "../TagSearchBar"
 import {
   contactListFlowDeps,
   openContactListFlow,
-} from "@obsidion/wallet-features/flows/contacts/contactListFlow"
+} from "@zkmoney/wallet-features/flows/contacts/contactListFlow"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
 import styles from "./ContactsScreen.module.css"
-import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
+import copy from "@zkmoney/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 
 const NO_SOURCES: Readonly<ContactActivitySources> = {}
 

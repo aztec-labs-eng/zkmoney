@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
 import {
   deriveBootstrapKey,
   fixed,
@@ -15,11 +15,11 @@ import {
   type MoveAttempt,
   type PaylinkRecord,
   type Session,
-} from "@obsidion/front-core"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
-import { encodeUserHandle, runBackupPasskeyCreation } from "@obsidion/passkey-web"
-import { decodePaylinkInline, encodePaylinkInline, RevertingSweepError } from "@obsidion/sdk"
-import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
+import { encodeUserHandle, runBackupPasskeyCreation } from "@zkmoney/passkey-web"
+import { decodePaylinkInline, encodePaylinkInline, RevertingSweepError } from "@zkmoney/sdk"
+import type { FundingAmount, ObsidionWallet } from "@zkmoney/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address, PublicClient } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -43,13 +43,13 @@ import {
   signedChangeFor,
   sweepFunding,
   type BackupFlowReads,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
-import copy from "@obsidion/wallet-features/operations/operation.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupFlowDeps"
+import type { UpgradeStatus } from "@zkmoney/wallet-features/migration/upgradeState"
+import copy from "@zkmoney/wallet-features/operations/operation.copy"
 import {
   creatorLinkFor,
   recoverSponsoredLink,
-} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+} from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   backupUserName,
   buildBackupAddDeps,

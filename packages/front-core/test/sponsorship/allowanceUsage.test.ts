@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ClaimFpcSubscriptionNote } from "@obsidion/sdk"
+import type { ClaimFpcSubscriptionNote } from "@zkmoney/sdk"
 import { allowanceUsage, currentAllowanceNotes } from "../../src/core/sponsorship/allowanceUsage"
 
 const note = (txHash: string, uses: number, refilledAt = 100n): ClaimFpcSubscriptionNote => ({

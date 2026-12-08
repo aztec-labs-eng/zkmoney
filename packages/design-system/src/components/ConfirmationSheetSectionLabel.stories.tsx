@@ -4,7 +4,7 @@ import {
   ConfirmationSheetPartyCard,
   ConfirmationSheetSectionLabel,
   GradientInitialAvatar,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 
 const sheet = { background: "var(--surface-sheet)", borderRadius: 24, padding: 24 }
 

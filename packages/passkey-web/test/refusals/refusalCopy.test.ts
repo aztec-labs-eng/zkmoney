@@ -1,5 +1,5 @@
 /** Refusal rows per policy refusal code, and the functions that pick copy for a device. */
-import type { PasskeyRefusalCode } from "@obsidion/core/errors"
+import type { PasskeyRefusalCode } from "@zkmoney/core/errors"
 import { describe, expect, it } from "vitest"
 import {
   PHONE_STEPS_COPY,

@@ -3,9 +3,9 @@
  * registration broadcast posted under the master secret names the passkey's key, so a leg that must
  * reach the second assertion hides it beside the L1 account.
  */
-import { toContractServiceConfig, type ConfigProfile } from "@obsidion/config-client"
-import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
-import { recoverySecret } from "@obsidion/front-core/headless"
+import { toContractServiceConfig, type ConfigProfile } from "@zkmoney/config-client"
+import { e2eBuildEnv } from "@zkmoney/e2e-harness/build-env"
+import { recoverySecret } from "@zkmoney/front-core/headless"
 import {
   classSiloedTags,
   ContractService,
@@ -13,7 +13,7 @@ import {
   Fr,
   RecoveryEntryKind,
   recoveryKey,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { APIRequestContext, Page, Route } from "@playwright/test"
 import { readWalletKey } from "./browser"
 import { forwardRoute } from "./worldRoute"

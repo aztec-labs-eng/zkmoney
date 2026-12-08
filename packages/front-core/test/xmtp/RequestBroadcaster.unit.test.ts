@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import type { AztecPaymentRequestContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent } from "@zkmoney/sdk"
 
 import { RequestBroadcaster } from "../../src/xmtp/RequestBroadcaster"
 import type { IXmtpSender } from "../../src/xmtp/types"

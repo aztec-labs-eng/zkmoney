@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { TwoPartyAmountCard } from "@obsidion/web-ds"
+import { TwoPartyAmountCard } from "@zkmoney/design-system"
 
 const amount = (text: string) => (
   <span style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 600 }}>{text}</span>

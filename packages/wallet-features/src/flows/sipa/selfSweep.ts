@@ -4,8 +4,8 @@
  * funding guard and the calldata, are front-core's `sipaSweep`.
  */
 import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
-import { WalletError } from "@obsidion/core/errors"
+import { bridgeUnderlying } from "@zkmoney/core/oxide"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   depositAmounts,
   l1Transport,
@@ -29,13 +29,13 @@ import {
   type Session,
   type SipaDeposit,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   readDepositSIPAImplementation,
   sipaRowKey,
   readSipaFundingStatus,
   readSipaPortalTerms,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import copy from "../../sipa/selfSweep.copy"
 
 /** What a self-sweep reads of the page: its config, its manifest and token reads, and its L1 exits. */

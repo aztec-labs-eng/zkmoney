@@ -6,16 +6,16 @@ import {
   type UserRecordArg,
   setResolverOperator,
   setUserRecord,
-} from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { deployForwardingTable, addForwardingTableRow, defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployMockPortal } from '@obsidion/l1-contracts/deploy/deploy_mock_portal.js';
-import { deployNameRegistryStack } from '@obsidion/l1-contracts/deploy/deploy_name_registry_stack.js';
-import { deployResolverVerifierAndZkTranscriptLib } from '@obsidion/l1-contracts/deploy/deploy_resolver_verifier.js';
-import { claimName, signDomainAuth, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
-import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
-import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+} from '@zkmoney/l1-contracts/account_metadata_registry.js';
+import { deployForwardingTable, addForwardingTableRow, defaultForwardingTableFees } from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployMockPortal } from '@zkmoney/l1-contracts/deploy/deploy_mock_portal.js';
+import { deployNameRegistryStack } from '@zkmoney/l1-contracts/deploy/deploy_name_registry_stack.js';
+import { deployResolverVerifierAndZkTranscriptLib } from '@zkmoney/l1-contracts/deploy/deploy_resolver_verifier.js';
+import { claimName, signDomainAuth, updateRegistrationController } from '@zkmoney/l1-contracts/name_registry.js';
+import { secp256k1 } from '@zkmoney/resolver-lib/libsecp256k1.js';
+import { Secp256k1Point } from '@zkmoney/resolver-lib/secp256k1_point.js';
+import { deployOxideAccountFactory } from '@zkmoney/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { readSIPAImplementation } from '@zkmoney/l1-contracts/sipa_factory.js';
 import {
   type Address,
   type Hex,

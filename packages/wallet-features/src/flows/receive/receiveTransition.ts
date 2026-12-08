@@ -2,8 +2,8 @@
  * Receive's screen state: the amount and note typed on the code, a contact request's progress, and
  * the receipt of a payment. The code itself is the visit's, which the screen reads beside this state.
  */
-import type { ErrorCode } from "@obsidion/core/errors"
-import type { ReceiveCode } from "@obsidion/front-core/headless"
+import type { ErrorCode } from "@zkmoney/core/errors"
+import type { ReceiveCode } from "@zkmoney/front-core/headless"
 import type { PaidCode } from "./watchRequestPayment"
 
 /** Why a contact request didn't go: its error's code, if it had one, and the values its words name. */

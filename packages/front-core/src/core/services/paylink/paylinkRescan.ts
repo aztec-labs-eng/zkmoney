@@ -18,13 +18,13 @@ import {
   PAYLINK_MIN_CLAIM_WINDOW_SECONDS,
   PaylinkActionEnum,
   TokenActionEnum,
-} from "@obsidion/core/constants"
+} from "@zkmoney/core/constants"
 import type {
   PaylinkService,
   RecoveredPaylinkParams,
   ScannedTransferEvent,
   TransferEventSource,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { OnNetwork, PaylinkTransaction } from "../../../types"
 import type { Transfers } from "../../../engine/transfers/transfers"
 import type { Database, Write } from "../../../engine/store/database"

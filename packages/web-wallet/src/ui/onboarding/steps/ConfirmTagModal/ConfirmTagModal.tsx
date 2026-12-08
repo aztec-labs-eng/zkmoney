@@ -1,17 +1,17 @@
 import { type ReactNode, useState } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { normalizeTag } from "@obsidion/front-core"
-import type { SignInKeyChoice } from "@obsidion/passkey-web"
+import { Icon, PrimaryGradientButton } from "@zkmoney/design-system"
+import { normalizeTag } from "@zkmoney/front-core"
+import type { SignInKeyChoice } from "@zkmoney/passkey-web"
 import type { RememberedAccount } from "../../../../platform/auth/WebPasskeyIdentityMap"
 import { KeyCards } from "../../../identity/KeyCards"
 import { OnboardingCard } from "../../OnboardingCard"
-import { tagError } from "@obsidion/wallet-features/registration/tagError"
+import { tagError } from "@zkmoney/wallet-features/registration/tagError"
 import { fmt, fmtNodes } from "../../../../lib/fmt"
-import copy from "@obsidion/wallet-features/onboarding/steps/ConfirmTagModal/ConfirmTagModal.copy"
+import copy from "@zkmoney/wallet-features/onboarding/steps/ConfirmTagModal/ConfirmTagModal.copy"
 import {
   noticeText,
   type ByTagNotice,
-} from "@obsidion/wallet-features/onboarding/steps/ConfirmTagModal/byTagNotice"
+} from "@zkmoney/wallet-features/onboarding/steps/ConfirmTagModal/byTagNotice"
 import styles from "./ConfirmTagModal.module.css"
 
 /** A selected row's keys, shown in place of Login: read from L1 when this browser lacks a record for one. */

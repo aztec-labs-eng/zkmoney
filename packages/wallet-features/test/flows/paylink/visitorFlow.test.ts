@@ -6,8 +6,8 @@
  * the ticket intent a leave drops.
  */
 import { beforeEach, expect, it, vi } from "vitest"
-import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
+import { createPace } from "@zkmoney/core/cadence"
+import { Network } from "@zkmoney/core/constants"
 import {
   linkVouchers,
   memoryStore,
@@ -16,7 +16,7 @@ import {
   service as realService,
   type ChainTime,
   type GoldenTicketOffer,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { LinkPageState } from "../../../src/flows/paylink/linkPageTransition"
 import { linkIdentity } from "../../../src/flows/paylink/linkIdentity"
 import {

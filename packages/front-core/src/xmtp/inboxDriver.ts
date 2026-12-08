@@ -37,8 +37,8 @@
  *     cursors would replay the inbox.
  */
 
-import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
-import type { AztecPaymentRequestContent } from "@obsidion/sdk"
+import { bestEffort, bestEffortSync, WalletError } from "@zkmoney/core/errors"
+import type { AztecPaymentRequestContent } from "@zkmoney/sdk"
 
 import type { XmtpCursorMap, XmtpCursors } from "../engine/messaging/xmtpCursors"
 import { within } from "../engine/runtime/runtime"
@@ -76,7 +76,7 @@ const CONSUMER_DEADLINE_MS = 5 * 60_000
 // Hardcoded to match the string the XMTP SDKs put on the decoded message's
 // content-type id. Bumping the codec version requires updating this string
 // everywhere it is matched.
-// Payment-request content type. Mirrors `AztecPaymentRequestContentTypeId` from `@obsidion/sdk`.
+// Payment-request content type. Mirrors `AztecPaymentRequestContentTypeId` from `@zkmoney/sdk`.
 const PAYMENT_REQUEST_TYPE_ID = "obsidion.xyz/payment-request:1.0"
 
 export interface CurrentAccountInfo {

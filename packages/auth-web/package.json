@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/auth-web",
+  "name": "@zkmoney/auth-web",
   "version": "0.0.1",
   "private": true,
   "type": "module",

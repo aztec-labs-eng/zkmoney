@@ -1,6 +1,6 @@
-import { OperationExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { LegacyOperationExecutorAbi } from '@obsidion/l1-contracts/legacy_operation_executor.js';
-import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
+import { OperationExecutorAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { LegacyOperationExecutorAbi } from '@zkmoney/l1-contracts/legacy_operation_executor.js';
+import { MAX_PRIORITY_FEE_WEI } from '@zkmoney/core/constants';
 
 import { describe, expect, it, vi } from 'vitest';
 import { type Address, type Hex, type PublicClient, getAbiItem, toFunctionSelector } from 'viem';

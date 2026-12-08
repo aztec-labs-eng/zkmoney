@@ -1,12 +1,12 @@
 import { useRef, useState } from "react"
-import { WalletError } from "@obsidion/core/errors"
-import type { PlatformErrors } from "@obsidion/front-core"
+import { WalletError } from "@zkmoney/core/errors"
+import type { PlatformErrors } from "@zkmoney/front-core"
 import { StyledQr } from "../../parts/StyledQr"
 import { useDomEffect } from "../../parts/useDomEffect"
 import { CODE_LOGO } from "../ReceiveCodeFace"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/receive/PrintedCard/PrintedCard.copy"
-import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
+import copy from "@zkmoney/wallet-features/receive/PrintedCard/PrintedCard.copy"
+import receiveCodeCopy from "@zkmoney/wallet-features/receive/receiveCode.copy"
 
 /** The printed code's host: it opens the pay page, and wallets resolve it through ENS. */
 export const printedCodeHost = (tag: string) => `${tag}.zk.money`

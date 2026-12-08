@@ -6,7 +6,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
 import type { LogResult, PrivateLogsQuery } from "@aztec-labs/stdlib/logs"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import {
   accountRecordEntries,
   bundledNoticeboard,
@@ -19,7 +19,7 @@ import {
   type ContractService,
   type ObsidionWallet,
   type RecoveryEntry,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import { recoverySecret } from "../../../src/engine/recovery/accountRecovery"

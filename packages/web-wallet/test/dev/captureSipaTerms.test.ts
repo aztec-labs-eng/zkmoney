@@ -1,4 +1,4 @@
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
 import { beforeEach, expect, it, vi } from "vitest"
 
 const demo = { enabled: true }

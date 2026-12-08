@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { resolveWithdrawalWiring } from "src/core/services/bridge/withdrawalWiring"
 
 // Distinct addresses so the l2Token-vs-portal mapping is falsifiable.

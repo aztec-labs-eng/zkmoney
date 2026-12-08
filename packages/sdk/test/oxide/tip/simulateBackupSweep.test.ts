@@ -1,9 +1,9 @@
 /** A rotation sweep run as the relayer runs it, over a fake executor and subsidy. */
 import { describe, expect, it, vi } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { LegacyOperationExecutorAbi } from "@obsidion/l1-contracts/legacy_operation_executor.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+import { OperationExecutorAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import { LegacyOperationExecutorAbi } from "@zkmoney/l1-contracts/legacy_operation_executor.js"
+import { L1OperationCondition } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import {
   encodeFunctionResult,
   getAbiItem,

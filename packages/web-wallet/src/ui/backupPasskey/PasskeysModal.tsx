@@ -1,19 +1,19 @@
 import { useRef, useState } from "react"
-import { UNREAD, type QueryState } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
+import { UNREAD, type QueryState } from "@zkmoney/front-core"
+import { useStore } from "@zkmoney/front-core/react"
+import type { AccountKeys, Row } from "@zkmoney/wallet-features/flows/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "./BackupPasskeyHost/BackupPasskeyHost"
-import { useAccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/useAccountKeys"
-import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
-import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
+import { useAccountKeys } from "@zkmoney/wallet-features/flows/backupPasskey/useAccountKeys"
+import type { SheetFrom } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import type { EntryAction } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyEntry"
+import { useBackupRotation } from "@zkmoney/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
   pendingRecord,
   selectSheetClose,
   type BackupKey,
   type KeysRead,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import { useRotationDrive } from "@zkmoney/wallet-features/flows/backupPasskey/useRotationDrive"
 import { LeaveSheet } from "./screens/LeaveSheet/LeaveSheet"
 import { Modal } from "../parts/Modal"
 import copy from "./PasskeysModal.copy"

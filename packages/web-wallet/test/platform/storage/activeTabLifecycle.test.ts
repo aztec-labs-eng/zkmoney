@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createClock } from "@obsidion/front-core"
+import { createClock } from "@zkmoney/front-core"
 import {
   ACTIVE_TAB_LOCK,
   ActiveTabLifecycle,

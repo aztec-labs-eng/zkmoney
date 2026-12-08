@@ -5,17 +5,17 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
-import type { Pace } from "@obsidion/core/cadence"
-import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
-import type { ChainIdentity } from "@obsidion/core/types"
-import type { OpenWallet, ReadonlyStore } from "@obsidion/front-core"
+import type { Pace } from "@zkmoney/core/cadence"
+import { l1ChainIdForNetwork } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
+import type { ChainIdentity } from "@zkmoney/core/types"
+import type { OpenWallet, ReadonlyStore } from "@zkmoney/front-core"
 import {
   ObsidionWallet,
   type ContractServiceFactory,
   type OxideTokenImmutablesSource,
   type SendTurns,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"

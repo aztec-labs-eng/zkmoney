@@ -11,11 +11,11 @@ import {
   verifyNodeIdentity,
   within,
   type NodeIdentityInfo,
-} from "@obsidion/front-core"
-import { readPortalChainIdentity } from "@obsidion/sdk"
-import { WalletError } from "@obsidion/core/errors"
-import { assertL1RpcSimulates } from "@obsidion/core/oxide"
-import type { ChainIdentity } from "@obsidion/core/types"
+} from "@zkmoney/front-core"
+import { readPortalChainIdentity } from "@zkmoney/sdk"
+import { WalletError } from "@zkmoney/core/errors"
+import { assertL1RpcSimulates } from "@zkmoney/core/oxide"
+import type { ChainIdentity } from "@zkmoney/core/types"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Hex, PublicClient } from "viem"
 import type { WebWalletConfig } from "../config/env"

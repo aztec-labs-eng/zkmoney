@@ -3,15 +3,15 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createPace } from "@obsidion/core/cadence"
-import type { ExecutorHolding } from "@obsidion/core/oxide"
+import { createPace } from "@zkmoney/core/cadence"
+import type { ExecutorHolding } from "@zkmoney/core/oxide"
 import {
   RELAYER_MAX_PENDING_AGE_MS,
   type MoveDirection,
   type MoveRecord,
   type WithdrawalRecord,
-} from "@obsidion/front-core/headless"
-import { isWithdrawalSpent } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { isWithdrawalSpent } from "@zkmoney/sdk"
 import {
   createTestClient,
   http,

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { Card, IconCircle, RowChevron } from "@obsidion/web-ds"
+import { Card, IconCircle, RowChevron } from "@zkmoney/design-system"
 
 const meta = {
   title: "Foundations/RowChevron",

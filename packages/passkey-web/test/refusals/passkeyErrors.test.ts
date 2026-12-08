@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { describe, expect, it, vi } from "vitest"
 import {
   BrowserPasskeyCeremony,

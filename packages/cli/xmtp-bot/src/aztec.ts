@@ -17,7 +17,7 @@ import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { loadOxideManifestTuple } from "@obsidion/front-core/headless"
+import { loadOxideManifestTuple } from "@zkmoney/front-core/headless"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import {
@@ -34,10 +34,10 @@ import {
   type NetworkType,
   AZTEC_NODE_API_KEY,
   createNode,
-} from "@obsidion/sdk"
-import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+} from "@zkmoney/sdk"
+import { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
 import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import type { ContractServiceConfig } from "@obsidion/core/types"
+import type { ContractServiceConfig } from "@zkmoney/core/types"
 import type { EffectiveOxidePointer } from "./config.ts"
 import type { Identity } from "./identity.ts"
 import { updatePersistedIdentity } from "./identity.ts"

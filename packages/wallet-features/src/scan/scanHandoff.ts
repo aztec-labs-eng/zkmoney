@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 
 export type ScanDestination = { to: string; state?: { searchTag: string } }
 export type ScanErrorCode =

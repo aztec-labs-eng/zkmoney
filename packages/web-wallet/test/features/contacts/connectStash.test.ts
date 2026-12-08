@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { decodeInline, encodeInline, type Contact } from "@obsidion/front-core"
+import { decodeInline, encodeInline, type Contact } from "@zkmoney/front-core"
 import {
   CONNECT_STASH_KEY,
   captureConnectStash,
@@ -7,12 +7,12 @@ import {
   stashInboundConnect,
   takeConnectStash,
   type ConnectStash,
-} from "@obsidion/wallet-features/connectStash"
+} from "@zkmoney/wallet-features/connectStash"
 import {
   confirmConnect,
   previewConnect,
   stashToPayload,
-} from "@obsidion/wallet-features/flows/contacts/connectReceive"
+} from "@zkmoney/wallet-features/flows/contacts/connectReceive"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { fakeTabStash } from "../../support/tabStash"
 

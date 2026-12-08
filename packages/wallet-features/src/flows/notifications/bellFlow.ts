@@ -13,7 +13,7 @@ import {
   type Page,
   type ReadonlyStore,
   type Session,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { Bell } from "../../notifications/notifications"
 import { toastsTransition, type Toasts, type ToastsEvent } from "../../notifications/toasts"
 import { operationIdOf } from "../../operations/operationEntries"

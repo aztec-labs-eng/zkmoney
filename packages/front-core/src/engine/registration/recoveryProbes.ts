@@ -1,5 +1,5 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AccountRecord } from "@obsidion/sdk"
+import type { AccountRecord } from "@zkmoney/sdk"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import type { AnchorTier, CandidateProbe } from "../../core/services/resolveRecoveredMsk"

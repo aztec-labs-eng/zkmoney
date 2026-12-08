@@ -1,6 +1,6 @@
 /** The endpoints hold: one per showing of the screen that holds, whatever else holds. */
 import { describe, expect, it } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import { openEndpointsHold } from "../../src/session/endpointsHold"
 
 describe("the endpoints hold", () => {

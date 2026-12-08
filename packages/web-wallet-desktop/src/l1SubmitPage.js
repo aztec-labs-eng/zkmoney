@@ -11,7 +11,7 @@ function escapeHtml(value) {
 }
 
 const SHARED_STYLE = `
-  /* Tokens copied from @obsidion/web-ds — standalone page, kept in sync by hand. */
+  /* Tokens copied from @zkmoney/design-system — standalone page, kept in sync by hand. */
   :root {
     color-scheme: dark;
     --surface-canvas: #181818;

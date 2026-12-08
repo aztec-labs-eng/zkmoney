@@ -5,7 +5,7 @@ import {
   type Page,
   type PendingRegistrationRecord,
   type RecordSet,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { receiveOwner } from "../../../src/flows/receive/walletCodeDeps"
 import type { OpenRegistrationReads } from "../../../src/flows/registration/openRegistration"
 

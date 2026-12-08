@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { getContractAddress, type Address, type Hex } from "viem"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import {
   requireVerifiedIdentity,
   resolveOxideIdentity,

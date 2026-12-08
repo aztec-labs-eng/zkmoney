@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { TopNavIconButton } from "@obsidion/web-ds"
+import { TopNavIconButton } from "@zkmoney/design-system"
 
 const meta = {
   title: "Buttons/TopNavIconButton",

@@ -59,8 +59,8 @@ docker run --rm -i --platform linux/amd64 --entrypoint node "$tag" \
   --input-type=module - <<'JS'
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
-import { generateResolutionProof } from '@obsidion/resolver-proof/index.js';
+import { Secp256k1Point } from '@zkmoney/resolver-lib/secp256k1_point.js';
+import { generateResolutionProof } from '@zkmoney/resolver-proof/index.js';
 
 const publicKey = new Secp256k1Point(
   55066263022277343669578718895168534326250603453777594175500187360389116729240n,

@@ -6,9 +6,9 @@ import {
   CctpFinality,
   encodeCctpBridgeEscrowDeploy,
   predictCctpBridgeEscrowAddressLocally,
-} from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
-import { L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+} from '@zkmoney/l1-contracts/cctp_bridge_on_withdraw.js';
+import { L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

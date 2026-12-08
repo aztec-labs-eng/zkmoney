@@ -3,22 +3,22 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 
-import { SwapEscrowFactoryAbi } from '@obsidion/l1-contracts/abis/SwapEscrowFactory.js';
-import { accountPersonalSignHash } from '@obsidion/l1-contracts/account.js';
-import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
+import { SwapEscrowFactoryAbi } from '@zkmoney/l1-contracts/abis/SwapEscrowFactory.js';
+import { accountPersonalSignHash } from '@zkmoney/l1-contracts/account.js';
+import { deployContract } from '@zkmoney/l1-contracts/deploy/deploy_contract.js';
 import {
   encodeEscrowRecoverERC20,
   encodeEscrowRecoverETH,
   escrowERC20RecoveryDigest,
   escrowETHRecoveryDigest,
-} from '@obsidion/l1-contracts/escrow.js';
-import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+} from '@zkmoney/l1-contracts/escrow.js';
+import { deriveRecoveryCommitment } from '@zkmoney/l1-contracts/sipa_recovery_commitment.js';
 import {
   type SwapEscrowArgs,
   SwapRoute,
   deploySwapEscrowFactory,
   predictSwapEscrowAddressLocally,
-} from '@obsidion/l1-contracts/swap_on_withdraw.js';
+} from '@zkmoney/l1-contracts/swap_on_withdraw.js';
 import { type Address, type PublicClient, type WalletClient, keccak256, parseEther, toBytes, toHex } from 'viem';
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';

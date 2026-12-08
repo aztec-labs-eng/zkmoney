@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from "node:crypto"
-import { scrubErrorText } from "@obsidion/core/errors"
+import { scrubErrorText } from "@zkmoney/core/errors"
 import { APP_VERSION_PATTERN } from "./appVersion.js"
 import type { PasskeyReportDiagnostics } from "./routes/errorReports.js"
 import { FORWARDED_DISTINCT_ID } from "./routes/events.js"

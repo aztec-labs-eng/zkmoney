@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react"
-import { Icon, type IconName } from "@obsidion/web-ds"
+import { Icon, type IconName } from "@zkmoney/design-system"
 import { usePickerDismiss } from "../parts/usePickerDismiss"
 import { useDomEffect } from "../parts/useDomEffect"
 

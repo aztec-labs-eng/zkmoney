@@ -1,8 +1,8 @@
 // How a vault's share token takes and returns its asset. Each terms kind is one module under
 // `terms/`, and the caller's map is the one registry, as conversions are.
-import type { ExecutorHolding, MultiStepExecutor, TermsKind } from "@obsidion/core/oxide"
-import { WalletError } from "@obsidion/core/errors"
-import type { Step } from "@obsidion/l1-contracts/multi_step/index.js"
+import type { ExecutorHolding, MultiStepExecutor, TermsKind } from "@zkmoney/core/oxide"
+import { WalletError } from "@zkmoney/core/errors"
+import type { Step } from "@zkmoney/l1-contracts/multi_step/index.js"
 import type { PublicClient } from "viem"
 import type { MoveDirection } from "./conversion.js"
 import type { HoldingDeployment } from "./holdingDeployment.js"

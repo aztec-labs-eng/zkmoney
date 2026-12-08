@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Address, Hash, Hex } from "viem"
-import type { SipaDeposit } from "@obsidion/front-core/headless"
+import type { SipaDeposit } from "@zkmoney/front-core/headless"
 import { pendingDepositRecord, sentDepositRecord } from "../../src/deposit/sentDepositRecord"
 
 const L1_CHAIN_ID = 11155111

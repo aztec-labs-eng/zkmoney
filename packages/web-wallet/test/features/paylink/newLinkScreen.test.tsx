@@ -3,14 +3,14 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Routes, Route } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import { setIdentity } from "../../support/identity"
 import { balancesOf } from "../../support/balances"
 import { asOperation } from "../../support/handOff"
 import { pageRoot } from "../../support/page"
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+vi.mock("@zkmoney/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/front-core")>()),
   parseEscrowAmount: (s: string, d: number) => ({
     atomic: BigInt(Math.round(Number(s))) * 10n ** BigInt(d),
     human: Number(s),

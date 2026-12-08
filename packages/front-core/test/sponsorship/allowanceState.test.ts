@@ -4,7 +4,7 @@
  * blocks. Only a stored zero on a rail that never renews is exhausted for good.
  */
 import { describe, expect, it } from "vitest"
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import type { ClaimFpcAllowance } from "@zkmoney/sdk"
 import {
   allowanceBlocksSponsoredAction,
   allowanceCovers,

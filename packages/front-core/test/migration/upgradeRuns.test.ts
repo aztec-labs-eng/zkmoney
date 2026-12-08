@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { SIPADepositPhase } from "@obsidion/core/types"
+import type { SIPADepositPhase } from "@zkmoney/core/types"
 import type { ActivityItem } from "../../src/engine/feed/feedRules"
 import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"

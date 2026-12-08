@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { SETTLED_BLOCKS } from "@obsidion/sdk/donation"
+import { SETTLED_BLOCKS } from "@zkmoney/sdk/donation"
 import type { Address } from "viem"
 import { cardSource, type CardL1 } from "../../src/xcard/cardSource"
 

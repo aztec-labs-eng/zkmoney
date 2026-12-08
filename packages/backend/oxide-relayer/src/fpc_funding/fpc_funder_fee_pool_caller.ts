@@ -2,8 +2,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import { RunningPromise } from '@aztec-labs/foundation/running-promise';
 
-import { FPCFunderFeePoolAbi } from '@obsidion/l1-contracts/artifacts.js';
-import { SIMULATED_SENDER_BALANCE } from '@obsidion/app-client/l1_operation_quote.js';
+import { FPCFunderFeePoolAbi } from '@zkmoney/l1-contracts/artifacts.js';
+import { SIMULATED_SENDER_BALANCE } from '@zkmoney/app-client/l1_operation_quote.js';
 
 import { type PublicClient, encodeFunctionData } from 'viem';
 

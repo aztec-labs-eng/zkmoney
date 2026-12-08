@@ -4,13 +4,13 @@
  * on-open status refresh, and whether the session's account is the row's creator.
  */
 import { describe, expect, it } from "vitest"
-import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
+import type { PaylinkStatusKind, PaylinkTransaction } from "@zkmoney/front-core"
 import {
   creatorLinkAction,
   isOpenCreatorLink,
   isOtherRollupLink,
   paylinkStatusIsUnspent,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 
 const CREATOR = `0x${"22".repeat(32)}`
 const OTHER = `0x${"33".repeat(32)}`

@@ -3,15 +3,15 @@
  * broadcasts. Undefined while the account holds no allowance note; a failed read throws.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { readClaimFpcSubscriptionNotes } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
+import { readClaimFpcSubscriptionNotes } from "@zkmoney/sdk"
 import {
   allowanceUsage,
   currentAllowanceNotes,
   type AllowanceRead,
   type AllowanceUsage,
   type ClaimSponsorDeps,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { broadcastTxHashes } from "./slotExecutor"
 
 /** The chain reads the split makes, which its tests replace. */

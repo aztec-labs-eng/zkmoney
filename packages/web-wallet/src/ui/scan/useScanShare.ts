@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
-import type { ScanDestination, ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
-import { scanShareShows, type ScanShareOpening } from "@obsidion/wallet-features/scan/scanShare"
+import type { ScanDestination, ScanResult } from "@zkmoney/wallet-features/scan/scanHandoff"
+import { scanShareShows, type ScanShareOpening } from "@zkmoney/wallet-features/scan/scanShare"
 import { useDomEffect } from "../parts/useDomEffect"
 
 interface Session extends ScanShareOpening {

@@ -109,9 +109,9 @@ const available = [...Object.keys(commands), ...Object.keys(shellCommands)].sort
 
 const [command, ...args] = process.argv.slice(2);
 if (command === 'help' && args.length === 0) {
-  console.log(`usage: pnpm --filter @obsidion/l1-deployer deploy COMMAND [ARGS]\ncommands: ${available}`);
+  console.log(`usage: pnpm --filter @zkmoney/l1-deployer deploy COMMAND [ARGS]\ncommands: ${available}`);
 } else if (!command || (!commands[command] && !shellCommands[command])) {
-  console.error(`usage: pnpm --filter @obsidion/l1-deployer deploy COMMAND [ARGS]\ncommands: ${available}`);
+  console.error(`usage: pnpm --filter @zkmoney/l1-deployer deploy COMMAND [ARGS]\ncommands: ${available}`);
   process.exitCode = 2;
 } else if (shellCommands[command]) {
   const { group, interpreter } = shellCommands[command];

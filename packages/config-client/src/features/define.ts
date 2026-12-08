@@ -1,5 +1,5 @@
 import type { z } from "zod"
-import type { OxideFeature } from "@obsidion/core/types"
+import type { OxideFeature } from "@zkmoney/core/types"
 import type { ProfileNetwork } from "../schema.js"
 
 /** An Oxide feature of the pinned deployment that a wallet feature can bind. */

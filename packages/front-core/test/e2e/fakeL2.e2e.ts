@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
-import type { FrozenDepositDescriptor } from "@obsidion/core/types"
+import type { FrozenDepositDescriptor } from "@zkmoney/core/types"
 import type { Hex } from "viem"
 import {
   setupOxideTokenSandbox,

@@ -11,7 +11,7 @@ import {
   type Hex,
 } from "viem"
 import { foundry } from "viem/chains"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { RegistrationFacts } from "../../../src/engine/registration/registrationFacts"
 import { chainPricing } from "../../../src/engine/registration/registrationPricing"
 

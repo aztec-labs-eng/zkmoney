@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import * as configClient from "@obsidion/config-client"
-import * as oxide from "@obsidion/core/oxide"
+import * as configClient from "@zkmoney/config-client"
+import * as oxide from "@zkmoney/core/oxide"
 import { captureFixtures, DEMO_PORTAL } from "../profile-fixture.mjs"
 
 const manifestUrl = "http://127.0.0.1:5786/__ui-capture/oxide.json"

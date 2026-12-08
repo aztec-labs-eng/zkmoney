@@ -2,8 +2,8 @@
  * The session a `holdings` command runs in: the account's stores on its database, the moves ports,
  * and the engine's tasks under a runtime. Every move goes through the engine.
  */
-import type { Pace } from "@obsidion/core/cadence"
-import { holdingCatalog, type ExecutorHolding, type SkyEscrowHolding } from "@obsidion/core/oxide"
+import type { Pace } from "@zkmoney/core/cadence"
+import { holdingCatalog, type ExecutorHolding, type SkyEscrowHolding } from "@zkmoney/core/oxide"
 import {
   balanceScope,
   bindRail,
@@ -32,8 +32,8 @@ import {
   type Task,
   type TrackerRails,
   type Withdrawals,
-} from "@obsidion/front-core/headless"
-import { L1WithdrawalFinalizationReader, registerBroadcaster } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { L1WithdrawalFinalizationReader, registerBroadcaster } from "@zkmoney/sdk"
 import type { Address, Hex } from "viem"
 import { accountPaths, openAccount, type AccountEnv, type OpenedAccount } from "./account.js"
 import { fileBackend } from "./fileBackend.js"

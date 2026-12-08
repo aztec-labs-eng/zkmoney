@@ -6,7 +6,7 @@ import {
   type Navigator,
   type To,
 } from "react-router-dom"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, type ReadonlyStore } from "@zkmoney/front-core"
 
 /**
  * Taps the pre-boot screen takes for the wallet. "Create Account" waits for the landing the wallet

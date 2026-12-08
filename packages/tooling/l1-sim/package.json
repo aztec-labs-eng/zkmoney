@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/l1-sim",
+  "name": "@zkmoney/l1-sim",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -20,7 +20,7 @@
     "@noble/hashes": "^1.6.0"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^22.19.6",
     "eslint": "^9.36.0",
     "typescript": "5.7.3",

@@ -33,10 +33,10 @@ import {
   type WalletPlatform,
   WalletError,
   STAGE_NOTHING,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { failureCode, type FailureCode } from "../../failureCode"
-import { bestEffort } from "@obsidion/core/errors"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import { bestEffort } from "@zkmoney/core/errors"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import { fmt } from "../../fmt"
 import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import type { AskRules } from "../../registration/registrationAsk"

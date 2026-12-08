@@ -2,14 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   broadcastJob,
   fixed,
   type SipaDepositFields,
   openSession as buildSession,
-} from "@obsidion/front-core"
-import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
+} from "@zkmoney/front-core"
+import { slotExecutor } from "@zkmoney/wallet-features/flows/broadcasts/slotExecutor"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { namespaceOf } from "../../../src/session/session"
 import { testPage, closeTestSession } from "../../support/page"

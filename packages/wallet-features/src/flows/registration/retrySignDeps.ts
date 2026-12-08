@@ -3,7 +3,7 @@ import {
   type OnboardingKeys,
   type OxideSignDeps,
   type PendingRegistrationRecord,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 
 type Built = Parameters<typeof buildRetrySignDeps>
 

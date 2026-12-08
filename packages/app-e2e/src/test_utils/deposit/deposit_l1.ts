@@ -9,30 +9,30 @@ import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/port
 import { deployPortalFactory } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
-import { AccountMetadataRegistryAbi } from '@obsidion/l1-contracts/abis/AccountMetadataRegistry.js';
-import { DepositSubsidyAbi } from '@obsidion/l1-contracts/abis/DepositSubsidy.js';
-import { MockVerifierAbi, MockVerifierBytecode } from '@obsidion/l1-contracts/abis/MockVerifier.js';
-import { deployDepositSubsidy, defaultSweepGasCeilings, setSweepGasCeiling } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
+import { AccountMetadataRegistryAbi } from '@zkmoney/l1-contracts/abis/AccountMetadataRegistry.js';
+import { DepositSubsidyAbi } from '@zkmoney/l1-contracts/abis/DepositSubsidy.js';
+import { MockVerifierAbi, MockVerifierBytecode } from '@zkmoney/l1-contracts/abis/MockVerifier.js';
+import { deployDepositSubsidy, defaultSweepGasCeilings, setSweepGasCeiling } from '@zkmoney/l1-contracts/deploy/deploy_deposit_subsidy.js';
 import {
   ADD_PASSKEY_SWEEP_FEE,
   type ForwardingTableFactoryFees,
   addForwardingTableFactories,
   defaultForwardingTableFees,
-} from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployNameRegistryStack } from '@obsidion/l1-contracts/deploy/deploy_name_registry_stack.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
-import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
+} from '@zkmoney/l1-contracts/deploy/deploy_forwarding_table.js';
+import { deployNameRegistryStack } from '@zkmoney/l1-contracts/deploy/deploy_name_registry_stack.js';
+import { deployOperationExecutor } from '@zkmoney/l1-contracts/deploy/deploy_operation_executor.js';
+import { deployOxideAccountFactory } from '@zkmoney/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { deployRegistrationController } from '@zkmoney/l1-contracts/deploy/deploy_registration_controller.js';
 import {
   type SIPAFactories,
   deployAddPasskeySIPAFactory,
   readSIPAImplementations,
-} from '@obsidion/l1-contracts/deploy/deploy_sipa_factory.js';
-import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
-import { predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
-import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+} from '@zkmoney/l1-contracts/deploy/deploy_sipa_factory.js';
+import { encodeDepositIntentData } from '@zkmoney/l1-contracts/intent.js';
+import { type BroadcastL1Operation, L1OperationCondition } from '@zkmoney/l1-contracts/l1_operation_calldata.js';
+import { setRegistrationFactory } from '@zkmoney/l1-contracts/registration_controller.js';
+import { predictSIPA, readSIPAImplementation } from '@zkmoney/l1-contracts/sipa_factory.js';
+import { buildSipaDeployAndSweepOperation } from '@zkmoney/l1-contracts/sipa_sweep_operation.js';
 import {
   type Address,
   type GetContractReturnType,

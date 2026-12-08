@@ -1,8 +1,8 @@
 // How a vault's asset is reached from its base's token and back. Each conversion is one module under
 // `conversions/`, and the caller's map is the one registry.
-import type { ConversionKind, ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
-import { WalletError } from "@obsidion/core/errors"
-import type { Step } from "@obsidion/l1-contracts/multi_step/index.js"
+import type { ConversionKind, ExecutorHolding, MultiStepExecutor } from "@zkmoney/core/oxide"
+import { WalletError } from "@zkmoney/core/errors"
+import type { Step } from "@zkmoney/l1-contracts/multi_step/index.js"
 import { BaseError, erc20Abi, keccak256, numberToHex, slice } from "viem"
 import type { PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"

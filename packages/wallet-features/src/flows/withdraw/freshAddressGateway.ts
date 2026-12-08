@@ -5,12 +5,12 @@
  * (`daiForGas`) before its route; the ETH route has no gas share. DAI with no gas share is a direct
  * withdrawal. The burn is one withdrawal under the per-withdrawal limit, gas share included.
  */
-import { WalletError } from "@obsidion/core/errors"
-import { nextOperationId } from "@obsidion/sdk"
-import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import { WalletError } from "@zkmoney/core/errors"
+import { nextOperationId } from "@zkmoney/sdk"
+import type { WithdrawalRecord } from "@zkmoney/front-core/headless"
 import type { Address } from "viem"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runOperation } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
@@ -26,7 +26,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { accountKitOf } from "@obsidion/front-core/headless"
+import { accountKitOf } from "@zkmoney/front-core/headless"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {

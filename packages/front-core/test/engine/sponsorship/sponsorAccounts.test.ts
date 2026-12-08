@@ -5,7 +5,7 @@ import {
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 
 import { singleKeyAccount, sponsorAccounts } from "../../../src/engine/sponsorship/sponsorAccounts"
 import { createKeyedTurn } from "../../../src/engine/store/turns"

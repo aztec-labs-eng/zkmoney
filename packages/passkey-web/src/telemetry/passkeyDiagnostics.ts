@@ -6,7 +6,7 @@
  * the answer's PRF results become byte lengths.
  */
 
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@zkmoney/core/errors"
 import {
   type DevicePosture,
   type TouchSnapshot,

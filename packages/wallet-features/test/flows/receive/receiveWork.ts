@@ -1,6 +1,6 @@
 /** Receive's code Task over memory codes, run by a runtime on the test's fake clock. */
 import { afterEach, beforeEach, vi } from "vitest"
-import { createReceiveVisits, startRuntime } from "@obsidion/front-core/headless"
+import { createReceiveVisits, startRuntime } from "@zkmoney/front-core/headless"
 import { later, sessions } from "../../../../front-core/test/engine/taskTable"
 import { receiveCodeWork } from "../../../src/flows/receive/receiveCodeTask"
 import type { ReadyAddress } from "../../../src/receive/receiveCode"

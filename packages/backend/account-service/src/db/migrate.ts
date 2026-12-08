@@ -10,7 +10,7 @@
 import { readFileSync, readdirSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@zkmoney/service-runtime/secrets"
 import { createPool } from "./pool.js"
 import { resolveBlocklistDomain, seedBlocklist } from "./seed/blocklist.js"
 

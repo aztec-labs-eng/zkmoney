@@ -5,7 +5,7 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
-import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
+import { OxideTokenContract, type Transfer as TransferEvent } from "@zkmoney/contracts"
 import type { TokenService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TIMEOUT } from "../utils/index.js"

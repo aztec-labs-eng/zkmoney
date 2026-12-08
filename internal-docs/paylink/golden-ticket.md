@@ -51,7 +51,7 @@ The ticket schedule is `fee = 0.5` (the sweep fee) and `minDeposit = 0` (`ACCOUN
 
 ## 3. The burn
 
-The link's note pays for the withdrawal that funds the SIPA and for the registration; the portal takes no cut on either the withdrawal or the return deposit the sweep bridges back. `goldenTicketQuote` in `@obsidion/core/constants` prices it from the signed schedule; front-core's `goldenTicketCoverage` adds the relayer tip, the prover tip it is given and the note:
+The link's note pays for the withdrawal that funds the SIPA and for the registration; the portal takes no cut on either the withdrawal or the return deposit the sweep bridges back. `goldenTicketQuote` in `@zkmoney/core/constants` prices it from the signed schedule; front-core's `goldenTicketCoverage` adds the relayer tip, the prover tip it is given and the note:
 
 ```
 floor      = registrationFloor({ fee, min })                       // fee + max(min, 1 wei)

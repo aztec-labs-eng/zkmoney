@@ -1,7 +1,7 @@
 import { resolve } from "path"
 import { parseArgs } from "util"
-import { pinnedOxideDeployment, type OxideBridge } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { pinnedOxideDeployment, type OxideBridge } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   createPublicClient,
   createWalletClient,
@@ -17,7 +17,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
+import { readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@zkmoney/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"

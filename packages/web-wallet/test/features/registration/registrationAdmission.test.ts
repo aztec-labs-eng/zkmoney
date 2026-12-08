@@ -1,10 +1,10 @@
-import type { SipaDeposit } from "@obsidion/front-core"
+import type { SipaDeposit } from "@zkmoney/front-core"
 import { describe, expect, it } from "vitest"
 import {
   admissionFloor,
   depositAdmitted,
   refundedEntry,
-} from "@obsidion/wallet-features/registration/admission"
+} from "@zkmoney/wallet-features/registration/admission"
 import { admissionRules } from "../../../src/app/askRules"
 import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 

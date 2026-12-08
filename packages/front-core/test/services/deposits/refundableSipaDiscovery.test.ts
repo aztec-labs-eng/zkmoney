@@ -14,8 +14,8 @@ vi.mock("../../../src/core/services/deposits/sipa", async (importOriginal) => ({
 import { computeSIPAAddress } from "../../../src/core/services/deposits/sipa"
 import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
-import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { computeIntentSIPAAddress } from "@zkmoney/l1-contracts/intent_sipa.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import { computeStealthRecipientHash } from "../../../src/core/services/deposits/sipa"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 

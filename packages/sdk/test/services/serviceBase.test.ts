@@ -6,7 +6,7 @@ import {
   DEFAULT_CONTRACTS,
   Network,
   NodeContractServiceStorage,
-} from "@obsidion/contracts"
+} from "@zkmoney/contracts"
 import type { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { ServiceBase, ServiceContractBase } from "../../src/services/ServiceBase.js"
 

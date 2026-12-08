@@ -1,4 +1,4 @@
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@zkmoney/core/constants"
 import type { Transaction } from "../types"
 
 /** Why a pre-submit row failed when its tab closed, per action: the row's Reason and the bell both say it. */

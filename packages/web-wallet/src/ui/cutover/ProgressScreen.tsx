@@ -4,11 +4,11 @@
  * words.
  */
 import type { ReactNode } from "react"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@zkmoney/design-system"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
-import { upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import { upgradingCopy } from "@zkmoney/wallet-features/cutover/cutoverCopy"
 import { armNotify, notifySupported, useNotifyArmed } from "../../platform/notify"
-import type { CutoverAccount } from "@obsidion/wallet-features/flows/cutover/cutoverAccount"
+import type { CutoverAccount } from "@zkmoney/wallet-features/flows/cutover/cutoverAccount"
 import {
   Badge,
   Banner,

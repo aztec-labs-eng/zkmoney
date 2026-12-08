@@ -4,7 +4,7 @@ import {
   encodeAcrossBridgeEscrowDeployOnly,
   predictAcrossBridgeEscrowAddressLocally,
   type BridgeOutToken,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { BridgeLeg, EscrowKind } from "./escrowLeg"
 
 /**

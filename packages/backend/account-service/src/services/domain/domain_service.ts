@@ -15,9 +15,9 @@ import type {
   DrawnNameResponse,
   NameClaimResponse,
   NameReservationResponse,
-} from "@obsidion/core/types"
-import { buildNameClaimTypedData } from "@obsidion/l1-contracts/name_registry.js"
-import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/core/types"
+import { buildNameClaimTypedData } from "@zkmoney/l1-contracts/name_registry.js"
+import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import type { Address, Hex } from "viem"
 
 import { composeWireNameHash } from "../../db/seed/wireNameHash.js"

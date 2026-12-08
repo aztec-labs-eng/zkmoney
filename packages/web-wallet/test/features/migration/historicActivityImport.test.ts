@@ -10,11 +10,11 @@ import {
   startRuntime,
   TRANSACTIONS_STORAGE_KEY,
   type Transaction,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   historicImports,
   importHistoricActivityOnce,
-} from "@obsidion/wallet-features/flows/migration/historicActivityImport"
+} from "@zkmoney/wallet-features/flows/migration/historicActivityImport"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"

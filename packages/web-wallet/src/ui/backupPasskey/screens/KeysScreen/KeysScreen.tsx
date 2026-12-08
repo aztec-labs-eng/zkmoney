@@ -1,12 +1,12 @@
-import { InfoBox, KeyStatusRow, PrimaryGradientButton, SheetCard } from "@obsidion/web-ds"
+import { InfoBox, KeyStatusRow, PrimaryGradientButton, SheetCard } from "@zkmoney/design-system"
 import { KeysHead } from "../KeysHead/KeysHead"
-import { reportAddTapped } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { reportAddTapped } from "@zkmoney/wallet-features/flows/backupPasskey/backupFunnel"
+import { panelCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
 import type {
   BackupKey,
   BackupScreenProps,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
 import { useSession } from "../../../../session/session"
 

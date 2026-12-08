@@ -4,12 +4,12 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { resolveWithdrawalArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildWithdrawArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 
-import { buildStablecoinWithdrawal } from '@obsidion/app-client/executors/stablecoin_withdrawal_executor.js';
-import { encodeExecutorRelayerPayload } from '@obsidion/l1-contracts/executor.js';
+import { buildStablecoinWithdrawal } from '@zkmoney/app-client/executors/stablecoin_withdrawal_executor.js';
+import { encodeExecutorRelayerPayload } from '@zkmoney/l1-contracts/executor.js';
 import {
   encodeStablecoinWithdrawalRecover,
   stablecoinWithdrawalRecoveryDigest,
-} from '@obsidion/l1-contracts/stablecoin_withdrawal/recovery.js';
+} from '@zkmoney/l1-contracts/stablecoin_withdrawal/recovery.js';
 import type { Address } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

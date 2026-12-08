@@ -8,13 +8,13 @@
  * withdrawals with SIPA deposits at read time.
  */
 
-import type { WithdrawalGroupLeg, WithdrawalPhase } from "@obsidion/core/types"
+import type { WithdrawalGroupLeg, WithdrawalPhase } from "@zkmoney/core/types"
 import type {
   BridgeOutProviderId,
   QueueStatus,
   SwapEscrowLayout,
   SwapEscrowOutput,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type { Failure } from "../../../engine/errors"
 

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { ChecklistRow, SheetCard } from "@obsidion/web-ds"
+import { ChecklistRow, SheetCard } from "@zkmoney/design-system"
 
 const meta = {
   title: "Sheets & Modals/ChecklistRow",

@@ -1,7 +1,7 @@
 /**
  * The two prices of one registration. The ask is the deposit the wallets present: a build-time
  * figure, there before any read. The schedule is what the chain enforces, and
- * `registrationFloor` in `@obsidion/core/constants` is the rule that turns it into the least
+ * `registrationFloor` in `@zkmoney/core/constants` is the rule that turns it into the least
  * deposit the chain takes.
  *
  * A schedule reaching these functions is either the figures or undefined: none signed, or the read
@@ -12,7 +12,7 @@
  * A leaf: no React, no viem, no sdk, so the quote rules are reachable from anywhere that prices a
  * registration without dragging a wallet runtime in behind them.
  */
-import type { RegistrationKind, RegistrationSchedule } from "@obsidion/core/types"
+import type { RegistrationKind, RegistrationSchedule } from "@zkmoney/core/types"
 
 /**
  * What the quote rules read of their front: what its build asks each kind to deposit, the setting

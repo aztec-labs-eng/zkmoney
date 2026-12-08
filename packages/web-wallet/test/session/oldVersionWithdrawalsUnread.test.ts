@@ -1,7 +1,7 @@
 // Guard: the page-wide old-version withdrawals read as unread while storage refuses them, and Try
 // again lists them. Its own file: the page-wide store loads once per module.
 import { afterEach, expect, it, vi } from "vitest"
-import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
+import { getOldVersionWithdrawalStore } from "@zkmoney/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
 import { webStorage } from "../../src/platform/storage/WebStorageAdapter"

@@ -3,8 +3,8 @@
  * dollars from base units.
  */
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
-import type { StatusLabel } from "@obsidion/web-ds"
+import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@zkmoney/core/constants"
+import type { StatusLabel } from "@zkmoney/design-system"
 import {
   depositFunder,
   depositAmounts,
@@ -27,16 +27,16 @@ import {
   type TokenTransaction,
   type TransactionStatus,
   type UpgradeRun,
-} from "@obsidion/front-core"
-import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
-import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
-import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
-import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
+} from "@zkmoney/front-core"
+import { truncateMiddle } from "@zkmoney/wallet-features/truncateMiddle"
+import { DEPOSIT_PHASE_COPY } from "@zkmoney/wallet-features/depositPhase"
+import { upgradeStepLabel } from "@zkmoney/wallet-features/migration/upgradeStep"
+import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@zkmoney/wallet-features/paylink/paylinkRow"
 import { fmt } from "../../lib/fmt"
 import copy from "./ActivityRow.copy"
 import { rowTimestamp, tokenAmount, usdFigure } from "./format"
-import { usdCents } from "@obsidion/wallet-features/money"
-import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
+import { usdCents } from "@zkmoney/wallet-features/money"
+import { contactDisplayName } from "@zkmoney/wallet-features/contacts/contactsView"
 
 export const DETECTING_AMOUNT = copy.amount.detecting
 

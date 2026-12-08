@@ -1,4 +1,4 @@
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import { selectClaimOffer, type ClaimOffer } from "../../paylink/claimOffer"
 import type { ClaimFlowSession, ClaimState } from "./claimFlow"
 import { claimLinkId, claimRefused } from "./ticketClaim"

@@ -1,6 +1,6 @@
 /** Byte encodings the ceremony layer speaks: base64url for credential ids, hex for keys. */
 
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 
 export function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = ""

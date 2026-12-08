@@ -15,7 +15,7 @@ import {
   type ContractService,
   DEFAULT_CONTRACTS,
   ensureContractRegisteredInPXE,
-} from "@obsidion/contracts"
+} from "@zkmoney/contracts"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"

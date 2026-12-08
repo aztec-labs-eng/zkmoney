@@ -8,8 +8,8 @@ import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
 import { parseUnits } from "viem"
-import { STAGE_NOTHING, WalletError } from "@obsidion/front-core"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { STAGE_NOTHING, WalletError } from "@zkmoney/front-core"
+import { WALLET_TOKEN_SYMBOL } from "@zkmoney/core/constants"
 import {
   DEMO_COMPLETE_ADDRESS,
   DEMO_CREDENTIAL_ID,

@@ -3,8 +3,8 @@ import {
   trackSubmission,
   type MoveAttempt,
   type SubmissionTracker,
-} from "@obsidion/front-core/headless"
-import type { TxHashCallback } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { TxHashCallback } from "@zkmoney/sdk"
 import {
   runBackgroundOperation,
   runOperation,

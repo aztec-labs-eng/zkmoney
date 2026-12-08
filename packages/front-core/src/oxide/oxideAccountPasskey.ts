@@ -1,4 +1,4 @@
-import { WebAuthnAlphaAuthProvider, type AlphaAuthProvider } from "@obsidion/sdk"
+import { WebAuthnAlphaAuthProvider, type AlphaAuthProvider } from "@zkmoney/sdk"
 import { toWebAuthnAuthArg } from "./oxideWebAuthn"
 import type { AccountPasskey } from "./accountSignature"
 import { bytesToHex } from "viem"

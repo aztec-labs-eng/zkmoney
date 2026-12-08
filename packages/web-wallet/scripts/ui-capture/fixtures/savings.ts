@@ -1,4 +1,4 @@
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import { DEMO_COMPLETE_ADDRESS } from "../../../src/dev/demoFixtures"
 import * as actual from "../../../../front-core/src/engine/balances/savingsLine"
 import { savingsFixture } from "./savings-seed"

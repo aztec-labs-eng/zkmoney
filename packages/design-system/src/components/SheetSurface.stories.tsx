@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { SheetSurface } from "@obsidion/web-ds"
+import { SheetSurface } from "@zkmoney/design-system"
 
 const body = {
   padding: "32px 24px 24px",

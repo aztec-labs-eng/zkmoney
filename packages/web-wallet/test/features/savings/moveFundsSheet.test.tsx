@@ -14,8 +14,8 @@ import {
   type HoldingLine,
   type MoveQuote,
   type Session,
-} from "@obsidion/front-core"
-import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
+} from "@zkmoney/front-core"
+import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@zkmoney/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/parts/format"
 import { defaultConfig, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -28,8 +28,8 @@ const state = vi.hoisted(() => ({
   balance: 50n * 10n ** 18n,
   savingsMoveEta: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+vi.mock("@zkmoney/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/front-core")>()),
   savingsMoveEta: state.savingsMoveEta,
   normalizeAmountInput: (v: string) => v,
   tokenAmount: (v: string) => v,
@@ -38,8 +38,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
 }))
-vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
+vi.mock("@zkmoney/passkey-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/passkey-web")>()),
   isPasskeyCancelled: () => false,
 }))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
@@ -100,7 +100,7 @@ vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: () => undefined,
 }))
 import { MoveFundsSheet } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
-import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
+import { sheetQuote, vaultSwapSheetQuote } from "@zkmoney/wallet-features/flows/savings/movePrice"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]

@@ -2,8 +2,8 @@
  * The all-user daily count: one identifier-free ping per browser per UTC day, once a wallet that
  * holds an account has opened, whatever the consent answer and never in demo mode.
  */
-import { memoryBackend, openDatabase, startRuntime } from "@obsidion/front-core"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import { memoryBackend, openDatabase, startRuntime } from "@zkmoney/front-core"
+import type { ObsidionAccount } from "@zkmoney/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { later, sessions, table } from "../../../front-core/test/engine/taskTable"
 import { currentSession } from "../../src/session/currentSession"
@@ -13,7 +13,7 @@ const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as
 const { appVersion, createAnalytics } = await import("../../src/lib/analytics")
 const { captureLanding } = await import("../../src/lib/trafficSource")
 const { walletOpenedReport } = await import(
-  "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+  "@zkmoney/wallet-features/flows/identity/walletOpenedReport"
 )
 const { markWalletOpened } = await import("../../src/platform/storage/deviceKeys")
 

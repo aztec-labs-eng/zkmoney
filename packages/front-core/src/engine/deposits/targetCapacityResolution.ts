@@ -3,7 +3,7 @@
  * key its reads answer, and why capacity is unknown while no store is named. The front's hook holds
  * the reads and the store, and names the words for an address whose portal nothing proves.
  */
-import type { SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@zkmoney/sdk"
 import type { CapacityEligibility } from "../../oxide/portalCapacityEligibility"
 import { portalCapacityKey, type PortalCapacityKey } from "../../oxide/portalCapacityStore"
 import type { QueryState } from "../runtime/query"

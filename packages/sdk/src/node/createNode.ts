@@ -1,7 +1,7 @@
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { makeFetch } from "@aztec-labs/foundation/json-rpc/client"
-import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
+import { AZTEC_API_KEY_HEADER } from "@zkmoney/core/constants"
 
 /**
  * How long a client reuses one `getNodeInfo` answer.

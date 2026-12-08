@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PrfSlot, SipaGeneration } from "@obsidion/core/types"
-import { isIntentDeployArgs, RECOVERY_LOG_FIELDS, type PersistedRotation } from "@obsidion/sdk"
+import type { PrfSlot, SipaGeneration } from "@zkmoney/core/types"
+import { isIntentDeployArgs, RECOVERY_LOG_FIELDS, type PersistedRotation } from "@zkmoney/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"

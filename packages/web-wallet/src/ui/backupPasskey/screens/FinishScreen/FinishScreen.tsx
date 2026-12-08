@@ -1,21 +1,21 @@
-import { InfoBox, SheetShell } from "@obsidion/web-ds"
+import { InfoBox, SheetShell } from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { MoveSteps } from "../../../parts/MoveSteps/MoveSteps"
 import stepsCopy from "../../../parts/MoveSteps/MoveSteps.copy"
-import { relandingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { relandingCopy } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyCopy"
 import {
   promptsLine,
   type BackupScreenProps,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
+} from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import trackerCopy from "@zkmoney/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import {
   finishSheet,
   type FinishSteps as Steps,
   type MoveRowLine,
-} from "@obsidion/wallet-features/flows/backupPasskey/finishSheet"
+} from "@zkmoney/wallet-features/flows/backupPasskey/finishSheet"
 import { AddTracker, closeAction, retryAction } from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
-import copy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
+import copy from "@zkmoney/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
 
 type Finish = BackupScreenProps<"finish">["screen"]
 

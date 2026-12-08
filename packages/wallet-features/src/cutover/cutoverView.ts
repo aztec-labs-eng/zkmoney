@@ -1,5 +1,5 @@
 /** What the upgrade and withdrawal pages read off their clocks and the network. */
-import type { QueryState } from "@obsidion/front-core/headless"
+import type { QueryState } from "@zkmoney/front-core/headless"
 
 /** Past this, a run's page says it is taking longer than expected (Figma 423:2188, 424:2798). */
 export const SLOW_AFTER_MS = 10 * 60_000

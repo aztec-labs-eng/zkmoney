@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   type Claims,
   commitRegistrationProverTip,
@@ -22,8 +22,8 @@ import {
   type TicketSignupStash,
   updateRegistrationTerms,
   updateTicketSignup,
-} from "@obsidion/front-core/headless"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+} from "@zkmoney/front-core/headless"
+import type { RegistrationSchedule } from "@zkmoney/core/types"
 import type { SpeedDecision } from "../../paylink/registrationSpeed"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import { readRegistrationStage } from "../registration/registrationStage"

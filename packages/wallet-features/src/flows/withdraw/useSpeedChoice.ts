@@ -7,7 +7,7 @@ import {
   fasterIsWorthIt,
   type FasterWithdrawal,
   type WithdrawalEta,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { useFasterWithdrawal } from "./useFasterWithdrawal"
 import { opensOnFaster, selectFasterBlocked, selectSpeedTip } from "../../withdraw/speedChoice"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"

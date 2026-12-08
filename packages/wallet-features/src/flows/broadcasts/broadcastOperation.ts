@@ -1,4 +1,4 @@
-import type { SipaBroadcast } from "@obsidion/front-core/headless"
+import type { SipaBroadcast } from "@zkmoney/front-core/headless"
 
 /** The Operation a SIPA broadcast's attempts run as: background, so nothing lists it. */
 export const broadcastOperation = (job: Pick<SipaBroadcast, "source">) => ({

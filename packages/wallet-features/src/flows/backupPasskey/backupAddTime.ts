@@ -3,7 +3,7 @@
  * release the screens' estimate is built on.
  */
 import { BlockNumber } from "@aztec-labs/aztec.js/fields"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 import {
   backupAddTakesMs,
   DEFAULT_PROOF_LATENCY,
@@ -18,8 +18,8 @@ import {
   burnLanding,
   SWAP_QUOTE_REFRESH_MS,
   within,
-} from "@obsidion/front-core/headless"
-import type { ObsidionWallet } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 
 /** The page's withdrawal speed-up estimator, which the front builds. */
 export type SpeedupPage = { speedupEstimator: Service<WithdrawalSpeedupEstimator> }

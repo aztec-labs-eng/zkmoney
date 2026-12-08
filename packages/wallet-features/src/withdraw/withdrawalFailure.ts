@@ -1,4 +1,4 @@
-import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import type { WithdrawalRecord } from "@zkmoney/front-core/headless"
 import { codeCopy } from "../errorCatalog"
 import copy from "./withdrawalFailure.copy"
 

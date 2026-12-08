@@ -8,7 +8,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { OxidePortalAbi, TestERC20Abi } from '@oxide/l1-contracts';
 
-import type { RequiredScenario } from '@obsidion/migration-lib/scenarios.js';
+import type { RequiredScenario } from '@zkmoney/migration-lib/scenarios.js';
 import {
   type Address,
   BaseError,

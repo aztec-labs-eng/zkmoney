@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import { PickerMenu, type PickerChoices } from "../PickerMenu/PickerMenu"
 import copy from "./TransferWidget.copy"
 import styles from "./TransferWidget.module.css"

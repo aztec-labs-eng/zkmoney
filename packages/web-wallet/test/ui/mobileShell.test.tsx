@@ -73,7 +73,7 @@ vi.mock(
     useRegistrationDepositOwed: () => state.owed,
   }),
 )
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@zkmoney/design-system", () => ({
   GradientInitialAvatar: () => null,
   Icon: () => null,
   Toast: ({ message, onDismiss }: { message: string; onDismiss: () => void }) => (
@@ -106,7 +106,7 @@ function scannerModalMock() {
   }
 }
 vi.mock("../../src/ui/scan/ScannerModal/ScannerModal", scannerModalMock) // debt-check-ignore: the base mocked the same component at ui/scan/ScannerModal.tsx, now in its folder
-vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("@zkmoney/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
 vi.mock("../../src/ui/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
     autoFocus,
@@ -146,9 +146,9 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
-import { ESCALATION_MAX_AGE_MS } from "@obsidion/front-core"
-import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { useMigrationDialogRequest } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { ESCALATION_MAX_AGE_MS } from "@zkmoney/front-core"
+import { REQUESTS_PATH } from "@zkmoney/wallet-features/requests/nonContactView"
+import { useMigrationDialogRequest } from "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
 
 const ADDRESS = "0x123"
 

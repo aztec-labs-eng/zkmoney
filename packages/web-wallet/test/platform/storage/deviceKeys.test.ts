@@ -2,8 +2,8 @@
  * The device keys commit through the page's database, one fact per write and nothing on failure, and
  * the page's device store follows each commit from its writes.
  */
-import { LEDGER_NANO_X_AAGUID, YUBIKEY_5_USB_C_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import { memoryBackend, openDatabase, type DatabaseBackend } from "@obsidion/front-core"
+import { LEDGER_NANO_X_AAGUID, YUBIKEY_5_USB_C_AAGUID, ZERO_AAGUID } from "@zkmoney/core/constants"
+import { memoryBackend, openDatabase, type DatabaseBackend } from "@zkmoney/front-core"
 import { describe, expect, it } from "vitest"
 import { NO_SESSION, tupleOf, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
 import {

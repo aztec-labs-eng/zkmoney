@@ -4,7 +4,7 @@ import {
   openDatabase,
   type AccountEvent,
   type Session,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { openTestSession } from "./session"
 
 /** Gives the session an account record over a database of its own, after `event` when given. */

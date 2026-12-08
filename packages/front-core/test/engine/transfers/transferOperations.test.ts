@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum } from "@zkmoney/core/constants"
 import { ReorgMonitor } from "../../../src/core/services/coordination/ReorgMonitor"
 import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
 import { openDatabase } from "../../../src/engine/store/database"

@@ -16,7 +16,7 @@ import {
   pinnedHoldings,
   pinnedOxideDeployment,
   type ExecutorHolding,
-} from "@obsidion/core/oxide"
+} from "@zkmoney/core/oxide"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { createPublicClient, erc20Abi, fallback, http, keccak256, toBytes } from "viem"

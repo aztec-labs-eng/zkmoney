@@ -2,31 +2,31 @@ import { createHash } from "node:crypto"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
-import { CANONICAL_ENTRY_POINT_V08 } from "@obsidion/l1-contracts/entrypoint.js"
+import { CANONICAL_ENTRY_POINT_V08 } from "@zkmoney/l1-contracts/entrypoint.js"
 import {
   claimName,
   signDomainAuth,
   updateRegistrationController,
-} from "@obsidion/l1-contracts/name_registry.js"
-import { deployAccount, encodeAddAuthKey } from "@obsidion/l1-contracts/account.js"
+} from "@zkmoney/l1-contracts/name_registry.js"
+import { deployAccount, encodeAddAuthKey } from "@zkmoney/l1-contracts/account.js"
 import {
   defaultSweepGasCeilings,
   deployDepositSubsidy,
   deployOperationExecutor,
-} from "@obsidion/l1-contracts/deploy/index.js"
+} from "@zkmoney/l1-contracts/deploy/index.js"
 import {
   EntryPointAbi,
   MockV3AggregatorAbi,
   MockV3AggregatorBytecode,
   MigrationSubsidyAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+} from "@zkmoney/l1-contracts/artifacts.js"
 import { TestERC20Abi, TestERC20Bytecode, OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import {
   setUserRecord,
   type UserRecordArg,
-} from "@obsidion/l1-contracts/account_metadata_registry.js"
-import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
-import type { MetadataDestination } from "@obsidion/sdk"
+} from "@zkmoney/l1-contracts/account_metadata_registry.js"
+import { deployMigrationExecutor } from "@zkmoney/l1-contracts/deploy/deploy_migration_executor.js"
+import type { MetadataDestination } from "@zkmoney/sdk"
 import { createWalletClient, http, keccak256, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -35,7 +35,7 @@ import { toWebAuthnAuthArg } from "../../../src/oxide/oxideWebAuthn"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { claimSipaDeposits } from "../../../src/oxide/sipaClaim"
 import { scanSipaDeposits } from "../../../src/oxide/sipaScan"
 import type { SipaRow } from "../../../src/oxide/sipaRows"

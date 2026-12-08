@@ -1,17 +1,17 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   fundingInFlight,
   fundingState,
   type OperationIndex,
   type BackupRotationRecord,
   type PasskeyPolicy,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   AccountRecordMismatchError,
   BackupCredentialIdLengthError,
   BackupSetConflictError,
   RotationRouteNotLiveError,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { errorCatalog, errorCopy } from "../../errorCatalog"
 import { panelCopy } from "../../backupPasskey/backupPasskeyCopy"
 

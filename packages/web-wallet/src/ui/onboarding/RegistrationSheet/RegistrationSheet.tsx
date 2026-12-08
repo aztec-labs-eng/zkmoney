@@ -1,25 +1,25 @@
 import { useState, type ReactNode } from "react"
-import type { RegistrationKind } from "@obsidion/core/types"
-import { Icon } from "@obsidion/web-ds"
-import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
-import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
+import type { RegistrationKind } from "@zkmoney/core/types"
+import { Icon } from "@zkmoney/design-system"
+import { formatDateLabel, formatTimeLabel } from "@zkmoney/wallet-features/dateLabels"
+import type { PaylinkSignupQuote } from "@zkmoney/wallet-features/paylink/paylinkSignupQuote"
 import { OnboardingCard } from "../OnboardingCard"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../parts/InfoButton/InfoButton"
-import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
+import type { LimitsTopic } from "@zkmoney/wallet-features/limits/aboutLimitsView"
 import {
   DepositTermsRows,
   formatDepositAmount,
   fundingAssetsLabel,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
+import { formatDepositDue } from "@zkmoney/wallet-features/registration/depositAmounts"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/onboarding/RegistrationSheet/RegistrationSheet.copy"
+import copy from "@zkmoney/wallet-features/onboarding/RegistrationSheet/RegistrationSheet.copy"
 import styles from "./RegistrationSheet.module.css"
 import { useSession } from "../../../session/session"
-import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { useDepositTokens } from "@zkmoney/wallet-features/flows/sipa/useDepositTokens"
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
 
 export interface RegistrationSheetProps {

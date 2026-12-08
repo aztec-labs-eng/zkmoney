@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/passkey-web",
+  "name": "@zkmoney/passkey-web",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -26,11 +26,11 @@
   },
   "dependencies": {
     "@noble/curves": "^1.7.0",
-    "@obsidion/core": "workspace:*"
+    "@zkmoney/core": "workspace:*"
   },
   "devDependencies": {
     "@noble/hashes": "^1.7.0",
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^22.19.6",
     "eslint": "^9.36.0",
     "jsdom": "^25.0.1",

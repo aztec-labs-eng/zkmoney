@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import { describe, expect, it } from "vitest"
 import { refusedMoveFee } from "../../src/savings/moveFee"
 

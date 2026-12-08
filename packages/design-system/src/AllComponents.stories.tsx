@@ -60,7 +60,7 @@ import {
   TransferAmountCard,
   TwoPartyAmountCard,
   ZkMoneyRoot,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 
 const meta = {
   title: "Overview/All Components",

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { paylinkPh } from "@obsidion/front-core/headless"
-import { encodePaylinkInline, Fr } from "@obsidion/sdk"
+import { paylinkPh } from "@zkmoney/front-core/headless"
+import { encodePaylinkInline, Fr } from "@zkmoney/sdk"
 import { emitLinkOpened } from "../../../src/flows/paylink/sponsoredPaylink"
 
 const ROLLUP_ADDRESS = "0x" + "ab".repeat(20)

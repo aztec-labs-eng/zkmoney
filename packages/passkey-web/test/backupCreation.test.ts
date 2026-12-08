@@ -5,8 +5,8 @@ import {
   ONEPASSWORD_AAGUID,
   YUBIKEY_5_USB_A_AAGUID,
   ZERO_AAGUID,
-} from "@obsidion/core/constants"
-import type { WalletError } from "@obsidion/core/errors"
+} from "@zkmoney/core/constants"
+import type { WalletError } from "@zkmoney/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import type { PasskeyHint } from "../src/ceremony/passkeyCeremony.js"

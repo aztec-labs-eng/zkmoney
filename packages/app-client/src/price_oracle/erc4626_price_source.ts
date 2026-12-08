@@ -1,6 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { MAINNET_CHAIN_ID, MAINNET_USDC } from '@obsidion/l1-contracts/deposit_tokens.js';
+import { MAINNET_CHAIN_ID, MAINNET_USDC } from '@zkmoney/l1-contracts/deposit_tokens.js';
 import { addressKey } from './address_key.js';
 
 import { type PublicClient, erc4626Abi } from 'viem';

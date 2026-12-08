@@ -1,4 +1,4 @@
-import { donationQuery, type DonationLink } from "@obsidion/sdk/donation"
+import { donationQuery, type DonationLink } from "@zkmoney/sdk/donation"
 
 /** Whole dollars in, whole dollars out: the card offers dollar amounts only. */
 export const PRESETS = [10, 50, 100]

@@ -1,5 +1,5 @@
-import { featuresUrlOf } from "@obsidion/config-client/features-url"
-import { bestEffort } from "@obsidion/core/errors"
+import { featuresUrlOf } from "@zkmoney/config-client/features-url"
+import { bestEffort } from "@zkmoney/core/errors"
 
 /**
  * Requests the config profile and its features document as the page starts instead of once the

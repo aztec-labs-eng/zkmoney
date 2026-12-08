@@ -4,9 +4,9 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { encodeDeploySIPA } from "@obsidion/l1-contracts/sipa_factory.js"
-import { IntentSIPAFactoryAbi } from "@obsidion/l1-contracts/intent_sipa.js"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { encodeDeploySIPA } from "@zkmoney/l1-contracts/sipa_factory.js"
+import { IntentSIPAFactoryAbi } from "@zkmoney/l1-contracts/intent_sipa.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { describe, expect, it, vi } from "vitest"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"

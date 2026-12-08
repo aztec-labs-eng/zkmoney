@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, PrimaryGradientButton } from "@zkmoney/design-system"
 import flowCopy from "../flow.copy"
 import flowStyles from "../flow.module.css"
 import { decimalInput } from "../../format"

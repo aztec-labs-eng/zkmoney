@@ -3,14 +3,14 @@
  * deployments' resolver scans and the oxide env every onboarding rail builds. `openPage` builds
  * it once per page over the resolved config, so every front reads the same facts.
  */
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   getBroadcasterArtifact,
   MULTICALL3_ADDRESS,
   resolveInstanceArtifact,
   type ContractServiceOptions,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   createPublicClient,
   http,

@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import type { BridgeOutAnswer } from "./bridgeOutQuote"
 import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import type { WithdrawStage } from "./withdrawGateway"

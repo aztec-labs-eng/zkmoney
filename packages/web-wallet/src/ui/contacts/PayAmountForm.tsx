@@ -1,8 +1,8 @@
 import { amountError, decimalInput } from "../parts/format"
-import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
-import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
+import { PrimaryGradientButton, TextField } from "@zkmoney/design-system"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@zkmoney/sdk"
 import balanceCopy from "../parts/balance.copy"
-import copy from "@obsidion/wallet-features/contacts/PayAmountForm.copy"
+import copy from "@zkmoney/wallet-features/contacts/PayAmountForm.copy"
 
 export function PayAmountForm({
   amount,

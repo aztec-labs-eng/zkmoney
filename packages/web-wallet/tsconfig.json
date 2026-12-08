@@ -1,5 +1,5 @@
 {
-  "extends": "@obsidion/lint-config/tsconfig.strict.json",
+  "extends": "@zkmoney/lint-config/tsconfig.strict.json",
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -26,7 +26,7 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "@obsidion/web-ds": [
+      "@zkmoney/design-system": [
         "../design-system/src/index.ts"
       ]
     }

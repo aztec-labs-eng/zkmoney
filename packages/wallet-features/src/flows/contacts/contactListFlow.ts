@@ -9,7 +9,7 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type StoredContact,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { notUpgradedTags } from "./notUpgradedTags"
 import {
   contactListTransition,

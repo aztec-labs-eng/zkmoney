@@ -16,16 +16,16 @@ import {
   TxInFlightError,
   WalletError,
   type Withdrawals,
-} from "@obsidion/front-core"
-import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
-import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
-import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { claimNote } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+} from "@zkmoney/front-core"
+import { decodePaylinkInline, nextOperationId } from "@zkmoney/sdk"
+import { errorCatalog } from "@zkmoney/wallet-features/errorCatalog"
+import { selectClaimOffer } from "@zkmoney/wallet-features/paylink/claimOffer"
+import { runOperation } from "@zkmoney/wallet-features/operations/operations"
+import { flowCancelled } from "@zkmoney/wallet-features/operations/flowCancelled"
+import { claimNote } from "@zkmoney/wallet-features/flows/paylink/sponsoredPaylink"
 import { errorMessage } from "../../../../src/errors/catalog"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+import { linkIdentity } from "@zkmoney/wallet-features/flows/paylink/linkIdentity"
 import {
   claimLinkId,
   claimRefused,
@@ -33,8 +33,8 @@ import {
   type TicketClaimIo,
   ticketClaimGate,
   ticketClaimView,
-} from "@obsidion/wallet-features/flows/paylink/ticketClaim"
-import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+} from "@zkmoney/wallet-features/flows/paylink/ticketClaim"
+import type { PaymentLink } from "@zkmoney/wallet-features/paylink/types"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,

@@ -4,7 +4,7 @@ import {
   DEFAULT_CONTRACTS,
   getHardcodedArtifact,
   getBroadcasterArtifact,
-} from "@obsidion/contracts"
+} from "@zkmoney/contracts"
 import { getClaimFPCArtifact } from "../utils/claimFpc/claimFpcFixture.js"
 import { getTokenArtifact, setupTest } from "../utils/helper.js"
 

@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react"
-import { useStore } from "@obsidion/front-core/react"
+import { useStore } from "@zkmoney/front-core/react"
 import type { Address } from "viem"
-import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, RowChevron } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import { Crumb } from "../../parts/flow/Crumb/Crumb"
 import { FlowCard, FlowHead } from "../../parts/flow/FlowCard/FlowCard"
@@ -17,28 +17,28 @@ import {
   rememberDepositNetwork,
 } from "../../../platform/storage/lastDepositNetwork"
 import { useSession } from "../../../session/session"
-import { tokenName } from "@obsidion/wallet-features/token/tokenName"
-import { tokenLabel } from "@obsidion/wallet-features/format"
+import { tokenName } from "@zkmoney/wallet-features/token/tokenName"
+import { tokenLabel } from "@zkmoney/wallet-features/format"
 import {
   firstDepositNetwork,
   tokenAddress,
-} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import type { BridgeRoute } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import type { AcrossChain } from "@obsidion/config-client"
+} from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import type { BridgeRoute } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import type { AcrossChain } from "@zkmoney/config-client"
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import { CoinBalance } from "../CoinBalance/CoinBalance"
-import { coinPricing } from "@obsidion/wallet-features/deposit/coinBalance"
+import { coinPricing } from "@zkmoney/wallet-features/deposit/coinBalance"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
-import walletCopy from "@obsidion/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
-import copy from "@obsidion/wallet-features/deposit/DepositFlow/DepositFlow.copy"
+import walletCopy from "@zkmoney/wallet-features/deposit/ChangeWalletPicker/ChangeWalletPicker.copy"
+import copy from "@zkmoney/wallet-features/deposit/DepositFlow/DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
-import type { DepositTokenOption } from "@obsidion/front-core"
-import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { DepositTokenOption } from "@zkmoney/front-core"
+import type { SavedL1Wallet } from "@zkmoney/front-core"
 import type {
   DepositFlowStep,
   DepositIntent,
   WalletKind,
-} from "@obsidion/wallet-features/deposit/depositStart"
+} from "@zkmoney/wallet-features/deposit/depositStart"
 
 /**
  * "start" picks for the intro step and moves on; "change" changes the open step in place; "wallet"

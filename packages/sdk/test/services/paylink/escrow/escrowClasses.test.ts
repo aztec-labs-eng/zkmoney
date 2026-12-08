@@ -14,7 +14,7 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS } from "@zkmoney/contracts"
 import { PaylinkService } from "../../../../src/services/paylink/PaylinkService.js"
 import { linkEscrow } from "../../../../src/services/paylink/escrow/paylinkEscrow.js"
 import { deriveDeterministicPaylinkKeys } from "../../../../src/services/paylink/escrow/paylinkKeys.js"

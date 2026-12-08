@@ -4,9 +4,9 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type Address, type Hex, bytesToHex, concat, hexToBytes, keccak256 } from "viem"
-import { passkeyMetadata } from "@obsidion/app-client/add_passkey.js"
-import { MSK_PRF_SALT } from "@obsidion/core/constants"
-import type { PrfSlot } from "@obsidion/core/types"
+import { passkeyMetadata } from "@zkmoney/app-client/add_passkey.js"
+import { MSK_PRF_SALT } from "@zkmoney/core/constants"
+import type { PrfSlot } from "@zkmoney/core/types"
 
 import {
   PASSKEY_ENVELOPE_BYTES,

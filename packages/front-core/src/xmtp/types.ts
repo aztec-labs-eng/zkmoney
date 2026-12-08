@@ -1,15 +1,15 @@
 /**
  * Public type surface for the XMTP transfer broadcaster.
  *
- * Lives in `@obsidion/front-core` so that the orchestration logic — "given
+ * Lives in `@zkmoney/front-core` so that the orchestration logic — "given
  * a recipient `xmtpAddress` and a successful `sendToken` result, build the
  * codec content and ship it through an XMTP sender" — can be unit-tested
  * without an XMTP or PXE runtime. Each platform supplies its own
  * `IXmtpSender` implementation.
  */
 
-import type { Failure } from "@obsidion/core/errors"
-import type { AztecPaymentRequestContent } from "@obsidion/sdk"
+import type { Failure } from "@zkmoney/core/errors"
+import type { AztecPaymentRequestContent } from "@zkmoney/sdk"
 
 /**
  * Minimal interface the broadcaster needs from an XMTP transport.

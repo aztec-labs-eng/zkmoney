@@ -1,11 +1,11 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import { useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core/react"
-import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
+import { useStore } from "@zkmoney/front-core/react"
+import { Card, PrimaryGradientButton } from "@zkmoney/design-system"
 import { useSession } from "../../../session/session"
-import { acknowledgeLostRegistration, lostRegistrationNotice } from "@obsidion/front-core"
+import { acknowledgeLostRegistration, lostRegistrationNotice } from "@zkmoney/front-core"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard.copy"
+import copy from "@zkmoney/wallet-features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard.copy"
 
 const COPY = {
   taken: { ...copy.taken, to: "/claim" },

@@ -4,7 +4,7 @@
  * the forwarding-table row and the portal's cap, and nothing for the deposit-token list.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+import { SipaIntent } from "@zkmoney/l1-contracts/intent_sipa.js"
 import type { Address, Hex } from "viem"
 import {
   createClock,
@@ -13,7 +13,7 @@ import {
   memoryStore,
   type RecordSet,
   type SipaDeposit,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { testPageChain } from "../../support/pageChain"
 import { createL1RpcHandler, DEMO_L1_TOKEN } from "../../../src/dev/fakeL1Rpc"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"

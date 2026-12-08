@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import type { OxideIdentityDeps } from "@obsidion/front-core"
+import { WalletError } from "@zkmoney/core/errors"
+import type { OxideIdentityDeps } from "@zkmoney/front-core"
 import * as actual from "../../../../front-core/src/engine/page/oxideGenerations"
 export * from "../../../../front-core/src/engine/page/oxideGenerations"
 

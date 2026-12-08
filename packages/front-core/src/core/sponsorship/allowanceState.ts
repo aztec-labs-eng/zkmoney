@@ -1,4 +1,4 @@
-import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import type { ClaimFpcAllowance } from "@zkmoney/sdk"
 
 /**
  * What a sponsored-transaction allowance read can show. A stored zero on a rail that renews is

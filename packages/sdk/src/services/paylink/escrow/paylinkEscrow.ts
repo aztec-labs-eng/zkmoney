@@ -4,7 +4,7 @@ import {
   type ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
-import { type ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { type ContractService, DEFAULT_CONTRACTS, type ContractName } from "@zkmoney/contracts"
 import { instanceUnderClasses } from "../../helpers/contractClasses.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { assertLinkClass, LINK_CLASS_REFUSAL } from "../link/paylinkInlineCodec.js"

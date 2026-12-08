@@ -1,6 +1,6 @@
-import { EntryPointAbi } from '@obsidion/l1-contracts/abis/EntryPoint.js';
-import { deployEntryPoint } from '@obsidion/l1-contracts/deploy/deploy_entry_point.js';
-import { CANONICAL_ENTRY_POINT_V08 } from '@obsidion/l1-contracts/entrypoint.js';
+import { EntryPointAbi } from '@zkmoney/l1-contracts/abis/EntryPoint.js';
+import { deployEntryPoint } from '@zkmoney/l1-contracts/deploy/deploy_entry_point.js';
+import { CANONICAL_ENTRY_POINT_V08 } from '@zkmoney/l1-contracts/entrypoint.js';
 import type { Address, PublicClient, WalletClient } from 'viem';
 
 /**

@@ -5,15 +5,15 @@ import {
   currentUserAgentInfoSync,
   isPhysicalOnly,
   providerSlugFor,
-} from "@obsidion/passkey-web"
-import { bestEffortSync } from "@obsidion/core/errors"
-import { useStore } from "@obsidion/front-core/react"
-import { fmt } from "@obsidion/wallet-features/fmt"
+} from "@zkmoney/passkey-web"
+import { bestEffortSync } from "@zkmoney/core/errors"
+import { useStore } from "@zkmoney/front-core/react"
+import { fmt } from "@zkmoney/wallet-features/fmt"
 import {
   HINT_SHOWINGS,
   openPasskeyHintFlow,
-} from "@obsidion/wallet-features/flows/identity/passkeyHintFlow"
-import copy from "@obsidion/wallet-features/identity/LocalPasskeyHint/LocalPasskeyHint.copy"
+} from "@zkmoney/wallet-features/flows/identity/passkeyHintFlow"
+import copy from "@zkmoney/wallet-features/identity/LocalPasskeyHint/LocalPasskeyHint.copy"
 import { type AnswerRecord, answerRecordFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { countHintShowing, savePrefs, type DeviceState } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"

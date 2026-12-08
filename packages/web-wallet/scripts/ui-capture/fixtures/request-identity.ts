@@ -1,4 +1,4 @@
-import type { ChainIdentity } from "@obsidion/core/types"
+import type { ChainIdentity } from "@zkmoney/core/types"
 import * as actual from "../../../src/session/chainIdentity"
 import { fixtureState, pause } from "./control"
 import { ROLLUP } from "./data"

@@ -1,8 +1,8 @@
-import { Spinner } from "@obsidion/web-ds"
-import { tagError } from "@obsidion/wallet-features/registration/tagError"
-import { nameIsUnavailable, normalizeTag, type NameAvailability } from "@obsidion/front-core"
+import { Spinner } from "@zkmoney/design-system"
+import { tagError } from "@zkmoney/wallet-features/registration/tagError"
+import { nameIsUnavailable, normalizeTag, type NameAvailability } from "@zkmoney/front-core"
 import { fmt } from "../../../lib/fmt"
-import copy from "@obsidion/wallet-features/registration/TagAvailabilityNotes/TagAvailabilityNotes.copy"
+import copy from "@zkmoney/wallet-features/registration/TagAvailabilityNotes/TagAvailabilityNotes.copy"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 

@@ -1,9 +1,9 @@
-import { HoldingRow, Shimmer, SkeletonBlock } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
+import { HoldingRow, Shimmer, SkeletonBlock } from "@zkmoney/design-system"
+import { useStore } from "@zkmoney/front-core/react"
 import { useSession } from "../../../session/session"
 import { COIN, HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows } from "@obsidion/front-core"
-import copy from "@obsidion/wallet-features/savings/SavingsHoldings/SavingsHoldings.copy"
+import { selectHoldingRows } from "@zkmoney/front-core"
+import copy from "@zkmoney/wallet-features/savings/SavingsHoldings/SavingsHoldings.copy"
 import styles from "./SavingsHoldings.module.css"
 
 const Placeholder = () => (

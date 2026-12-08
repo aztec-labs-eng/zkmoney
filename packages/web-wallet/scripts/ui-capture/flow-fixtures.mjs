@@ -88,12 +88,12 @@ export function flowFixturePlugin(walletDir) {
         return resolved && modules.has(resolved.id) ? `${resolved.id}?capture-original` : null
       }
       const owner = importer.split("?")[0]
-      if (source === "@obsidion/front-core/react" && contextConsumers.has(owner)) {
+      if (source === "@zkmoney/front-core/react" && contextConsumers.has(owner)) {
         return path.join(fixtures, "contexts.ts")
       }
       // The Passkeys sheet reads its keys through the backup fixture.
       if (
-        source === "@obsidion/front-core/headless" &&
+        source === "@zkmoney/front-core/headless" &&
         owner === path.join(walletDir, "../wallet-features/src/flows/backupPasskey/accountKeys.ts")
       ) {
         return path.join(fixtures, "passkey-keys.ts")
@@ -101,7 +101,7 @@ export function flowFixturePlugin(walletDir) {
       // The session's front prices a move and a swap through the savings fixture, and the bell reads
       // the backup fixture's saved attempt through the account's rotation records.
       if (
-        source === "@obsidion/front-core/headless" &&
+        source === "@zkmoney/front-core/headless" &&
         owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
       ) {
         return path.join(fixtures, "session-front.ts")
@@ -109,12 +109,12 @@ export function flowFixturePlugin(walletDir) {
       // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
       // capacity fixture's reads too.
       if (
-        source === "@obsidion/front-core/headless" &&
+        source === "@zkmoney/front-core/headless" &&
         owner === path.join(walletDir, "../wallet-features/src/flows/pageChain.ts")
       ) {
         return path.join(fixtures, "withdraw-quote.ts")
       }
-      if (/^@obsidion\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
+      if (/^@zkmoney\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })

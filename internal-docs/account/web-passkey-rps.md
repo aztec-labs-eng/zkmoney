@@ -1,6 +1,6 @@
 # Browser passkey relying parties
 
-The deployment environment selects the browser passkey RP. Changing the wallet's network or RPC endpoints does not change it. `@obsidion/core/constants` defines the IDs; `@obsidion/passkey-web` applies the policy to the wallet, campaign and separately built handoff bridge.
+The deployment environment selects the browser passkey RP. Changing the wallet's network or RPC endpoints does not change it. `@zkmoney/core/constants` defines the IDs; `@zkmoney/passkey-web` applies the policy to the wallet, campaign and separately built handoff bridge.
 
 | `VITE_PASSKEY_ENVIRONMENT` | RP ID              | Page origins                                                                       |
 | -------------------------- | ------------------ | ---------------------------------------------------------------------------------- |
@@ -36,13 +36,13 @@ Campaign hints, reservations and session markers carry the RP. An absent or mism
 Run the affected package builds with `pnpm build`. Focused suites cover shared RP selection and refusals, wallet creation/recovery/signing and cache restoration, campaign sessions and handoffs, and desktop configuration.
 
 ```sh
-pnpm --filter @obsidion/passkey-web build
-pnpm --filter @obsidion/passkey-web test
-pnpm --filter @obsidion/web-wallet test -- env profileBootConfig webAlphaAuthService webPasskeyIdentityMap activeStorage discardIncompatiblePasskeyState onboardingPendingStep
+pnpm --filter @zkmoney/passkey-web build
+pnpm --filter @zkmoney/passkey-web test
+pnpm --filter @zkmoney/web-wallet test -- env profileBootConfig webAlphaAuthService webPasskeyIdentityMap activeStorage discardIncompatiblePasskeyState onboardingPendingStep
 pnpm --filter @obsidion/launch-campaign-web test -- campaignAccount campaignSession walletHandoff handoff
 pnpm --dir packages/web-wallet-desktop build
 pnpm --dir packages/web-wallet-desktop test
-pnpm --filter @obsidion/web-wallet test:passkey-rp-browser
+pnpm --filter @zkmoney/web-wallet test:passkey-rp-browser
 ```
 
 The browser check requires OpenSSL and Playwright Chromium (`pnpm --dir packages/web-wallet exec playwright install chromium`). It serves the proposed related-origins document over local HTTPS under the deployment hostnames, uses a virtual authenticator, checks RP hashes and signatures, compares production campaign/wallet PRF output, and exercises staging/preview sharing and refusal of an unapproved related origin. It does not verify the live deployment or a physical passkey provider.

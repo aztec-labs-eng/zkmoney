@@ -1,4 +1,4 @@
-import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
+import type { LegacySipaDeployArgs } from "@zkmoney/l1-contracts/legacy_sipa.js"
 /**
  * SIPA self-resolution — the recipient derives its own deposit address from a key only it holds
  * (`deriveSelfSipaSecret`). Pure derivation — no gateway, no RPC — except `resolveAddress`, which
@@ -11,12 +11,12 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import type { SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
-import type { IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
-import type { SipaGeneration } from "@obsidion/core/types"
+import type { SipaDeployArgs } from "@zkmoney/l1-contracts/sipa_factory.js"
+import type { IntentSipaDeployArgs } from "@zkmoney/l1-contracts/intent_sipa.js"
+import type { SipaGeneration } from "@zkmoney/core/types"
 import { OxideSipaIntent, predictSipaAddress, sipaFactoryOf } from "./sipaIntents.js"
 import type { Address, Hex, PublicClient } from "viem"
-import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { deriveRecoveryCommitment } from "@zkmoney/l1-contracts/sipa_recovery_commitment.js"
 import {
   buildDepositIntent,
   readDepositSIPAImplementation,

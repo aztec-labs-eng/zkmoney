@@ -1,5 +1,5 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   MetadataMigrationService,
   readBridgeDestination,
@@ -16,9 +16,9 @@ import {
   type MetadataMigrationServiceOptions,
   type MetadataMigrationSource,
   type RefundChallengeSigner,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import type { R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
+import type { R1PublicKeyArg } from "@zkmoney/l1-contracts/account.js"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
 import { toWebAuthnAuthArg, type PasskeySignResult } from "../../oxide/oxideWebAuthn"

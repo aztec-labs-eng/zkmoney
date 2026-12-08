@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { MSK_PRF_SALT } from "@obsidion/core/constants"
+import { MSK_PRF_SALT } from "@zkmoney/core/constants"
 import {
   createOperations,
   fundingFits,
@@ -21,25 +21,25 @@ import {
   type FasterWithdrawal,
   type FasterWithdrawalQuote,
   type Operations,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import {
   bytesToBase64Url,
   isPasskeyCancelled,
   passkeyWritten,
   providerNameFor,
-} from "@obsidion/passkey-web"
+} from "@zkmoney/passkey-web"
 import {
   RECOVERY_LOG_FIELDS,
   type PersistedRotationVerdict,
   type RecoveryEntry,
   type SpendShape,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { vi } from "vitest"
-import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
-import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-import type { BackupScreenPasskey } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import type { EntryConditions } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
+import type { BackupAddDeps } from "@zkmoney/wallet-features/flows/backupPasskey/backupPasskeyAdd"
+import type { BackupFlowDeps } from "@zkmoney/wallet-features/flows/backupPasskey/backupFlowDeps"
+import type { BackupScreenPasskey } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"
+import type { EntryConditions } from "@zkmoney/wallet-features/backupPasskey/backupPasskeyEntry"
 import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
 import {

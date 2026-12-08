@@ -1,6 +1,6 @@
 import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { loadTeeSigner, type RegisteredTeeSigner } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { loadTeeSigner, type RegisteredTeeSigner } from "@zkmoney/sdk"
 import type { QueryEntry } from "../engine/runtime/query"
 import { within } from "../engine/runtime/runtime"
 

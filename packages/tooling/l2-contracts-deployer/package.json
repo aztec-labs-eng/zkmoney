@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/l2-contracts-deployer",
+  "name": "@zkmoney/l2-contracts-deployer",
   "version": "0.0.0",
   "private": true,
   "description": "Deploys and funds the Obsidion L2 contract graph on sandbox, testnet and mainnet.",
@@ -28,18 +28,18 @@
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/noir-contracts.js": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
-    "@obsidion/contracts": "workspace:*",
-    "@obsidion/core": "workspace:*",
-    "@obsidion/sdk": "workspace:*",
-    "@obsidion/service-runtime": "workspace:*",
+    "@zkmoney/contracts": "workspace:*",
+    "@zkmoney/core": "workspace:*",
+    "@zkmoney/sdk": "workspace:*",
+    "@zkmoney/service-runtime": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "dotenv": "^16.4.7",
     "tsx": "^4.7.0",
     "viem": "2.57.1",
-    "@obsidion/l1-contracts": "workspace:*"
+    "@zkmoney/l1-contracts": "workspace:*"
   },
   "devDependencies": {
-    "@obsidion/lint-config": "workspace:*",
+    "@zkmoney/lint-config": "workspace:*",
     "@types/node": "^18.7.23",
     "typescript": "5.7.3",
     "vitest": "^4.1.12"

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
+import { Icon } from "@zkmoney/design-system"
 import styles from "./MethodOption.module.css"
 
 const chevron = (size: number) => (

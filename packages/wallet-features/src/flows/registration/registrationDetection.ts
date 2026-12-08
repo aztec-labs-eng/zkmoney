@@ -3,7 +3,7 @@
  * confirmation owes, and the schedule a registration SIPA's sweep is priced against. Detection
  * needs no PXE, no unlock, and no credential — a read-only account-service client plus public RPC.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@zkmoney/core/errors"
 import {
   cacheNameClaimFromLog,
   closeRegistration,
@@ -31,8 +31,8 @@ import {
   type ResumeOptions,
   type Session,
   type SignupStash,
-} from "@obsidion/front-core/headless"
-import { OxideSipaIntent } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { OxideSipaIntent } from "@zkmoney/sdk"
 import type { PublicClient } from "viem"
 import { signedSchedule } from "../../registration/registrationAsk"
 

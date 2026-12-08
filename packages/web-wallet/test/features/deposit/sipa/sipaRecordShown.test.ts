@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { DepositSIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { DepositSIPAFactoryAbi } from "@zkmoney/l1-contracts/artifacts.js"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   createResolverWindow,
   createSipaDeposits,
@@ -19,10 +19,10 @@ import {
   type IdentityView,
   windowKeys,
   type SipaKeys,
-} from "@obsidion/front-core"
-import { selfSipaNonce } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import { selfSipaNonce } from "@zkmoney/sdk"
 import { testPageChain } from "../../../support/pageChain"
-import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { createSipaAddresses } from "@zkmoney/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { testChain } from "../../../support/query"
 

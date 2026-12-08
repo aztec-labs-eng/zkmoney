@@ -1,6 +1,6 @@
 // The `executor` rail: a vault move's burn pays the deployment's `MultiStepExecutor`, which runs the
 // route in the burn's release, through the vault into the destination portal.
-import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
+import type { ExecutorHolding, MultiStepExecutor } from "@zkmoney/core/oxide"
 import {
   buildMove,
   buildMultiStepRecoverCall,
@@ -11,8 +11,8 @@ import {
   quoteVaultSwap,
   readHoldingRoute,
   readMultiStepRecoveries,
-} from "@obsidion/sdk"
-import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
+} from "@zkmoney/sdk"
+import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@zkmoney/sdk"
 import {
   erc20Abi,
   erc4626Abi,

@@ -4,10 +4,10 @@
  * the assertion returned opens an envelope sealed under it in either slot, and nothing else does.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { MSK_PRF_SALT } from "@obsidion/core/constants"
-import type { WalletError } from "@obsidion/core/errors"
-import type { PrfSlot } from "@obsidion/core/types"
-import { sealMasterKey } from "@obsidion/front-core"
+import { MSK_PRF_SALT } from "@zkmoney/core/constants"
+import type { WalletError } from "@zkmoney/core/errors"
+import type { PrfSlot } from "@zkmoney/core/types"
+import { sealMasterKey } from "@zkmoney/front-core"
 import { describe, expect, it } from "vitest"
 import { openBackupEnvelope } from "../../../src/platform/auth/backupEnvelope"
 import {

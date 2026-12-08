@@ -2,7 +2,7 @@
  * Receive's screen: the amount and note typed onto the visit's code, minted once the form settles,
  * and what paid the code. A payment shows its receipt and wakes the code's Task for the next code.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   bestEffort,
   debounced,
@@ -17,7 +17,7 @@ import {
   type ReceiveCode,
   type Session,
   type WalletPlatform,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { clearCode, openCode, setCodeAmount, type CodeDeps } from "../../receive/receiveCode"
 import type { ContactRequest } from "../contacts/contactPay"
 import type { CodeWrite } from "./receiveCodeTask"

@@ -1,19 +1,19 @@
 /** The claim-to-wallet modal's bridge route: its quote, kept while a new tip prices it, and its leg. */
 import { describe, expect, it } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/front-core"
+import { WITHDRAW_RELAYER_TIP } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/front-core"
 import {
   bridgeOutQueries,
   type BridgeOutAsk,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { openClaimRouteFlow } from "@obsidion/wallet-features/flows/paylink/claimRouteFlow"
+} from "@zkmoney/wallet-features/flows/withdraw/bridgeOutQuote"
+import { openClaimRouteFlow } from "@zkmoney/wallet-features/flows/paylink/claimRouteFlow"
 import {
   claimBridgeChoice,
   claimBridgeCovers,
   selectClaimBridge,
-} from "@obsidion/wallet-features/flows/paylink/claimBridgeView"
+} from "@zkmoney/wallet-features/flows/paylink/claimBridgeView"
 import { defaultConfig } from "../../../support/page"
 import { testQuery } from "../../../support/query"
 

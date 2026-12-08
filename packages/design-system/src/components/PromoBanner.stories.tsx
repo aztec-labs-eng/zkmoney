@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { PromoBanner } from "@obsidion/web-ds"
+import { PromoBanner } from "@zkmoney/design-system"
 
 const meta = {
   title: "Banners/PromoBanner",

@@ -10,8 +10,8 @@ import {
   memoryBackend,
   openDatabase,
   service,
-} from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
+} from "@zkmoney/front-core"
+import type { ObsidionWallet } from "@zkmoney/sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testPage, committed } from "../../support/page"

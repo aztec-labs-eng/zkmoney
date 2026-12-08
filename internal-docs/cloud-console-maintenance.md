@@ -80,7 +80,7 @@ aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
 - With `--execute`, a failed count does not change the exit code: exit code `0` also covers a `busy` run that changed nothing and a run whose preview or remaining count failed, so always read the output.
 - Read the output lines from the task's stream in `/ecs/obsidion-<tier>-zkmoney-api`. That log group keeps logs for 30 days by default, so copy the lines into the change record.
 
-On a workstation with a local database, the same commands run as `pnpm --filter @obsidion/zkmoney-api reports:maintenance <args>` with `OBSIDION_TIER` and `DATABASE_URL` set.
+On a workstation with a local database, the same commands run as `pnpm --filter @zkmoney/zkmoney-api reports:maintenance <args>` with `OBSIDION_TIER` and `DATABASE_URL` set.
 
 ## Purge
 

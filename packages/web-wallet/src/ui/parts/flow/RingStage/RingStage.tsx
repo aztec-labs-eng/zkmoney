@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import { RingLoader, type RingPhase } from "../RingLoader/RingLoader"
 import { shownRing } from "./ringHandOff"
 import styles from "./RingStage.module.css"

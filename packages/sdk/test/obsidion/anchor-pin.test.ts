@@ -4,7 +4,7 @@
  * block mid-snapshot.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ObsidionWallet, type ObsidionWalletOptions } from "../../src/obsidion/ObsidionWallet.js"

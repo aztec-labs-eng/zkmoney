@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
+import { signOut } from "@zkmoney/wallet-features/flows/identity/signOut"
 import {
   closeWalletStore,
   openWalletStore,

@@ -2,7 +2,7 @@
 /** The portal's per-operation cap: kept per portal, retried on a backoff while read, read again after a failure. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toHex, type Address } from "viem"
-import { Network } from "@obsidion/core/constants"
+import { Network } from "@zkmoney/core/constants"
 import {
   createChainFacts,
   type ChainFacts,

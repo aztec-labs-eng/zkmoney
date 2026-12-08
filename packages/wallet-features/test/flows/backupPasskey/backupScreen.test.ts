@@ -3,8 +3,8 @@
  * Which screen each saved rotation, driver answer, entry read and failure picks, and its props;
  * the Passkeys sheet's key list; and its screen for an add the wallet refused before any prompt.
  */
-import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { L1_SETTLED_DEPTH } from "@zkmoney/core/constants"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   fundingLocalId,
   type AllowanceSnapshot,
@@ -16,8 +16,8 @@ import {
   type OperationRecord,
   type ResumeAnswer,
   type FasterWithdrawal,
-} from "@obsidion/front-core/headless"
-import { RotationRouteNotLiveError } from "@obsidion/sdk"
+} from "@zkmoney/front-core/headless"
+import { RotationRouteNotLiveError } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import type { BackupStep } from "../../../src/flows/backupPasskey/backupFailure"
 import type { EntryFacts } from "../../../src/flows/backupPasskey/backupPasskeyFacts"

@@ -2,7 +2,7 @@
 /** The page's past-user check over a tab stash, a signer and a prover standing in for the front's. */
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
-import type { TabStash } from "@obsidion/front-core/headless"
+import type { TabStash } from "@zkmoney/front-core/headless"
 import { createPastUser, type PastUserProver } from "../../../src/flows/registration/pastUserCheck"
 import type { PastUserProof } from "../../../src/flows/registration/pastUserClaim"
 

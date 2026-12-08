@@ -11,7 +11,7 @@
  *   - Hover: tooltip with timing detail
  *   - Min-duration slider: hide short spans
  *
- * Deliberately styled standalone rather than through `@obsidion/web-ds`: it is a debug overlay that
+ * Deliberately styled standalone rather than through `@zkmoney/design-system`: it is a debug overlay that
  * must read the same in every build, and it must not shift when the design system moves.
  */
 

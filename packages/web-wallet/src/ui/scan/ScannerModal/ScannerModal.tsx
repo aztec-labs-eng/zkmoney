@@ -1,13 +1,13 @@
 import { useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { Modal } from "../../parts/Modal"
-import scanCopy from "@obsidion/wallet-features/scan/scan.copy"
+import scanCopy from "@zkmoney/wallet-features/scan/scan.copy"
 import {
   createScanHandoff,
   type ScanDestination,
   type ScanErrorCode,
   type ScanResult,
-} from "@obsidion/wallet-features/scan/scanHandoff"
+} from "@zkmoney/wallet-features/scan/scanHandoff"
 import { useQrCamera } from "../useQrCamera"
 import { useDomLayoutEffect } from "../../parts/useDomEffect"
 import { useScreenFlow } from "../../parts/useScreenFlow"

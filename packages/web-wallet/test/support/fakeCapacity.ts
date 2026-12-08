@@ -7,7 +7,7 @@ import {
   portalCapacityKey,
   type PortalCapacityKey,
   type PortalCapacityStore,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { testQuery } from "./query"
 

@@ -1,5 +1,5 @@
-import { PlainWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/abis/PlainWithdrawalSubsidy.js';
-import { StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/abis/StablecoinWithdrawalSubsidy.js';
+import { PlainWithdrawalSubsidyAbi } from '@zkmoney/l1-contracts/abis/PlainWithdrawalSubsidy.js';
+import { StablecoinWithdrawalSubsidyAbi } from '@zkmoney/l1-contracts/abis/StablecoinWithdrawalSubsidy.js';
 
 import { type Address, type PublicClient, erc20Abi, getAddress, getContractAddress, parseAbi } from 'viem';
 

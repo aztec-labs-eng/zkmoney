@@ -1,5 +1,5 @@
 import { EventEmitter } from "eventemitter3"
-import type { ContractName, ContractService } from "@obsidion/contracts"
+import type { ContractName, ContractService } from "@zkmoney/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
@@ -19,9 +19,9 @@ import type { Account } from "@aztec-labs/aztec.js/account"
 import { type TxReceipt, TxHash, type TxProfileResult } from "@aztec-labs/stdlib/tx"
 import { waitForTx } from "../utils/waitForTx.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
-import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
+import { QueueStatus, TransactionProgress } from "@zkmoney/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
-import type { OriginalFlowKind } from "@obsidion/core/types"
+import type { OriginalFlowKind } from "@zkmoney/core/types"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { type BuildTeeOperationSendOpts, dedupeByAddressString } from "./tee/teeOperation.js"
 

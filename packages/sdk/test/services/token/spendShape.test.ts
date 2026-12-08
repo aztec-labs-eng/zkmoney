@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
-import { OxideTokenContract } from "@obsidion/contracts"
+import { OxideTokenContract } from "@zkmoney/contracts"
 import {
   SPEND_SHAPE_ATTEMPTS,
   ShapeUnreadError,

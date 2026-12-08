@@ -7,8 +7,8 @@ import {
   MAX_SEND_ROW,
   swapCreditNote,
   UNAVAILABLE,
-} from "@obsidion/wallet-features/limits/limitsCopy"
-import copy from "@obsidion/wallet-features/deposit/AddressLimits.copy"
+} from "@zkmoney/wallet-features/limits/limitsCopy"
+import copy from "@zkmoney/wallet-features/deposit/AddressLimits.copy"
 
 /** `2,500 DAI`: exact, with the integer part grouped. */
 export function tokenAmountLabel(atomic: bigint, decimals: number, symbol: string): string {

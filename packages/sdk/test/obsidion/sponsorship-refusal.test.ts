@@ -10,8 +10,8 @@ import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { GasFees } from "@aztec-labs/stdlib/gas"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact, type ContractService } from "@obsidion/contracts"
-import type { ErrorCode } from "@obsidion/core/errors"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact, type ContractService } from "@zkmoney/contracts"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import { describe, expect, it } from "vitest"
 import {
   KIND_BY_ANY,

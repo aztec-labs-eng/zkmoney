@@ -27,7 +27,7 @@ git restore --source=HEAD --staged --worktree :/
 git status --short --untracked-files=no
 ```
 
-The last command must show nothing. The dev server reads the workspace packages from source, except `@obsidion/contracts`. If the change edits `packages/contracts`, take the "before" screenshots in a second worktree at the base, after `pnpm bootstrap` there.
+The last command must show nothing. The dev server reads the workspace packages from source, except `@zkmoney/contracts`. If the change edits `packages/contracts`, take the "before" screenshots in a second worktree at the base, after `pnpm bootstrap` there.
 
 ## 1. Capture a screen that has a demo route
 

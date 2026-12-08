@@ -2,7 +2,7 @@
 /** The page's chain clock: a subscriber gets a value once a read lands, and polls stop with it. */
 import { describe, expect, it } from "vitest"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { chainClock, chainLead, chainSeconds } from "../../../src/engine/page/chainClock"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"

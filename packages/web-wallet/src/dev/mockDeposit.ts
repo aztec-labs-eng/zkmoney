@@ -10,11 +10,11 @@ import type {
   BridgeInRecord,
   SIPADepositPhase,
   SipaDeposit,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import type { WebWalletConfig } from "../config/env"
-import type { DepositStart, FundStart } from "@obsidion/wallet-features/deposit/depositStart"
-import { bridgeLanding, tokenAddress } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
+import type { DepositStart, FundStart } from "@zkmoney/wallet-features/deposit/depositStart"
+import { bridgeLanding, tokenAddress } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import { acrossBridge } from "@zkmoney/wallet-features/flows/walletChains"
 import { DEMO_NETWORK_ID } from "./demoFixtures"
 import { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS, DEMO_TOKEN_DECIMALS } from "./fakeL1Rpc"
 import { demoDepositAddress } from "./demoDeposit"
@@ -24,9 +24,9 @@ import {
   loadDepositTokens,
   settlementDecimals,
   type DepositTokenOption,
-} from "@obsidion/front-core"
-import type { DepositFlowStep } from "@obsidion/wallet-features/deposit/depositStart"
-import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
+} from "@zkmoney/front-core"
+import type { DepositFlowStep } from "@zkmoney/wallet-features/deposit/depositStart"
+import type { SentDeposit } from "@zkmoney/wallet-features/deposit/sentDepositRecord"
 
 export const ACCOUNT = DEMO_L1_ACCOUNT
 /** The demo's deposit address: every mocked deposit pays it. */

@@ -15,7 +15,7 @@ import {
   type BackupPointer,
   type ContractService,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { type Hex, hexToBytes } from "viem"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import { metadataToCredentialId } from "../../oxide/oxideWebAuthn"

@@ -15,7 +15,7 @@ import {
   type ProbePage,
   type Query,
   type RegistryTagResolution,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import { freshResolutionConfirms } from "../../contacts/contactsView"
 import { resolveTagForCommit } from "./registryResolution"
 import { addContact } from "./unsavedContact"

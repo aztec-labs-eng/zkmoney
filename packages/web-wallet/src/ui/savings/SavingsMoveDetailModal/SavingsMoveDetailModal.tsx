@@ -6,11 +6,11 @@ import {
   type MoveState,
   type SavingsMoveEta,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
-import { savingsMoveLabel, shortHex } from "@obsidion/wallet-features/savings/savingsMoveLabel"
-import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core/react"
-import { localDay } from "@obsidion/wallet-features/dateLabels"
+} from "@zkmoney/front-core"
+import { savingsMoveLabel, shortHex } from "@zkmoney/wallet-features/savings/savingsMoveLabel"
+import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@zkmoney/design-system"
+import { useStore } from "@zkmoney/front-core/react"
+import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { l2TxUrl } from "../../../lib/explorer"
 import { fmt } from "../../../lib/fmt"
 import { l1Links, whenLabel } from "../../parts/detailRows"
@@ -20,8 +20,8 @@ import { DepositFact } from "../../parts/DepositFact"
 import { DepositHashFact } from "../../parts/DepositHashFact"
 import { DepositStatusValue } from "../../parts/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
-import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
-import shared from "@obsidion/wallet-features/savings/savingsMove.copy"
+import { withdrawableSources } from "@zkmoney/wallet-features/flows/migration/oldVersionWithdraw"
+import shared from "@zkmoney/wallet-features/savings/savingsMove.copy"
 import {
   isStrandedMove,
   moveNet,
@@ -30,11 +30,11 @@ import {
   savingsMoveFigure,
   savingsMoveStatus,
   vaultSwapFigures,
-} from "@obsidion/front-core"
-import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
+} from "@zkmoney/front-core"
+import { savingsEtaCopy } from "@zkmoney/wallet-features/savings/savingsEta"
 import { useSession } from "../../../session/session"
-import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
-import copy from "@obsidion/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
+import { withdrawalFailureText } from "@zkmoney/wallet-features/withdraw/withdrawalFailure"
+import copy from "@zkmoney/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
 import styles from "./SavingsMoveDetailModal.module.css"
 
 /**

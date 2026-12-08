@@ -1,4 +1,4 @@
-import { createPace } from "@obsidion/core/cadence"
+import { createPace } from "@zkmoney/core/cadence"
 import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/memoryBackend"
 import { openDatabase } from "../../../src/engine/store/database"
 // @vitest-environment node
@@ -9,7 +9,7 @@ import type {
   ObsidionWallet,
   TokenService,
   WalletBalances,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { createCatchUp } from "../../../src/engine/store/catchUp"
 import { seededActivity } from "../../utils/transferFixture"

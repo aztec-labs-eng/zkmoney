@@ -6,8 +6,8 @@
  * the right `parentId`.
  */
 
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
-import type { ServiceBase } from "@obsidion/sdk"
+import { bestEffort, bestEffortSync } from "@zkmoney/core/errors"
+import type { ServiceBase } from "@zkmoney/sdk"
 import type { Profiler } from "./index"
 import { findAncestorSpan } from "./context"
 import type { Profiled } from "./types"
@@ -256,7 +256,7 @@ function wrapTeeSigner<T extends object>(signer: T, profiler: Profiler): T {
  */
 export async function installTeeInterceptor(profiler: Profiler): Promise<() => void> {
   const install = async (): Promise<() => void> => {
-    const sdk = await import("@obsidion/sdk")
+    const sdk = await import("@zkmoney/sdk")
     const proto: { setTeeSigner: Profiled<ServiceBase["setTeeSigner"]> } | undefined =
       sdk.ServiceBase?.prototype
     if (!proto || typeof proto.setTeeSigner !== "function" || proto.setTeeSigner.__profiled) {

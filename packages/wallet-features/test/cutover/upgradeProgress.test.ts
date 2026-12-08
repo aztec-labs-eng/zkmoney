@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { MetadataMigrationPhase } from "@obsidion/front-core/headless"
+import type { MetadataMigrationPhase } from "@zkmoney/front-core/headless"
 import { queueProgress, upgradeSteps } from "../../src/cutover/upgradeProgress"
 
 const run = (phase: MetadataMigrationPhase) => ({ phase })

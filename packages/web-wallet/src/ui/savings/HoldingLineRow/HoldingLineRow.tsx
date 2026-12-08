@@ -1,13 +1,13 @@
-import { ComingSoonPill, HoldingRow, RatePill } from "@obsidion/web-ds"
+import { ComingSoonPill, HoldingRow, RatePill } from "@zkmoney/design-system"
 import { fmt } from "../../../lib/fmt"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { ICONS } from "../../parts/CoinIcon/coinIcons"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
 import coin from "../../../assets/deposit/coin.svg"
-import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
-import type { HoldingRowView } from "@obsidion/front-core"
+import { apyPercent } from "@zkmoney/wallet-features/flows/savings/apyPercent"
+import type { HoldingRowView } from "@zkmoney/front-core"
 import type { HoldingWords } from "../../../config/env"
-import copy from "@obsidion/wallet-features/savings/HoldingLineRow/HoldingLineRow.copy"
+import copy from "@zkmoney/wallet-features/savings/HoldingLineRow/HoldingLineRow.copy"
 
 export const COIN = 40
 

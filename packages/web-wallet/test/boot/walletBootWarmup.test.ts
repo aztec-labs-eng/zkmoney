@@ -11,12 +11,12 @@ const h = vi.hoisted(() => ({
   getHardcodedArtifact: vi.fn(async (_name: string) => ({})),
 }))
 vi.mock("../../src/platform/barretenberg", () => ({ warmSyncBackend: h.warmSyncBackend })) // debt-check-ignore: the test counts the boot's warm-up calls; a real warm-up loads bb.js's wasm
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   getHardcodedArtifact: h.getHardcodedArtifact,
 }))
 
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "@zkmoney/front-core"
 import { warmBoot as warm } from "../../src/bootWarmup"
 
 const origin = { check: h.originWasFresh, fresh: memoryStore<boolean | undefined>(undefined) }

@@ -1,6 +1,6 @@
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { readOxideTokenImmutables, type OxideTokenImmutables } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
+import { readOxideTokenImmutables, type OxideTokenImmutables } from "@zkmoney/sdk"
 import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { WalletError } from "../engine/errors"
 

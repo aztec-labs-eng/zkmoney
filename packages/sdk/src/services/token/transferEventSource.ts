@@ -11,7 +11,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
+import { OxideTokenContract, type Transfer as TransferEvent } from "@zkmoney/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { PrivateEvent } from "@aztec-labs/aztec.js/wallet"
 import {
@@ -19,7 +19,7 @@ import {
   type PaylinkCreatedMeta,
   type PaylinkPayoutMeta,
 } from "./transferMeta.js"
-import type { ContractService } from "@obsidion/contracts"
+import type { ContractService } from "@zkmoney/contracts"
 import {
   escrowInstancesForKnownClasses,
   paylinkEscrowInstance,

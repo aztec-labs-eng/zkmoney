@@ -1,5 +1,5 @@
-import { Icon } from "@obsidion/web-ds"
-import copy from "@obsidion/wallet-features/activity/OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice.copy"
+import { Icon } from "@zkmoney/design-system"
+import copy from "@zkmoney/wallet-features/activity/OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice.copy"
 
 /** This browser's withdrawals from old versions are hidden because their saved records didn't read. */
 export function OldVersionWithdrawalsNotice({ retry }: { retry: () => void }) {

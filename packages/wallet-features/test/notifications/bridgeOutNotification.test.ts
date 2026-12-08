@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { tokenFigure } from "../../src/format"
-import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core/headless"
+import type { NotificationEntry, WithdrawalRecord } from "@zkmoney/front-core/headless"
 import { notificationText, type BridgeChains } from "../../src/flows/notifications/notificationText"
 
 const bridge: BridgeChains = { chains: [{ chainId: 8453, name: "Base" }] }

@@ -1,4 +1,4 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -16,7 +16,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import type { Network } from "@obsidion/sdk"
+import type { Network } from "@zkmoney/sdk"
 import {
   type AddressScreener,
   allowanceCovers,
@@ -80,7 +80,7 @@ import {
   type Write,
   type PageChainCore,
   paylinkWindowRevert,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import {
   RAIL_REGISTERED,
   RAIL_VOUCHER,
@@ -103,7 +103,7 @@ import {
   type TokenService,
   type TxHashCallback,
   type WithdrawalOptions,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import {
   DEFAULT_CONTRACTS,
   PAYLINK_GRACE_PERIOD_SECONDS,
@@ -111,8 +111,8 @@ import {
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
   WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/core/constants"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import {
   runBackgroundOperation,

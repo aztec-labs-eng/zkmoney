@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
-import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { encodeExecuteBatch, type WebAuthnAuthArg } from "@obsidion/l1-contracts/account.js"
+import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@zkmoney/l1-contracts/entrypoint.js"
+import { depositPayoutTokenFor } from "@zkmoney/l1-contracts/deposit_tokens.js"
+import { encodeExecuteBatch, type WebAuthnAuthArg } from "@zkmoney/l1-contracts/account.js"
 import {
   encodeSetUserRecord,
   type UserRecordArg,
-} from "@obsidion/l1-contracts/account_metadata_registry.js"
-import { recordUpdateCalls } from "@obsidion/app-client/record_update.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
+} from "@zkmoney/l1-contracts/account_metadata_registry.js"
+import { recordUpdateCalls } from "@zkmoney/app-client/record_update.js"
+import { L1OperationCondition } from "@zkmoney/l1-contracts/l1_operation_calldata.js"
 import { zeroHash, type Address, type Hex, type PublicClient } from "viem"
 import {
   checkRecordUpdate,

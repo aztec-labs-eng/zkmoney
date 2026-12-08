@@ -1,9 +1,9 @@
 import type { ReactNode } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@zkmoney/design-system"
 import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { Modal } from "../../parts/Modal"
-import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
-import copy from "@obsidion/wallet-features/deposit/DepositPrivacyDisclaimer/DepositPrivacyDisclaimer.copy"
+import depositCopy from "@zkmoney/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+import copy from "@zkmoney/wallet-features/deposit/DepositPrivacyDisclaimer/DepositPrivacyDisclaimer.copy"
 import styles from "./DepositPrivacyDisclaimer.module.css"
 
 /** The one rule of a private deposit, shown before an address is handed out. */

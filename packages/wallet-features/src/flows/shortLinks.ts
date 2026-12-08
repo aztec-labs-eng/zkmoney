@@ -1,6 +1,6 @@
-import { Network } from "@obsidion/core/constants"
-import type { LinkOrigins } from "@obsidion/front-core/headless"
-import { decodePaylinkInline, encodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import { Network } from "@zkmoney/core/constants"
+import type { LinkOrigins } from "@zkmoney/front-core/headless"
+import { decodePaylinkInline, encodeLinkFragment, LinkKind } from "@zkmoney/sdk"
 
 /** The zk.money apex for this network, once it routes short links. */
 function apex(links: LinkOrigins, network: Network): string | undefined {

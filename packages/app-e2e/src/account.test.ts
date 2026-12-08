@@ -12,9 +12,9 @@ import {
   predictAccountAddress,
   predictAccountAddressLocally,
   signK1UserOpHash,
-} from '@obsidion/l1-contracts/account.js';
-import { deployOxideAccountFactory } from '@obsidion/l1-contracts/deploy/deploy_oxide_account_factory.js';
-import { deployOxidePaymaster } from '@obsidion/l1-contracts/deploy/deploy_oxide_paymaster.js';
+} from '@zkmoney/l1-contracts/account.js';
+import { deployOxideAccountFactory } from '@zkmoney/l1-contracts/deploy/deploy_oxide_account_factory.js';
+import { deployOxidePaymaster } from '@zkmoney/l1-contracts/deploy/deploy_oxide_paymaster.js';
 import {
   CANONICAL_ENTRY_POINT_V08,
   type PackedUserOperation,
@@ -22,14 +22,14 @@ import {
   getAccountNonce,
   getUserOpHash,
   handleOps,
-} from '@obsidion/l1-contracts/entrypoint.js';
+} from '@zkmoney/l1-contracts/entrypoint.js';
 import {
   encodeOxidePaymasterData,
   fundPaymaster,
   getPaymasterDeposit,
   getPaymasterHash,
   packPaymasterAndData,
-} from '@obsidion/l1-contracts/paymaster.js';
+} from '@zkmoney/l1-contracts/paymaster.js';
 import {
   type Address,
   type Hex,

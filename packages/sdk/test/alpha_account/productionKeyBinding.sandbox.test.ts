@@ -21,7 +21,7 @@ import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/Spon
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createPXE, getPXEConfig } from "@aztec-labs/pxe/server"
-import type { ContractName } from "@obsidion/contracts"
+import type { ContractName } from "@zkmoney/contracts"
 import {
   ContractService,
   DEFAULT_CONTRACTS,

@@ -1,12 +1,12 @@
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@zkmoney/core/errors"
 import {
   upgradeApprovals,
   type MigrationQueueJob,
-} from "@obsidion/wallet-features/flows/migration/runMigrationQueue"
+} from "@zkmoney/wallet-features/flows/migration/runMigrationQueue"
 import {
   backgroundSend,
   runGatedMigrationQueue,
-} from "@obsidion/wallet-features/flows/migration/gatedMigration"
+} from "@zkmoney/wallet-features/flows/migration/gatedMigration"
 import { sinceLoad } from "../../../platform/wallClock"
 import { Modal } from "../../parts/Modal"
 import { ReloadPrompt } from "../../shell/ReloadPrompt/ReloadPrompt"
@@ -41,24 +41,24 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
-} from "@obsidion/front-core"
-import { useStore, useResource } from "@obsidion/front-core/react"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/front-core"
+import { useStore, useResource } from "@zkmoney/front-core/react"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import {
   PaylinkService,
   TokenService,
   type MigrationSourceQuote,
   type ObsidionAccount,
   type ObsidionWallet,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import {
   ConfirmationSheetDetailRow,
   GradientText,
   PrimaryGradientButton,
   TopNavIconButton,
-} from "@obsidion/web-ds"
+} from "@zkmoney/design-system"
 import { formatUnits, type Address } from "viem"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { useAnalytics } from "../../../lib/analytics"
@@ -68,37 +68,37 @@ import {
   reportMigrationPrompted,
   reportMigrationStart,
   useMigrationFunnel,
-} from "@obsidion/wallet-features/flows/migration/useMigrationFunnel"
+} from "@zkmoney/wallet-features/flows/migration/useMigrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
-import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
+import type { HistoricResidualSummary } from "@zkmoney/wallet-features/flows/migration/historicResiduals"
 import {
   migrationFeatureListed,
   probeAccountResiduals,
   reconcilePendingPaylinks,
   type ResidualDestination,
-} from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
+} from "@zkmoney/wallet-features/flows/migration/probeAccountResiduals"
 import {
   FREEZE_POLL_MS,
   watchForFeature,
   watchForFreeze,
-} from "@obsidion/wallet-features/flows/migration/freezeWatch"
+} from "@zkmoney/wallet-features/flows/migration/freezeWatch"
 import {
   itemNote,
   lockedUntil,
   money,
-} from "@obsidion/wallet-features/flows/migration/residualNotes"
+} from "@zkmoney/wallet-features/flows/migration/residualNotes"
 import { useSession, useOpenSession } from "../../../session/session"
-import { runListedOperation } from "@obsidion/wallet-features/operations/operations"
+import { runListedOperation } from "@zkmoney/wallet-features/operations/operations"
 import {
   useCurrentOperation,
   useLeavingLosesTransaction,
   useReloadAsked,
   useUserFlowActive,
-} from "@obsidion/wallet-features/flows/operations/useOperations"
-import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { upgradeVerdict } from "@obsidion/wallet-features/actionGate"
-import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
+} from "@zkmoney/wallet-features/flows/operations/useOperations"
+import { flowCancelled } from "@zkmoney/wallet-features/operations/flowCancelled"
+import { upgradeVerdict } from "@zkmoney/wallet-features/actionGate"
+import { busyLabelOf } from "@zkmoney/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
@@ -106,8 +106,8 @@ import {
   beforeApproval,
   grantApproval,
   resetApprovals,
-} from "@obsidion/wallet-features/flows/migration/approvalGate"
-import { useApprovalAsk } from "@obsidion/wallet-features/flows/migration/useApprovalAsk"
+} from "@zkmoney/wallet-features/flows/migration/approvalGate"
+import { useApprovalAsk } from "@zkmoney/wallet-features/flows/migration/useApprovalAsk"
 import {
   UpgradeChoose,
   UpgradeDone,
@@ -123,14 +123,14 @@ import {
   errorCopy,
   upgradeDoneCopy,
   upgradingCopy,
-} from "@obsidion/wallet-features/cutover/cutoverCopy"
-import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
+} from "@zkmoney/wallet-features/cutover/cutoverCopy"
+import { useNetworkReady } from "@zkmoney/wallet-features/flows/cutover/useNetworkReady"
 import { notifyIfArmed } from "../../../platform/notify"
 import {
   queueProgress,
   upgradeProgress,
   upgradeSteps,
-} from "@obsidion/wallet-features/cutover/upgradeProgress"
+} from "@zkmoney/wallet-features/cutover/upgradeProgress"
 import { useBackGuard } from "../../../platform/backGuard"
 import { useHaltReport } from "../haltReport"
 import {
@@ -146,29 +146,29 @@ import {
   upgradeStopReason,
   upgradeStopText,
   upgradeWaitText,
-} from "@obsidion/wallet-features/migration/upgradeCopy"
+} from "@zkmoney/wallet-features/migration/upgradeCopy"
 import "../migration.css"
 import { sourceChainOpener } from "../../../platform/sourceChain"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
-} from "@obsidion/wallet-features/flows/migration/createWebMetadataMigration"
+} from "@zkmoney/wallet-features/flows/migration/createWebMetadataMigration"
 import {
   migrationDialogReason,
   useMigrationDialogRequest,
   type MigrationDialogReason,
-} from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
-import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
+} from "@zkmoney/wallet-features/flows/migration/useMigrationDialog"
+import { setUpgradeStatus } from "@zkmoney/wallet-features/flows/migration/upgradeStatus"
+import type { UpgradeState } from "@zkmoney/wallet-features/migration/upgradeState"
 import {
   oldVersionWithdrawals,
   setWithdrawableSources,
-} from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
+} from "@zkmoney/wallet-features/flows/migration/oldVersionWithdraw"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
-} from "@obsidion/wallet-features/flows/registration/useSponsoredRailPending"
+} from "@zkmoney/wallet-features/flows/registration/useSponsoredRailPending"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
@@ -177,19 +177,19 @@ import {
   releaseOldHoldingsWait,
   setOldVersionDestinations,
   upgradeMovedFunds,
-} from "@obsidion/wallet-features/flows/migration/oldVersionBalance"
-import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
+} from "@zkmoney/wallet-features/flows/migration/oldVersionBalance"
+import { useOldVersionHoldings } from "@zkmoney/wallet-features/flows/migration/useOldVersionHoldings"
 import {
   accountCurrent,
   acquireUpgradeLock,
   checkUpgradeLock,
   releaseUpgradeLock,
-} from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { useRecordState } from "@obsidion/wallet-features/flows/migration/useRecordState"
-import { useUpgradeLock } from "@obsidion/wallet-features/flows/migration/useUpgradeLock"
-import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
+} from "@zkmoney/wallet-features/flows/migration/upgradeLock"
+import { useRecordState } from "@zkmoney/wallet-features/flows/migration/useRecordState"
+import { useUpgradeLock } from "@zkmoney/wallet-features/flows/migration/useUpgradeLock"
+import { savingsTotal, sharePriceAt } from "@zkmoney/front-core"
 import styles from "./MigrationDetectionMount.module.css"
-import copy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import copy from "@zkmoney/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
 
 /** The probe of old versions waits for the v6 balance. */

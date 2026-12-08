@@ -22,8 +22,8 @@ import {
   type PortalCapacityKey,
   type SipaDeposit,
   type SipaDepositEvent,
-} from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+} from "@zkmoney/front-core"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { testQuery } from "../../../support/query"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -45,13 +45,13 @@ const FEE = 10n
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
-  await import("@obsidion/sdk")
+  await import("@zkmoney/sdk")
 const { selfSweepDeposit, sweepDeployArgs, sweepManifestFrom, isSweepRefusal } = await import(
-  "@obsidion/front-core"
+  "@zkmoney/front-core"
 )
-const { sweepChannel } = await import("@obsidion/wallet-features/flows/sipa/selfSweep")
+const { sweepChannel } = await import("@zkmoney/wallet-features/flows/sipa/selfSweep")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
-const { STUCK_SWEEP_MS } = await import("@obsidion/front-core")
+const { STUCK_SWEEP_MS } = await import("@zkmoney/front-core")
 
 /** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
 const depositIntent = buildDepositIntent({ implementation: IMPL, recipientCommitment: COMMITMENT })

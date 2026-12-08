@@ -12,7 +12,7 @@ import {
   type Transfers,
   type WithdrawalRecord,
   type Withdrawals,
-} from "@obsidion/front-core"
+} from "@zkmoney/front-core"
 import { contactActivity } from "../../src/flows/feedSources"
 
 const set = <R>(records: R[], loaded = true) => ({ records, loaded, failed: false })

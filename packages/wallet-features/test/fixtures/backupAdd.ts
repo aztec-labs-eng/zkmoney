@@ -3,7 +3,7 @@ import {
   fundingLocalId,
   type BackupRotationRecord,
   type BackupRotationStored,
-} from "@obsidion/front-core/headless"
+} from "@zkmoney/front-core/headless"
 import type { BackupScreenPasskey } from "../../src/flows/backupPasskey/backupScreen"
 
 type Hex = `0x${string}`

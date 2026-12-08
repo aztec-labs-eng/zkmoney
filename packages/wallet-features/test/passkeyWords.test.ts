@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@obsidion/core/errors"
+import type { ErrorCode } from "@zkmoney/core/errors"
 import { describe, expect, it } from "vitest"
 import { codeCopy } from "../src/errorCatalog"
 import { backupRefusals, managerNames, passkey, unnamedProvider } from "../src/errorCatalog.copy"

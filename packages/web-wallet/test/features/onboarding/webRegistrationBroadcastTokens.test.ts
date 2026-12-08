@@ -6,10 +6,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 import type { Address } from "viem"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { Network } from "@obsidion/core/constants"
-import { deploymentOfTuples, type OxideDeploymentTable } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@zkmoney/l1-contracts/deposit_tokens.js"
+import { Network } from "@zkmoney/core/constants"
+import { deploymentOfTuples, type OxideDeploymentTable } from "@zkmoney/core/oxide"
+import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 const MANIFEST_TOKEN = `0x${"d4".repeat(20)}` as Address
@@ -80,8 +80,8 @@ const {
   sipaDeploymentTable: vi.fn(),
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@zkmoney/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zkmoney/sdk")>()),
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
   buildClaimSponsorPayload: async () => ({}),
@@ -92,10 +92,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ensureContractRegisteredInPXE: async () => {},
 }))
 
-import { OxideSipaIntent } from "@obsidion/sdk"
+import { OxideSipaIntent } from "@zkmoney/sdk"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
-import { createRegistrationBroadcaster } from "@obsidion/front-core"
+import { createRegistrationBroadcaster } from "@zkmoney/front-core"
 
 const PAYLOAD = {
   sipaAddress: `0x${"9f".repeat(20)}`,

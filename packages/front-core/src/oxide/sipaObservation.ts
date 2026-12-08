@@ -12,9 +12,9 @@ import {
   readTokenTransfers,
   type PortalDeposit,
   type TokenTransfer,
-} from "@obsidion/sdk"
+} from "@zkmoney/sdk"
 import { logger } from "../utils/logger"
-import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@zkmoney/core/errors"
 
 /** One SIPA address to observe. */
 export interface SipaSubject {

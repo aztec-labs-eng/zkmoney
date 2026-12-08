@@ -8,7 +8,7 @@ import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import {
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,
-} from "@obsidion/wallet-features/withdraw/withdrawAssets"
+} from "@zkmoney/wallet-features/withdraw/withdrawAssets"
 
 const RECEIVE_ASSET_ICONS: Readonly<Record<WithdrawalReceiveAsset, string>> = {
   DAI: daiIcon,
