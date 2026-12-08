@@ -4,7 +4,7 @@ import {
   holdArrival,
   permittedAccount,
   selectSipaDeposit,
-  verifiedReadiness,
+  verifiedTakesUntil,
   type DepositDisplayFacts,
   type DepositQuoteRail,
   type QueryState,
@@ -169,9 +169,9 @@ export function selectVerifiedWaiting(rail: DepositRail): string | undefined {
 
 /**
  * What the sheet says of verified `address` at `now`, ms. While it takes deposits: the most one
- * credits, its `ceiling` in base units of a coin of `decimals`, and its deadline, which
- * `formatDate` words from Unix seconds. Once it stops: that it has. Unset for an address that is
- * not verified, and while its ceiling is unread.
+ * credits, its `ceiling` in base units of a coin of `decimals`, and the last moment it takes them
+ * (`verifiedTakesUntil`), which `formatDate` words from Unix seconds. Once it stops: that it has.
+ * Unset for an address that is not verified, and while its ceiling is unread.
  */
 export function selectVerifiedLimitLine(
   records: Pick<RecordSet<SipaDeposit>, "records">,
@@ -182,9 +182,9 @@ export function selectVerifiedLimitLine(
 ): string | undefined {
   const record = selectSipaDeposit(records, address)
   if (!record?.verified) return undefined
-  const readiness = verifiedReadiness(record, now)
-  if (readiness.status !== "ready") return sheetCopy.verified.lapsed
+  const until = verifiedTakesUntil(record, now)
+  if (until === undefined) return sheetCopy.verified.lapsed
   if (!ceiling) return undefined
   const limit = formatPublicLimit(formatUnits(ceiling.atomic, ceiling.decimals))
-  return fmt(sheetCopy.verified.limitUntil, { limit, date: formatDate(readiness.deadline) })
+  return fmt(sheetCopy.verified.limitUntil, { limit, date: formatDate(until) })
 }
