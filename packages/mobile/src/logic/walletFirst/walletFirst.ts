@@ -60,6 +60,11 @@ export type WalletSheet =
     }
   /** The passkey opens no wallet. */
   | { kind: "noWallet"; tag?: string; failure: EngineFailure }
+  /**
+   * The passkey's account is still on the previous version of zk.money: the person logs in on the
+   * web wallet at `webWallet`, which upgrades it, then logs in here again.
+   */
+  | { kind: "notUpgraded"; webWallet: string }
   /** The phone remembers no account: log in, or create one. */
   | { kind: "firstRun"; closed: boolean; failure?: EngineFailure }
   /** The phone has no zk.money passkey to offer. Only Android says so. */
@@ -153,6 +158,7 @@ function sheetFor(
   unlock: KeptMissed | undefined,
 ): WalletSheet {
   const last = remembered[0]
+  if (error?.kind === "notUpgraded") return { kind: "notUpgraded", webWallet: error.webWallet }
   if (error?.kind === "noWallet") {
     return { kind: "noWallet", ...(last && { tag: last.tag }), failure: error.failure }
   }

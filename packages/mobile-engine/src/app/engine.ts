@@ -70,6 +70,7 @@ import type { PaymentStage } from "./paymentStage"
 import type { Payments } from "./payments"
 import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
+import { upgradesAt } from "./signIn"
 import type { PageScanReading } from "./scan"
 import type { MobilePage } from "./session"
 import type { AccountNotifications } from "./notifications"
@@ -213,7 +214,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 26
+const PROTOCOL: ProtocolVersion = 27
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -252,12 +253,16 @@ function keptAccount(params: unknown): KeptAccount {
 // The scan rewrites an equal balance each pass, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
-const failureOf = (e: unknown): EngineFailure => ({
-  ...toFailure(e),
-  ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
-  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
-  ...(unreachable(e) && { unreachable: true as const }),
-})
+const failureOf = (e: unknown): EngineFailure => {
+  const webWallet = upgradesAt(e)
+  return {
+    ...toFailure(e),
+    ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+    ...(passkeyWritten(e) && { passkeyWritten: true as const }),
+    ...(unreachable(e) && { unreachable: true as const }),
+    ...(webWallet && { notUpgraded: { webWallet } }),
+  }
+}
 
 /** Why a paylink's cancel moved nothing, as wallet-features' recovery reverts say it. */
 const cancelRefusal = (e: unknown): EngineFailure["linkCancel"] =>
@@ -302,7 +307,8 @@ export function createEngine(deps: EngineDeps): Engine {
       failure.code === "aborted" ||
       failure.refusal ||
       failure.unreachable ||
-      failure.linkCancel
+      failure.linkCancel ||
+      failure.notUpgraded
     )
       return failure
     let id = reportIds.get(e)

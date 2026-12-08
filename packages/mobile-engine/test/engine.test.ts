@@ -230,7 +230,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 26, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 27, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -538,6 +538,28 @@ describe("engine account", () => {
     expect(await page.request("signIn", SIGN_IN)).toEqual({
       ok: false,
       failure: { code: "timeout", detail: expect.any(String), unreachable: true },
+    })
+  })
+
+  it("sends a passkey whose account hasn't upgraded to the web wallet, as no fault to report", async () => {
+    const notUpgraded = new WalletError(
+      "identity.unverified",
+      "the account is on rollup 4248422647",
+      {
+        data: { webWallet: "https://wallet.zk.test", rollupVersion: "4248422647" },
+      },
+    )
+    const page = (open = running(() =>
+      Promise.resolve(booted({ find: () => Promise.reject(notUpgraded) })),
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual({
+      ok: false,
+      failure: {
+        code: "identity.unverified",
+        detail: expect.any(String),
+        notUpgraded: { webWallet: "https://wallet.zk.test" },
+      },
     })
   })
 
