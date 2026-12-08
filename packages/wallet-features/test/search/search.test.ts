@@ -117,6 +117,14 @@ describe("searchResults", () => {
     expect(find("deposits").intent).toBeUndefined()
   })
 
+  it("keeps the activity a typed deposit or paylink also matches", () => {
+    expect(rows("deposit 5")).toEqual(["c"])
+    const link = { id: "f", ts: at(10, 24), title: "Rent", note: "paylink", amount: "-$20.00" }
+    const found = searchResults("paylink 20", { people, activity: [...activity, link] }, NOW)
+    expect(found.intent).toEqual({ kind: "paylink", amount: "20" })
+    expect(found.activity.map(({ id }) => id)).toEqual(["f"])
+  })
+
   it("reads a typed paylink by its amount alone", () => {
     expect(find("paylink $20")).toEqual({
       intent: { kind: "paylink", amount: "20" },

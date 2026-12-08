@@ -75,10 +75,21 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   const q = fold(query).trim().replace(/\s+/g, " ")
   if (!q) return { people: [], activity: [], actions: [...START] }
   if (linkLike(q)) return { people: [], activity: [], actions: [] }
+  // A deposit or paylink typed may also name one in the activity, so its matches stay listed.
   const deposit = depositOf(q)
   // A token typed after "deposit" may name none, so Add money stays offered under its rows.
-  if (deposit) return { intent: deposit, people: [], activity: [], actions: ["addMoney"] }
+  if (deposit) {
+    return {
+      intent: deposit,
+      people: [],
+      activity: matchActivity(activity, q, now),
+      actions: ["addMoney"],
+    }
+  }
   const intent = intentOf(q)
+  if (intent?.kind === "paylink") {
+    return { intent, people: [], activity: matchActivity(activity, q, now), actions: [] }
+  }
   if (intent) return { intent, people: peopleNamed(intent, people), activity: [], actions: [] }
   const actions = Object.keys(copy.actions) as SearchAction[]
   return {
