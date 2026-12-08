@@ -137,7 +137,6 @@ const config: Config = {
           position: "left",
           activeBaseRegex: "^/(docs|privacy-policy|terms)",
         },
-        { href: downloadHref, label: "Download", position: "right" },
         { type: "search", position: "right" },
       ],
     },
