@@ -47,13 +47,16 @@ import {
 import {
   back,
   backAction,
+  isBarTab,
   stackOf,
+  type BarTab,
   type Opener,
   type Tab,
   type Where,
 } from "../../logic/stack/stack"
 import { walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
+import { AccountsScreen } from "../AccountsScreen/AccountsScreen"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
 import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
@@ -180,6 +183,8 @@ export function Root({
   const [signUp, setSignUp] = useState<SignUp>()
   /** The person closed the first-run sheet, and looks at Wallet with no account. */
   const [guest, setGuest] = useState(false)
+  /** The tab the bar shows. The app opens on Wallet, which holds the way in and the payment notices. */
+  const [bar, setBar] = useState<BarTab>("wallet")
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact or saved wallet page open over the tab, if any. */
   const [over, setOver] = useState<Over>()
@@ -271,6 +276,7 @@ export function Root({
 
   /** A sign-in or a sign-up opens its account on Wallet with nothing over it. */
   const toWallet = () => {
+    setBar("wallet")
     setTab("wallet")
     setOver(undefined)
     if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
@@ -413,6 +419,12 @@ export function Root({
     const out = afterSignOut(await engine.request("signOut", null))
     if (lost && out.leaving) engine.forgetRemembered(lost)
     setSignOut(out)
+    // The way in draws on Wallet, whichever tab the account signed out from.
+    if (out.leaving) {
+      setBar("wallet")
+      setTab("wallet")
+      setOver(undefined)
+    }
   }
 
   /** A remembered account, chosen on the log-in sheet: Face ID for the one the phone kept, else its passkey. */
@@ -461,7 +473,9 @@ export function Root({
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
+  /** Opens a tab's own page, or a page over the open tab's. */
   const open = (next: Tab) => {
+    if (isBarTab(next)) setBar(next)
     setTab(next)
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
@@ -501,7 +515,7 @@ export function Root({
   const askedLine =
     asked &&
     account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
-  const where: Where = { tab, contactsFrom, person: !!over }
+  const where: Where = { bar, tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /** Leaves the open page for the one under it. */
   const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab))
@@ -804,6 +818,19 @@ export function Root({
             )
           ) : (
             <>
+              {holds === "accounts" && (
+                <AccountsScreen
+                  account={account}
+                  hidden={hidden}
+                  onHide={onHide}
+                  guest={page.guest}
+                  receive={page.receive}
+                  send={page.send}
+                  onReceive={onReceive}
+                  onSend={() => openSheet({ kind: "send" })}
+                  onWallet={() => open("wallet")}
+                />
+              )}
               {holds === "wallet" && (
                 <HomeScreen
                   account={account}
@@ -861,7 +888,7 @@ export function Root({
                   activity={account?.activity}
                   limit={shown}
                   onOpen={openDetail}
-                  onBack={() => open("wallet")}
+                  onBack={() => open(bar)}
                 />
               )}
               {holds === "send" && account && (
@@ -869,7 +896,7 @@ export function Root({
                   key={sendQuery}
                   engine={engine}
                   account={account}
-                  onBack={() => open("wallet")}
+                  onBack={() => open(bar)}
                   onPaylink={() => pay({ kind: "link" })}
                   onPick={(tag) => pay({ kind: "tag", tag })}
                   onAll={openContacts}
@@ -880,7 +907,7 @@ export function Root({
                 <WithdrawScreen
                   engine={engine}
                   l1Wallets={account.contacts?.l1Wallets ?? []}
-                  onBack={() => open("wallet")}
+                  onBack={() => open(bar)}
                   onSend={(address) => pay({ kind: "address", address })}
                   onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
                 />
@@ -891,7 +918,7 @@ export function Root({
                   engine={engine}
                   account={account}
                   initialAmount={requestAmount}
-                  onBack={() => open("wallet")}
+                  onBack={() => open(bar)}
                 />
               )}
               {holds === "addFunds" && account && (
@@ -901,7 +928,7 @@ export function Root({
                     setDepositToken(token)
                     open("deposit")
                   }}
-                  onBack={() => open("wallet")}
+                  onBack={() => open(bar)}
                   testNetwork={testNetworkName(state?.network)}
                 />
               )}
@@ -941,7 +968,7 @@ export function Root({
                     void engine.request("notificationsAction", { action: "dismissRequest", id })
                   }
                   onClear={() => void engine.request("notificationsAction", { action: "clear" })}
-                  onBack={() => open("wallet")}
+                  onBack={() => open(bar)}
                 />
               )}
               {holds === "settings" && account && (
@@ -960,7 +987,7 @@ export function Root({
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}
-                  onBack={() => open("wallet")}
+                  onBack={() => open(bar)}
                 />
               )}
               {holds === "contacts" && account && (
