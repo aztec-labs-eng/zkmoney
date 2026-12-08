@@ -7,6 +7,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { SipaDeposit, SIPASweep } from "../engine/deposits/sipaDeposits"
+import type { VerifiedRoutes } from "../engine/verified/verifiedRoutes"
 import { depositTokenRoutes } from "./depositTokenRoutes"
 import type { SipaFundingToken } from "./sipaFunding"
 import { sipaIntentName, sipaRecordIntent } from "./sipaRoute"
@@ -72,6 +73,34 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 
 export function sipaRowByPortal(rows: readonly SipaRow[], portal: string): SipaRow | undefined {
   return rows.find((row) => sameAddress(row.portal, portal))
+}
+
+/** A SIPA set's tuple and the rows its sweeps settle on. */
+export interface SipaSetRows {
+  tuple: OxideEnvTuple
+  rows: readonly SipaRow[]
+}
+
+/**
+ * The verified SIPA set: the pinned tuple with the verified factory as its only factory, on the
+ * deployment's own table, so a verified address derives under that factory alone.
+ */
+export function verifiedSipaSet(
+  tuple: OxideEnvTuple,
+  route: Pick<VerifiedRoutes, "sipaFactory" | "depositImplementation" | "forwardingTable">,
+): OxideEnvTuple {
+  return {
+    ...tuple,
+    sipaFactory: undefined,
+    registrationSIPAFactory: undefined,
+    addPasskeySIPAFactory: undefined,
+    registrationSIPAImplementation: undefined,
+    addPasskeySIPAImplementation: undefined,
+    priorSipaGenerations: undefined,
+    depositSIPAFactory: route.sipaFactory,
+    depositSIPAImplementation: route.depositImplementation,
+    forwardingTable: route.forwardingTable,
+  }
 }
 
 /** The row of the bridge whose L2 token is `l2Token`. */

@@ -108,6 +108,17 @@ describe("readDeploymentTable", () => {
     expect(table.rows[0]!.intents).toEqual({ deposit: { sweepTip: 2n, beneficiaryFee: 0n } })
   })
 
+  it("reads a deposit-only set's table, which keys no row for another intent", async () => {
+    const table = await readDeploymentTable(
+      client({ [DAI]: { [DEPOSIT]: [DAI_PORTAL, 0n, 2n] } }),
+      { ...twoBridges, sipaGeneration: { depositSIPAFactory: DEPOSIT, forwardingTable: TABLE } },
+    )
+
+    expect(table.rows.map((row) => [row.bridge.key, row.intents])).toEqual([
+      ["dai", { deposit: { sweepTip: 2n, beneficiaryFee: 0n } }],
+    ])
+  })
+
   it("leaves out a bridge the table lists for no intent", async () => {
     const table = await readDeploymentTable(
       client({ [DAI]: { [DEPOSIT]: [DAI_PORTAL, 0n, 2n] } }),

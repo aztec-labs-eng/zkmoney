@@ -12,6 +12,7 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   predictAccountAddressLocally,
+  readDeploymentTable,
   sipaNullifierHidingKey,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -24,12 +25,20 @@ import {
 import { keyedService, service, type KeyedService, type Service } from "../runtime/service"
 import { readResolverDeployments, type ResolverDeployment } from "../../oxide/resolverPayments"
 import { setupSipaDiscovery } from "../../oxide/sipaDiscovery"
-import { sipaRowFundingTokens, sipaRows, type SipaRow } from "../../oxide/sipaRows"
+import {
+  sipaRowFundingTokens,
+  sipaRows,
+  verifiedSipaSet,
+  type SipaRow,
+  type SipaSetRows,
+} from "../../oxide/sipaRows"
 import type { QueryFactory } from "../runtime/query"
 import { tokenMetadata } from "./depositTokens"
 import { WalletError } from "../errors"
 import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
+import { selectVerifiedRoutes } from "../verified/verifiedRoutes"
+import type { VerifiedPage } from "../verified/verifiedCredential"
 
 /** What the rail reads of the page. */
 export interface SipaRailPage {
@@ -50,6 +59,36 @@ export async function pinnedToken(
 export async function railRows({ config, chain }: SipaRailPage): Promise<SipaRow[]> {
   const table = await chain.deploymentTable.read()
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
+}
+
+/**
+ * The verified SIPA set over the pinned `tuple`, and the rows its sweeps settle on: the deployment's
+ * own table's row for the token, keyed by the verified factory. Undefined while no bridge takes
+ * verified deposits or the table routes no token for that factory.
+ */
+export async function verifiedRail(
+  page: SipaRailPage & Pick<VerifiedPage, "config">,
+  tuple: OxideEnvTuple,
+): Promise<SipaSetRows | undefined> {
+  const { deployment } = await page.chain.oxideDeployment.read()
+  const route = selectVerifiedRoutes(deployment, page.config.features.verifiedDeposits)
+  if (!route) return undefined
+  const table = await readDeploymentTable(l1PublicClient(page.config), {
+    ...deployment,
+    sipaGeneration: {
+      depositSIPAFactory: route.sipaFactory,
+      depositSIPAImplementation: route.depositImplementation,
+      forwardingTable: route.forwardingTable,
+    },
+    bridges: [route.bridge],
+  })
+  const rows = await sipaRows(table, page.config.l1ChainId, (token) => tokenMetadata(page, token))
+  if (!rows.length) return undefined
+  // A verified SIPA swaps nothing.
+  return {
+    tuple: verifiedSipaSet(tuple, route),
+    rows: rows.map((row) => ({ ...row, swapped: [] })),
+  }
 }
 
 /** The unlocked account's keys the rail derives, observes and claims with. */
