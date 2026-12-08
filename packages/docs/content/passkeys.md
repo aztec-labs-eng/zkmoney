@@ -147,7 +147,7 @@ To delete it, follow your passkey manager's help:
 
 ### <span id="not-offered"></span>The browser does not offer your passkey, or says "Passkey not on this device"
 
-Passkeys work the same way on every site, so check the usual causes first:
+These are the most common causes, with a fix for each:
 
 - **Your passkey is on your phone.** Choose the QR code option, or **Use a different device**, and
   scan the code with your phone. Turn on Bluetooth on both devices. If you close the QR code window
