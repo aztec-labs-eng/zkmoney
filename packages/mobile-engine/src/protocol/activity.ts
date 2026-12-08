@@ -1,4 +1,5 @@
 /** The account's activity: every movement of its funds. */
+import type { SavingsMoveState } from "./savings"
 
 /**
  * The other side of a transfer, the name the chain verified for it and its L2 address, or the contact
@@ -100,6 +101,18 @@ export type ActivityItem = {
       counterparty?: Counterparty
       /** A request link whose payment the page has seen, before it lists as paid. */
       detected?: true
+    }
+  | {
+      /**
+       * A move between the wallet and Savings, as the wallet's activity lists it: `in` adds money
+       * to Savings, `out` moves it back, and `switch` moves it between two vaults. Its `amount`
+       * is signed for the wallet's balance. `tx` is its burn on L2.
+       */
+      kind: "savingsMove"
+      move: "in" | "out" | "switch"
+      state: SavingsMoveState
+      /** The move as Savings' own list shows it: its title, and its figure signed for Savings. */
+      savings: { title: string; amount: string }
     }
 )
 

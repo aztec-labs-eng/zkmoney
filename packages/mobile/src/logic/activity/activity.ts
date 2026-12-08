@@ -50,6 +50,10 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Refunded": "cancelled",
   "Pending": "pending",
   "Releasing": "pending",
+  "Moving to Savings": "pending",
+  "Moving to Main Account": "pending",
+  "Switching": "pending",
+  "Delayed": "pending",
   "Swapping": "pending",
   "Awaiting funds": "pending",
   "Receiving": "pending",
@@ -88,9 +92,13 @@ export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]
 
 /**
  * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
- * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04).
+ * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04). A switch
+ * between two vaults moves nothing in or out of the balance, so it keeps the page's unsigned figure.
  */
-export const signedFigure = (item: ActivityItem): string => signed(item.amount, item.direction)
+export const signedFigure = (item: ActivityItem): string =>
+  item.kind === "savingsMove" && item.move === "switch"
+    ? item.amount
+    : signed(item.amount, item.direction)
 
 export interface RowView {
   counterparty: string
@@ -158,6 +166,7 @@ export function rowView(item: ActivityItem): RowView {
           avatar: { icon: "at" },
         }
       case "withdrawal":
+      case "savingsMove":
         return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
     }
   })()
@@ -174,7 +183,8 @@ export function sheetHead(item: ActivityItem): SheetHead {
   if (item.kind === "deposit" && item.tag) return { title: item.title, subtitle: copy.registration }
   if (item.kind === "tagPurchase")
     return { title: item.title, subtitle: fill(copy.subtitle, { tag: item.tag }) }
-  if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
+  if (item.kind === "deposit" || item.kind === "request" || item.kind === "savingsMove")
+    return { title: item.title }
   if (item.kind === "withdrawal")
     return {
       title: item.state === "success" ? copy.title.sent : copy.type.send,

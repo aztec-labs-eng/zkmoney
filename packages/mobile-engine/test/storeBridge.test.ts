@@ -33,6 +33,7 @@ function session() {
       contacts: memoryStore({ all: [], l1Wallets: [], recent: [], complete: true }).readonly,
       chats: memoryStore({ byTag: {}, nonContact: [], complete: true }).readonly,
       deposits: memoryStore({ records: [], loaded: true, failed: false }).readonly,
+      savings: memoryStore({ shown: false, complete: true, lines: [] }).readonly,
       requestLink: memoryStore(undefined).readonly,
     },
     actions: {
