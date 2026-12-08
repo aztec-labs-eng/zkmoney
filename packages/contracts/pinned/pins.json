@@ -334,8 +334,8 @@
     "upstream": "zkpassport_credentials_contract",
     "artifacts": {
       "zkpassport_credentials_contract-ZkPassportCredentials.json": {
-        "sha256": "50664196e5ca27a98bfa10533d701e8ecb0079486688bb0d7f2a146b9b50836e",
-        "classId": "0x238061c1bf85df49ef77adfcaa4cb556885a54b0cd494c4a10230fb42410fc39"
+        "sha256": "141cb1df7e3ebd74159fdb0559d85e7bdca9c4a20210f4f15067bfdd72ae994b",
+        "classId": "0x03bfb1b1f4041003444fd518a20dec06a222ca430d8ca1c10372c28bc8da01b1"
       },
       "zkpassport_registry_contract-ZKPassportRegistry.json": {
         "sha256": "aefd1b5fe1cde5f27b3e9d0c4197fc359d72c76073d594a6337389be2bbee75f",
