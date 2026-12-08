@@ -94,6 +94,8 @@ interface Props {
   onTab(tab: Tab): void
   /** Opens someone the top bar's search found. */
   onOpen(person: Person): void
+  /** Opens the chat with a saved wallet the top bar's search found. */
+  onL1Wallet(address: string): void
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
   /** Opens the claim sheet on a paylink pasted into the search, which the page holds as `id`. */
@@ -147,6 +149,7 @@ export function Shell({
   pages,
   onTab,
   onOpen,
+  onL1Wallet,
   onSend,
   onPaylink,
   onPay,
@@ -269,6 +272,7 @@ export function Shell({
         activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
         onOpen={onOpen}
+        onL1Wallet={onL1Wallet}
         onSend={onSend}
         onPaylink={onPaylink}
         onPay={onPay}
