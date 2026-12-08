@@ -19,6 +19,7 @@ import {
   openDatabase,
   queries,
   startRuntime,
+  verifiedFillRunStore,
   verifiedSipaSet,
   type MemoryBackend,
   type Operations,
@@ -217,6 +218,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     l1ChainId: 31337,
   })
   const since = issuedSince(operations.view, now())
+  const fillRun = verifiedFillRunStore()
   const fill = verifiedFill({
     ...deps,
     fill: async () => {
@@ -226,8 +228,9 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
       await world.state.afterDerive
     },
     since,
+    run: fillRun,
   })
-  const runtime = startRuntime([task, fill.task], {
+  const runtime = startRuntime([task, fill], {
     db,
     milestones: { after: async () => true, reached: () => true },
     visible,
@@ -245,9 +248,10 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
       now(),
       {
         since: since.get(),
-        fill: fill.fill.get(),
+        run: fillRun.get(),
         standing: selectCredential(await credential.read(), Math.floor(now() / 1000)),
         operations: operations.view.get(),
+        paid: new Set(),
       },
     )
   return {
@@ -255,7 +259,7 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
     operations,
     run: () => runtime.wake(task),
     /** Settles once the fill's run at the Session's open ends: a wake beside the start joins it. */
-    opened: () => runtime.wake(fill.task),
+    opened: () => runtime.wake(fill),
     runtime,
     ready,
   }
