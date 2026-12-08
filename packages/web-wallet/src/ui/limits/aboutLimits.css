@@ -191,7 +191,17 @@
   font-size: 12px;
   line-height: normal;
 }
-.ww-limit-notice__action {
+.ww-limit-notice__actions {
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
+  align-items: stretch;
   align-self: center;
+  gap: 6px;
+}
+.ww-limit-notice__actions:empty {
+  display: none;
+}
+.ww-limit-notice__actions > .zkm-btn-reset.ww-deposit-sheet__check {
+  justify-content: center;
 }

@@ -174,14 +174,20 @@
   align-items: center;
   gap: 4px;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 .row > b {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   font-weight: 600;
   color: var(--text-primary);
   text-align: right;
+}
+.row > b > span {
+  white-space: nowrap;
 }
 @media (max-width: 640px) {
   /* The card spans the sheet so the address fits one line. */
