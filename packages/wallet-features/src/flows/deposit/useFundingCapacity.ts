@@ -57,6 +57,8 @@ export function useFundingCapacity(
     sentSymbol: string
     minimumAtomic?: bigint
     unknownCapacity?: UnknownCapacityPolicy
+    /** A verified address's ceiling, base units: it takes the one-transaction cap's place. */
+    ceiling?: bigint
   },
 ): FundingCapacity {
   // Each row is its own bucket, its key read once per page.
@@ -86,6 +88,7 @@ export function useFundingCapacity(
           now: page.now(),
           staleAfterMs: store.policy.staleAfterMs,
           unknownCapacity: input.unknownCapacity,
+          txAmountCap: input.ceiling,
         })
       : keyFailed
       ? { kind: "unavailable", error: new Error("capacity key unavailable") }
