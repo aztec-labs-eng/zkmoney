@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { avatarColors } from "@zkmoney/design-system"
 
-/** Golden pin: web-ds `avatarColors` — the same tag must keep the same gradient. */
+/** Golden pin: design-system `avatarColors` — the same tag must keep the same gradient. */
 describe("avatar gradient parity", () => {
   const GOLDEN: Record<string, readonly [string, string]> = {
     alice: ["#A000FF", "#FE708B"],
@@ -10,7 +10,7 @@ describe("avatar gradient parity", () => {
     satoshi: ["#FF7A00", "#FE708B"],
   }
 
-  it("web-ds avatarColors matches the fixtures", () => {
+  it("design-system avatarColors matches the fixtures", () => {
     for (const [tag, expected] of Object.entries(GOLDEN)) {
       expect(avatarColors(tag)).toEqual(expected)
     }

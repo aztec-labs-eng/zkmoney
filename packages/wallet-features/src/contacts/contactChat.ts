@@ -61,7 +61,7 @@ export function chatMessageOf(item: ChatItem, now: number): ChatMessage {
 export interface BubbleView {
   side: "left" | "right"
   label: string
-  /** Status-pill icon (web-ds Icon name). */
+  /** Status-pill icon (design-system Icon name). */
   icon: "reply" | "forward" | "clock" | "clock-outline" | "reply-slash" | "check"
   /** Red tint (declined / failed). */
   error: boolean

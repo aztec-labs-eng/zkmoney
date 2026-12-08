@@ -31,7 +31,7 @@ export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] 
   return [useStore(open), open.set]
 }
 
-/** SF Symbol names the entries carry → web-ds glyphs. */
+/** SF Symbol names the entries carry → design-system glyphs. */
 const ICON: Record<string, string> = {
   "arrow.down.left": "receive",
   "arrow.up.right": "send",

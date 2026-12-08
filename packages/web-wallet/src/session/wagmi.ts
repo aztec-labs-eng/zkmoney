@@ -18,7 +18,7 @@ import { rabbyWallet } from "./rabbyWallet"
 import { walletChains } from "@zkmoney/wallet-features/flows/walletChains"
 import { createConfig, type Config } from "wagmi"
 
-/** Stock RainbowKit modal, painted with web-ds tokens. */
+/** Stock RainbowKit modal, painted with design-system tokens. */
 const painted = (stock: typeof darkTheme) => {
   const base = stock({ borderRadius: "medium", overlayBlur: "small" })
   return {

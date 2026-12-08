@@ -1,4 +1,4 @@
-// @zkmoney/core/types — leaf type declarations for the obsidion workspace.
+// @zkmoney/core/types — leaf type declarations for the zk.money workspace.
 //
 // Invariant: this module must not transitively import contract artifacts,
 // any @zkmoney workspace package, or @aztec/* runtime entry points.

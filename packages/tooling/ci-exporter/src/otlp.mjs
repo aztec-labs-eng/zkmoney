@@ -24,6 +24,7 @@ export function encodeLogs(records, { repo, project, time }) {
         },
         scopeLogs: [
           {
+            // The observability backend holds this scope name, so it does not follow the package's name.
             scope: { name: "@obsidion/ci-exporter" },
             logRecords: records.map((r) => ({
               timeUnixNano: `${Date.parse(r.observed_at ?? time)}000000`,

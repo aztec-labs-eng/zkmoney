@@ -60,9 +60,9 @@ export {
   type PendingTxStoreListener,
 } from "./pending/index.js"
 // ZkMoneyWalletTest is NOT barrel-exported: it imports @aztec-labs/pxe/server (Node.js-only)
-// which pulls lmdb/native binaries into browser bundles. Import it directly where needed:
-//   import { ZkMoneyWalletTest } from "@zkmoney/sdk/obsidion/ZkMoneyWalletTest.js"
+// which pulls lmdb/native binaries into browser bundles. Import it from its own entry point:
+//   import { ZkMoneyWalletTest } from "@zkmoney/sdk/test"
 
 // ZkMoneyWalletBackend is NOT barrel-exported for the same reason (imports @aztec-labs/pxe/server).
-// Backend services should import directly:
-//   import { ZkMoneyWalletBackend } from "@zkmoney/sdk/obsidion/ZkMoneyWalletBackend.js"
+// Backend services import it from its own entry point:
+//   import { ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
