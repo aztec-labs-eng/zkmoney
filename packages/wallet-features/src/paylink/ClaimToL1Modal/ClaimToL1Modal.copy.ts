@@ -19,6 +19,7 @@ export default {
   title: "Claim to an Ethereum wallet",
   review: "Review your claim",
   close: "Close",
+  back: "Back",
   claimManually: "Claim manually",
   pasteAddress: "Paste an address",
   clearAddress: "Clear address",

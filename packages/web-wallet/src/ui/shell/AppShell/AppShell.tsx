@@ -55,6 +55,7 @@ import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../requests/receivedRequestCount"
+import type { ReceiveRouteState } from "../../receive/ReceiveScreen/ReceiveScreen"
 import { NonContactRequestsBadge } from "../../requests/NonContactRequestsScreen"
 import { createContext, useContext, useMemo } from "react"
 import {
@@ -260,13 +261,16 @@ export function SidebarLayout({
     },
     onDestination: handoff,
   })
-  const receive = useCallback(() => {
-    setNotificationsOpen(false)
-    if (awaitingActivation) openDeposit()
-    // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
-    else if (!unlocked) navigate("/receive")
-    else guard("receive", () => navigate("/receive"))
-  }, [awaitingActivation, openDeposit, navigate, setNotificationsOpen, guard, unlocked])
+  const receive = useCallback(
+    (state?: ReceiveRouteState) => {
+      setNotificationsOpen(false)
+      if (awaitingActivation) openDeposit()
+      // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
+      else if (!unlocked) navigate("/receive", { state })
+      else guard("receive", () => navigate("/receive", { state }))
+    },
+    [awaitingActivation, openDeposit, navigate, setNotificationsOpen, guard, unlocked],
+  )
   const openReceive = useCallback<ShellAction>(() => receive(), [receive])
   const openScanShare = scanShare.open
   const openScanner = useCallback<ShellAction>(
@@ -553,7 +557,7 @@ export function SidebarLayout({
               onClose={() => scanShare.close(scanShare.session!.id)}
               onShare={() => {
                 scanShare.close(scanShare.session!.id)
-                openReceive()
+                receive({ fullScreen: true })
               }}
               resolvePayload={(payload) => scanShare.resolve(scanShare.session!.id, payload)}
               onDestination={(destination) =>

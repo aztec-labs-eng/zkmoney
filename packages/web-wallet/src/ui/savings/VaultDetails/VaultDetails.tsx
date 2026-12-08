@@ -57,6 +57,7 @@ export function VaultDetails({
       variant="bare"
       label={copy.title}
       className={`ww-deposit-warning ${styles.sheet}`}
+      step="vault"
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">

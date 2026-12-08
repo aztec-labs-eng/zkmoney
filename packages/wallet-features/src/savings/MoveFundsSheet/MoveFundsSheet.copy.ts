@@ -9,6 +9,7 @@ export default {
   quoteChanged: "Fees went up since your review: {fee} now. Nothing was sent.",
   label: "Move money",
   close: "Close",
+  back: "Back",
   title: {
     in: "Add to Savings",
     // Proposed copy, pending review.

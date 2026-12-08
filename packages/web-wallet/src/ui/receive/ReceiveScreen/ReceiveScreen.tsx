@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import {
   PrimaryGradientButton,
@@ -60,9 +60,13 @@ const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
  * Received list; anyone else scans the code or opens the link. Full screen shows the live code and
  * saves or prints the permanent one.
  */
+/** What a navigation to the receive page can ask for. */
+export type ReceiveRouteState = { fullScreen?: boolean }
+
 export function ReceiveScreen() {
   const analytics = useAnalytics()
   const navigate = useNavigate()
+  const location = useLocation()
   const openDeposit = useOpenDeposit()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
@@ -110,7 +114,7 @@ export function ReceiveScreen() {
   // A link request counts once handed out: copied, shared or shown full screen. Codes re-mint
   // unseen, so minting is no measure.
   const counted = useRef<string | undefined>(undefined)
-  const handOut = () => {
+  const handOut = useCallback(() => {
     if (!code || counted.current === code.requestId) return
     counted.current = code.requestId
     flow.handOut(code.requestId)
@@ -118,14 +122,14 @@ export function ReceiveScreen() {
       source: "link",
       amount_bucket: requestAmountBucket(code.amount),
     })
-  }
+  }, [code, flow, analytics])
 
-  const enterFull = () => {
+  const enterFull = useCallback(() => {
     handOut()
     setFull(true)
     const entering = document.documentElement.requestFullscreen?.()
     if (entering) void bestEffort("unknown", entering)
-  }
+  }, [handOut])
   const exitFull = () => {
     setFull(false)
     if (document.fullscreenElement) void bestEffort("unknown", document.exitFullscreen())
@@ -134,6 +138,13 @@ export function ReceiveScreen() {
   useDomEffect(() => {
     if (payment) exitFull()
   }, [payment])
+  // The scanner's "Show my QR code" lands here asking for full screen, shown once the code is ready.
+  const askedFull = (location.state as ReceiveRouteState | null)?.fullScreen === true
+  useDomEffect(() => {
+    if (!askedFull || !code) return
+    navigate(location.pathname, { replace: true, state: null })
+    enterFull()
+  }, [askedFull, code, enterFull, location.pathname, navigate])
   // Leaving browser full screen leaves ours too, and Escape closes ours where there is none.
   useDomEffect(() => {
     if (!full) return

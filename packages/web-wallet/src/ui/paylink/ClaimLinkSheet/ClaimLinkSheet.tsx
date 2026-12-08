@@ -290,7 +290,8 @@ export function ClaimLinkSheet({
       <ClaimToL1Modal
         link={link}
         ready={!!claimDeps}
-        onClose={() => flow.openL1(false)}
+        onBack={() => flow.openL1(false)}
+        onClose={flow.dismiss}
         onHandOff={onDone}
         onConfirm={flow.claimToL1}
         offersSpeed

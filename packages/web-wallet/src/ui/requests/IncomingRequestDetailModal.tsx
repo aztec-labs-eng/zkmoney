@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from "react-router-dom"
 import { Modal } from "../parts/Modal"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
@@ -34,10 +35,22 @@ export function IncomingRequestDetailModal({
 }) {
   const amount = requestAmountLabel(request.amount)
   const handle = `${request.contactTag}.zk.money`
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const chatPath = request.contactTag ? `/contacts/${encodeURIComponent(request.contactTag)}` : null
+  // On the chat page itself, closing the sheet is the way there.
+  const openChat = chatPath
+    ? () => {
+        onClose()
+        if (pathname !== chatPath) navigate(chatPath)
+      }
+    : undefined
   return (
     <Modal variant="bare" label={copy.label} className="ww-txd ww-txd--request" onClose={onClose}>
       <PayModalChrome
         name={request.contactTag}
+        onAvatar={openChat}
+        avatarLabel={fmt(copy.openChat, { tag: request.contactTag })}
         title={amount}
         subtitle={
           <>

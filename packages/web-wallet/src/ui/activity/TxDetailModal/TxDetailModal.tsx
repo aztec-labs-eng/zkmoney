@@ -182,13 +182,13 @@ export function TxDetailModal({
   const contactId = row.contact?.id ?? row.counterpartyTag
   const contactPath =
     contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
-  const openContact =
-    contactPath && pathname !== contactPath
-      ? () => {
-          onClose()
-          navigate(contactPath)
-        }
-      : undefined
+  // On the chat page itself, closing the sheet is the way there.
+  const openContact = contactPath
+    ? () => {
+        onClose()
+        if (pathname !== contactPath) navigate(contactPath)
+      }
+    : undefined
   const subtitle = row.contact?.tag
     ? fmt(copy.subtitle, { tag: row.contact.tag.replace(/^@/, "") })
     : row.counterparty
@@ -233,13 +233,14 @@ export function TxDetailModal({
           isLink ? null : openContact ? (
             <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openContact}>
               {subtitle}
-              <Icon name="chevron-right" size={12} color="currentColor" />
             </button>
           ) : (
             subtitle
           )
         }
         onClose={onClose}
+        onAvatar={isLink ? undefined : openContact}
+        avatarLabel={fmt(copy.openChat, { name: avatarName })}
         avatar={
           isLink ? (
             <span className="ww-send-option__icon">

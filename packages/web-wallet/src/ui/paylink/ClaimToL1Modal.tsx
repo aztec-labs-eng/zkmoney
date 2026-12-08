@@ -92,6 +92,7 @@ export function ClaimToL1Modal({
   link,
   ready,
   onClose,
+  onBack,
   onHandOff,
   onConfirm,
   onClaimInstead,
@@ -101,6 +102,8 @@ export function ClaimToL1Modal({
   /** The wallet can sign — the confirm CTA waits on it. */
   ready: boolean
   onClose: () => void
+  /** Back from the address form, to the sheet that opened this one. */
+  onBack?: () => void
   /**
    * The burn went to the bell: the caller leaves this surface (transfers navigate away; the Home
    * prompt closes).
@@ -496,6 +499,15 @@ export function ClaimToL1Modal({
     >
       {phase !== "working" && (
         <>
+          {(phase === "confirm" || onBack) && (
+            <div className="ww-deposit-warning__back">
+              <TopNavIconButton
+                icon="chevron-left"
+                ariaLabel={claimCopy.back}
+                onClick={phase === "confirm" ? backToForm : onBack!}
+              />
+            </div>
+          )}
           <div className="ww-deposit-warning__close">
             <TopNavIconButton icon="x" ariaLabel={claimCopy.close} onClick={dismiss} />
           </div>

@@ -8,6 +8,7 @@ export default {
   type: { send: "Send", receive: "Receive" },
   title: { sent: "Sent", received: "Received" },
   subtitle: "{tag}.zk.money",
+  openChat: "Open chat with {name}",
   linkTitle: { sent: "Send via paylink", unsettled: "Paylink" },
   label: "{title} {amount}",
   noValue: "--",

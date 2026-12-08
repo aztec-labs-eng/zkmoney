@@ -21,6 +21,10 @@ import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import { ModalSteps } from "../../parts/Modal"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
+import vaultCopy from "@obsidion/wallet-features/savings/VaultDetails/VaultDetails.copy"
 import type { HoldingWords } from "../../../config/env"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
@@ -196,6 +200,12 @@ function Savings() {
   const openMove = (direction: SavingsDirection) => guard("savings", () => setSheet(direction))
   const openVaultMove = (move: SavingsDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
+  // A vault's details and the move it opens are steps of one sheet.
+  const vaultSheet = sheet !== null && typeof sheet === "object" ? sheet : null
+  const vaultDir = useStepDir(
+    vaultSheet ? ("vault" in vaultSheet ? "vault" : "move") : "",
+    vaultSheet && "move" in vaultSheet ? 1 : 0,
+  )
 
   const actions: HomeQuickAction[] = [
     ...(canAdd
@@ -294,21 +304,31 @@ function Savings() {
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}
-      {sheet !== null && typeof sheet === "object" && "vault" in sheet && (
-        <VaultDetails
-          holdingId={sheet.vault}
-          vaultSwapping={feed.arriving.vaultSwapping}
-          onAdd={() => openVaultMove("in", sheet.vault)}
-          onMoveOut={() => openVaultMove("out", sheet.vault)}
-          onClose={() => setSheet(null)}
-        />
-      )}
-      {sheet !== null && typeof sheet === "object" && "move" in sheet && (
-        <MoveFundsSheet
-          direction={sheet.move}
-          holdingId={sheet.holdingId}
-          onClose={() => setSheet(null)}
-        />
+      {vaultSheet && (
+        <ModalSteps
+          label={vaultCopy.title}
+          className={flowStyles.stepped}
+          dir={vaultDir}
+          animateHeight
+          onAnimationEnd={settleStep}
+        >
+          {"vault" in vaultSheet ? (
+            <VaultDetails
+              holdingId={vaultSheet.vault}
+              vaultSwapping={feed.arriving.vaultSwapping}
+              onAdd={() => openVaultMove("in", vaultSheet.vault)}
+              onMoveOut={() => openVaultMove("out", vaultSheet.vault)}
+              onClose={() => setSheet(null)}
+            />
+          ) : (
+            <MoveFundsSheet
+              direction={vaultSheet.move}
+              holdingId={vaultSheet.holdingId}
+              onBack={() => setSheet({ vault: vaultSheet.holdingId })}
+              onClose={() => setSheet(null)}
+            />
+          )}
+        </ModalSteps>
       )}
     </>
   )

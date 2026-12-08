@@ -14,13 +14,7 @@ import {
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import {
-  FactBox,
-  GradientText,
-  PrimaryGradientButton,
-  Spinner,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { FactBox, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import type { PickerItem } from "../../parts/PickerList/PickerList"
 import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
@@ -138,12 +132,15 @@ export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
   holdingId,
+  onBack,
   onClose,
 }: {
   direction: SavingsDirection
   initialAmount?: string
   /** The vault the move goes through, picked from its details. */
   holdingId?: string
+  /** Back from the amount step, to the sheet that opened the move. */
+  onBack?: () => void
   onClose: () => void
 }) {
   const analytics = useAnalytics()
@@ -458,6 +455,14 @@ export function MoveFundsSheet({
     onClose()
   }
   const dismiss = phase === "working" ? undefined : onClose
+  const back =
+    phase === "confirm"
+      ? busy
+        ? undefined
+        : () => setPhase("amount")
+      : phase === "amount"
+      ? onBack
+      : undefined
   // Out of a vault that can swap, the move picks where it lands.
   const routed = destinations.length > 0
   // The swap's amount step brings its own head.
@@ -515,14 +520,15 @@ export function MoveFundsSheet({
     >
       {phase !== "working" && (
         <>
+          {back && (
+            <div className="ww-deposit-warning__back">
+              <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
+            </div>
+          )}
           <div className="ww-deposit-warning__close">
             <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={dismiss} />
           </div>
-          {!widget && (
-            <GradientText size={24} weight={700}>
-              {title}
-            </GradientText>
-          )}
+          {!widget && <h2 className={styles.title}>{title}</h2>}
         </>
       )}
 

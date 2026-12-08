@@ -5649,6 +5649,11 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-pay__head > :first-child {
   margin-bottom: 16px;
 }
+.zkm-btn-reset.ww-pay__avatar {
+  display: block;
+  border-radius: 50%;
+  cursor: pointer;
+}
 /* Whole-pixel line heights in the head, so the detail card below sits a whole number of pixels
    into the sheet and rounds alike with it as the modal finishes opening (ZKM-2220). */
 .ww-pay__title {

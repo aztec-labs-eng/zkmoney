@@ -143,7 +143,10 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             subtitle={paying ? `@${handle}` : fmt(copy.tag, { handle })}
             name={handle}
             onClose={back}
-            onBack={phase === "confirm" && !request ? flow.toAmount : undefined}
+            // A request that names an amount opens on review: there is no amount to go back to.
+            onBack={
+              phase === "confirm" && !(request && request.amount > 0) ? flow.toAmount : undefined
+            }
           />
           {/* A request fails while messaging can't start; surface the state before submit. */}
           {!isSend && <MessagingBanner />}

@@ -13,6 +13,7 @@ export default {
   },
   title: "Request",
   handle: "{handle}.zk.money",
+  openChat: "Open chat with {handle}",
   viaPaylink: "Via paylink",
   rows: {
     type: "Type",
