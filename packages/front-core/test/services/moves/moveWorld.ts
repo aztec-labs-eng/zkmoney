@@ -110,7 +110,13 @@ export async function moveWorld(opts: WorldOptions = {}) {
     rails: rails.readonly,
     account: held ? { ...front, burn: async (r, s) => (await held, front.burn(r, s)) } : front,
   }
-  const deps: MovesDeps = { db, moves, withdrawals, now, activeSince: () => tab.activeSince }
+  const deps = {
+    db,
+    moves,
+    withdrawals,
+    now,
+    activeSince: () => tab.activeSince,
+  } satisfies MovesDeps
   const service = await openMoves({ ...deps, ports: fixed("ports", ports) }).ready()
   const signal = new AbortController().signal
   const read = async (id: string): Promise<MoveRecord> => {

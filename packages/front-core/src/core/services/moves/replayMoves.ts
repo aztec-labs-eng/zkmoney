@@ -17,9 +17,12 @@ import {
   type ReplayedMove,
 } from "../../../engine/moves/moveTransition"
 import { loadRecords } from "../../../engine/store/persistentStore"
+import { derived, type ReadonlyStore } from "../../../engine/store/store"
+import type { Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import { logger } from "../../../utils/logger"
 import { task, within, type Task } from "../../../engine/runtime/runtime"
 import type { Service } from "../../../engine/runtime/service"
+import type { WithdrawalRecord } from "../bridge/types"
 import { boundRails } from "./openMoves"
 import { chainEvents, onRail, withInto, type HoldingRoute, type MovesDeps } from "./settleMoves"
 import {
@@ -110,6 +113,20 @@ export interface ReplayResult {
   skipped: number
 }
 
+/** Whether a move's burn landed, as this device's record of it reads. */
+const burnLanded = (burn: WithdrawalRecord | undefined) =>
+  burn !== undefined && burn.phase !== "failed" && burn.blockNumber !== undefined
+
+/** The moves ended failed or dropped whose burn this device has since seen land. */
+async function landedEnded(deps: MovesDeps, saved: readonly MoveRecord[]) {
+  const landed: MoveRecord[] = []
+  for (const move of saved.filter(endedUnlanded)) {
+    const { withdrawalLocalId: localId } = move
+    if (localId !== undefined && burnLanded(await deps.withdrawals.get(localId))) landed.push(move)
+  }
+  return landed
+}
+
 function skip(result: ReplayResult, burn: MoveBurn, why: string) {
   result.skipped++
   logger.warn(`[replayMoves] skipped burn ${burn.txHash}: ${why}`)
@@ -184,6 +201,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
   account: MovesAccount,
   rail: RailPorts<H, R, Q>,
   known: Set<string>,
+  landed: readonly MoveRecord[],
   head: () => Promise<bigint>,
   signal: AbortSignal,
 ): Promise<ReplayResult> {
@@ -244,6 +262,8 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
       if (wrote) result.written++
     }
   }
+  // A burn this device saw land that the node does not list yet is read on a later pass.
+  if (landed.some((m) => m.rail === routes.rail && !known.has(lower(m.nonce)))) result.unread = true
   await rebindRail(deps, routes, vaultSwapped, head, signal)
   return result
 }
@@ -253,8 +273,9 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
  * in one write: its release, its route's run or recovery, and its deposit, from the first range of
  * its search. A move this device ended failed or dropped, as it read its burn, is reopened under
  * its own id once its burn is on chain. Each port reads its rail's burns from the holdings'
- * bridges and says which are its own. A burn the node has not indexed is read on a later pass; a
- * move's record is never removed.
+ * bridges and says which are its own. A burn the node has not indexed, or one of such a move that
+ * this device saw land and the node does not list yet, is read on a later pass; a move's record is
+ * never removed.
  */
 export async function replayPass(
   deps: MovesDeps,
@@ -264,11 +285,12 @@ export async function replayPass(
   await deps.moves.ready
   const saved = await loadRecords(deps.moves.view)
   const known = new Set(saved.filter((r) => !endedUnlanded(r)).map((r) => lower(r.nonce)))
+  const landed = await landedEnded(deps, saved)
   let read: Promise<bigint> | undefined
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
   for (const bound of ports.rails.get()) {
     const head = () => (read ??= bound(({ routes }) => routes.head()))
-    const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
+    const rail = await bound((r) => replayRail(deps, ports.account, r, known, landed, head, signal))
     result.written += rail.written
     result.unread ||= rail.unread
     result.skipped += rail.skipped
@@ -276,15 +298,33 @@ export async function replayPass(
   return result
 }
 
+/** The local ids of the burns of moves ended failed or dropped that this device has seen land. */
+function landedBurns(deps: {
+  moves: MovesDeps["moves"]
+  withdrawals: Pick<Withdrawals, "list">
+}): ReadonlyStore<string> {
+  return derived([deps.moves.view, deps.withdrawals.list], (moves, burns) => {
+    const ended = new Set(moves.records.filter(endedUnlanded).map((m) => m.withdrawalLocalId))
+    const landed = burns.records.filter((b) => ended.has(b.localId) && burnLanded(b))
+    return landed
+      .map((b) => b.localId)
+      .sort()
+      .join()
+  })
+}
+
 /**
  * Rebuilds the account's moves once per session, after the first balance and the deposits' replay.
  * It then wakes `settle` and waits for its run, which claims the replayed deposits, so the boot sync
  * ends with them in, and marks `movesReplayed`. A failed pass backs off, as does one that met a burn
  * the node has not indexed, until a pass reads every burn; the milestone's own bound stops the boot
- * waiting on it. A rail bound later, such as a vault the account is found to hold, replays again.
+ * waiting on it. A rail bound later, such as a vault the account is found to hold, replays again,
+ * and so does a burn of a move ended failed or dropped that this device sees land, as an older
+ * build's can, so the move is reopened without a reload.
  */
 export function replayMoves(
   deps: MovesDeps & {
+    withdrawals: Pick<Withdrawals, "get" | "list">
     ports: Service<MovePorts>
     milestones: Pick<Milestones, "mark">
     settle: Task
@@ -292,7 +332,7 @@ export function replayMoves(
 ): Task {
   return task("replayMoves", {
     needs: { ports: deps.ports },
-    on: { rails: boundRails(deps.ports) },
+    on: { rails: boundRails(deps.ports), landed: landedBurns(deps) },
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
     backoff: REPLAY_BACKOFF,

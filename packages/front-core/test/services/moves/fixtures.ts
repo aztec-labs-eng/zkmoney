@@ -595,6 +595,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       deposits.find((d) => isAddressEqual(d.portal, portal) && d.deposit.inboxIndex === inboxIndex),
     /** Tx hashes whose effects the L2 node has not indexed. */
     unread: new Set<string>(),
+    /** Tx hashes of burns sent and not yet on L2, which the node lists as nothing. */
+    pending: new Set<string>(),
     /** Tx hashes of burns whose epoch is not proven on L1, so they have no release arguments. */
     unproven: new Set<string>(),
     /** Message keys of deposits whose L1→L2 message is not on L2 yet. */
@@ -1150,7 +1152,7 @@ export const releaseArgsOf = (burn: {
 /**
  * An account whose bridges hold `balances`, by portal, and whose claims of `l1`'s deposits credit
  * them once. A burn into an escrow, or to the multi-step executor, is read back as its move once its
- * hash leaves `l1.unread`, and has release arguments once it leaves `l1.unproven`.
+ * hash leaves `l1.pending` and `l1.unread`, and has release arguments once it leaves `l1.unproven`.
  */
 export function fakeAccount(
   l1: FakeL1,
@@ -1253,7 +1255,9 @@ export function fakeAccount(
       credit(b, deposit.amount)
     },
     moveBurns: async (b, rail) => {
-      const ours = burns.filter((r) => r.portal === key(b) && r.burn.rail === rail)
+      const ours = burns.filter(
+        (r) => r.portal === key(b) && r.burn.rail === rail && !l1.pending.has(r.burn.txHash),
+      )
       const indexed = ours.filter((r) => !l1.unread.has(r.burn.txHash))
       return { burns: indexed.map((r) => r.burn), unread: indexed.length < ours.length }
     },

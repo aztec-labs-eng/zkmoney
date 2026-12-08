@@ -329,6 +329,17 @@ describe("replayPass: a move this device closed while its burn went out", () => 
       expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
     },
   )
+
+  it("reads such a burn this device saw land on a later pass, while the node does not list it", async () => {
+    const { world, move } = await closedThenSent("dropped")
+    const hash = (await world.withdrawals.get(move.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
+    world.l1.pending.add(hash)
+
+    expect(await world.replay()).toEqual({ written: 0, unread: true, skipped: 0 })
+    world.l1.pending.delete(hash)
+    expect(await world.replay()).toEqual({ written: 1, unread: false, skipped: 0 })
+    expect(await world.read(move.id)).toMatchObject({ id: move.id, phase: "burned" })
+  })
 })
 
 /**
