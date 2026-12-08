@@ -292,12 +292,14 @@ export const derive = (store: Pick<SipaDeposits, "apply">, sipaAddress: string, 
 
 /**
  * A backend holding a verified address outside the pool that the scan found holding `credit` raw
- * units, with `authorization` made at `at` if given, derived by `sipaFactory`.
+ * units, with `authorization` made at `at` if given, derived by `sipaFactory`, and paid again after
+ * its claimed sweep numbered `claimed`, if given.
  */
 export async function funded(
   credit: bigint,
   authorization?: { at: number; maxAmount: bigint },
   sipaFactory?: string,
+  claimed?: string,
 ): Promise<MemoryBackend> {
   const backend = memoryBackend()
   let now = authorization?.at ?? NOW
@@ -323,9 +325,21 @@ export async function funded(
     await operations.apply(operationId, { type: "settled", at: now })
   }
   now = NOW
+  if (claimed)
+    await store.apply(SIPA, {
+      type: "claimed",
+      sweep: { inboxIndex: claimed, sweepTxHash: `0x${"5e".repeat(32)}`, netAmount: "1" },
+    })
+  // As the scan writes a payment: one to a claimed address clears what described the claimed one.
   await store.apply(SIPA, {
     type: "observed",
-    fields: { phase: "sweeping", amount: formatUnits(credit, 18), tokenDecimals: 18, fee: "0" },
+    fields: {
+      phase: "sweeping",
+      amount: formatUnits(credit, 18),
+      tokenDecimals: 18,
+      fee: "0",
+      ...(claimed ? { endTime: undefined, netAmount: undefined, sweepTxHash: undefined } : {}),
+    },
   })
   return backend
 }

@@ -15,6 +15,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   isAwaitingSweep,
   loadRecords,
+  sipaPaymentIndex,
   task,
   verifiedSipaSet,
   WalletError,
@@ -173,7 +174,9 @@ function authorizationDue(
 ): boolean {
   const fresh = record.verified!.authorizations.length === 0
   if (kept && (authorized ? authorized.deadline - now / 1000 < renewWithin : !fresh)) return true
-  if (!isAwaitingSweep(record)) return false
+  // A new payment to a swept address keeps the claimed sweep's index on the record, yet what it
+  // holds now has no sweep.
+  if (!isAwaitingSweep({ ...record, inboxIndex: sipaPaymentIndex(record) })) return false
   if (!authorized) return true
   const admits = BigInt(authorized.maxAmount)
   const credit = sweepCredit(record)

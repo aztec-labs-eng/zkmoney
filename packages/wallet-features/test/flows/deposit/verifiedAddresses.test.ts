@@ -259,7 +259,7 @@ describe("verifiedAddresses", () => {
     expect(world.to.slice(4)).toEqual([NEXT, NEXT])
   })
 
-  it.each<[string, Parameters<typeof funded>[1], string[]]>([
+  it.each<[string, Parameters<typeof funded>[1], string[], string?]>([
     ["restored from the chain", undefined, ["authorize", "log"]],
     [
       "whose authorization expired",
@@ -273,12 +273,18 @@ describe("verifiedAddresses", () => {
     ],
     // An authorization under the deadline its newest already has would admit no more.
     ["authorized today for less than it holds", { at: NOW - 60_000, maxAmount: 100n }, ["log"]],
+    [
+      "swept once and paid again after its authorization expired",
+      { at: NOW - 10 * DAY_MS, maxAmount: LIMIT },
+      ["authorize", "log"],
+      "7",
+    ],
   ])(
     "takes the due steps of a funded address outside the pool %s",
-    async (_, authorization, steps) => {
+    async (_, authorization, steps, claimed) => {
       const world = chain()
       world.state.held = LOG
-      const page = openPage(await funded(500n, authorization), world)
+      const page = openPage(await funded(500n, authorization, undefined, claimed), world)
 
       await page.run()
 
