@@ -175,7 +175,6 @@ function onePerPortal(url: string, entries: ParsedEntry[]): ParsedEntry[] {
   return [...byPortal.values()];
 }
 
-/** Reads the underlying token of each portal of the manifest and of each migration source portal. */
 export async function readPortalTokens(
   client: Pick<PublicClient, 'readContract'>,
   manifest: DeploymentManifest,
