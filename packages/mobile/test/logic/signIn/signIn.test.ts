@@ -2,14 +2,19 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { WalletAccount, WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 import {
+  afterPost,
   afterSignIn,
   asked,
   asking,
   IDLE,
   keptDue,
+  NO_LOSSES,
+  OPENING_MS,
   registeredTag,
   rememberedTag,
   settle,
+  stoppedAsking,
+  unlocked,
 } from "../../../src/logic/signIn/signIn.ts"
 
 const REFUSED = { code: "account.unlockFailed", refusal: { name: "NoWallet", message: "No." } }
@@ -113,4 +118,34 @@ test("the kept account opens once the page holds no account and runs no sign-in"
   assert.equal(keptDue("due", signingIn, IDLE), false)
   // A passkey sheet is up.
   assert.equal(keptDue("due", ready, asking(1, "cred")), false)
+})
+
+test("two pages lost while the kept account opens stop the app asking Face ID by itself", () => {
+  const opening = { wallet: "ready", account: { address: "0x1", tag: "ada" } } as WalletState
+  let losses = unlocked(NO_LOSSES, 1_000)
+  losses = afterPost(losses, opening, undefined, 11_000)
+  assert.equal(stoppedAsking(losses), false)
+  // The page that replaced it opens the account again, and dies on the same first sync.
+  losses = afterPost(losses, undefined, { wallet: "ready" } as WalletState, 12_000)
+  losses = unlocked(losses, 13_000)
+  losses = afterPost(losses, opening, undefined, 23_000)
+  assert.equal(stoppedAsking(losses), true)
+  // A tap tries once more, and the next loss stops it again.
+  losses = afterPost(unlocked(losses, 30_000), opening, undefined, 40_000)
+  assert.equal(stoppedAsking(losses), true)
+})
+
+test("a page lost long after the account opened, or with no unlock, counts for nothing", () => {
+  const open = { wallet: "ready", account: { address: "0x1", tag: "ada" } } as WalletState
+  const once = afterPost(unlocked(NO_LOSSES, 0), open, undefined, 5_000)
+  assert.deepEqual(once, { count: 1 })
+  // iOS ended a page that had run past the opening: the count starts again.
+  const later = afterPost(unlocked(once, 10_000), open, undefined, 10_000 + OPENING_MS)
+  assert.deepEqual(later, NO_LOSSES)
+  // A passkey sign-in, not Face ID, opened the account.
+  assert.deepEqual(afterPost(NO_LOSSES, open, undefined, 5_000), NO_LOSSES)
+  // A post that keeps the page changes nothing.
+  const kept = unlocked(NO_LOSSES, 0)
+  assert.equal(afterPost(kept, open, { ...open }, 5_000), kept)
+  assert.equal(afterPost(kept, undefined, open, 5_000), kept)
 })

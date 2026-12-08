@@ -8,7 +8,7 @@ import {
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 26,
+  protocol: 27,
   build: "b",
   network: "sandbox",
   wallet: "loading",
