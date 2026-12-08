@@ -1,6 +1,7 @@
 import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
+import { usePageSlide } from "@obsidion/mobile-ds"
 import { useTick } from "../../hooks/useTick"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { asksConsent } from "../../logic/consent/consent"
@@ -9,7 +10,7 @@ import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { contactOf, counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
 import { unseenRequest } from "../../logic/notifications/notifications"
-import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
+import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   PROTOCOL,
@@ -49,6 +50,7 @@ import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
   backAction,
+  barTabs,
   isBarTab,
   stackOf,
   type BarTab,
@@ -58,7 +60,7 @@ import {
 } from "../../logic/stack/stack"
 import { walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
-import { AccountsScreen } from "../AccountsScreen/AccountsScreen"
+import { AccountsScreen, accountsHead } from "../AccountsScreen/AccountsScreen"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
 import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
@@ -68,10 +70,11 @@ import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { NonContactRequestsScreen } from "../NonContactRequests/NonContactRequests"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { FeesNotice } from "../FeesNotice/FeesNotice"
-import { HomeScreen } from "../HomeScreen/HomeScreen"
+import { HomeScreen, walletHead } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AskSheet } from "../AskSheet/AskSheet"
+import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { AddFundsScreen } from "../AddFundsScreen/AddFundsScreen"
@@ -88,7 +91,9 @@ import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
+import { SavingsScreen, savingsHead } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
+import { copy as shellCopy } from "../Shell/Shell.copy"
 import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
@@ -513,6 +518,10 @@ export function Root({
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
+  // Savings' tab stays while it is open, so the page reading Savings again keeps it in place.
+  const tabs = barTabs(!!account?.savings?.shown || bar === "savings")
+  // Above the tabs, so a slide of the page dots that switches the tab carries on in the new one.
+  const slide = usePageSlide(tabs.indexOf(bar))
   /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
   const openAsked = (request: OpenedRequest) => {
     const { id } = request
@@ -604,7 +613,7 @@ export function Root({
         !(over?.kind === "l1Wallet" && over.address.toLowerCase() === l1Wallet.toLowerCase())
       ? theirPage(
           l1WalletTitle(
-            l1WalletAt(account?.contacts?.l1Wallets, l1Wallet) ?? { address: l1Wallet },
+            l1WalletNamed(account?.contacts?.l1Wallets, account?.activity?.ensNames, l1Wallet),
           ),
           {
             kind: "l1Wallet",
@@ -672,6 +681,7 @@ export function Root({
         item={opened}
         onClose={() => closeSheet(detail)}
         contact={contact}
+        vaults={account?.savings?.lines}
       />
     ) : asked && askedLine?.request ? (
       <RequestSheet
@@ -763,17 +773,31 @@ export function Root({
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
   const walletOpen = tab === "wallet" && !over && !sheet && !scanning
+  const heads: Record<BarTab, BalancePage> = {
+    accounts: accountsHead(account, savingsAccount(account), page.guest),
+    wallet: walletHead(account, page.guest),
+    savings: savingsHead(account?.savings, hidden),
+  }
+  const pager: BalancePager = {
+    pages: tabs.map((name) => shellCopy.nav[name]),
+    at: tabs.indexOf(bar),
+    onPage: (index: number) => open(tabs[index]!),
+    slide,
+    heads: tabs.map((name) => heads[name]),
+  }
   return (
     <>
       <Shell
         engine={engine}
         account={account}
+        tabs={tabs}
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
         onEnd={
           tab === "activity" && !over ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
         }
         onOpen={openPerson}
+        onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
         onSend={openSend}
         onPaylink={(id) => links.show({ kind: "paylink", id })}
         onPay={pay}
@@ -857,8 +881,10 @@ export function Root({
                   send={page.send}
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
+                  pager={pager}
                   onWallet={() => open("wallet")}
                   savings={savingsAccount(account)}
+                  onSavings={() => open("savings")}
                 />
               )}
               {holds === "wallet" && (
@@ -906,9 +932,20 @@ export function Root({
                   send={page.send}
                   payment={paymentRow(payment, account?.activity, Date.now())}
                   open={walletOpen}
-                  guest={page.guest}
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
+                  onOpen={openDetail}
+                  onViewAll={() => open("activity")}
+                  pager={pager}
+                />
+              )}
+              {holds === "savings" && (
+                <SavingsScreen
+                  savings={account?.savings}
+                  activity={account?.activity}
+                  hidden={hidden}
+                  onHide={onHide}
+                  pager={pager}
                   onOpen={openDetail}
                   onViewAll={() => open("activity")}
                 />

@@ -1,4 +1,4 @@
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineSavingsLine } from "@obsidion/mobile-engine/protocol"
 import { useState } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
@@ -9,6 +9,7 @@ import {
   Disc,
   HashLink,
   Icon,
+  Notice,
   Sheet,
   SheetHead,
   shortHash,
@@ -26,8 +27,10 @@ import {
   sheetStatus,
   signedFigure,
 } from "../../logic/activity/activity"
+import { dollars } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import type { SavingsMove } from "../../logic/savings/savings"
 import { rowTime } from "../../logic/time/time"
 import { useCopy } from "../../hooks/useCopy"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
@@ -44,12 +47,15 @@ export function TxDetailSheet({
   item,
   onClose,
   contact,
+  vaults,
 }: {
   engine: EngineClient
   item: ActivityItem
   onClose(): void
   /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
   contact?: { name: string; open(): void }
+  /** Savings' lines, which name the vault a move went into or out of. */
+  vaults?: readonly EngineSavingsLine[]
 }) {
   const [cancelling, setCancelling] = useState(false)
   const { copied, copyText } = useCopy()
@@ -69,7 +75,7 @@ export function TxDetailSheet({
     )
   }
   const now = Date.now()
-  const head = sheetHead(item)
+  const head = sheetHead(item, vaults)
   const status = sheetStatus(item)
   const amount = figure(item)
   const shown = signedFigure(item)
@@ -106,7 +112,16 @@ export function TxDetailSheet({
   }
   const note: DetailItem[] = item.note ? [[copy.row.note, item.note]] : []
   const rows: DetailItem[] =
-    item.kind === "paylink" && item.created
+    item.kind === "savingsMove"
+      ? [
+          ...moveFigures(item, shown),
+          [copy.move.started, date],
+          ...moveTimes(item, now),
+          hash,
+          "divider",
+          badge,
+        ]
+      : item.kind === "paylink" && item.created
       ? [
           ...note,
           [copy.row.dateCreated, date],
@@ -122,6 +137,8 @@ export function TxDetailSheet({
   const url = item.kind === "paylink" ? item.url : undefined
   const cancellable = item.kind === "paylink" && item.cancellable
   const recovery = item.kind === "deposit" ? item.recovery : undefined
+  // A move an old version left unfinished is recovered on the web, as a stuck deposit is.
+  const stuck = item.kind === "savingsMove" ? item.recovery : undefined
   const copyLink = async (link: string) => {
     if (await copyText("link", link)) onClose()
   }
@@ -139,6 +156,14 @@ export function TxDetailSheet({
         }
       />
       <DetailRows rows={rows} />
+      {item.kind === "savingsMove" && <MoveNotice item={item} />}
+      {stuck && (
+        <Button
+          icon="share-box"
+          title={copy.recovery.open}
+          onPress={() => void Linking.openURL(stuck.url)}
+        />
+      )}
       {url && (
         <View style={styles.buttons}>
           <View style={styles.half}>
@@ -186,6 +211,81 @@ export function TxDetailSheet({
       )}
     </Sheet>
   )
+}
+
+/**
+ * A move's figures, Paper's S4: what left one side, then, while it is on its way or once it landed,
+ * what reaches the other. A move that never left shows its figure alone, as does a switch between
+ * two vaults.
+ */
+function moveFigures(item: SavingsMove, shown: string): DetailItem[] {
+  const fee: DetailItem[] = item.fee
+    ? [
+        [
+          copy.move.fee,
+          fill(copy.move.feeAmount, { amount: dollars(item.fee.atomic, item.fee.decimals) }),
+        ],
+      ]
+    : []
+  if (item.move === "switch") return [[copy.row.amount, shown], ...fee]
+  const into = item.move === "in"
+  const out = into ? shown : item.savings.amount
+  const lands = into ? item.savings.amount : shown
+  const left = item.state !== "failed" && item.state !== "recovered"
+  const words = into ? copy.move.toSavings : copy.move.toWallet
+  const landing =
+    item.state === "done"
+      ? words.landed
+      : item.state === "moving" || item.state === "delayed"
+      ? words.lands
+      : undefined
+  return [
+    [into || !left ? copy.row.amount : copy.move.leftSavings, out],
+    ...fee,
+    ...(landing ? [[landing, lands] as const] : []),
+  ]
+}
+
+/** A move's time left while it is on its way, and when it landed once it has, Paper's S4. */
+function moveTimes(item: SavingsMove, now: number): DetailItem[] {
+  if (item.state === "moving" && item.eta) return [[copy.move.time, item.eta]]
+  if (item.state === "done" && item.endedAt !== undefined)
+    return [[copy.move.arrived, rowTime(item.endedAt, now)]]
+  return []
+}
+
+/**
+ * What a move that is late, failed or stuck means for its money, Paper's S4: a late one is still on
+ * its way, a failed one stayed where it was, and a stuck one is recovered from the web wallet.
+ */
+function MoveNotice({ item }: { item: SavingsMove }) {
+  if (item.move === "switch") return null
+  const into = item.move === "in"
+  const words = into ? copy.move.toSavings : copy.move.toWallet
+  // Savings' figure for a move out is unknown until its vault is priced.
+  const own = item.savings.amount.replace(/^[+-]/, "")
+  const amount = into || !own.startsWith("$") ? figure(item) : own
+  if (item.state === "delayed")
+    return <Notice icon="clock" tone="warn" title={copy.move.delayed} body={words.delayed} />
+  if (item.state === "failed")
+    return (
+      <Notice
+        icon="alert"
+        tone="bad"
+        title={copy.move.failed}
+        body={fill(words.failed, { amount })}
+      />
+    )
+  if (item.state === "stranded")
+    return (
+      <Notice
+        icon="alert"
+        tone="bad"
+        title={copy.move.stranded}
+        body={fill(words.stranded, { amount })}
+      />
+    )
+  return null
 }
 
 /** Over the title: a made link's mark, the item's glyph, else whoever the funds moved with. */

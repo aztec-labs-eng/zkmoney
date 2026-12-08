@@ -110,6 +110,8 @@ interface Props {
   ownTag?: string
   /** Opens someone the search found. */
   onOpen(person: Person): void
+  /** Opens the chat with a saved wallet the search found. */
+  onL1Wallet(address: string): void
   /** Opens Send with a tag in its search, as a pasted pay link asks. */
   onSend(tag: string): void
   /** Opens the claim sheet on a pasted paylink, which the page holds as `id`. */
@@ -146,6 +148,7 @@ export function UniversalSearch({
   activity,
   ownTag,
   onOpen,
+  onL1Wallet,
   onSend,
   onPaylink,
   onPay,
@@ -222,9 +225,13 @@ export function UniversalSearch({
   const tagShown = found.copyTag && ownTag ? `${ownTag}${tagCopy.tagDomain}` : undefined
   const settings = settingsOffered(found.settings, { logOut: !!onLogOut })
   const dark = useTheme() === "dark"
+  // A plain query finds saved wallets by name too, each opening its chat.
+  const namedL1Wallets = !intent && typed ? l1WalletsNamed(l1Wallets, query) : []
   const matched =
-    found.people.length + found.activity.length + found.actions.length + settings.length > 0 ||
-    !!tagShown
+    !!tagShown ||
+    [found.people, found.activity, found.actions, settings, namedL1Wallets].some(
+      (group) => group.length > 0,
+    )
   const awaitingTag =
     !!pay && !pay.tag && !withdrawal && (pay.kind === "send" || pay.amount === undefined)
   const registry = registryRow({
@@ -366,6 +373,10 @@ export function UniversalSearch({
           onOpen={(contact) => leave(() => onOpen({ tag: contact.tag }))}
         />
       )}
+      <L1WalletsSection
+        l1Wallets={namedL1Wallets}
+        onOpen={(address) => leave(() => onL1Wallet(address))}
+      />
       {registry === "lookup" && (
         <LookupRow
           lookup={lookup}
@@ -490,6 +501,32 @@ function PeopleSection({
       <GroupLabel>{copy.sections.people}</GroupLabel>
       {people.map((contact) => (
         <ContactItem key={contact.tag} contact={contact} onPress={() => onOpen(contact)} />
+      ))}
+    </>
+  )
+}
+
+/** The saved wallets whose name the query holds, each opening its chat. */
+function L1WalletsSection({
+  l1Wallets,
+  onOpen,
+}: {
+  l1Wallets: readonly EngineL1Wallet[]
+  onOpen(address: string): void
+}) {
+  if (l1Wallets.length === 0) return null
+  return (
+    <>
+      <GroupLabel>{withdrawCopy.l1Wallets}</GroupLabel>
+      {l1Wallets.map((l1Wallet) => (
+        <ListRow
+          key={l1Wallet.address}
+          size="large"
+          leading={<Disc icon="wallet" tone="control" size={size.rowMark} />}
+          title={l1WalletTitle(l1Wallet)}
+          subtitle={shortAddress(l1Wallet.address)}
+          onPress={() => onOpen(l1Wallet.address)}
+        />
       ))}
     </>
   )

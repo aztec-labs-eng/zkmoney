@@ -27,6 +27,7 @@ const glyphs = {
   "link": redesignIcons.link,
   "history-clock": redesignIcons["clock-counter-clockwise"],
   "wallet": redesignIcons.wallet,
+  "bank": icons.bank,
   "chart-line-up": redesignIcons["chart-line-up"],
   "shield-check": redesignIcons["shield-check"],
   "eye": phoneIcons.eye,

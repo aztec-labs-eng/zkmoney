@@ -3,11 +3,14 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   derived,
   memoryStore,
+  moveNet,
   moveQuotes,
+  moveValue,
   openMoves,
   replayMoves,
   savingsLine,
   savingsLookup,
+  savingsMoveEta,
   savingsMoveFigure,
   savingsMoveStatus,
   selectHoldingPrices,
@@ -29,6 +32,7 @@ import {
   type SavingsAccount,
   type SavingsLine,
   type SavingsMoveStatus,
+  type SavingsMoveTiming,
   type SavingsPriceRead,
   type Service,
   type TransferScan,
@@ -37,10 +41,12 @@ import type { HoldingWords } from "@obsidion/config-client"
 import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdAtomicFloor } from "@obsidion/wallet-features/format"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 import { movesPorts, type MovesSession } from "@obsidion/wallet-features/flows/savings/movesSession"
 import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
 import { selectSavingsShown } from "@obsidion/wallet-features/savings/savingsShown"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
@@ -155,14 +161,16 @@ export function selectSavingsView(
   const rate = selectSavingsRate(line, arriving.savingsInto)
   const offered = selectOfferedRate(line)
   const balance = dollars(value === undefined ? undefined : value + arriving.savings)
+  const coming = dollars(arriving.savings > 0n ? arriving.savings : undefined)
   const earnedSoFar = dollars(earned)
   return {
     shown: selectSavingsShown(line, firstBalance),
     complete: line.hydrated,
     ...(balance && { balance }),
+    ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
-    ...(rate !== undefined && { rate: rate.toString() }),
-    ...(offered !== undefined && { offered: offered.toString() }),
+    ...(rate !== undefined && { rate: rate.toString(), rateText: apyPercent(rate) }),
+    ...(offered !== undefined && { offered: offered.toString(), offeredText: apyPercent(offered) }),
     lines: selectHoldingRows(line, words, arriving.vaultSwapping).map((row) => {
       const name = row.words?.rateName ?? row.symbol
       const worth = dollars(row.value)
@@ -170,7 +178,10 @@ export function selectSavingsView(
         id: row.id,
         ...(name !== undefined && { name }),
         ...(row.words && { provider: row.words.provider }),
-        ...(row.rate !== undefined && { rate: row.rate.toString() }),
+        ...(row.rate !== undefined && {
+          rate: row.rate.toString(),
+          rateText: apyPercent(row.rate),
+        }),
         ...(worth && { balance: worth }),
         open: !row.exitOnly && row.words !== undefined,
         terms: row.words?.terms ?? [],
@@ -233,19 +244,52 @@ function statusLabel(status: SavingsMoveStatus, move: MoveItem["move"]): string 
   }
 }
 
+/** What a move's row reads besides its prices: its time left and where a stuck one is recovered. */
+export interface MoveRowContext {
+  /** The rollup's timing, which the web's row counts a move's time left from. */
+  timing?: SavingsMoveTiming
+  /** The time, in ms since 1970. */
+  now?: number
+  /** The web wallet, which recovers a move an old version left unfinished. */
+  webWallet?: string
+}
+
+/**
+ * The network fee a move paid, as the web's `SavingsMoveDetailModal` shows it: what the move burned
+ * less what its quote's conversion returns, or a switch's own fee. Unknown until both are read.
+ */
+function moveFee(
+  move: MoveItem["move"],
+  price: HoldingPrice | undefined,
+  into: HoldingPrice | undefined,
+): bigint | undefined {
+  if (move.intoHoldingId !== undefined) return vaultSwapFigures(move, price, into).fee
+  const quoted = move.quote && moveValue(move, price)
+  const routed = moveNet(move, price)
+  return quoted === undefined || routed === undefined ? undefined : quoted - routed
+}
+
 /**
  * A move's row, from the wallet's side and from Savings', as the web's `SavingsMoveRow` shows each:
  * a credit on the side the money lands, a debit on the side it leaves, and a switch between vaults
- * unsigned. A figure in a vault's shares is unknown until that vault is priced.
+ * unsigned. A figure in a vault's shares is unknown until that vault is priced. The row also carries
+ * what the web's move sheet shows: its vault, its time left, its fee, when it landed, and the web
+ * wallet for a move that needs recovery.
  */
 export function savingsMoveRow(
   item: MoveItem,
   prices: ReadonlyMap<string, HoldingPrice>,
+  { timing, now = Date.now(), webWallet }: MoveRowContext = {},
 ): Pick<ActivityItem, "title" | "amount" | "label"> & {
   kind: "savingsMove"
   move: "in" | "out" | "switch"
   state: SavingsMoveState
   savings: { title: string; amount: string }
+  vault: string
+  eta?: string
+  fee?: EngineDollars
+  endedAt?: number
+  recovery?: { url: string }
 } {
   const { move } = item
   const price = prices.get(move.holdingId)
@@ -267,6 +311,8 @@ export function savingsMoveRow(
           : `${switched ? "" : credit ? "+" : "-"}${usdAtomicFloor(figure)}`,
     }
   }
+  const eta = status?.kind === "moving" && timing && savingsMoveEta(move, item.burn, timing, now)
+  const fee = dollars(moveFee(move, price, into))
   return {
     ...side("main"),
     ...(status && { label: statusLabel(status, move) }),
@@ -274,5 +320,10 @@ export function savingsMoveRow(
     move: switched ? "switch" : move.direction,
     state: status?.kind ?? "done",
     savings: side("savings"),
+    vault: move.holdingId,
+    ...(eta && { eta: savingsEtaCopy(eta) }),
+    ...(fee && { fee }),
+    ...(move.phase === "claimed" && move.endTime !== undefined && { endedAt: move.endTime }),
+    ...(status?.kind === "stranded" && webWallet && { recovery: { url: webWallet } }),
   }
 }
