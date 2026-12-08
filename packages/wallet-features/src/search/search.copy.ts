@@ -12,21 +12,40 @@ export default {
   sendTo: "Send to @{tag}",
   /** A typed request, which makes a link anyone can pay. */
   request: "Request {amount}",
-  /** A typed request that names a contact; the link still lets anyone pay. */
+  /** A request to a person: it goes to them, who can pay it from their requests. */
   requestFrom: "Request {amount} from @{tag}",
+  /** A request to a person without an amount, which its sheet asks for. */
+  requestFromAny: "Request from @{tag}",
+  /** A typed paylink, which opens its sheet with the amount filled in. */
+  paylink: "Send a {amount} paylink",
+  /** A token Add money lists, typed after "deposit". `{symbol}` is its symbol, as "USDC". */
+  deposit: "Deposit {symbol}",
+  /** Copies the account's own tag in place, as the tag chip on Receive does. */
+  copyTag: { title: "Copy your tag", keywords: ["my tag", "tag", "username"] },
   actions: {
     send: { title: "Send", keywords: ["pay", "transfer"] },
-    receive: { title: "Receive", keywords: ["request", "deposit", "top up", "add funds"] },
+    receive: { title: "Receive", keywords: ["request"] },
     scan: { title: "Scan", keywords: ["qr code", "camera", "paste link"] },
     contacts: { title: "Contacts", keywords: ["people", "friends", "add contact"] },
     activity: { title: "Activity", keywords: ["history", "transactions", "payments"] },
     settings: { title: "Settings", keywords: ["theme", "dark mode", "appearance", "hide balance"] },
+    addMoney: {
+      title: "Add money",
+      keywords: ["deposit", "top up", "add funds", "my address", "deposit address"],
+    },
+    /** Activity's open paylinks, where one can be taken back. */
+    paylinks: { title: "Paylinks", keywords: ["paylink", "take back", "cancel paylink"] },
+    /** Receive's QR code, link and tag. */
+    yourCode: { title: "Your QR code", keywords: ["my qr", "qr code", "my tag", "pay code"] },
   },
   /** The verbs that start a typed send or request, and the words before its tag or amount. */
   intents: {
     send: { verbs: ["send", "pay"], joins: { to: "tag" } },
     request: { verbs: ["request", "ask"], joins: { from: "tag", for: "amount" } },
+    paylink: { verbs: ["paylink"], joins: { for: "amount" } },
   },
+  /** The verb that names a token Add money lists, as "deposit usdc". */
+  depositVerb: "deposit",
   today: "today",
   yesterday: "yesterday",
   thisWeek: "this week",

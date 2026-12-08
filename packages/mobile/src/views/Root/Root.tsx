@@ -19,6 +19,7 @@ import {
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
+import type { ActivityFilter } from "../../logic/activity/activity"
 import { funded, testNetworkName, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
@@ -133,7 +134,7 @@ type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
   | { kind: "detail"; item: ActivityItem }
-  | { kind: "ask"; tag: string }
+  | { kind: "ask"; tag: string; amount?: string }
   | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
@@ -222,6 +223,8 @@ export function Root({
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
+  /** The filter Activity opens on: the open paylinks from the search's Paylinks, else all. */
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("All")
   /** The person answered the analytics ask, which waits no more for the page to post the answer. */
   const [consentAnswered, setConsentAnswered] = useState(false)
   const screen = screenFor(state)
@@ -480,6 +483,7 @@ export function Root({
     setTab(next)
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
+    setActivityFilter("All")
   }
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
   // src/logic/payment/sends.ts), and a send's sheet closes on it.
@@ -498,6 +502,8 @@ export function Root({
     setRequestAmount(amount)
     open("request")
   }
+  /** Receive's QR code and link, or Add money while the @tag takes no payments yet. */
+  const openYourCode = () => (unfunded(state?.account) ? open("addFunds") : openRequest())
   const openContacts = () => {
     if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
@@ -678,7 +684,12 @@ export function Root({
         onClose={() => closeSheet(askedSheet)}
       />
     ) : account && pageSheet?.kind === "ask" ? (
-      <AskSheet engine={engine} tag={pageSheet.tag} onClose={() => closeSheet(pageSheet)} />
+      <AskSheet
+        engine={engine}
+        tag={pageSheet.tag}
+        initialAmount={pageSheet.amount}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : account && pageSheet?.kind === "rename" ? (
       <RenameSheet
         engine={engine}
@@ -763,13 +774,23 @@ export function Root({
         onPaylink={(id) => links.show({ kind: "paylink", id })}
         onPay={pay}
         onRequest={openRequest}
+        onAsk={(tag, amount) => openSheet({ kind: "ask", tag, amount })}
+        onDeposit={(token) => {
+          setDepositToken(token)
+          open("deposit")
+        }}
         onDetail={openDetail}
         onAction={(action) => {
           if (action === "send") openSheet({ kind: "send" })
           else if (action === "receive") onReceive()
           else if (action === "scan") setScanning(true)
           else if (action === "contacts") openContacts()
-          else open(action)
+          else if (action === "addMoney") open("addFunds")
+          else if (action === "yourCode") openYourCode()
+          else if (action === "paylinks") {
+            open("activity")
+            setActivityFilter("Paylinks")
+          } else open(action)
         }}
         onScan={() => setScanning(true)}
         onNotifications={() => open("notifications")}
@@ -887,8 +908,10 @@ export function Root({
               )}
               {holds === "activity" && (
                 <ActivityScreen
+                  key={activityFilter}
                   activity={account?.activity}
                   limit={shown}
+                  initialFilter={activityFilter}
                   onOpen={openDetail}
                   onBack={() => open(bar)}
                 />

@@ -20,23 +20,40 @@ export interface SearchActivity {
 export type SearchAction = keyof typeof copy.actions
 
 /**
- * A send or request typed into the search, as "send 10 to @ada", "send to @ada" or "request 10": the
- * dollars typed, and the tag without its @, once typed. A send may leave its amount to the pay sheet.
+ * What a query typed into the search spells out: a send or request, as "send 10 to @ada", "send to
+ * @ada" or "request 10", with the dollars typed and the tag without its @ once typed; a paylink, as
+ * "paylink 20"; or a token to deposit, as "deposit usdc", in the words typed. A send or request that
+ * names someone may leave its amount to its sheet.
  */
 export type Intent =
-  | { kind: "send"; amount?: string; tag?: string }
-  | { kind: "request"; amount: string; tag?: string }
+  | { kind: "send" | "request"; amount?: string; tag?: string }
+  | { kind: "paylink"; amount: string }
+  | { kind: "deposit"; token: string }
+
+/** A typed send or request, which offers its payees. */
+export type PayIntent = Extract<Intent, { kind: "send" | "request" }>
 
 export interface SearchResults<P, A> {
   intent?: Intent
   people: P[]
   activity: A[]
   actions: SearchAction[]
+  /** The query asks for the account's own tag, which the search copies in place. */
+  copyTag?: true
 }
 
 const PEOPLE_SHOWN = 5
 const PEOPLE_SUGGESTED = 5
 const ACTIVITY_SHOWN = 20
+/** The pages the empty search offers. The others show once typed. */
+const START: readonly SearchAction[] = [
+  "send",
+  "receive",
+  "scan",
+  "contacts",
+  "activity",
+  "settings",
+]
 /** A figure, or one still being typed, as "10.". */
 const AMOUNT = /^\$?(\d[\d,]*(?:\.\d*)?)$/
 /** What a typed send or request takes: whole or grouped dollars with at most 2 places. */
@@ -56,30 +73,43 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   now: number,
 ): SearchResults<P, A> {
   const q = fold(query).trim().replace(/\s+/g, " ")
-  const actions = Object.keys(copy.actions) as SearchAction[]
-  if (!q) return { people: [], activity: [], actions }
+  if (!q) return { people: [], activity: [], actions: [...START] }
   if (linkLike(q)) return { people: [], activity: [], actions: [] }
+  const deposit = depositOf(q)
+  // A token typed after "deposit" may name none, so Add money stays offered under its rows.
+  if (deposit) return { intent: deposit, people: [], activity: [], actions: ["addMoney"] }
   const intent = intentOf(q)
   if (intent) return { intent, people: peopleNamed(intent, people), activity: [], actions: [] }
+  const actions = Object.keys(copy.actions) as SearchAction[]
   return {
     people: matchPeople(people, q),
     activity: matchActivity(activity, q, now),
-    actions: actions.filter((action) => answers(action, q)),
+    actions: actions.filter((action) => answers(copy.actions[action], q)),
+    ...(answers(copy.copyTag, q) && { copyTag: true as const }),
   }
 }
 
 /** The people a typed tag matches, or the first people given for a send that names nobody yet. */
 function peopleNamed<P extends SearchPerson>(intent: Intent, people: readonly P[]): P[] {
+  if (intent.kind !== "send" && intent.kind !== "request") return []
   if (intent.tag !== undefined) return matchPeople(people, intent.tag)
   if (intent.kind === "send") return people.slice(0, PEOPLE_SUGGESTED)
   return []
+}
+
+/** "deposit usdc": the words after the verb, less any figure, as a deposit has no amount. */
+function depositOf(q: string): Intent | undefined {
+  const [verb, ...rest] = q.split(" ")
+  if (verb !== copy.depositVerb) return undefined
+  const token = rest.filter((word) => !AMOUNT.test(word)).join(" ")
+  return token ? { kind: "deposit", token } : undefined
 }
 
 type Slot = "amount" | "tag"
 
 function intentOf(q: string): Intent | undefined {
   const [verb = "", ...rest] = q.split(" ")
-  const kinds = Object.keys(copy.intents) as Intent["kind"][]
+  const kinds = Object.keys(copy.intents) as (keyof typeof copy.intents)[]
   const kind = kinds.find((k) => (copy.intents[k].verbs as readonly string[]).includes(verb))
   if (!kind) return undefined
   const joins: Readonly<Record<string, Slot>> = copy.intents[kind].joins
@@ -106,18 +136,30 @@ function intentOf(q: string): Intent | undefined {
     next = undefined
   }
   const tag = slots.tag?.replace(/^@/, "").replace(/\.zk\.money$/, "")
+  if (kind === "paylink") {
+    // A paylink goes to whoever holds its link, so it names nobody.
+    if (slots.tag !== undefined || slots.amount === undefined) return undefined
+    const amount = amountOf(slots.amount)
+    return amount ? { kind, amount } : undefined
+  }
   if (slots.amount === undefined) {
-    // A send that names someone, or asks for a tag, leaves its amount to the pay sheet.
-    if (kind !== "send" || (slots.tag === undefined && next !== "tag" && !asksTag)) return undefined
+    // A send or request that names someone, or asks for a tag, leaves its amount to its sheet.
+    if (slots.tag === undefined && next !== "tag" && !asksTag) return undefined
     return tag ? { kind, tag } : { kind }
   }
-  const typed = SEND_AMOUNT.exec(slots.amount)
+  const amount = amountOf(slots.amount)
+  if (!amount) return undefined
+  return tag ? { kind, amount, tag } : { kind, amount }
+}
+
+/** Whole or grouped dollars with at most 2 places, as typed; never zero. */
+function amountOf(word: string): string | undefined {
+  const typed = SEND_AMOUNT.exec(word)
   if (!typed) return undefined
   // A trailing point is cents still being typed.
   const cents = typed[2] === "." ? "" : typed[2] ?? ""
   const amount = typed[1]!.replace(/,/g, "") + cents
-  if (!/[1-9]/.test(amount)) return undefined
-  return tag ? { kind, amount, tag } : { kind, amount }
+  return /[1-9]/.test(amount) ? amount : undefined
 }
 
 function matchPeople<P extends SearchPerson>(people: readonly P[], q: string): P[] {
@@ -127,8 +169,10 @@ function matchPeople<P extends SearchPerson>(people: readonly P[], q: string): P
     .slice(0, PEOPLE_SHOWN)
 }
 
-function answers(action: SearchAction, q: string): boolean {
-  const { title, keywords } = copy.actions[action]
+function answers(
+  { title, keywords }: { title: string; keywords: readonly string[] },
+  q: string,
+): boolean {
   return [title, ...keywords].some((phrase) =>
     [phrase, ...phrase.split(" ")].some((word) => word.toLowerCase().startsWith(q)),
   )

@@ -54,6 +54,38 @@ describe("searchView", () => {
     ])
   })
 
+  it("offers a request from each person a send names, once the account has a tag", () => {
+    const shown = (amount: string) => `$${amount}.00`
+    expect(offersOf(send("ad"), [ada, adam], shown, true)).toEqual([
+      { ...ada, kind: "send", title: fmt(copy.send, { amount: "$10.00", tag: "ada" }) },
+      { ...ada, kind: "request", title: fmt(copy.requestFrom, { amount: "$10.00", tag: "ada" }) },
+      { ...adam, kind: "send", title: fmt(copy.send, { amount: "$10.00", tag: "adam" }) },
+      { ...adam, kind: "request", title: fmt(copy.requestFrom, { amount: "$10.00", tag: "adam" }) },
+    ])
+    expect(offersOf({ kind: "send", tag: "ada" }, [ada], shown, true)[1]).toEqual({
+      ...ada,
+      kind: "request",
+      title: fmt(copy.requestFromAny, { tag: "ada" }),
+    })
+    // The people a send suggests before a tag is typed, and an account without a tag, only send.
+    expect(offersOf(send(), [ada], shown, true).map(({ kind }) => kind)).toEqual(["send"])
+    expect(offersOf(send("ada"), [ada], shown, false).map(({ kind }) => kind)).toEqual(["send"])
+    // Enter still takes the send to the tag typed.
+    expect(enterTarget(send("ada"), offersOf(send("ada"), [ada], shown, true))?.kind).toBe("send")
+  })
+
+  it("sends a request to the people it names, else makes a link with its amount", () => {
+    const shown = (amount: string) => `$${amount}.00`
+    const request = { kind: "request" as const, amount: "10", tag: "ada" }
+    expect(offersOf(request, [ada], shown, true)).toEqual([
+      { ...ada, kind: "request", title: fmt(copy.requestFrom, { amount: "$10.00", tag: "ada" }) },
+    ])
+    expect(offersOf(request, [ada], shown, false)).toEqual([
+      { tag: "", kind: "request", title: fmt(copy.request, { amount: "$10.00" }) },
+    ])
+    expect(offersOf({ kind: "request" }, [], shown, true)).toEqual([])
+  })
+
   it("lets Enter pay only the tag typed, never a look-alike", () => {
     const offers = [{ tag: "adam" }, { tag: "ada" }]
     expect(enterTarget(send("ada"), offers)).toEqual({ tag: "ada" })

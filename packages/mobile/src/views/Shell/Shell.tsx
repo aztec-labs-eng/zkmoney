@@ -1,4 +1,4 @@
-import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
 import type { SearchAction } from "@obsidion/wallet-features/search/search"
@@ -102,6 +102,10 @@ interface Props {
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
+  /** Opens the request sheet to a person the search offered. */
+  onAsk(tag: string, amount?: string): void
+  /** Opens the deposit address of a token typed into the search. */
+  onDeposit(token: DepositToken): void
   /** Opens an activity item the search found. */
   onDetail(item: ActivityItem): void
   /** Opens a page the search found. */
@@ -151,6 +155,8 @@ export function Shell({
   onPaylink,
   onPay,
   onRequest,
+  onAsk,
+  onDeposit,
   onDetail,
   onAction,
   onScan,
@@ -273,6 +279,8 @@ export function Shell({
         onPaylink={onPaylink}
         onPay={onPay}
         onRequest={onRequest}
+        onAsk={onAsk}
+        onDeposit={onDeposit}
         onDetail={onDetail}
         onAction={onAction}
         disabled={!account}

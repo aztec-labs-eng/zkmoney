@@ -238,6 +238,31 @@ test("the filters split sent from received, and pending from the rest", () => {
   assert.deepEqual(shown("Pending"), ["in"])
 })
 
+test("the open paylinks are the ones this account made that can still be claimed or taken back", () => {
+  const paylink = (id: string, fields: Partial<Extract<ActivityItem, { kind: "paylink" }>>) =>
+    ({
+      ...at,
+      id,
+      direction: "out",
+      amount: "-$20.00",
+      kind: "paylink",
+      state: "success",
+      created: true,
+      ...fields,
+    } as ActivityItem)
+  const items = [
+    paylink("shared", { url: "https://zk.money/paylink#x" }),
+    paylink("cancellable", { cancellable: true }),
+    paylink("sending", { state: "pending", pending: true, url: "https://zk.money/paylink#y" }),
+    paylink("claimed", {}),
+    paylink("failed", { state: "failed", url: "https://zk.money/paylink#z" }),
+    paylink("claimed by me", { created: false, direction: "in", url: "https://zk.money/p#w" }),
+    transfer("out", { tag: "bob" }),
+  ]
+  const open = items.filter((item) => matches(item, "Paylinks")).map(({ id }) => id)
+  assert.deepEqual(open, ["shared", "cancellable", "sending"])
+})
+
 test("a sheet names a settled transfer as done and an unsettled one by its action", () => {
   assert.deepEqual(sheetHead(transfer("out", { tag: "bob" })), {
     title: copy.title.sent,
