@@ -109,8 +109,8 @@ For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
 
 ## <span id="sign-up-problems"></span>Problems at sign-up
 
-If zk.money refuses your passkey, the message on screen says what went wrong and
-what to try. Most problems have one of these fixes:
+If zk.money refuses your passkey, the message on screen says what went wrong and what to try. Most
+problems have one of these fixes:
 
 - **Use a supported passkey manager.** See [Which passkeys work](#which-passkeys-work).
 - **Ignore other password managers.** If one pops up, close it and use your browser's own prompt.
@@ -118,7 +118,8 @@ what to try. Most problems have one of these fixes:
 - **Update your browser or device.** On a Mac, sign-up needs Safari 26 or Firefox 139 or later. On
   an iPhone, it needs iOS 18.4 or later.
 
-A refused sign-up may still save a passkey. See [A passkey is left over](#leftover-passkey) before you try again.
+A refused sign-up may still save a passkey. See [A passkey is left over](#leftover-passkey) before
+you try again.
 
 ### <span id="save-somewhere-else"></span>Apple Passwords didn't work
 
@@ -166,73 +167,44 @@ works.
 
 ### <span id="not-offered"></span>The browser does not offer your passkey, or says "Passkey not on this device"
 
-A browser can only offer a passkey it can reach. If yours is on your phone, choose the QR code
-option and scan it with the phone. Turn on Bluetooth on both devices and keep both online. If no QR
-code appears, look for "More options" or "Use a different device". Closing the QR window instead
-makes zk.money say "Passkey not on this device".
+Passkeys work the same way on every site, so check the usual causes first:
 
-On a Mac, Chrome can use Apple Passwords only if you allow it in **System Settings > Privacy &
-Security > Passkeys Access for Web Browsers**.
+- **Your passkey is on your phone.** Choose the QR code option, or **Use a different device**, and
+  scan the code with your phone. Turn on Bluetooth on both devices. If you close the QR code window
+  instead, zk.money says "Passkey not on this device".
+- <span id="google-password-manager"></span>**Google Password Manager.** Sign Chrome in to the
+  Google account that saved your passkey. A new passkey can take a few minutes to reach your
+  computer.
+- **Apple Passwords in Chrome on a Mac.** Allow Chrome in **System Settings > Privacy & Security >
+  Passkeys Access for Web Browsers**.
+- <span id="1password-extension"></span>**1Password on a computer.** Use the 1Password browser
+  extension. On Windows, the 1Password app can't give zk.money your secret key.
+- **An old browser.** Update it.
 
-If no option appears at all, update your browser.
-
-### <span id="google-password-manager"></span>Your Google Password Manager passkey does not appear
-
-A passkey in Google Password Manager belongs to the Google account it was saved under, often the one
-on your phone. Chrome on a computer offers it only when that Chrome is signed in to the same Google
-account. If you use a sync passphrase, Chrome needs it first, and it may ask for your Google
-Password Manager PIN or your Android screen lock the first time. A passkey you just made can take a
-few minutes to reach the computer. Scanning the QR code with your phone may also need a Chrome
-signed in to that account.
-
-Apple Passwords passkeys do not depend on Google.
-
-### <span id="1password-extension"></span>1Password on a computer: use the browser extension
-
-On a computer, 1Password gives zk.money your secret key through its browser extension. On a Mac the
-1Password app can answer too, as the Mac's passkey provider (System Settings > General > AutoFill &
-Passwords), and it gives the key there as well. On Windows the 1Password app can also answer, in the
-Windows passkey window, and there it gives none: zk.money shows "Try a different passkey manager".
-Sign in or sign up again and use the extension's pop-up instead. If you don't have the extension,
-install it or turn it on and reload the page, or choose the QR code option and use the 1Password app
-on your phone.
+For anything else, see your passkey manager's own help:
+[Apple](https://support.apple.com/guide/iphone/use-passkeys-to-sign-in-to-apps-and-websites-iphf538ea8d0/ios),
+[Google](https://support.google.com/accounts/answer/13548313) or
+[1Password](https://support.1password.com/save-use-passkeys/).
 
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 
-On macOS 15 before 15.7.5, and on macOS 26.0 to 26.3, a Mac's copy of a passkey made on an iPhone
-can give the wrong secret key. This is an Apple bug. Macs updated to 15.7.5 or a later macOS 15, or
-to 26.4.1 or later, read it right in our tests; 26.4.0 was not tested, and the macOS 15 result rests
-on a small number of Macs. A passkey made on the Mac itself has read right in every test. zk.money
-refuses the wrong secret key, so nothing is lost, and may say "This computer is returning the wrong
-key". Choose **Use my phone** and scan the QR code with your iPhone. After that you stay signed in
-until you sign out or this browser clears its data (Safari clears a site's data after about a week
-without a visit). Updating macOS is worth a try: later versions fixed this on the Macs we tested. To
-use a security key or another passkey, choose **Show passkeys**, or **Use a different passkey** on
-the unlock screen.
+Some versions of macOS read a passkey made on an iPhone wrongly. This is an Apple bug. zk.money
+refuses the wrong key, so nothing is lost. Update to macOS 15.7.5 or later, or to 26.4.1 or later.
+Or choose **Use my phone** and scan the QR code with your iPhone.
 
 ### <span id="no-wallet-found"></span>"No wallet for this passkey"
 
-The passkey you used did not open a wallet zk.money can find.
+The passkey you used doesn't open a wallet.
 
-- You may have picked a different passkey. Choose **Show passkeys** and pick another, or type your
-  tag on the sign-in screen so zk.money asks for the passkey that tag uses.
-- On a Mac, this computer's copy of your passkey may be giving the wrong secret key (see
-  [Your Mac's passkey does not open your wallet](#mac-wrong-key)). Choose **Use my phone**, and
-  updating macOS is worth a try.
-- Until your tag is active, a different browser may not find your wallet. Sign in on the browser you
-  signed up on.
-- A passkey left by a refused sign-up opens nothing. Choose **Show passkeys** and pick another, and
-  see [A passkey is left over](/docs/passkeys#leftover-passkey) to delete it.
+- **You picked a different passkey.** Choose **Show passkeys** and pick another, or type your tag so
+  zk.money asks for the right one.
+- **You signed up recently.** Until your tag is active, sign in on the browser you signed up on.
+- **It's left over from a refused sign-up.** That passkey opens nothing. See
+  [A passkey is left over](#leftover-passkey).
+- **You're on a Mac.** See [Your Mac's passkey does not open your wallet](#mac-wrong-key).
 
 ### <span id="auth-unreachable"></span>"Passkeys unavailable on this site"
 
-Your passkey belongs to `auth.zk.money`, which lists the zk.money sites allowed to use it. This
-message means the browser refused the passkey request on this site, on the website or in zk.money
-Desktop.
-
-- If the message says zk.money needs iOS 18.4 or later, update iOS in Settings, or use another
-  device.
-- Otherwise, a password manager's browser extension may have blocked the request. Turn off the
-  extension's passkey option for this site, or use another browser. If the message names Bitwarden,
-  add the address it gives to Bitwarden's excluded domains. An out-of-date browser can also refuse,
-  so update it.
+The browser refused the passkey request. Update your browser, or on an iPhone, update to iOS 18.4 or
+later. A password manager's browser extension can also block the request: turn off its passkey
+option for zk.money, or use another browser.
