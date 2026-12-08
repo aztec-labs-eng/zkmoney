@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { bestEffort, commitRegistrationProverTip, ticketSignupFunding } from "@obsidion/front-core"
@@ -6,6 +7,10 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import { ModalSteps } from "../../parts/Modal"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
+import claimCopy from "@obsidion/wallet-features/paylink/ClaimLinkModal/ClaimLinkModal.copy"
 import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
@@ -266,9 +271,22 @@ export function ClaimLinkSheet({
       void bestEffort("unknown", saved)
       void flow.claim(continuation !== null, saved)
     })
+  const sheetKey = s.l1Open ? "l1" : s.claiming && !reviewKept ? "proving" : "claim"
+  const dir = useStepDir(sheetKey, sheetKey === "claim" ? 0 : 1)
+  const steps = (sheet: ReactNode) => (
+    <ModalSteps
+      label={claimCopy.title}
+      className={flowStyles.stepped}
+      dir={dir}
+      animateHeight
+      onAnimationEnd={settleStep}
+    >
+      {sheet}
+    </ModalSteps>
+  )
   if (!link) return null
   if (s.l1Open)
-    return (
+    return steps(
       <ClaimToL1Modal
         link={link}
         ready={!!claimDeps}
@@ -276,9 +294,9 @@ export function ClaimLinkSheet({
         onHandOff={onDone}
         onConfirm={flow.claimToL1}
         offersSpeed
-      />
+      />,
     )
-  if (s.claiming && !reviewKept) return <ClaimProvingModal onLeave={flow.handOff} />
+  if (s.claiming && !reviewKept) return steps(<ClaimProvingModal onLeave={flow.handOff} />)
   if (continuation && !reviewing) return null
   if (continuation)
     return (
@@ -367,7 +385,7 @@ export function ClaimLinkSheet({
         onClose={onDone}
       />
     )
-  return (
+  return steps(
     <ClaimLinkModal
       link={link}
       claimWait={offeredWait}
@@ -381,6 +399,6 @@ export function ClaimLinkSheet({
       onClose={flow.dismiss}
       onClaim={onClaim}
       onClaimToL1={() => guard("claim", () => flow.openL1(true))}
-    />
+    />,
   )
 }

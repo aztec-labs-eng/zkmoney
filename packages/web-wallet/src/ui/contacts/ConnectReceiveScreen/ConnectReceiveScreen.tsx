@@ -50,7 +50,7 @@ export function ConnectReceiveScreen() {
     switch (state.kind) {
       case "loading":
         return (
-          <Modal variant="create" label={copy.title} onClose={dismiss}>
+          <Modal variant="create" label={copy.title} step={state.kind} onClose={dismiss}>
             <div className="ww-connect__status">
               <Spinner size={20} />
               {copy.verifying}
@@ -59,13 +59,13 @@ export function ConnectReceiveScreen() {
         )
       case "self-scan":
         return (
-          <Modal variant="create" label={copy.title} onClose={dismiss}>
+          <Modal variant="create" label={copy.title} step={state.kind} onClose={dismiss}>
             <div className="ww-connect__status">{copy.ownCode}</div>
           </Modal>
         )
       case "conflict":
         return (
-          <Modal variant="create" label={copy.title} onClose={dismiss}>
+          <Modal variant="create" label={copy.title} step={state.kind} onClose={dismiss}>
             <div className="ww-connect__status">
               {fmt(copy.conflict, {
                 scanned: handleOf(state.scanned),
@@ -82,7 +82,12 @@ export function ConnectReceiveScreen() {
         const handle = handleOf(contact)
         const avatarKey = contact.tag ?? contact.name
         return (
-          <Modal variant="create" label={copy.title} onClose={adding ? undefined : dismiss}>
+          <Modal
+            variant="create"
+            label={copy.title}
+            step={state.kind}
+            onClose={adding ? undefined : dismiss}
+          >
             <div className="ww-create-modal__body">
               <div className="ww-create-modal__head">
                 <GradientInitialAvatar

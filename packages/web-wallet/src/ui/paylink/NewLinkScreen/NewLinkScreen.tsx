@@ -53,6 +53,8 @@ import { fmt } from "../../../lib/fmt"
 import { useOpened } from "../../parts/useScreenFlow"
 
 type Phase = "amount" | "options" | "confirm" | "working"
+/** How deep each phase sits, so a step back swaps the other way. */
+const PHASE_DEPTH: Record<Phase, number> = { amount: 0, options: 1, confirm: 2, working: 3 }
 
 const PREVIOUS_PHASE: Partial<Record<Phase, Phase>> = { options: "amount", confirm: "options" }
 const EXPIRY_DAYS = [1, 7, 30]
@@ -195,6 +197,8 @@ export function NewLinkScreen() {
         variant="bare"
         label={copy.title}
         className="ww-pay"
+        step={phase}
+        stepDepth={PHASE_DEPTH[phase]}
         onClose={phase === "working" ? undefined : back}
       >
         {phase === "working" ? (

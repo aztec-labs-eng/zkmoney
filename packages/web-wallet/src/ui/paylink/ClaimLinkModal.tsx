@@ -75,7 +75,7 @@ export function ClaimLinkModal({
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const timingPending = claimWait === undefined
   return (
-    <Modal variant="create" label={copy.title} onClose={onClose}>
+    <Modal variant="create" label={copy.title} step="claim" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
@@ -198,7 +198,7 @@ export function ClaimLinkModal({
  */
 export function ClaimProvingModal({ onLeave }: { onLeave: () => void }) {
   return (
-    <Modal variant="create" label={copy.claiming}>
+    <Modal variant="create" label={copy.claiming} step="proving">
       <div className="ww-create-modal__body">
         <OperationHandOff onLeave={onLeave} title={copy.working} />
       </div>

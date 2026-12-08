@@ -77,6 +77,9 @@ import {
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 
+/** How deep each phase sits, so a step back swaps the other way. */
+const PHASE_DEPTH = { recipient: 0, confirm: 1, working: 2 } as const
+
 /**
  * Claim a paylink straight to an external Ethereum wallet: the address form (connected wallet,
  * saved, or pasted) with the output asset and the fee breakdown, a review sheet, then the burn. The
@@ -125,7 +128,7 @@ export function ClaimToL1Modal({
   const { route } = routeState
   // The bridge burns DAI to its escrow, so the Ethereum route's asset plays no part there.
   const receiveAsset: WithdrawalReceiveAsset = route.kind === "ethereum" ? route.asset : "DAI"
-  const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
+  const [phase, setPhase] = useState<keyof typeof PHASE_DEPTH>("recipient")
   /** The confirm's fresh bridge quote came back worse: the review shows it. */
   const [repriced, setRepriced] = useState(false)
   const left = useRef(false)
@@ -487,6 +490,8 @@ export function ClaimToL1Modal({
       variant="bare"
       label={claimCopy.title}
       className="ww-deposit-warning ww-fund"
+      step={phase}
+      stepDepth={PHASE_DEPTH[phase]}
       onClose={phase === "working" ? undefined : dismiss}
     >
       {phase !== "working" && (

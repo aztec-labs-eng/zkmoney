@@ -26,6 +26,7 @@ import {
   contactPaySavesPayee,
   contactPayTarget,
   contactPayUpgraded,
+  type ContactPayPhase,
   type ContactPayRouteState,
 } from "@obsidion/wallet-features/flows/contacts/contactPayTransition"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
@@ -51,6 +52,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const { idOrTag } = useParams()
   return <ContactPayFlow key={idOrTag} mode={mode} />
 }
+
+/** How deep each phase sits, so a step back swaps the other way. */
+const PHASE_DEPTH: Record<ContactPayPhase, number> = { amount: 0, confirm: 1, working: 2, sent: 3 }
 
 function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const navigate = useNavigate()
@@ -119,6 +123,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       variant="bare"
       label={title}
       className="ww-pay"
+      step={phase}
+      stepDepth={PHASE_DEPTH[phase]}
       onClose={phase === "working" || phase === "sent" ? undefined : back}
     >
       {phase === "sent" ? (

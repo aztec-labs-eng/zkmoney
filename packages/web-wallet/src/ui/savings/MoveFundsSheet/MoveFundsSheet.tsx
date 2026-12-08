@@ -125,6 +125,9 @@ export function sharesFor(
   return (value * position.shares) / position.value
 }
 
+/** How deep each phase sits, so a step back swaps the other way. */
+const PHASE_DEPTH = { amount: 0, confirm: 1, working: 2 } as const
+
 /**
  * Amount entry, review and the sponsored burn of a move between Main and Savings. The typed
  * figure is what leaves the source; the fee comes out of it and the rest lands. The passkey
@@ -186,7 +189,7 @@ export function MoveFundsSheet({
   )
   const wallet = useStore(session.balances.view)
   const [maxed, setMaxed] = useState(false)
-  const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
+  const [phase, setPhase] = useState<keyof typeof PHASE_DEPTH>("amount")
   /** Which asset chip's choices are open. The From and To labels stay labels. */
   const [menu, setMenu] = useState<"from" | "to">()
   /** The move the rail refused at a changed quote, and its burn to price again as it stands. */
@@ -506,6 +509,8 @@ export function MoveFundsSheet({
           ? `ww-deposit-warning ww-sheet--detail ${styles.sheet}`
           : `ww-deposit-warning ${styles.sheet}`
       }
+      step={phase}
+      stepDepth={PHASE_DEPTH[phase]}
       onClose={dismiss}
     >
       {phase !== "working" && (

@@ -16,7 +16,8 @@ import { createPortal } from "react-dom"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { afterAnimations } from "./afterAnimations"
 import { revealFocusedField, typingIn, useKeyboardInset } from "./keyboardInset"
-import { useStepDir, type StepDir } from "./flow/useFlowSteps"
+import { settleStep, useStepDir, type StepDir } from "./flow/useFlowSteps"
+import flowStyles from "./flow/flow.module.css"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 import { useDialogLayers, type DialogLayers } from "../../app/dialogLayers"
 import { useSheetAttention } from "./AttentionProvider/AttentionProvider"
@@ -883,11 +884,30 @@ function OwnSteps({
   )
 }
 
+type ModalProps = Parameters<typeof ModalCard>[0]
+
 /**
  * Shared flow sheet. Callers omit onClose while an operation must finish through its own controls.
  * Create and bare variants keep caller-owned content and existing specialized scroll containers.
+ * A sheet given a `step` outside `ModalSteps` is its own steps: when the step changes, its content
+ * swaps as the deposit and withdrawal flows' steps do.
  */
-export function Modal({
+export function Modal(props: ModalProps) {
+  const steps = useContext(StepsContext)
+  if (steps || props.step === undefined) return <ModalCard {...props} />
+  return (
+    <ModalSteps
+      label={props.label ?? props.title ?? ""}
+      className={flowStyles.stepped}
+      animateHeight
+      onAnimationEnd={settleStep}
+    >
+      <ModalCard {...props} />
+    </ModalSteps>
+  )
+}
+
+function ModalCard({
   title,
   label,
   onBack,

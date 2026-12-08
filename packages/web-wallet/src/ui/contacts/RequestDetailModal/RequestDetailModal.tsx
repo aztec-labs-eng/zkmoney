@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import type { PaymentRequest } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
@@ -12,7 +13,9 @@ import {
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../parts/format"
-import { Modal } from "../../parts/Modal"
+import { Modal, ModalSteps } from "../../parts/Modal"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import {
@@ -25,6 +28,9 @@ import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { errorMessage } from "../../../errors/catalog"
+
+/** How deep each step sits, so a step back swaps the other way. */
+const STEP_DEPTH = { detail: 0, confirm: 1, cancelled: 2 } as const
 
 const STATUS_VIEW: Record<
   PaymentRequest["status"],
@@ -47,7 +53,7 @@ export function CancelRequestConfirmModal({
   onClose: () => void
 }) {
   return (
-    <Modal variant="create" label={copy.cancel.title} onClose={onClose}>
+    <Modal variant="create" label={copy.cancel.title} step="confirm" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className={styles.cancelConfirm}>
           <img src={cancelArt} alt="" width={139} height={140} />
@@ -69,7 +75,7 @@ export function CancelRequestConfirmModal({
 /** Post-cancel beat; the host closes it after a moment. */
 export function RequestCancelledModal() {
   return (
-    <Modal variant="create" label={copy.cancel.done}>
+    <Modal variant="create" label={copy.cancel.done} step="cancelled">
       <div className="ww-create-modal__body">
         <div className={styles.cancelConfirm}>
           <Icon name="x" size={28} color="var(--accent-pink)" />
@@ -110,30 +116,42 @@ export function RequestDetailModal({
   )
   const { row, failure, step, busy } = useStore(flow.state)
   const today = useStore(session.page.wallClock, localDay)
+  const dir = useStepDir(row ? step : "failure", STEP_DEPTH[row ? step : "detail"])
+  const steps = (sheet: ReactNode) => (
+    <ModalSteps
+      label={copy.title}
+      className={flowStyles.stepped}
+      dir={dir}
+      animateHeight
+      onAnimationEnd={settleStep}
+    >
+      {sheet}
+    </ModalSteps>
+  )
 
   if (!row) {
     if (!failure) return null
-    return (
-      <Modal variant="create" label={copy.title} onClose={onClose}>
+    return steps(
+      <Modal variant="create" label={copy.title} step="failure" onClose={onClose}>
         <div className="ww-create-modal__body">
           <div className={styles.cancelConfirm}>
             <span className={styles.cancelConfirmTitle}>{copy.title}</span>
             <span>{errorMessage(new WalletError(failure))}</span>
           </div>
         </div>
-      </Modal>
+      </Modal>,
     )
   }
 
-  if (step === "cancelled") return <RequestCancelledModal />
+  if (step === "cancelled") return steps(<RequestCancelledModal />)
 
   if (step === "confirm") {
-    return (
+    return steps(
       <CancelRequestConfirmModal
         busy={busy}
         onConfirm={() => void flow.cancel()}
         onClose={onClose}
-      />
+      />,
     )
   }
 
@@ -141,8 +159,8 @@ export function RequestDetailModal({
   const status = STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag
-  return (
-    <Modal variant="create" label={copy.title} onClose={onClose}>
+  return steps(
+    <Modal variant="create" label={copy.title} step="detail" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <GradientInitialAvatar name={handle ?? copy.title} size={64} />
@@ -225,6 +243,6 @@ export function RequestDetailModal({
           </button>
         )}
       </div>
-    </Modal>
+    </Modal>,
   )
 }
