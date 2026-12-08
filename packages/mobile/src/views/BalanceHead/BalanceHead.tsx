@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   BalanceSkeleton,
@@ -6,10 +7,13 @@ import {
   GlyphShimmer,
   Icon,
   opacity,
+  PageDots,
+  type PageDotsProps,
   size,
   space,
   Text,
   type,
+  usePageSwipe,
   usePalette,
 } from "@obsidion/mobile-ds"
 import { dollars, splitCents, type Figure } from "../../logic/amount/amount"
@@ -27,19 +31,20 @@ interface Props {
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** Receive opens once the account does. */
-  receive: boolean
-  /** Send waits for the balance. */
-  send: boolean
-  onReceive(): void
-  onSend(): void
+  /** A line under the figure, such as the money on its way to Savings. */
+  note?: ReactNode
+  /** The tab bar's tabs, as dots under the figure, which a tap or a sideways swipe on the head opens. */
+  pager: PageDotsProps
+  /** The buttons under the head, such as Receive and Send. */
+  children?: ReactNode
 }
 
 /**
- * The head of a page with a balance, as Accounts and Wallet have: the figure under its name and
- * currency, with the eye that hides it, then Receive and Send. The figure draws as a skeleton until
- * it is read, and cross-fades in. While it can still climb, as while a deposit the chain holds may be
- * missing from it, it shimmers, as the web wallet's does, hidden or not.
+ * The head of a tab bar's page with a balance, as Accounts, Wallet and Savings have: the figure
+ * under its name and currency, with the eye that hides it, the dots that page between the tabs, then
+ * the page's buttons. The figure draws as a skeleton until it is read, and cross-fades in. While it
+ * can still climb, as while a deposit the chain holds may be missing from it, it shimmers, as the web
+ * wallet's does, hidden or not.
  */
 export function BalanceHead({
   label,
@@ -48,12 +53,12 @@ export function BalanceHead({
   guest,
   hidden,
   onHide,
-  receive,
-  send,
-  onReceive,
-  onSend,
+  note,
+  pager,
+  children,
 }: Props) {
   const { color } = usePalette()
+  const swipe = usePageSwipe(pager)
   const text = figure
     ? dollars(figure.atomic, figure.decimals)
     : guest
@@ -63,7 +68,7 @@ export function BalanceHead({
   const incomplete = !!figure && !figure.complete
   return (
     <>
-      <View style={styles.balance}>
+      <View style={styles.balance} {...swipe}>
         <View style={styles.label}>
           <Text variant="stage">{label}</Text>
           <Text variant="stage" tone="secondary">
@@ -118,27 +123,48 @@ export function BalanceHead({
             {copy.start}
           </Text>
         )}
+        {note}
+        {pager.pages.length > 1 && <PageDots {...pager} />}
       </View>
-      <View style={styles.actions}>
-        <View style={styles.action}>
-          <Button
-            icon="arrow-down-left-bold"
-            title={copy.receive}
-            isDisabled={!receive}
-            onPress={onReceive}
-          />
-        </View>
-        <View style={styles.action}>
-          <Button
-            buttonStyle="secondary"
-            icon="arrow-up-right-bold"
-            title={copy.send}
-            isDisabled={!send}
-            onPress={onSend}
-          />
-        </View>
-      </View>
+      {children}
     </>
+  )
+}
+
+/** Receive and Send, under the head of Accounts and Wallet. */
+export function ReceiveSend({
+  receive,
+  send,
+  onReceive,
+  onSend,
+}: {
+  /** Receive opens once the account does. */
+  receive: boolean
+  /** Send waits for the balance. */
+  send: boolean
+  onReceive(): void
+  onSend(): void
+}) {
+  return (
+    <View style={styles.actions}>
+      <View style={styles.action}>
+        <Button
+          icon="arrow-down-left-bold"
+          title={copy.receive}
+          isDisabled={!receive}
+          onPress={onReceive}
+        />
+      </View>
+      <View style={styles.action}>
+        <Button
+          buttonStyle="secondary"
+          icon="arrow-up-right-bold"
+          title={copy.send}
+          isDisabled={!send}
+          onPress={onSend}
+        />
+      </View>
+    </View>
   )
 }
 

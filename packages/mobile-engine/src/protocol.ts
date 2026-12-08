@@ -96,11 +96,16 @@ export type * from "./protocol/withdraw"
  * Version 33 names a deposit's `from` as the web does: a bridge's depositor, never the relayer that
  * filled it, and no wallet while its funding is unread. Activity adds `ensNames`, the ENS names of
  * the wallets its items name.
- * Version 35 lets a withdrawal arrive as USDC or USDT: `quoteWithdrawal` names the `coins` an
+ * Version 36 adds the money on its way into Savings, `savings.arriving`, and to a `savingsMove` item
+ * its `vault`, its time left (`eta`), its `fee`, when it landed (`endedAt`), and the web wallet that
+ * recovers a move an old version left unfinished (`recovery`). Next to each Savings rate, the
+ * combined `rate`, the `offered` rate and each line's `rate`, it adds the rate as the web shows it
+ * (`rateText`, `offeredText`). Versions 34 and 35 were held by open PRs when it landed.
+ * Version 37 lets a withdrawal arrive as USDC or USDT: `quoteWithdrawal` names the `coins` an
  * address takes, `quoteWithdrawalArrival` prices a swapped one, and `withdraw` takes its `coin`.
  * Version 34 was held by an open PR when it landed.
  */
-export type ProtocolVersion = 35
+export type ProtocolVersion = 37
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
