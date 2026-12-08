@@ -9,18 +9,17 @@ import { l1WalletsNamed } from "../withdraw/withdraw.ts"
 
 /**
  * An item as the search reads it: the badge its row shows, and the states a status word finds it
- * in. Sent and received are the Activity page's filters, so an unpaid request is neither. Failed is
- * a row drawn as failed, such as an expired paylink or a deposit that needs recovery, or a
- * transaction that failed, such as a withdrawal whose money came back.
+ * in. Sent, received and failed are the Activity page's filters, so an unpaid request is neither
+ * sent nor received. Pending is only money on its way, without the open paylinks the page's
+ * Pending also lists.
  */
 export function searchRow(item: ActivityItem) {
   const { status } = rowView(item)
-  const failed = status?.tone === "failed" || ("state" in item && item.state === "failed")
   const states: [SearchStatus, boolean][] = [
     ["sent", matches(item, "Sent")],
     ["received", matches(item, "Received")],
     ["pending", item.pending],
-    ["failed", failed],
+    ["failed", matches(item, "Failed")],
   ]
   return {
     ...item,

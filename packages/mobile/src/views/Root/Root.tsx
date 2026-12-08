@@ -817,7 +817,7 @@ export function Root({
           else if (action === "yourCode") openYourCode()
           else if (action === "paylinks") {
             open("activity")
-            setActivityFilter("Paylinks")
+            setActivityFilter("Pending")
           } else open(action)
         }}
         onScan={() => setScanning(true)}
