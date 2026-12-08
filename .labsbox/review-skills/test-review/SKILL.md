@@ -5,7 +5,7 @@ description: LabsBox review pass. Applies the wallet guidelines' Testing strateg
 
 # Test review
 
-Apply the [Testing strategy](../../../docs/conventions/wallet-architecture.md#testing-strategy) of the wallet architecture and coding guidelines, and `.claude/skills/write-tests/SKILL.md`, to the tests this pull request adds or changes, and to any `src` change made only to serve a test. Read code. Run nothing.
+Apply the [Testing strategy](../../../internal-docs/conventions/wallet-architecture.md#testing-strategy) of the wallet architecture and coding guidelines, and `.claude/skills/write-tests/SKILL.md`, to the tests this pull request adds or changes, and to any `src` change made only to serve a test. Read code. Run nothing.
 
 Every finding is non-blocking.
 

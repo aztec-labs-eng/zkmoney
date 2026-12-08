@@ -47,7 +47,7 @@ export interface EngineSignIn {
 /**
  * What opens the account a passkey signed in without the passkey, its master key among it. The
  * page hands it to the app, which keeps it on the phone while the phone has a screen lock, and the
- * app hands it back on a later launch (docs/mobile/README.md, "Where keys rest"). It never reaches
+ * app hands it back on a later launch (internal-docs/mobile/README.md, "Where keys rest"). It never reaches
  * the app's JavaScript.
  */
 export interface KeptAccount {

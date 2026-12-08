@@ -78,6 +78,7 @@ const RUNS_KEY = "metadata-migration/runs"
 export class UpgradeActivity {
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
   private static instances = new WeakMap<object, UpgradeActivity>()
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   private listeners = new Set<() => void>()
   private cached: UpgradeBatchItem[] = []
   private cachedRecipients: ReadonlySet<string> = new Set()

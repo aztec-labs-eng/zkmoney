@@ -61,6 +61,7 @@ export const backupCreate =
     trackBackupPasskeyAdd(
       session.page.analytics,
       ceremonyClock(session.page),
+      session.page.dialogs.passkeyRequest,
       async (ceremony, observe) =>
         save(
           await session.auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
@@ -87,6 +88,7 @@ export const existingBackupPick =
     trackBackupPasskeyAdd(
       session.page.analytics,
       ceremonyClock(session.page),
+      session.page.dialogs.passkeyRequest,
       async (ceremony, observe) =>
         save(
           await session.auth.pickExistingBackup(runExistingBackupAssertion, ceremony, {

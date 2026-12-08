@@ -48,6 +48,7 @@ function upgradesStore(upgrades: UpgradeActivity): ReadonlyStore<Sourced<FeedSou
         recipients: upgrades.recipients(),
         loaded: upgrades.loaded(),
       }),
+      // eslint-disable-next-line local/listener-set -- ZKM-1625
       subscribe: (listener) => upgrades.onChanged(listener),
     },
     NO_UPGRADES,

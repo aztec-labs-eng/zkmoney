@@ -1,7 +1,7 @@
 import ExpoModulesCore
 import UIKit
 
-/// The universal links iOS opens the app with (docs/mobile/README.md, "Links"). Nothing here logs a
+/// The universal links iOS opens the app with (internal-docs/mobile/README.md, "Links"). Nothing here logs a
 /// link. Main thread only.
 enum UniversalLinks {
   static let inbox = LinkInbox(now: { ProcessInfo.processInfo.systemUptime })

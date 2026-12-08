@@ -2,7 +2,7 @@
 #
 # Git ignores the wallet page and the native prover, and EAS's images cannot build either. So this
 # workflow builds both from the commit, hands them to EAS with the app's source, and records their
-# hashes in the run's summary (docs/mobile/README.md#releasing-the-app). Each prover job caches its
+# hashes in the run's summary (internal-docs/mobile/README.md#releasing-the-app). Each prover job caches its
 # build under a key made from the prover's pin, scripts and sources, so a later run with the same
 # inputs takes it instead of compiling, and the summary names the run that compiled each prover.
 # Before EAS starts, the page job checks that each endpoint the page calls answers the app's origins.
@@ -184,7 +184,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # The Xcode the framework has been built and tested with (docs/mobile/native-prover.md#build).
+      # The Xcode the framework has been built and tested with (internal-docs/mobile/native-prover.md#build).
       - name: Select Xcode 27.2
         run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
@@ -357,7 +357,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::Set the EXPO_TOKEN secret: a token of the Expo account that owns the project (docs/mobile/README.md#releasing-the-app)."
+            echo "::error::Set the EXPO_TOKEN secret: a token of the Expo account that owns the project (internal-docs/mobile/README.md#releasing-the-app)."
             exit 1
           fi
 
@@ -390,7 +390,7 @@ jobs:
 
       # The store shows each build's number. EAS's page shows the number that app.config.ts gave on
       # this runner, which can be a minute or more before the build machine's
-      # (docs/mobile/README.md#releasing-the-app).
+      # (internal-docs/mobile/README.md#releasing-the-app).
       - name: Build on EAS
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}

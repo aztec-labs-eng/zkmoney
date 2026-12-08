@@ -12,7 +12,7 @@ import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy
 import { fmt } from "../../lib/fmt"
 import rowCopy from "./ActivityRow.copy"
 import { toCents, usdFigure } from "./format"
-import copy from "../withdraw/WithdrawalDetailModal.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 
 /**
  * A backup passkey add's title, for its funding's or its deposit's row and sheet: added as the feed

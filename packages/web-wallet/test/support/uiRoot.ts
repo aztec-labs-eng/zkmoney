@@ -7,7 +7,7 @@ import {
   createDialogLayers,
   DialogLayersContext,
   type DialogLayers,
-} from "../../src/ui/parts/dialogLayers"
+} from "../../src/app/dialogLayers"
 import { ErrorModalContext } from "../../src/errors/errorModal"
 import { testAnalytics } from "./analytics"
 import { testErrors } from "./errors"
@@ -24,6 +24,9 @@ function suiteUi(): { bootScreen: BootScreen; dialogs: DialogLayers } {
   const holder = globalThis as { [SUITE_UI]?: { bootScreen: BootScreen; dialogs: DialogLayers } }
   return (holder[SUITE_UI] ??= { bootScreen: createBootScreen(), dialogs: createDialogLayers() })
 }
+
+/** The suite's dialog layers, which its page's passkey ceremonies report to. */
+export const testDialogs = (): DialogLayers => suiteUi().dialogs
 
 /**
  * A root whose trees render under the suite's boot screen, demo switch, dialog layers, analytics and

@@ -9,7 +9,6 @@ import {
 import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   depositDetailItem,
   depositDetailOffer,
@@ -21,7 +20,6 @@ import {
   findMoveItem,
   moveExitOffer,
   selectMoveRecoverable,
-  tagPriceOf,
   withdrawalExit,
   worstWithdrawalPhase,
   type CreatorLinkAction,
@@ -88,10 +86,7 @@ import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { usdFigure } from "../../parts/format"
 import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
-import {
-  DepositDetailModal,
-  TagPurchaseModal,
-} from "../../parts/DepositDetailModal/DepositDetailModal"
+import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../withdraw/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal"
@@ -110,6 +105,7 @@ import copy from "../../parts/ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import {
   routedDetail,
@@ -579,6 +575,12 @@ export function ActivityDetailHost({
                 chainName: acrossBridge(session.page.config)?.chains.find(
                   (c) => c.chainId === bridgeIn.originChainId,
                 )?.name,
+                label: bridgeTokenLabel(
+                  session.page.config,
+                  "in",
+                  bridgeIn.originChainId,
+                  bridgeIn.symbol,
+                ),
               }
             }
             registrationTag={registrationTagForDeposit(regs, record)}
@@ -596,19 +598,6 @@ export function ActivityDetailHost({
             onClose={close}
           />
         )
-      }
-      case "tag": {
-        const record = depositItem(detail.address)?.record
-        const tag = record && registrationTagForDeposit(regs, record)
-        return record && tag ? (
-          <TagPurchaseModal
-            record={record}
-            now={now}
-            tag={tag}
-            price={formatUnits(tagPriceOf(record), DEFAULT_DECIMALS)}
-            onClose={close}
-          />
-        ) : null
       }
       case "savings": {
         const item = moveItem(detail.id)

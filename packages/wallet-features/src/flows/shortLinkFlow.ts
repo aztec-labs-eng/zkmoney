@@ -1,9 +1,11 @@
 import {
   memoryStore,
   shortLinkFragments,
+  type Needs,
   type Page,
   type QueryState,
   type ReadonlyStore,
+  type Ready,
 } from "@obsidion/front-core/headless"
 
 export interface ShortLinkInputs {
@@ -11,11 +13,13 @@ export interface ShortLinkInputs {
   open: (fragment: string) => void
 }
 
-export interface ShortLinkDeps {
+export interface ShortLinkDeps<N extends Needs> {
   page: Pick<Page, "query">
   seed: Uint8Array
+  /** The Services `find` reads with: the lookup waits until they are ready. */
+  needs: N
   /** Reads the link's full fragment: undefined until its announce tx lands. */
-  find: (seed: Uint8Array, signal: AbortSignal) => Promise<string | undefined>
+  find: (seed: Uint8Array, signal: AbortSignal, ready: Ready<N>) => Promise<string | undefined>
   /** The words of an error that ends the lookup, or undefined for one read again. */
   refusal?: (error: unknown) => string | undefined
 }
@@ -30,12 +34,12 @@ export interface ShortLinkFlow {
  * A short link's screen. It reads the link's fragment while the screen shows, until the link's
  * announce tx lands, and opens the found fragment once. A refused lookup ends and keeps its words.
  */
-export function openShortLinkFlow(
-  { page, seed, find, refusal }: ShortLinkDeps,
+export function openShortLinkFlow<N extends Needs>(
+  { page, seed, needs, find, refusal }: ShortLinkDeps<N>,
   latest: () => ShortLinkInputs,
 ): ShortLinkFlow {
   const refused = memoryStore<string | undefined>(undefined)
-  const entry = shortLinkFragments(page.query, find)(seed)
+  const entry = shortLinkFragments(page.query, needs, find)(seed)
   let opened = false
   /** Acts on a read that ends the lookup, and says whether it did. */
   const ended = (read: QueryState<string | undefined>): boolean => {

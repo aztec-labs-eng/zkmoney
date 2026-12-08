@@ -19,6 +19,7 @@ export interface PickerNetwork {
 
 export interface Coin {
   symbol: string
+  label?: string
   name: string
   icon: ReactNode
   comingSoon?: boolean
@@ -105,7 +106,7 @@ export function NetworkCoinPicker({
           </span>
         ),
         title: c.name,
-        tag: c.symbol,
+        tag: c.label ?? c.symbol,
         detail: shownNetwork.name,
         comingSoon: c.comingSoon,
         trailing: c.trailing,

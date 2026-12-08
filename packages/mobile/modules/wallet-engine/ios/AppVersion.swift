@@ -2,7 +2,7 @@ import Foundation
 
 /// The app's version and build number, from its bundle: `CFBundleShortVersionString` and
 /// `CFBundleVersion`. Settings shows them, and the page asks for them with the platform, for the
-/// error reports it sends (docs/mobile/README.md, "The bridge"). The same on Android
+/// error reports it sends (internal-docs/mobile/README.md, "The bridge"). The same on Android
 /// (`AppVersion.kt`).
 struct AppVersion {
   let version: String

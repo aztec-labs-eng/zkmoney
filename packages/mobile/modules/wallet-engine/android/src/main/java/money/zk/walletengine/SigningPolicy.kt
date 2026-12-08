@@ -8,7 +8,7 @@ import org.json.JSONObject
 /**
  * Which of the page's requests may ask for a passkey's signature, read from the `signing.json`
  * that the page's build writes beside the page (`signedRequests` in its protocol,
- * docs/mobile/README.md, "Signing a payment").
+ * internal-docs/mobile/README.md, "Signing a payment").
  */
 internal class SigningPolicy private constructor(private val requests: Map<String, Entry>) {
   /** A request whose every call signs, or a flow's action request whose one action signs. */

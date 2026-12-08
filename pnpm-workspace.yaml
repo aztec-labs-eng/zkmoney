@@ -23,11 +23,10 @@ packages:
   - packages/cli/xmtp-bot
   # The wallet page the mobile app hosts in a hidden web view.
   - packages/mobile-engine
-  - packages/web-faucet
   - packages/web-wallet
   - packages/marketing-web
   - packages/auth-web
-  - packages/desktop-download-web
+  - packages/docs
   # The design packages, one folder each: design-core, web-ds and the app's design system.
   - packages/design/*
   # The app's design system, a member of packages/mobile's own pnpm root.

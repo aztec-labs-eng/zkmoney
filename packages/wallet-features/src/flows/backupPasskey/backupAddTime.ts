@@ -10,6 +10,7 @@ import {
   type BackupAddRelease,
   type BurnDurations,
   type QueryFactory,
+  type Ready,
   type WithdrawalPhase,
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimator,
@@ -63,14 +64,9 @@ async function estimateFunding(
 
 async function loadRelease(
   durations: BurnDurations,
-  page: ReleasePage,
+  { wallet: { node }, speedupEstimator: estimator }: Ready<ReleasePage>,
   landedBlock: number | undefined,
-  signal: AbortSignal,
 ): Promise<BackupAddRelease> {
-  const [{ node }, estimator] = await Promise.all([
-    page.wallet.ready(signal),
-    page.speedupEstimator.ready(signal),
-  ])
   const [constants, { estimate, ...landing }] = await Promise.all([
     node.getL1Constants(),
     estimateFunding(estimator, node, durations, landedBlock),
@@ -85,16 +81,18 @@ async function loadRelease(
 
 /**
  * The release of the add's funding, by the L2 block it landed in: none for a burn landing now from
- * this device's history. Read again at the offer's cadence while a screen shows it, since the epoch
- * position, the device's landing and the previous epoch's proof all move with time.
+ * this device's history. Read once the wallet and the estimator are built, and again at the offer's
+ * cadence while a screen shows it, since the epoch position, the device's landing and the previous
+ * epoch's proof all move with time.
  */
 export const backupAddReleases = (
   query: QueryFactory,
   durations: BurnDurations,
-  page: () => ReleasePage,
+  needs: ReleasePage,
 ) =>
-  query<[landedBlock: number | undefined], BackupAddRelease>("backupAddRelease", {
-    load: (landedBlock, signal) => loadRelease(durations, page(), landedBlock, signal),
+  query<[landedBlock: number | undefined], BackupAddRelease, ReleasePage>("backupAddRelease", {
+    needs,
+    load: (landedBlock, _signal, ready) => loadRelease(durations, ready, landedBlock),
     poll: SWAP_QUOTE_REFRESH_MS,
   })
 

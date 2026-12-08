@@ -2,7 +2,8 @@
 // its passkey back up and stops on the passkey-ready card, where the backup its first run added can
 // be brought back before the claim.
 import { describe, expect, it, vi } from "vitest"
-import { BackupPasskeyRefusedError, ExistingBackupRefusedError } from "@obsidion/passkey-web"
+import { backupRefused, existingBackupRefused } from "@obsidion/passkey-web"
+import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
 import { signupBackup } from "../../../src/app/signupBackup"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { flush, openSignup as open, signupFlowHooks } from "../../support/signupFlowHarness"
@@ -76,7 +77,7 @@ describe("a signup a sign-in restarted", () => {
     const { flow, front } = await restarted()
     Object.assign(front.signupBackup!, {
       useExisting: async () => {
-        throw new ExistingBackupRefusedError("sign-up")
+        throw existingBackupRefused("sign-up")
       },
     })
     flow.useExistingBackup()
@@ -84,7 +85,7 @@ describe("a signup a sign-in restarted", () => {
     expect(flow.state.get()).toMatchObject({
       step: "ready",
       address: ONE_KEY,
-      backupRefusal: { name: "ExistingBackupRefusedError" },
+      backupRefusal: { code: "passkey.existingBackupRefused", data: { kind: "sign-up" } },
     })
   })
 
@@ -92,19 +93,23 @@ describe("a signup a sign-in restarted", () => {
     "keeps the card with a pick's own reason when the pick is refused as %s, never a new backup's",
     async (kind) => {
       const { flow, front } = await restarted()
+      const refused = existingBackupRefused(kind)
       Object.assign(front.signupBackup!, {
         useExisting: async () => {
-          throw new ExistingBackupRefusedError(kind)
+          throw refused
         },
       })
       flow.useExistingBackup()
       await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
       const shown = flow.state.get().backupRefusal
       expect(shown).toEqual({
-        name: "ExistingBackupRefusedError",
-        message: new ExistingBackupRefusedError(kind).message,
+        code: "passkey.existingBackupRefused",
+        data: { kind },
+        cause: refused,
       })
-      expect(shown?.message).not.toBe(new BackupPasskeyRefusedError(kind).message)
+      expect(codeCopy({ code: "passkey.existingBackupRefused", data: { kind } })).not.toBe(
+        codeCopy(backupRefused(kind)),
+      )
     },
   )
 

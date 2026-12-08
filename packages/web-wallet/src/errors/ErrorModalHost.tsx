@@ -7,6 +7,7 @@ import { useAnalytics } from "../lib/analytics"
 import { reportIncludesPasskey, reportReference } from "@obsidion/wallet-features/errorCatalog.copy"
 import { useErrorModal } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
+import words from "./ErrorModalHost.copy"
 import type { Network } from "@obsidion/core/constants"
 
 /**
@@ -27,25 +28,25 @@ export function ErrorModalHost({
   const analytics = useAnalytics()
   const errors = useErrorModal()
   const payload = useStore(errors.shown, (shown) => shown[0])
-  const [copyLabel, setCopyLabel] = useState("Copy")
-  const [reportLabel, setReportLabel] = useState("Report")
+  const [copyLabel, setCopyLabel] = useState<string>(words.copy)
+  const [reportLabel, setReportLabel] = useState<string>(words.report)
 
   if (!payload) return null
 
   const dismiss = () => {
-    setCopyLabel("Copy")
-    setReportLabel("Report")
+    setCopyLabel(words.copy)
+    setReportLabel(words.report)
     errors.dismiss()
   }
   // Clipboard denied: the label stays.
   const copy = () =>
     bestEffort(
       "unknown",
-      copyErrorReport(payload, network, now()).then(() => setCopyLabel("Copied")),
+      copyErrorReport(payload, network, now()).then(() => setCopyLabel(words.copied)),
     )
   const report = async () => {
-    setReportLabel("Sending…")
-    setReportLabel((await sendErrorReport(payload, analytics)) ? "Sent" : "Failed")
+    setReportLabel(words.sending)
+    setReportLabel((await sendErrorReport(payload, analytics)) ? words.sent : words.failed)
   }
 
   return (
@@ -70,7 +71,7 @@ export function ErrorModalHost({
         >
           {payload.title}
         </span>
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+        <TopNavIconButton icon="x" ariaLabel={words.close} onClick={dismiss} />
       </div>
       <span
         style={{
@@ -133,7 +134,7 @@ export function ErrorModalHost({
             />
             <PrimaryGradientButton
               title={reportLabel}
-              isDisabled={reportLabel !== "Report"}
+              isDisabled={reportLabel !== words.report}
               onClick={() => void report()}
               style={{ flex: 1 }}
             />
@@ -145,9 +146,7 @@ export function ErrorModalHost({
               fontSize: 12,
             }}
           >
-            {payload.diagnostics
-              ? reportIncludesPasskey
-              : "The report includes your device type, OS, browser and passkey provider."}
+            {payload.diagnostics ? reportIncludesPasskey : words.reportIncludes}
           </span>
           {payload.diagnostics && (
             <span

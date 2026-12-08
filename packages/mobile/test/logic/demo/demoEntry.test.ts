@@ -24,7 +24,7 @@ const LOOK: AppearanceChoice = { theme: "light", background: "fine" }
 
 /** The page's state with nobody signed in. */
 const SIGNED_OUT: WalletState = {
-  protocol: 28,
+  protocol: 32,
   build: "test",
   network: "staging",
   wallet: "ready",
@@ -79,8 +79,8 @@ function views(): Map<string, string> {
 test("every way-in sheet opens the demo while no sign-in runs, a failed Log in's included, with no state too", () => {
   const refused = (failure: EngineFailure) => afterSignIn({ ok: false, failure })
   const noWallet = refused({
-    code: "passkey.refused",
-    refusal: { name: "NoWalletForPasskeyError", message: "No wallet" },
+    code: "passkey.noWallet",
+    refusal: { name: "passkey.noWallet", message: "No wallet" },
   })
   const ways: [WalletSheet["kind"], SignIn, { tag: string; registering?: true }[]][] = [
     ["firstRun", IDLE, []],

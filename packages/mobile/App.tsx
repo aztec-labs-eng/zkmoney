@@ -51,7 +51,7 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // What iOS's Live Activity, and Android's notification, say of a payment that runs while the person
 // is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
 // under it, which iOS shows in a Live Activity of its own. On iOS the app's own Live Activity, in its
-// design, says the same (docs/mobile/README.md and android.md, "Leaving the app").
+// design, says the same (internal-docs/mobile/README.md and android.md, "Leaving the app").
 const liveActivityWidget =
   LiveActivityWidget &&
   showLiveActivityWidget(LiveActivityWidget, () => AppState.currentState === "active")
