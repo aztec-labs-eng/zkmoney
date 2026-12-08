@@ -26,4 +26,9 @@ describe("depositSender", () => {
   it("names the scan's sender where the profile reads no fills", () => {
     expect(depositSender({ walletAddress: SENDER }, undefined, false)).toEqual({ address: SENDER })
   })
+
+  it("names no one for a direct migration deposit, which the upgrade made", () => {
+    const direct = { recipientCommitment: "0x01" } as const
+    expect(depositSender({ direct, walletAddress: SENDER }, undefined, false)).toBeUndefined()
+  })
 })

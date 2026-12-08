@@ -32,6 +32,7 @@ export const depositFunder = (
 /**
  * Who sent a deposit: the depositor of the bridge-in that paid it, on the chain it left, else the
  * Ethereum wallet that funded it. Unknown while its funding is unread, and never a bridge's relayer.
+ * No one sent a direct migration deposit: the upgrade made it.
  */
 export function depositSender(
   record: Parameters<typeof depositFunder>[0],
@@ -39,6 +40,7 @@ export function depositSender(
   readsFills: boolean,
 ): { address: string; originChainId?: number } | undefined {
   if (bridgeIn) return { address: bridgeIn.depositor, originChainId: bridgeIn.originChainId }
+  if (record.direct) return undefined
   const funder = depositFunder(record, readsFills)
   return funder ? { address: funder } : undefined
 }
