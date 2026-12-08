@@ -83,8 +83,10 @@ export type * from "./protocol/withdraw"
  * which `notificationsAction` marks read with `openRequest` and clears with `dismissRequest`.
  * Version 24 adds a request notice's `requestId`, and a contact's reminder as its own notice.
  * Version 25 adds a request's `counterparty` to Activity, the contact it was sent to.
+ * Version 26 adds a failure's `notUpgraded`: the passkey's account is still on the previous
+ * version of zk.money, and the web wallet upgrades it.
  */
-export type ProtocolVersion = 25
+export type ProtocolVersion = 26
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -103,9 +105,14 @@ export interface EngineFailure {
    */
   linkCancel?: "spent" | "windowClosed"
   /**
+   * A sign-in whose passkey's account is still on the previous version of zk.money. `webWallet`
+   * upgrades it, and the app opens it once it has. No fault to report.
+   */
+  notUpgraded?: { webWallet: string }
+  /**
    * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
-   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, or a
-   * network out of reach.
+   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, an
+   * account not upgraded, or a network out of reach.
    */
   report?: string
 }

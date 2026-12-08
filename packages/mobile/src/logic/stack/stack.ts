@@ -3,6 +3,7 @@ export type Tab =
   | BarTab
   | "activity"
   | "request"
+  | "addFunds"
   | "deposit"
   | "send"
   | "withdraw"
@@ -57,10 +58,12 @@ export function stackOf({ bar, tab, contactsFrom, person }: Where): [BarTab, ...
   return person ? [...pages, "person"] : pages
 }
 
+/** A deposit address opens over Add money, where its token was picked. */
 function pagesOf(bar: BarTab, tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
   if (isBarTab(tab)) return [tab]
   if (tab === "contacts") return [...pagesOf(bar, contactsFrom, contactsFrom), "contacts"]
   if (tab === "requests") return [...pagesOf(bar, "contacts", contactsFrom), "requests"]
+  if (tab === "deposit") return [bar, "addFunds", "deposit"]
   return [bar, tab]
 }
 

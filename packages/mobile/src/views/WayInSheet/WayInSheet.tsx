@@ -285,6 +285,29 @@ export function WayInSheet({
       legal = true
       break
     }
+    case "notUpgraded":
+      head = (
+        <SheetHead
+          mark={<Disc icon="alert" tone="warn" size={size.sheetAvatar} />}
+          title={copy.notUpgraded.title}
+          subtitle={copy.notUpgraded.line}
+        />
+      )
+      actions = (
+        <>
+          <Button
+            title={copy.notUpgraded.open}
+            onPress={() => void Linking.openURL(sheet.webWallet)}
+          />
+          <Button
+            buttonStyle="secondary"
+            title={copy.tryAgain}
+            isDisabled={off}
+            onPress={onAnotherPasskey}
+          />
+        </>
+      )
+      break
     case "noPasskey":
       head = (
         <SheetHead
