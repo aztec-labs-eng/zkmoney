@@ -9,7 +9,7 @@ Your passkey is your zk.money account. This page has six parts:
 - [Problems at sign-up](#sign-up-problems).
 - [Problems at sign-in](#sign-in-problems).
 
-## Signing key and secret key
+## <span id="signing-and-secret-keys"></span>Signing key and secret key
 
 Your passkey unlocks the keys to your wallet. Each does a different job:
 
@@ -22,7 +22,7 @@ Your passkey unlocks the keys to your wallet. Each does a different job:
   unique to your passkey. When you add a backup passkey, [zk.money](http://zk.money) locks a copy of
   this key on Ethereum that only the backup can access.
 
-## Which passkeys work
+## <span id="which-passkeys-work"></span>Which passkeys work
 
 zk.money works with a passkey saved in:
 
@@ -49,7 +49,7 @@ or Dashlane. If you'd like to use a password manager you do not see on the list,
 
 // TODO: BEFORE PUBLISH GET THIS ADDRESS
 
-## Backup passkeys
+## <span id="backup-passkeys"></span>Backup passkeys
 
 Your account can have a backup passkey as well as the one you signed up with. Either one opens your
 wallet, on any device. If you lose one, sign in with the other.
@@ -66,12 +66,12 @@ passkey.
 - **Good** when your only passkey syncs through a password manager.
 - **Excellent** when your account has a backup passkey.
 
-### Add a backup passkey when you sign up
+### <span id="backup-at-sign-up"></span>Add a backup passkey when you sign up
 
 During account creation you can add a back-up passkey. This is free, if you decide to add it later,
 this will incur network fees.
 
-### Add one later
+### <span id="backup-later"></span>Add one later
 
 In **Settings**, open **Passkeys** and choose **Add a backup passkey**.
 
@@ -82,7 +82,7 @@ In **Settings**, open **Passkeys** and choose **Add a backup passkey**.
   before you can add a backup.
 - Follow the instructions on the screen.
 
-### Your account moves to a new address
+### <span id="backup-new-address"></span>Your account moves to a new address
 
 A backup passkey becomes part of your account, so adding one later gives your account a new address.
 zk.money moves your balance and your Savings there for you. Your tag stays the same.
@@ -94,12 +94,12 @@ zk.money moves your balance and your Savings there for you. Your tag stays the s
   accessible. Open **Settings > Account history** and choose **Check for old funds** to move it.
   This needs your first passkey.
 
-### Signing in with your backup
+### <span id="backup-sign-in"></span>Signing in with your backup
 
 Sign in as usual and pick your backup passkey. It opens the same wallet, with the same balance and
 Activity.
 
-## Reaching your passkey
+## <span id="reaching-your-passkey"></span>Reaching your passkey
 
 zk.money uses your browser's standard passkey prompt, so it works the same way as on any other site.
 [passkeys.dev](https://passkeys.dev) explains how passkeys work across devices and security keys. If
@@ -107,27 +107,64 @@ the prompt goes wrong, see [Problems at sign-up](#sign-up-problems).
 
 For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
 
-### Problems at sign-up
+## <span id="sign-up-problems"></span>Problems at sign-up
 
-If [zk.money](http://zk.money) refuses your passkey, the message on screen says what went wrong and
+If zk.money refuses your passkey, the message on screen says what went wrong and
 what to try. Most problems have one of these fixes:
 
-- **Use a supported passkey manager.** See Which passkeys work.
+- **Use a supported passkey manager.** See [Which passkeys work](#which-passkeys-work).
 - **Ignore other password managers.** If one pops up, close it and use your browser's own prompt.
 - **Use your phone.** Choose the phone option and scan the QR code.
 - **Update your browser or device.** On a Mac, sign-up needs Safari 26 or Firefox 139 or later. On
   an iPhone, it needs iOS 18.4 or later.
 
-A refused sign-up may still save a passkey. See A passkey is left over before you try again.
+A refused sign-up may still save a passkey. See [A passkey is left over](#leftover-passkey) before you try again.
 
-#### Apple Passwords didn't work
+### <span id="save-somewhere-else"></span>Apple Passwords didn't work
 
 On a Mac, Apple Passwords can hold a wallet's passkey only on macOS 15 or later. Update macOS, or
 save the passkey in another manager or on your phone.
 
-## Problems at sign-in
+### <span id="leftover-passkey"></span>A passkey is left over
 
-### The browser does not offer your passkey, or says "Passkey not on this device"
+A website cannot reliably delete a passkey, so a refused sign-up usually leaves one behind. The
+passkey from the refused attempt opens nothing and is safe to delete. It is saved wherever the
+prompt that answered saved it: the phone you scanned with, the security key you used, or this
+computer when the message said a manager on this computer saved it. If you are not sure one was
+saved, check there.
+
+Look for **auth.zk.money** in the list; some managers show it as zk.money. The leftover is the entry
+made at the time of the refused sign-up. If you signed up successfully after it, the entry from that
+later sign-up is your wallet's passkey: keep it, and keep any zk.money passkey you sign in with.
+Delete an entry only when you are sure it came from the refused attempt; if you cannot tell them
+apart, leave both. A spare entry only clutters the list, while deleting the wrong one loses the
+wallet. Deleting the leftover before you sign up again keeps the browser's list to the passkey that
+works.
+
+- **Apple Passwords.** On an iPhone or iPad, open the Passwords app, tap Passkeys, tap the entry,
+  tap Edit, then Delete Passkey. On iOS 17, it is under **Settings > Passwords**. On a Mac, open the
+  Passwords app, click All, select the entry, click Edit, then Delete Passkey. On macOS 14, it is
+  under **System Settings > Passwords**.
+- **Google Password Manager.** On an Android phone, open Chrome, tap **⋮ > Settings > Google
+  Password Manager > Passkeys**, tap the entry, then Delete. On an iPhone or iPad, the list is in
+  Chrome under **⋯ > Password Manager**. On a computer, open Chrome, choose **⋮ > Passwords and
+  autofill > Google Password Manager**, open the entry and choose Delete.
+- **1Password.** In the 1Password app or browser extension, open the item, choose Edit, remove the
+  passkey field, then Save. If the item holds nothing else, delete the item.
+- **Bitwarden.** In the web app, browser extension or desktop app, open the item, choose Edit,
+  select the delete icon beside the Passkey field, confirm, then Save.
+- **Windows Hello.** On Windows 11, open **Settings > Accounts > Passkeys**, then **… > Delete
+  passkey** beside the entry.
+- **A security key.** For a YubiKey, open Yubico Authenticator on a computer or an Android phone
+  (the iPhone version has no passkey list), choose Passkeys, unlock with the key's PIN, open the
+  entry and choose Delete passkey. For another maker's key, use that maker's app to delete the one
+  passkey; a key's "reset" wipes every passkey on it.
+- **Another passkey manager.** Open its list of passkeys or logins, search for auth.zk.money, and
+  delete that entry.
+
+## <span id="sign-in-problems"></span>Problems at sign-in
+
+### <span id="not-offered"></span>The browser does not offer your passkey, or says "Passkey not on this device"
 
 A browser can only offer a passkey it can reach. If yours is on your phone, choose the QR code
 option and scan it with the phone. Turn on Bluetooth on both devices and keep both online. If no QR
@@ -139,7 +176,7 @@ Security > Passkeys Access for Web Browsers**.
 
 If no option appears at all, update your browser.
 
-### Your Google Password Manager passkey does not appear
+### <span id="google-password-manager"></span>Your Google Password Manager passkey does not appear
 
 A passkey in Google Password Manager belongs to the Google account it was saved under, often the one
 on your phone. Chrome on a computer offers it only when that Chrome is signed in to the same Google
@@ -150,7 +187,7 @@ signed in to that account.
 
 Apple Passwords passkeys do not depend on Google.
 
-### 1Password on a computer: use the browser extension
+### <span id="1password-extension"></span>1Password on a computer: use the browser extension
 
 On a computer, 1Password gives zk.money your secret key through its browser extension. On a Mac the
 1Password app can answer too, as the Mac's passkey provider (System Settings > General > AutoFill &
@@ -160,7 +197,7 @@ Sign in or sign up again and use the extension's pop-up instead. If you don't ha
 install it or turn it on and reload the page, or choose the QR code option and use the 1Password app
 on your phone.
 
-### Your Mac's passkey does not open your wallet
+### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 
 On macOS 15 before 15.7.5, and on macOS 26.0 to 26.3, a Mac's copy of a passkey made on an iPhone
 can give the wrong secret key. This is an Apple bug. Macs updated to 15.7.5 or a later macOS 15, or
@@ -173,7 +210,7 @@ without a visit). Updating macOS is worth a try: later versions fixed this on th
 use a security key or another passkey, choose **Show passkeys**, or **Use a different passkey** on
 the unlock screen.
 
-### "No wallet for this passkey"
+### <span id="no-wallet-found"></span>"No wallet for this passkey"
 
 The passkey you used did not open a wallet zk.money can find.
 
@@ -187,7 +224,7 @@ The passkey you used did not open a wallet zk.money can find.
 - A passkey left by a refused sign-up opens nothing. Choose **Show passkeys** and pick another, and
   see [A passkey is left over](/docs/passkeys#leftover-passkey) to delete it.
 
-### "Passkeys unavailable on this site"
+### <span id="auth-unreachable"></span>"Passkeys unavailable on this site"
 
 Your passkey belongs to `auth.zk.money`, which lists the zk.money sites allowed to use it. This
 message means the browser refused the passkey request on this site, on the website or in zk.money
