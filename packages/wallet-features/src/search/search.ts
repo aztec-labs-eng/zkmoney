@@ -305,7 +305,8 @@ function wordTest(typed: string, now: number, order: DateOrder): Test {
 
 /**
  * A figure's bound, as "over $100" or "less than 20.50": strictly larger or smaller, so $100 is not
- * over $100. Compared in cents. A comparator that ends the query waits for its figure.
+ * over $100. Compared in cents, against rows that show dollars only. A comparator that ends the query
+ * waits for its figure.
  */
 function boundAt(words: readonly string[], i: number): Read | undefined {
   for (const [sign, phrases] of [
@@ -339,9 +340,12 @@ function centsOf(typed: string): bigint | undefined {
   return whole === undefined ? undefined : toCents(whole, part?.slice(1) ?? "")
 }
 
-/** A row's figure in cents, without its sign: "-$1,250.50" is 125050. Places past cents drop. */
+/**
+ * A row's dollar figure in cents, without its sign: "-$1,250.50" is 125050. Places past cents drop.
+ * A figure in a coin, as "0.12345 ETH", has none.
+ */
 function shownCents(shown: string): bigint | undefined {
-  const [, whole, part] = /(\d[\d,]*)(?:\.(\d+))?/.exec(shown) ?? []
+  const [, whole, part] = /\$(\d[\d,]*)(?:\.(\d+))?/.exec(shown) ?? []
   return whole === undefined ? undefined : toCents(whole, part ?? "")
 }
 

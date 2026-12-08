@@ -131,6 +131,14 @@ describe("searchResults", () => {
     expect(rows(query)).toEqual(ids)
   })
 
+  it("bounds dollar figures only, so a deposit shown in ETH is neither over nor under", () => {
+    const eth: Row = { id: "eth", ts: NOW, title: "Deposit", amount: "0.12345 ETH" }
+    const found = (query: string) => searchResults(query, { people, activity: [eth] }, NOW).activity
+    expect(found("under $1")).toEqual([])
+    expect(found("over 0")).toEqual([])
+    expect(found("deposit")).toEqual([eth])
+  })
+
   it("finds activity by the figure it shows", () => {
     expect(rows("20")).toEqual(["a", "d"])
     expect(rows("$20")).toEqual(["a", "d"])
