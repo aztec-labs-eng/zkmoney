@@ -62,7 +62,7 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 ## Security
 
-- [`SECURITY.md`](../.github/SECURITY.md): how to report a suspected security vulnerability privately.
+- [`SECURITY.md`](../SECURITY.md): how to report a suspected security vulnerability privately.
 
 ## Conventions
 

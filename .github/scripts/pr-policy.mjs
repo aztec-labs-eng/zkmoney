@@ -98,7 +98,7 @@ const changedLines = (files) =>
     .reduce((sum, f) => sum + f.additions + f.deletions, 0)
 
 const ALLOWED_MD =
-  /^((internal-docs|packages\/docs\/content|\.claude\/(skills|agents|review)|\.labsbox|\.design-sync)\/|\.github\/SECURITY\.md$)/
+  /^((internal-docs|packages\/docs\/content|\.claude\/(skills|agents|review)|\.labsbox|\.design-sync)\/|SECURITY\.md$)/
 
 /** The Markdown files a PR adds outside the places docs belong. */
 const misplacedDocs = (files) =>

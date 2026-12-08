@@ -135,7 +135,7 @@ test("each allowed shape passes", () => {
     [
       "product docs pages and the security policy",
       {
-        files: ["packages/docs/content/a.md", ".github/SECURITY.md"].map((filename) => ({
+        files: ["packages/docs/content/a.md", "SECURITY.md"].map((filename) => ({
           filename,
           status: "renamed",
           additions: 0,
