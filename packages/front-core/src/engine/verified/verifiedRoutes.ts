@@ -35,7 +35,7 @@ const l1Address = (value: string | undefined) =>
 
 /**
  * The route `profile` binds in `deployment`. Null while the feature is off, when the deployment
- * lists no such Oxide feature or no table, and when the bound bridge has no `verification`.
+ * lists no such Oxide feature or no usable table, and when the bound bridge has no `verification`.
  */
 export function selectVerifiedRoutes(
   deployment: OxideDeployment,
@@ -47,7 +47,7 @@ export function selectVerifiedRoutes(
   const verification = bridge?.tuple.verification
   const sipaFactory = l1Address(feature.contracts.depositSIPAFactory)
   const depositImplementation = l1Address(feature.contracts.depositSIPAFactoryImplementation)
-  const { forwardingTable } = deployment
+  const forwardingTable = l1Address(deployment.forwardingTable)
   if (!bridge || !verification || !sipaFactory || !depositImplementation || !forwardingTable)
     return null
   return {
