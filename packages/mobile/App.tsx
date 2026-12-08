@@ -1,7 +1,8 @@
 import Constants from "expo-constants"
 import { StatusBar } from "expo-status-bar"
 import { useState, useSyncExternalStore } from "react"
-import { Appearance, AppState, Linking, Platform } from "react-native"
+import { Appearance, AppState, Linking, Platform, StyleSheet } from "react-native"
+import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
@@ -198,8 +199,19 @@ function App() {
   )
 }
 
+/** The app under Gesture Handler's root view, which its gestures, such as the page dots' swipe, need. */
+function GestureRoot() {
+  return (
+    <GestureHandlerRootView style={styles.root}>
+      <App />
+    </GestureHandlerRootView>
+  )
+}
+
+const styles = StyleSheet.create({ root: { flex: 1 } })
+
 // `pnpm storybook` shows the design system's stories in place of the wallet. A release build
 // inlines the flag and drops this require.
 export default process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true"
   ? (require("./.rnstorybook") as typeof import("./.rnstorybook")).default
-  : App
+  : GestureRoot

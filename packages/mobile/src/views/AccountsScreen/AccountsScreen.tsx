@@ -1,4 +1,4 @@
-import type { IconName, PageDotsProps, TextTone } from "@obsidion/mobile-ds"
+import type { IconName, TextTone } from "@obsidion/mobile-ds"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Card,
@@ -19,6 +19,7 @@ import { totalValue, type SavingsAccount } from "../../logic/accounts/accounts"
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
+import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { copy } from "./AccountsScreen.copy"
 
 interface Props {
@@ -36,13 +37,23 @@ interface Props {
   onReceive(): void
   onSend(): void
   /** The tab bar's tabs, as dots under Total value. */
-  pager: PageDotsProps
+  pager: BalancePager
   /** Opens Wallet's tab. */
   onWallet(): void
   /** Savings, once the page reports it: its row shows under the Wallet's, and Total value adds it up. */
   savings?: SavingsAccount
   /** Opens Savings' tab. Without it, the Savings row is not a button. */
   onSavings?(): void
+}
+
+/** Accounts' head: Total value, which adds up every account, or a guest's $0. */
+export function accountsHead(
+  account: WalletAccount | undefined,
+  savings: SavingsAccount | undefined,
+  guest: boolean | undefined,
+): BalancePage {
+  const wallet = account?.balance ?? (guest ? GUEST : undefined)
+  return { label: copy.total, spoken: copy.total, figure: totalValue(wallet, savings), guest }
 }
 
 /**
@@ -66,15 +77,7 @@ export function AccountsScreen({
   const wallet = account?.balance ?? (guest ? GUEST : undefined)
   return (
     <>
-      <BalanceHead
-        label={copy.total}
-        spoken={copy.total}
-        figure={totalValue(wallet, savings)}
-        guest={guest}
-        hidden={hidden}
-        onHide={onHide}
-        pager={pager}
-      >
+      <BalanceHead hidden={hidden} onHide={onHide} pager={pager}>
         <ReceiveSend receive={receive} send={send} onReceive={onReceive} onSend={onSend} />
       </BalanceHead>
       <View style={styles.section}>
