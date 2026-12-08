@@ -12,6 +12,9 @@ import {
 } from "@obsidion/core/oxide"
 import { readSipaPortalTerms, sipaIntentOf, sipaRowKey } from "@obsidion/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
+import { verifiedSipaSet } from "../../oxide/sipaRows"
+import { verifiedDepositCeiling } from "../../core/services/limits/amountLimits"
+import type { VerifiedRoutes } from "../verified/verifiedRoutes"
 import { depositRows, depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import type { SipaFundingToken } from "../../oxide/sipaFunding"
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
@@ -190,16 +193,33 @@ export interface DepositDisplayFacts {
   sweepFeeAtomic: bigint
   /** The row's portal `TX_AMOUNT_CAP()`, base units. */
   txAmountCap: bigint
+  /**
+   * On the verified rail, the most one deposit to a verified address credits, base units
+   * (`verifiedDepositCeiling`): it takes `txAmountCap`'s place.
+   */
+  verifiedCeiling?: bigint
 }
+
+/** What a deposit quote reads: the deposit tokens' facts, and a portal's `MAX_PARTS()`. */
+export interface DepositQuoteFacts extends DepositTokenFacts {
+  chain: DepositTokenFacts["chain"] & Pick<ChainFacts, "maxParts">
+}
+
+/** The most one deposit `facts` quotes may credit, base units. */
+export const depositCeiling = (
+  facts: Pick<DepositDisplayFacts, "txAmountCap" | "verifiedCeiling">,
+) => facts.verifiedCeiling ?? facts.txAmountCap
 
 /**
  * Quote a deposit of `token`: the sweep fee and the cap of the row it settles on, read fresh off that row alone. The
- * fee is stamped on the record a deposit creates, so the detail sheet can reproduce it.
+ * fee is stamped on the record a deposit creates, so the detail sheet can reproduce it. With `verified`, the
+ * verified rail's routes, it is the verified factory's row, and the quote carries a verified address's ceiling.
  */
 export async function loadDepositDisplayFacts(
-  { config, chain }: DepositTokenFacts,
+  { config, chain }: DepositQuoteFacts,
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
+  verified?: VerifiedRoutes,
 ): Promise<DepositDisplayFacts> {
   const { deployment, pinned } = await chain.oxideDeployment.read()
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
@@ -207,11 +227,15 @@ export async function loadDepositDisplayFacts(
   if (!bridge || !deployment.forwardingTable) {
     throw new WalletError("config.invalid", `The deployment has no ${intent} row for ${settlesIn}`)
   }
+  if (verified && !sameAddress(verified.bridge.underlying, settlesIn)) {
+    throw new WalletError("config.invalid", `${settlesIn} takes no verified deposits`)
+  }
+  const set = verified ? verifiedSipaSet(verified.bridge.tuple, verified) : pinned.tuple
   const [terms, { decimals }] = await Promise.all([
     readSipaPortalTerms(l1PublicClient(config), {
       forwardingTable: deployment.forwardingTable as Address,
       token: settlesIn,
-      rowKey: sipaRowKey(pinned.tuple, sipaIntentOf(intent)),
+      rowKey: sipaRowKey(set, sipaIntentOf(intent)),
     }),
     tokenMetadata({ chain }, settlesIn),
   ])
@@ -221,12 +245,16 @@ export async function loadDepositDisplayFacts(
       `The forwarding table routes ${settlesIn} to ${terms.portal}, not its bridge`,
     )
   }
-  return {
+  const facts = {
     fee: formatUnits(terms.depositFee, decimals),
     token: settlesIn,
     sweepFeeAtomic: terms.depositFee,
     txAmountCap: terms.txAmountCap,
   }
+  if (!verified) return facts
+  const limit = BigInt(verified.bridge.verification.depositLimit)
+  const parts = await chain.maxParts(terms.portal).read()
+  return { ...facts, verifiedCeiling: verifiedDepositCeiling(limit, parts, terms.txAmountCap) }
 }
 
 /** The symbol a funding in `token` settles in; `fallback` until the tokens are read, or for a token the table omits. */

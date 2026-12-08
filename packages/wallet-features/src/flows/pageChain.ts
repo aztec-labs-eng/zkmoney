@@ -55,6 +55,7 @@ import {
   type TagResolver,
   type DepositTokens,
   depositQuotes,
+  selectVerifiedRoutes,
   loadDepositTokens,
   recordedRowToken,
   type ArrivalGrid,
@@ -445,8 +446,19 @@ export function createPageReads(
       provider: bridgeInProvider,
       loaders,
     }),
-    /** The quote of the row `token` settles on for `intent`: its fee and cap, read again on every read. */
-    depositQuote: depositQuotes(query, facts),
+    /**
+     * The quote of the row `token` settles on for `intent`, on a rail: its fee and cap, read again
+     * on every read.
+     */
+    depositQuote: depositQuotes(
+      query,
+      facts,
+      async (signal) =>
+        selectVerifiedRoutes(
+          (await chain.oxideDeployment.read(signal)).deployment,
+          config.features.verifiedDeposits,
+        ) ?? undefined,
+    ),
     ...bridgeOutQueries(query, facts, {
       bridgeOut: dev.bridgeOut,
       quote: loaders.bridgeOutQuote,
