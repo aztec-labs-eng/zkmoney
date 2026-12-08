@@ -35,12 +35,17 @@ import {
   space,
 } from "@obsidion/mobile-ds"
 import { givenName, type Person } from "../../logic/contacts/contacts"
-import { rowView } from "../../logic/activity/activity"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
 import { afterScan, type ScanNext } from "../../logic/scan/scan"
 import { fill } from "../../logic/fill/fill"
-import { exampleL1WalletName, exampleTag, isPaste } from "../../logic/search/search"
+import {
+  dateOrderOf,
+  exampleL1WalletName,
+  exampleTag,
+  isPaste,
+  searchRow,
+} from "../../logic/search/search"
 import {
   shortAddress,
   l1WalletNameAsWord,
@@ -68,6 +73,8 @@ const NO_TARGETS = { people: [], activity: [] }
 /** The empty search's pages, three to a row. */
 const ROW = 3
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
+/** The phone's order for a numeric date's day and month, which the search reads "12/3" by. */
+const DATE_ORDER = dateOrderOf()
 
 interface Props {
   engine: EngineClient
@@ -126,9 +133,7 @@ export function UniversalSearch({
   const [from, setFrom] = useState<LayoutRectangle>()
   const typed = query.trim() !== ""
   const now = Date.now()
-  const shown = typed
-    ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
-    : []
+  const shown = typed ? activity.map(searchRow) : []
   const parsed = l1WalletNameAsWord(query, l1Wallets)
   // "withdraw 20 to etherfi" pays a saved wallet only. A send pays a tag, or a wallet it names.
   const withdrawal = /^\s*withdraw\s/i.test(query)
@@ -136,7 +141,9 @@ export function UniversalSearch({
     : undefined
   const found: SearchResults<EngineContact, (typeof shown)[number]> = withdrawal
     ? { intent: withdrawal, people: [], activity: [], actions: [] }
-    : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now)
+    : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now, {
+        dateOrder: DATE_ORDER,
+      })
   const { intent } = found
   const lookup = useTagLookup(
     engine,

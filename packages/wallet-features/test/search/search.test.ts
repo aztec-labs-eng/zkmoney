@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { linkLike, searchResults } from "../../src/search/search"
+import {
+  type DateOrder,
+  linkLike,
+  type SearchActivity,
+  searchResults,
+} from "../../src/search/search"
 
 // Thursday 26 November 2026, noon, in the device's time zone. The week starts on Monday the 23rd.
 const NOW = new Date(2026, 10, 26, 12).getTime()
@@ -9,12 +14,34 @@ const people = [
   { tag: "ada", name: "Ada Lovelace" },
   { tag: "bob", name: "bob" },
 ]
-const activity = [
-  { id: "a", ts: at(10, 26), title: "@ada", amount: "+$20.00", note: "pizza" },
-  { id: "b", ts: at(10, 25), title: "@bob", amount: "-$1,250.50", label: "Pending" },
-  { id: "c", ts: at(10, 17), title: "Deposit", amount: "+$5" },
-  { id: "d", ts: at(2, 12), title: "@carol", amount: "-$20.75", status: "Sent" },
-  { id: "e", ts: at(9, 12), title: "@dan", amount: "+$3" },
+type Row = SearchActivity & { id: string }
+const activity: Row[] = [
+  {
+    id: "a",
+    ts: at(10, 26),
+    title: "@ada",
+    amount: "+$20.00",
+    note: "pizza",
+    states: ["received"],
+  },
+  {
+    id: "b",
+    ts: at(10, 25),
+    title: "@bob",
+    amount: "-$1,250.50",
+    label: "Releasing",
+    states: ["sent", "pending"],
+  },
+  { id: "c", ts: at(10, 17), title: "Deposit", amount: "+$5", states: ["received", "failed"] },
+  {
+    id: "d",
+    ts: at(2, 12),
+    title: "@carol",
+    amount: "-$20.75",
+    status: "Claimed",
+    states: ["sent"],
+  },
+  { id: "e", ts: at(9, 12), title: "@dan", amount: "+$3", note: "pending refund", states: [] },
 ]
 const find = (query: string) => searchResults(query, { people, activity }, NOW)
 const rows = (query: string) => find(query).activity.map(({ id }) => id)
@@ -47,9 +74,51 @@ describe("searchResults", () => {
 
   it("finds activity by its words: title, note and badge", () => {
     expect(rows("pizza")).toEqual(["a"])
-    expect(rows("sent")).toEqual(["d"])
+    expect(rows("claimed")).toEqual(["d"])
     expect(rows("@bob")).toEqual(["b"])
-    expect(rows("pending")).toEqual(["b"])
+    expect(rows("releas")).toEqual(["b"])
+  })
+
+  it.each([
+    ["sent", ["b", "d"]],
+    ["received", ["a", "c"]],
+    // A row's words never put it in a state: e's note says pending.
+    ["pending", ["b"]],
+    ["failed", ["c"]],
+    // Half typed, a status word finds the rows in its state and the rows whose words hold it, so
+    // rows only drop out as it is finished.
+    ["pend", ["b", "e"]],
+    ["fai", ["c"]],
+    ["failed last week", ["c"]],
+    ["sent @bob", ["b"]],
+    ["received over $10", ["a"]],
+    ["sent mar", ["d"]],
+    ["received @bob", []],
+  ])("keeps only the rows in the state %s names", (query, ids) => {
+    expect(rows(query)).toEqual(ids)
+  })
+
+  it.each([
+    // Strictly over or under, by the figure without its sign.
+    ["over $20", ["b", "d"]],
+    ["over 20.74", ["b", "d"]],
+    ["above 1,250.5", []],
+    ["more than 1250.49", ["b"]],
+    ["under $5", ["e"]],
+    ["below 5.01", ["c", "e"]],
+    ["less than $20.01", ["a", "c", "e"]],
+    ["over 3 under 20.75", ["a", "c"]],
+    ["over $20 mar", ["d"]],
+    // A comparator still waiting for its figure keeps every row.
+    ["sent over", ["b", "d"]],
+    ["sent more", ["b", "d"]],
+    ["sent less than $", ["b", "d"]],
+    // A comparator takes a figure only, so it reads "12/3" as a word.
+    ["over 12/3", []],
+    // Past cents, the typed figure is no bound.
+    ["over 20.755", []],
+  ])("bounds the figure for %s", (query, ids) => {
+    expect(rows(query)).toEqual(ids)
   })
 
   it("finds activity by the figure it shows", () => {
@@ -73,6 +142,100 @@ describe("searchResults", () => {
     expect(rows("25t")).toEqual(["b"])
     // A bare number is a day of the month as well as a figure.
     expect(rows("12")).toEqual(["d", "e"])
+  })
+
+  describe("in any common date format", () => {
+    // Tuesday 8 December 2026, noon. Its week starts on Monday the 7th.
+    const today = new Date(2026, 11, 8, 12).getTime()
+    const day = (id: string, year: number, month: number, date: number, amount = "$1") => ({
+      id,
+      ts: new Date(year, month, date, 10).getTime(),
+      title: "row",
+      amount,
+      states: id === "dec3" ? (["sent"] as const) : [],
+    })
+    const days = [
+      day("dec3", 2026, 11, 3, "$12"),
+      day("nov30", 2026, 10, 30, "$3"),
+      day("nov1", 2026, 10, 1),
+      day("mar12", 2026, 2, 12),
+      day("dec3old", 2025, 11, 3),
+      day("leap", 2024, 1, 29),
+    ]
+    const dated = (query: string, dateOrder?: DateOrder, now = today) =>
+      searchResults(query, { people, activity: days }, now, { dateOrder }).activity.map(
+        ({ id }) => id,
+      )
+
+    it.each([
+      ["12/3", "month-first", ["dec3", "dec3old"]],
+      ["12/3", "day-first", ["mar12"]],
+      ["3/12", "day-first", ["dec3", "dec3old"]],
+      ["3/12/2026", "day-first", ["dec3"]],
+      ["3/12/26", "day-first", ["dec3"]],
+      ["12/3/26", "month-first", ["dec3"]],
+      ["3.12.2026", "day-first", ["dec3"]],
+      ["3-12-2026", "day-first", ["dec3"]],
+      // A date that starts with its year reads year, month, day in either order.
+      ["2026-12-03", "day-first", ["dec3"]],
+      ["2026/12/3", "month-first", ["dec3"]],
+      ["2026-12", "month-first", ["dec3"]],
+      // Read the other way when only that date can exist.
+      ["30/11", "month-first", ["nov30"]],
+      ["11/30", "day-first", ["nov30"]],
+      ["13/25", "day-first", []],
+      ["2/30", "month-first", []],
+      ["29/2", "day-first", ["leap"]],
+      ["29/2/2024", "day-first", ["leap"]],
+      ["29/2/2026", "day-first", []],
+    ] as const)("reads %s %s", (query, order, ids) => {
+      expect(dated(query, order)).toEqual(ids)
+    })
+
+    it("reads a numeric date day first when the order is unknown", () => {
+      expect(dated("12/3")).toEqual(["mar12"])
+    })
+
+    it.each([
+      ["dec 3", ["dec3", "dec3old"]],
+      ["Dec 3rd", ["dec3", "dec3old"]],
+      ["Dec. 3", ["dec3", "dec3old"]],
+      ["3 December", ["dec3", "dec3old"]],
+      ["3rd of December", ["dec3", "dec3old"]],
+      ["December 3, 2026", ["dec3"]],
+      ["3 dec 2025", ["dec3old"]],
+      ["December 2026", ["dec3"]],
+      ["Dec 2025", ["dec3old"]],
+      ["on 12/3", ["mar12"]],
+      // A month with no year is that month in any year, newest first.
+      ["december", ["dec3", "dec3old"]],
+      ["in November", ["nov30", "nov1"]],
+      ["this month", ["dec3"]],
+      ["last month", ["nov30", "nov1"]],
+      ["sent dec 3", ["dec3"]],
+      ["sent last month", []],
+      // A number next to a month is its day; with its $, a figure.
+      ["3 nov", []],
+      ["$3 nov", ["nov30"]],
+      ["12", ["dec3", "mar12"]],
+      ["$12", ["dec3"]],
+      // A join or "of" still waiting for its date keeps the rows.
+      ["3rd of", ["dec3", "dec3old"]],
+      ["december in", ["dec3", "dec3old"]],
+    ])("reads %s", (query, ids) => {
+      expect(dated(query)).toEqual(ids)
+    })
+
+    it.each([
+      // In January, last month is December of the year before.
+      ["last month", new Date(2027, 0, 15), ["dec3"]],
+      ["this month", new Date(2027, 0, 15), []],
+      // On a Sunday, the week started on the Monday before.
+      ["this week", new Date(2026, 11, 6, 12), ["dec3", "nov30"]],
+      ["last week", new Date(2026, 11, 6, 12), []],
+    ] as const)("reads %s on %s", (query, now, ids) => {
+      expect(dated(query, undefined, now.getTime())).toEqual(ids)
+    })
   })
 
   it("needs every word to match", () => {
