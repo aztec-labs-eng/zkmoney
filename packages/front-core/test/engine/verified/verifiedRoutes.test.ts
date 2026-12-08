@@ -16,11 +16,12 @@ const FEATURE = "fea-verified-sandbox"
 const PROFILE: VerifiedDepositsProfile = { oxide: { verified: FEATURE } }
 const VERIFICATION = {
   depositAuth: l2("d1"),
-  credentials: l2("c1"),
-  policyId: 0,
-  tier: 1,
-  depositLimit: "20000000000000000000000",
-}
+  tiers: [
+    { tier: 0, credentials: l2("c1"), policyId: 0, depositLimit: "20000000000000000000000" },
+    { tier: 1, credentials: l2("c2"), policyId: 1, depositLimit: "50000000000000000000000" },
+  ],
+} as const
+const [TIER_0, TIER_1] = VERIFICATION.tiers
 
 const bridge = (key: string, portal: string, byte: string) => ({
   key,
@@ -30,12 +31,17 @@ const bridge = (key: string, portal: string, byte: string) => ({
   l2Token: l2(byte),
 })
 
-/** A deployment whose DAI bridge has `verification` when `verified`, and the feature binding it. */
+/**
+ * A deployment whose DAI bridge has a `verification` that lists `tiers` when `verified`, and the
+ * feature binding it.
+ */
 function deployment({
   verified = true,
+  tiers = VERIFICATION.tiers,
   feature = {},
   table = TABLE,
-}: { verified?: boolean; feature?: object; table?: string } = {}) {
+}: { verified?: boolean; tiers?: readonly object[]; feature?: object; table?: string } = {}) {
+  const verification = { ...VERIFICATION, tiers }
   const manifest = {
     schemaVersion: "5",
     deployments: [
@@ -48,7 +54,7 @@ function deployment({
         enclaveUrl: "http://localhost:5071/rpc",
         forwardingTable: table,
         bridges: [
-          { ...bridge("dai", DAI_PORTAL, "d0"), ...(verified && { verification: VERIFICATION }) },
+          { ...bridge("dai", DAI_PORTAL, "d0"), ...(verified && { verification }) },
           bridge("usdc", l1("b1"), "e0"),
         ],
         features: {
@@ -69,10 +75,13 @@ function deployment({
 }
 
 describe("selectVerifiedRoutes", () => {
-  it("routes to the bound bridge and its verification, on the deployment's own table", () => {
+  it("routes to the bound bridge and its tier 0, on the deployment's own table", () => {
     const route = selectVerifiedRoutes(deployment(), PROFILE)
     expect(route).toMatchObject({
-      bridge: { portal: DAI_PORTAL, verification: VERIFICATION },
+      bridge: {
+        portal: DAI_PORTAL,
+        verification: { depositAuth: VERIFICATION.depositAuth, ...TIER_0 },
+      },
       sipaFactory: FACTORY,
       depositImplementation: IMPLEMENTATION,
       forwardingTable: TABLE,
@@ -95,6 +104,7 @@ describe("selectVerifiedRoutes", () => {
     ],
     ["the forwarding table is the zero address", deployment({ table: l1("00") }), PROFILE],
     ["the forwarding table is no address", deployment({ table: "0xtable" }), PROFILE],
+    ["the bound bridge has no tier 0", deployment({ tiers: [TIER_1] }), PROFILE],
   ])("is null when %s", (_, pinned, profile) => {
     expect(selectVerifiedRoutes(pinned, profile)).toBeNull()
   })

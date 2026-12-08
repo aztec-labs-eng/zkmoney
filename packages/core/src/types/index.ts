@@ -175,18 +175,25 @@ export interface OxideTokenImmutablesData {
 }
 
 /**
- * What a bridge's portal asks of an authorized deposit: an authorization from `depositAuth` for a
- * holder of a `credentials` credential of `policyId`, up to the limit of `tier`.
+ * One DepositAuth tier a bridge's portal takes: a deposit by a holder of a `credentials` credential
+ * of `policyId`, up to `depositLimit`.
  */
-export interface OxideVerification {
-  /** The L2 DepositAuth contract. */
-  depositAuth: string
+export interface OxideVerificationTier {
+  /** The tier's ID in DepositAuth. */
+  tier: number
   /** The L2 ZkPassportCredentials contract. */
   credentials: string
   policyId: number
-  tier: number
   /** The tier's limit at the portal, in the portal's base units, as a decimal string. */
   depositLimit: string
+}
+
+/** What a bridge's portal asks of an authorized deposit: an authorization from `depositAuth`. */
+export interface OxideVerification {
+  /** The L2 DepositAuth contract. */
+  depositAuth: string
+  /** The tiers that have a limit at the portal, sorted by tier ID, as Oxide's deployer writes them. */
+  tiers: readonly OxideVerificationTier[]
 }
 
 export interface OxideEnvTuple {
