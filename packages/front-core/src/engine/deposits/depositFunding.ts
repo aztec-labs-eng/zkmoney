@@ -1,3 +1,4 @@
+import type { BridgeInRecord } from "../../core/services/crossChain/types"
 import type { SipaDeposit } from "./sipaDeposits"
 
 /** A plain deposit, which a bridge may have funded. */
@@ -27,3 +28,17 @@ export const depositFunder = (
   fundingUnread(record, readsFills) || record.funding === "bridge"
     ? undefined
     : record.fundingFromAddress ?? record.walletAddress
+
+/**
+ * Who sent a deposit: the depositor of the bridge-in that paid it, on the chain it left, else the
+ * Ethereum wallet that funded it. Unknown while its funding is unread, and never a bridge's relayer.
+ */
+export function depositSender(
+  record: Parameters<typeof depositFunder>[0],
+  bridgeIn: Pick<BridgeInRecord, "depositor" | "originChainId"> | undefined,
+  readsFills: boolean,
+): { address: string; originChainId?: number } | undefined {
+  if (bridgeIn) return { address: bridgeIn.depositor, originChainId: bridgeIn.originChainId }
+  const funder = depositFunder(record, readsFills)
+  return funder ? { address: funder } : undefined
+}
