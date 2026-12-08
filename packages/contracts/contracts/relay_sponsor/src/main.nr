@@ -16,12 +16,16 @@ use aztec::macros::aztec;
 ///
 /// The contract forwards a request to the ledger only if the admin sponsors its L1 function: the function has a gas
 /// limit in `max_gas_limits`. The contract checks nothing else of the call. The admin also sets the most that a
-/// request can tip its relayer (`TipCaps`). A change of either takes effect an hour later.
+/// request can tip its relayer (`TipCaps`).
+///
+/// The admin can only increase a gas limit or a tip cap, and an increase takes effect an hour later. So the admin
+/// cannot stop the contract from paying for a function.
 ///
 /// Only a user's keys can nullify their allowance note, so no function looks at the caller. A call works from the
 /// user's account and from a fee-paying contract that dispatches it.
 ///
-/// Nothing can change the config or withdraw the balance. Fund the contract in small amounts.
+/// Nothing can change the config, decrease a gas limit or a tip cap, or withdraw the balance. Fund the contract in
+/// small amounts.
 #[aztec]
 pub contract RelaySponsor {
     use crate::{
@@ -54,22 +58,34 @@ pub contract RelaySponsor {
         self.storage.tip_caps.schedule_value_change(tip_caps);
     }
 
-    /// Sets the tip caps. They take effect `CHANGE_DELAY` later.
+    /// Increases the tip caps. Neither cap can go down. The new caps take effect `CHANGE_DELAY` later.
     #[external("public")]
-    fn set_tip_caps(tip_caps: TipCaps) {
+    fn increase_tip_caps(tip_caps: TipCaps) {
         assert(self.msg_sender() == self.storage.config.read().admin, "caller is not the admin");
+        // The caps that were set last, in effect or not. So a smaller increase cannot replace a pending one.
+        let (last, _) = self.storage.tip_caps.get_scheduled_value();
+        assert(
+            (tip_caps.max_relay_tip >= last.max_relay_tip)
+                & (tip_caps.max_latency_tip >= last.max_latency_tip),
+            "tip caps can only increase",
+        );
         self.storage.tip_caps.schedule_value_change(tip_caps);
     }
 
-    /// Sets the most gas that a request for the function `selector` of `target` can ask for. Zero stops paying for
-    /// the function. The limit takes effect `CHANGE_DELAY` later.
+    /// Increases the most gas that a request for the function `selector` of `target` can ask for. The first call
+    /// for a function makes the contract pay for it, and no call stops that. The limit takes effect `CHANGE_DELAY`
+    /// later.
     ///
     /// The target and selector are all that the contract checks of a call. So sponsor only a function that is safe
     /// to call with any arguments: one that checks its own.
     #[external("public")]
-    fn set_max_gas_limit(target: EthAddress, selector: u32, max_gas_limit: u64) {
+    fn increase_max_gas_limit(target: EthAddress, selector: u32, max_gas_limit: u64) {
         assert(self.msg_sender() == self.storage.config.read().admin, "caller is not the admin");
-        self.storage.max_gas_limits.at(target).at(selector).schedule_value_change(max_gas_limit);
+        let limit = self.storage.max_gas_limits.at(target).at(selector);
+        // The limit that was set last, in effect or not. So a smaller increase cannot replace a pending one.
+        let (last, _) = limit.get_scheduled_value();
+        assert(max_gas_limit > last, "gas limit can only increase");
+        limit.schedule_value_change(max_gas_limit);
     }
 
     /// Gives `user` a full allowance. It works once per address, and only with the keys of `user`.

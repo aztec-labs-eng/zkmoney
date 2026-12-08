@@ -48,7 +48,7 @@ pub unconstrained fn setup() -> Setup {
     );
     env.call_public(
         admin,
-        RelaySponsor::at(sponsor).set_max_gas_limit(
+        RelaySponsor::at(sponsor).increase_max_gas_limit(
             EthAddress::from_field(SWEEPER),
             SWEEP_SELECTOR,
             MAX_GAS_LIMIT,

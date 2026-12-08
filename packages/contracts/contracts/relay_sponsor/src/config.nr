@@ -10,8 +10,8 @@ pub struct TipCaps {
     pub max_latency_tip: u128,
 }
 
-// The seconds after which a gas limit or the tip caps that the admin sets take effect. It is the shortest delay that
-// a `DelayedPublicMutable` takes. A relay expires within the delay of its anchor block, and when a pending change
+// The seconds after which an increase of a gas limit or of the tip caps takes effect. It is the shortest delay that
+// a `DelayedPublicMutable` takes. A relay expires within the delay of its anchor block, and when a pending increase
 // lands, if that is sooner.
 pub global CHANGE_DELAY: u64 = 3600;
 
@@ -20,8 +20,8 @@ pub global CHANGE_DELAY: u64 = 3600;
 pub struct Config {
     /// The `RelayLedger` that holds this contract's balance.
     pub ledger: AztecAddress,
-    /// The account that sets the gas limits and the tip caps. It can sponsor any L1 function and raise the caps, so
-    /// it can spend the whole balance.
+    /// The account that increases the gas limits and the tip caps. It can sponsor any L1 function with any caps, so
+    /// it can spend the whole balance. It cannot decrease a limit or a cap.
     pub admin: AztecAddress,
     /// The AZTEC that a full allowance holds.
     pub allowance: u128,

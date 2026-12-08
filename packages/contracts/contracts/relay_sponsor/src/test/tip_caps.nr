@@ -18,9 +18,14 @@ unconstrained fn get_tip_caps(setup: Setup) -> TipCaps {
     setup.env.execute_utility(RelaySponsor::at(setup.sponsor).get_tip_caps())
 }
 
-/// Caps below the tip of 100,000 that `params_for` sets.
-fn lower_caps() -> TipCaps {
-    TipCaps { max_relay_tip: 50_000, max_latency_tip: 0 }
+/// Caps above the ones that the sponsor is deployed with. Only the relay tip cap is higher.
+fn higher_caps() -> TipCaps {
+    TipCaps { max_relay_tip: 600_000, max_latency_tip: 1_000_000 }
+}
+
+/// The admin increases the tip caps to `tip_caps`.
+unconstrained fn increase_tip_caps(setup: Setup, tip_caps: TipCaps) {
+    setup.env.call_public(setup.admin, RelaySponsor::at(setup.sponsor).increase_tip_caps(tip_caps));
 }
 
 #[test]
@@ -81,38 +86,62 @@ unconstrained fn a_latency_deadline_without_a_tip_is_not_checked() {
 }
 
 #[test]
-unconstrained fn new_caps_take_effect_after_the_delay() {
+unconstrained fn increased_caps_take_effect_after_the_delay() {
     let setup = setup();
     subscribe(setup, setup.alice);
-    let sponsor = RelaySponsor::at(setup.sponsor);
 
-    setup.env.call_public(setup.admin, sponsor.set_tip_caps(lower_caps()));
-
-    // The caps that the sponsor was deployed with hold until the delay has passed.
+    increase_tip_caps(setup, higher_caps());
     assert_eq(get_tip_caps(setup), tip_caps());
-    sweep_with_tip(setup, 100_000, 1);
-    assert_eq(allowance_of(setup, setup.alice), ALLOWANCE - REQUEST_COST);
-
     setup.env.mine_block_at(setup.env.last_block_timestamp() + CHANGE_DELAY);
 
-    assert_eq(get_tip_caps(setup), lower_caps());
-    sweep_with_tip(setup, 50_000, 2);
-    assert_eq(allowance_of(setup, setup.alice), ALLOWANCE - REQUEST_COST - 2_050_000);
+    assert_eq(get_tip_caps(setup), higher_caps());
+    sweep_with_tip(setup, 600_000, 1);
+    assert_eq(allowance_of(setup, setup.alice), ALLOWANCE - 2_600_000);
 }
 
 #[test(should_fail_with = "relay tip above the cap")]
-unconstrained fn fails_on_a_relay_tip_above_the_new_cap() {
+unconstrained fn fails_on_a_tip_above_the_cap_before_the_increase_takes_effect() {
     let setup = setup();
     subscribe(setup, setup.alice);
-    setup.env.call_public(setup.admin, RelaySponsor::at(setup.sponsor).set_tip_caps(lower_caps()));
-    setup.env.mine_block_at(setup.env.last_block_timestamp() + CHANGE_DELAY);
+    increase_tip_caps(setup, higher_caps());
 
-    sweep_with_tip(setup, 50_001, 1);
+    sweep_with_tip(setup, 500_001, 1);
+}
+
+#[test(should_fail_with = "tip caps can only increase")]
+unconstrained fn fails_to_decrease_the_relay_tip_cap() {
+    let setup = setup();
+
+    increase_tip_caps(
+        setup,
+        TipCaps { max_relay_tip: 499_999, max_latency_tip: 1_000_000 },
+    );
+}
+
+#[test(should_fail_with = "tip caps can only increase")]
+unconstrained fn fails_to_decrease_the_latency_tip_cap() {
+    let setup = setup();
+
+    increase_tip_caps(
+        setup,
+        TipCaps { max_relay_tip: 500_000, max_latency_tip: 999_999 },
+    );
+}
+
+#[test(should_fail_with = "tip caps can only increase")]
+unconstrained fn fails_to_decrease_pending_tip_caps() {
+    let setup = setup();
+    increase_tip_caps(setup, higher_caps());
+
+    increase_tip_caps(setup, tip_caps());
 }
 
 #[test(should_fail_with = "caller is not the admin")]
-unconstrained fn fails_to_set_the_tip_caps_as_another_account() {
+unconstrained fn fails_to_increase_the_tip_caps_as_another_account() {
     let setup = setup();
 
-    setup.env.call_public(setup.alice, RelaySponsor::at(setup.sponsor).set_tip_caps(lower_caps()));
+    setup.env.call_public(
+        setup.alice,
+        RelaySponsor::at(setup.sponsor).increase_tip_caps(higher_caps()),
+    );
 }
