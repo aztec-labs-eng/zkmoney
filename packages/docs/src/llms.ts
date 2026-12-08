@@ -1,5 +1,5 @@
 import type { DocPage } from "./docs"
-import { HOME_DESCRIPTION } from "./site"
+import { SITE_DESCRIPTION } from "./site"
 
 /**
  * A page's own opening paragraph, flattened to one line for llms.txt. Derived rather than authored
@@ -37,7 +37,7 @@ export function llmsIndex(pages: LlmsPage[], origin: string): string {
   return [
     "# zk.money",
     "",
-    `> ${HOME_DESCRIPTION}`,
+    `> ${SITE_DESCRIPTION}`,
     "",
     ...[...groups].flatMap(([group, lines]) => [`## ${group}`, "", ...lines, ""]),
     "## Full text",

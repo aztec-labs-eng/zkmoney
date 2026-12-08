@@ -1,10 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { createElement } from "react"
-import { renderToStaticMarkup } from "react-dom/server"
 import { beforeAll, describe, expect, it } from "vitest"
-import { DownloadPage } from "../src/DownloadPage"
 
 const PUBLIC_REPO = "https://github.com/aztec-labs-eng/zkmoney"
 const DOWNLOAD_PREFIX = `${PUBLIC_REPO}/releases/latest/download/`
@@ -17,10 +14,6 @@ const RELEASE_ASSETS = [
   "zkmoney-desktop-mac-x64.dmg",
   "zkmoney-desktop-windows-setup.exe",
 ]
-
-function hrefs(html: string): string[] {
-  return [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1])
-}
 
 /** A page's links: markdown links and autolinks. */
 function markdownLinks(markdown: string): string[] {
@@ -37,21 +30,17 @@ function downloads(links: string[]): string[] {
 }
 
 describe("the release and source links", () => {
-  let homeHtml: string
-  let home: string[]
   let texts: string[]
   let docs: Map<string, string[]>
   let pages: string[][]
 
   beforeAll(() => {
-    homeHtml = renderToStaticMarkup(createElement(DownloadPage))
-    home = hrefs(homeHtml)
     const markdown = readdirSync(CONTENT_DIR)
       .filter((name) => name.endsWith(".md"))
       .map((name) => [name, readFileSync(join(CONTENT_DIR, name), "utf8")] as const)
     docs = new Map(markdown.map(([name, text]) => [name, markdownLinks(text)]))
-    texts = [homeHtml, ...markdown.map(([, text]) => text)]
-    pages = [home, ...docs.values()]
+    texts = markdown.map(([, text]) => text)
+    pages = [...docs.values()]
   })
 
   it("never point at obsolete repository or mirror release links", () => {
@@ -70,14 +59,15 @@ describe("the release and source links", () => {
       for (const name of downloads(links)) expect(RELEASE_ASSETS).toContain(name)
   })
 
-  it("offer every installer, the checksums and the release list on the home page", () => {
-    expect(new Set(downloads(home))).toEqual(new Set(RELEASE_ASSETS))
-    expect(home).toContain(`${PUBLIC_REPO}/releases`)
+  it("offer every installer, the checksums and the release list on the download page", () => {
+    const download = docs.get("download.md") ?? []
+    expect(new Set(downloads(download))).toEqual(new Set(RELEASE_ASSETS))
+    expect(download).toContain(`${PUBLIC_REPO}/releases`)
   })
 
   it("link the download page and the checksums from the desktop guide", () => {
     const desktop = docs.get("desktop.md") ?? []
-    expect(desktop).toContain("https://download.zk.money")
+    expect(desktop).toContain("/docs/download")
     expect(downloads(desktop)).toContain("SHA256SUMS")
   })
 })
