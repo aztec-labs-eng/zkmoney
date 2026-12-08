@@ -775,6 +775,7 @@ export function Root({
           tab === "activity" && !over ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
         }
         onOpen={openPerson}
+        onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
         onSend={openSend}
         onPaylink={(id) => links.show({ kind: "paylink", id })}
         onPay={pay}
