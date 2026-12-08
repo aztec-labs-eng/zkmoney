@@ -108,6 +108,7 @@ export function BridgeInModal({
   onCarry,
   recipient,
   rail,
+  onlyCoin,
   onSent,
   onRetry,
   onEthereum,
@@ -152,6 +153,11 @@ export function BridgeInModal({
    * the recipient is asked again before the bridge call whether it still takes deposits.
    */
   rail?: DepositQuoteRail
+  /**
+   * The one coin `recipient` takes, on the verified rail: its SIPA swaps nothing, so a bridge-in
+   * landing another coin is not sent.
+   */
+  onlyCoin?: string
   /** The address was paid by the bridge call in `originTxHash`. */
   onSent: (originTxHash: Hex) => void
   /** A bridge that came back: start the deposit over from its first step. */
@@ -209,13 +215,20 @@ export function BridgeInModal({
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
   const landing = bridgeLanding(coins, origin?.symbol)
+  // The coin the verified address takes, while this bridge-in lands another.
+  const strayCoin =
+    onlyCoin && landing && landing.address.toLowerCase() !== onlyCoin.toLowerCase()
+      ? coins.find((c) => c.address.toLowerCase() === onlyCoin.toLowerCase())?.symbol ?? onlyCoin
+      : undefined
+  // A verified address swaps nothing, so its row is quoted for the coin that lands.
+  const quotedToken = landing && (rail === "verified" ? landing.address : landing.settlesIn)
   const originLabel = origin ? tokenLabel(origin) : symbol ?? ""
   // The sheet names what is credited; quotes, limits and the send stay in the landing coin.
   const credit = bridgeCredit(coins, landing)
   const settlement = credit?.coin
   // The fee the landing row's sweep keeps from what lands, decimal in its coin.
   const rowQuote = useStore(
-    landing ? page.depositQuote(landing.settlesIn, "deposit", rail) : UNREAD,
+    quotedToken && !strayCoin ? page.depositQuote(quotedToken, "deposit", rail) : UNREAD,
   )
   const depositFee = rowQuote.status === "ready" ? rowQuote.value.fee : undefined
   // A verified address's ceiling takes the cap's place, and the published limit does not apply.
@@ -410,7 +423,7 @@ export function BridgeInModal({
     })
   }
   const send = () => {
-    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admit) return
+    if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admit || strayCoin) return
     if (depositFee === undefined || inDecimals === undefined) return
     void flow.send({
       cleared,
@@ -433,7 +446,7 @@ export function BridgeInModal({
       walletName: l1?.walletName ?? undefined,
       admit,
       capacity: capacity.store,
-      depositFee: { shown: depositFee, row: landing.settlesIn, rail },
+      depositFee: { shown: depositFee, row: quotedToken!, rail },
       ceiling,
       ...(rail && {
         takes: (to: Address) =>
@@ -551,7 +564,7 @@ export function BridgeInModal({
   const problem: LimitProblem | undefined =
     belowFee || admission?.problem === "minimum" ? undefined : admission?.problem
   const belowMinimum = !belowFee && admission?.problem === "minimum"
-  const admitted = !!admission && !admission.problem && capacity.view.canFund
+  const admitted = !!admission && !admission.problem && capacity.view.canFund && !strayCoin
   const limitNotice = (onUseMaximum?: () => void) =>
     problem && (
       <LimitNotice
@@ -656,6 +669,11 @@ export function BridgeInModal({
       }
       notices={
         <>
+          {strayCoin && landing && (
+            <p className="ww-capacity__reason" role="alert" data-testid="bridge-in-only-coin">
+              {fmt(copy.onlyCoin, { coin: strayCoin, landing: landing.symbol })}
+            </p>
+          )}
           {limitNotice(maxReceive && !fixed ? () => typeTo(maxReceive) : undefined)}
           <FundingCapacityPanel
             view={capacity.view}

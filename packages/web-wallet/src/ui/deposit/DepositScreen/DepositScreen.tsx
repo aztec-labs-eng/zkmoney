@@ -737,8 +737,10 @@ function DepositScreenBody({
           formatLocalDay,
         )
       : undefined
-  // A bridge-in pays the screen's address, so it is priced on that address's rail.
+  // A bridge-in pays the screen's address, so it is priced on that address's rail. A verified one
+  // takes its route's coin alone.
   const quoteRail = selectQuoteRail({ records }, shown?.address, rail)
+  const onlyCoin = quoteRail === "verified" ? steps.verifiedCoin() : undefined
   const bridgeRecipient = async () =>
     (shown?.address as Address | undefined) ??
     ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
@@ -1076,6 +1078,7 @@ function DepositScreenBody({
         onCarry={steps.carry}
         recipient={bridgeRecipient}
         rail={quoteRail}
+        onlyCoin={onlyCoin}
         start={opening?.bridge}
         onSent={dropAddress}
         onRetry={() => {

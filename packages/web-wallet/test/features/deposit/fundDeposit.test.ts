@@ -2,13 +2,14 @@
  * The funding path's last check runs immediately before any transfer request, on the injected-wallet path and on the
  * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing. With the
  * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer. A verified
- * address is funded on its own row, up to its own ceiling, and only while an authorization of it is ready.
+ * address is funded in its route's coin alone, on its own row, up to its own ceiling, while it takes deposits.
  */
 import { createPace } from "@obsidion/core/cadence"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import {
   createPortalCapacityStore,
+  VERIFIED_DEPOSIT_MARGIN_SECONDS,
   type DepositDisplayFacts,
   type PortalCapacityStore,
   type L1TokenBalance,
@@ -76,7 +77,12 @@ const deps: FundDepositDeps = {
     waitForTransactionReceipt: (async () => ({ status: "success" })) as never,
   },
   tokenMetadata: async (token) => ({ symbol: "", decimals: DECIMALS[token] ?? 18 }),
-  displayFacts: async (_token, rail) => (rail === "verified" ? VERIFIED_FACTS : PLAIN_FACTS),
+  // As the loader does, a verified quote is for the coin sent, and refuses any but the route's.
+  displayFacts: async (token, rail) => {
+    if (rail !== "verified") return PLAIN_FACTS
+    if (token?.settlesIn !== TOKEN) throw new WalletError("config.invalid")
+    return VERIFIED_FACTS
+  },
   balance: async () => {
     order.push("balance")
     return { raw: 10n ** 30n } as L1TokenBalance
@@ -330,15 +336,15 @@ describe("fundDeposit to a verified address", () => {
       tokenSymbol: "DAI",
       preflight,
     })
-  /** The shown address, verified, its one authorization published and ending at `deadline`, ms. */
-  const shownVerified = (deadline: number) =>
+  /** The shown address, verified and published: it takes deposits until `until`, ms. */
+  const shownVerified = (until: number) =>
     records.set(SIPA, {
       sipaAddress: SIPA,
       verified: {
         authorizations: [
           {
             operationId: "authorize",
-            deadline: Math.floor(deadline / 1000),
+            deadline: Math.floor(until / 1000) + VERIFIED_DEPOSIT_MARGIN_SECONDS,
             maxAmount: "20000",
             authorized: true,
             log: { operationId: "log", landed: true },
@@ -360,13 +366,35 @@ describe("fundDeposit to a verified address", () => {
     expect(writes).toEqual([])
   })
 
-  it("requests no transfer from the wallet once its authorization has ended", async () => {
-    shownVerified(clock - 1)
+  it("requests no transfer from the wallet once it stops taking deposits", async () => {
+    shownVerified(clock - 1_000)
     await expect(fund(async () => {})).rejects.toMatchObject({ code: "deposit.addressRetired" })
     expect(writes).toEqual([])
   })
 
-  it("refuses the desktop helper's send when its authorization ends while the helper is open", async () => {
+  it("requests no transfer when it stops taking deposits while the capacity check waits", async () => {
+    shownVerified(clock + 60_000)
+    const preflight = vi.fn(async () => void (clock += 120_000))
+    await expect(fund(preflight)).rejects.toMatchObject({ code: "deposit.addressRetired" })
+    expect(preflight).toHaveBeenCalledOnce()
+    expect(writes).toEqual([])
+  })
+
+  it("requests no transfer of another coin, which its address would never sweep", async () => {
+    shownVerified(clock + 3_600_000)
+    const usdc = deposit({
+      target,
+      amountDisplay: "10",
+      from: `0x${"aa".repeat(20)}`,
+      tokenSymbol: "USDC",
+      token: { address: USDC, decimals: 6, settlesIn: TOKEN },
+      preflight: async () => {},
+    })
+    await expect(usdc).rejects.toMatchObject({ code: "config.invalid" })
+    expect(writes).toEqual([])
+  })
+
+  it("refuses the desktop helper's send when it stops taking deposits while the helper is open", async () => {
     bridge.active = true
     shownVerified(clock + 60_000)
     bridge.submit.mockImplementation(async (submission: { recheck: () => Promise<void> }) => {

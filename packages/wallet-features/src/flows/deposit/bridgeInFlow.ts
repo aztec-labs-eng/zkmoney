@@ -103,7 +103,7 @@ export interface BridgeInSend {
   ceiling?: bigint
   /**
    * Whether `recipient` takes deposits on the review's rail. Asked once it is known and again right
-   * before the bridge call, since the quote and the approvals take time.
+   * before the bridge call, since the quote, the approvals and the nonce read take time.
    */
   takes?: (recipient: Address) => boolean
 }
@@ -287,16 +287,16 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           )
             return reprice(fresh)
         }
-        // The quote and the approvals took time: the recipient is asked again.
-        if (lapsed()) {
-          failure = "lapsed"
-          return
-        }
         // Lets the tracker find the call by its nonce should its hash never come back.
         const nonceHint = await reader.getTransactionCount({
           address: account,
           blockTag: "pending",
         })
+        // The quote, the approvals and the nonce read took time: the recipient is asked again.
+        if (lapsed()) {
+          failure = "lapsed"
+          return
+        }
         const feeUsd = send.feeUsd(fresh)
         started = (
           await bridgeIns.start({

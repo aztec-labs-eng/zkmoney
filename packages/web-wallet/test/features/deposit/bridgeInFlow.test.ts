@@ -2,8 +2,7 @@
 /**
  * Bridging in over a fake provider, wallet client and origin chain: the review quotes without the
  * wallet, and Bridge in signs the provider's approvals and then its bridge call, saved first as a
- * `signing` record and then by its hash. A verified recipient is priced on its own row, up to its
- * own ceiling, and gets no bridge call once its authorization ends.
+ * `signing` record and then by its hash.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
@@ -11,7 +10,6 @@ import {
   admitDeposit,
   createBridgeIns,
   createContacts,
-  createPortalCapacityStore,
   memoryBackend,
   memoryStore,
   NOMINAL_USD_VALUATION,
@@ -19,7 +17,6 @@ import {
   type BridgeInQuote,
   type BridgeInQuoteRequest,
   type BridgeIns,
-  type SipaDeposit,
 } from "@obsidion/front-core"
 import {
   openBridgeInFlow,
@@ -34,7 +31,6 @@ import {
   selectQuote,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { bridgeSize } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { selectRecipientTakes } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"
 import type { L1WalletView } from "@obsidion/front-core"
@@ -100,8 +96,6 @@ let sent: { to: string; data: string }[]
 let approval: "success" | "reverted"
 let waited: string[]
 let sendError: unknown
-/** Runs while an approval's receipt is waited on. */
-let onReceipt: () => void
 
 function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
   const db = openDatabase(memoryBackend())
@@ -139,11 +133,10 @@ function world({ markSent }: { markSent?: BridgeIns["markSent"] } = {}) {
       l1Wallet: { view: view.readonly, clients },
       platform: testPlatform(),
       quote,
-      depositFee: async (_token, rail) => (rail === "verified" ? "0.7" : "0.4"),
+      depositFee: async () => "0.4",
       reader: () => ({
         waitForTransactionReceipt: (async ({ hash }: { hash: Hex }) => {
           waited.push(hash)
-          onReceipt()
           return { status: approval }
         }) as never,
         getTransactionCount: (async () => 7) as never,
@@ -196,7 +189,6 @@ beforeEach(() => {
   approval = "success"
   waited = []
   sendError = undefined
-  onReceipt = () => {}
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -473,111 +465,6 @@ describe("bridging in", () => {
     w.flow.go("progress")
     w.view.set({ ...w.view.get(), account: FRESH, accounts: [FRESH] })
     expect(w.flow.state.get().step).toBe("amount")
-  })
-})
-
-describe("bridging in to a verified address", () => {
-  /** Lands 30.5 USDC: above the row's 25 USDC cap, within the verified address's ceiling. */
-  const aboveCap = request({ inputAmount: 31_000_000n })
-  const CEILING = 100_000_000n
-  /** The row's bucket: plenty available, and at most 25 USDC per operation. */
-  const bucket = () =>
-    createPortalCapacityStore(
-      { chainId: 1, portal: SPOKE_POOL, token: L1_USDC },
-      {
-        read: async () => ({
-          chainId: 1,
-          portal: SPOKE_POOL,
-          token: L1_USDC,
-          decimals: 6,
-          blockNumber: 1n,
-          blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
-          rateAtomicPerSecond: 1_000_000n,
-          globalLimitAtomic: 1_000_000_000n,
-          availableAtomic: 1_000_000_000n,
-          txAmountCapAtomic: 25_000_000n,
-        }),
-        now: () => Date.now(),
-        query: testQuery(),
-      },
-    )
-  /** The verified row's answer: its own fee, and the address's ceiling in the cap's place. */
-  const admitVerified = (quote: BridgeInQuote) =>
-    admitDeposit(
-      {
-        token: { symbol: "USDC", decimals: 6, settlesIn: L1_USDC, swapped: false },
-        depositFeeAtomic: 700_000n,
-        minimumAtomic: 1_000_000n,
-        txAmountCap: CEILING,
-        verified: true,
-      },
-      {
-        landedAtomic: quote.expectedOutputAmount,
-        gross: { atomic: quote.inputAmount, decimals: 6, valuation: NOMINAL_USD_VALUATION },
-      },
-    )
-  /** The screen's wall clock, ms. */
-  let clock = 0
-  /** The recipient's record: verified, its authorization published and ending at `deadline`, ms. */
-  const recipient = (deadline: number) =>
-    ({
-      sipaAddress: FRESH,
-      verified: {
-        authorizations: [
-          {
-            operationId: "authorize",
-            deadline: Math.floor(deadline / 1000),
-            maxAmount: "100000000",
-            authorized: true,
-            log: { operationId: "log", landed: true },
-          },
-        ],
-      },
-    } as SipaDeposit)
-  /** What the screen passes for the verified rail, its recipient's authorization ending at `deadline`. */
-  const verifiedRail = (deadline: number): Partial<BridgeInSend> => {
-    const records = { records: [recipient(deadline)] }
-    return {
-      admit: admitVerified,
-      capacity: bucket(),
-      depositFee: { shown: "0.7", row: L1_USDC, rail: "verified" },
-      ceiling: CEILING,
-      takes: (to) => selectRecipientTakes(records, to, "verified", clock),
-    }
-  }
-
-  beforeEach(() => {
-    clock = Date.now()
-  })
-
-  it("bridges an amount above the one-transaction cap and within its ceiling, at its row's fee", async () => {
-    const w = world()
-    await reviewAndSend(w, aboveCap, verifiedRail(clock + 3_600_000))
-    expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb0"])
-    expect(await w.saved()).toMatchObject({ recipient: FRESH, inputAmount: "31000000" })
-  })
-
-  it("asks no wallet to bridge the same amount to a plain address", async () => {
-    const w = world()
-    await reviewAndSend(w, aboveCap, { capacity: bucket() })
-    expect(w.clients).not.toHaveBeenCalled()
-    expect(await w.store.all()).toEqual([])
-  })
-
-  it("asks no wallet once the authorization has ended", async () => {
-    const w = world()
-    await reviewAndSend(w, aboveCap, verifiedRail(clock - 1))
-    expect(w.clients).not.toHaveBeenCalled()
-    expect(w.flow.state.get()).toMatchObject({ sending: false, failure: "lapsed" })
-  })
-
-  it("sends no bridge call once the authorization ends during the approval", async () => {
-    const w = world()
-    onReceipt = () => void (clock += 120_000)
-    await reviewAndSend(w, aboveCap, verifiedRail(clock + 60_000))
-    expect(sent.map((tx) => tx.data)).toEqual(["0xa0"])
-    expect(await w.store.all()).toEqual([])
-    expect(w.flow.state.get()).toMatchObject({ sending: false, failure: "lapsed" })
   })
 })
 

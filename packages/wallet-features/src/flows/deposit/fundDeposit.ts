@@ -184,10 +184,15 @@ export async function fundDeposit(
 
   // The fee and the ceiling are the row the token settles on, on the target's rail, in the row
   // token's units; every picker token is a dollar stable, so compare 1:1. A verified target's
-  // record names its rail.
+  // record names its rail, and its quote is for the coin sent, which refuses any but its route's.
+  const rail = recordRail(await deps.deposits.get(address))
   const facts = await deps.displayFacts(
-    params.token?.settlesIn ? { settlesIn: params.token.settlesIn } : undefined,
-    recordRail(await deps.deposits.get(address)),
+    rail === "verified"
+      ? { settlesIn: token }
+      : params.token?.settlesIn
+      ? { settlesIn: params.token.settlesIn }
+      : undefined,
+    rail,
   )
   const { fee: feeDisplay, token: rowToken, verifiedCeiling: ceiling } = facts
   const outside = depositWindowError(
@@ -199,11 +204,14 @@ export async function fundDeposit(
     (await deps.tokenMetadata(rowToken)).decimals,
   )
   if (outside) throw outside
-  /** The last check before a send: the target still takes deposits, then the caller's own. */
+  /**
+   * The last check before a send: the caller's own, which may wait on a capacity read, then whether
+   * the target still takes deposits, so a deadline that passes during that wait stops the send.
+   */
   const check = async () => {
+    await params.preflight({ feeDisplay, ...(ceiling !== undefined && { ceiling }) })
     if (!takesDeposits(await deps.deposits.get(address), deps.now()))
       throw new WalletError("deposit.addressRetired")
-    await params.preflight({ feeDisplay, ...(ceiling !== undefined && { ceiling }) })
   }
 
   /**

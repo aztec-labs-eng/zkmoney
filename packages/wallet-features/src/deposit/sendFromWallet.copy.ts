@@ -19,6 +19,8 @@ export default {
   to: "{handle}.zk.money",
   toFallback: "Your private balance",
   belowMinimum: "The amount is below the minimum of {min}.",
+  // Proposed: a bridge-in that lands a coin the verified deposit address does not take.
+  onlyCoin: "Your deposit address takes only {coin}, and this bridge-in lands {landing}.",
   quoteFailed: "Couldn't get a quote. Check the amount and try again.",
   short: "Balance not enough",
   overspent: "Not enough funds in your wallet",
