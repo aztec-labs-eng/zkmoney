@@ -1,7 +1,9 @@
 import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   selectVerifiedRoutes,
+  verifiedReadiness,
   verifiedSipaSet,
+  type DepositQuoteRail,
   type OperationRecord,
   type QueryState,
   type RecordSet,
@@ -74,3 +76,16 @@ export function sameRail(a: DepositRail, b: DepositRail): boolean {
   if (x.kind !== "ready" || y.kind !== "ready") return x.kind === y.kind
   return x.address === y.address && x.deadline === y.deadline
 }
+
+/** The rail an address's deposits are priced on: its record's. */
+export const recordRail = (record: Pick<SipaDeposit, "verified"> | undefined): DepositQuoteRail =>
+  record?.verified ? "verified" : "plain"
+
+/**
+ * Whether an address with `record` takes deposits at `now`, ms: a verified one only while an
+ * authorization of it is ready, so none is funded past its deadline.
+ */
+export const takesDeposits = (
+  record: Pick<SipaDeposit, "sipaAddress" | "verified"> | undefined,
+  now: number,
+): boolean => !record?.verified || verifiedReadiness(record, now).status === "ready"

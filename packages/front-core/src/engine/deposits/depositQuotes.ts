@@ -8,6 +8,7 @@ import {
   loadDepositDisplayFacts,
   type DepositDisplayFacts,
   type DepositQuoteFacts,
+  type DepositTokenOption,
 } from "./depositTokens"
 
 /** The rail a quote is for: the plain row, or the verified factory's. */
@@ -20,24 +21,35 @@ export type DepositQuotes = (
   rail?: DepositQuoteRail,
 ) => QueryEntry<DepositDisplayFacts>
 
-/**
- * The quotes the deposit screen and the bridge-in sheet show, read again on every read. `routes`
- * reads the verified rail's routes; undefined while no bridge takes verified deposits.
- */
+/** Reads the verified rail's routes; undefined while no bridge takes verified deposits. */
+export type VerifiedRoutesRead = (signal?: AbortSignal) => Promise<VerifiedRoutes | undefined>
+
+/** `loadDepositDisplayFacts` on `rail`. A verified quote needs a bridge that takes verified deposits. */
+export async function loadRailDisplayFacts(
+  facts: DepositQuoteFacts,
+  token: Pick<DepositTokenOption, "settlesIn"> | undefined,
+  intent: SipaIntentName,
+  rail: DepositQuoteRail,
+  routes: VerifiedRoutesRead,
+  signal?: AbortSignal,
+): Promise<DepositDisplayFacts> {
+  if (rail === "plain") return loadDepositDisplayFacts(facts, token, intent)
+  const verified = await routes(signal)
+  if (!verified) throw new WalletError("config.invalid", "no bridge takes verified deposits")
+  return loadDepositDisplayFacts(facts, token, intent, verified)
+}
+
+/** The quotes the deposit screen and the bridge-in sheet show, read again on every read. */
 export function depositQuotes(
   query: QueryFactory,
   facts: DepositQuoteFacts,
-  routes: (signal: AbortSignal) => Promise<VerifiedRoutes | undefined> = async () => undefined,
+  routes: VerifiedRoutesRead = async () => undefined,
 ): DepositQuotes {
   const quote = query<[Address, SipaIntentName, DepositQuoteRail], DepositDisplayFacts>(
     "depositQuote",
     {
-      load: async (token, intent, rail, signal) => {
-        const verified = rail === "verified" ? await routes(signal) : undefined
-        if (rail === "verified" && !verified)
-          throw new WalletError("config.invalid", "no bridge takes verified deposits")
-        return loadDepositDisplayFacts(facts, { settlesIn: token }, intent, verified)
-      },
+      load: (token, intent, rail, signal) =>
+        loadRailDisplayFacts(facts, { settlesIn: token }, intent, rail, routes, signal),
       stale: 0,
     },
   )

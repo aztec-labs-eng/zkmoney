@@ -75,7 +75,7 @@ import {
   type SavingsLine,
   type UpgradePricing,
   valueOf,
-  loadDepositDisplayFacts,
+  loadRailDisplayFacts,
   tokenMetadata,
   refundedMoves,
   readL1DepositTokenBalance,
@@ -1216,10 +1216,12 @@ export function sessionFront(
           publicClient: l1PublicClient(config),
           pace: page.pace,
           tokenMetadata: (token) => tokenMetadata(page, token),
-          displayFacts: (token) => loadDepositDisplayFacts(page, token),
+          displayFacts: (token, rail = "plain") =>
+            loadRailDisplayFacts(page, token, "deposit", rail, verifiedRoutes),
           balance: (account, token) => readL1DepositTokenBalance(account, token, page),
           l1Clients: (chainId, from) => page.platform.l1Wallet.clients(chainId, from),
           desktop: page.platform.l1,
+          now: page.now,
         })
       },
       /** The faster withdrawal's tip. */

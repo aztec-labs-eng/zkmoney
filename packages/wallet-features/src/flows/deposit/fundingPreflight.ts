@@ -47,6 +47,8 @@ export async function runFundingPreflight(input: {
   /** The fee the form showed and the one read for this send, compared as display strings of one token. */
   shownFee?: string
   freshFee?: string
+  /** A verified address's ceiling, base units: it takes the one-transaction cap's place. */
+  ceiling?: bigint
   now: () => number
 }): Promise<void> {
   if (
@@ -58,7 +60,7 @@ export async function runFundingPreflight(input: {
   }
   const policy = input.unknownCapacity ?? "hold"
   const eligibility: CapacityEligibility = input.store
-    ? await freshEligibility(input.store, input.required, policy, input.now)
+    ? await freshEligibility(input.store, input.required, policy, input.now, input.ceiling)
     : { kind: "unavailable", error: new Error("capacity bucket not known") }
   if (!capacityAllowsFunding(eligibility, policy)) {
     throw new WalletError("deposit.capacityChanged", eligibility.kind)
@@ -70,6 +72,7 @@ async function freshEligibility(
   required: RequiredCredit,
   policy: UnknownCapacityPolicy,
   now: () => number,
+  ceiling: bigint | undefined,
 ): Promise<CapacityEligibility> {
   const state = policy === "proceed" ? await readWithin(store, now) : await store.refreshForSubmit()
   return fundingEligibility({
@@ -78,6 +81,7 @@ async function freshEligibility(
     now: now(),
     staleAfterMs: store.policy.staleAfterMs,
     unknownCapacity: policy,
+    txAmountCap: ceiling,
   })
 }
 

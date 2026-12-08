@@ -3,7 +3,6 @@ import {
   holdArrival,
   permittedAccount,
   selectSipaDeposit,
-  verifiedReadiness,
   type DepositDisplayFacts,
   type DepositQuoteRail,
   type QueryState,
@@ -12,7 +11,7 @@ import {
   type UnresolvedSend,
   type UnresolvedSendState,
 } from "@obsidion/front-core/headless"
-import type { DepositRail } from "./depositRail"
+import { recordRail, takesDeposits, type DepositRail } from "./depositRail"
 import type {
   AccountWait,
   DepositEntry,
@@ -126,18 +125,12 @@ export const selectEntry = (
 ): DepositEntry | undefined =>
   s.entry ?? (startKey !== undefined && startKey !== s.startHandled ? {} : undefined)
 
-/**
- * Whether the screen's `address` takes deposits at `now`, ms: a verified one only while an
- * authorization of it is ready, so none is funded past its deadline.
- */
-export function selectAddressTakesDeposits(
+/** Whether the screen's `address` takes deposits at `now`, ms (`takesDeposits`). */
+export const selectAddressTakesDeposits = (
   records: Pick<RecordSet<SipaDeposit>, "records">,
   address: string,
   now: number,
-): boolean {
-  const record = selectSipaDeposit(records, address)
-  return !record?.verified || verifiedReadiness(record, now).status === "ready"
-}
+): boolean => takesDeposits(selectSipaDeposit(records, address), now)
 
 /** The rail the screen's quote is for: the shown address's, else the one it will hand out on. */
 export function selectQuoteRail(
@@ -145,6 +138,20 @@ export function selectQuoteRail(
   shown: string | undefined,
   rail: DepositRail,
 ): DepositQuoteRail {
-  if (shown) return selectSipaDeposit(records, shown)?.verified ? "verified" : "plain"
+  if (shown) return recordRail(selectSipaDeposit(records, shown))
   return rail.kind === "verified" ? "verified" : "plain"
+}
+
+/**
+ * Whether `recipient` takes deposits at `now`, ms, on the rail a funding was priced on: a hand-out
+ * made meanwhile may be on the other rail, whose fee and ceiling differ.
+ */
+export const selectRecipientTakes = (
+  records: Pick<RecordSet<SipaDeposit>, "records">,
+  recipient: string,
+  rail: DepositQuoteRail,
+  now: number,
+): boolean => {
+  const record = selectSipaDeposit(records, recipient)
+  return recordRail(record) === rail && takesDeposits(record, now)
 }

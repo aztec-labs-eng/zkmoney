@@ -17,10 +17,12 @@ import {
 } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  depositCeiling,
   WalletError,
   type SipaDeposit,
   type SipaDeposits,
   type DepositDisplayFacts,
+  type DepositQuoteRail,
   type DepositTokenOption,
   type L1TokenBalance,
   L1_RECEIPT_POLL_MS,
@@ -33,29 +35,31 @@ import {
 import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 import copy from "../../deposit/fundDeposit.copy"
+import { recordRail, takesDeposits } from "./depositRail"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
 
 /**
  * Why a send cannot be swept, or undefined when it can. Below the quoted fee nothing is left to
- * credit and the sweep itself hard-reverts, stranding the funds; above the cap the portal refuses
- * what it would take in. `amount` and `fee` must be in the same token's units, which `decimals` and
- * `symbol` name; `txAmountCap` is the row portal's, in `capDecimals`, the row token's.
+ * credit and the sweep itself hard-reverts, stranding the funds; above the ceiling the portal
+ * refuses what it would take in. `amount` and `fee` must be in the same token's units, which
+ * `decimals` and `symbol` name; `ceiling` is the most one deposit credits (`depositCeiling`), in
+ * `capDecimals`, the row token's.
  */
 export function depositWindowError(
   amount: bigint,
   fee: bigint,
   decimals: number,
   symbol: string,
-  txAmountCap: bigint,
+  ceiling: bigint,
   capDecimals: number,
 ): WalletError | undefined {
   if (amount <= fee)
     return new WalletError("deposit.belowFee", undefined, {
       data: { fee: formatUnits(fee, decimals), symbol },
     })
-  const capDisplay = formatUnits(txAmountCap, capDecimals)
+  const capDisplay = formatUnits(ceiling, capDecimals)
   if (amount - fee > parseUnits(capDisplay, decimals)) return new WalletError("deposit.overCap")
   return undefined
 }
@@ -97,10 +101,11 @@ export interface FundDepositParams {
   onBrowserSubmit?: (submitUrl: string) => void
   /**
    * The caller's last check, with the fee read for this send (display units of the manifest
-   * token). It runs right before the wallet prompt, and on the desktop before the hand-off and again
-   * each time the helper page is about to send. A throw stops the transfer.
+   * token) and a verified target's ceiling (base units of the row token). It runs right before the
+   * wallet prompt, and on the desktop before the hand-off and again each time the helper page is
+   * about to send. A throw stops the transfer.
    */
-  preflight: (fresh: { feeDisplay: string }) => Promise<void>
+  preflight: (fresh: { feeDisplay: string; ceiling?: bigint }) => Promise<void>
   /**
    * Desktop only: runs when the helper is about to be approved to send, after the recheck passed in
    * time, with the desktop submission id. It must resolve once it has durably recorded that a send
@@ -136,7 +141,7 @@ export function holdEnds(
 /** What a funding transfer reads and drives: the pinned deployment, L1 and the desktop bridge. */
 export interface FundDepositDeps {
   /** The wallet's own deposit addresses: each has its record before it can be funded. */
-  deposits: Pick<SipaDeposits, "apply">
+  deposits: Pick<SipaDeposits, "apply" | "get">
   wakeBroadcasts(): void
   tuple(): Promise<OxideEnvTuple>
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">
@@ -144,11 +149,16 @@ export interface FundDepositDeps {
   pace: Pick<Pace, "foreignMs">
   config: Pick<PageChainConfig, "l1ChainId" | "l1Chain">
   tokenMetadata(token: Address): Promise<{ symbol: string; decimals: number }>
-  displayFacts(token?: Pick<DepositTokenOption, "settlesIn">): Promise<DepositDisplayFacts>
+  displayFacts(
+    token?: Pick<DepositTokenOption, "settlesIn">,
+    rail?: DepositQuoteRail,
+  ): Promise<DepositDisplayFacts>
   balance(account: Address, token: Address): Promise<L1TokenBalance>
   l1Clients: (chainId: number, from?: Hex) => Promise<L1Clients>
   /** The front's helper page, which sends in place of a wallet the front cannot reach. */
   desktop: Pick<L1Exits, "viaHelperPage" | "helperPageTransfer">
+  /** Wall-clock ms, which a verified target's deadline is read against. */
+  now(): number
 }
 
 /**
@@ -172,24 +182,29 @@ export async function fundDeposit(
   const decimals = params.token?.decimals ?? meta.decimals
   const amount = parseUnits(params.amountDisplay, decimals)
 
-  // The fee and the cap are the row the token settles on, in the row token's units; every picker
-  // token is a dollar stable, so compare 1:1.
-  const {
-    fee: feeDisplay,
-    txAmountCap: cap,
-    token: rowToken,
-  } = await deps.displayFacts(
+  // The fee and the ceiling are the row the token settles on, on the target's rail, in the row
+  // token's units; every picker token is a dollar stable, so compare 1:1. A verified target's
+  // record names its rail.
+  const facts = await deps.displayFacts(
     params.token?.settlesIn ? { settlesIn: params.token.settlesIn } : undefined,
+    recordRail(await deps.deposits.get(address)),
   )
+  const { fee: feeDisplay, token: rowToken, verifiedCeiling: ceiling } = facts
   const outside = depositWindowError(
     amount,
     parseUnits(feeDisplay, decimals),
     decimals,
     params.tokenSymbol ?? meta.symbol,
-    cap,
+    depositCeiling(facts),
     (await deps.tokenMetadata(rowToken)).decimals,
   )
   if (outside) throw outside
+  /** The last check before a send: the target still takes deposits, then the caller's own. */
+  const check = async () => {
+    if (!takesDeposits(await deps.deposits.get(address), deps.now()))
+      throw new WalletError("deposit.addressRetired")
+    await params.preflight({ feeDisplay, ...(ceiling !== undefined && { ceiling }) })
+  }
 
   /**
    * The transfer is already confirmed on L1 by the time this runs, so a failed local write costs a
@@ -213,12 +228,12 @@ export async function fundDeposit(
   // and we wait for the reported hash. Receipt-watching runs over our own RPC client.
   if (deps.desktop.viaHelperPage()) {
     if (params.mint) throw new WalletError("deposit.mintUnavailable")
-    await params.preflight({ feeDisplay })
+    await check()
     onStage("awaiting-browser")
     const txHash = await deps.desktop.helperPageTransfer({
       onHelperOpened: params.onBrowserSubmit,
-      // The helper page can stay open for minutes, so capacity is read again when it is about to send.
-      recheck: () => params.preflight({ feeDisplay }),
+      // The helper page can stay open for minutes, so the check runs again when it is about to send.
+      recheck: check,
       beforeApprove: params.beforeApprove,
       tx: {
         to: token,
@@ -275,7 +290,7 @@ export async function fundDeposit(
   // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
   const balance = await deps.balance(account, token)
   if (balance.raw < amount) return { shortfall: balance }
-  await params.preflight({ feeDisplay })
+  await check()
   await params.beforeSend?.()
 
   onStage("sending")
