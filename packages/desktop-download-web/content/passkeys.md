@@ -143,18 +143,13 @@ To delete it, follow your passkey manager's help:
 - **Apple Passwords:**
   [iPhone and iPad](<[https://support.apple.com/104955](https://support.apple.com/104955)>) or
   [Mac](<[https://support.apple.com/guide/passwords/mchl77e2cb66/mac](https://support.apple.com/guide/passwords/mchl77e2cb66/mac)>)
-
 - **Google Password Manager:**
   [Manage passkeys in Chrome](<[https://support.google.com/chrome/answer/13168025](https://support.google.com/chrome/answer/13168025)>)
-
 - **1Password:**
   [Save and sign in with passkeys](<[https://support.1password.com/save-use-passkeys/](https://support.1password.com/save-use-passkeys/)>)
-
 - **Bitwarden:**
   [Autofill passkeys](<[https://bitwarden.com/help/storing-passkeys/](https://bitwarden.com/help/storing-passkeys/)>)
-
 - **Windows Hello:** open **Settings > Accounts > Passkeys**, then **… > Delete passkey**
-
 - **YubiKey:**
   [Yubico Authenticator: Passkeys](<[https://docs.yubico.com/software/yubikey/tools/authenticator/auth-guide/fido2.html](https://docs.yubico.com/software/yubikey/tools/authenticator/auth-guide/fido2.html)>)
 
@@ -180,11 +175,11 @@ For anything else, see your passkey manager's own help:
 [Google](https://support.google.com/accounts/answer/13548313) or
 [1Password](https://support.1password.com/save-use-passkeys/).
 
-### Your Mac's passkey does not open your wallet
+### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 
-Some versions of macOS read a passkey made on an iPhone wrongly. This is an Apple bug. zk.money
-refuses the wrong key, so nothing is lost. Update to macOS 15.7.5 or later, or to 26.4.1 or later.
-Or choose **Use my phone** and scan the QR code with your iPhone.
+Make sure your Mac runs macOS Tahoe 26.4.1 or later, or macOS Sequoia 15.7.5 or later. Earlier
+versions have a passkey PRF bug, so a passkey made on your iPhone can't open your wallet on this
+Mac.
 
 ### "No wallet for this passkey"
 
