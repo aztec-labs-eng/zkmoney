@@ -214,7 +214,10 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 27
+const PROTOCOL: ProtocolVersion = 28
+
+/** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
+export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -997,6 +1000,15 @@ export function createEngine(deps: EngineDeps): Engine {
         message: toFailure(error).code,
         error,
         context,
+        origin: deps.origin,
+      })
+    },
+    async reportPageLoss({ losses }) {
+      if (prefs.get().analyticsConsent !== true) return false
+      return deps.usage.report({
+        title: PAGE_LOSS_TITLE,
+        message: `page.lost x${losses}`,
+        context: "pageLoss",
         origin: deps.origin,
       })
     },

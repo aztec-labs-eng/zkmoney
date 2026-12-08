@@ -547,6 +547,7 @@ export function createDemoEngineClient(
     // The demo's failures are no faults to report: it sends nothing, and Report reads Sent, as the
     // web wallet's demo mode has it.
     sendReport: async () => true,
+    reportPageLoss: async () => true,
   }
 
   async function answer<M extends EngineMethod>(

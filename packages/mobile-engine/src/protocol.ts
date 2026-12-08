@@ -86,10 +86,11 @@ export type * from "./protocol/withdraw"
  * Version 25 adds a request's `counterparty` to Activity, the contact it was sent to.
  * Version 26 adds a failure's `notUpgraded`: the passkey's account is still on the previous
  * version of zk.money, and the web wallet upgrades it.
- * Version 27 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
+ * Version 27 adds `reportPageLoss`, which reports a page the phone ended while the kept account opened.
+ * Version 28 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
  * the `savingsMove` Activity item, a move between the wallet and Savings.
  */
-export type ProtocolVersion = 27
+export type ProtocolVersion = 28
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

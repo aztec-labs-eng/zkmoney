@@ -21,6 +21,7 @@ import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createEngine,
+  PAGE_LOSS_TITLE,
   type BootedWallet,
   type Engine,
   type EngineDeps,
@@ -230,7 +231,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 27, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 28, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -2098,6 +2099,28 @@ describe("engine usage and reports", () => {
           context: "boot",
           platform: "ios",
           app_version: "1.0.0+202611271200",
+        }),
+      },
+    ])
+  })
+
+  it("reports a page the phone ended while the account opened, only with the person's agreement", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const reply = await page.request("reportPageLoss", JSON.stringify({ losses: 2 }))
+    expect(reply).toEqual({ ok: true, value: false })
+    expect(page.sent).toEqual([])
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    page.sent.length = 0
+    const sent = await page.request("reportPageLoss", JSON.stringify({ losses: 2 }))
+    expect(sent).toEqual({ ok: true, value: true })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/error-reports",
+        body: expect.objectContaining({
+          title: PAGE_LOSS_TITLE,
+          context: "pageLoss",
+          platform: "ios",
         }),
       },
     ])
