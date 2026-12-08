@@ -28,7 +28,6 @@ import { rowWhen, savingsRowView } from "../../logic/activity/activity"
 import { dollars } from "../../logic/amount/amount"
 import { fill } from "../../logic/fill/fill"
 import {
-  percent,
   SAVINGS_MOVES,
   savingsFigure,
   savingsMoves,
@@ -116,7 +115,7 @@ export function SavingsScreen({
             {copy.combined}
           </Text>
           <Text variant="section">
-            {savings?.rate ? fill(copy.yearly, { rate: percent(savings.rate, 1) }) : copy.noValue}
+            {savings?.rateText ? fill(copy.yearly, { rate: savings.rateText }) : copy.noValue}
           </Text>
         </View>
         <View style={[styles.rule, { backgroundColor: color.divider }]} />
@@ -186,7 +185,7 @@ export function SavingsScreen({
 function VaultLine({ line, hidden }: { line: EngineSavingsLine; hidden: boolean }) {
   const { color } = usePalette()
   const name = line.name ?? copy.unnamed
-  const rate = line.rate && fill(copy.yearly, { rate: percent(line.rate, 2) })
+  const rate = line.rateText && fill(copy.yearly, { rate: line.rateText })
   const figure = line.balance && dollars(line.balance.atomic, line.balance.decimals)
   const terms = line.terms[0]
   return (

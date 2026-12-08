@@ -95,7 +95,9 @@ export type * from "./protocol/withdraw"
  * error codes. Versions 29 to 31 were held by open PRs when it landed.
  * Version 33 adds the money on its way into Savings, `savings.arriving`, and to a `savingsMove` item
  * its `vault`, its time left (`eta`), its `fee`, when it landed (`endedAt`), and the web wallet that
- * recovers a move an old version left unfinished (`recovery`).
+ * recovers a move an old version left unfinished (`recovery`). Next to each Savings rate, the
+ * combined `rate`, the `offered` rate and each line's `rate`, it adds the rate as the web shows it
+ * (`rateText`, `offeredText`).
  */
 export type ProtocolVersion = 33
 

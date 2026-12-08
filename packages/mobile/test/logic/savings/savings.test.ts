@@ -1,20 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { percent, savingsFigure, savingsMoves } from "../../../src/logic/savings/savings.ts"
-
-test("a yearly rate reads as a percent, rounded half up to its places", () => {
-  const cases: [rate: string, digits: 1 | 2, shown: string][] = [
-    ["45000000000000000", 1, "4.5%"],
-    ["44600000000000000", 1, "4.5%"],
-    ["47500000000000000", 2, "4.75%"],
-    ["47500000000000000", 1, "4.8%"],
-    ["40000000000000000", 2, "4.00%"],
-    ["0", 1, "0.0%"],
-    ["123450000000000000", 1, "12.3%"],
-  ]
-  for (const [rate, digits, shown] of cases) assert.equal(percent(rate, digits), shown, rate)
-})
+import { savingsFigure, savingsMoves } from "../../../src/logic/savings/savings.ts"
 
 test("Savings' figure climbs until every vault is read, and is absent before its first", () => {
   const balance = { atomic: "12406800000", decimals: 6 }

@@ -1,7 +1,7 @@
 import { cents, type Figure } from "../amount/amount.ts"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
 import { fill } from "../fill/fill.ts"
-import { percent, savingsFigure } from "../savings/savings.ts"
+import { savingsFigure } from "../savings/savings.ts"
 import { copy } from "./accounts.copy.ts"
 
 /** Savings as Accounts lists it, under the Wallet: what it holds and what it earns. */
@@ -19,11 +19,11 @@ export interface SavingsAccount {
 export function savingsAccount(account: WalletAccount | undefined): SavingsAccount | undefined {
   const savings = account?.savings
   if (!savings?.shown) return undefined
-  const { rate, offered } = savings
-  const earning = rate
-    ? fill(copy.earning, { rate: percent(rate, 1) })
-    : offered
-    ? fill(copy.offered, { rate: percent(offered, 1) })
+  const { rateText, offeredText } = savings
+  const earning = rateText
+    ? fill(copy.earning, { rate: rateText })
+    : offeredText
+    ? fill(copy.offered, { rate: offeredText })
     : undefined
   const value = savingsFigure(savings)
   return { ...(value && { value }), ...(earning && { earning }) }

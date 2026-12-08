@@ -21,7 +21,9 @@ const PAGE_SAVINGS: EngineSavings = {
   complete: true,
   balance: { atomic: "12406800000", decimals: 6 },
   rate: "44600000000000000",
+  rateText: "4.5%",
   offered: "47500000000000000",
+  offeredText: "4.8%",
   lines: [],
 }
 const holding = (savings?: Partial<EngineSavings>) =>
@@ -45,7 +47,7 @@ test("Savings' row shows what it holds and its combined rate, or the best rate w
     ],
     [
       "nothing earns yet",
-      { rate: undefined },
+      { rate: undefined, rateText: undefined },
       {
         value: { atomic: "12406800000", decimals: 6, complete: true },
         earning: "Earn up to 4.8%",
@@ -53,7 +55,14 @@ test("Savings' row shows what it holds and its combined rate, or the best rate w
     ],
     [
       "no vault read yet",
-      { complete: false, balance: undefined, rate: undefined, offered: undefined },
+      {
+        complete: false,
+        balance: undefined,
+        rate: undefined,
+        rateText: undefined,
+        offered: undefined,
+        offeredText: undefined,
+      },
       {},
     ],
     [

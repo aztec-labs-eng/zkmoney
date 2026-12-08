@@ -285,6 +285,7 @@ describe("selectSavingsView", () => {
         name: WORDS[SKY]!.rateName,
         provider: WORDS[SKY]!.provider,
         rate: (E18 / 20n).toString(),
+        rateText: "5.0%",
         balance: { atomic: (110n * E18).toString(), decimals: 18 },
         open: true,
         terms: WORDS[SKY]!.terms,
@@ -297,6 +298,35 @@ describe("selectSavingsView", () => {
         terms: [],
       },
     ])
+  })
+
+  it("words each rate as the web shows it, to the nearest tenth", () => {
+    const rate = (475n * E18) / 10_000n
+    const view = selectSavingsView(
+      line([figures(SKY, { shares: 100n * E18, rate })]),
+      NOTHING_ON_ITS_WAY,
+      true,
+      WORDS,
+    )
+    expect(view).toMatchObject({
+      rate: rate.toString(),
+      rateText: "4.8%",
+      offered: rate.toString(),
+      offeredText: "4.8%",
+    })
+    expect(view.lines[0]).toMatchObject({ rate: rate.toString(), rateText: "4.8%" })
+  })
+
+  it("sends no rate text while no rate is read", () => {
+    const view = selectSavingsView(
+      line([figures(SKY, { shares: 100n * E18 })]),
+      NOTHING_ON_ITS_WAY,
+      true,
+      WORDS,
+    )
+    expect(view).not.toHaveProperty("rateText")
+    expect(view).not.toHaveProperty("offeredText")
+    expect(view.lines[0]).not.toHaveProperty("rateText")
   })
 
   it("lists no vault and no balance until every line is read", () => {

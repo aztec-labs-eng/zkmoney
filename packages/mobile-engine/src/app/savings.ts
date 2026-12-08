@@ -41,6 +41,7 @@ import type { HoldingWords } from "@obsidion/config-client"
 import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdAtomicFloor } from "@obsidion/wallet-features/format"
+import { apyPercent } from "@obsidion/wallet-features/flows/savings/apyPercent"
 import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 import { movesPorts, type MovesSession } from "@obsidion/wallet-features/flows/savings/movesSession"
 import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
@@ -168,8 +169,8 @@ export function selectSavingsView(
     ...(balance && { balance }),
     ...(coming && { arriving: coming }),
     ...(earnedSoFar && { earned: earnedSoFar }),
-    ...(rate !== undefined && { rate: rate.toString() }),
-    ...(offered !== undefined && { offered: offered.toString() }),
+    ...(rate !== undefined && { rate: rate.toString(), rateText: apyPercent(rate) }),
+    ...(offered !== undefined && { offered: offered.toString(), offeredText: apyPercent(offered) }),
     lines: selectHoldingRows(line, words, arriving.vaultSwapping).map((row) => {
       const name = row.words?.rateName ?? row.symbol
       const worth = dollars(row.value)
@@ -177,7 +178,10 @@ export function selectSavingsView(
         id: row.id,
         ...(name !== undefined && { name }),
         ...(row.words && { provider: row.words.provider }),
-        ...(row.rate !== undefined && { rate: row.rate.toString() }),
+        ...(row.rate !== undefined && {
+          rate: row.rate.toString(),
+          rateText: apyPercent(row.rate),
+        }),
         ...(worth && { balance: worth }),
         open: !row.exitOnly && row.words !== undefined,
         terms: row.words?.terms ?? [],
