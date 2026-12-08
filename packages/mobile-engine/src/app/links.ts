@@ -1,5 +1,5 @@
 // The links that reach the page: a URL the phone opened the app with, or a scanned or pasted one
-// (docs/mobile/README.md, "Claiming a paylink" and "Paying a request link").
+// (internal-docs/mobile/README.md, "Claiming a paylink" and "Paying a request link").
 import {
   memoryStore,
   normalizeTag,

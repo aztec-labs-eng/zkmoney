@@ -1,6 +1,6 @@
 # zk.money mobile app
 
-An Expo app for iOS and Android. It runs the web wallet's engine as a page in a web view that never shows, and draws its screens in React Native. [The mobile app](../../docs/mobile/README.md) explains the design.
+An Expo app for iOS and Android. It runs the web wallet's engine as a page in a web view that never shows, and draws its screens in React Native. [The mobile app](../../internal-docs/mobile/README.md) explains the design.
 
 This package is not a member of the monorepo's pnpm workspace. It has its own `pnpm-workspace.yaml` and lockfile, so run `pnpm` from this folder.
 
@@ -50,7 +50,7 @@ The screens are built from the app's own design system, `@obsidion/mobile-ds` in
 
 ## Prove natively
 
-The app makes a transaction's proof natively when its build holds the native prover's framework, and the page makes it with bb.js when it does not. [The mobile app](../../docs/mobile/README.md#proving) explains how.
+The app makes a transaction's proof natively when its build holds the native prover's framework, and the page makes it with bb.js when it does not. [The mobile app](../../internal-docs/mobile/README.md#proving) explains how.
 
 1. Build the framework, from the repository root. It needs an Apple silicon Mac, and a first build takes about four minutes:
 
@@ -76,11 +76,11 @@ xcrun simctl launch --terminate-running-process booted money.zk.mobile.staging -
 
 A release build, such as the one [Run it on an iPhone](#run-it-on-an-iphone) installs, ignores the argument and proves in normal mode.
 
-The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deploymentTarget`) and the module's podspec name ([why](../../docs/mobile/README.md#proving)).
+The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deploymentTarget`) and the module's podspec name ([why](../../internal-docs/mobile/README.md#proving)).
 
 ## Sign in with a passkey
 
-The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `production` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the production version](#build-the-production-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
+The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `production` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the production version](#build-the-production-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../internal-docs/mobile/README.md#signing-in) explains how.
 
 1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`), except the node's key and the L1 RPC. Both are the app's own, in repository secrets separate from the web wallet's: `MOBILE_STAGING_NODE_API_KEY` holds the app's staging gateway key, and `MOBILE_STAGING_L1_RPC_URL` a Sepolia L1 RPC:
 
@@ -132,7 +132,7 @@ After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstrap
 
 ## Build the production version
 
-The production build, `APP_VARIANT=production`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It signs in only through the phone's passkey sheet, never with a recorded answer ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, `auth.zk.money` names the production build, with the keys Google Play signs it with, since #4284 merged on 2026-11-27 ([why](../../docs/mobile/android.md#signing-in)).
+The production build, `APP_VARIANT=production`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It signs in only through the phone's passkey sheet, never with a recorded answer ([why](../../internal-docs/mobile/README.md#where-keys-rest)). On Android, `auth.zk.money` names the production build, with the keys Google Play signs it with, since #4284 merged on 2026-11-27 ([why](../../internal-docs/mobile/android.md#signing-in)).
 
 1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment. The node's key is the app's own production gateway key, which the repository secret `MOBILE_PRODUCTION_NODE_API_KEY` holds, separate from the web wallet's:
 
@@ -167,7 +167,7 @@ The production build, `APP_VARIANT=production`, is the one App Store Connect tak
 
 ## Release a build on EAS
 
-EAS builds the release versions and sends them to the testers. [The mobile app](../../docs/mobile/README.md#releasing-the-app) explains how, and what each part guards.
+EAS builds the release versions and sends them to the testers. [The mobile app](../../internal-docs/mobile/README.md#releasing-the-app) explains how, and what each part guards.
 
 1. Start the release workflow, "Mobile — EAS build", on the commit to release:
    - **On a pull request,** add one of its labels. `eas-staging-build` and `eas-production-build` build that variant for both platforms. `eas-staging-submit` and `eas-production-submit` also send both builds to the testers. A label that ends in `-ios` or `-android`, such as `eas-staging-submit-ios`, builds that platform alone. To run a label again, remove it and add it again.
@@ -222,7 +222,7 @@ These steps hold secrets, so the person who holds the team's Apple and Google ac
 
 ## Run it on Android
 
-You need the Android SDK with the NDK that React Native names (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`), Java 17 or later, and a bootstrapped checkout. [The Android app](../../docs/mobile/android.md) explains how the Android side differs.
+You need the Android SDK with the NDK that React Native names (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`), Java 17 or later, and a bootstrapped checkout. [The Android app](../../internal-docs/mobile/android.md) explains how the Android side differs.
 
 1. Build the page and copy it into the app, as in [Run it on a simulator](#run-it-on-a-simulator). `pnpm engine:sync` copies it into both sides of the native module.
    To prove natively, build the prover's Android libraries and copy them in too. The build needs an Apple silicon Mac or Linux on x86_64. Without them the page proves with bb.js.
@@ -254,7 +254,7 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
 
 From the repository root, `pnpm bootstrap:mobile:android:staging` bootstraps the checkout, runs steps 1 and 2, and installs a release build on the connected phone. Add `--prover` to also build the native prover. Set `ZKM_RELEASE_STORE_FILE` and `ZKM_RELEASE_KEY_ALIAS` first, as in [Release it on Google Play](#release-it-on-google-play), and the build signs with that key and can sign in on staging. The command asks for the keystore's password. It stops first when `ANDROID_HOME` does not name the Android SDK, or when neither `JAVA_HOME` nor `java` gives a JDK 17 or later.
 
-Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
+Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../internal-docs/mobile/android.md#signing-in)).
 
 The sandbox's services listen on `localhost`, which an emulator or a phone does not reach. `adb reverse` forwards each port the page and Metro use:
 
@@ -262,7 +262,7 @@ The sandbox's services listen on `localhost`, which an emulator or a phone does 
 for port in 8080 8083 8545 8081; do adb reverse tcp:$port tcp:$port; done
 ```
 
-To inspect the page, open `chrome://inspect` in Chrome on the computer the phone is connected to. Only a debug build allows it. The page's errors are in logcat, under the tag `WalletEngine`, and so is a line for each native proof, in a release build too ([what it says](../../docs/mobile/android.md#proving)).
+To inspect the page, open `chrome://inspect` in Chrome on the computer the phone is connected to. Only a debug build allows it. The page's errors are in logcat, under the tag `WalletEngine`, and so is a line for each native proof, in a release build too ([what it says](../../internal-docs/mobile/android.md#proving)).
 
 A debug build takes low memory mode from its launch intent. The app must start anew, so that the activity gets the new intent:
 
@@ -281,7 +281,7 @@ The native module's JVM unit tests, such as the signing policy's, need no phone.
 Google Play takes an Android App Bundle (AAB) signed with the app's upload key. Each build has its own, and `app.config.ts` names its SHA-256 as the build's `uploadCertificate`:
 
 - **Staging**, `money.zk.mobile.staging`, uploads with the team's staging key, `FA:AA:FD:87:…:CA:D6`. It is also the key Play signs the staging app with on each phone.
-- **Production**, `money.zk.mobile`, uploads with the production upload key, `85:22:D2:81:…:23:ED:43`. Play signs the production app with keys Google generates and holds ([why](../../docs/mobile/android.md#google-play)).
+- **Production**, `money.zk.mobile`, uploads with the production upload key, `85:22:D2:81:…:23:ED:43`. Play signs the production app with keys Google generates and holds ([why](../../internal-docs/mobile/android.md#google-play)).
 
 1. Build the page and the prover's Android libraries, and copy both into the app, as above. For the production build, build the page in mainnet mode and copy it with `APP_VARIANT=production pnpm engine:sync`, as in [Build the production version](#build-the-production-version).
 2. Generate `android/` anew for the build you release. Its `versionCode` is the minute of this prebuild, and Play refuses a versionCode it already has, so each upload needs its own prebuild:
@@ -331,7 +331,7 @@ For the production build, sign with `-keystore ~/zkmoney-keys/zkmoney-store-uplo
 
 ## Send and request
 
-Send and Receive on the Wallet page open the Send and Receive pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
+Send and Receive on the Wallet page open the Send and Receive pages ([what they do](../../internal-docs/mobile/README.md#what-the-app-does), [what the page does](../../internal-docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../internal-docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
 
 A link opens in the network's web wallet. For a sandbox build, name a local one when building the page:
 
@@ -341,7 +341,7 @@ VITE_LINK_ORIGIN=http://localhost:5173 pnpm build
 
 ## Try the demo
 
-The demo is a sample account in the app's memory, for App Review and for walking the screens without an account ([how it works](../../docs/mobile/README.md#the-demo)). On the way-in sheet, press and hold the title for 2 seconds until the phone taps, then let go: "Money that moves privately" on a first run, "Welcome back, @tag", "No wallet for this passkey", or "No zk.money passkey on this phone". Leave the demo from the menu.
+The demo is a sample account in the app's memory, for App Review and for walking the screens without an account ([how it works](../../internal-docs/mobile/README.md#the-demo)). On the way-in sheet, press and hold the title for 2 seconds until the phone taps, then let go: "Money that moves privately" on a first run, "Welcome back, @tag", "No wallet for this passkey", or "No zk.money passkey on this phone". Leave the demo from the menu.
 
 It runs on every build and network, the production build included, with no passkey and no funds. Payments to @unlucky-lou fail on purpose.
 
@@ -365,9 +365,9 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 ## Working on it
 
 - `ios/` and `android/` are generated by `expo prebuild` and are not committed. Native code lives in `modules/wallet-engine`, and native settings in `app.config.ts`.
-- An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the production build's settings](../../docs/mobile/README.md#the-production-builds-settings)). An upload to Google Play needs a new `versionCode` in the same way, from `pnpm exec expo prebuild --platform android --clean`. An EAS build runs its own prebuild, so it needs neither ([Release a build on EAS](#release-a-build-on-eas)).
+- An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the production build's settings](../../internal-docs/mobile/README.md#the-production-builds-settings)). An upload to Google Play needs a new `versionCode` in the same way, from `pnpm exec expo prebuild --platform android --clean`. An EAS build runs its own prebuild, so it needs neither ([Release a build on EAS](#release-a-build-on-eas)).
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
-- The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`, and the staging build's icons from it and `assets/staging/staging-band.svg`. After changing either, run `pnpm brand:render` and commit the images it writes ([the production build's settings](../../docs/mobile/README.md#the-production-builds-settings)).
+- The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`, and the staging build's icons from it and `assets/staging/staging-band.svg`. After changing either, run `pnpm brand:render` and commit the images it writes ([the production build's settings](../../internal-docs/mobile/README.md#the-production-builds-settings)).
 - `pnpm typecheck` and `pnpm test` run without Xcode, and CI3 runs `pnpm test`. The tests live under `test/`, each at the path its source file has under `src/`: `test/logic/sheet/sheet.test.ts` covers `src/logic/sheet/sheet.ts`. `pnpm test` runs only `test/`, and `test/testLayout.test.ts` fails on a test left under `src/`.
 - `pnpm test:swift` runs the XCTests in `modules/wallet-engine/ios/Tests`, which cover the native module's Foundation-only logic. It uses `swift test` where Swift is installed, as on a Mac with Xcode, and Docker's `swift:6.0-noble` image elsewhere. A test file's sources are listed in `scripts/test-swift.mjs`.

@@ -1,4 +1,4 @@
-// The request link the app opened last, as the request sheet reads it (docs/mobile/README.md,
+// The request link the app opened last, as the request sheet reads it (internal-docs/mobile/README.md,
 // "Paying a request link"). The page runs the web's checks of it, wallet-features' request landing
 // flow, and the app pays a request that passes them with `send`.
 import { WalletError } from "@obsidion/core/errors"

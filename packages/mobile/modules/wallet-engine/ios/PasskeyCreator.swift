@@ -1,7 +1,7 @@
 import UIKit
 
 /// Has iOS create a passkey for the page, once for each sign-up the user starts, and read the new
-/// passkey's PRF once when its creation gave none (docs/mobile/README.md, "Creating a passkey").
+/// passkey's PRF once when its creation gave none (internal-docs/mobile/README.md, "Creating a passkey").
 @MainActor
 final class PasskeyCreator {
   /// Until when the confirmed request may ask for its one passkey. Nil once it has.

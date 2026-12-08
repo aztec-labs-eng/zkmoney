@@ -544,7 +544,7 @@ export function createEngine(deps: EngineDeps): Engine {
   /**
    * Runs one of the Session's payments. One at a time: the sdk holds a send until the one before it
    * is in a block, and the app allows a signature for two minutes from its request
-   * (docs/mobile/README.md, "Signing a payment"). The Operations hold an earlier page's payment too.
+   * (internal-docs/mobile/README.md, "Signing a payment"). The Operations hold an earlier page's payment too.
    * The app holds background time until the payment's Operation holds the hash: from there the chain
    * decides.
    */

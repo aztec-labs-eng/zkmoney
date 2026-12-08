@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WalletEngine
 
-/// The eight cases of the rule both apps share (docs/mobile/README.md, "Signing a payment"), on
+/// The eight cases of the rule both apps share (internal-docs/mobile/README.md, "Signing a payment"), on
 /// virtual time. The person confirms the payment at 0 s, so its window ends at 120 s. Each case
 /// checks the reply and when a sheet came up.
 @MainActor

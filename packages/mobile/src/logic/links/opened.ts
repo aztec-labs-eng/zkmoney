@@ -30,7 +30,7 @@ export interface OpenedLinks {
 }
 
 /**
- * Follows the links the phone opens the app with (docs/mobile/README.md, "Links"). The native
+ * Follows the links the phone opens the app with (internal-docs/mobile/README.md, "Links"). The native
  * module holds each link and hands it to the page, and this file hears only the page's reply: a
  * paylink's or a request link's id, which opens its sheet through `links`, a payee's @tag, or a
  * kind. It asks

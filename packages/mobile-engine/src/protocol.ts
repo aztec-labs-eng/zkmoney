@@ -2,7 +2,7 @@
  * The bridge between the wallet page and the app that hosts it. Types only, with no package
  * imports: the app sits outside the workspace and reads these files through a path in its
  * tsconfig. Each area types its state and requests in `protocol/<area>.ts`, and this file joins
- * them (docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
+ * them (internal-docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
  * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
 import type {

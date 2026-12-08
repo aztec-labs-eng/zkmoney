@@ -1,5 +1,5 @@
 /**
- * A PXE with `maxTaggedLogsPerSync` (the PXE patch in docs/conventions/dependency-patches.md) still
+ * A PXE with `maxTaggedLogsPerSync` (the PXE patch in internal-docs/conventions/dependency-patches.md) still
  * finds every note when a contract's sync has more tagged logs than the limit, as on the app's first
  * sync after a sign-in: the sync runs `sync_state` again for each further page of logs.
  *

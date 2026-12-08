@@ -43,7 +43,7 @@ internal const val TAG = "WalletEngine"
 /**
  * In release builds too: the payment's steps the app described, the work service's start and end,
  * the page's work, its Store posts and the native proof's end while the app is away. Steps and
- * outcomes only, never the words (docs/mobile/android.md, "Leaving the app").
+ * outcomes only, never the words (internal-docs/mobile/android.md, "Leaving the app").
  */
 internal const val WORK_TAG = "WalletEngineWork"
 

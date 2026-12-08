@@ -144,7 +144,7 @@ export async function bootWallet(
           concurrentContractSyncEnabled: true,
           streamChonkSteps: true,
           // A first sync's single sync_state run over every tagged log outgrows iOS's per-page memory
-          // limit; paging keeps each run small (docs/conventions/dependency-patches.md).
+          // limit; paging keeps each run small (internal-docs/conventions/dependency-patches.md).
           maxTaggedLogsPerSync: 64,
         },
         {

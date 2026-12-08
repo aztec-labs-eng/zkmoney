@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * The look the app's Settings picked, as the phone keeps it (docs/mobile/README.md, "Settings"). The
+ * The look the app's Settings picked, as the phone keeps it (internal-docs/mobile/README.md, "Settings"). The
  * rules are the same on iOS (`AppearanceChoiceTests.swift`).
  */
 class AppearanceChoiceTest {

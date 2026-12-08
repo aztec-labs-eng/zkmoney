@@ -1,4 +1,4 @@
-// The paylink the app opened last, as the claim sheet reads it, and its claim (docs/mobile/README.md,
+// The paylink the app opened last, as the claim sheet reads it, and its claim (internal-docs/mobile/README.md,
 // "Claiming a paylink"). The fragment stays in here: the view carries only what the reads found.
 import {
   WALLET_TOKEN_SYMBOL,
