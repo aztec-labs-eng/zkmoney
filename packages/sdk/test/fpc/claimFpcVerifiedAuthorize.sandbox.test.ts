@@ -96,7 +96,7 @@ describe("ClaimFPC: a verified SIPA's authorization on the registered rail (e2e)
       },
     ))
     await depositAuth.methods
-      .add_tier({ credentials: credentials.address, policy_id: TIER })
+      .add_tier(TIER, { credentials: credentials.address, policy_id: TIER })
       .send({ from: admin.getAddress(), fee })
     await depositAuth.methods.set_limit(TIER, PORTAL, LIMIT).send({ from: admin.getAddress(), fee })
 
