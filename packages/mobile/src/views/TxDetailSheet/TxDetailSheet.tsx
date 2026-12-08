@@ -74,8 +74,13 @@ export function TxDetailSheet({
   const amount = figure(item)
   const shown = signedFigure(item)
   const { tx } = item
-  // A bridge is dated from its L1 transfer or its burn, while it waits on the other side.
-  const dated = !item.pending || item.kind === "withdrawal" || item.kind === "deposit"
+  // A bridge, and a move between the wallet and Savings, is dated from its L1 transfer or its burn,
+  // while it waits on the other side.
+  const dated =
+    !item.pending ||
+    item.kind === "withdrawal" ||
+    item.kind === "deposit" ||
+    item.kind === "savingsMove"
   const date = dated ? rowTime(item.ts, now) : copy.noValue
   const hash: DetailItem = tx
     ? {

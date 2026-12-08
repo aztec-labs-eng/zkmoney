@@ -42,6 +42,7 @@ import type {
   EngineMethod,
   EnginePrefs,
   EngineRequests,
+  EngineSavings,
   EngineSignIn,
   EngineSignUp,
   EngineState,
@@ -103,6 +104,8 @@ export interface OpenedAccount extends Payments {
     ) => Promise<EngineRequests[M]["result"]>
   }
   deposits: AccountDeposits
+  /** The account's Savings, as the web's Savings view reads it. */
+  savings: ReadonlyStore<EngineSavings>
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<PageScanReading>
   /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
@@ -211,7 +214,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 27
+const PROTOCOL: ProtocolVersion = 28
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -614,6 +617,7 @@ export function createEngine(deps: EngineDeps): Engine {
             contacts: held.contacts.list,
             chats: held.activity.chats,
             deposits: held.deposits.list,
+            savings: held.savings,
             requestLink: held.requestLink,
           },
           actions: {

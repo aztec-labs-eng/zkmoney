@@ -103,6 +103,19 @@ test("a row's and a sheet's figure show the way the item's money moves the balan
     address: `0x${"ab".repeat(20)}`,
     ...(label && { label }),
   })
+  const move = (
+    kind: "in" | "out" | "switch",
+    amount: string,
+    state: "moving" | "failed" = "moving",
+  ): ActivityItem => ({
+    ...at,
+    direction: kind === "out" ? "in" : "out",
+    amount,
+    kind: "savingsMove",
+    move: kind,
+    state,
+    savings: { title: "Savings", amount },
+  })
   const cases: [what: string, item: ActivityItem, shown: string][] = [
     ["a send takes from it", out, "-$5.00"],
     ["a payment from someone adds to it", transfer("in", { tag: "bob" }), "+$5.00"],
@@ -129,10 +142,38 @@ test("a row's and a sheet's figure show the way the item's money moves the balan
     ["a withdrawal takes from it", withdrawal("success"), "-$30.00"],
     ["a withdrawal on its way takes from it", withdrawal("pending", "Releasing"), "-$30.00"],
     ["a recovered withdrawal keeps its minus", withdrawal("failed", "Recovered"), "-$30.00"],
+    ["a move to Savings takes from it", move("in", "-$10.00"), "-$10.00"],
+    ["a failed move to Savings keeps its minus", move("in", "-$10.00", "failed"), "-$10.00"],
+    ["a move back from Savings adds to it", move("out", "+$10.00"), "+$10.00"],
+    ["a switch between two vaults leaves it as it is", move("switch", "$3.00"), "$3.00"],
   ]
   for (const [what, item, shown] of cases) {
     assert.equal(rowView(item).amount, shown, what)
     assert.equal(signedFigure(item), shown, what)
+  }
+})
+
+test("a move between the wallet and Savings reads in the page's words, under its own title", () => {
+  const item: ActivityItem = {
+    ...at,
+    title: "To Savings (USDS)",
+    direction: "out",
+    amount: "-$10.00",
+    label: "Failed",
+    kind: "savingsMove",
+    move: "in",
+    state: "failed",
+    savings: { title: "Savings (USDS)", amount: "+$9.50" },
+  }
+  const row = rowView(item)
+  assert.equal(row.counterparty, "To Savings (USDS)")
+  assert.deepEqual(row.status, { label: "Failed", tone: "failed" })
+  assert.deepEqual(row.mark, { icon: "arrow-up-right", tone: "failed" })
+  assert.deepEqual(sheetHead(item), { title: "To Savings (USDS)" })
+  for (const label of ["Moving to Savings", "Moving to Main Account", "Switching", "Delayed"]) {
+    const moving = rowView({ ...item, pending: true, state: "moving", label })
+    assert.deepEqual(moving.status, { label, tone: "pending" }, label)
+    assert.deepEqual(moving.mark, { icon: "arrow-up-right", tone: "pending" }, label)
   }
 })
 

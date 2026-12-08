@@ -1,7 +1,11 @@
 // The balance the app is shown: Main's stored read, complete once read after the deposits settled.
-import type { BalanceEntry } from "@obsidion/front-core/headless"
+// And the holdings the page's chain lists, which take in the vaults the profile defines.
+import { createPace } from "@obsidion/core/cadence"
+import { Network } from "@obsidion/core/constants"
+import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { memoryStore, queries, type BalanceEntry, type Page } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
-import { depositsSettled, shownBalance } from "../src/app/session"
+import { depositsSettled, mobilePage, shownBalance } from "../src/app/session"
 
 const DAI = { symbol: "DAI", decimals: 18 }
 const read = (readAt?: number): BalanceEntry => ({ scope: "s", token: "t", atomic: 5n, readAt })
@@ -38,5 +42,70 @@ describe("depositsSettled", () => {
 
   it("dates from the claim's last balance read", () => {
     expect(depositsSettled(true, { records: [{ phase: "claimed" }] }, 30)).toBe(30)
+  })
+})
+
+describe("mobilePage", () => {
+  const address = (byte: string) => `0x${byte.repeat(20)}`
+  const MAIN = address("a1")
+  const VAULT = address("bd")
+  const bridge = (key: string, portal: string, byte: string) => ({
+    key,
+    bridgeId: `brg-${key}-sandbox`,
+    token: address(byte),
+    portal,
+    l2Token: `0x${byte.repeat(32)}`,
+    plainWithdrawalExecutor: address(byte),
+  })
+  // A deployment with no feature for the vault: only the profile's Savings portals define it.
+  const manifest = {
+    schemaVersion: "5",
+    deployments: [
+      {
+        label: "sandbox",
+        deployedAt: "2026-10-20T00:00:00.000Z",
+        updatedAt: "2026-10-20T00:00:00.000Z",
+        chainId: "31337",
+        rollupVersion: "1",
+        enclaveUrl: "http://localhost:5071/rpc",
+        features: {
+          "fea-multistep-sandbox": {
+            project: "multistep",
+            bridges: {},
+            contracts: {
+              multiStepExecutor: address("e0"),
+              portalDepositAdapter: address("e1"),
+              erc4626Adapter: address("e2"),
+            },
+          },
+        },
+        bridges: [bridge("dai", MAIN, "d1"), bridge("steakusdc", VAULT, "d4")],
+      },
+    ],
+  }
+
+  it("lists a vault the profile's Savings portals define among the chain's holdings", async () => {
+    const pinned = pinnedOxideDeployment(manifest, { portal: MAIN })
+    const visible = memoryStore(true).readonly
+    const page = {
+      query: queries({ pace: createPace(), visible, now: Date.now }),
+      now: Date.now,
+      visible,
+      wallet: memoryStore({ status: "pending" }).readonly,
+      config: { network: Network.SANDBOX },
+      chain: { l1Client: () => ({}), oxideDeployment: { read: async () => pinned } },
+    } as unknown as Page
+    const profile = {
+      assets: [],
+      portals: {
+        main: [MAIN],
+        savings: [{ id: "steakusdc", portal: VAULT, base: MAIN, conversion: "None" }],
+      },
+      holdings: ["steakusdc"],
+      holdingCopy: {},
+    }
+    const { chain } = mobilePage(page, profile, "1", {} as never, {} as never)
+    const { holdings } = await chain.holdings.read()
+    expect(holdings.map(({ id }) => id)).toEqual(["steakusdc"])
   })
 })
