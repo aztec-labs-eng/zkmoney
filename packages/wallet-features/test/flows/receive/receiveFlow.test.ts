@@ -127,16 +127,17 @@ it("mints the settled form onto the code once, and a code from elsewhere resets 
   expect(work.minted).toHaveLength(3)
 })
 
-it("mints a form still settling at once for a hand-out, then not again once it settles", async () => {
+it("reads as updating from a keystroke until the code holds what was typed", async () => {
   const work = receiveWork([at(1)])
-  const { flow } = receiveScreen(work)
+  const { flow, shown } = receiveScreen(work)
   await vi.advanceTimersByTimeAsync(0)
+  expect(shown().updating).toBe(false)
   flow.setAmount("5")
-  expect(await flow.settle()).toMatchObject({ amount: 5, address: addr(1) })
-  expect(work.minted).toHaveLength(2)
+  expect(shown().updating).toBe(true)
   await vi.advanceTimersByTimeAsync(800)
-  expect(work.minted).toHaveLength(2)
-  expect(await flow.settle()).toMatchObject({ amount: 5 })
+  expect(shown()).toMatchObject({ updating: false, code: { amount: 5 } })
+  flow.setAmount("5.")
+  expect(shown().updating).toBe(false)
 })
 
 it("stops a contact request that still waits when the screen goes, and keeps the code's amount", async () => {

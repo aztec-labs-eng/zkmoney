@@ -39,6 +39,24 @@ describe("filterContacts", () => {
     expect(filterContacts(rows, "robe").map((r) => r.tag)).toEqual(["bob"])
     expect(filterContacts(rows, "zzz")).toEqual([])
   })
+
+  it("matches a wallet address only by its first or last two characters or more", () => {
+    const wallet = {
+      ...row("Zed"),
+      addressKind: "ethereum-l1",
+      address: "0xabc0000000000000000000000000000000000def",
+    } as unknown as ContactRow
+    const shown = (q: string) => filterContacts([wallet], q).length === 1
+    expect(["ab", "abc", "0xab", "ef", "def", "ze"].filter(shown)).toEqual([
+      "ab",
+      "abc",
+      "0xab",
+      "ef",
+      "def",
+      "ze",
+    ])
+    expect(["a", "bc", "0x", "f", "de", "c00"].filter(shown)).toEqual([])
+  })
 })
 
 describe("inline resolution gating", () => {

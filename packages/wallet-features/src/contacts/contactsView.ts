@@ -43,12 +43,31 @@ export function shownContactTag(contact: ContactRow): string {
   return contact.addressKind === "ethereum-l1" ? shortenAddressSm(contact.address) : contact.tag
 }
 
-/** Case-insensitive substring filter over name and shown tag. Empty query returns everything. */
+/**
+ * Whether `query` is the start or the end of `address`, two characters or more past any "0x": a
+ * few letters of a tag that happen to sit inside an address never surface it.
+ */
+export function addressMatches(address: string, query: string): boolean {
+  const a = address.toLowerCase()
+  const q = query.toLowerCase()
+  const head = q.startsWith("0x") ? q.slice(2) : q
+  if (head.length >= 2 && a.slice(2).startsWith(head)) return true
+  return !q.startsWith("0x") && q.length >= 2 && a.endsWith(q)
+}
+
+/**
+ * Case-insensitive filter: a name or tag that holds the query, or a wallet address that starts or
+ * ends with it. Empty query returns everything.
+ */
 export function filterContacts(contacts: ContactRow[], query: string): ContactRow[] {
   const q = query.trim().replace(/^@/, "").toLowerCase()
   if (!q) return contacts
   return contacts.filter(
-    (c) => c.name.toLowerCase().includes(q) || shownContactTag(c).toLowerCase().includes(q),
+    (c) =>
+      c.name.toLowerCase().includes(q) ||
+      (c.addressKind === "ethereum-l1"
+        ? addressMatches(c.address, q)
+        : c.tag.toLowerCase().includes(q)),
   )
 }
 

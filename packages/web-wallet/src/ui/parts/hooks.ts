@@ -188,32 +188,22 @@ export function useLinkSharing(
 ) {
   const { copied, copy: copyText } = useCopy(clock)
 
-  /** Hands out `url`, or `shown` in its place, as a link just minted for the click. */
-  const copy = useCallback(
-    async (shown?: { url: string }) => {
-      const link = shown?.url ?? url
-      if (link) await copyText(link)
-    },
-    [copyText, url],
-  )
+  const copy = useCallback(async () => {
+    if (url) await copyText(url)
+  }, [copyText, url])
 
-  const share = useCallback(
-    async (shown?: { url: string; text?: string }) => {
-      const link = shown?.url ?? url
-      const words = shown?.url ? shown.text : text
-      if (!link) return
-      if (typeof navigator.share === "function") {
-        try {
-          await navigator.share({ title, ...(words ? { text: words } : {}), url: link })
-          return
-        } catch (cause) {
-          if (cause instanceof DOMException && cause.name === "AbortError") return
-        }
+  const share = useCallback(async () => {
+    if (!url) return
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title, ...(text ? { text } : {}), url })
+        return
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === "AbortError") return
       }
-      await copyText(link)
-    },
-    [copyText, text, title, url],
-  )
+    }
+    await copyText(url)
+  }, [copyText, text, title, url])
 
   return { copied, copy, share }
 }
