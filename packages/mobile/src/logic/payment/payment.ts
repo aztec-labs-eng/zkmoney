@@ -370,8 +370,11 @@ export interface PaymentAbout {
   address?: string
   /** A paylink's claim, which brings money in from `tag`, its sender. */
   claim?: true
-  /** A move to or from Savings, and its direction once the payment names it. */
-  move?: { direction?: "in" | "out" }
+  /**
+   * A move to or from Savings, and its direction once the payment names it. `reached`: it failed
+   * after the node had its burn, so its money may have moved.
+   */
+  move?: { direction?: "in" | "out"; reached?: true }
 }
 
 type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "move">
@@ -403,7 +406,10 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "sent" }
     /** The page stopped waiting for a block that never came. */
     | { kind: "unconfirmed" }
-    /** It failed once Wallet carried it. Its funds stayed where they were. */
+    /**
+     * It failed once Wallet carried it. Its funds stayed where they were, unless a move's `reached`
+     * says its money may have moved.
+     */
     | { kind: "failed" }
     /** The person queued it, and a restart of the page or the app dropped it before it went. */
     | { kind: "dropped" }
@@ -442,7 +448,11 @@ export function paymentNotice(
         ? undefined
         : { ...about, kind: "unconfirmed" }
     case "failed":
-      return { ...about, kind: "failed" }
+      return {
+        ...about,
+        kind: "failed",
+        ...(about.move && atNode(payment) && { move: { ...about.move, reached: true as const } }),
+      }
     default:
       return undefined
   }

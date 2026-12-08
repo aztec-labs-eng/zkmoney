@@ -11,6 +11,7 @@ import { fill, sentences } from "../../logic/fill/fill"
 import {
   droppedNotice,
   noticeHaptic,
+  atNode,
   payeeOf,
   paymentNotice,
   retryOf,
@@ -105,11 +106,17 @@ export function PaymentNotice({
   )
 }
 
-/** Try again on a move: its sheet, in its direction, with its amount. */
+/**
+ * Try again on a move: its sheet, in its direction, with its amount. None once the node had its
+ * burn, since the money may have moved.
+ */
 const moveAgain = (
-  { move, amount }: EnginePayment,
+  payment: EnginePayment,
   onMoveAgain: Props["onMoveAgain"],
-): (() => void) | undefined => (move && onMoveAgain ? () => onMoveAgain(move, amount) : undefined)
+): (() => void) | undefined => {
+  const { move, amount } = payment
+  return move && onMoveAgain && !atNode(payment) ? () => onMoveAgain(move, amount) : undefined
+}
 
 interface TileProps {
   notice: Said | undefined
@@ -217,7 +224,9 @@ function moveWordsOf(notice: Said, direction: "in" | "out" | undefined) {
     case "unconfirmed":
       return { title: copy.move.unconfirmed }
     case "failed":
-      return { title: copy.move.failed, body: copy.failedBody }
+      return notice.move?.reached
+        ? moveCopy.failure.reached
+        : { title: copy.move.failed, body: copy.failedBody }
     case "dropped":
       return { title: fill(copy.move.dropped, values), body: copy.droppedBody }
   }

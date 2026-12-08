@@ -430,6 +430,15 @@ test("Wallet's notice says a payment it carried failed", () => {
   assert.equal(paymentNotice(failed("proving"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("sent"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("passkey"), NOTHING, false, NOW), undefined)
+  // A move that failed once the node had its burn may have moved its money, and says so.
+  const move = { kind: "moveSavings", amount: "25", move: "in", since: NOW } as const
+  assert.deepEqual(paymentNotice(failed("sent", move), NOTHING, false, NOW)?.move, {
+    direction: "in",
+    reached: true,
+  })
+  assert.deepEqual(paymentNotice(failed("proving", move), NOTHING, false, NOW)?.move, {
+    direction: "in",
+  })
 })
 
 test("Wallet's notice keys its haptic on the payment: success once the node has it, failure once it failed", () => {
