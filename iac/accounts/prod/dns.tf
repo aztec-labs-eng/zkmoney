@@ -125,7 +125,10 @@ resource "aws_route53domains_delegation_signer_record" "zk_money" {
 
 locals {
   txt_records = {
-    "" = ["v=spf1 mx include:_spf.google.com include:servers.mcsv.net -all"]
+    "" = [
+      "v=spf1 mx include:_spf.google.com include:servers.mcsv.net -all",
+      "google-site-verification=_nMyFmDzdU2lzfo8sMJpfkHr7d6RGPCRQ-1vW-SHD4A",
+    ]
     # The doubled "mailto:mailto:" is replicated verbatim from the old zone — reports won't
     # deliver; fix once the cutover is verified.
     "_dmarc" = ["v=DMARC1;p=reject;sp=reject;pct=100;adkim=s;aspf=s;rua=mailto:mailto:hello@aztecprotocol.com;ruf=mailto:mailto:hello@aztecprotocol.com;fo=0:1:d:s"]

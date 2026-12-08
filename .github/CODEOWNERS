@@ -28,6 +28,7 @@
 /packages/core/ @Cheetah0x
 /packages/design-system/ @michaelelliot
 /packages/desktop-download-web/ @just-mitch
+/packages/desktop-download-web/content/ @Cheetah0x @benesjan @brunny-eth
 /packages/e2e-harness/ @randyquaye
 /packages/front-core/ @Cheetah0x
 /packages/metrics-policy/ @madztheo @randyquaye
