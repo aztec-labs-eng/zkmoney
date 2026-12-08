@@ -101,6 +101,7 @@ export const components = {
   OnchainPrivacyBanner: { web: "OnchainPrivacyBanner" },
   PageDots: { native: "PageDots", note: "Paper's pager dots under a balance" },
   PageStack: { native: "PageStack" },
+  PageStrip: { native: "PageStrip", note: "Paper's balances that the page dots slide between" },
   PaymentMethodGrid: { web: "PaymentMethodGrid" },
   Pill: { native: "Pill" },
   PinnedHead: { native: "PinnedHead" },
