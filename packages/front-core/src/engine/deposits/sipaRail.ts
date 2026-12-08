@@ -88,6 +88,7 @@ export async function verifiedRail(
   return {
     tuple: verifiedSipaSet(tuple, route),
     rows: rows.map((row) => ({ ...row, swapped: [] })),
+    depositLimit: BigInt(route.bridge.verification.depositLimit),
   }
 }
 

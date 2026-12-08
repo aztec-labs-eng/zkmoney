@@ -92,6 +92,7 @@ export const VERIFIED: SipaSetRows = {
     forwardingTable: TABLE,
   }),
   rows: [{ ...DAI_ROW, swapped: [], intents: ["deposit"] }],
+  depositLimit: 10n * 10n ** 18n,
 }
 /** How a verified address derives. */
 export const VERIFIED_SIPA = {

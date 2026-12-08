@@ -112,6 +112,7 @@ import {
   sipaDepositTransition,
   sipaSweepFields,
   sipaSweepKey,
+  verifiedDepositLimit,
   type SipaDepositEvent,
   type SipaDepositFields,
   type SipaDeposit,
@@ -119,6 +120,7 @@ import {
   type SipaObservation,
   type SIPAPendingSweep,
   type SIPASweep,
+  type VerifiedRail,
 } from "../engine/deposits/sipaDeposits"
 import type { Database } from "../engine/store/database"
 
@@ -398,6 +400,12 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     if (!caps.has(key)) caps.set(key, deps.txAmountCap(row))
     return caps.get(key)!
   }
+  const verifiedCeiling = (rail: VerifiedRail) => {
+    const limit = verifiedDepositLimit(rail, deps.verified?.depositLimit)
+    if (limit === undefined)
+      throw new WalletError("config.invalid", "no bridge names a verified deposit limit")
+    return limit
+  }
   const fundingTokens = sipaRowFundingTokens(deps.rows)
   // A look-back taken because the history start failed to read is partial, so it marks nothing read.
   let historyFailed = false
@@ -454,6 +462,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     vouchedClone,
     cloneImplementation,
     txAmountCap,
+    verifiedCeiling,
     fundingTokens,
     record: (write) => void recordWrites.push(write),
     pending: [],
@@ -1109,6 +1118,11 @@ interface SyncRunContext {
   cloneImplementation: (clone: Address) => Promise<EthAddress | undefined>
   /** A row portal's `TX_AMOUNT_CAP()`: the most one sweep may credit. */
   txAmountCap: (row: SipaRow) => Promise<bigint>
+  /**
+   * The most a verified address's sweep may credit: its limit alone, since the portal takes an
+   * authorized deposit in as many `TX_AMOUNT_CAP` parts as it needs.
+   */
+  verifiedCeiling: (rail: VerifiedRail) => bigint
   /** Every token a SIPA of `deps.rows` may be funded with; non-empty. */
   fundingTokens: SipaFundingToken[]
   /**
@@ -1774,12 +1788,13 @@ async function scanOne(due: DueScan): Promise<void> {
     )
     const priceable = intentRows.length > 0
     const rows = priceable ? intentRows : deps.rows
+    const verified = (deps.store.get(sipaAddress) ?? record)?.verified ?? fallback.verified
     const terms = priceable
       ? await Promise.allSettled(
           rows.map(async (row) => {
             const [fee, cap] = await Promise.all([
               run.feeFor(factoryIntent, row, deps.store.get(sipaAddress) ?? record),
-              run.txAmountCap(row),
+              verified ? run.verifiedCeiling(verified) : run.txAmountCap(row),
             ])
             return { row, fee, cap }
           }),
@@ -1873,7 +1888,7 @@ async function scanOne(due: DueScan): Promise<void> {
       observe(deps, sipaAddress, { phase, ...funded, ...scanned })
     } else if (funding.balance > 0n && (!funding.sweepable || (paidAgain && !resweepable))) {
       // Outside the sweep window — the balance is at or below the sweep fee, or what clears it
-      // exceeds the per-transaction cap — or a second payment to an address that refuses a second
+      // exceeds what one sweep may credit — or a second payment to an address that refuses a second
       // sweep. No sweep moves it.
       observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned, ...reopened })
       result.recoverable += 1

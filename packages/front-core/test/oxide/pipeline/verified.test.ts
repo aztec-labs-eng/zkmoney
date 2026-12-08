@@ -9,6 +9,7 @@ import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
 import {
   FEE,
   L2_TOKEN,
+  PORTAL,
   pipelineWorld,
   REGISTRATION_IMPL,
   salt,
@@ -199,5 +200,56 @@ describe("verified deposits on one token", () => {
       [L2_TOKEN, ONE - FEE],
       [L2_TOKEN, 2n * ONE - FEE],
     ])
+  })
+
+  it("waits for the sweep of a verified funding above one portal cap and within its limit, then claims each part", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    w.l1.caps.set(PORTAL.toLowerCase(), ONE)
+    const sipa = await w.announced(1, VERIFIED_SIPA)
+    w.pay(sipa.address, 3n * ONE)
+
+    const { scanned } = await w.pass()
+    expect(scanned.recoverable).toBe(0)
+    expect((await w.get(sipa.address))?.phase).toBe("sweeping")
+
+    w.sweep(sipa, 7n, { parts: [ONE, ONE, ONE - FEE] })
+    await w.pass()
+    await w.pass()
+
+    expect((await w.get(sipa.address))?.phase).toBe("claimed")
+    expect(
+      w.l2.claims.map(({ l2Token, inboxIndex, amount }) => [l2Token, inboxIndex, amount]),
+    ).toEqual([
+      [L2_TOKEN, 7n, ONE],
+      [L2_TOKEN, 8n, ONE],
+      [L2_TOKEN, 9n, ONE - FEE],
+    ])
+  })
+
+  it("leaves a verified funding above its limit to recovery", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    const sipa = await w.announced(1, VERIFIED_SIPA)
+    w.pay(sipa.address, VERIFIED.depositLimit! + FEE + 1n)
+
+    const scanned = await w.scan()
+
+    expect(scanned.recoverable).toBe(1)
+    expect((await w.get(sipa.address))?.phase).toBe("recoverable")
+  })
+
+  it("holds a verified funding to its limit alone, however many portal caps it spans", async () => {
+    const limit = 20n * ONE
+    const w = await pipelineWorld(undefined, { ...VERIFIED, depositLimit: limit })
+    w.l1.caps.set(PORTAL.toLowerCase(), ONE)
+    const within = await w.announced(1, VERIFIED_SIPA)
+    const above = await w.announced(2, VERIFIED_SIPA)
+    w.pay(within.address, limit + FEE)
+    w.pay(above.address, limit + FEE + 1n)
+
+    const scanned = await w.scan()
+
+    expect(scanned.recoverable).toBe(1)
+    expect((await w.get(within.address))?.phase).toBe("sweeping")
+    expect((await w.get(above.address))?.phase).toBe("recoverable")
   })
 })
