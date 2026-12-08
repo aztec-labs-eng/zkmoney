@@ -89,6 +89,7 @@ import { balanceAccount } from "@obsidion/wallet-features/deposit/coinBalance"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import {
   DepositAddressSheet,
+  LimitsFooter,
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
@@ -496,17 +497,16 @@ function DepositScreenBody({
         />
       }
       action={
-        <>
-          {checkAgain && (
-            <CheckAgainPill
-              clock={session.page}
-              checking={capacityEligibility.kind === "checking"}
-              onClick={capacity.retry}
-              testId="funding-capacity-retry"
-            />
-          )}
-          {increaseLimit}
-        </>
+        checkAgain ? (
+          <CheckAgainPill
+            clock={session.page}
+            checking={capacityEligibility.kind === "checking"}
+            onClick={capacity.retry}
+            testId="funding-capacity-retry"
+          />
+        ) : (
+          increaseLimit
+        )
       }
     />
   )
@@ -566,6 +566,7 @@ function DepositScreenBody({
       >
         {depositCreditNote(token, settlement)}
       </p>
+      <LimitsFooter>{increaseLimit}</LimitsFooter>
     </>
   )
   const limitsDetails = {

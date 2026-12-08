@@ -63,6 +63,11 @@ export function LimitsRow({
   )
 }
 
+/** The drawer's last line, for an action that is not about one row. Empty, it takes no room. */
+export function LimitsFooter({ children }: { children: ReactNode }) {
+  return <div className={styles.footer}>{children}</div>
+}
+
 /** What the spotted blocks read. */
 export interface SpottedView {
   /** The amount seen at the address. */
