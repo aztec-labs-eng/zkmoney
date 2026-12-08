@@ -210,6 +210,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
+      maxParts: (row: SipaRow) => deps.page.chain.maxParts(row.portal).read(),
       now: deps.page.now,
     }
   }

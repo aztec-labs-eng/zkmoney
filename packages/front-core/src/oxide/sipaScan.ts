@@ -25,7 +25,6 @@
  * blocks since the last. Per-event failures are isolated: one bad SIPA must not stall the rest.
  */
 
-import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
@@ -63,6 +62,7 @@ import { computeSIPAAddress as computeAccountSIPAAddress } from "@obsidion/l1-co
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { verifiedDepositCeiling } from "../core/services/limits/amountLimits"
 import {
   deploymentSipaRoute,
   sipaIntentName,
@@ -213,6 +213,8 @@ export interface SipaScanDeps {
   verified?: SipaSetRows
   /** A row portal's `TX_AMOUNT_CAP()`. */
   txAmountCap: (row: SipaRow) => Promise<bigint>
+  /** A row portal's `MAX_PARTS()`. */
+  maxParts: (row: SipaRow) => Promise<bigint>
   l1ChainId: number
   /** The wallet's network, stamped on the records the pass creates. */
   networkId: string
@@ -401,27 +403,12 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     if (!caps.has(key)) caps.set(key, deps.txAmountCap(row))
     return caps.get(key)!
   }
-  // The portal makes an authorized deposit of at most `MAX_PARTS` parts: one lazy read per row.
-  const parts = new Map<string, Promise<bigint>>()
-  const maxParts = (row: SipaRow) => {
-    const key = row.portal.toLowerCase()
-    if (!parts.has(key))
-      parts.set(
-        key,
-        deps.publicClient.readContract({
-          address: row.portal,
-          abi: OxidePortalAbi,
-          functionName: "MAX_PARTS",
-        }),
-      )
-    return parts.get(key)!
-  }
   const verifiedCeiling = async (row: SipaRow, rail: VerifiedRail) => {
     const limit = verifiedDepositLimit(rail, deps.verified?.depositLimit)
     if (limit === undefined)
       throw new WalletError("config.invalid", "no bridge names a verified deposit limit")
-    const [cap, count] = await Promise.all([txAmountCap(row), maxParts(row)])
-    return limit < count * cap ? limit : count * cap
+    const [cap, parts] = await Promise.all([txAmountCap(row), deps.maxParts(row)])
+    return verifiedDepositCeiling(limit, parts, cap)
   }
   const fundingTokens = sipaRowFundingTokens(deps.rows)
   // A look-back taken because the history start failed to read is partial, so it marks nothing read.

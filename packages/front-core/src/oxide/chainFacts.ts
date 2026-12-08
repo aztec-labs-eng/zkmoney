@@ -16,6 +16,7 @@ import {
   type PinnedOxideDeployment,
   sipaGenerations,
 } from "@obsidion/core/oxide"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } from "@obsidion/sdk"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
 import { within } from "../engine/runtime/runtime"
@@ -88,6 +89,8 @@ export interface ChainFacts {
   tokenMetadata(token: Address): QueryEntry<{ symbol: string; decimals: number }>
   /** The portal's `TX_AMOUNT_CAP()`. */
   txAmountCap(portal: Address): QueryEntry<bigint>
+  /** The portal's `MAX_PARTS()`: the most parts it takes an authorized deposit in. */
+  maxParts(portal: Address): QueryEntry<bigint>
   /** The pinned deployment's `TX_AMOUNT_CAP()`. */
   currentTxAmountCap: QueryEntry<bigint>
   /** The domain withdrawal messages of `portal` hash under. */
@@ -224,6 +227,11 @@ export function createChainFacts(
     load: (portal) => portalContract(client(), portal).getTxAmountCap(),
     retry: PORTAL_READ_RETRY,
   })
+  const maxParts = query<[Address], bigint>("maxParts", {
+    load: (portal) =>
+      client().readContract({ address: portal, abi: OxidePortalAbi, functionName: "MAX_PARTS" }),
+    retry: PORTAL_READ_RETRY,
+  })
   const tokenImmutables = query<[Address], OxideTokenImmutables>("tokenImmutables", {
     load: (portal) => readTokenImmutables(reads, client, portal),
     retry: PORTAL_READ_RETRY,
@@ -355,6 +363,7 @@ export function createChainFacts(
       },
     }),
     txAmountCap,
+    maxParts,
     currentTxAmountCap: query<[], bigint>("currentTxAmountCap", {
       load: async (signal) =>
         txAmountCap((await tuple.read(signal)).portal as Address).read(signal),

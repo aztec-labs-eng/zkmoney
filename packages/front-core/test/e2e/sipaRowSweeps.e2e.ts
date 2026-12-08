@@ -425,6 +425,8 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
           abi: OxidePortalAbi,
           functionName: "TX_AMOUNT_CAP",
         }),
+      maxParts: (row) =>
+        l1.readContract({ address: row.portal, abi: OxidePortalAbi, functionName: "MAX_PARTS" }),
     }
   }
 

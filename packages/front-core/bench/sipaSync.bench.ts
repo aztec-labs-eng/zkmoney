@@ -502,6 +502,12 @@ async function pass(
         abi: OxidePortalAbi,
         functionName: "TX_AMOUNT_CAP",
       }),
+    maxParts: (row) =>
+      publicClient.readContract({
+        address: row.portal,
+        abi: OxidePortalAbi,
+        functionName: "MAX_PARTS",
+      }),
   })
   const claimed = opts.observeOnly
     ? { claimed: 0, reconciled: 0, failed: 0 }
