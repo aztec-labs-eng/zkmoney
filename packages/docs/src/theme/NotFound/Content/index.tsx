@@ -18,7 +18,9 @@ export default function NotFoundContent({ className }: { className?: string }) {
           <h1>Page not found</h1>
           <p>This page does not exist.</p>
           <p>
-            <Link to="/docs">Read the zk.money documentation</Link>
+            <Link className="not-found-link" to="/docs">
+              Read the zk.money documentation
+            </Link>
           </p>
         </div>
       </div>

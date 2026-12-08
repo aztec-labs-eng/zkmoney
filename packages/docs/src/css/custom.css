@@ -126,7 +126,8 @@ html[data-theme="dark"] {
 }
 
 /* Article links read as the old pages did: white, underlined, with room under the line. */
-.markdown a {
+.markdown a,
+.not-found-link {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
