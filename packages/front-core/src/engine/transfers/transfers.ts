@@ -300,6 +300,8 @@ export function createTransfers(deps: TransfersDeps): Transfers {
       writing(undefined, async (w) => {
         const saved = await loadRecords(store.where("time", {}))
         const hashes = new Set<string>()
+        /** Hashes a row the scan does not file holds, which stands for all of its transfers. */
+        const whole = new Set<string>()
         const ids = new Set<string>()
         const links = new Set(
           (await db.range(`${LINKS}/`)).flatMap(([, raw]) => {
@@ -310,6 +312,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
         const index = (row: Transaction) => {
           ids.add(row.id)
           if (row.txHash) hashes.add(lower(row.txHash))
+          if (row.txHash && !isTransferRow(row)) whole.add(lower(row.txHash))
           const link = (row as PaylinkTransaction).paylink
           if (isLink(row) && link) links.add(link)
         }
@@ -320,18 +323,27 @@ export function createTransfers(deps: TransfersDeps): Transfers {
           // No queue here owns a retired rollup's row.
           const kept: Record<string, unknown> = { ...raw }
           delete kept.queueId
-          const row = historicRow(legacyRow(kept, i))
+          const converted = historicRow(legacyRow(kept, i))
+          // A transaction's later transfer keeps its own id; the conversion keys every row by hash.
+          const { id } = raw as { id?: unknown }
+          const row =
+            typeof id === "string" && isTransferRow({ ...converted, id })
+              ? { ...converted, id }
+              : converted
+          const transfer = isTransferRow(row)
           const hash = row.txHash ? lower(row.txHash) : undefined
           const link = isLink(row) ? (row as PaylinkTransaction).paylink : undefined
           if (!hash && !link) continue
-          const held = hash ? await byHash(hash, w) : undefined
+          const carried = hash ? await carrying(hash, w) : []
+          const held = transfer ? carried.find(holdsTransfer(row.id)) : carried[0]
           if (held) {
             const next = withCounterpartyTag(held, row)
             if (next)
               await store.apply(held.id, (current) => current && keepOwned(current, next), w)
             continue
           }
-          if ((hash && hashes.has(hash)) || (link && links.has(link)) || ids.has(row.id)) continue
+          const covered = hash && (transfer ? whole : hashes).has(hash)
+          if (covered || (link && links.has(link)) || ids.has(row.id)) continue
           index(row)
           await store.put(row, w)
           put.push(row.id)

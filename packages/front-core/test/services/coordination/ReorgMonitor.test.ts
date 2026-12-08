@@ -206,6 +206,8 @@ describe("ReorgMonitor.runPass", () => {
     ])
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
 
+    // A transfer a registry outage held back files only now, as a success beside the failed rows.
+    await transfers.record(received(3n), { event: 2 })
     chain.script(TX, {
       status: "proposed",
       blockNumber: 50,
@@ -217,6 +219,7 @@ describe("ReorgMonitor.runPass", () => {
     expect(await read()).toEqual([
       [1n, "success", 1, 50, "proposed"],
       [2n, "success", 1, 50, "proposed"],
+      [3n, "success", undefined, 50, "proposed"],
     ])
   })
 

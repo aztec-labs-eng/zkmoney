@@ -428,6 +428,17 @@ describe("activity: migration", () => {
     expect((await transfers.byHash("0xd"))?.status).toBe("success")
   })
 
+  it.each([
+    ["0xe", "0xe:1"],
+    ["0xe:1", "0xe"],
+  ])("adds each transfer of a retired rollup's transaction once, %s first", async (...order) => {
+    const transfers = open()
+    const rows = order.map((id) => ({ ...scanned({ txHash: "0xE" }), id }))
+    expect(await transfers.importHistoricRows(rows)).toBe(2)
+    expect(await transfers.importHistoricRows(rows)).toBe(0)
+    expect(await ids(transfers)).toEqual(["0xe", "0xe:1"])
+  })
+
   it("moves a saved row's link out on open, and a retired rollup's on import", async () => {
     const backend = memoryBackend()
     backend.entries.set("acct/meta/activity", "3")

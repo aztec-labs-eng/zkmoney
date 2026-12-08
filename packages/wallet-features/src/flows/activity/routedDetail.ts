@@ -39,7 +39,10 @@ export type DetailTarget =
 /** What a just-created paylink or a tapped notification puts in router state. */
 export interface RouterState {
   openTxHash?: string
-  /** A transaction's later transfer, by its item id: `openTxHash` alone opens the first. */
+  /**
+   * A transaction's later transfer, by its item id, opened once that row is listed. `openTxHash`
+   * alone opens the first.
+   */
   openTxRow?: string
   /** A creator paylink row by its claim URL: the key a row has before its tx hash. */
   openPaylink?: string
@@ -72,9 +75,10 @@ export function routedDetail(feed: Feed, state: RouterState | null): RoutedSheet
   if (openTxHash || openPaylink) {
     const rows = feed.items.filter((i): i is RowItem => i.kind === "tx" || i.kind === "link")
     // A transaction with several transfers lists a row for each; the first is keyed by the hash.
-    const item = openTxHash
-      ? rows.find((i) => i.id === (openTxRow ?? openTxHash)) ??
-        rows.find((i) => rowHash(i) === openTxHash)
+    const item = openTxRow
+      ? rows.find((i) => i.id === openTxRow)
+      : openTxHash
+      ? rows.find((i) => i.id === openTxHash) ?? rows.find((i) => rowHash(i) === openTxHash)
       : rows.find((i) => i.kind === "link" && i.link.paylink === openPaylink)
     if (item) return { detail: { kind: "tx", item }, notice }
   }

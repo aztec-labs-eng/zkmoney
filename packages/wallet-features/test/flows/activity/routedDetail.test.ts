@@ -87,6 +87,11 @@ describe("routedDetail", () => {
     expect(routedDetail(feed({}), state)).toBeUndefined()
   })
 
+  it("waits for a transaction's later transfer while only its first is listed", () => {
+    const state = { openTxHash: "0xT2", openTxRow: "0xt2:1" }
+    expect(routedDetail(feed({ items: [first] }), state)).toBeUndefined()
+  })
+
   it("opens a bridge-in before its row is listed, and nothing without router state", () => {
     expect(routedDetail(feed({}), { openBridgeIn: "0xO1" })?.detail.kind).toBe("bridgeIn")
     expect(routedDetail(ALL, null)).toBeUndefined()
