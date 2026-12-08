@@ -9,7 +9,7 @@ import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { contactOf, counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
 import { unseenRequest } from "../../logic/notifications/notifications"
-import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
+import { l1WalletNamed, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
   PROTOCOL,
@@ -49,6 +49,7 @@ import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
   backAction,
+  barTabs,
   isBarTab,
   stackOf,
   type BarTab,
@@ -88,7 +89,9 @@ import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
+import { SavingsScreen } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
+import { copy as shellCopy } from "../Shell/Shell.copy"
 import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
@@ -604,7 +607,7 @@ export function Root({
         !(over?.kind === "l1Wallet" && over.address.toLowerCase() === l1Wallet.toLowerCase())
       ? theirPage(
           l1WalletTitle(
-            l1WalletAt(account?.contacts?.l1Wallets, l1Wallet) ?? { address: l1Wallet },
+            l1WalletNamed(account?.contacts?.l1Wallets, account?.activity?.ensNames, l1Wallet),
           ),
           {
             kind: "l1Wallet",
@@ -672,6 +675,7 @@ export function Root({
         item={opened}
         onClose={() => closeSheet(detail)}
         contact={contact}
+        vaults={account?.savings?.lines}
       />
     ) : asked && askedLine?.request ? (
       <RequestSheet
@@ -763,17 +767,26 @@ export function Root({
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
   const walletOpen = tab === "wallet" && !over && !sheet && !scanning
+  // Savings' tab stays while it is open, so the page reading Savings again keeps it in place.
+  const tabs = barTabs(!!account?.savings?.shown || bar === "savings")
+  const pager = {
+    pages: tabs.map((name) => shellCopy.nav[name]),
+    at: tabs.indexOf(bar),
+    onPage: (index: number) => open(tabs[index]!),
+  }
   return (
     <>
       <Shell
         engine={engine}
         account={account}
+        tabs={tabs}
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
         onEnd={
           tab === "activity" && !over ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
         }
         onOpen={openPerson}
+        onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
         onSend={openSend}
         onPaylink={(id) => links.show({ kind: "paylink", id })}
         onPay={pay}
@@ -854,8 +867,10 @@ export function Root({
                   send={page.send}
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
+                  pager={pager}
                   onWallet={() => open("wallet")}
                   savings={savingsAccount(account)}
+                  onSavings={() => open("savings")}
                 />
               )}
               {holds === "wallet" && (
@@ -906,6 +921,18 @@ export function Root({
                   guest={page.guest}
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
+                  onOpen={openDetail}
+                  onViewAll={() => open("activity")}
+                  pager={pager}
+                />
+              )}
+              {holds === "savings" && (
+                <SavingsScreen
+                  savings={account?.savings}
+                  activity={account?.activity}
+                  hidden={hidden}
+                  onHide={onHide}
+                  pager={pager}
                   onOpen={openDetail}
                   onViewAll={() => open("activity")}
                 />

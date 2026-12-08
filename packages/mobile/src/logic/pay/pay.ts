@@ -4,6 +4,8 @@ import type {
   EngineFailure,
   EngineReply,
   EngineRequests,
+  WithdrawArrivalAsk,
+  WithdrawCoin,
 } from "@obsidion/mobile-engine/protocol"
 import { decimalText, dollars } from "../amount/amount.ts"
 
@@ -32,6 +34,8 @@ export interface PayForm {
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
   fee?: string
+  /** What a withdrawal arrives as. DAI when absent. */
+  coin?: WithdrawCoin
 }
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
@@ -112,6 +116,19 @@ export type PayRequest =
   | Asked<"createPaylink">
   | Asked<"createRequestLink">
 
+/**
+ * The price the pay sheet reads for `request`: a withdrawal that arrives as USDC or USDT, while the
+ * form shows. That is before a confirm, and again once an attempt failed or its passkey closed.
+ */
+export function arrivalAsk(
+  request: PayRequest | undefined,
+  formShown: boolean,
+): WithdrawArrivalAsk | undefined {
+  if (!formShown || request?.method !== "withdraw") return undefined
+  const { address, amount, coin } = request.params
+  return coin && coin !== "DAI" ? { address, amount, coin } : undefined
+}
+
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
 export function payRequest(
   mode: PayMode,
@@ -135,7 +152,14 @@ export function payRequest(
     return form.address &&
       form.fee &&
       checkAmount(form.amount, { ...balance, atomic: form.fee }) === "over"
-      ? { method: "withdraw", params: { amount: payment.amount, address: form.address } }
+      ? {
+          method: "withdraw",
+          params: {
+            amount: payment.amount,
+            address: form.address,
+            ...(form.coin && form.coin !== "DAI" && { coin: form.coin }),
+          },
+        }
       : undefined
   // Only the tag the lookup found, and only while its text is the one on screen.
   return tag.status === "payable" && tag.typed === form.tag.trim()

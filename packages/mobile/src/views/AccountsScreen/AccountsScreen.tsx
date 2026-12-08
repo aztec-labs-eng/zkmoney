@@ -1,4 +1,4 @@
-import type { IconName, TextTone } from "@obsidion/mobile-ds"
+import type { IconName, PageDotsProps, TextTone } from "@obsidion/mobile-ds"
 import { Pressable, StyleSheet, View } from "react-native"
 import {
   Card,
@@ -18,7 +18,7 @@ import {
 import { totalValue, type SavingsAccount } from "../../logic/accounts/accounts"
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
-import { BalanceHead } from "../BalanceHead/BalanceHead"
+import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
 import { copy } from "./AccountsScreen.copy"
 
 interface Props {
@@ -35,6 +35,8 @@ interface Props {
   send: boolean
   onReceive(): void
   onSend(): void
+  /** The tab bar's tabs, as dots under Total value. */
+  pager: PageDotsProps
   /** Opens Wallet's tab. */
   onWallet(): void
   /** Savings, once the page reports it: its row shows under the Wallet's, and Total value adds it up. */
@@ -56,6 +58,7 @@ export function AccountsScreen({
   send,
   onReceive,
   onSend,
+  pager,
   onWallet,
   savings,
   onSavings,
@@ -70,11 +73,10 @@ export function AccountsScreen({
         guest={guest}
         hidden={hidden}
         onHide={onHide}
-        receive={receive}
-        send={send}
-        onReceive={onReceive}
-        onSend={onSend}
-      />
+        pager={pager}
+      >
+        <ReceiveSend receive={receive} send={send} onReceive={onReceive} onSend={onSend} />
+      </BalanceHead>
       <View style={styles.section}>
         <Text variant="section" accessibilityRole="header">
           {copy.accounts}
@@ -126,7 +128,8 @@ function AccountLine({
 }: {
   icon: IconName
   name: string
-  note: string
+  /** Absent until it is read. */
+  note?: string
   noteTone?: TextTone
   /** Absent until it is read. */
   figure?: Figure
@@ -141,7 +144,7 @@ function AccountLine({
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
-      accessibilityLabel={`${name}, ${note}, ${spoken}`}
+      accessibilityLabel={[name, note, spoken].filter(Boolean).join(", ")}
       accessibilityState={{ busy: !figure?.complete }}
       disabled={!onPress}
       onPress={onPress}
@@ -150,9 +153,11 @@ function AccountLine({
       <Disc icon={icon} size={DISC} shape="tile" />
       <View style={styles.text}>
         <Text variant="label">{name}</Text>
-        <Text variant="caption" tone={noteTone}>
-          {note}
-        </Text>
+        {note && (
+          <Text variant="caption" tone={noteTone}>
+            {note}
+          </Text>
+        )}
       </View>
       {hidden ? (
         <GlyphShimmer active={incomplete}>

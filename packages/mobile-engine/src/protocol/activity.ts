@@ -1,5 +1,5 @@
 /** The account's activity: every movement of its funds. */
-import type { SavingsMoveState } from "./savings"
+import type { EngineDollars, SavingsMoveState } from "./savings"
 
 /**
  * The other side of a transfer, the name the chain verified for it and its L2 address, or the contact
@@ -58,7 +58,10 @@ export type ActivityItem = {
     }
   | {
       kind: "deposit"
-      /** The Ethereum wallet that funded it, once its transfer is read. */
+      /**
+       * The wallet that sent it, as the web names it: a bridge's depositor on the chain it left, else
+       * the sender of its funding transfer. Absent until its funding is read, never a bridge's relayer.
+       */
       from?: string
       /** The @tag it registered, which the web names its row by. */
       tag?: string
@@ -102,12 +105,27 @@ export type ActivityItem = {
       state: SavingsMoveState
       /** The move as Savings' own list shows it: its title, and its figure signed for Savings. */
       savings: { title: string; amount: string }
+      /** The vault it moved into or out of: the id of a line the `savings` Store lists. */
+      vault?: string
+      /** How long it still takes while on its way, in the web's words: "About 12 min left". */
+      eta?: string
+      /** The network fee it paid, in dollars, once its quote and its vault's price are read. */
+      fee?: EngineDollars
+      /** When it landed, in ms since 1970. */
+      endedAt?: number
+      /** A move an old version left unfinished: the web wallet, whose Withdraw recovers it. */
+      recovery?: { url: string }
     }
 )
 
 /** The account's activity, newest first. */
 export interface EngineActivity {
   items: ActivityItem[]
+  /**
+   * The ENS primary name of each Ethereum wallet the items name (a deposit's `from`, a withdrawal's
+   * `address`), by lowercase address. Absent until one is read.
+   */
+  ensNames?: Record<string, string>
   /** False until the page has read what it stored, so an empty list may not be empty yet. */
   complete: boolean
 }

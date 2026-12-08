@@ -77,10 +77,11 @@ const logOutFailureCopy = {
   byCode: { ...failureCopy.byCode, ...copy.logOutByCode },
 }
 
-const TABS: readonly TabBarItem<BarTab>[] = [
-  { name: "accounts", icon: "home", label: copy.nav.accounts },
-  { name: "wallet", icon: "wallet", label: copy.nav.wallet },
-]
+const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
+  accounts: { name: "accounts", icon: "home", label: copy.nav.accounts },
+  wallet: { name: "wallet", icon: "wallet", label: copy.nav.wallet },
+  savings: { name: "savings", icon: "chart-line-up", label: copy.nav.savings },
+}
 
 interface Props {
   engine: EngineClient
@@ -89,11 +90,15 @@ interface Props {
    * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
    */
   account?: WalletAccount
+  /** The tab bar's tabs, in order. */
+  tabs: readonly BarTab[]
   /** The open tab's pages, its own page first and the open page last. */
   pages: readonly [BarTab, ...Page[]]
   onTab(tab: Tab): void
   /** Opens someone the top bar's search found. */
   onOpen(person: Person): void
+  /** Opens the chat with a saved wallet the top bar's search found. */
+  onL1Wallet(address: string): void
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
   /** Opens the claim sheet on a paylink pasted into the search, which the page holds as `id`. */
@@ -148,9 +153,11 @@ interface Props {
 export function Shell({
   engine,
   account,
+  tabs,
   pages,
   onTab,
   onOpen,
+  onL1Wallet,
   onSend,
   onPaylink,
   onPay,
@@ -275,6 +282,7 @@ export function Shell({
         activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
         onOpen={onOpen}
+        onL1Wallet={onL1Wallet}
         onSend={onSend}
         onPaylink={onPaylink}
         onPay={onPay}
@@ -320,7 +328,12 @@ export function Shell({
   )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={onTab} hidden={bare(top)}>
+      <TabBar<BarTab>
+        tabs={tabs.map((tab) => TABS[tab])}
+        activeTab={open}
+        onTabChange={onTab}
+        hidden={bare(top)}
+      >
         {(holds) =>
           opened.has(holds) && (
             <PageStack
