@@ -6,7 +6,7 @@ import type { WalletState } from "../../../src/logic/engineClient/engineClient.t
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 25,
+  protocol: 27,
   build: "b",
   network: "staging",
   threads: true,
@@ -38,6 +38,10 @@ const opened = (ago: number, balance?: true): WalletState => ({
 const NO_WALLET = {
   code: "account.unlockFailed",
   refusal: { name: "NoWalletForPasskeyError", message: "Try the passkey you signed up with." },
+}
+const NOT_UPGRADED = {
+  code: "identity.unverified",
+  notUpgraded: { webWallet: "https://zk.money" },
 }
 
 /** The fields each case pins: the rest are the selector's. */
@@ -164,14 +168,15 @@ for (const [what, state, signIn, expected] of cases) {
   })
 }
 
-test("a failed sign-in names why: no wallet, no passkey, no network, or anything else", () => {
+test("a failed sign-in names why: no wallet, an account to upgrade, no passkey, no network, or anything else", () => {
   const kinds = [
     NO_WALLET,
+    NOT_UPGRADED,
     { code: "passkey.none" },
     { code: "timeout", unreachable: true as const },
     { code: "wallet.notReady" },
   ].map((failure) => wayIn(READY, afterSignIn({ ok: false, failure }), NOW).error?.kind)
-  assert.deepEqual(kinds, ["noWallet", "noPasskey", "offline", "failed"])
+  assert.deepEqual(kinds, ["noWallet", "notUpgraded", "noPasskey", "offline", "failed"])
 })
 
 test("a sign-in that runs again, or an account that opened, drops the last one's error", () => {

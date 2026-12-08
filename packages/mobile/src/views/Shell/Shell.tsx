@@ -53,15 +53,16 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as someone's page, Activity, Receive, Send, Contacts, Requests,
- * Settings and Notifications have, so the top bar and the tab bar step aside. From iOS 26 the head
- * of a page that scrolls is pinned over the page.
+ * A page with its own head, as someone's page, Activity, Receive, Add money, Send, Contacts,
+ * Requests, Settings and Notifications have, so the top bar and the tab bar step aside. From iOS 26
+ * the head of a page that scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
   page === "person" ||
   page === "activity" ||
   page === "notifications" ||
   page === "request" ||
+  page === "addFunds" ||
   page === "deposit" ||
   page === "send" ||
   page === "withdraw" ||
@@ -71,8 +72,13 @@ const bare = (page: Page) =>
 
 const NONE: readonly never[] = []
 
-/** The tab bar shows once it holds a second tab. */
+const logOutFailureCopy = {
+  ...failureCopy,
+  byCode: { ...failureCopy.byCode, ...copy.logOutByCode },
+}
+
 const TABS: readonly TabBarItem<BarTab>[] = [
+  { name: "accounts", icon: "home", label: copy.nav.accounts },
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
 ]
 
@@ -208,7 +214,8 @@ export function Shell({
   }
   // The system's menu closes once an item is picked, so a sign-out that could not start says why here.
   useEffect(() => {
-    if (signOutFailure) Alert.alert(copy.logOutFailed, failureWords(signOutFailure, failureCopy))
+    if (signOutFailure)
+      Alert.alert(copy.logOutFailed, failureWords(signOutFailure, logOutFailureCopy))
   }, [signOutFailure])
   const menuActions: MenuAction[] = [
     { icon: "gearshape", label: copy.settings, onPress: () => onTab("settings") },
@@ -305,12 +312,7 @@ export function Shell({
   )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab>
-        tabs={TABS}
-        activeTab={open}
-        onTabChange={onTab}
-        hidden={TABS.length < 2 || bare(top)}
-      >
+      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={onTab} hidden={bare(top)}>
         {(holds) =>
           opened.has(holds) && (
             <PageStack

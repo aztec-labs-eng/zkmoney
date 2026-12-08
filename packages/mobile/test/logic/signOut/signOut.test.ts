@@ -14,11 +14,13 @@ test("an answered sign-out leaves, since the page reloads whether or not its del
   })
 })
 
-test("a page that could not be asked keeps the account signed in", () => {
-  assert.deepEqual(afterSignOut({ ok: false, failure: NOT_REACHED }), {
-    leaving: false,
-    failure: NOT_REACHED,
-  })
+test("a page that could not be asked, or went away before it replied, keeps the account signed in", () => {
+  for (const failure of [NOT_REACHED, { code: "wallet.lost", detail: "page gone" }])
+    assert.deepEqual(
+      afterSignOut({ ok: false, failure }),
+      { leaving: false, failure },
+      failure.code,
+    )
 })
 
 test("Log out waits for a payment the page still proves or sends, and names it", () => {

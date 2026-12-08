@@ -23,6 +23,7 @@ export const REGISTRY = address("registry")
 export const FACTORY = address("factory")
 export const ROLLUP = "7"
 export const ENS_DOMAIN = "zk.test"
+export const WEB_WALLET = "https://wallet.zk.test"
 export const VERIFIED_AND_BACKED_UP = 0x1d
 export const NOT_VERIFIED = 0x19
 
@@ -79,12 +80,14 @@ export interface Account {
   name: string
   /** Each key's L1 metadata, by key; a key without one gets filler. */
   metadata?: Record<string, Hex>
+  /** The rollup its record names; this rollup's when absent. */
+  rollupVersion?: string
 }
 
 /** The registered account of a passkey made on a phone, which binds the second PRF slot. */
-export async function accountOf(key: Passkey, name = "ada"): Promise<Account> {
+export async function accountOf(key: Passkey, name = "ada", factory = FACTORY): Promise<Account> {
   const msk = deriveMskFromPrfOutput(key.prfSecond)
-  const owner = predictAccountAddressLocally(FACTORY, deriveBootstrapKey(msk).address)
+  const owner = predictAccountAddressLocally(factory, deriveBootstrapKey(msk).address)
   const l2Address = await deriveAddress(msk, [key.pubkey])
   return { msk, owner, keys: [key.pubkey], l2Address, name }
 }
@@ -144,7 +147,9 @@ export function chain(account?: Account, held: readonly string[] = []): SignInCh
     readAccountMetadataRegistry: async () => address("metadata registry"),
     readUserRecord: async (_registry: Address, a: Address) => {
       const held = at(a)
-      return held ? { rollupVersion: BigInt(ROLLUP), l2Address: held.l2Address } : null
+      return held
+        ? { rollupVersion: BigInt(held.rollupVersion ?? ROLLUP), l2Address: held.l2Address }
+        : null
     },
     readNamePortalRegistry: async () => REGISTRY,
     readFactoryImplementation: async (factory: Address) =>
@@ -167,6 +172,8 @@ export function chain(account?: Account, held: readonly string[] = []): SignInCh
     },
     ensDomain: ENS_DOMAIN,
     held,
+    retiredRollups: async () => [],
+    webWallet: WEB_WALLET,
     byTag: async (tag) => {
       if (!account || tag !== account.name) return { kind: "notFound" }
       const keys = entries(account.owner).map(({ key, metadata }) => ({

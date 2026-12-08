@@ -21,6 +21,7 @@ import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createEngine,
+  PAGE_LOSS_TITLE,
   type BootedWallet,
   type Engine,
   type EngineDeps,
@@ -225,7 +226,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 25, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 27, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -533,6 +534,28 @@ describe("engine account", () => {
     expect(await page.request("signIn", SIGN_IN)).toEqual({
       ok: false,
       failure: { code: "timeout", detail: expect.any(String), unreachable: true },
+    })
+  })
+
+  it("sends a passkey whose account hasn't upgraded to the web wallet, as no fault to report", async () => {
+    const notUpgraded = new WalletError(
+      "identity.unverified",
+      "the account is on rollup 4248422647",
+      {
+        data: { webWallet: "https://wallet.zk.test", rollupVersion: "4248422647" },
+      },
+    )
+    const page = (open = running(() =>
+      Promise.resolve(booted({ find: () => Promise.reject(notUpgraded) })),
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual({
+      ok: false,
+      failure: {
+        code: "identity.unverified",
+        detail: expect.any(String),
+        notUpgraded: { webWallet: "https://wallet.zk.test" },
+      },
     })
   })
 
@@ -2071,6 +2094,28 @@ describe("engine usage and reports", () => {
           context: "boot",
           platform: "ios",
           app_version: "1.0.0+202611271200",
+        }),
+      },
+    ])
+  })
+
+  it("reports a page the phone ended while the account opened, only with the person's agreement", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const reply = await page.request("reportPageLoss", JSON.stringify({ losses: 2 }))
+    expect(reply).toEqual({ ok: true, value: false })
+    expect(page.sent).toEqual([])
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    page.sent.length = 0
+    const sent = await page.request("reportPageLoss", JSON.stringify({ losses: 2 }))
+    expect(sent).toEqual({ ok: true, value: true })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/error-reports",
+        body: expect.objectContaining({
+          title: PAGE_LOSS_TITLE,
+          context: "pageLoss",
+          platform: "ios",
         }),
       },
     ])

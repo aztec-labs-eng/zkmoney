@@ -149,7 +149,7 @@ export interface PaymentRequests {
   /**
    * Hands out the request link `createRequestLink` made last, as `id` names it, and replies with
    * the URL to copy or share. The first hand-out publishes the link's short form: one sponsored
-   * transaction with no passkey, which the bell lists. `requestLink` follows it.
+   * transaction with no passkey, which the bell lists only if it fails. `requestLink` follows it.
    */
   shareRequestLink: { params: { id: string }; result: { url: string } }
   /**

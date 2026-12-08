@@ -9,6 +9,7 @@ import { redesignIcons } from "../../core/src/icons.ts"
 
 /** Each tab icon by the name the app's screens use, and the glyph it is drawn from, as Icon draws it. */
 const glyphs = {
+  "home": "house",
   "wallet": "wallet",
   "history-clock": "clock-counter-clockwise",
 }

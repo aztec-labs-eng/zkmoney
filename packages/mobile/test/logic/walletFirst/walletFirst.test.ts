@@ -13,7 +13,7 @@ import type { WalletState } from "../../../src/logic/engineClient/engineClient.t
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 25,
+  protocol: 27,
   build: "b",
   network: "staging",
   threads: true,
@@ -32,6 +32,10 @@ const NO_WALLET: EngineFailure = {
   refusal: { name: "NoWalletForPasskeyError", message: "Try the passkey you signed up with." },
 }
 const NONE: EngineFailure = { code: "passkey.none" }
+const NOT_UPGRADED: EngineFailure = {
+  code: "identity.unverified",
+  notUpgraded: { webWallet: "https://zk.money" },
+}
 const failed = (failure: EngineFailure): SignIn => afterSignIn({ ok: false, failure })
 const step = (state: WalletState, at: NonNullable<WalletState["signIn"]>["step"], ago: number) => ({
   ...state,
@@ -142,6 +146,12 @@ test("a passkey that opens no wallet offers to try again, and the remembered acc
     kind: "noWallet",
     failure: NO_WALLET,
   })
+})
+
+test("an account still on the previous version sends the person to the web wallet to upgrade it", () => {
+  const sheet = { kind: "notUpgraded", webWallet: "https://zk.money" }
+  assert.deepEqual(show(READY, failed(NOT_UPGRADED)).sheet, sheet)
+  assert.deepEqual(show(READY, failed(NOT_UPGRADED), { remembered: null }).sheet, sheet)
 })
 
 test("another failure shows on the sheet the person signs in from", () => {

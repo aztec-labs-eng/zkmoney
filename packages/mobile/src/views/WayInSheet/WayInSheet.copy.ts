@@ -23,6 +23,8 @@ export const copy = {
     touchID: "Log in with your passkey once to unlock with Touch ID again.",
     biometrics: "Log in with your passkey once to unlock with fingerprint or face again.",
   } satisfies Record<UnlockMethod["kind"], string>,
+  /** Welcome back's line after the phone ended the wallet twice while the account opened. */
+  stoppedLine: "Your wallet failed to sync twice. Please try again.",
   /** Any passkey of the domain, on this phone or another device. */
   anotherPasskey: "Use another passkey",
   /** The accounts the phone remembers, the last used first. */
@@ -45,6 +47,15 @@ export const copy = {
   closed: "You closed the passkey prompt.",
   /** passkey-web's title for NoWalletForPasskeyError; the line under it is the error's own words. */
   noWallet: "No wallet for this passkey",
+  /**
+   * Proposed copy, pending review. The passkey's account is still on the previous version of
+   * zk.money, which only the web wallet upgrades.
+   */
+  notUpgraded: {
+    title: "Upgrade your account",
+    line: "Your account is on an old version of zk.money. Log in on the web to upgrade it. Once complete, log in here again.",
+    open: "Open zk.money",
+  },
   tryAgain: "Try again",
   /** The landing's title and lead, over a phone that remembers no account. */
   title: "Money that moves privately",

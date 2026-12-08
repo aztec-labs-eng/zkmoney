@@ -156,7 +156,11 @@ export function WayInSheet({
     ])
   /** A line under the title once Face ID or a fingerprint didn't open the account the phone kept. */
   const unlockLine = (unlock: KeptMissed) =>
-    unlock.kind === "cancelled" ? copy.unlockLine[unlock.method] : copy.relearnLine[unlock.method]
+    unlock.kind === "cancelled"
+      ? copy.unlockLine[unlock.method]
+      : unlock.kind === "stopped"
+      ? copy.stoppedLine
+      : copy.relearnLine[unlock.method]
   const links = (...buttons: ReactNode[]) => <View style={styles.links}>{buttons}</View>
   let head: ReactNode
   let actions: ReactNode
@@ -202,7 +206,7 @@ export function WayInSheet({
     }
     case "welcomeBack": {
       const { tag, unlock, registering } = sheet
-      const again = unlock?.kind === "cancelled"
+      const again = unlock?.kind === "cancelled" || unlock?.kind === "stopped"
       head = (
         <SheetHead
           mark={<Avatar name={tag} size={size.sheetAvatar} />}
@@ -212,7 +216,12 @@ export function WayInSheet({
       )
       actions = (
         <>
-          {again && <Button title={copy.unlock[unlock.method]} onPress={onUnlock} />}
+          {again && (
+            <Button
+              title={unlock.kind === "stopped" ? copy.tryAgain : copy.unlock[unlock.method]}
+              onPress={onUnlock}
+            />
+          )}
           <Button
             buttonStyle={again ? "secondary" : "gradient"}
             title={fill(copy.logInAs, { tag })}
@@ -290,6 +299,29 @@ export function WayInSheet({
       legal = true
       break
     }
+    case "notUpgraded":
+      head = (
+        <SheetHead
+          mark={<Disc icon="alert" tone="warn" size={size.sheetAvatar} />}
+          title={copy.notUpgraded.title}
+          subtitle={copy.notUpgraded.line}
+        />
+      )
+      actions = (
+        <>
+          <Button
+            title={copy.notUpgraded.open}
+            onPress={() => void Linking.openURL(sheet.webWallet)}
+          />
+          <Button
+            buttonStyle="secondary"
+            title={copy.tryAgain}
+            isDisabled={off}
+            onPress={onAnotherPasskey}
+          />
+        </>
+      )
+      break
     case "noPasskey":
       head = (
         <SheetHead
