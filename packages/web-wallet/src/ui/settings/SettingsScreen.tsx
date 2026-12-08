@@ -22,8 +22,11 @@ import { BugReportModal, FeedbackModal } from "../parts/FeedbackModals"
 import { ContractAddressesModal } from "./ContractAddressesModal"
 import { PasskeysSheet } from "../backupPasskey/PasskeysSheet/PasskeysSheet"
 import { PasskeysRow } from "../backupPasskey/PasskeysRow/PasskeysRow"
+import { CredentialRow } from "../verified/CredentialRow/CredentialRow"
+import { VerifySheet } from "../parts/VerifySheet/VerifySheet"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
+import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../parts/EndpointsModal"
 import { StrandedRecoveryModal } from "../deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
@@ -102,8 +105,10 @@ export function SettingsScreen() {
     | "name"
     | "passkeys"
     | "history"
+    | "verify"
   >()
   const session = useSession()
+  const verifyEntry = useVerifyEntry(session)
   const nonContact = useNonContactInbox()
   // The bell's move entry opens Account history through the router; closing it consumes the link.
   const routed = !!(useLocation().state as { openAccountHistory?: true } | null)?.openAccountHistory
@@ -243,6 +248,9 @@ export function SettingsScreen() {
             onClick={() => setModal("limits")}
             trailing={<RowChevron />}
           />
+          {verifyEntry && (
+            <CredentialRow standing={verifyEntry.standing} onClick={() => setModal("verify")} />
+          )}
         </Section>
 
         <Section
@@ -370,6 +378,9 @@ export function SettingsScreen() {
       )}
       {modal === "limits" && (
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
+      )}
+      {modal === "verify" && verifyEntry && (
+        <VerifySheet ports={verifyEntry.ports} onClose={() => setModal(undefined)} />
       )}
       {modal === "endpoints" && (
         <EndpointsModal session={session} config={config} onClose={() => setModal(undefined)} />
