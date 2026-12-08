@@ -43,9 +43,11 @@ zk.money works with a passkey saved in:
     Bitcoin-only firmware can't make a passkey.
   - Ledger Nano S, Nano S Plus, Nano X, Nano Gen5, Flex or Stax, with Ledger's Security Key app
 
-It refuses other passkey managers, such as Bitwarden, LastPass or Dashlane. zk.money has not tested
-that they give the same secret key on every device, and a secret key that changes would lock you out
-of your wallet.
+[zk.money](http://zk.money) doesn't support other passkey managers yet, such as Bitwarden, LastPass
+or Dashlane. If you'd like to use a password manager you do not see on the list, tell us at
+[ADDRESS].
+
+// TODO: BEFORE PUBLISH GET THIS ADDRESS
 
 ## Backup passkeys
 
