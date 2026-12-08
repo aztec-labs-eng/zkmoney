@@ -44,6 +44,7 @@ import {
   remindRequestById,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { openActivity } from "./activity"
 import { openSavings, savingsFeedContext } from "./savings"
@@ -290,6 +291,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
+      readsFills: readsBridgeFills(ctx.page.config),
+      ensName: ctx.page.chain.ensName,
     })
     const savings = openSavings(
       session.milestones,

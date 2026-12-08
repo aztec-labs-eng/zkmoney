@@ -103,6 +103,7 @@ describe("mobilePage", () => {
       },
       holdings: ["steakusdc"],
       holdingCopy: {},
+      features: {},
     }
     const { chain } = mobilePage(page, profile, "1", {} as never, {} as never)
     const { holdings } = await chain.holdings.read()

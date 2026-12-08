@@ -89,8 +89,11 @@ export type * from "./protocol/withdraw"
  * Version 27 adds `reportPageLoss`, which reports a page the phone ended while the kept account opened.
  * Version 28 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
  * the `savingsMove` Activity item, a move between the wallet and Savings.
+ * Version 33 names a deposit's `from` as the web does: a bridge's depositor, never the relayer that
+ * filled it, and no wallet while its funding is unread. Activity adds `ensNames`, the ENS names of
+ * the wallets its items name.
  */
-export type ProtocolVersion = 28
+export type ProtocolVersion = 33
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
