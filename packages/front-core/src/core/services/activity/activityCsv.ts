@@ -21,7 +21,12 @@ import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
 import type { HoldingPrice } from "../holdings/holdingFigures"
-import { sipaSweeps, type SipaDeposit, type SIPASweep } from "../../../engine/deposits/sipaDeposits"
+import {
+  sipaSweepParts,
+  sipaSweeps,
+  type SipaDeposit,
+  type SIPASweep,
+} from "../../../engine/deposits/sipaDeposits"
 import type { MoveRecord } from "../../../engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 import { rescale } from "../../../utils/rescale"
@@ -482,11 +487,15 @@ function upgradeRow(batch: UpgradeBatchItem, token: ActivityCsvToken): ActivityC
 /**
  * The sweeps a deposit is reported from, each as its claimed parts: every ledger entry, whatever the
  * address's current phase, since a re-used address is mid-sweep again while its earlier credits
- * stand. A record claimed before the ledger existed has its latest, in its own token with no gross,
- * once it is settled.
+ * stand. A sweep in several parts waits until each part is claimed, since its latest part carries
+ * the whole gross. A record claimed before the ledger existed has its latest, in its own token with
+ * no gross, once it is settled.
  */
 function settledSweeps(record: SipaDeposit): readonly (readonly Partial<SIPASweep>[])[] {
-  if (record.sweeps?.length) return sipaSweeps(record.sweeps)
+  if (record.sweeps?.length)
+    return sipaSweeps(record.sweeps).filter(
+      (parts) => sipaSweepParts(record, parts[0]!.inboxIndex).size === parts.length,
+    )
   if (!DEPOSIT_SETTLED[record.phase]) return []
   return [
     [
