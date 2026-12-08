@@ -773,6 +773,9 @@ export function Root({
         }}
         onScan={() => setScanning(true)}
         onNotifications={() => open("notifications")}
+        hidden={hidden}
+        onHide={onHide}
+        onDark={(dark) => appearance.set({ theme: dark ? "dark" : "light" })}
         swipeBack={action?.kind === "page"}
         onSwipedBack={() => {
           const to = back(where)

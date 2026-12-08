@@ -8,6 +8,7 @@ import {
 import { Announced } from "./Announced"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
+import { SettingSwitch } from "./SettingsGroup"
 import { Text } from "./Text"
 import { radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
@@ -25,6 +26,11 @@ export interface ListRowProps {
   aside?: string
   /** Shows a chevron and makes the row a button. */
   onPress?(): void
+  /**
+   * Ends the row in a switch, as a setting a search found, in place of `onPress`. VoiceOver and
+   * TalkBack read the switch by the title.
+   */
+  toggle?: { on: boolean; onChange(on: boolean): void }
   accessibilityLabel?: string
   accessibilityHint?: string
   /** What VoiceOver and TalkBack offer beside a tap, such as the Remove a swipe shows. */
@@ -43,6 +49,7 @@ export function ListRow({
   announce,
   aside,
   onPress,
+  toggle,
   accessibilityLabel,
   accessibilityHint,
   accessibilityActions,
@@ -55,7 +62,11 @@ export function ListRow({
     <>
       {leading}
       {children ?? (
-        <View style={styles.text}>
+        <View
+          style={styles.text}
+          importantForAccessibility={toggle && "no-hide-descendants"}
+          accessibilityElementsHidden={!!toggle}
+        >
           {title &&
             (announce ? (
               <Announced variant="label">{title}</Announced>
@@ -74,6 +85,13 @@ export function ListRow({
           {aside}
         </Text>
       )}
+      {toggle && (
+        <SettingSwitch
+          label={accessibilityLabel ?? title ?? ""}
+          on={toggle.on}
+          onChange={toggle.onChange}
+        />
+      )}
       {onPress && <Icon name="chevron-right" size={16} color={color.textPrimary} />}
     </>
   )
@@ -82,7 +100,7 @@ export function ListRow({
     return (
       <View
         style={style}
-        accessible={!!(title || accessibilityLabel)}
+        accessible={!toggle && !!(title || accessibilityLabel)}
         accessibilityLabel={accessibilityLabel}
       >
         {body}

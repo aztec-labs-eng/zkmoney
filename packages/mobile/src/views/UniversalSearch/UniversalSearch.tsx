@@ -11,6 +11,7 @@ import {
   searchResults,
   type SearchAction,
   type SearchResults,
+  type SearchSetting,
 } from "@obsidion/wallet-features/search/search"
 import {
   enterTarget,
@@ -28,11 +29,13 @@ import {
   GroupLabel,
   type IconName,
   ListRow,
+  type ListRowProps,
   SearchBar,
   SearchOverlay,
   ShortcutTile,
   size,
   space,
+  useTheme,
 } from "@obsidion/mobile-ds"
 import { givenName, type Person } from "../../logic/contacts/contacts"
 import { rowView } from "../../logic/activity/activity"
@@ -40,7 +43,12 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
 import { afterScan, type ScanNext } from "../../logic/scan/scan"
 import { fill } from "../../logic/fill/fill"
-import { exampleL1WalletName, exampleTag, isPaste } from "../../logic/search/search"
+import {
+  exampleL1WalletName,
+  exampleTag,
+  isPaste,
+  settingsOffered,
+} from "../../logic/search/search"
 import {
   shortAddress,
   l1WalletNameAsWord,
@@ -63,6 +71,12 @@ const ICONS: Record<SearchAction, IconName> = {
   contacts: "person",
   activity: "history-clock",
   settings: "settings",
+}
+const SETTING_ICONS: Record<SearchSetting, IconName> = {
+  hideBalance: "eye-off",
+  darkMode: "moon",
+  notifications: "bell",
+  logOut: "logout",
 }
 const NO_TARGETS = { people: [], activity: [] }
 /** The empty search's pages, three to a row. */
@@ -91,6 +105,15 @@ interface Props {
   onRequest(amount: string): void
   onDetail(item: ActivityItem): void
   onAction(action: SearchAction): void
+  /** Whether Wallet hides the balance, which the search's Hide balance switch changes in place. */
+  hidden: boolean
+  onHide(hide: boolean): void
+  /** Picks Dark or Light from the search's Dark mode switch. */
+  onDark(dark: boolean): void
+  /** Opens the bell's page. */
+  onNotifications(): void
+  /** Asks to log out, as the menu's Log out does. Absent in the demo, which has no Log out. */
+  onLogOut?(): void
   /** The field takes no typing, while no account is open to search for. */
   disabled?: boolean
 }
@@ -110,6 +133,11 @@ export function UniversalSearch({
   onRequest,
   onDetail,
   onAction,
+  hidden,
+  onHide,
+  onDark,
+  onNotifications,
+  onLogOut,
   disabled,
 }: Props) {
   const [query, setQuery] = useState("")
@@ -135,7 +163,7 @@ export function UniversalSearch({
     ? searchResults(parsed.trim().replace(/^withdraw/i, "send"), NO_TARGETS, now).intent
     : undefined
   const found: SearchResults<EngineContact, (typeof shown)[number]> = withdrawal
-    ? { intent: withdrawal, people: [], activity: [], actions: [] }
+    ? { intent: withdrawal, people: [], activity: [], actions: [], settings: [] }
     : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now)
   const { intent } = found
   const lookup = useTagLookup(
@@ -162,7 +190,10 @@ export function UniversalSearch({
       : withdrawal
       ? l1Wallets
       : []
-  const matched = found.people.length + found.activity.length + found.actions.length > 0
+  const settings = settingsOffered(found.settings, { logOut: !!onLogOut })
+  const dark = useTheme() === "dark"
+  const matched =
+    found.people.length + found.activity.length + found.actions.length + settings.length > 0
   const awaitingTag = intent?.kind === "send" && !intent.tag && !withdrawal
   const registry = registryRow({
     query,
@@ -273,6 +304,15 @@ export function UniversalSearch({
         now={now}
         onOpen={(item) => leave(() => onDetail(item))}
       />
+      <SettingsSection
+        settings={settings}
+        hidden={hidden}
+        dark={dark}
+        onHide={onHide}
+        onDark={onDark}
+        onNotifications={() => leave(onNotifications)}
+        onLogOut={() => leave(onLogOut)}
+      />
       {typed ? (
         <PagesSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
       ) : (
@@ -371,6 +411,53 @@ function ActivitySection({
       <GroupLabel>{copy.sections.activity}</GroupLabel>
       {items.map((item) => (
         <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
+      ))}
+    </>
+  )
+}
+
+/**
+ * The settings a query names, under Settings' title. Hide balance and Dark mode change in place, with
+ * the search open; Notifications and Log out leave it first.
+ */
+function SettingsSection({
+  settings,
+  hidden,
+  dark,
+  onHide,
+  onDark,
+  onNotifications,
+  onLogOut,
+}: {
+  settings: readonly SearchSetting[]
+  hidden: boolean
+  dark: boolean
+  onHide(hide: boolean): void
+  onDark(dark: boolean): void
+  onNotifications(): void
+  onLogOut(): void
+}) {
+  if (settings.length === 0) return null
+  const toggles: Partial<Record<SearchSetting, ListRowProps["toggle"]>> = {
+    hideBalance: { on: hidden, onChange: onHide },
+    darkMode: { on: dark, onChange: onDark },
+  }
+  const opens: Partial<Record<SearchSetting, () => void>> = {
+    notifications: onNotifications,
+    logOut: onLogOut,
+  }
+  return (
+    <>
+      <GroupLabel>{copy.actions.settings.title}</GroupLabel>
+      {settings.map((setting) => (
+        <ListRow
+          key={setting}
+          size="large"
+          leading={<Disc icon={SETTING_ICONS[setting]} tone="control" size={size.avatar} />}
+          title={copy.settings[setting].title}
+          toggle={toggles[setting]}
+          onPress={opens[setting]}
+        />
       ))}
     </>
   )

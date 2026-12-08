@@ -1,4 +1,5 @@
 import type { EngineContact, EngineL1Wallet } from "@obsidion/mobile-engine/protocol"
+import type { SearchSetting } from "@obsidion/wallet-features/search/search"
 import { l1WalletsNamed } from "../withdraw/withdraw.ts"
 
 /**
@@ -33,4 +34,15 @@ export function isPaste(before: string, after: string): boolean {
   )
     end++
   return after.length - start - end > 1
+}
+
+/**
+ * The settings a query found that the search offers. The demo has no account to log out of, so its
+ * search leaves Log out out, as its menu offers Leave demo instead.
+ */
+export function settingsOffered(
+  found: readonly SearchSetting[],
+  { logOut }: { logOut: boolean },
+): SearchSetting[] {
+  return found.filter((setting) => logOut || setting !== "logOut")
 }

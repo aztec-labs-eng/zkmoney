@@ -81,18 +81,11 @@ function SettingsRow(row: SettingsRowProps) {
           <Text style={styles.label} importantForAccessibility="no" accessibilityElementsHidden>
             {row.label}
           </Text>
-          <Switch
-            accessibilityLabel={row.label}
-            value={row.on}
+          <SettingSwitch
+            label={row.label}
+            on={row.on}
+            onChange={row.onChange}
             disabled={row.disabled}
-            onValueChange={(on) => {
-              // iOS's switch plays its own haptic, and Android's none.
-              haptic(on ? "toggleOn" : "toggleOff")
-              row.onChange(on)
-            }}
-            trackColor={{ false: color.control, true: color.action }}
-            ios_backgroundColor={color.control}
-            thumbColor={row.on ? color.white : color.textLead}
           />
         </View>
       )
@@ -108,6 +101,39 @@ function SettingsRow(row: SettingsRowProps) {
         </Pressable>
       )
   }
+}
+
+/**
+ * The switch at the end of a setting's row, which VoiceOver and TalkBack read by the setting's label.
+ * The row hides its own label from them.
+ */
+export function SettingSwitch({
+  label,
+  on,
+  onChange,
+  disabled,
+}: {
+  label: string
+  on: boolean
+  onChange(on: boolean): void
+  disabled?: boolean
+}) {
+  const { color } = usePalette()
+  return (
+    <Switch
+      accessibilityLabel={label}
+      value={on}
+      disabled={disabled}
+      onValueChange={(next) => {
+        // iOS's switch plays its own haptic, and Android's none.
+        haptic(next ? "toggleOn" : "toggleOff")
+        onChange(next)
+      }}
+      trackColor={{ false: color.control, true: color.action }}
+      ios_backgroundColor={color.control}
+      thumbColor={on ? color.white : color.textLead}
+    />
+  )
 }
 
 const useStyles = themedStyles(({ color }) => ({

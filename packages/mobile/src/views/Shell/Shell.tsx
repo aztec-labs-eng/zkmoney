@@ -110,6 +110,11 @@ interface Props {
   onScan(): void
   /** Opens the bell's page. */
   onNotifications(): void
+  /** Whether Wallet hides the balance, which the search's Hide balance switch changes. */
+  hidden: boolean
+  onHide(hide: boolean): void
+  /** Picks Dark or Light from the search's Dark mode switch. */
+  onDark(dark: boolean): void
   /** A swipe from the left edge can take the open page back, on iOS. */
   swipeBack: boolean
   /** iOS took the open page away at the end of a swipe. */
@@ -155,6 +160,9 @@ export function Shell({
   onAction,
   onScan,
   onNotifications,
+  hidden,
+  onHide,
+  onDark,
   swipeBack,
   onSwipedBack,
   signingOut,
@@ -275,6 +283,11 @@ export function Shell({
         onRequest={onRequest}
         onDetail={onDetail}
         onAction={onAction}
+        hidden={hidden}
+        onHide={onHide}
+        onDark={onDark}
+        onNotifications={onNotifications}
+        onLogOut={onLeaveDemo ? undefined : confirmSignOut}
         disabled={!account}
       />
       <RoundButton

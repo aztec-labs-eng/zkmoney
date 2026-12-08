@@ -19,6 +19,8 @@ export interface SearchActivity {
 
 export type SearchAction = keyof typeof copy.actions
 
+export type SearchSetting = keyof typeof copy.settings
+
 /**
  * A send or request typed into the search, as "send 10 to @ada", "send to @ada" or "request 10": the
  * dollars typed, and the tag without its @, once typed. A send may leave its amount to the pay sheet.
@@ -32,6 +34,8 @@ export interface SearchResults<P, A> {
   people: P[]
   activity: A[]
   actions: SearchAction[]
+  /** The settings a typed query names. The empty search offers pages only. */
+  settings: SearchSetting[]
 }
 
 const PEOPLE_SHOWN = 5
@@ -47,7 +51,7 @@ export const linkLike = (text: string) =>
   /^[a-z][a-z\d+.-]*:\/\/|^\S*zk\.money\S*$|^0x(?:[\da-f]{40}|[\da-f]{64})$/i.test(text.trim())
 
 /**
- * What a typed query finds: a send or request it spells out, people, activity and pages. People
+ * What a typed query finds: a send or request it spells out, people, activity, pages and settings. People
  * keep the order given, so a caller passes the most recent first.
  */
 export function searchResults<P extends SearchPerson, A extends SearchActivity>(
@@ -57,14 +61,17 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
 ): SearchResults<P, A> {
   const q = fold(query).trim().replace(/\s+/g, " ")
   const actions = Object.keys(copy.actions) as SearchAction[]
-  if (!q) return { people: [], activity: [], actions }
-  if (linkLike(q)) return { people: [], activity: [], actions: [] }
+  if (!q) return { people: [], activity: [], actions, settings: [] }
+  if (linkLike(q)) return { people: [], activity: [], actions: [], settings: [] }
   const intent = intentOf(q)
-  if (intent) return { intent, people: peopleNamed(intent, people), activity: [], actions: [] }
+  if (intent)
+    return { intent, people: peopleNamed(intent, people), activity: [], actions: [], settings: [] }
+  const settings = Object.keys(copy.settings) as SearchSetting[]
   return {
     people: matchPeople(people, q),
     activity: matchActivity(activity, q, now),
-    actions: actions.filter((action) => answers(action, q)),
+    actions: actions.filter((action) => answers(copy.actions[action], q)),
+    settings: settings.filter((setting) => answers(copy.settings[setting], q)),
   }
 }
 
@@ -127,8 +134,8 @@ function matchPeople<P extends SearchPerson>(people: readonly P[], q: string): P
     .slice(0, PEOPLE_SHOWN)
 }
 
-function answers(action: SearchAction, q: string): boolean {
-  const { title, keywords } = copy.actions[action]
+/** Whether a word of a page's or setting's title or keywords starts with the query. */
+function answers({ title, keywords }: { title: string; keywords: readonly string[] }, q: string) {
   return [title, ...keywords].some((phrase) =>
     [phrase, ...phrase.split(" ")].some((word) => word.toLowerCase().startsWith(q)),
   )
