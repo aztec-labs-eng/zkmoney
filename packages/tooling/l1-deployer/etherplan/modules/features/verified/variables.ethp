@@ -1,0 +1,46 @@
+variable "mixer" {
+  type = string
+}
+
+# Name-core's forwarding table, its beneficiary, and the table once name-core's last row is written.
+variable "forwardingTable" {
+  type = address
+}
+
+variable "beneficiary" {
+  type = address
+}
+
+variable "tableReady" {
+  type = address
+}
+
+# The dai bridge, bound as role dai: its Portal, which is an output of its bridge module, and its underlying token.
+variable "daiPortal" {
+  type = address
+}
+
+variable "daiUnderlying" {
+  type = address
+}
+
+# The seed's fees of the factory on the dai row.
+variable "sweepTip" {
+  type = string
+}
+
+variable "beneficiaryFee" {
+  type = string
+}
+
+# The root measures these runtime pins on a temporary L1 fork or retains them from completed state.
+# Final preparation rejects an unmatched default pin.
+variable "depositSIPAFactoryCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "depositSIPAFactoryImplementationCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}

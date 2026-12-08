@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import type { RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { featureUnit, verifiedContracts } from '../feature/feature_record.js';
 import {
   declaredVariables,
@@ -17,6 +18,7 @@ import {
   readFeatureSeedFile,
   withFeatureBridges,
 } from '../feature/feature_seed.js';
+import { featureInputs } from '../feature/prepare_feature_inputs.js';
 import { root } from '../lib/commands.js';
 import { planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
 import type { UnitResult } from '../lib/unit_result.js';
@@ -172,6 +174,31 @@ test('every checked-in feature seed parses and sets only variables its module or
       for (const name of Object.keys(seed.variables)) assert.ok(declared.has(name), `${file}: ${name}`);
     }
   }
+});
+
+test("a verified feature joins name-core's row of its dai bridge, and preparation refuses a dai bridge without one", () => {
+  const bridges = {
+    dai: { id: 'brg-dai-zkp2', variables: { underlyingAddress: hex('d', 40) } },
+    susds: { id: 'brg-susds-zkp2', variables: { underlyingAddress: hex('5', 40) } },
+  } as unknown as Record<string, Awaited<ReturnType<typeof bridgeInputs>>>;
+  const prepare = (nameCore: Parameters<typeof featureInputs>[7]) =>
+    featureInputs(
+      'zkpassport',
+      'fea-verified-zkp2',
+      bridges,
+      { rollupVersion: '679261766' } as RootCommon,
+      hex('e', 64),
+      {},
+      memoryStore('zkpassport'),
+      nameCore,
+    );
+  const { variables } = prepare({ forwardingTable: 'main', lastForwardingRow: 'row1', rows: ['dai', 'susds'] });
+  assert.equal(variables.forwardingTable, 'main');
+  assert.equal(variables.lastForwardingRow, 'row1');
+  assert.equal(variables.daiBridge, 'dai');
+  assert.equal(variables.daiUnderlying, hex('d', 40));
+  for (const nameCore of [null, { forwardingTable: 'main', lastForwardingRow: null, rows: ['susds'] }])
+    assert.throws(() => prepare(nameCore), /binds bridge key dai as dai, which is not a row of the selected name-core/);
 });
 
 test('a feature seed file binds bridge keys, and the run gives the bridge of each key', () => {

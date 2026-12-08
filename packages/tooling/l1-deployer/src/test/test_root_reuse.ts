@@ -202,3 +202,51 @@ test("each bridge's withdrawal executors pay the jar of the fees once the factor
       assert.ok(executor?.after?.includes(`call:${resourceId('fees', 'main', 'deployFeeJar')}`));
     }
 });
+
+test("a verified feature builds its factory on name-core's table and lists it on the dai row after name-core's rows", async () => {
+  const core = (inputs.nameCores as Record<string, Json>).main!;
+  const fees = (inputs.fees as Record<string, Json>).main!;
+  const dai = (inputs.bridges as Record<string, Json>).dai!;
+  const zero = `0x${'0'.repeat(64)}`;
+  const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'), {
+    verifiedFeatures: {
+      verified: {
+        mixer: 'oxide/v6-prod/fea-verified-v6',
+        forwardingTable: core.forwardingTable,
+        lastForwardingRow: core.lastForwardingRow,
+        daiBridge: 'dai',
+        daiUnderlying: dai.underlyingAddress,
+        sweepTip: '250000000000000000',
+        beneficiaryFee: '7',
+        depositSIPAFactoryCodeHash: zero,
+        depositSIPAFactoryImplementationCodeHash: zero,
+      },
+    },
+  });
+  const id = (name: string) => resourceId('verified', 'verified', name);
+  const table = resourceId('forwardingTable', String(core.forwardingTable), 'forwardingTable');
+  const factory = { ref: `contracts.${id('depositSIPAFactory')}.address` };
+  const contract = spec.contracts.find(item => item.id === id('depositSIPAFactory'));
+  assert.equal(contract?.name, 'VerifiedDepositSIPAFactory');
+  assert.deepEqual(contract?.args, [{ ref: `contracts.${table}.address` }]);
+  assert.deepEqual(contract?.createdCode?.map(child => [child.getter, child.createNonce]), [['IMPLEMENTATION', 1]]);
+  const call = spec.calls.find(item => item.id === id('addFactory'));
+  assert.equal(call?.target, table);
+  assert.equal(call?.signerRole, 'nameOwner');
+  assert.deepEqual(call?.args, [dai.underlyingAddress, [[factory, '7', '250000000000000000']]]);
+  assert.ok(call?.after?.includes(`call:module2_13_forwardingRow_k11_${core.lastForwardingRow}_configure`));
+  // A listed factory with the seed's fees is reused; a factory that the row does not list yet is added.
+  assert.deepEqual(call?.check, {
+    function: 'rowFor',
+    args: [dai.underlyingAddress, factory],
+    equals: [
+      { ref: `externals.${resourceId('bridge', 'dai', 'portal')}.address` },
+      fees.feeJar,
+      '7',
+      '250000000000000000',
+    ],
+  });
+  assert.deepEqual(call?.before, {
+    revert: { error: 'ForwardingTable__FactoryNotListed', args: [dai.underlyingAddress, factory] },
+  });
+});

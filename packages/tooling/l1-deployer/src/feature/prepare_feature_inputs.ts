@@ -7,6 +7,7 @@ import { requireValue } from '../lib/commands.js';
 import { environmentChain } from '../lib/environment.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
+import { parseFees } from '../names/table_rows.js';
 import { type FeaturePins, pinVariables } from './feature_pins.js';
 import { featureUnit } from './feature_record.js';
 import {
@@ -17,6 +18,10 @@ import {
   withFeatureBridges,
 } from './feature_seed.js';
 
+// The name-core of the root, which a verified feature lists its factory beside: its table key, the last row that it
+// writes on the table or null, and the bridge key of each of its rows.
+export type FeatureNameCore = { forwardingTable: string; lastForwardingRow: string | null; rows: string[] };
+
 // Feature roles name selected bridge keys; the root connects their owned resources.
 export function featureInputs(
   environment: string,
@@ -26,11 +31,12 @@ export function featureInputs(
   operationExecutorCodeHash: string,
   pins: FeaturePins,
   store: Store,
+  nameCore: FeatureNameCore | null,
 ) {
   parseUnitId('feature', id);
   const file = readFeatureSeedFile(environment, id);
   requireValue(
-    ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'].includes(file.project),
+    ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky', 'verified'].includes(file.project),
     `feature ${id} has no root module`,
   );
   const directory = featureModuleDirectory(file.project);
@@ -131,6 +137,22 @@ export function featureInputs(
       converter === undefined ? null : { address: converter, codeHash: seed.variables.skyDaiUsdsCodeHash };
     delete variables.skyDaiUsdsAddress;
     delete variables.skyDaiUsdsCodeHash;
+  } else if (seed.project === 'verified') {
+    requireValue(Object.keys(file.bridges).join(',') === 'dai', 'verified must bind only the dai bridge');
+    // The factory joins name-core's row of the dai bridge, so name-core lists or writes that row first.
+    requireValue(
+      nameCore?.rows.includes(file.bridges.dai!),
+      `feature ${id} binds bridge key ${file.bridges.dai} as dai, which is not a row of the selected name-core`,
+    );
+    const fees = parseFees(
+      { sweepTip: seed.variables.sweepTip, beneficiaryFee: seed.variables.beneficiaryFee },
+      `feature ${id} fees`,
+    );
+    variables.sweepTip = fees.sweepTip;
+    variables.beneficiaryFee = fees.beneficiaryFee;
+    variables.forwardingTable = nameCore!.forwardingTable;
+    variables.lastForwardingRow = nameCore!.lastForwardingRow;
+    variables.daiBridge = file.bridges.dai;
   } else requireValue(Object.keys(file.bridges).join(',') === 'dai', `${seed.project} must bind the dai bridge`);
   return {
     project: seed.project,

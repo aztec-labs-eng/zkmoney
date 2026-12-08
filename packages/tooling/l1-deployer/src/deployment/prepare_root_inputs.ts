@@ -315,12 +315,26 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
+    verifiedFeatures: {},
     fees: { main: fees.variables },
   };
   const features: Record<string, ReturnType<typeof featureInputs>> = {};
   for (const [key, id] of Object.entries(featureIds)) {
     const pins = record(featurePins[key] ?? {}, `pins of feature ${key}`) as FeaturePins;
-    const feature = featureInputs(environment, id, bridges, common, operationExecutorCodeHash, pins, store);
+    const feature = featureInputs(
+      environment,
+      id,
+      bridges,
+      common,
+      operationExecutorCodeHash,
+      pins,
+      store,
+      names && {
+        forwardingTable: names.variables.forwardingTable,
+        lastForwardingRow: names.variables.lastForwardingRow,
+        rows: names.evidence.rows,
+      },
+    );
     const group = variables[`${feature.project}Features`] as Record<string, unknown>;
     requireValue(
       feature.project === 'migration' || Object.keys(group).length === 0,

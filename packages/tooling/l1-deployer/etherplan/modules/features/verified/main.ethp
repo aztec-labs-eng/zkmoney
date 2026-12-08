@@ -1,0 +1,51 @@
+# Verified deposits feature: the VerifiedDepositSIPAFactory on name-core's forwarding table, listed on the table's dai
+# row with the seed's fees. Each verified SIPA reads its Portal and fees from that row. The table is append-only, so a
+# listed factory keeps its fees: other fees need a new forwarding table ID.
+
+mixer = var.mixer
+
+# The constructor creates the implementation, so the root pins both runtimes before signing.
+
+resource "contract" "depositSIPAFactory" {
+  artifact = "../../../../../../l1-contracts/solidity/out/VerifiedDepositSIPAFactory.sol/VerifiedDepositSIPAFactory.json"
+  source = "src/periphery/VerifiedDepositSIPAFactory.sol"
+  name = "VerifiedDepositSIPAFactory"
+  salt = derive
+  args = [var.forwardingTable]
+  creation_proof_mode = "pinned_runtime"
+  code_hash = var.depositSIPAFactoryCodeHash
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.depositSIPAFactoryImplementationCodeHash }]
+}
+
+resource "check" "depositSIPAFactoryState" {
+  target = contracts.depositSIPAFactory
+  FORWARDING_TABLE = var.forwardingTable
+}
+
+# The dai row lists the factory once name-core has written its rows. A listed factory with the same fees is reused.
+
+resource "call" "addFactory" {
+  signer_role = "nameOwner"
+  target = var.forwardingTable
+  method = "addFactories"
+  args = [var.daiUnderlying, [[contracts.depositSIPAFactory.address, var.beneficiaryFee, var.sweepTip]]]
+  owner_only = true
+  after = [var.tableReady]
+}
+
+resource "check" "addFactoryResult" {
+  target = calls.addFactory
+  getter = "rowFor"
+  args = [var.daiUnderlying, contracts.depositSIPAFactory.address]
+  before_revert = { error = "ForwardingTable__FactoryNotListed", args = [var.daiUnderlying, contracts.depositSIPAFactory.address] }
+  equals = [var.daiPortal, var.beneficiary, var.beneficiaryFee, var.sweepTip]
+}
+
+execution_assumptions = [
+  {
+    consumer = contracts.depositSIPAFactory
+    location = "args[0]"
+    reference = var.forwardingTable
+    reason = "VerifiedDepositSIPAFactory.sol: the constructor stores FORWARDING_TABLE on the factory and its implementation."
+  },
+]

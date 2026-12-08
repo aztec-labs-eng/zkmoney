@@ -284,3 +284,19 @@ module "sky" {
   skyEscrowFactoryCodeHash = each.value.skyEscrowFactoryCodeHash
   skyEscrowFactoryImplementationCodeHash = each.value.skyEscrowFactoryImplementationCodeHash
 }
+
+# Verified deposits list their factory on name-core's table, after name-core's last row, so the dai row exists.
+module "verified" {
+  source = "../modules/features/verified"
+  for_each = var.verifiedFeatures
+  mixer = each.value.mixer
+  forwardingTable = module.forwardingTable[each.value.forwardingTable].forwardingTable
+  beneficiary = module.forwardingTable[each.value.forwardingTable].beneficiary
+  tableReady = each.value.lastForwardingRow == null ? module.forwardingTable[each.value.forwardingTable].forwardingTable : module.forwardingRow[each.value.lastForwardingRow].ready
+  daiPortal = module.bridge[each.value.daiBridge].portal
+  daiUnderlying = each.value.daiUnderlying
+  sweepTip = each.value.sweepTip
+  beneficiaryFee = each.value.beneficiaryFee
+  depositSIPAFactoryCodeHash = each.value.depositSIPAFactoryCodeHash
+  depositSIPAFactoryImplementationCodeHash = each.value.depositSIPAFactoryImplementationCodeHash
+}
