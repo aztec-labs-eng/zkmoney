@@ -18,12 +18,8 @@ import {
 import { totalValue, type SavingsAccount } from "../../logic/accounts/accounts"
 import { dollars, type Figure } from "../../logic/amount/amount"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
-import {
-  BalanceHead,
-  ReceiveSend,
-  type BalancePage,
-  type BalancePager,
-} from "../BalanceHead/BalanceHead"
+import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
+import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { copy } from "./AccountsScreen.copy"
 
 interface Props {

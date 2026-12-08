@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useRef } from "react"
 import { Pressable, View } from "react-native"
 import Animated, {
   cancelAnimation,
@@ -26,10 +26,7 @@ export interface PageMotion {
   reduce: SharedValue<boolean>
 }
 
-/**
- * The slide between pages that sit in different tabs, as the tab bar's balances do: `usePageSlide`
- * makes it once, above the tabs, so a slide that switches the tab carries on in the new one.
- */
+/** The slide, made once above the tabs, so a slide that switches the tab carries on in the new one. */
 export interface PageSlide extends PageMotion {
   /** The page the last slide or dot went to. A page opened another way, as from the tab bar, shows at once. */
   toward: { current: number }
@@ -46,10 +43,7 @@ export interface PageDotsProps {
   slide: PageSlide
 }
 
-/**
- * The slide between the pages, at page `at`. When `at` changes with no slide or dot behind it, as a
- * tap on the tab bar does, the pages stand on it at once.
- */
+/** The slide between the pages, at page `at`. A tab bar tap changes `at` with no slide, so it cuts. */
 export function usePageSlide(at: number): PageSlide {
   const position = useSharedValue(at)
   const leaving = useSharedValue(at)
@@ -69,10 +63,7 @@ export function usePageSlide(at: number): PageSlide {
     leaving.value = at
     fade.value = 1
   }, [at, position, leaving, fade])
-  return useMemo(
-    () => ({ position, leaving, fade, reduce, toward }),
-    [position, leaving, fade, reduce],
-  )
+  return { position, leaving, fade, reduce, toward }
 }
 
 /**
@@ -115,15 +106,9 @@ export function pageCommit({ at, onPage, slide }: PageDotsProps, index: number) 
 export function PageDots(pager: PageDotsProps) {
   const { pages, at, slide } = pager
   const styles = useStyles()
-  const motion = {
-    position: slide.position,
-    leaving: slide.leaving,
-    fade: slide.fade,
-    reduce: slide.reduce,
-  }
   const go = (index: number) => {
     if (index < 0 || index >= pages.length || index === slide.toward.current) return
-    slideTo(motion, index, 0)
+    slideTo(slide, index, 0)
     pageCommit(pager, index)
   }
   return (
@@ -141,7 +126,7 @@ export function PageDots(pager: PageDotsProps) {
       {pages.map((page, index) => (
         <Pressable key={page} hitSlop={HIT} onPress={() => go(index)} style={styles.spot}>
           <View style={styles.dot}>
-            <Lit index={index} motion={motion} />
+            <Lit index={index} motion={slide} />
           </View>
         </Pressable>
       ))}

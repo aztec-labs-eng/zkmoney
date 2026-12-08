@@ -12,12 +12,10 @@ import { fadeShare, pageTarget, rubberBand, stripHeight } from "./pager"
 import { space } from "./tokens"
 
 /**
- * Pages side by side, such as the tab bar's balances, with the page dots under them. A sideways
- * swipe slides them with the finger and lets go into a spring, a flick pages however short, and the
- * pages resist past the first and the last. A mostly upward or downward drag stays the page's scroll.
- * The page opens as the finger lets go, while the spring settles. With Reduce Motion nothing follows
- * the finger: the swipe and the dots cross-fade the page in place. The strip takes the height of the
- * pages it lies between. VoiceOver and TalkBack reach only the page that shows, and the dots.
+ * Pages side by side, such as the tab bar's balances, with the page dots under them. They follow a
+ * sideways swipe and spring to a page as the finger lets go, a flick pages, and they resist past
+ * either end. A mostly vertical drag stays the page's scroll. With Reduce Motion the page cross-fades
+ * in place. VoiceOver and TalkBack reach only the page that shows, and the dots.
  */
 export function PageStrip({
   pager,
@@ -31,13 +29,7 @@ export function PageStrip({
   const count = pages.length
   // A page moves a window's width, so it leaves the screen as the next one comes, as the finger moves.
   const { width } = useWindowDimensions()
-  const motion: PageMotion = {
-    position: slide.position,
-    leaving: slide.leaving,
-    fade: slide.fade,
-    reduce: slide.reduce,
-  }
-  const { position, reduce } = motion
+  const { position, leaving, fade, reduce } = slide
   const start = useSharedValue(0)
   const from = useSharedValue(0)
   const latest = useRef(pager)
@@ -65,7 +57,7 @@ export function PageStrip({
       const target = event.canceled
         ? from.value
         : pageTarget(from.value, start.value - event.translationX / width, event.velocityX, count)
-      slideTo(motion, target, -event.velocityX / width)
+      slideTo({ position, leaving, fade, reduce }, target, -event.velocityX / width)
       runOnJS(commit)(target)
     },
   })
@@ -80,16 +72,10 @@ export function PageStrip({
     measured.value = heights.current
     if (!ready && heights.current.every((height) => height > 0)) setReady(true)
   }
-  const sized = useAnimatedStyle(() =>
-    ready
-      ? {
-          height: stripHeight(
-            measured.value,
-            reduce.value ? Math.round(position.value) : position.value,
-          ),
-        }
-      : {},
-  )
+  const sized = useAnimatedStyle(() => {
+    const standing = reduce.value ? Math.round(position.value) : position.value
+    return ready ? { height: stripHeight(measured.value, standing) } : {}
+  })
   return (
     <GestureDetector gesture={swipe}>
       <View style={styles.swipe}>
@@ -101,7 +87,7 @@ export function PageStrip({
               shown={index === at}
               over={ready || index !== at}
               width={width}
-              motion={motion}
+              motion={slide}
               onLayout={onHeight(index)}
             >
               {children(index)}

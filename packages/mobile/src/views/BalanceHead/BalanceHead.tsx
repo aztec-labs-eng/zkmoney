@@ -50,10 +50,9 @@ interface Props {
 /**
  * The head of a tab bar's page with a balance, as Accounts, Wallet and Savings have: the figure
  * under its name and currency, with the eye that hides it, the dots that page between the tabs, then
- * the page's buttons. The heads of every tab sit side by side, so a swipe shows the next balance as
- * it comes. The figure draws as a skeleton until it is read, and cross-fades in. While it can still
- * climb, as while a deposit the chain holds may be missing from it, it shimmers, as the web wallet's
- * does, hidden or not.
+ * the page's buttons. The figure draws as a skeleton until it is read, and cross-fades in. While it
+ * can still climb, as while a deposit the chain holds may be missing from it, it shimmers, as the web
+ * wallet's does, hidden or not.
  */
 export function BalanceHead({ hidden, onHide, pager, children }: Props) {
   return (

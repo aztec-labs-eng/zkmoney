@@ -2,12 +2,8 @@ import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { ReactNode } from "react"
 import { useMoneyReceivedHaptic } from "../../hooks/useMoneyReceivedHaptic"
 import type { PaymentRow } from "../../logic/payment/payment"
-import {
-  BalanceHead,
-  ReceiveSend,
-  type BalancePage,
-  type BalancePager,
-} from "../BalanceHead/BalanceHead"
+import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
+import type { BalancePage, BalancePager } from "../BalanceHead/BalanceHead"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
