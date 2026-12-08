@@ -288,11 +288,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       nodeUrl: ctx.nodeUrl,
       links: ctx.page.platform.links,
       contacts: book,
+      readsFills: readsBridgeFills(ctx.page.config),
+      ensName: ctx.page.chain.ensName,
       clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
-      readsFills: readsBridgeFills(ctx.page.config),
-      ensName: ctx.page.chain.ensName,
     })
     const savings = openSavings(
       session.milestones,

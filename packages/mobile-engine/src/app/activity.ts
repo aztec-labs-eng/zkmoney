@@ -66,12 +66,6 @@ export interface ActivityDeps {
   links: LinkOrigins
   /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
-  /** The time, which ends a request that expires and moves a day's label. */
-  clock: ReadonlyStore<number>
-  /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
-  chainClock: ChainClock
-  /** What the feed reads of Savings: the holdings' prices and when each balance was read. */
-  savings: ReadonlyStore<SavingsFeedContext>
   /**
    * Whether the profile names a bridge whose fills the page reads. Until a deposit's funding is read,
    * it names no wallet: a bridge's relayer may have sent it.
@@ -79,6 +73,12 @@ export interface ActivityDeps {
   readsFills: boolean
   /** An Ethereum wallet's ENS primary name, which names it where the user saved no name. */
   ensName: EnsNames
+  /** The time, which ends a request that expires and moves a day's label. */
+  clock: ReadonlyStore<number>
+  /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
+  chainClock: ChainClock
+  /** What the feed reads of Savings: the holdings' prices and when each balance was read. */
+  savings: ReadonlyStore<SavingsFeedContext>
 }
 
 export interface AccountActivity {

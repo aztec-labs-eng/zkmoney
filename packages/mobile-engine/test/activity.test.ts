@@ -605,11 +605,11 @@ describe("openActivity", () => {
       nodeUrl: "https://node.test",
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
+      readsFills: false,
+      ensName: ens(account.names ?? {}),
       chainClock: chainClock.readonly,
       clock: memoryStore(1).readonly,
       savings: memoryStore({}).readonly,
-      readsFills: false,
-      ensName: ens(account.names ?? {}),
     })
     return { activity, chainClock }
   }
@@ -755,11 +755,11 @@ describe("openActivity", () => {
       nodeUrl: "https://node.test",
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts,
+      readsFills: false,
+      ensName: ens({}),
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
-      readsFills: false,
-      ensName: ens({}),
     })
     const off = activity.chats.subscribe(() => {})
     expect(activity.chats.get().nonContact).toEqual([])
@@ -795,11 +795,11 @@ describe("openActivity", () => {
       nodeUrl: "https://node.test",
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts,
+      readsFills: false,
+      ensName: ens({}),
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
-      readsFills: false,
-      ensName: ens({}),
     })
     const off = activity.asks.subscribe(() => {})
     expect(activity.asks.get()).toEqual([])
