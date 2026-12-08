@@ -1,7 +1,7 @@
 /**
  * `issue` for the session's account: one sponsored call on ClaimFPC's registered rail, sent
- * `from: NO_FROM`, so no passkey. The FPC subscription pays, folded into this tx when the account
- * has none yet.
+ * `from: NO_FROM`, so no passkey. The payer's FPC subscription pays, folded into this tx when the
+ * account has none yet.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -20,6 +20,7 @@ import {
   buildClaimSubscribePayload,
   buildCredentialIssue,
   claimFpcSponsoredFee,
+  sponsoredAccounts,
   type CredentialProof,
 } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
@@ -47,8 +48,9 @@ async function sendIssue(
   const { operationId } = op
   const { wallet, account } = deps
   const user = account.getAddress()
-  const { fpcAddress, fpcArtifact, railId, policy, subscribe } =
-    await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
+  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+  const paying = sponsoredAccounts(sponsor, user)
   const { innerCalls, capsules } = await buildCredentialIssue(
     wallet,
     AztecAddress.fromStringUnsafe(target.credentials),
@@ -62,7 +64,7 @@ async function sendIssue(
     fpcArtifact,
     railId,
     policy,
-    user,
+    ...paying.args,
     innerCalls,
     classWitnesses: [],
     extraCapsules: capsules,
@@ -76,7 +78,7 @@ async function sendIssue(
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user],
+      additionalScopes: paying.scopes,
       fee: claimFpcSponsoredFee(policy, innerCalls),
       operationId,
       onTxHash: op.sent,
