@@ -95,6 +95,9 @@ export type * from "./protocol/withdraw"
  * is one row with what reached the balance, as the web's activity is since main's #5093. A
  * failure's `refusal` is named by its `passkey.*` code, since main's #4984 made passkey refusals
  * error codes. Versions 29 to 31 were held by open PRs when it landed.
+ * Version 33 names a deposit's `from` as the web does: a bridge's depositor, never the relayer that
+ * filled it, and no wallet while its funding is unread. Activity adds `ensNames`, the ENS names of
+ * the wallets its items name.
  * Version 34 adds a move between the wallet and Savings: `quoteSavingsMove`, the `moveSavings`
  * payment, and a payment's `move`.
  */
