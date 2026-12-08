@@ -52,9 +52,9 @@ data "aws_iam_policy_document" "key" {
   dynamic "statement" {
     for_each = length(var.denied_signing_principal_arns) == 0 ? [] : [1]
     content {
-      sid       = "DenySigningAndDelegation"
+      sid       = "DenySigningAndKeyChanges"
       effect    = "Deny"
-      actions   = ["kms:Sign", "kms:PutKeyPolicy", "kms:CreateGrant"]
+      actions   = ["kms:Sign", "kms:DisableKey", "kms:ScheduleKeyDeletion", "kms:PutKeyPolicy", "kms:CreateGrant"]
       resources = ["*"]
       principals {
         type        = "*"

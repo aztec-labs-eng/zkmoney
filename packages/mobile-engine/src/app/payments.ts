@@ -1,6 +1,6 @@
 // What a signed-in account looks up and asks with: a name, a request link and a request to a
 // contact. Its payments run through the Session's bridged flows (`bridged.ts`, and
-// docs/mobile/README.md, "Paying and requesting").
+// internal-docs/mobile/README.md, "Paying and requesting").
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   derived,

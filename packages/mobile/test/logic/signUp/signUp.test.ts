@@ -10,7 +10,7 @@ import {
 } from "../../../src/logic/signUp/signUp.ts"
 
 const DOWN = { code: "network.unreachable", unreachable: true } as const
-const REFUSED = { code: "passkey.refused", refusal: { name: "NoPrfError", message: "No PRF." } }
+const REFUSED = { code: "passkey.noPrf", refusal: { name: "passkey.noPrf", message: "No PRF." } }
 
 test("a try keeps the furthest step the page posted, and ignores an older one", () => {
   const asked = trying(OFFERED)

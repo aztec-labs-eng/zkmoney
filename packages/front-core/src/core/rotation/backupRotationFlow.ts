@@ -256,7 +256,7 @@ export interface RotationFlowDeps {
   verify(rotation: PersistedRotation): Promise<PersistedRotationVerdict>
   /** Whether the signed change can still run. Throws `BackupSetConflictError`. */
   fundability(rotation: PersistedRotation): Promise<RotationFundability>
-  /** The sweep route read live and the signed sweep quoted again. */
+  /** The sweep route read live and the signed sweep simulated again. */
   route(rotation: PersistedRotation): Promise<"ok" | "route">
   l1: RotationL1
   node: OutcomeNode
@@ -468,8 +468,8 @@ export async function signRotation(
 
 /**
  * The checks before anything is published or funded: the fundability read, then the route and the
- * quote. Only a change that can still run asks the route, since the sweep of any other fails its
- * quote. Answers the phase the record goes to instead, or nothing to proceed. A change the factory
+ * sweep's simulation. Only a change that can still run asks the route, since the sweep of any other
+ * does not run. Answers the phase the record goes to instead, or nothing to proceed. A change the factory
  * no longer clones restarts the attempt at `created`, since a funding of it would strand; money
  * there that could be the funding strands it instead. Every answer is written over the record as
  * read here, so a record that moved during the reads declines it.
@@ -1636,7 +1636,7 @@ async function step(
 }
 
 /**
- * A parked record returns to the phase it left when the reason has passed: the route paying again,
+ * A parked record returns to the phase it left when the reason has passed: the sweep running again,
  * a late sweep, money gone from the deposit address, nothing left to land there. Money gone by a
  * recovery ends the attempt at `recovered` once the recovery is settled, unless the signed change ran
  * anyway: then the backup is installed and the attempt goes on. A finished attempt stays parked

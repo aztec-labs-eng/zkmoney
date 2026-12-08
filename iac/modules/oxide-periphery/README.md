@@ -8,7 +8,7 @@ The Oxide periphery's services for one wallet target: the resolver gateway, the 
 | [`relayer`](relayer) | One relayer host per relayer ID: its EC2 instance, state volume, release parameter, secret containers and alarms |
 | [`l1-observer`](l1-observer) | The observer's execution role, security group, log group, cursor parameter, state bucket, alarms and dashboard |
 | [`observer`](observer) | The observer Lambda and its 5-minute schedule |
-| [`otel-collector`](otel-collector/README.md) | The target's OTel collector: one Fargate task behind a Cloud Map name that writes the services' metrics to CloudWatch |
+| [`otel-collector`](otel-collector) | The target's OTel collector: one Fargate task behind a Cloud Map name that writes the services' metrics to CloudWatch |
 | [`secure-bucket`](secure-bucket/README.md) | The observer's state bucket |
 
 Every AWS name starts with `zkmoney-` and follows the wallet target (`target`). The `dev` and `devnext` targets share account 537528034684 with oxide's own v6-dev and devnext stacks, which keep running until cleanup, so oxide's names would collide. Oxide's own variables (`environment`, `deployment_env`, `deployment_env_name`) keep the Oxide environment, and with it the metric namespaces, metric names, dimensions, `service.name`, alarm and dashboard filters. Secret slot names, S3 state keys and oxide's SSM suffixes such as `runtime/l1-observer/state` stay as they are.
@@ -21,16 +21,16 @@ Oxide's deletion PR (oxide#1678) deletes `infra/resolver`, `infra/relayer` and `
 
 | Here | Oxide at c6806ecc | Kind |
 | --- | --- | --- |
-| `otel-collector/*` | `infra/modules/otel-collector/*` | Copy, byte-identical |
+| `otel-collector/*` | `infra/modules/otel-collector/*` | Copy. `config.yaml.tftpl` and `outputs.tf` are byte-identical. `main.tf`, `variables.tf` and `README.md` have changed here since, and `main.tf` gives the roles an optional permissions boundary |
 | `secure-bucket/*` | `infra/modules/secure-bucket/*` | Copy, byte-identical |
 | `l1-observer/outputs.tf` | `infra/modules/l1-observer/` | Copy, byte-identical |
-| `l1-observer/main.tf`, `alarms.tf`, `dashboard.tf`, `variables.tf` | `infra/modules/l1-observer/` | Copy, wiring: a `target` input, and resource, bucket, alarm and dashboard names that start with `zkmoney-` and follow it |
+| `l1-observer/main.tf`, `alarms.tf`, `dashboard.tf`, `variables.tf` | `infra/modules/l1-observer/` | Copy, wiring: a `target` input, resource, bucket, alarm and dashboard names that start with `zkmoney-` and follow it, and an optional permissions boundary on the execution role |
 | `l1-observer.tf` | `infra/root/l1_observer.tf` | Copy, wiring: the module inputs, and the handles passed to `observer` instead of published to SSM |
 | `observer/main.tf`, `versions.tf` | `infra/observer/main.tf`, `versions.tf` | Move, wiring: handles and collector as inputs, no provider, no adoption imports, the function created once a release is set, the schedule switch, and the wallet's Terraform 1.10 floor |
-| `resolver/*.tf` | `infra/resolver/foundation/*.tf` | Move. `alarms`, `bootstrap`, `cache`, `database`, `edge`, `namespace` and `proxy` are byte-identical. `iam`, `images`, `network`, `outputs`, `secrets`, `variables` and `versions` take the network, repository, shared secrets and collector as inputs |
+| `resolver/*.tf` | `infra/resolver/foundation/*.tf` | Move. `alarms`, `cache`, `database`, `namespace` and `proxy` are byte-identical. `iam`, `images`, `network`, `outputs`, `secrets`, `variables` and `versions` take the network, repository, shared secrets and collector as inputs. `bootstrap` and `iam` give their roles an optional permissions boundary, and `edge` pins the authorizer zip's file mode |
 | `resolver/gateway.tf`, `gateway-edge.tf`, `gateway-alarms.tf` | `infra/resolver/runtime/gateway.tf`, `edge.tf`, `alarms.tf`, and the guardrails of `state.tf` | Move, wiring: one state instead of a remote-state read, created once the gateway release is set |
 | `resolver/env.json`, `templates/origin-authorizer.mjs` | `infra/resolver/env.json`, `foundation/templates/` | Move, byte-identical |
-| `relayer/*.tf` | `infra/relayer/foundation/*.tf` and `runtime/*.tf` | Move. `alarms` and `namespace` are byte-identical. The rest take the network, repository, shared secrets and collector as inputs, and `variables`, `outputs` and `versions` merge both roots |
+| `relayer/*.tf` | `infra/relayer/foundation/*.tf` and `runtime/*.tf` | Move. `alarms` and `namespace` are byte-identical. The rest take the network, repository, shared secrets and collector as inputs, `iam` gives the host role an optional permissions boundary, and `variables`, `outputs` and `versions` merge both roots |
 | `relayer/env.json`, `templates/relayer-prepare.mjs`, `relayer-probe.mjs` | `infra/relayer/` | Move, byte-identical |
 | `relayer/templates/relayer-user-data.sh.tftpl` | `infra/relayer/runtime/templates/` | Move, wiring: the container sends `deployment.environment.name` |
 

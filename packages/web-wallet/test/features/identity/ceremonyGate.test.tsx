@@ -371,7 +371,7 @@ describe("the ceremony gate a screen builds", () => {
           (e) => (error = e),
         ),
       )
-      expect(error).toMatchObject({ name: "PhoneUnreachableError" })
+      expect(error).toMatchObject({ code: "passkey.phoneUnreachable" })
       expect(result).toBeUndefined()
     }
   })

@@ -1,15 +1,19 @@
 import { erc20Abi, type Address, type PublicClient } from "viem"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Network } from "@obsidion/core/constants"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   bridgeOfTuple,
   feeTokenBridge,
+  fetchOxideManifest,
   isRetiredRollupSource,
-  loadManifestBridges,
-  loadManifestDeployments,
   loadOxideDeployment,
-  loadOxideManifestTuple,
-  loadRetiredRollupSources,
+  manifestBridges,
+  manifestDeployment,
+  manifestRetiredRollupSources,
+  manifestTuple,
+  oxideManifestDeployments,
+  pinnedEntryPolicy,
   type OxideDeployment,
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
@@ -21,11 +25,20 @@ import { within } from "../engine/runtime/runtime"
 import { bridgeOfToken, portalContract, readTokenImmutables } from "./oxideToken"
 import { isNativeEth, NATIVE_ETH } from "./sipaFunding"
 
-/** How long one manifest tuple fetch may take before a later read fetches again. */
+/** How long one manifest fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
+
+/**
+ * How long one fetch of a manifest serves every read of it: the boot's readers share one, and a
+ * read after it sees a republish.
+ */
+export const MANIFEST_REUSE_MS = 30_000
 
 /** How long a read of the table's rows is reused. The owner can change a row at any time. */
 export const DEPLOYMENT_TABLE_TTL_MS = 30_000
+
+/** How often the Reload check reads the live profile and the manifest while a view subscribes. */
+export const OUT_OF_DATE_POLL_MS = 5 * 60_000
 
 /** A portal read a view subscribes to is tried again on this backoff while it stays subscribed. */
 const PORTAL_READ_RETRY = { baseMs: 1_000, maxMs: 30_000 }
@@ -52,8 +65,10 @@ export interface PrimedReads {
  * it returns one entry per key.
  */
 export interface ChainFacts {
-  /** The pinned bridge's tuple. */
+  /** The pinned bridge's tuple, as the page booted with it. */
   oxideTuple: QueryEntry<OxideEnvTuple>
+  /** The live profile pins another portal, or the manifest another tuple: the page is out of date. */
+  outOfDate: QueryEntry<boolean>
   /** The pinned deployment with every bridge. */
   oxideDeployment: QueryEntry<PinnedOxideDeployment>
   /** Fetches the deployment again, revalidating with the host from then on. */
@@ -93,32 +108,92 @@ export interface ChainFacts {
 const lower = (address: string) => address.toLowerCase()
 
 /**
- * The page's deployment and token facts over `config`, read through `client`, and `primed`. Each
- * read is kept for the page unless its `stale` says otherwise, and its next read reads a failed one
- * again. The tuple and the table come off one manifest fetch, so they always come from one
- * republish.
+ * What a republish changes in place: its time, the commit it was published from, and the features
+ * `invalidateDeployment` reads.
+ */
+const REPUBLISHED: ReadonlySet<string> = new Set<keyof OxideEnvTuple>([
+  "timestamp",
+  "gitSha",
+  "features",
+])
+
+/**
+ * `live` differs from `booted` in a field the page does not read again in place. A `live` older
+ * than `booted` is a lagging CDN copy, not a roll.
+ */
+function rolled(booted: OxideEnvTuple, live: OxideEnvTuple, liveMs: number): boolean {
+  if (liveMs < Date.parse(booted.timestamp)) return false
+  const fields = new Set([...Object.keys(booted), ...Object.keys(live)])
+  return [...fields].some(
+    (field) =>
+      !REPUBLISHED.has(field) &&
+      JSON.stringify(booted[field as keyof OxideEnvTuple]) !==
+        JSON.stringify(live[field as keyof OxideEnvTuple]),
+  )
+}
+
+/**
+ * The page's deployment and token facts over `config`, read through `client`, and `primed`.
+ * `liveProfilePortal` reads the portal the live profile pins now. Each read is kept for the page
+ * unless its `stale` says otherwise, and its next read reads a failed one again. The tuple and the
+ * table come off one manifest fetch, so they always come from one republish.
  */
 export function createChainFacts(
   config: ChainFactsConfig,
-  { query, client }: { query: QueryFactory; client: () => PublicClient },
+  {
+    query,
+    client,
+    liveProfilePortal,
+  }: {
+    query: QueryFactory
+    client: () => PublicClient
+    liveProfilePortal: () => Promise<string>
+  },
   primed?: PrimedReads,
 ): ChainFacts {
   const { network } = config
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
   let revalidate = false
+  /** Each manifest document, one fetch shared by every read below. */
+  const manifest = query<[string], unknown>("oxideManifest", {
+    load: (manifestUrl, signal) =>
+      within(
+        fetchOxideManifest(manifestUrl, revalidate ? { cache: "no-cache" } : {}),
+        "oxideManifest",
+        { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
+      ),
+    stale: MANIFEST_REUSE_MS,
+  })
+  const pinnedManifest = () => manifest(config.oxideProfile.manifestUrl)
+  const pin = { ...config.oxideProfile, network }
   const deployment = query<[], PinnedOxideDeployment>("oxideDeployment", {
-    load: async () =>
+    load: async (signal) =>
       !revalidate && primed?.deployment
         ? primed.deployment
-        : loadOxideDeployment({
-            ...config.oxideProfile,
-            network,
-            ...(revalidate ? { cache: "no-cache" as const } : {}),
-          }),
+        : manifestDeployment(await pinnedManifest().read(signal), pin),
   })()
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
     load: async (signal) => primed?.tuple ?? (await deployment.read(signal)).pinned.tuple,
+  })()
+  // The config service is not required: an unread profile leaves the manifest to answer.
+  const outOfDate = query<[], boolean>("outOfDate", {
+    load: async (signal) => {
+      if (primed?.tuple) return false
+      const portal = await bestEffort("config.unread", liveProfilePortal())
+      if (portal !== undefined && lower(portal) !== lower(config.oxideProfile.portal)) return true
+      const [booted, live] = await within(
+        Promise.all([
+          tuple.read(signal),
+          loadOxideDeployment({ ...config.oxideProfile, network, cache: "no-cache" }),
+        ]),
+        "outOfDate",
+        { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
+      )
+      return rolled(booted, live.pinned.tuple, live.timestampMs)
+    },
+    poll: OUT_OF_DATE_POLL_MS,
+    final: (outOfDate) => outOfDate,
   })()
   const table = query<[], OxideDeploymentTable>("deploymentTable", {
     load: async (signal) =>
@@ -132,25 +207,21 @@ export function createChainFacts(
           ? []
           : rollup.pins.map((pin) => ({ ...pin, manifestUrl: rollup.manifestUrl })),
       )
-      return within(
-        Promise.all(pins.map((pin) => loadOxideManifestTuple({ ...pin, network }))),
-        "otherManifestSources",
-        { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
+      return Promise.all(
+        pins.map(async (pin) =>
+          manifestTuple(await manifest(pin.manifestUrl).read(signal), { ...pin, network }),
+        ),
       )
     },
   })()
   // A list missing another manifest's bridges is read again on its next read.
   const partial = new WeakSet<OxideEnvTuple[]>()
-  const bridges = query<[], OxideEnvTuple[]>("manifestBridges", {
+  const listedBridges = query<[], OxideEnvTuple[]>("manifestBridges", {
     load: async (signal) => {
-      const [listed, [others]] = await within(
-        Promise.all([
-          loadManifestBridges(config.oxideProfile.manifestUrl),
-          Promise.allSettled([otherManifestSources.read(signal)]),
-        ]),
-        "manifestBridges",
-        { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
-      )
+      const [listed, [others]] = await Promise.all([
+        pinnedManifest().read(signal).then(manifestBridges),
+        Promise.allSettled([otherManifestSources.read(signal)]),
+      ])
       const list = [...listed, ...(others.status === "fulfilled" ? others.value : [])]
       if (others.status === "rejected") partial.add(list)
       return list
@@ -158,6 +229,14 @@ export function createChainFacts(
     stale: 0,
     final: (list) => !partial.has(list),
   })()
+  /** A refresh lists the bridges of a new fetch, so it finds one added since the last. */
+  const bridges: QueryEntry<OxideEnvTuple[]> = {
+    ...listedBridges,
+    refresh: () => {
+      pinnedManifest().refresh()
+      listedBridges.refresh()
+    },
+  }
   const txAmountCap = query<[Address], bigint>("txAmountCap", {
     load: (portal) => portalContract(client(), portal).getTxAmountCap(),
     retry: PORTAL_READ_RETRY,
@@ -203,21 +282,17 @@ export function createChainFacts(
   })
 
   const portalTuples = query<[string, string | undefined], OxideEnvTuple>("portalTuple", {
-    load: (portal, expectedGitSha, signal) =>
-      within(
-        loadOxideManifestTuple({
-          manifestUrl: config.oxideProfile.manifestUrl,
-          portal,
-          ...(expectedGitSha ? { expectedGitSha } : {}),
-          network,
-        }),
-        "portalTuple",
-        { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
-      ),
+    load: async (portal, expectedGitSha, signal) =>
+      manifestTuple(await pinnedManifest().read(signal), {
+        portal,
+        ...(expectedGitSha ? { expectedGitSha } : {}),
+        network,
+      }),
   })
 
   const reads: ChainFacts = {
     oxideTuple: tuple,
+    outOfDate,
     oxideDeployment: deployment,
     /**
      * Fetches the manifest again, so a feature it gained, such as a migration executor, is read in
@@ -226,6 +301,7 @@ export function createChainFacts(
      */
     invalidateDeployment: () => {
       revalidate = true
+      pinnedManifest().refresh()
       deployment.refresh()
     },
     /** The fee token's bridge, or the pinned one's own entry, which carries its overlay. */
@@ -253,29 +329,27 @@ export function createChainFacts(
      * sign-in from concluding a passkey has no account, so it waits as long as a portal tuple.
      */
     retiredRollupSources: query<[], OxideEnvTuple[]>("retiredRollupSources", {
-      load: (signal) =>
-        within(
-          Promise.all([
-            loadRetiredRollupSources({ ...config.oxideProfile, network }),
-            otherManifestSources.read(signal),
-          ]).then(async ([listed, others]) => {
-            if (!others.length) return listed
-            const pinned = await tuple.read(signal)
-            return [...listed, ...others.filter((source) => isRetiredRollupSource(source, pinned))]
-          }),
-          "retiredRollupSources",
-          { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
-        ),
+      load: async (signal) => {
+        const [listed, others] = await Promise.all([
+          pinnedManifest()
+            .read(signal)
+            .then((doc) => manifestRetiredRollupSources(doc, pin)),
+          otherManifestSources.read(signal),
+        ])
+        if (!others.length) return listed
+        const pinned = await tuple.read(signal)
+        return [...listed, ...others.filter((source) => isRetiredRollupSource(source, pinned))]
+      },
     })(),
     /** Each other manifest's pinned entry for its version's portal: an earlier generation's. */
     otherManifestSources,
     manifestBridges: bridges,
     manifestDeployments: query<[], OxideDeployment[]>("manifestDeployments", {
-      load: (signal) =>
-        within(loadManifestDeployments(config), "manifestDeployments", {
-          ms: ASSET_TUPLE_TIMEOUT_MS,
-          signal,
-        }),
+      load: async (signal) =>
+        oxideManifestDeployments(
+          await pinnedManifest().read(signal),
+          pinnedEntryPolicy({ network }),
+        ),
     })(),
     portalTuple: (portal, expectedGitSha) => portalTuples(portal, expectedGitSha),
     tokenImmutables,

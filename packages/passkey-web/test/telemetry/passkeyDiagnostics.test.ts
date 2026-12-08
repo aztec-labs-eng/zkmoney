@@ -4,6 +4,7 @@
  * of a fake browser answer.
  */
 import { APPLE_ICLOUD_AAGUID } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToBase64Url, bytesToHex, hexToBytes } from "../../src/ceremony/bytes.js"
 import { encodeUserHandle } from "../../src/ceremony/userHandle.js"
@@ -12,7 +13,7 @@ import {
   type CeremonyTiming,
   type PasskeyCreateRequest,
 } from "../../src/ceremony/passkeyCeremony.js"
-import { NoPrfError } from "../../src/refusals/passkeyErrors.js"
+import { noPrf } from "../../src/refusals/passkeyErrors.js"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import {
   type PasskeyCapabilities,
@@ -183,7 +184,7 @@ describe("the diagnostic snapshot of a passkey attempt that did not succeed", ()
     const thrown = await telemetry
       .track({ ceremony: "create", flow: "onboarding" }, async (own) => {
         await own(ceremony).create(CREATE)
-        throw new NoPrfError()
+        throw noPrf()
       })
       .catch((e: unknown) => e)
     await settle()
@@ -192,8 +193,8 @@ describe("the diagnostic snapshot of a passkey attempt that did not succeed", ()
     expect(snapshot.outcome).toEqual({
       outcome: "refused",
       reason: "no_prf",
-      error: { name: "NoPrfError" },
-      refusal: { class: "NoPrfError" },
+      error: { name: "WalletError" },
+      refusal: { class: "passkey.noPrf" },
       sameError: true,
     })
     expect(snapshot.request).toMatchObject({ kind: "create", route: "same_device", prf: "both" })
@@ -275,7 +276,7 @@ describe("the diagnostic snapshot of a passkey attempt that did not succeed", ()
     await telemetry
       .track({ ceremony: "sign_in", flow: "enter" }, (own) => own(ceremony).create(CREATE))
       .catch((e: unknown) => e)
-    const sheetError = { name: "NoWalletForPasskeyError", message: "Try another." }
+    const sheetError = { code: "passkey.noWallet", cause: new WalletError("passkey.noWallet") }
 
     const before = telemetry.diagnostics(sheetError)
     capabilities(READ)
@@ -289,8 +290,8 @@ describe("the diagnostic snapshot of a passkey attempt that did not succeed", ()
     expect(after.outcome).toEqual({
       outcome: "refused",
       reason: "no_wallet_for_passkey",
-      error: { name: "NoWalletForPasskeyError" },
-      refusal: { class: "NoWalletForPasskeyError" },
+      error: { name: "WalletError" },
+      refusal: { class: "passkey.noWallet" },
       sameError: false,
     })
   })
@@ -379,7 +380,7 @@ describe("what a snapshot never holds", () => {
           prfFirstSalt: SALT_FIRST,
           prfSecondSalt: SALT_SECOND,
         })
-        throw new NoPrfError()
+        throw noPrf()
       })
       .catch((e: unknown) => e)
     await settle()

@@ -179,11 +179,11 @@ If account-service still crash-loops, read its boot log ([Boot checks](services.
 
 The wallet build bakes in the live profile, so it must run after step 7.
 
-1. Dispatch **Deploy zkMoney** with only `web_wallet` ticked. On prod, cut a release ([Delivery](../../docs/architecture/delivery.md#production-release)): it now finds the profile and deploys every layer, the wallet included.
+1. Dispatch **Deploy zkMoney** with only `web_wallet` ticked. On prod, cut a release ([Delivery](../../internal-docs/architecture/delivery.md#production-release)): it now finds the profile and deploys every layer, the wallet included.
 2. Decide whether the wallet is public. With no `basic-auth` key in the KeyValueStore it is open. To gate it, [set a credential](operations.md#open-or-close-the-basic-auth-gate).
 3. Register the wallet origin with the Google OAuth client (JavaScript origins and redirect URI).
 
-Passkeys bind to the relying party for the tier (`auth.zk.money` on prod, `staging.zk.money` on staging). Follow the [passkey deployment order](../../docs/account/web-passkey-rps.md#deployment-order) before the first publish.
+Passkeys bind to the relying party for the tier (`auth.zk.money` on prod, `staging.zk.money` on staging). Follow the [passkey deployment order](../../internal-docs/account/web-passkey-rps.md#deployment-order) before the first publish.
 
 ## 9. Smoke test
 

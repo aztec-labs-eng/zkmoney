@@ -11,7 +11,6 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
-  NoWalletForPasskeyError,
   bytesToHex,
   encodeUserHandle,
   type PasskeyCeremony,
@@ -231,7 +230,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 28, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 32, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -522,7 +521,7 @@ describe("engine account", () => {
     page.engine.close()
 
     const refused = (open = running(() =>
-      Promise.resolve(booted({ find: () => Promise.reject(new NoWalletForPasskeyError()) })),
+      Promise.resolve(booted({ find: () => Promise.reject(new WalletError("passkey.noWallet")) })),
     ))
     await refused.settled()
     expect(await refused.request("signIn", SIGN_IN)).toMatchObject({ ok: false })
@@ -566,7 +565,7 @@ describe("engine account", () => {
 
   it("lets a refused sign-in try again, and opens one account for the page's life", async () => {
     const answers = [
-      () => Promise.reject(new NoWalletForPasskeyError()),
+      () => Promise.reject(new WalletError("passkey.noWallet")),
       () => Promise.resolve(found()),
     ]
     const page = (open = running(() => Promise.resolve(booted({ find: () => answers.shift()!() }))))
@@ -574,9 +573,8 @@ describe("engine account", () => {
     expect(await page.request("signIn", SIGN_IN)).toEqual({
       ok: false,
       failure: {
-        code: "unknown",
-        detail: expect.any(String),
-        refusal: { name: "NoWalletForPasskeyError", message: expect.any(String) },
+        code: "passkey.noWallet",
+        refusal: { name: "passkey.noWallet", message: expect.any(String) },
       },
     })
     expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })

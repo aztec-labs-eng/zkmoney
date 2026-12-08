@@ -1,4 +1,4 @@
-import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -137,6 +137,7 @@ import {
   sessionSwapRecoverer,
   runBurn,
   swapRecordFields,
+  withdrawalFailure,
   withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
@@ -175,7 +176,7 @@ const CLAIM_PREPARE_TIMEOUT_MS =
 /**
  * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
  * merged transaction publishes nothing the two separate ones do not: the burn already pays the
- * registration address, whose public record names the account (docs/paylink/golden-ticket.md
+ * registration address, whose public record names the account (internal-docs/paylink/golden-ticket.md
  * §4.1). Off, or with no room in the batch, the address is published in a transaction of its own
  * first.
  */
@@ -1413,7 +1414,7 @@ async function seedRegistrationBurn(
         if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
-          const failed = { phase: "failed", failure: toFailure(err, "withdrawal.failed") } as const
+          const failed = { phase: "failed", failure: withdrawalFailure(err) } as const
           await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
         }
         return null

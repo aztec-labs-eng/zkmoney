@@ -1,4 +1,4 @@
-// Per-operation benchmark registry (docs/plans/2026-06-03-001, U2). sdk-owned.
+// Per-operation benchmark registry (internal-docs/plans/2026-06-03-001, U2). sdk-owned.
 //
 // Correlates the two instrumentation legs of a benchmarked tx — the TEE leg
 // (the staged-execution finalizer in `teeOperation.ts`: the `enclave` phase)

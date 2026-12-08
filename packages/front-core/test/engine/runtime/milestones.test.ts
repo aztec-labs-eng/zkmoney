@@ -127,6 +127,20 @@ describe("milestones", () => {
     expect(reader.over).toBe(true)
   })
 
+  it("passes a store once its wait would end, waiting only while subscribed, and stays passed", async () => {
+    const { m } = boot()
+    const passed = m.passed({ firstBalance: 1_000 })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(passed.get()).toBe(false)
+    const off = passed.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(999)
+    expect(passed.get()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(passed.get()).toBe(true)
+    off()
+    expect(passed.get()).toBe(true)
+  })
+
   it("opens the boot sync on a catch-up before settle, holding its own catch-up until settle", async () => {
     const { catchUp, mark, syncing } = boot()
     expect(syncing()).toBe(false)

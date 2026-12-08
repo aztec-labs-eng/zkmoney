@@ -13,6 +13,7 @@ import {
   type PasskeyPolicy,
   type Query,
   type QueryFactory,
+  type Ready,
   type ReadonlyStore,
   type RecordSet,
   type RegistrationPage,
@@ -79,17 +80,13 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
 
 async function readAccountKeys(
   own: AccountKeysParts,
+  { wallet, contractService }: Ready<Pick<AccountKeysParts, "wallet" | "contractService">>,
   address: string,
-  signal: AbortSignal,
   reads: AccountKeyReads,
 ): Promise<AccountKeys | "unverified"> {
   const { page, auth, device } = own
   const keys = await auth.sessionKeys()
   if (!keys) throw new WalletError("account.locked", "wallet locked")
-  const [wallet, contractService] = await Promise.all([
-    own.wallet.ready(signal),
-    own.contractService.ready(signal),
-  ])
   const generations = await page.oxideGenerations(wallet, contractService)
   const bootstrap = reads.deriveBootstrapKey(keys.secretKey).address
   const session = (await keys.authProvider.getPubkeys())
@@ -139,18 +136,21 @@ function providerFor(
 }
 
 /**
- * The passkeys installed on the account at an L2 address, read from L1. Every subscribe reads
- * again while the last read stays on screen.
+ * The passkeys installed on the account at an L2 address, read from L1 once the wallet and the
+ * contract service are built. Every subscribe reads again while the last read stays on screen.
  */
 export const accountKeys = (
   query: QueryFactory,
   own: AccountKeysParts,
   reads: AccountKeyReads = READS,
-): Query<[address: string], AccountKeys | "unverified"> =>
-  query<[address: string], AccountKeys | "unverified">("accountKeys", {
-    load: (address, signal) => readAccountKeys(own, address, signal, reads),
+): Query<[address: string], AccountKeys | "unverified"> => {
+  const needs = { wallet: own.wallet, contractService: own.contractService }
+  return query<[address: string], AccountKeys | "unverified", typeof needs>("accountKeys", {
+    needs,
+    load: (address, _signal, ready) => readAccountKeys(own, ready, address, reads),
     stale: 0,
   })
+}
 
 /**
  * Reads the account's keys again when a backup rotation is done: its key was installed well
