@@ -4,6 +4,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
 import { memoryStore, queries, type BalanceEntry, type Page } from "@obsidion/front-core/headless"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { describe, expect, it } from "vitest"
 import { depositsSettled, mobilePage, shownBalance } from "../src/app/session"
 
@@ -103,9 +104,39 @@ describe("mobilePage", () => {
       },
       holdings: ["steakusdc"],
       holdingCopy: {},
+      features: {},
+      featuresUnread: false,
     }
     const { chain } = mobilePage(page, profile, "1", {} as never, {} as never)
     const { holdings } = await chain.holdings.read()
     expect(holdings.map(({ id }) => id)).toEqual(["steakusdc"])
+  })
+
+  it("reads bridge fills only where the features document names a spoke pool", () => {
+    const visible = memoryStore(true).readonly
+    const page = {
+      query: queries({ pace: createPace(), visible, now: Date.now }),
+      now: Date.now,
+      visible,
+      wallet: memoryStore({ status: "pending" }).readonly,
+      config: { network: Network.SANDBOX },
+      chain: { l1Client: () => ({}) },
+    } as unknown as Page
+    const profile = {
+      assets: [],
+      portals: { main: [MAIN], savings: [] },
+      holdings: [],
+      holdingCopy: {},
+    }
+    const configOf = (features: { across?: { spokePool?: string } }) =>
+      mobilePage(
+        page,
+        { ...profile, features, featuresUnread: false },
+        "1",
+        {} as never,
+        {} as never,
+      ).config
+    expect(readsBridgeFills(configOf({ across: { spokePool: address("5c") } }))).toBe(true)
+    expect(readsBridgeFills(configOf({}))).toBe(false)
   })
 })

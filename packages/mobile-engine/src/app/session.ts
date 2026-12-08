@@ -2,6 +2,7 @@
 import { CLAIM_FPC_FUNDING } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  bridgeInRebuild,
   createChainReads,
   createClock,
   createRequests,
@@ -14,6 +15,8 @@ import {
   broadcastState,
   chainClock,
   claimReversalReports,
+  ensContactNames,
+  l1EnsClient,
   createClaims,
   createXmtpCatchUp,
   derived,
@@ -90,6 +93,11 @@ import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadc
 import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { bridgeFills } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import {
+  bridgeFillDetectors,
+  type FillDetectorConfig,
+} from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { sipaPipeline } from "@obsidion/wallet-features/flows/deposit/sipaTasks"
 import { backupChainReads } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { readOneKeyAccount } from "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
@@ -212,14 +220,18 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
 /**
  * What a Session reads of `page` beyond front-core's page. Each read builds on its first use.
  * `profile` names and orders the tokens a deposit address takes, the vaults its Savings portals
- * define, and the holdings Savings lists, with each holding's words, as the profile has them.
+ * define, and the holdings Savings lists, with each holding's words, as the profile has them. Its
+ * `features` are the features document's, which name the bridge whose fills fund a deposit, and
+ * `featuresUnread` says that document's store could not be reached.
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
  */
 export function mobilePage(
   page: Page,
-  profile: Pick<DepositTokensConfig, "assets" | "portals"> & SavingsProfile,
+  profile: Pick<DepositTokensConfig, "assets" | "portals"> &
+    SavingsProfile &
+    FillDetectorConfig & { featuresUnread: boolean },
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
   screener: AddressScreener,
@@ -232,7 +244,7 @@ export function mobilePage(
       client: page.chain.l1Client,
       now,
       bridgeChainClient: refuse("bridge chain"),
-      ensClient: () => null,
+      ensClient: () => l1EnsClient(config),
       recordedRowToken: refuse("recorded SIPA row"),
     },
     page.chain,
@@ -269,6 +281,7 @@ export function mobilePage(
       holdings: reads.holdings,
       savingsPrices: reads.savingsPrices,
       holdingPrice: reads.holdingPrice,
+      ensName: reads.ensName,
       withdrawalRails: () => rails(),
       ...executorReads,
       // Read only to price a paylink ticket, which the app redeems none of.
@@ -591,6 +604,21 @@ const mobileFront =
       onSighted: () => sighted.set(true),
     })
     const savings = savingsWork({ ...sponsored, account, token, balanceStore, sighted }, scan)
+    // Reads whether a bridge's relayer funded each deposit, as the web's Session does, so a deposit
+    // names the wallet that sent it. The page reads no other chain and asks no bridge, so a fill's
+    // bridge-in counts what landed.
+    const fundingReads = bridgeInRebuild({
+      db: core.db,
+      deposits: core.sipaDeposits,
+      bridgeIns: core.bridgeIns,
+      fills: bridgeFills(page, bridgeFillDetectors(page.config)),
+      provider: () => undefined,
+      origin: { token: refuse("bridge chain") },
+      listsChain: () => false,
+      listedSymbol: () => undefined,
+      landingDecimals: async (token) => (await tokenMetadata(page, token)).decimals,
+      now: page.now,
+    })
     const stops: (() => void)[] = []
     const xmtpCatchUp = createXmtpCatchUp()
     /** Whether the account's first balance is read: the client's build waits for it, as the web's does. */
@@ -626,6 +654,7 @@ const mobileFront =
         deposits.check,
         deposits.scan,
         deposits.claim,
+        fundingReads,
         broadcasts.task,
         paylinks.task,
         reorg({
@@ -645,6 +674,8 @@ const mobileFront =
         operations.settle,
         operations.interruptedSweep,
         fees.refuels,
+        // Names each saved wallet the user left unnamed after its ENS name.
+        ensContactNames(contacts, page.chain.ensName),
         ...registration.tasks,
         walletOpenedReport({
           account,
