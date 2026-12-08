@@ -5,12 +5,15 @@ import type {
   MoveState,
   SavingsLine,
   SavingsLineFigures,
+  SavingsMoveTiming,
 } from "@obsidion/front-core/headless"
+import { savingsMoveEta } from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
 import { describe, expect, it } from "vitest"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
+import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { activityItems } from "../src/app/activity"
 import { savingsMoveRow, selectSavingsView } from "../src/app/savings"
 
@@ -116,6 +119,8 @@ describe("savingsMoveRow", () => {
         move: "in",
         state: "moving",
         savings: { title: USDS_VAULT, amount: "+$9.50" },
+        vault: SKY,
+        fee: { atomic: (E18 / 2n).toString(), decimals: 18 },
         tx: { hash: "0xb1", url: "https://explorer.test/tx/0xb1" },
       },
     ])
@@ -123,6 +128,86 @@ describe("savingsMoveRow", () => {
 
   it("shows no badge once a move's money has landed", () => {
     expect(savingsMoveRow(moveItem({}, { kind: "done" }), PRICES)).not.toHaveProperty("label")
+  })
+
+  const NOW = 1_000_000_000
+  const TIMING: SavingsMoveTiming = {
+    grid: { l1GenesisTime: 0, slotDuration: 12 },
+    releaseSeconds: () => 1800,
+  }
+  const proving = {
+    ...moveItem({ startTime: NOW - 60_000 }),
+    burn: { phase: "awaiting_proven", startTime: NOW - 60_000 } as never,
+  }
+  const WEB = "https://wallet.test"
+  const dollars = (atomic: bigint) => ({ atomic: atomic.toString(), decimals: 18 })
+
+  it.each([
+    {
+      name: "its vault, and the fee its quote left out of a move in",
+      item: moveItem({ quote: { conversionOut: (95n * E18) / 10n } as never }),
+      has: { vault: SKY, fee: dollars(E18 / 2n) },
+      lacks: ["eta", "endedAt", "recovery"],
+    },
+    {
+      name: "a switch's fee: the shares its route did not keep",
+      item: moveItem({
+        direction: "out",
+        amount: 4n * E18,
+        intoHoldingId: STEAK,
+        quote: { conversionOut: 3n * E18, routed: 3n * E18 } as never,
+      }),
+      has: { vault: SKY, fee: dollars(E18) },
+      lacks: [],
+    },
+    {
+      name: "no fee until its vault is priced",
+      item: moveItem({
+        direction: "out",
+        quote: { conversionOut: E18, expectedOut: E18 } as never,
+      }),
+      prices: new Map(),
+      has: {},
+      lacks: ["fee"],
+    },
+    {
+      name: "when a landed move landed",
+      item: moveItem({ phase: "claimed", endTime: NOW }, { kind: "done" }),
+      has: { state: "done", endedAt: NOW },
+      lacks: ["eta", "recovery"],
+    },
+    {
+      name: "no end time for a move that failed",
+      item: moveItem({ phase: "failed", endTime: NOW }, { kind: "failed" }),
+      has: { state: "failed" },
+      lacks: ["endedAt", "recovery"],
+    },
+    {
+      name: "the web wallet, which recovers a move an old version left unfinished",
+      item: moveItem({ phase: "migrated", endTime: NOW }),
+      has: { state: "stranded", recovery: { url: WEB } },
+      lacks: ["eta", "endedAt"],
+    },
+    {
+      name: "no time left for a delayed move",
+      item: { ...proving, state: { kind: "delayed", reason: "relayer" } as never },
+      has: { state: "delayed" },
+      lacks: ["eta"],
+    },
+  ])("carries what the web's move sheet shows: $name", ({ item, prices = PRICES, has, lacks }) => {
+    const row = savingsMoveRow(item, prices, { timing: TIMING, now: NOW, webWallet: WEB })
+    expect(row).toMatchObject(has)
+    for (const key of lacks) expect(row).not.toHaveProperty(key)
+  })
+
+  it("words a moving move's time left as the web's row does, once the timing is read", () => {
+    const eta = savingsMoveEta(proving.move, proving.burn, TIMING, NOW)
+    expect(eta?.remaining).toBe(true)
+    expect(savingsMoveRow(proving, PRICES, { timing: TIMING, now: NOW })).toMatchObject({
+      state: "moving",
+      eta: savingsEtaCopy(eta!),
+    })
+    expect(savingsMoveRow(proving, PRICES, { now: NOW })).not.toHaveProperty("eta")
   })
 })
 
@@ -183,9 +268,11 @@ describe("selectSavingsView", () => {
 
   it("counts the money on its way into Savings in its balance, and what the shares earned", () => {
     const view = selectSavingsView(held, { ...NOTHING_ON_ITS_WAY, savings: 5n * E18 }, true, WORDS)
+    expect(selectSavingsView(held, NOTHING_ON_ITS_WAY, true, WORDS)).not.toHaveProperty("arriving")
     expect(view).toMatchObject({
       complete: true,
       balance: { atomic: (125n * E18).toString(), decimals: 18 },
+      arriving: { atomic: (5n * E18).toString(), decimals: 18 },
       earned: { atomic: (10n * E18).toString(), decimals: 18 },
       offered: (E18 / 20n).toString(),
     })
@@ -198,6 +285,7 @@ describe("selectSavingsView", () => {
         name: WORDS[SKY]!.rateName,
         provider: WORDS[SKY]!.provider,
         rate: (E18 / 20n).toString(),
+        rateText: "5.0%",
         balance: { atomic: (110n * E18).toString(), decimals: 18 },
         open: true,
         terms: WORDS[SKY]!.terms,
@@ -210,6 +298,35 @@ describe("selectSavingsView", () => {
         terms: [],
       },
     ])
+  })
+
+  it("words each rate as the web shows it, to the nearest tenth", () => {
+    const rate = (475n * E18) / 10_000n
+    const view = selectSavingsView(
+      line([figures(SKY, { shares: 100n * E18, rate })]),
+      NOTHING_ON_ITS_WAY,
+      true,
+      WORDS,
+    )
+    expect(view).toMatchObject({
+      rate: rate.toString(),
+      rateText: "4.8%",
+      offered: rate.toString(),
+      offeredText: "4.8%",
+    })
+    expect(view.lines[0]).toMatchObject({ rate: rate.toString(), rateText: "4.8%" })
+  })
+
+  it("sends no rate text while no rate is read", () => {
+    const view = selectSavingsView(
+      line([figures(SKY, { shares: 100n * E18 })]),
+      NOTHING_ON_ITS_WAY,
+      true,
+      WORDS,
+    )
+    expect(view).not.toHaveProperty("rateText")
+    expect(view).not.toHaveProperty("offeredText")
+    expect(view.lines[0]).not.toHaveProperty("rateText")
   })
 
   it("lists no vault and no balance until every line is read", () => {

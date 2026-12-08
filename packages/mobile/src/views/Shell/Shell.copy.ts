@@ -1,7 +1,7 @@
 import type { LogOutStops } from "../../logic/signOut/signOut"
 
 export const copy = {
-  nav: { accounts: "Accounts", wallet: "Wallet" },
+  nav: { accounts: "Accounts", wallet: "Wallet", savings: "Savings" },
   openMenu: "Open menu",
   /** A guest's account button, which brings back the way in's sheet. */
   logIn: "Log in",

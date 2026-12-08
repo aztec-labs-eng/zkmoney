@@ -21,6 +21,8 @@ export interface EngineSavingsLine {
   provider?: string
   /** Its yearly rate at 18 decimals, as decimal text; absent until read. */
   rate?: string
+  /** `rate` as the web shows it, to the nearest tenth: "4.8%". */
+  rateText?: string
   /** What its shares are worth; absent until read. */
   balance?: EngineDollars
   /** Money can move into it: the profile lists it and words its terms. */
@@ -40,12 +42,18 @@ export interface EngineSavings {
    * drops while a move lands. Absent until every line is read.
    */
   balance?: EngineDollars
+  /** The money on its way into Savings, which `balance` already counts. Absent while none is. */
+  arriving?: EngineDollars
   /** What the shares earned so far; absent until read, and while nothing was ever held. */
   earned?: EngineDollars
   /** The yearly rate across the lines, weighted by what each holds, at 18 decimals as decimal text. */
   rate?: string
+  /** `rate` as the web shows it, to the nearest tenth: "4.5%". */
+  rateText?: string
   /** The rate a move in earns, at 18 decimals as decimal text: the highest a listed vault offers. */
   offered?: string
+  /** `offered` as the web shows it, to the nearest tenth. */
+  offeredText?: string
   /**
    * In the profile's order, then each vault the profile no longer lists that the account holds.
    * Empty until every line is read.

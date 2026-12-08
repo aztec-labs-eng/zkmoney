@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   back,
   backAction,
+  barTabs,
   isBarTab,
   stackOf,
   type Holds,
@@ -163,9 +164,30 @@ test("Accounts is a tab: its stack holds the pages opened from it, and back retu
   assert.deepEqual(seen, ["person", "contacts", "send", "accounts"])
 })
 
-test("only Accounts and Wallet are the tab bar's: Activity opens over them", () => {
+test("only Accounts, Wallet and Savings are the tab bar's: Activity opens over them", () => {
   assert.deepEqual(
-    (["accounts", "wallet", "activity", "send", "settings"] as const).filter(isBarTab),
-    ["accounts", "wallet"],
+    (["accounts", "wallet", "savings", "activity", "send", "settings"] as const).filter(isBarTab),
+    ["accounts", "wallet", "savings"],
   )
+})
+
+test("the bar holds Savings last, only while it shows", () => {
+  assert.deepEqual(barTabs(false), ["accounts", "wallet"])
+  assert.deepEqual(barTabs(true), ["accounts", "wallet", "savings"])
+})
+
+test("Savings is a tab: Add money and a deposit address opened from it go back to it", () => {
+  const savings = at({ bar: "savings", tab: "savings", contactsFrom: "savings" })
+  const over = (o: Partial<Where>) => ({ ...savings, ...o })
+  assert.deepEqual(stackOf(savings), ["savings"])
+  assert.deepEqual(stackOf(over({ tab: "deposit" })), ["savings", "addFunds", "deposit"])
+  assert.equal(backAction(savings, FREE), undefined)
+  let where: Where | undefined = over({ tab: "deposit" })
+  const seen: Page[] = []
+  while (where) {
+    seen.push(stackOf(where).at(-1)!)
+    where = back(where)
+  }
+  assert.deepEqual(seen, ["deposit", "addFunds", "savings"])
+  assert.deepEqual(backAction(over({ tab: "activity" }), FREE), { kind: "page", to: savings })
 })
