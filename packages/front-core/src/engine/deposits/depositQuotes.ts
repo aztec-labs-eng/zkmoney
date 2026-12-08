@@ -14,7 +14,10 @@ import {
 /** The rail a quote is for: the plain row, or the verified factory's. */
 export type DepositQuoteRail = "plain" | "verified"
 
-/** The quote of the row `token` settles on for `intent`, on `rail`, the plain one by default. */
+/**
+ * The quote of the row `token` settles on for `intent`, on `rail`, the plain one by default. On the
+ * verified rail `token` is the coin sent, as a verified address swaps nothing.
+ */
 export type DepositQuotes = (
   token: Address,
   intent: SipaIntentName,
@@ -24,7 +27,11 @@ export type DepositQuotes = (
 /** Reads the verified rail's routes; undefined while no bridge takes verified deposits. */
 export type VerifiedRoutesRead = (signal?: AbortSignal) => Promise<VerifiedRoutes | undefined>
 
-/** `loadDepositDisplayFacts` on `rail`. A verified quote needs a bridge that takes verified deposits. */
+/**
+ * `loadDepositDisplayFacts` on `rail`. A verified quote needs a bridge that takes verified
+ * deposits, and its `token` is the coin sent: a verified address swaps nothing, so the quote
+ * refuses any coin but its route's own.
+ */
 export async function loadRailDisplayFacts(
   facts: DepositQuoteFacts,
   token: Pick<DepositTokenOption, "settlesIn"> | undefined,
@@ -43,7 +50,7 @@ export async function loadRailDisplayFacts(
 export function depositQuotes(
   query: QueryFactory,
   facts: DepositQuoteFacts,
-  routes: VerifiedRoutesRead = async () => undefined,
+  routes: VerifiedRoutesRead,
 ): DepositQuotes {
   const quote = query<[Address, SipaIntentName, DepositQuoteRail], DepositDisplayFacts>(
     "depositQuote",

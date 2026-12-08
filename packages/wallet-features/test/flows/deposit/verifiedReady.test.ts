@@ -92,11 +92,11 @@ describe("selectVerifiedReady", () => {
   })
 
   it.each([
-    ["valid", { kind: "authorizing" }, 0],
-    ["renew", { kind: "none" }, DAY_MS],
+    ["valid", 0],
+    ["renew", DAY_MS],
   ])(
-    "reads a pooled address whose authorization failed after its hash was saved, under a %s credential, as %o",
-    async (_, expected, later) => {
+    "reads a pooled address whose authorization failed after its hash was saved, under a %s credential, as none",
+    async (_, later) => {
       const world = chain()
       world.state.credential = endsAfterNextDeadline(NOW)
       world.state.failOn = "authorize"
@@ -109,9 +109,42 @@ describe("selectVerifiedReady", () => {
       // The fill's retry finds no fresh address, or no credential that covers one.
       await page.opened()
 
-      expect(await page.ready()).toEqual(expected)
+      expect(await page.ready()).toEqual({ kind: "none" })
     },
   )
+
+  it("reads a failed authorization's address as ready again once a retry authorizes it", async () => {
+    const world = chain()
+    world.state.failOn = "authorize"
+    world.state.held = LOG
+    const page = openPage(await pooled(), world)
+    await page.opened()
+    expect(await page.ready()).toEqual({ kind: "none" })
+
+    await vi.waitFor(async () => {
+      await page.run()
+      expect(await page.ready()).toMatchObject({ kind: "ready", address: SIPA })
+    })
+  })
+
+  it("reads none, not a wait, once the fill throws, and authorizing again from its retry", async () => {
+    const world = chain()
+    world.state.fills = [SIPA]
+    world.state.held = LOG
+    world.state.down = "fill"
+    const release = holdFill(world)
+    const page = openPage(memoryBackend(), world)
+    await vi.waitFor(async () => expect(await page.ready()).toEqual({ kind: "none" }))
+
+    world.state.down = undefined
+    void page.opened()
+    await vi.waitFor(async () => expect(await page.ready()).toEqual({ kind: "authorizing" }))
+    release()
+    await vi.waitFor(async () => {
+      await page.run()
+      expect(await page.ready()).toMatchObject({ kind: "ready", address: SIPA })
+    })
+  })
 
   it("reads authorizing once the fill is done while its settled authorization waits to be reconciled", async () => {
     const world = chain()

@@ -25,16 +25,24 @@ import {
   type L1Wallet,
   type OperationRecord,
   type QueryState,
+  selectSipaDeposit,
   type VerifiedDepositsProfile,
+  type VerifiedFillRun,
   type WalletPlatform,
   amountBucket,
   clockPasses,
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
-import { sameRail, selectDepositRail, type DepositRail, type DepositRailReads } from "./depositRail"
+import {
+  recordRail,
+  sameRail,
+  selectDepositRail,
+  verifiedCoin,
+  type DepositRail,
+  type DepositRailReads,
+} from "./depositRail"
 import type { MainRailAddresses, VerifiedRailAddresses } from "./sipaAddresses"
-import type { VerifiedFillRun } from "./verifiedAddresses"
 import {
   depositScreenTransition,
   walletWaitOutcome,
@@ -87,8 +95,10 @@ export interface DepositScreenVerified {
   standing: DepositRailReads["standing"]
   /** When the verified pool's fill counts from, ms, and its newest run. */
   since: ReadonlyStore<number>
-  fill: ReadonlyStore<VerifiedFillRun | undefined>
+  run: ReadonlyStore<VerifiedFillRun | undefined>
   operations: ReadonlyStore<RecordSet<OperationRecord>>
+  /** The addresses this device sent funds to (`selectPaidAddresses`). */
+  paid: ReadonlyStore<ReadonlySet<string>>
   /** The Page's coarse clock, ms: an address's readiness moves on with it. */
   wallClock: ReadonlyStore<number>
 }
@@ -140,8 +150,13 @@ export interface DepositScreenFlow {
   watched(): string | undefined
   /** The picked coin's quote: its row's, for a registration's deposit while one is owed. */
   quote(): QueryEntry<DepositDisplayFacts>
-  /** The coin to deposit: the sheet sends it, and its row's quote shows. */
+  /**
+   * The coin to deposit: the sheet sends it, and its row's quote shows. A shown verified address
+   * gives way to an address on the new coin's rail when it does not take that coin.
+   */
   pickToken(token: DepositTokenOption): void
+  /** The one coin a verified address takes, once the deployment is read (`verifiedCoin`). */
+  verifiedCoin(): string | undefined
   entry(entry?: DepositEntry): void
   /** The open modal's sender changed: to `saved`, or to an account no saved wallet names. */
   sender(saved?: SavedL1Wallet): void
@@ -219,17 +234,19 @@ export function openDepositScreenFlow(
           verified.deployment,
           verified.credential,
           verified.since,
-          verified.fill,
+          verified.run,
           verified.operations,
+          verified.paid,
         ],
-        (deployment, credential, since, fill, operations) => ({
+        (deployment, credential, since, run, operations, paid) => ({
           deployment,
           profile: verified.profile,
           credential,
           standing: verified.standing,
           since,
-          fill,
+          run,
           operations,
+          paid,
         }),
       )
     : memoryStore<DepositRailReads | undefined>(undefined).readonly
@@ -265,12 +282,11 @@ export function openDepositScreenFlow(
   let owing = false
 
   const quote = () => {
-    const token = state.get().token.settlesIn
+    const { token } = state.get()
     const intent = owed.get() ? "registration" : "deposit"
-    // The plain quote keeps its key without the rail.
-    return selectQuoteRail(records.get(), shown()?.address, rail.get()) === "verified"
-      ? quotes(token, intent, "verified")
-      : quotes(token, intent)
+    const on = selectQuoteRail(records.get(), shown()?.address, rail.get())
+    // A verified address swaps nothing, so its quote is for the coin sent.
+    return quotes(on === "verified" ? token.address : token.settlesIn, intent, on)
   }
   /** The quote the screen shows, followed while it shows so each failed read is reported once. */
   let quoted: { entry: QueryEntry<DepositDisplayFacts>; off: () => void } | undefined
@@ -404,6 +420,28 @@ export function openDepositScreenFlow(
     dispatch({ type: "shut", kind })
   }
 
+  /**
+   * A held verified address gives way once the picked coin is not its route's, as its SIPA swaps
+   * nothing and would never sweep another coin. Once the hand-out that held it settles, the new
+   * coin's rail hands out in its place, from the pool alone unless the address sheet is open.
+   */
+  const dropStrayVerified = () => {
+    const { address, running } = handOut.state.get()
+    if (
+      !address ||
+      running ||
+      recordRail(selectSipaDeposit(records.get(), address.address)) !== "verified"
+    )
+      return
+    const coin = verifiedCoin(railReads.get())
+    if (!coin || coin.toLowerCase() === state.get().token.address.toLowerCase()) return
+    dropHandOff()
+    batch(() => {
+      handOut.drop()
+      void handOut.handOut(state.get().sheet?.kind === "address" ? undefined : 0)
+    })
+  }
+
   return {
     state: state.readonly,
     target,
@@ -434,6 +472,7 @@ export function openDepositScreenFlow(
         records.subscribe(watch),
         passedAt.subscribe(() => look(true)),
         owed.subscribe(follow),
+        ...[state, handOut.state, railReads].map((store) => store.subscribe(dropStrayVerified)),
         ...[state, handOut.state, target, records, holds, prover, identity, registrations.view].map(
           (store) => store.subscribe(readPool),
         ),
@@ -446,6 +485,7 @@ export function openDepositScreenFlow(
       })
     },
     pickToken: (token) => dispatch({ type: "token", token }),
+    verifiedCoin: () => verifiedCoin(railReads.get()),
     entry: (entry) => dispatch({ type: "entry", entry, startKey: latest().startKey }),
     sender: (saved) => dispatch({ type: "sender", saved }),
     pick: (step) => dispatch({ type: "picking", step }),

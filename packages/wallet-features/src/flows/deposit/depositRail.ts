@@ -1,17 +1,17 @@
 import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   selectVerifiedRoutes,
-  verifiedReadiness,
   verifiedSipaSet,
+  verifiedTakesUntil,
   type DepositQuoteRail,
   type OperationRecord,
   type QueryState,
   type RecordSet,
   type SipaDeposit,
   type VerifiedDepositsProfile,
+  type VerifiedFillRun,
 } from "@obsidion/front-core/headless"
 import type { HeldCredential } from "@obsidion/sdk"
-import type { VerifiedFillRun } from "./verifiedAddresses"
 import { selectVerifiedReady, type VerifiedReady, type VerifiedStanding } from "./verifiedReady"
 
 /** Which address the deposit screen hands out. */
@@ -32,15 +32,29 @@ export interface DepositRailReads {
   standing(credential: HeldCredential | null, now: number): VerifiedStanding
   /** When the verified pool's fill counts from, ms, and its newest run. */
   since: number
-  fill: VerifiedFillRun | undefined
+  run: VerifiedFillRun | undefined
   operations: Pick<RecordSet<OperationRecord>, "records">
+  /** The addresses this device sent funds to (`selectPaidAddresses`). */
+  paid: ReadonlySet<string>
 }
 
 /**
- * The rail `account`'s deposit screen hands out on for `token` at `now`, ms. Verified while the
- * deployment routes `token` to verified deposits, the credential is valid or up for renewal, and a
- * verified address is ready or being prepared. Unknown while the deployment or the credential is
- * unread. Plain otherwise: without `reads`, and on a failed read, so no read blocks a deposit.
+ * The one coin a verified address takes under `reads`: its route's token, as a verified SIPA swaps
+ * nothing. Undefined while the deployment is unread, or where no bridge takes verified deposits.
+ */
+export function verifiedCoin(
+  reads: Pick<DepositRailReads, "deployment" | "profile"> | undefined,
+): string | undefined {
+  if (reads?.deployment.status !== "ready") return undefined
+  return selectVerifiedRoutes(reads.deployment.value.deployment, reads.profile)?.bridge.underlying
+}
+
+/**
+ * The rail `account`'s deposit screen hands out on for `token`, the coin sent, at `now`, ms.
+ * Verified while `token` is the verified route's own, the credential is valid or up for renewal,
+ * and a verified address is ready or being prepared. Unknown while the deployment or the credential
+ * is unread, or while an `issue`'s refresh may replace a credential that stands at none. Plain
+ * otherwise: without `reads`, and on a failed read, so no read blocks a deposit.
  */
 export function selectDepositRail(
   records: Pick<RecordSet<SipaDeposit>, "records">,
@@ -59,14 +73,16 @@ export function selectDepositRail(
   if (credential.status === "pending") return { kind: "unknown" }
   if (credential.status === "failed") return { kind: "plain" }
   const standing = reads.standing(credential.value, Math.floor(now / 1000))
-  if (standing.kind === "none") return { kind: "plain" }
+  if (standing.kind === "none")
+    return credential.refreshing ? { kind: "unknown" } : { kind: "plain" }
   const set = verifiedSipaSet(routes.bridge.tuple, routes)
-  const { since, fill, operations } = reads
+  const { since, run, operations, paid } = reads
   const ready = selectVerifiedReady(records, account, set, now, {
     since,
-    fill,
+    run,
     standing,
     operations,
+    paid,
   })
   return ready.kind === "none" ? { kind: "plain" } : { kind: "verified", ready }
 }
@@ -89,10 +105,10 @@ export const recordRail = (record: Pick<SipaDeposit, "verified"> | undefined): D
   record?.verified ? "verified" : "plain"
 
 /**
- * Whether an address with `record` takes deposits at `now`, ms: a verified one only while an
- * authorization of it is ready, so none is funded past its deadline.
+ * Whether an address with `record` takes deposits at `now`, ms: a verified one only until its
+ * `verifiedTakesUntil`, so none is funded within the margin before its deadline.
  */
 export const takesDeposits = (
   record: Pick<SipaDeposit, "sipaAddress" | "verified"> | undefined,
   now: number,
-): boolean => !record?.verified || verifiedReadiness(record, now).status === "ready"
+): boolean => !record?.verified || verifiedTakesUntil(record, now) !== undefined

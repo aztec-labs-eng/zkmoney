@@ -268,7 +268,7 @@ describe("the slot floor after local data loss", () => {
         railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
         wakeBroadcasts: () => {},
         wake: async () => {},
-        verified: { set: async () => SETS.verified },
+        verified: { set: async () => SETS.verified, paid: () => new Set() },
       })
       const runtime = startRuntime([addresses.pool], {
         db: openDatabase(memoryBackend()),

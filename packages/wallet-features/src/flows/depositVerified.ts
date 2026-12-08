@@ -1,11 +1,15 @@
-import type { Page, Session } from "@obsidion/front-core/headless"
+import { derived, type Page, type Session } from "@obsidion/front-core/headless"
 import { selectCredential } from "../verified/credential"
 import type { DepositScreenVerified } from "./deposit/depositScreenFlow"
+import { selectPaidAddresses } from "./deposit/sipaAddresses"
 import { verifyFlowPorts, type VerifySession } from "./verified/verifyFlowPorts"
 
 /** What the deposit screen's verified rail takes of a Session. */
 export type DepositVerifiedSession = VerifySession &
-  Pick<Session, "credential" | "verifiedFill" | "sipaAddresses" | "operations"> & {
+  Pick<
+    Session,
+    "credential" | "verifiedFill" | "sipaAddresses" | "operations" | "unresolvedSends" | "bridgeIns"
+  > & {
     page: Pick<Page, "wallClock">
   }
 
@@ -28,8 +32,9 @@ export function depositScreenVerified(
     credential,
     standing: selectCredential,
     since: verifiedFill.since,
-    fill: verifiedFill.fill,
+    run: verifiedFill.run,
     operations: session.operations.view,
+    paid: derived([session.unresolvedSends.view, session.bridgeIns.list], selectPaidAddresses),
     wallClock: page.wallClock,
   }
 }

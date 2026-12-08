@@ -57,7 +57,11 @@ import {
   requireTupleField,
   sipaOriginOf,
   verifiedReadiness,
+  verifiedTakesUntil,
+  type BridgeInRecord,
   type Page,
+  type RecordSet,
+  type UnresolvedSend,
 } from "@obsidion/front-core/headless"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
 import type { DepositAddress } from "../../sipa/depositTarget"
@@ -151,21 +155,43 @@ export function newestVerifiedShown(
 const poolAge = (r: SipaDeposit) => r.broadcast?.createdAt ?? r.startTime
 
 /**
+ * The addresses this device sent funds to, lowercase, which no scan may show yet: a saved hold's,
+ * and the recipient of each bridge-in but one dropped before its call.
+ */
+export function selectPaidAddresses(
+  holds: Pick<RecordSet<UnresolvedSend>, "records">,
+  bridgeIns: { records: readonly BridgeInRecord[] },
+): ReadonlySet<string> {
+  const paid = new Set(holds.records.map((hold) => hold.address.toLowerCase()))
+  for (const r of bridgeIns.records)
+    if (r.originTxHash || r.status !== "failed") paid.add(r.recipient.toLowerCase())
+  return paid
+}
+
+/** Whether funds reached `record`'s address, or this device sent some (`paid`). */
+const paidTo = (record: SipaDeposit, paid: ReadonlySet<string>) =>
+  !isUnfundedSipaDeposit(record) ||
+  newestSweep(record) !== undefined ||
+  !!record.fundingTxHash ||
+  !!record.funding ||
+  paid.has(record.sipaAddress.toLowerCase())
+
+/**
  * The verified address the rail offers `account` under `set` at `now`, ms: the last one handed out
- * while it takes deposits and no funds have reached it, so a second view shows it again, else the
- * oldest pooled one that takes deposits. Once funded, the next view gets another, so L1 does not
- * see one address funded twice.
+ * while it takes deposits and nothing was paid to it, so a second view shows it again, else the
+ * oldest pooled one that is ready. Once paid, from here (`paid`) or as a scan sees, the next view
+ * gets another, so L1 does not see one address funded twice.
  */
 export function verifiedOffer(
   records: readonly SipaDeposit[],
   account: string,
   set: OxideEnvTuple,
   now: number,
+  paid: ReadonlySet<string>,
 ): SipaDeposit | undefined {
-  const ready = (r: SipaDeposit) => verifiedReadiness(r, now).status === "ready"
   const shown = newestVerifiedShown(records, account, set)
-  if (shown && isUnfundedSipaDeposit(shown) && newestSweep(shown) === undefined && ready(shown))
-    return shown
+  if (shown && !paidTo(shown, paid) && verifiedTakesUntil(shown, now) !== undefined) return shown
+  const ready = (r: SipaDeposit) => verifiedReadiness(r, now).status === "ready"
   const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
   return records
     .filter((r) => inSipaPool(r, account, set, oldestDay, "verified") && ready(r))
@@ -305,6 +331,8 @@ export interface MainRailOptions {
 export interface VerifiedPool {
   /** Its SIPA set; undefined while no bridge of the deployment takes verified deposits. */
   set(): Promise<OxideEnvTuple | undefined>
+  /** The addresses this device sent funds to (`selectPaidAddresses`). */
+  paid(): ReadonlySet<string>
 }
 
 /** The account's deposit addresses, and the task that keeps the pool full. */
@@ -475,11 +503,12 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   })
 
   /**
-   * A single-use deposit address for this wallet, never one shown before. On the main rail a fresh
-   * derivation waits for the unlocked account's keys, until `signal` aborts, and owes the broadcasts
-   * task a proof; `publishingLimit` refuses one with `deposit.addressesPublishing`. On the verified
-   * rail it is the address `verifiedOffer` names, else null: nothing derives, proves or wakes there,
-   * so no step of another address follows a hand-out.
+   * A single-use deposit address for this wallet. On the main rail it is never one shown before: a
+   * fresh derivation waits for the unlocked account's keys, until `signal` aborts, and owes the
+   * broadcasts task a proof; `publishingLimit` refuses one with `deposit.addressesPublishing`. On
+   * the verified rail it is the address `verifiedOffer` names, which shows again until it is paid,
+   * else null: nothing derives, proves or wakes there, so no step of another address follows a
+   * hand-out.
    */
   function depositAddress(tag: string, opts: { rail: "verified" }): Promise<DepositAddress | null>
   function depositAddress(tag: string, opts?: MainRailOptions): Promise<DepositAddress>
@@ -493,8 +522,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     if (opts?.rail === "verified") {
       const set = await deps.verified?.set()
       const now = deps.page.now()
+      const records = await loadRecords(store.view)
       const offer =
-        account && set && verifiedOffer(await loadRecords(store.view), account, set, now)
+        account && set && verifiedOffer(records, account, set, now, deps.verified!.paid())
       if (!offer) return null
       // One shown before is shown again and writes nothing.
       if (offer.verified?.shownAt === undefined && !(await store.handOut([offer.sipaAddress], now)))
