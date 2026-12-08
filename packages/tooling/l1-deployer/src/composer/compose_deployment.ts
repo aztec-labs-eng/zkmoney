@@ -72,7 +72,7 @@ import {
   nameCoreTableRows,
   nameCoreUnit,
 } from '../names/name_core.js';
-import { feeTokenRow, planRowWrites } from '../names/table_rows.js';
+import { feeTokenRow, parseFees, planRowWrites } from '../names/table_rows.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { deletedEntryValues } from './entry_diff.js';
 import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
@@ -1188,6 +1188,18 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
     nameCoreTableRows(nameCore!),
   );
   requireValue(missing.length === 0, `forwarding-table rows ${missing.map(write => write.key).join(', ')} moved on chain`);
+  // A verified factory pins this table, which still lists it on the dai row with the feature's fees.
+  for (const { feature } of records.features.filter(item => item.feature.project === 'verified')) {
+    const factory = feature.contracts.depositSIPAFactory!.address;
+    requireEqual(call(rpc, factory, 'FORWARDING_TABLE()(address)'), forwardingTable!.table, `${feature.id} table`);
+    const dai = records.bridges.find(item => item.bridge.id === feature.requires['bridge:dai']!.id)!.bridge;
+    const { sweepTip, beneficiaryFee } = feature.seed.variables;
+    const fees = parseFees({ sweepTip, beneficiaryFee }, `${feature.id} fees`);
+    const row = { token: dai.underlying, portal: dai.portal, factories: { [factory.toLowerCase()]: fees } };
+    const client = createPublicClient({ transport: http(rpc) });
+    const unlisted = await planRowWrites(client, forwardingTable!.table as Address, { dai: row });
+    requireValue(unlisted.length === 0, `${feature.id} factory is not listed on the dai row`);
+  }
   await liveSmoke(records, rpc, smoke, warnings);
 }
 
