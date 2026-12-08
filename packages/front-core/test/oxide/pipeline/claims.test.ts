@@ -178,6 +178,9 @@ describe("claims", () => {
     })
     expect(await arriving()).toBe(2n * ONE - FEE)
     expect(await payments()).toEqual([["pendingClaim", 3n * ONE - FEE, 3n * ONE]])
+    // A pass before the other parts claim reads the sweep alike.
+    await w.scan()
+    expect(await payments()).toEqual([["pendingClaim", 3n * ONE - FEE, 3n * ONE]])
 
     w.l2.settle(first!.messageKey)
     await w.claim()
