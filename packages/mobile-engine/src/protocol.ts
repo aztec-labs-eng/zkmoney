@@ -90,8 +90,9 @@ export type * from "./protocol/withdraw"
  * Version 28 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
  * the `savingsMove` Activity item, a move between the wallet and Savings.
  * Version 32 drops the `tagPurchase` Activity item: a deposit that registered the account's @tag
- * is one row with what reached the balance, as the web's activity is since main's #5093. Versions
- * 29 to 31 were held by open PRs when it landed.
+ * is one row with what reached the balance, as the web's activity is since main's #5093. A
+ * failure's `refusal` is named by its `passkey.*` code, since main's #4984 made passkey refusals
+ * error codes. Versions 29 to 31 were held by open PRs when it landed.
  */
 export type ProtocolVersion = 32
 
@@ -99,7 +100,7 @@ export type ProtocolVersion = 32
 export interface EngineFailure {
   code: string
   detail?: string
-  /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
+  /** A passkey refusal: its `passkey.*` code, and the wallet's own words for it, shown as they are. */
   refusal?: { name: string; message: string }
   /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
   passkeyWritten?: true

@@ -28,8 +28,8 @@ const BROKEN: WalletState = { ...page, wallet: "failed", failure: { code: "confi
 const ASKED = asking(NOW - 4_000)
 const CLOSED = afterSignIn(undefined)
 const NO_WALLET: EngineFailure = {
-  code: "account.unlockFailed",
-  refusal: { name: "NoWalletForPasskeyError", message: "Try the passkey you signed up with." },
+  code: "passkey.noWallet",
+  refusal: { name: "passkey.noWallet", message: "Try the passkey you signed up with." },
 }
 const NONE: EngineFailure = { code: "passkey.none" }
 const NOT_UPGRADED: EngineFailure = {

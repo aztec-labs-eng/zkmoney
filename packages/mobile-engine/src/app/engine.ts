@@ -1,4 +1,10 @@
-import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import {
+  bestEffort,
+  bestEffortSync,
+  isPasskeyRefusal,
+  toFailure,
+  WalletError,
+} from "@obsidion/core/errors"
 import {
   clockPasses,
   debounced,
@@ -17,7 +23,6 @@ import {
   type Usage,
 } from "@obsidion/front-core/headless"
 import {
-  PasskeyPolicyError,
   decodeUserHandle,
   hexToBytes,
   passkeyWritten,
@@ -27,6 +32,7 @@ import {
 import type { AccountKeeper } from "../platform/host"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import { until } from "@obsidion/wallet-features/operations/operations"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import {
   isRegistrationStage,
@@ -260,7 +266,10 @@ const failureOf = (e: unknown): EngineFailure => {
   const webWallet = upgradesAt(e)
   return {
     ...toFailure(e),
-    ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+    ...(e instanceof WalletError &&
+      isPasskeyRefusal(e.code) && {
+        refusal: { name: e.code, message: errorCopy(e) ?? e.message },
+      }),
     ...(passkeyWritten(e) && { passkeyWritten: true as const }),
     ...(unreachable(e) && { unreachable: true as const }),
     ...(webWallet && { notUpgraded: { webWallet } }),
