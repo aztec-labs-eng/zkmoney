@@ -406,10 +406,20 @@ test("Wallet's notice leaves a paylink's cancel to its own sheet", () => {
   assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined)
 })
 
-test("Wallet's notice leaves a Savings move to its own sheet, so it never reads as a paylink", () => {
+test("Wallet's notice words a Savings move as a move, never as a paylink", () => {
   const ran = { kind: "moveSavings", amount: "25", move: "in", since: NOW - 1_000 }
-  assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined)
-  assert.equal(paymentNotice(failed("sending", ran), NOTHING, false, NOW), undefined)
+  assert.deepEqual(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), {
+    kind: "running",
+    beat: "proving",
+    paused: false,
+    amount: "$25.00",
+    move: { direction: "in" },
+  })
+  assert.deepEqual(paymentNotice(failed("sending", ran), NOTHING, false, NOW), {
+    kind: "failed",
+    amount: "$25.00",
+    move: { direction: "in" },
+  })
 })
 
 test("Wallet's notice carries a paylink's claim until its money is in, then says so for a few seconds", () => {
