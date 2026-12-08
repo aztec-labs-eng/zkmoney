@@ -2,7 +2,7 @@
  * What a move's time note is built from: the slot grid the deposit screen reads, and
  * the release ETA the withdrawal flow's estimator gives for a burn landing at a given time.
  */
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import {
   estimateWithdrawalSpeedup,
   type WithdrawalSpeedupEstimator,
@@ -17,12 +17,12 @@ const LANDED = { expected: 0, earliest: 0, latest: 0 }
 
 /** The page's wallet and its speedup estimator over that wallet's node. */
 type TimingPage = {
-  wallet: Service<ObsidionWallet>
+  wallet: Service<ZkMoneyWallet>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
 }
 
 async function loadTiming(
-  { node }: ObsidionWallet,
+  { node }: ZkMoneyWallet,
   estimator: WithdrawalSpeedupEstimator,
 ): Promise<SavingsMoveTiming> {
   const [grid, constants, calibration] = await Promise.all([

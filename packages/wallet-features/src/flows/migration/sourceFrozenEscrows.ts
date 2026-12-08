@@ -25,8 +25,8 @@ import {
   TokenService,
   type ContractService,
   type FrozenEscrow,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
@@ -59,7 +59,7 @@ export type LinkSession = Session & {
 
 /** The escrows of the source's links, registered in the source chain's wallet. */
 export async function sourceFrozenEscrows(o: {
-  chain: { wallet: ObsidionWallet; account: ObsidionAccount }
+  chain: { wallet: ZkMoneyWallet; account: ZkMoneyAccount }
   contractService: ContractService
   tuple: OxideEnvTuple
   masterSecret: Fr

@@ -15,7 +15,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 
-const aztec = { obsidionWallet: { networkId: "0xnet" } }
+const aztec = { zkMoneyWallet: { networkId: "0xnet" } }
 // The open's pool read hits: the coin row shows the address with no derivation.
 const depositAddress = vi.fn(async () => ({ address: ADDRESS, name: "alice.oxide.eth" }))
 const gateway = { depositAddress }
@@ -85,7 +85,7 @@ beforeEach(
   () =>
     openTestSession({
       capacity: capacityFake,
-      wallet: aztec.obsidionWallet,
+      wallet: aztec.zkMoneyWallet,
       contractService: {},
       sipaAddresses: gateway,
     }).registrations.ready,

@@ -5,7 +5,7 @@ import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import type { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 import { setupFeesTestHarnessWithBridge, deployDepositContract } from "./utils.js"
-import type { ObsidionWalletTest } from "@zkmoney/sdk/test"
+import type { ZkMoneyWalletTest } from "@zkmoney/sdk/test"
 
 import dotenv from "dotenv"
 dotenv.config()
@@ -15,7 +15,7 @@ const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited f
 describe("FeeJuiceBridgeHandler", () => {
   let deployerAccount: BaseAccount
   let recipientAccount: BaseAccount
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let bridgeHandler: FeeJuiceBridgeHandler
   let fpcDeployer: FPCDeployer
 

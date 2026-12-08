@@ -1,5 +1,5 @@
 import type { WithdrawalRecord } from "@zkmoney/front-core"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   rescanWithdrawals,
@@ -7,7 +7,7 @@ import {
   type RescanToken,
 } from "@zkmoney/wallet-features/flows/withdraw/withdrawGateway"
 
-const WALLET = {} as ObsidionWallet
+const WALLET = {} as ZkMoneyWallet
 const OWNER = "0xowner"
 const DEPS = {} as RescanDeps
 const MAIN: RescanToken = { tokenService: {} as RescanToken["tokenService"] }

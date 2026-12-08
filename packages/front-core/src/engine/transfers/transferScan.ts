@@ -1,7 +1,7 @@
 import type {
   ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
+  ZkMoneyAccount,
+  ZkMoneyWallet,
   TokenService,
   WalletBalanceRead,
   WalletBalances,
@@ -50,8 +50,8 @@ export function transferScanTask<const N extends Needs>(
 type SyncCoordinator = Pick<WalletSyncCoordinator, "pass" | "attach" | "readBalanceCoalesced">
 
 type Ready = {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
+  wallet: ZkMoneyWallet
+  account: ZkMoneyAccount
   token: TokenService
   contractService: ContractService
 }
@@ -235,7 +235,7 @@ type Scanner = Pick<TransferEventScanner, "pass">
 export type PreviousAccountScanDeps = { [K in keyof Ready]: Service<Ready[K]> } & {
   now: () => number
   /** The previous account once the PXE can read its events; undefined while there is none. */
-  previousAccount(wallet: ObsidionWallet): Promise<string | undefined>
+  previousAccount(wallet: ZkMoneyWallet): Promise<string | undefined>
   /** The account's display tag; a nameless account shows its address. */
   tag(): string | undefined
   endpointScope?(): string | undefined
@@ -301,10 +301,10 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
 }
 
 export interface PreviousAccountHistoryDeps {
-  wallet: Service<ObsidionWallet>
-  account: Service<ObsidionAccount>
+  wallet: Service<ZkMoneyWallet>
+  account: Service<ZkMoneyAccount>
   /** One scan of the account's deposit addresses, with no claim; answers whether it read all. */
-  read(wallet: ObsidionWallet): Promise<boolean>
+  read(wallet: ZkMoneyWallet): Promise<boolean>
 }
 
 /**
@@ -326,10 +326,10 @@ export function previousAccountHistory(deps: PreviousAccountHistoryDeps): Task {
 }
 
 export interface PreviousAccountFindDeps {
-  wallet: Service<ObsidionWallet>
-  account: Service<ObsidionAccount>
+  wallet: Service<ZkMoneyWallet>
+  account: Service<ZkMoneyAccount>
   /** Finds the account from the session's keys and record, and saves it for the feed and bell. */
-  find(wallet: ObsidionWallet): Promise<unknown>
+  find(wallet: ZkMoneyWallet): Promise<unknown>
 }
 
 /**

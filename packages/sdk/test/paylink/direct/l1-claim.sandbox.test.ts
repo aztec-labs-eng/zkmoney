@@ -43,7 +43,7 @@ import {
 } from "../../utils/paylink/paylinkL1Claim.js"
 import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { PaylinkService, type PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
@@ -53,7 +53,7 @@ const AMOUNT = 10n ** 18n
 
 describe("PaylinkDirect: claim_to_l1", () => {
   let sandbox: OxideTokenSandbox
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let senderAccount: BaseAccount
   let recipientAccount: BaseAccount
   let contractService: ContractService
@@ -61,7 +61,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
-  let receiverWallet: ObsidionWalletTest
+  let receiverWallet: ZkMoneyWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
   let resolveSpendMetadata: SpendMetadataResolver

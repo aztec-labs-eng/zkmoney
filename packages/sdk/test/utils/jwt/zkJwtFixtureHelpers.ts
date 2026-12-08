@@ -13,7 +13,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import type { ContractService } from "../../../src/index.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 import type { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 
 const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
@@ -78,7 +78,7 @@ export function toZkProofClaimInput(fixture: ZkJwtFixture): {
 export async function registerFixtureRegistryEntries(params: {
   registryServer: OidcKeyRegistryServer
   contractService: ContractService
-  wallet: ObsidionWalletTest
+  wallet: ZkMoneyWalletTest
   oidcKeyRegistryAddress: AztecAddress
   registryArtifact: ContractArtifact
   deployerAccount: BaseAccount

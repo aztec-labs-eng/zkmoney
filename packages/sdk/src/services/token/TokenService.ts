@@ -21,7 +21,7 @@ import {
   preauthorizedBatch,
   registerSponsorFpc,
 } from "../claimFpc/claimSponsor.js"
-import { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
+import { ZkMoneyAccount } from "../../wallet/alpha/account/ZkMoneyAccount.js"
 import {
   DEFAULT_CONTRACTS,
   OxideTokenContract,
@@ -31,7 +31,7 @@ import {
 } from "@zkmoney/contracts"
 import { emptyTransferMeta } from "@zkmoney/core/constants"
 import { bestEffort, WalletError } from "@zkmoney/core/errors"
-import type { ObsidionWallet, TxHashCallback } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet, TxHashCallback } from "../../wallet/ZkMoneyWallet.js"
 import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
   DepositSpendMetadataResolver,
@@ -63,7 +63,7 @@ function sponsoredTransferOp(
 
 /** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
 export interface SponsoredExitPlanOptions {
-  userAccount?: ObsidionAccount
+  userAccount?: ZkMoneyAccount
   useRawAmount?: boolean
   withdrawal: WithdrawalOptions
   /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
@@ -122,7 +122,7 @@ export class TokenService extends ServiceContractBase {
   private relayerSenderAddress?: AztecAddress
 
   private constructor(
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     public account: Account,
     teeSigner?: RegisteredTeeSigner,
   ) {
@@ -132,7 +132,7 @@ export class TokenService extends ServiceContractBase {
   }
 
   public static async create(
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     account: Account,
     contractAddress?: AztecAddress,
     teeSigner?: RegisteredTeeSigner,
@@ -344,7 +344,7 @@ export class TokenService extends ServiceContractBase {
   /**
    * Metadata for deposits the batch may spend: the
    * caller's explicit resolver, else one derived from the user's
-   * ObsidionAccount. Undefined for fixture accounts — a batch that then
+   * ZkMoneyAccount. Undefined for fixture accounts — a batch that then
    * consumes a claim fails with `buildTeeOperation`'s explicit error.
    */
   private async resolveDepositSpendMetadataFor(
@@ -352,7 +352,7 @@ export class TokenService extends ServiceContractBase {
     options?: { resolveDepositSpendMetadata?: DepositSpendMetadataResolver },
   ): Promise<DepositSpendMetadataResolver | undefined> {
     if (options?.resolveDepositSpendMetadata) return options.resolveDepositSpendMetadata
-    if (userAccount instanceof ObsidionAccount)
+    if (userAccount instanceof ZkMoneyAccount)
       return userAccount.makeDepositSpendMetadataResolver()
     return undefined
   }
@@ -411,13 +411,13 @@ export class TokenService extends ServiceContractBase {
       /**
        * Resolves spend metadata for each nullified note the TEE will sign
        * over. Production callers obtain this via
-       * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
+       * `ZkMoneyAccountContractManager.makeSpendMetadataResolver()`. Test
        * fixtures bind it directly to `buildSpendMetadata` from
        * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
        * `transfer` always nullifies spending notes.
        */
       resolveSpendMetadata?: SpendMetadataResolver
-      /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
+      /** Metadata for deposits this batch may spend; defaults from the ZkMoneyAccount. */
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
       /** Payment request this send fulfills; rides the `Transfer` event meta as its reference entry. */
       requestId?: string
@@ -632,13 +632,13 @@ export class TokenService extends ServiceContractBase {
       /**
        * Resolves spend metadata for each nullified note the TEE will sign
        * over. Production callers obtain this via
-       * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
+       * `ZkMoneyAccountContractManager.makeSpendMetadataResolver()`. Test
        * fixtures bind it directly to `buildSpendMetadata` from
        * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
        * `withdraw` always nullifies spending notes.
        */
       resolveSpendMetadata?: SpendMetadataResolver
-      /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
+      /** Metadata for deposits this batch may spend; defaults from the ZkMoneyAccount. */
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ) {
@@ -777,7 +777,7 @@ export class TokenService extends ServiceContractBase {
     amount: string,
     sponsor: ClaimSponsorContext,
     options?: MethodOptions<{
-      userAccount?: ObsidionAccount
+      userAccount?: ZkMoneyAccount
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
@@ -808,8 +808,8 @@ export class TokenService extends ServiceContractBase {
     await this.ensureContractsRegistered()
 
     const userAccount = options?.userAccount ?? this.account
-    if (!(userAccount instanceof ObsidionAccount)) {
-      throw new Error("sendTokenSponsored requires an ObsidionAccount user")
+    if (!(userAccount instanceof ZkMoneyAccount)) {
+      throw new Error("sendTokenSponsored requires a ZkMoneyAccount user")
     }
     const user = userAccount.getAddress()
     const paying = sponsoredAccounts(sponsor, user)
@@ -949,7 +949,7 @@ export class TokenService extends ServiceContractBase {
     amount: string,
     sponsor: ClaimSponsorContext,
     options: MethodOptions<{
-      userAccount?: ObsidionAccount
+      userAccount?: ZkMoneyAccount
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
@@ -1074,8 +1074,8 @@ export class TokenService extends ServiceContractBase {
     await this.ensureContractsRegistered()
 
     const userAccount = options.userAccount ?? this.account
-    if (!(userAccount instanceof ObsidionAccount)) {
-      throw new Error("exitToL1PrivateSponsored requires an ObsidionAccount user")
+    if (!(userAccount instanceof ZkMoneyAccount)) {
+      throw new Error("exitToL1PrivateSponsored requires a ZkMoneyAccount user")
     }
     const user = userAccount.getAddress()
     const rawAmount = options.useRawAmount ? BigInt(amount) : await this.parseAmount(amount)

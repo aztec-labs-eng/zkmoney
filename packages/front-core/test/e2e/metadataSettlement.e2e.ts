@@ -46,7 +46,7 @@ import { TokenService } from "../../../sdk/src/services/token/TokenService.js"
 import { frozenRuntimeFromSourceGeneration } from "../../../sdk/src/services/migration/sourceGenerationRuntime.js"
 import { SipaSelfResolver } from "../../../sdk/src/services/sipa/sipaSelfResolve.js"
 import { deriveStealthKey, selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
-import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -237,7 +237,7 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
       : v5Keys
       ? await createPasskeyUsers([sandbox], keys)
       : [
-          await wallet.createObsidionAccount(
+          await wallet.createZkMoneyAccount(
             Fr.random(),
             new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()),
           ),

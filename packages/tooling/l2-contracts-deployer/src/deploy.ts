@@ -614,7 +614,7 @@ function assertClaimFpcAt(resolved: AztecAddress, counterfactual: AztecAddress):
 }
 
 /**
- * Deploy the Obsidion contracts for one network + registry slot. Idempotent and resumable; safe to
+ * Deploy the zk.money contracts for one network + registry slot. Idempotent and resumable; safe to
  * re-run at any time.
  */
 export async function deployContracts(options: DeployOptions): Promise<void> {

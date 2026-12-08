@@ -1,7 +1,7 @@
 /** The keys a sponsored batch signs with, and whether they sign for an account. */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AlphaAuthProvider, ObsidionAccount } from "@zkmoney/sdk"
+import type { AlphaAuthProvider, ZkMoneyAccount } from "@zkmoney/sdk"
 import {
   collectOnboardingKeys,
   sessionOwnsAccount,
@@ -12,7 +12,7 @@ const provider = (byte: number) =>
     getPubkeys: async () => [Buffer.alloc(32, byte), Buffer.alloc(32, byte + 1)],
   } as unknown as AlphaAuthProvider)
 const accountOf = (authProvider: AlphaAuthProvider) =>
-  ({ getAuthProvider: () => authProvider } as unknown as ObsidionAccount)
+  ({ getAuthProvider: () => authProvider } as unknown as ZkMoneyAccount)
 
 /** A session whose auth holds `provider`'s keys, or none while locked. */
 const sessionWith = (authProvider?: AlphaAuthProvider) => ({

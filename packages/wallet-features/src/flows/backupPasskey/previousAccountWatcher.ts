@@ -37,8 +37,8 @@ import {
   normalizePubkeyHex,
   readSpendShape,
   type AlphaAuthProvider,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type RecoveryMetadata,
   type TokenService,
 } from "@zkmoney/sdk"
@@ -204,7 +204,7 @@ export function dustFloor(decimals: number): bigint {
 
 /** The previous account as a session found it. */
 interface Previous {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   session: PreviousAccountParts["session"]
   /** The session signer it was found under. */
   signer: AlphaAuthProvider
@@ -212,7 +212,7 @@ interface Previous {
   root: string
   address: AztecAddress
   signs: boolean
-  registered?: Promise<ObsidionAccount>
+  registered?: Promise<ZkMoneyAccount>
   tokens?: Promise<HeldToken[]>
   dust: Map<string, Promise<bigint>>
   /** Where each chunk sent from it stands, by hash and expiry. */
@@ -230,7 +230,7 @@ interface HeldToken {
 
 /** One session signer on a wallet, and the previous account it found. */
 interface Life {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   signer?: AlphaAuthProvider
   found: Promise<Previous | undefined>
 }
@@ -274,7 +274,7 @@ export class PreviousAccountWatcher {
   }
 
   /** The previous account of the session signed in on `wallet`, saved for the feed and the bell. */
-  async locate(wallet: ObsidionWallet): Promise<string | undefined> {
+  async locate(wallet: ZkMoneyWallet): Promise<string | undefined> {
     return (await (await this.current(wallet)).found)?.address.toString()
   }
 
@@ -282,7 +282,7 @@ export class PreviousAccountWatcher {
    * The previous account once registered under the session's key, so the PXE reads its events.
    * Throws when a new session takes over meanwhile: its answer comes soon, not at the next cadence.
    */
-  async registeredAddress(wallet: ObsidionWallet): Promise<string | undefined> {
+  async registeredAddress(wallet: ZkMoneyWallet): Promise<string | undefined> {
     const life = await this.current(wallet)
     const previous = await life.found
     if (!previous) return undefined
@@ -295,7 +295,7 @@ export class PreviousAccountWatcher {
    * The deposits the account was paid, recorded for Activity with nothing claimed or published;
    * answers whether the scan read all. A wallet with no previous account has nothing to read.
    */
-  async readHistory(wallet: ObsidionWallet): Promise<boolean> {
+  async readHistory(wallet: ZkMoneyWallet): Promise<boolean> {
     const life = await this.current(wallet)
     const previous = await life.found
     if (!previous) return true
@@ -308,7 +308,7 @@ export class PreviousAccountWatcher {
    * The claims pass for the account's deposit addresses, then what it holds, published with how the
    * check went. A check already running is joined.
    */
-  check(wallet: ObsidionWallet): Promise<void> {
+  check(wallet: ZkMoneyWallet): Promise<void> {
     if (this.checkRun) return this.checkRun
     const run: Promise<void> = bestEffort("balance.unread", this.claimAndRead(wallet)).then(
       (read) => {
@@ -381,7 +381,7 @@ export class PreviousAccountWatcher {
   }
 
   /** The check's claims pass, then its read. A wallet with no previous account has nothing to read. */
-  private async claimAndRead(wallet: ObsidionWallet): Promise<true> {
+  private async claimAndRead(wallet: ZkMoneyWallet): Promise<true> {
     const life = await this.current(wallet)
     const previous = await life.found
     if (!previous) return true
@@ -395,7 +395,7 @@ export class PreviousAccountWatcher {
   }
 
   /** The life of the session signed in on `wallet`; a new signer or wallet starts a new one. */
-  private async current(wallet: ObsidionWallet): Promise<Life> {
+  private async current(wallet: ZkMoneyWallet): Promise<Life> {
     const signer = (await this.parts.session.auth.sessionKeys())?.authProvider
     const life = this.life
     if (life?.wallet === wallet && life.signer === signer) return life
@@ -467,7 +467,7 @@ export class PreviousAccountWatcher {
   }
 
   /** The previous account registered under the session's key. */
-  private registered(previous: Previous): Promise<ObsidionAccount> {
+  private registered(previous: Previous): Promise<ZkMoneyAccount> {
     previous.registered ??= this.register(previous).catch((err: unknown) => {
       previous.registered = undefined
       throw err
@@ -475,7 +475,7 @@ export class PreviousAccountWatcher {
     return previous.registered
   }
 
-  private register(previous: Previous): Promise<ObsidionAccount> {
+  private register(previous: Previous): Promise<ZkMoneyAccount> {
     const { auth, page } = previous.session
     return singleKeyAccount(
       {
@@ -490,7 +490,7 @@ export class PreviousAccountWatcher {
   }
 
   /** What the account holds of each token, which syncs its notes. */
-  private async read(life: Life, previous: Previous, account: ObsidionAccount): Promise<void> {
+  private async read(life: Life, previous: Previous, account: ZkMoneyAccount): Promise<void> {
     const holdings = await Promise.all(
       (
         await tokensOf(previous)
@@ -680,7 +680,7 @@ function tokensOf(previous: Previous): Promise<HeldToken[]> {
 }
 
 /** `token`'s dust floor, read once per account. */
-function dustOf(previous: Previous, account: ObsidionAccount, token: HeldToken): Promise<bigint> {
+function dustOf(previous: Previous, account: ZkMoneyAccount, token: HeldToken): Promise<bigint> {
   const key = token.l2Token.toLowerCase()
   let dust = previous.dust.get(key)
   if (!dust) {
@@ -712,7 +712,7 @@ async function moveDeps(
   reads: PreviousAccountReads,
   parts: Pick<PreviousAccountParts, "saved" | "session" | "savingsValue">,
   previous: Previous,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   token: HeldToken,
   cap: bigint | undefined,
   watch: MoveWatch,
@@ -802,7 +802,7 @@ async function moveDeps(
 /** Where each chunk sent from the account stands, read again while a move waits on it. */
 function chunkOutcomes(
   page: WatcherPage,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
 ): Query<[string, number], TxOutcome> {
   const node = walletOutcomeNode(wallet)
   return page.query<[string, number], TxOutcome>("previousMoveOutcome", {

@@ -11,7 +11,7 @@ import {
 import { actionFailed } from "@zkmoney/wallet-features/failureCode"
 import { WalletError, isPasskeyRefusal } from "@zkmoney/core/errors"
 import { useStore } from "@zkmoney/front-core/react"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { useAnalytics } from "../../../lib/analytics"
 import {
@@ -144,7 +144,7 @@ const failure = (state: ServiceState<unknown>) =>
   state.status === "failed" ? state.error : undefined
 
 /** Unlocks the account again; resolves once it is unlocked or has failed. */
-function retryUnlock(account: Service<ObsidionAccount> | null): Promise<void> {
+function retryUnlock(account: Service<ZkMoneyAccount> | null): Promise<void> {
   if (!account) return Promise.resolve()
   return new Promise((resolve) => {
     const off = account.subscribe(() => {

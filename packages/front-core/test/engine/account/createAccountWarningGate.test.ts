@@ -4,24 +4,24 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 // The no-backup warning gate is the single fund-safety seam
 // between a declined warning and an irreversible on-chain deploy + committed
 // MSK. This test pins the ordering invariant: a security-key create must await
-// the acknowledgement, and a DECLINE must abort BEFORE createObsidionAccount /
+// the acknowledgement, and a DECLINE must abort BEFORE createZkMoneyAccount /
 // recordRecoveryMetadata / commitSecret / storeAccount run.
 // ---------------------------------------------------------------------------
 
 const order: string[] = []
 
-const obsidionAccountStub = {
+const zkMoneyAccountStub = {
   getAddress: () => ({ toString: () => "0xacct" }),
   getCompleteAddress: () => ({ toString: () => "0xcomplete" }),
 } as never
 
-const createObsidionAccountMock = vi.fn(async () => {
-  order.push("createObsidionAccount")
-  return obsidionAccountStub
+const createZkMoneyAccountMock = vi.fn(async () => {
+  order.push("createZkMoneyAccount")
+  return zkMoneyAccountStub
 })
-const obsidionWalletStub = {
-  createObsidionAccount: createObsidionAccountMock,
-  getObsidionAccountWallet: vi.fn(),
+const zkMoneyWalletStub = {
+  createZkMoneyAccount: createZkMoneyAccountMock,
+  getZkMoneyAccountWallet: vi.fn(),
   deriveAccountAddress: vi.fn(),
 }
 
@@ -54,7 +54,7 @@ function renderCreate(authService: never) {
   return (...args: Args) =>
     createAccount(
       {
-        wallet: obsidionWalletStub as never,
+        wallet: zkMoneyWalletStub as never,
         authService,
         accounts: () => ({ apply: addWebauthnAccountMock }),
       },
@@ -65,7 +65,7 @@ function renderCreate(authService: never) {
 describe("createAccount — no-backup warning gate", () => {
   beforeEach(() => {
     order.length = 0
-    createObsidionAccountMock.mockClear()
+    createZkMoneyAccountMock.mockClear()
     recordRecoveryMetadataMock.mockClear()
     commitSecretMock.mockClear()
     addWebauthnAccountMock.mockClear()
@@ -81,7 +81,7 @@ describe("createAccount — no-backup warning gate", () => {
       }),
     ).rejects.toMatchObject({ code: "account.creationCancelled" })
 
-    expect(createObsidionAccountMock).not.toHaveBeenCalled()
+    expect(createZkMoneyAccountMock).not.toHaveBeenCalled()
     expect(recordRecoveryMetadataMock).not.toHaveBeenCalled()
     expect(commitSecretMock).not.toHaveBeenCalled()
     expect(addWebauthnAccountMock).not.toHaveBeenCalled()
@@ -101,7 +101,7 @@ describe("createAccount — no-backup warning gate", () => {
 
     expect(onSecurityKeyDetected).toHaveBeenCalledTimes(1)
     // The gate strictly precedes the irreversible deploy.
-    expect(order).toEqual(["ack", "createObsidionAccount"])
+    expect(order).toEqual(["ack", "createZkMoneyAccount"])
     expect(recordRecoveryMetadataMock).toHaveBeenCalledTimes(1)
     expect(commitSecretMock).toHaveBeenCalledTimes(1)
     expect(addWebauthnAccountMock).toHaveBeenCalledTimes(1)
@@ -117,7 +117,7 @@ describe("createAccount — no-backup warning gate", () => {
     })
 
     expect(onSecurityKeyDetected).not.toHaveBeenCalled()
-    expect(createObsidionAccountMock).toHaveBeenCalledTimes(1)
+    expect(createZkMoneyAccountMock).toHaveBeenCalledTimes(1)
   })
 
   it("hands the caller's signal to the passkey creation, so abandoning it closes the prompt", async () => {

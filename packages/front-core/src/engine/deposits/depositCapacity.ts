@@ -7,7 +7,7 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { PublicClient } from "viem"
 import { bridgeByToken, bridgeUnderlying } from "@zkmoney/core/oxide"
-import { readPortalCapacity, type ObsidionWallet } from "@zkmoney/sdk"
+import { readPortalCapacity, type ZkMoneyWallet } from "@zkmoney/sdk"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import type { ChainReads } from "../../oxide/chainReads"
 import { nodeCapacityReference } from "../../oxide/portalCapacityReference"
@@ -46,7 +46,7 @@ export function depositCapacityRegistry(
     sandbox: boolean
     now: () => number
   },
-  wallet: Service<ObsidionWallet>,
+  wallet: Service<ZkMoneyWallet>,
   query: QueryFactory,
 ): PortalCapacityRegistry {
   let client: PublicClient | undefined

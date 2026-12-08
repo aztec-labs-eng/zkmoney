@@ -1,6 +1,6 @@
 # L2 contract deployer
 
-`@zkmoney/l2-contracts-deployer` deploys, seeds and funds the Obsidion L2 (Aztec) contract graph on sandbox, testnet and mainnet. It sends L1 transactions only to bridge fee juice and to check Oxide's account factory; it deploys no L1 contracts. The contract sources and artifacts live in `@zkmoney/contracts`; this package consumes them. The sandbox deploy runs through `pnpm deploy:contracts` in [`@zkmoney/sandbox-env`](../sandbox-env/README.md), which supplies the sandbox's oxide pointer and domain-owner key.
+`@zkmoney/l2-contracts-deployer` deploys, seeds and funds the zk.money L2 (Aztec) contract graph on sandbox, testnet and mainnet. It sends L1 transactions only to bridge fee juice and to check Oxide's account factory; it deploys no L1 contracts. The contract sources and artifacts live in `@zkmoney/contracts`; this package consumes them. The sandbox deploy runs through `pnpm deploy:contracts` in [`@zkmoney/sandbox-env`](../sandbox-env/README.md), which supplies the sandbox's oxide pointer and domain-owner key.
 
 ## Quick start
 
@@ -31,7 +31,7 @@ Override any of these with `--nodeUrl`, `--l1RpcUrl` or `--l1ChainId`.
 
 ## The step graph
 
-The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/aztec/deploy`) declares the whole step graph and always walks all of it — there is no per-contract scoping and no force flag. Idempotency is on-chain: every address is deterministic in (artifact, config, slot salt), so a step whose contract is already live no-ops, and changing an artifact or a config moves that contract's address and redeploys just it. On sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the `sponsorFPC` registry slot is still Obsidion's custom FPC.
+The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/aztec/deploy`) declares the whole step graph and always walks all of it — there is no per-contract scoping and no force flag. Idempotency is on-chain: every address is deterministic in (artifact, config, slot salt), so a step whose contract is already live no-ops, and changing an artifact or a config moves that contract's address and redeploys just it. On sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the `sponsorFPC` registry slot is still zk.money's custom FPC.
 
 | Step                         | What it does                                                                            |
 | ---------------------------- | --------------------------------------------------------------------------------------- |

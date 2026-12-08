@@ -3,7 +3,7 @@ import type { TxReceipt } from "@aztec-labs/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
 import type { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../wallet/ZkMoneyWallet.js"
 import type { SendInteractionOptions, TxSendResultMined } from "@aztec-labs/aztec.js/contracts"
 import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Gas, GasFees, GasSettings } from "@aztec-labs/stdlib/gas"
@@ -86,14 +86,14 @@ export const processBatch = async <T, R>(
 }
 
 /** Per wallet: a handle sends through the wallet, and so the node, it is bound to. */
-const feeJuiceContracts = new WeakMap<ObsidionWallet, FeeJuiceContract>()
+const feeJuiceContracts = new WeakMap<ZkMoneyWallet, FeeJuiceContract>()
 
 // `null` means intentionally omit an external fee payer and let the account pay
 // with its existing fee juice balance.
 export type EmptyTxFeePaymentMethod = FeePaymentMethod | null
 
 export const sendEmptyTx = async (
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   account: Account,
   feePaymentMethod?: EmptyTxFeePaymentMethod,
 ): Promise<TxSendResultMined<TxReceipt>> => {
@@ -131,7 +131,7 @@ export const sendEmptyTx = async (
 }
 
 export const sendEmptyTxs = async (
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   account: Account,
   count: number,
   feePaymentMethod?: EmptyTxFeePaymentMethod,
@@ -214,7 +214,7 @@ export async function warpSandboxTimeTo(
 }
 
 /** The L2 anchor day the FPC checks freshness against — chain time, never the browser clock. */
-export async function chainEpochDay(wallet: ObsidionWallet): Promise<number> {
+export async function chainEpochDay(wallet: ZkMoneyWallet): Promise<number> {
   const block = await wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
   return epochDay(block.header.globalVariables.timestamp)

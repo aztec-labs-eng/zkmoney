@@ -13,7 +13,7 @@ import {
 } from "@zkmoney/front-core/headless"
 import {
   readSpendShape,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type OxideTokenContract,
   type SpendShape,
 } from "@zkmoney/sdk"
@@ -83,7 +83,7 @@ export interface MoveBalance {
  */
 export const spendShapes =
   (
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     owner: AztecAddress,
     tokenOf: (token: string) => Promise<OxideTokenContract>,
     read = readSpendShape,

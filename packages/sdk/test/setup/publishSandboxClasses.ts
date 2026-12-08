@@ -1,10 +1,6 @@
 import { publishContractClass } from "@aztec-labs/aztec.js/deployment"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
-import {
-  DEFAULT_CONTRACTS,
-  getHardcodedArtifact,
-  getBroadcasterArtifact,
-} from "@zkmoney/contracts"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact, getBroadcasterArtifact } from "@zkmoney/contracts"
 import { getClaimFPCArtifact } from "../utils/claimFpc/claimFpcFixture.js"
 import { getTokenArtifact, setupTest } from "../utils/helper.js"
 

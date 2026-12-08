@@ -39,7 +39,7 @@ import {
   pageSpeedupEstimator,
 } from "@zkmoney/front-core"
 import type { Pace } from "@zkmoney/core/cadence"
-import { createNode, Network, TokenService, type ObsidionWallet } from "@zkmoney/sdk"
+import { createNode, Network, TokenService, type ZkMoneyWallet } from "@zkmoney/sdk"
 import { sessionTasks } from "@zkmoney/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
@@ -512,7 +512,7 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
             sipaProcessingObserver: page.sipaProcessingObserver,
             signIn: {
               storageId: namespace.id,
-              auth: (ready: ObsidionWallet) =>
+              auth: (ready: ZkMoneyWallet) =>
                 walletAuth(page.auth, ready, () => accountsOfSession(page.current)),
               createToken: (wallet, account) => TokenService.create(wallet, account),
               handoff,

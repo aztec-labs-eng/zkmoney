@@ -65,7 +65,7 @@ import { actionFailed, failureCode } from "../../failureCode"
 import { bestEffort, bestEffortSync, isPasskeyRefusal } from "@zkmoney/core/errors"
 import { Network } from "@zkmoney/core/constants"
 import type { NameClaimResponse } from "@zkmoney/core/types"
-import { BackupCredentialIdLengthError, type ObsidionAccount } from "@zkmoney/sdk"
+import { BackupCredentialIdLengthError, type ZkMoneyAccount } from "@zkmoney/sdk"
 import { afterGate, type SpeedDecision } from "../../paylink/registrationSpeed"
 import {
   expectsEarned,
@@ -210,7 +210,7 @@ export interface SignupBackupFront {
     /** The payment link a ticket signup is bound to. */
     ticketId?: string
     signal: AbortSignal
-  }): Promise<{ account: ObsidionAccount; session: SignupSession; passkey: SignupPasskey }>
+  }): Promise<{ account: ZkMoneyAccount; session: SignupSession; passkey: SignupPasskey }>
   /**
    * Picks a backup passkey the account already has, seals the master key to it again and moves the
    * one-key account to the set it completes, the sign-up passkey first, as `add` does.
@@ -222,7 +222,7 @@ export interface SignupBackupFront {
     /** The backup's try in this signup, from 1, shared with `add`; its report carries it. */
     attempt: number
     signal: AbortSignal
-  }): Promise<{ account: ObsidionAccount; session: SignupSession; passkey: SignupPasskey }>
+  }): Promise<{ account: ZkMoneyAccount; session: SignupSession; passkey: SignupPasskey }>
   /** A passkey this page made that no account names yet, as its creation recorded it. */
   madePasskeyOf(session: SignupSession, made: MadePasskey): SignupPasskey
   /**
@@ -249,7 +249,7 @@ export interface MadeSignupBackup {
     keys: OnboardingKeys
     tag: string
     ticketId?: string
-  }): Promise<{ account: ObsidionAccount; session: SignupSession }>
+  }): Promise<{ account: ZkMoneyAccount; session: SignupSession }>
 }
 
 /**

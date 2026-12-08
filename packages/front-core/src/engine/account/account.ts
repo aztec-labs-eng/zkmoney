@@ -3,8 +3,8 @@ import {
   AUTH_TYPE,
   type AlphaAuthService,
   type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import type { AccountState, WebAuthnData } from "../../types"
 import type { Database, Write } from "../store/database"
@@ -16,18 +16,18 @@ import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import { migrateAccount } from "../../storageMigrations/account"
 
 export interface AccountDeps {
-  wallet: Service<ObsidionWallet>
+  wallet: Service<ZkMoneyWallet>
   /** The unlock derives the account's address through it. */
   contractService: Service<ContractService>
   accounts: Pick<AccountRecord, "get">
-  auth(wallet: ObsidionWallet): AlphaAuthService
+  auth(wallet: ZkMoneyWallet): AlphaAuthService
   /** The account a sign-in just built: the unlock returns it. */
-  handoff?: ObsidionAccount
+  handoff?: ZkMoneyAccount
 }
 
-export interface AccountService extends Service<ObsidionAccount> {
+export interface AccountService extends Service<ZkMoneyAccount> {
   /** Installs the account a sign-in built in place of the unlocked one. */
-  handOff(account: ObsidionAccount): void
+  handOff(account: ZkMoneyAccount): void
 }
 
 /**
@@ -43,7 +43,7 @@ export function openAccount(deps: AccountDeps): AccountService {
   )
   const state = derived(
     [unlocked, handed],
-    (s, account): ServiceState<ObsidionAccount> =>
+    (s, account): ServiceState<ZkMoneyAccount> =>
       account
         ? { status: "ready", value: account }
         : s.status === "ready"
@@ -62,7 +62,7 @@ export function openAccount(deps: AccountDeps): AccountService {
   }
 }
 
-async function unlock(wallet: ObsidionWallet, deps: AccountDeps) {
+async function unlock(wallet: ZkMoneyWallet, deps: AccountDeps) {
   const stored = await deps.accounts.get()
   if (!stored) return undefined
   const service = deps.auth(wallet)
@@ -71,7 +71,7 @@ async function unlock(wallet: ObsidionWallet, deps: AccountDeps) {
   const secretKey = await service.getSecretKey()
   if (!secretKey) throw new WalletError("account.unlockFailed")
 
-  return wallet.getObsidionAccountWallet(secretKey, authProvider, {
+  return wallet.getZkMoneyAccountWallet(secretKey, authProvider, {
     completeAddress: await CompleteAddress.fromString(stored.completeAddress),
     register: true,
   })

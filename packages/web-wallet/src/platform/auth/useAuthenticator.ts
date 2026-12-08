@@ -16,7 +16,7 @@ import {
   type PasskeyCeremony,
   type TabRequestSink,
 } from "@zkmoney/passkey-web"
-import { AUTH_TYPE, type ObsidionWallet } from "@zkmoney/sdk"
+import { AUTH_TYPE, type ZkMoneyWallet } from "@zkmoney/sdk"
 import { writeDeviceKeys } from "../storage/deviceKeys"
 import { ceremonyClock } from "./ceremonyClock"
 import {
@@ -125,7 +125,7 @@ async function readStoredAccount(accounts: AccountsOf): Promise<StoredAccountSna
  */
 export function walletAuth(
   service: WebAlphaAuthService,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   accounts: AccountsOf,
 ): WebAlphaAuthService {
   service.setAddressDeriver(async (msk, passkeys) =>
@@ -141,7 +141,7 @@ export function walletAuth(
 /** Hands the page's wallet to the auth service once it is up, whichever session the page runs. */
 export function bindWalletAuth(
   service: WebAlphaAuthService,
-  wallet: Service<ObsidionWallet>,
+  wallet: Service<ZkMoneyWallet>,
   accounts: AccountsOf,
 ): void {
   const bind = () => {

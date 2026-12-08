@@ -29,9 +29,9 @@ import {
   claimFpcSponsoredFee,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
+import type { ZkMoneyAccount } from "../../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import type { EcdsaK256AlphaAuthProvider } from "../../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT } from "../../utils/index.js"
 import {
   linkAnnounceInteraction,
@@ -60,7 +60,7 @@ import {
 } from "./suite.js"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let token: TestTokenContract
   let fpc: ClaimFPCFixture
   let fpcContract: ClaimFPCContract
@@ -86,13 +86,13 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   }, TIMEOUT)
 
   describe("registration-gated rail", () => {
-    let msgUser: ObsidionAccount
+    let msgUser: ZkMoneyAccount
     let msgProvider: EcdsaK256AlphaAuthProvider
     let msgSecret: Fr
     let msgRegistrant: TestRegistrant
     let msgLeafIndex: bigint
 
-    const sendOptsFor = (account: ObsidionAccount, rail: ClaimFpcRailPolicy, flavor?: string) => ({
+    const sendOptsFor = (account: ZkMoneyAccount, rail: ClaimFpcRailPolicy, flavor?: string) => ({
       from: NO_FROM,
       sendMessagesAs: account.getAddress(),
       additionalScopes: [account.getAddress()],
@@ -300,7 +300,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         // repeat on either rail fails, even for another L2 address.
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
-        const subscribe = async (rail: ClaimFpcRailPolicy, account: ObsidionAccount) =>
+        const subscribe = async (rail: ClaimFpcRailPolicy, account: ZkMoneyAccount) =>
           wallet.sendTx(
             await buildClaimSubscribePayload({
               fpcAddress: fpc.fpcAddress,
@@ -474,13 +474,13 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         // The phone-in-the-ocean case. The note delivers `onchain_unconstrained`, and the rail's
         // witnesses re-derive from the master secret and chain data, so a wallet rebuilt from them
         // keeps its subscription without needing the message again.
-        const freshWallet = await ObsidionWalletTest.create(
+        const freshWallet = await ZkMoneyWalletTest.create(
           wallet.node,
           { dataDirectory: `pxe-registration-resync-${Date.now()}` },
           undefined,
           { contractService: ownContractService },
         )
-        const restored = await freshWallet.createObsidionAccount(msgSecret, msgProvider)
+        const restored = await freshWallet.createZkMoneyAccount(msgSecret, msgProvider)
         expect(restored.getAddress().toString()).toBe(msgUser.getAddress().toString())
         await freshWallet.registerContract(
           (await wallet.node.getContract(fpc.fpcAddress))!,

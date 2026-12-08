@@ -147,14 +147,14 @@ export async function freshBrowserWithPasskey(manager: "icloud" | "gpm" = "iclou
   h.service = serviceOver(ceremony)
   openTestSession({ auth: h.service })
   ceremony.asserts.length = 0
-  const createObsidionAccount = vi.fn(async () => account)
+  const createZkMoneyAccount = vi.fn(async () => account)
   // Only the passkey's own master key AND its own signing key derive the account.
   const deriveAccountAddress = vi.fn(async (msk: Fr, [pubkeyHex]: readonly string[]) => ({
     toString: () =>
       msk.equals(created.secretKey) && pubkeyHex === created.pubkey ? ADDR : `0x${"bb".repeat(32)}`,
   }))
-  const wallet = { deriveAccountAddress, createObsidionAccount }
-  return { ceremony, created, wallet, createObsidionAccount, deriveAccountAddress }
+  const wallet = { deriveAccountAddress, createZkMoneyAccount }
+  return { ceremony, created, wallet, createZkMoneyAccount, deriveAccountAddress }
 }
 
 const store = new Map<string, string>()

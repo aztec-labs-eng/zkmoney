@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { BroadcastJobOf } from "@zkmoney/front-core"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import {
   rotationExecutor,
   type ExecutorSession,
@@ -31,7 +31,7 @@ async function landing(
 ) {
   const backupRotations = testRotations()
   await backupRotations.put(record)
-  const wallet = { node: { getTxReceipt: async () => receipt } } as unknown as ObsidionWallet
+  const wallet = { node: { getTxReceipt: async () => receipt } } as unknown as ZkMoneyWallet
   const session = { backupRotations, page: { now: () => 1_000 } } as unknown as ExecutorSession
   return { executor: rotationExecutor(wallet, session), backupRotations }
 }

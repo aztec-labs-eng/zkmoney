@@ -139,7 +139,7 @@ beforeEach(async () => {
   Object.assign(open, {
     wallet: fixed("wallet", {
       node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
-      createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => ONE_KEY }) }),
+      createZkMoneyAccount: async () => ({ getAddress: () => ({ toString: () => ONE_KEY }) }),
     }),
     contractService: fixed("contractService", {}),
     savingsReplayed: memoryStore(true).readonly,

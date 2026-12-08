@@ -304,7 +304,7 @@ jobs:
       # /svc/usage is the same-origin zkmoney-api path the CDN serves.
       - name: Deploy
         env:
-          OBSIDION_BUILD_CACHE: ${{ runner.temp }}/obsidion-build-cache
+          ZKMONEY_BUILD_CACHE: ${{ runner.temp }}/obsidion-build-cache
           NOIR_STORE: ${{ github.workspace }}/.noir-store
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
           GH_TOKEN: ${{ github.token }}

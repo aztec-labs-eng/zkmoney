@@ -12,7 +12,7 @@ import {
   backupKeyPayload,
   backupPointerEntry,
   predictAccountAddressLocally,
-  type ObsidionAccount,
+  type ZkMoneyAccount,
 } from "@zkmoney/sdk"
 import { bytesToHex, type Address } from "viem"
 import { rerootDeps, type RerootSession } from "./backupFlowDeps"
@@ -79,7 +79,7 @@ export async function saveSignupBackup(input: {
   ticketId?: string
   signal?: AbortSignal
   made: Pick<SealedSignupBackup<BackupKeyCreation>, "backup" | "owner">
-}): Promise<{ account: ObsidionAccount; session: Session }> {
+}): Promise<{ account: ZkMoneyAccount; session: Session }> {
   const { session, keys, tag, ticketId, made } = input
   const { auth, device, page } = session
   const credentialId = device.get().credentialId
@@ -116,7 +116,7 @@ export async function addSignupBackup<C extends BackupKeyCreation>(input: {
   signal: AbortSignal
   create<T>(seal: (creation: C) => Promise<T>, signal?: AbortSignal): Promise<T>
   credentialIdBytes(credentialId: string): Uint8Array
-}): Promise<{ account: ObsidionAccount; session: Session; creation: C }> {
+}): Promise<{ account: ZkMoneyAccount; session: Session; creation: C }> {
   const made = await makeSignupBackup<C>({ ...input, secretKey: input.keys.secretKey })
   const saved = await saveSignupBackup({ ...input, made })
   return { ...saved, creation: made.creation }

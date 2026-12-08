@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
 import {
-  ObsidionAccount,
+  ZkMoneyAccount,
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 
 import { singleKeyAccount, sponsorAccounts } from "../../../src/engine/sponsorship/sponsorAccounts"
@@ -22,8 +22,8 @@ const FPC = "0x" + "0f".repeat(32)
 const sponsor = { fpcAddress: { toString: () => FPC } } as never
 
 const address = (s: string) => ({ toString: () => s })
-const account = (at: string): ObsidionAccount =>
-  Object.assign(Object.create(ObsidionAccount.prototype), { getAddress: () => address(at) })
+const account = (at: string): ZkMoneyAccount =>
+  Object.assign(Object.create(ZkMoneyAccount.prototype), { getAddress: () => address(at) })
 const provider = (key: string): AlphaAuthProvider =>
   ({
     getPubkeys: async () => [
@@ -44,7 +44,7 @@ const record = (over: Record<string, unknown> = {}) => ({
 
 interface Harness {
   deps: Deps
-  acting: ObsidionAccount
+  acting: ZkMoneyAccount
   created: AlphaAuthProvider[]
   providerFor: ReturnType<typeof vi.fn>
   recordFeePayer: ReturnType<typeof vi.fn>
@@ -77,7 +77,7 @@ function harness(opts: {
   const created: AlphaAuthProvider[] = []
   const providerFor = vi.fn((p: { pubkeyHex: string }) => provider(p.pubkeyHex))
   const recordFeePayer = vi.fn(async () => {})
-  const holdsSubscription = vi.fn(async (a: ObsidionAccount) =>
+  const holdsSubscription = vi.fn(async (a: ZkMoneyAccount) =>
     (opts.subscribed ?? []).includes(a.getAddress().toString()),
   )
   let sessionSigner = opts.sessionKey === null ? undefined : provider(opts.sessionKey ?? KEY_A)
@@ -100,7 +100,7 @@ function harness(opts: {
       if (!found) throw new Error("Account not found")
       return found
     },
-    createObsidionAccount: async (_: unknown, p: AlphaAuthProvider) => {
+    createZkMoneyAccount: async (_: unknown, p: AlphaAuthProvider) => {
       created.push(p)
       const gate = registrationGate
       registrationGate = undefined
@@ -319,7 +319,7 @@ describe("singleKeyAccount", () => {
       const h = harness({ sessionKey: KEY_A })
       // The rotation registers the one-key account with the root passkey's provider directly.
       const rotation = () =>
-        (h.deps.wallet as never as ObsidionWallet).createObsidionAccount(
+        (h.deps.wallet as never as ZkMoneyWallet).createZkMoneyAccount(
           "msk" as never,
           h.deps.session.providerFor({
             credentialId: "cred-a",

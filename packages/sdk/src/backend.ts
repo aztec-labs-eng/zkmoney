@@ -1,7 +1,7 @@
 // Public Node/backend entry point. Keep backend services on this graph instead of the root SDK
 // barrel: the root intentionally includes client features such as migration and their optional
 // runtime artifacts, while server jobs should load only the capabilities they use.
-export * from "./obsidion/ObsidionWalletBackend.js"
+export * from "./wallet/ZkMoneyWalletBackend.js"
 export * from "./services/oidc/OidcKeyRegistryServer.js"
 
 export { ContractService, NodeContractServiceStorage } from "@zkmoney/contracts"

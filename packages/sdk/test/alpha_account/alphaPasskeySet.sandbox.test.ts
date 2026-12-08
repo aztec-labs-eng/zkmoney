@@ -13,15 +13,15 @@ import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { ContractService, DEFAULT_CONTRACTS } from "../../src/index.js"
-import { ObsidionAccountContractManager } from "../../src/obsidion/alpha/account/ObsidionAccountContractManager.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
+import { ZkMoneyAccountContractManager } from "../../src/wallet/alpha/account/ZkMoneyAccountContractManager.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { AlphaAuthProvider } from "../../src/wallet/alpha/auth/AlphaAuthProvider.js"
 import {
   pubkeyHexOf,
   type AlphaPasskeySet,
-} from "../../src/obsidion/alpha/account/alphaPasskeySet.js"
+} from "../../src/wallet/alpha/account/alphaPasskeySet.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 
@@ -56,7 +56,7 @@ async function twoKeys() {
   }
 }
 
-let wallet: ObsidionWalletTest
+let wallet: ZkMoneyWalletTest
 let sponsored: SponsoredFeePaymentMethod
 
 beforeAll(async () => {
@@ -74,14 +74,14 @@ afterAll(() => {
 })
 
 /** A cheap sponsored protocol call signed by the account's current provider. */
-async function sendFrom(account: ObsidionAccount) {
+async function sendFrom(account: ZkMoneyAccount) {
   const from = account.getAddress()
   await FeeJuiceContract.withWallet(wallet)
     .methods.check_balance(0n)
     .send({ from, fee: { paymentMethod: sponsored } })
 }
 
-async function isRegistered(account: ObsidionAccount) {
+async function isRegistered(account: ZkMoneyAccount) {
   const registered = await wallet.pxe.getRegisteredAccounts()
   return registered.some((a: CompleteAddress) => a.address.equals(account.getAddress()))
 }
@@ -89,7 +89,7 @@ async function isRegistered(account: ObsidionAccount) {
 /** The complete address the test wallet builds for these inputs, without registering anything. */
 async function completeAddressOf(secret: Fr, provider: AlphaAuthProvider) {
   const contractName = DEFAULT_CONTRACTS.obsidionAccountAlphaTest
-  const manager = await ObsidionAccountContractManager.create(
+  const manager = await ZkMoneyAccountContractManager.create(
     secret,
     await provider.getPasskeySet(),
     {
@@ -111,7 +111,7 @@ describe("the address binds the master key and the passkey set", () => {
       const pubkeyHex = await pubkeyHexOf(provider)
       const otherKey = await pubkeyHexOf(new EcdsaK256AlphaAuthProvider(randomSigningKey()))
 
-      const account = await wallet.createObsidionAccount(secret, provider)
+      const account = await wallet.createZkMoneyAccount(secret, provider)
       const derived = await wallet.deriveAccountAddress(secret, [pubkeyHex])
       expect(derived.equals(account.getAddress())).toBe(true)
       expect((await account.getPasskeySet()).keys).toEqual([pubkeyHex])
@@ -149,20 +149,20 @@ describe("the address binds the master key and the passkey set", () => {
       const secret = Fr.random()
       const signingKey = randomSigningKey()
       const provider = new EcdsaK256AlphaAuthProvider(signingKey)
-      const account = await wallet.createObsidionAccount(secret, provider)
+      const account = await wallet.createZkMoneyAccount(secret, provider)
       const stored = account.getCompleteAddress()
 
-      const restored = await wallet.getObsidionAccountWallet(secret, provider, {
+      const restored = await wallet.getZkMoneyAccountWallet(secret, provider, {
         completeAddress: stored,
       })
       expect(restored.getAddress().equals(stored.address)).toBe(true)
 
       const otherProvider = new EcdsaK256AlphaAuthProvider(randomSigningKey())
       await expect(
-        wallet.getObsidionAccountWallet(secret, otherProvider, { completeAddress: stored }),
+        wallet.getZkMoneyAccountWallet(secret, otherProvider, { completeAddress: stored }),
       ).rejects.toThrow(/re-onboarding/)
       await expect(
-        wallet.getObsidionAccountWallet(Fr.random(), provider, { completeAddress: stored }),
+        wallet.getZkMoneyAccountWallet(Fr.random(), provider, { completeAddress: stored }),
       ).rejects.toThrow(/re-onboarding/)
 
       // The same key over a wider set is another account.
@@ -170,20 +170,20 @@ describe("the address binds the master key and the passkey set", () => {
       const other = await pubkeyHexOf(otherProvider)
       const widened = new EcdsaK256AlphaAuthProvider(signingKey, [own, other])
       await expect(
-        wallet.getObsidionAccountWallet(secret, widened, { completeAddress: stored }),
+        wallet.getZkMoneyAccountWallet(secret, widened, { completeAddress: stored }),
       ).rejects.toThrow(/re-onboarding/)
 
       // The whole preimage must match, not only the address: stale public keys behind the right
       // address would feed encryption and spend metadata. `CompleteAddress.create` refuses such a
       // preimage, so the tampered one is built around it.
-      const another = await wallet.createObsidionAccount(Fr.random(), provider)
+      const another = await wallet.createZkMoneyAccount(Fr.random(), provider)
       const tampered: CompleteAddress = Object.assign(Object.create(CompleteAddress.prototype), {
         address: stored.address,
         publicKeys: another.getCompleteAddress().publicKeys,
         partialAddress: stored.partialAddress,
       })
       await expect(
-        wallet.getObsidionAccountWallet(secret, provider, { completeAddress: tampered }),
+        wallet.getZkMoneyAccountWallet(secret, provider, { completeAddress: tampered }),
       ).rejects.toThrow(/re-onboarding/)
     },
     TIMEOUT,
@@ -208,13 +208,13 @@ describe("the address binds the master key and the passkey set", () => {
         },
       )
 
-      const buildA = wallet.getObsidionAccountWallet(secretA, providerA, { register: true })
+      const buildA = wallet.getZkMoneyAccountWallet(secretA, providerA, { register: true })
       const storedA = await completeAddressOf(secretA, providerA)
-      const sameInputs = wallet.getObsidionAccountWallet(secretA, providerA, { register: true })
+      const sameInputs = wallet.getZkMoneyAccountWallet(secretA, providerA, { register: true })
       await expect(
-        wallet.getObsidionAccountWallet(secretB, providerB, { completeAddress: storedA }),
+        wallet.getZkMoneyAccountWallet(secretB, providerB, { completeAddress: storedA }),
       ).rejects.toThrow(/re-onboarding/)
-      const accountB = await wallet.getObsidionAccountWallet(secretB, providerB, { register: true })
+      const accountB = await wallet.getZkMoneyAccountWallet(secretB, providerB, { register: true })
 
       releaseA()
       const accountA = await buildA
@@ -222,7 +222,7 @@ describe("the address binds the master key and the passkey set", () => {
       expect(accountA.getAddress().equals(accountB.getAddress())).toBe(false)
       expect(accountA.getAddress().equals(storedA.address)).toBe(true)
 
-      const again = await wallet.getObsidionAccountWallet(secretA, providerA, { register: true })
+      const again = await wallet.getZkMoneyAccountWallet(secretA, providerA, { register: true })
       expect(again).toBe(accountA)
     },
     TIMEOUT,
@@ -238,11 +238,11 @@ describe("one account per address; the newest request's provider signs", () => {
       const a = providerA()
       const b = providerB()
 
-      const account = await wallet.createObsidionAccount(secret, a)
+      const account = await wallet.createZkMoneyAccount(secret, a)
       expect(account.getAuthProvider()).toBe(a)
       await sendFrom(account)
 
-      const viaB = await wallet.getObsidionAccountWallet(secret, b, {})
+      const viaB = await wallet.getZkMoneyAccountWallet(secret, b, {})
       expect(viaB).toBe(account)
       expect(account.getAuthProvider()).toBe(b)
       expect(await wallet.getAccountFromAddress(account.getAddress())).toBe(account)
@@ -261,8 +261,8 @@ describe("one account per address; the newest request's provider signs", () => {
       const signedByFirst = vi.spyOn(first, "createAuthWit")
       const signedBySecond = vi.spyOn(second, "createAuthWit")
 
-      const account = await wallet.createObsidionAccount(secret, first)
-      const again = await wallet.createObsidionAccount(secret, second)
+      const account = await wallet.createZkMoneyAccount(secret, first)
+      const again = await wallet.createZkMoneyAccount(secret, second)
       expect(again).toBe(account)
       expect(account.getAuthProvider()).toBe(second)
 
@@ -282,8 +282,8 @@ describe("one account per address; the newest request's provider signs", () => {
         const { providerB, keyA, hexA, hexB } = await twoKeys()
         const a = new StalledProvider(keyA, [hexA, hexB])
         const b = providerB()
-        const requestA = wallet.createObsidionAccount(secret, a)
-        const requestB = wallet.createObsidionAccount(secret, b)
+        const requestA = wallet.createZkMoneyAccount(secret, a)
+        const requestB = wallet.createZkMoneyAccount(secret, b)
         const account = await requestB
         a.release()
         await expect(requestA).rejects.toThrow(/stale request/)
@@ -311,16 +311,16 @@ describe("one account per address; the newest request's provider signs", () => {
             return original.apply(this, args)
           })
 
-        const requestA = wallet.createObsidionAccount(secret, a)
-        const requestB = wallet.createObsidionAccount(secret, b)
+        const requestA = wallet.createZkMoneyAccount(secret, a)
+        const requestB = wallet.createZkMoneyAccount(secret, b)
         a.release()
         await started
         // B looks the pending build up right after its manager resolves, before the registration
         // released below can finish.
         let managerBuilt!: () => void
         const joined = new Promise<void>((resolve) => (managerBuilt = resolve))
-        const create = ObsidionAccountContractManager.create.bind(ObsidionAccountContractManager)
-        vi.spyOn(ObsidionAccountContractManager, "create").mockImplementationOnce(
+        const create = ZkMoneyAccountContractManager.create.bind(ZkMoneyAccountContractManager)
+        vi.spyOn(ZkMoneyAccountContractManager, "create").mockImplementationOnce(
           async (...args) => {
             const manager = await create(...args)
             managerBuilt()
@@ -346,19 +346,19 @@ describe("one account per address; the newest request's provider signs", () => {
       const secret = Fr.random()
       const { providerA, keyA, hexA, hexB } = await twoKeys()
       const a = providerA()
-      const account = await wallet.createObsidionAccount(secret, a)
+      const account = await wallet.createZkMoneyAccount(secret, a)
       const stored = account.getCompleteAddress()
 
       // The same key over the one-key set is another address.
       const narrowed = new EcdsaK256AlphaAuthProvider(keyA)
       await expect(
-        wallet.getObsidionAccountWallet(secret, narrowed, { completeAddress: stored }),
+        wallet.getZkMoneyAccountWallet(secret, narrowed, { completeAddress: stored }),
       ).rejects.toThrow(/re-onboarding/)
       expect(account.getAuthProvider()).toBe(a)
 
       // A provider whose own key is outside its set never reaches the account.
       const outsider = new EcdsaK256AlphaAuthProvider(randomSigningKey(), [hexA, hexB])
-      await expect(wallet.createObsidionAccount(secret, outsider)).rejects.toThrow(
+      await expect(wallet.createZkMoneyAccount(secret, outsider)).rejects.toThrow(
         /not in its passkey set/,
       )
       expect(account.getAuthProvider()).toBe(a)
@@ -375,25 +375,25 @@ describe("one account per address; the newest request's provider signs", () => {
       const secret = Fr.random()
       const { providerA, stalledB, providerB } = await twoKeys()
       const a = providerA()
-      const account = await wallet.createObsidionAccount(secret, a)
+      const account = await wallet.createZkMoneyAccount(secret, a)
 
       const stalledCreate = stalledB()
-      const viaCreate = wallet.createObsidionAccount(secret, stalledCreate)
-      expect(await wallet.getObsidionAccountWallet(secret, a, {})).toBe(account)
+      const viaCreate = wallet.createZkMoneyAccount(secret, stalledCreate)
+      expect(await wallet.getZkMoneyAccountWallet(secret, a, {})).toBe(account)
       stalledCreate.release()
       await expect(viaCreate).rejects.toThrow(/stale request/)
       expect(account.getAuthProvider()).toBe(a)
 
       const stalledGet = stalledB()
-      const viaGet = wallet.getObsidionAccountWallet(secret, stalledGet, {})
-      expect(await wallet.createObsidionAccount(secret, a)).toBe(account)
+      const viaGet = wallet.getZkMoneyAccountWallet(secret, stalledGet, {})
+      expect(await wallet.createZkMoneyAccount(secret, a)).toBe(account)
       stalledGet.release()
       await expect(viaGet).rejects.toThrow(/stale request/)
       expect(account.getAuthProvider()).toBe(a)
 
       // A fresh request for B is newer than everything applied and installs B.
       const b = providerB()
-      expect(await wallet.getObsidionAccountWallet(secret, b, {})).toBe(account)
+      expect(await wallet.getZkMoneyAccountWallet(secret, b, {})).toBe(account)
       expect(account.getAuthProvider()).toBe(b)
     },
     TIMEOUT,
@@ -412,8 +412,8 @@ describe("registration", () => {
         .spyOn(ContractService.prototype, "registerUserAccount")
         .mockRejectedValueOnce(new Error("pxe unavailable"))
 
-      const requestOlder = wallet.createObsidionAccount(secret, older)
-      await expect(wallet.createObsidionAccount(secret, newer)).rejects.toThrow(/pxe unavailable/)
+      const requestOlder = wallet.createZkMoneyAccount(secret, older)
+      await expect(wallet.createZkMoneyAccount(secret, newer)).rejects.toThrow(/pxe unavailable/)
       older.release()
       const account = await requestOlder
       expect(account.getAuthProvider()).toBe(older)
@@ -432,8 +432,8 @@ describe("registration", () => {
       const stalled = stalledB()
       const a = providerA()
 
-      const requestStalled = wallet.createObsidionAccount(secret, stalled)
-      const plain = await wallet.getObsidionAccountWallet(secret, a, { register: false })
+      const requestStalled = wallet.createZkMoneyAccount(secret, stalled)
+      const plain = await wallet.getZkMoneyAccountWallet(secret, a, { register: false })
       expect(await isRegistered(plain)).toBe(false)
       stalled.release()
       await expect(requestStalled).rejects.toThrow(/stale request/)
@@ -449,24 +449,24 @@ describe("registration", () => {
       const registrations = vi.spyOn(ContractService.prototype, "registerUserAccount")
       const { providerA } = await twoKeys()
 
-      // register: false, then createObsidionAccount.
+      // register: false, then createZkMoneyAccount.
       const secret1 = Fr.random()
       const a1 = providerA()
-      const built1 = await wallet.getObsidionAccountWallet(secret1, a1, { register: false })
+      const built1 = await wallet.getZkMoneyAccountWallet(secret1, a1, { register: false })
       expect(await isRegistered(built1)).toBe(false)
       expect(registrations).not.toHaveBeenCalled()
-      expect(await wallet.createObsidionAccount(secret1, a1)).toBe(built1)
+      expect(await wallet.createZkMoneyAccount(secret1, a1)).toBe(built1)
       expect(await isRegistered(built1)).toBe(true)
       expect(registrations).toHaveBeenCalledTimes(1)
-      expect(await wallet.createObsidionAccount(secret1, a1)).toBe(built1)
+      expect(await wallet.createZkMoneyAccount(secret1, a1)).toBe(built1)
       expect(registrations).toHaveBeenCalledTimes(1)
 
       // register: false, then register: true.
       const secret2 = Fr.random()
       const a2 = providerA()
-      const built2 = await wallet.getObsidionAccountWallet(secret2, a2, { register: false })
+      const built2 = await wallet.getZkMoneyAccountWallet(secret2, a2, { register: false })
       expect(await isRegistered(built2)).toBe(false)
-      expect(await wallet.getObsidionAccountWallet(secret2, a2, { register: true })).toBe(built2)
+      expect(await wallet.getZkMoneyAccountWallet(secret2, a2, { register: true })).toBe(built2)
       expect(await isRegistered(built2)).toBe(true)
       expect(registrations).toHaveBeenCalledTimes(2)
 
@@ -474,9 +474,9 @@ describe("registration", () => {
       const secret3 = Fr.random()
       const a3 = providerA()
       const [plain, created, registering] = await Promise.all([
-        wallet.getObsidionAccountWallet(secret3, a3, { register: false }),
-        wallet.createObsidionAccount(secret3, a3),
-        wallet.getObsidionAccountWallet(secret3, a3, { register: true }),
+        wallet.getZkMoneyAccountWallet(secret3, a3, { register: false }),
+        wallet.createZkMoneyAccount(secret3, a3),
+        wallet.getZkMoneyAccountWallet(secret3, a3, { register: true }),
       ])
       expect(created).toBe(plain)
       expect(registering).toBe(plain)
@@ -496,8 +496,8 @@ describe("registration", () => {
         .spyOn(ContractService.prototype, "registerUserAccount")
         .mockRejectedValueOnce(new Error("pxe unavailable"))
 
-      await expect(wallet.createObsidionAccount(secret, a)).rejects.toThrow(/pxe unavailable/)
-      const account = await wallet.createObsidionAccount(secret, a)
+      await expect(wallet.createZkMoneyAccount(secret, a)).rejects.toThrow(/pxe unavailable/)
+      const account = await wallet.createZkMoneyAccount(secret, a)
       expect(await isRegistered(account)).toBe(true)
       expect(registrations).toHaveBeenCalledTimes(2)
       await sendFrom(account)

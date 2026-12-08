@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AUTH_TYPE,
   type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import {
   openAccount,
@@ -21,7 +21,7 @@ import { fakeClock, flush, later } from "../taskTable"
 const STORED = "0x" + "11".repeat(288)
 const PARSED = {} as CompleteAddress
 
-const built = {} as ObsidionAccount
+const built = {} as ZkMoneyAccount
 
 function setup(o: { stored?: Partial<AccountState> | null; key?: boolean } = {}) {
   const stored =
@@ -32,7 +32,7 @@ function setup(o: { stored?: Partial<AccountState> | null; key?: boolean } = {})
     getAuthProvider: vi.fn(async () => ({})),
     getSecretKey: vi.fn(async () => (key ? { secret: true } : undefined)),
   }
-  const wallet = { getObsidionAccountWallet: vi.fn(async () => built) }
+  const wallet = { getZkMoneyAccountWallet: vi.fn(async () => built) }
   return {
     accounts,
     service,
@@ -52,11 +52,11 @@ describe("openAccount", () => {
 
   it("unlocks once a late wallet arrives", async () => {
     const { wallet, deps } = setup()
-    const late = later<ObsidionWallet>("wallet")
+    const late = later<ZkMoneyWallet>("wallet")
     const account = openAccount({ ...deps, wallet: late.service })
     await flush()
     expect(account.get().status).toBe("pending")
-    late.ready(wallet as unknown as ObsidionWallet)
+    late.ready(wallet as unknown as ZkMoneyWallet)
     await flush()
     expect(valueOf(account)).toBe(built)
   })
@@ -71,7 +71,7 @@ describe("openAccount", () => {
     })
     await flush()
     expect(account.get().status).toBe("pending")
-    expect(wallet.getObsidionAccountWallet).not.toHaveBeenCalled()
+    expect(wallet.getZkMoneyAccountWallet).not.toHaveBeenCalled()
     late.ready({} as ContractService)
     await flush()
     expect(valueOf(account)).toBe(built)
@@ -82,9 +82,9 @@ describe("openAccount", () => {
     const account = openAccount({ ...deps, wallet: fixed("wallet", wallet as never) })
     await flush()
     expect(account.get().status).toBe("pending")
-    expect(wallet.getObsidionAccountWallet).not.toHaveBeenCalled()
+    expect(wallet.getZkMoneyAccountWallet).not.toHaveBeenCalled()
     const ready = account.ready()
-    const signedIn = {} as ObsidionAccount
+    const signedIn = {} as ZkMoneyAccount
     account.handOff(signedIn)
     expect(await ready).toBe(signedIn)
   })
@@ -110,7 +110,7 @@ describe("openAccount", () => {
     openAccount({ ...deps, wallet: fixed("wallet", wallet as never) })
     await flush()
     expect(CompleteAddress.fromString).toHaveBeenCalledWith(STORED)
-    expect(wallet.getObsidionAccountWallet).toHaveBeenCalledWith(
+    expect(wallet.getZkMoneyAccountWallet).toHaveBeenCalledWith(
       expect.anything(),
       {},
       { completeAddress: PARSED, register: true },
@@ -119,7 +119,7 @@ describe("openAccount", () => {
 
   it("returns a sign-in's account as is, and installs a later one in place", async () => {
     const { wallet, deps } = setup()
-    const handed = {} as ObsidionAccount
+    const handed = {} as ZkMoneyAccount
     const account = openAccount({
       ...deps,
       wallet: fixed("wallet", wallet as never),
@@ -127,8 +127,8 @@ describe("openAccount", () => {
     })
     await flush()
     expect(valueOf(account)).toBe(handed)
-    expect(wallet.getObsidionAccountWallet).not.toHaveBeenCalled()
-    const next = {} as ObsidionAccount
+    expect(wallet.getZkMoneyAccountWallet).not.toHaveBeenCalled()
+    const next = {} as ZkMoneyAccount
     const seen: string[] = []
     account.subscribe(() => seen.push(account.get().status))
     account.handOff(next)

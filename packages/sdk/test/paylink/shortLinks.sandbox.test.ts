@@ -19,9 +19,9 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import {
   PaylinkService,
@@ -72,7 +72,7 @@ describe("short links (e2e)", () => {
   let fpc: ClaimFPCFixture
   let openRail: ClaimFpcRailPolicy
   let voucherRail: ClaimFpcRailPolicy
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let paylinkService: PaylinkService
   const masterSecret = Fr.random()
   let params: PaylinkParams
@@ -119,7 +119,7 @@ describe("short links (e2e)", () => {
     const provider = new EcdsaK256AlphaAuthProvider(
       new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
     )
-    user = await wallet.createObsidionAccount(Fr.random(), provider)
+    user = await wallet.createZkMoneyAccount(Fr.random(), provider)
     await sandbox.fundPrivateBalance({ amount: PAYLINK_AMOUNT * 4n, recipient: user.getAddress() })
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     const accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
@@ -208,7 +208,7 @@ describe("short links (e2e)", () => {
         paylinkService.sync_note({ ...resolved!, terms: Fr.random() }),
       ).rejects.toMatchObject({ code: "paylink.termsMismatch" })
 
-      const holder = await ObsidionWalletTest.create(
+      const holder = await ZkMoneyWalletTest.create(
         sandbox.node,
         { dataDirectory: `pxe-short-${Date.now()}` },
         undefined,

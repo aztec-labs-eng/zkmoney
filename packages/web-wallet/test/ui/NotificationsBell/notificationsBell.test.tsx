@@ -9,7 +9,7 @@ import {
   type NotificationEntry,
   type Session,
 } from "@zkmoney/front-core"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { switchSession, type PageSessionDeps } from "../../../src/session/session"
 import { NotificationsBell } from "../../../src/ui/shell/NotificationsBell/NotificationsBell"
@@ -46,7 +46,7 @@ afterEach(() => {
  * Makes the namespace's Session current, booted so that its bell's list is complete. A hand-off
  * replaces an open Session whose account record failed to open.
  */
-async function current(namespace: Namespace, handoff?: ObsidionAccount): Promise<Session> {
+async function current(namespace: Namespace, handoff?: ZkMoneyAccount): Promise<Session> {
   let session!: Session
   await act(async () => {
     session = switchSession(namespace, deps, handoff)
@@ -109,7 +109,7 @@ describe("NotificationsBell", () => {
       configurable: true,
       value: { view: memoryStore({ value: undefined, loaded: true, failed: true }).readonly },
     })
-    const reopened = await current(ACCOUNT, {} as ObsidionAccount)
+    const reopened = await current(ACCOUNT, {} as ZkMoneyAccount)
     expect(reopened).not.toBe(account)
     await add(reopened, "0xa")
     expect(toast()).not.toBeNull()

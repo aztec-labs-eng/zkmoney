@@ -68,7 +68,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     )
 
   it("a named account's installed key settles the sign-in in one assertion", async () => {
-    const { ceremony, created, wallet, createObsidionAccount, deriveAccountAddress } =
+    const { ceremony, created, wallet, createZkMoneyAccount, deriveAccountAddress } =
       await freshBrowserWithPasskey()
     namesOnly(created.secretKey)
     installed(created)
@@ -87,7 +87,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(new Set(deriveAccountAddress.mock.calls.map(([, [key]]) => key))).toEqual(
       new Set([created.pubkey]),
     )
-    expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
+    expect(createZkMoneyAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
     expect(await accounts().get()).toMatchObject({
       completeAddress: `${ADDR}:complete`,
       signKeyConfig: {
@@ -97,7 +97,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
   })
 
   it("two named accounts holding the key with different sets: ambiguous before any second assertion", async () => {
-    const { ceremony, created, wallet, createObsidionAccount } = await freshBrowserWithPasskey()
+    const { ceremony, created, wallet, createZkMoneyAccount } = await freshBrowserWithPasskey()
     h.readNameOf.mockResolvedValue(NAME)
     h.getCode.mockResolvedValue("0x6080")
     h.readAuthKeys.mockImplementation(async (at: string) =>
@@ -118,13 +118,13 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     ).rejects.toMatchObject({ code: "passkey.ambiguous" })
     expect(ceremony.asserts).toHaveLength(1)
     expect(gate).toHaveBeenCalledTimes(1)
-    expect(createObsidionAccount).not.toHaveBeenCalled()
+    expect(createZkMoneyAccount).not.toHaveBeenCalled()
     expect(await accounts().get()).toBeUndefined()
     expect(held()).toBe(before)
   })
 
   it("a nameless account's installed key is not read: the second assertion recovers the same key", async () => {
-    const { ceremony, created, wallet, createObsidionAccount, deriveAccountAddress } =
+    const { ceremony, created, wallet, createZkMoneyAccount, deriveAccountAddress } =
       await freshBrowserWithPasskey()
     installed(created)
     const { gate } = gateFor()
@@ -143,7 +143,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(new Set(deriveAccountAddress.mock.calls.map(([, [key]]) => key))).toEqual(
       new Set([created.pubkey]),
     )
-    expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
+    expect(createZkMoneyAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
     expect(await accounts().get()).toMatchObject({
       completeAddress: `${ADDR}:complete`,
       signKeyConfig: {
@@ -217,10 +217,10 @@ describe("a sign-in anchored only by the master key adopts the credential's real
      */
     const committedTheAccount = async (
       created: { secretKey: Fr; pubkey: string; credentialId: string },
-      createObsidionAccount: ReturnType<typeof vi.fn>,
+      createZkMoneyAccount: ReturnType<typeof vi.fn>,
     ) => {
-      expect(createObsidionAccount).toHaveBeenCalledTimes(1)
-      expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
+      expect(createZkMoneyAccount).toHaveBeenCalledTimes(1)
+      expect(createZkMoneyAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
       expect(await accounts().get()).toMatchObject({
         completeAddress: `${ADDR}:complete`,
         signKeyConfig: { webauthnData: { pubkey: created.pubkey } },
@@ -234,39 +234,39 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       expect(committed().storageId).toBe(cachedMsk(committed())?.storageId)
     }
     const committedNothing = async (
-      createObsidionAccount: ReturnType<typeof vi.fn>,
+      createZkMoneyAccount: ReturnType<typeof vi.fn>,
       before: string,
     ) => {
-      expect(createObsidionAccount).not.toHaveBeenCalled()
+      expect(createZkMoneyAccount).not.toHaveBeenCalled()
       expect(await accounts().get()).toBeUndefined()
       expect(held()).toBe(before)
     }
 
     it("the phone over QR, mislabelled: the anchored candidate is committed, from the QR slot", async () => {
-      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn(
+      const { created, wallet, recorded, createZkMoneyAccount } = await laptopSignIn(
         "cross-device",
       )
       const result = await signIn(wallet, masterKeyOnly(created.secretKey))
       expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-      await committedTheAccount(created, createObsidionAccount)
+      await committedTheAccount(created, createZkMoneyAccount)
       expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "first" })
     })
 
     it("this Mac's own synced copy, honestly labelled: the same account, from the local slot", async () => {
-      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn("local")
+      const { created, wallet, recorded, createZkMoneyAccount } = await laptopSignIn("local")
       const result = await signIn(wallet, masterKeyOnly(created.secretKey))
       expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-      await committedTheAccount(created, createObsidionAccount)
+      await committedTheAccount(created, createZkMoneyAccount)
       expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "second" })
     })
 
     it("no anchor for either candidate commits nothing", async () => {
-      const { wallet, createObsidionAccount } = await laptopSignIn("cross-device")
+      const { wallet, createZkMoneyAccount } = await laptopSignIn("cross-device")
       const before = held()
       const absent: CandidateProbe = async () => "absent"
       const result = await signIn(wallet, [{ name: "campaign", probes: [absent] }])
       expect(result).toMatchObject({ entered: false, reason: "unknown" })
-      await committedNothing(createObsidionAccount, before)
+      await committedNothing(createZkMoneyAccount, before)
     })
 
     describe("with the retired-rollup list failed to load", () => {
@@ -282,13 +282,13 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       })
 
       it("marks a key no anchor names as unresolved on an incomplete catalog, keeping its evidence", async () => {
-        const { wallet, createObsidionAccount } = await laptopSignIn("cross-device")
+        const { wallet, createZkMoneyAccount } = await laptopSignIn("cross-device")
         const before = held()
         const absent: CandidateProbe = async () => "absent"
         const result = await signIn(wallet, [{ name: "campaign", probes: [absent] }])
         expect(result).toMatchObject({ entered: false, reason: "unknown", catalogIncomplete: true })
         expect(result).toHaveProperty("addresses")
-        await committedNothing(createObsidionAccount, before)
+        await committedNothing(createZkMoneyAccount, before)
       })
     })
 
@@ -305,22 +305,22 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       const PHONE_HINTS = ["hybrid", "security-key"]
 
       it("a held key never answers: the prompt runs, steered, and the phone's answer is committed", async () => {
-        const { ceremony, created, wallet, createObsidionAccount } = await laptopSignIn(
+        const { ceremony, created, wallet, createZkMoneyAccount } = await laptopSignIn(
           "cross-device",
         )
         await signIn(wallet, masterKeyOnly(created.secretKey))
         expect(cachedMsk(committed())).toBeTruthy()
         const asked = ceremony.assertRequests.length
-        createObsidionAccount.mockClear()
+        createZkMoneyAccount.mockClear()
         const result = await phoneSignIn(wallet, masterKeyOnly(created.secretKey))
         expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
         expect(ceremony.assertRequests.length).toBeGreaterThan(asked)
         expect(ceremony.assertRequests[asked]!.hints).toEqual(PHONE_HINTS)
-        expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
+        expect(createZkMoneyAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
       })
 
       it("a pinned sign-in names the cross-device transports and the phone's hints", async () => {
-        const { ceremony, created, wallet, createObsidionAccount } = await laptopSignIn(
+        const { ceremony, created, wallet, createZkMoneyAccount } = await laptopSignIn(
           "cross-device",
         )
         const asked = ceremony.assertRequests.length
@@ -332,11 +332,11 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         const request = ceremony.assertRequests[asked]!
         expect(request.hints).toEqual(PHONE_HINTS)
         expect(request.transports).toEqual(["hybrid", "usb", "nfc", "ble", "smart-card"])
-        await committedTheAccount(created, createObsidionAccount)
+        await committedTheAccount(created, createZkMoneyAccount)
       })
 
       it("this Mac's diverged copy answering anyway commits nothing", async () => {
-        const { ceremony, created, wallet, createObsidionAccount } = await laptopSignIn(
+        const { ceremony, created, wallet, createZkMoneyAccount } = await laptopSignIn(
           "local",
           false,
         )
@@ -346,12 +346,12 @@ describe("a sign-in anchored only by the master key adopts the credential's real
           const result = await phoneSignIn(wallet, masterKeyOnly(created.secretKey), hints)
           expect(result).toMatchObject({ entered: false, reason: "unknown" })
         }
-        await committedNothing(createObsidionAccount, before)
+        await committedNothing(createZkMoneyAccount, before)
       })
     })
 
     it("an anchor that names both candidates, or cannot answer, commits nothing", async () => {
-      const { wallet, createObsidionAccount } = await laptopSignIn("cross-device")
+      const { wallet, createZkMoneyAccount } = await laptopSignIn("cross-device")
       const before = held()
       const both: CandidateProbe = async () => "anchored"
       await expect(signIn(wallet, [{ name: "campaign", probes: [both] }])).rejects.toMatchObject({
@@ -363,7 +363,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       await expect(signIn(wallet, [{ name: "campaign", probes: [down] }])).rejects.toThrow(
         /unreachable/,
       )
-      await committedNothing(createObsidionAccount, before)
+      await committedNothing(createZkMoneyAccount, before)
     })
   })
 })

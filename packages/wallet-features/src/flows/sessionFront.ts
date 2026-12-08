@@ -107,7 +107,7 @@ import {
   PaylinkService,
   createTransferEventSource,
   encodePaylinkInline,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type TokenService,
 } from "@zkmoney/sdk"
 import type { AccountReads, AccountScan, FrontWork, SharedWork } from "./sessionTasks"
@@ -294,7 +294,7 @@ function views(
 export const broadcastGate = (
   proving: Prover,
   now: () => number,
-): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
+): Required<Pick<SipaBroadcastsDeps<ZkMoneyWallet>, "runExclusive" | "busy" | "describe">> => ({
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
   runExclusive: async (attempt) => {
@@ -969,7 +969,7 @@ export function sessionFront(
     },
   )
   const gate = broadcastGate(page.prover, page.now)
-  const broadcasts = sipaBroadcasts<ObsidionWallet>({
+  const broadcasts = sipaBroadcasts<ZkMoneyWallet>({
     ...gate,
     executors: (wallet) => ({
       rotation: rotationExecutor(wallet, session),

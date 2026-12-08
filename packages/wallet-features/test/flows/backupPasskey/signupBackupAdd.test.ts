@@ -21,7 +21,7 @@ import {
   openRecoveryPayload,
   recoveryKey,
   RecoveryEntryKind,
-  type ObsidionAccount,
+  type ZkMoneyAccount,
 } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import type { RerootSession } from "../../../src/flows/backupPasskey/backupFlowDeps"
@@ -54,7 +54,7 @@ function harness(
   const twoKey = {
     getAddress: () => ({ toString: () => TWO_KEY }),
     getCompleteAddress: () => ({ toString: () => TWO_KEY }),
-  } as unknown as ObsidionAccount
+  } as unknown as ZkMoneyAccount
   const handed = { handedOff: TWO_KEY }
   const backupCredential = base64Url(new Uint8Array(opts.credentialIdBytes ?? 32).fill(0xcc))
   const session = {
@@ -64,7 +64,7 @@ function harness(
       ready: async () => ({
         deriveAccountAddress: async (_key: Fr, set: readonly string[]) =>
           set.length === 2 ? TWO_KEY : ONE_KEY,
-        createObsidionAccount: async () => twoKey,
+        createZkMoneyAccount: async () => twoKey,
       }),
     },
     auth: {

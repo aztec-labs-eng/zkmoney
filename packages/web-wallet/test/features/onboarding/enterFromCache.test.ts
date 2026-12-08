@@ -122,7 +122,7 @@ const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly stri
 }))
 const wallet = {
   deriveAccountAddress,
-  createObsidionAccount: async (_msk: Fr, provider: { passkeys?: readonly string[] }) =>
+  createZkMoneyAccount: async (_msk: Fr, provider: { passkeys?: readonly string[] }) =>
     provider.passkeys?.includes(BACKUP) ? accountAt(NEW) : account,
 } as never
 /** An account's installed keys as the chain lists them, with its total count. */

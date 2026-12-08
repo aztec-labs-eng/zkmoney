@@ -7,14 +7,14 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TokenContract } from "@aztec-labs/noir-contracts.js/Token"
 import { TxHash, type Tx } from "@aztec-labs/stdlib/tx"
 import { beforeAll, describe, expect, it } from "vitest"
-import type { ObsidionWalletTest } from "../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../src/wallet/ZkMoneyWalletTest.js"
 import { lightWorld } from "./lightnode/snapshots.js"
 import type { World } from "./lightnode/world.js"
 import { setupTest, TIMEOUT } from "./utils/index.js"
 
 describe.skipIf(!lightWorld())("light node tx pool", () => {
   const node = () => (lightWorld() as World).node
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let from: AztecAddress
   let fee: Awaited<ReturnType<typeof setupTest>>["sponsoredFeePaymentMethod"]
   const deploy = (opts: object) =>

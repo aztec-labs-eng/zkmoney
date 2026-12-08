@@ -15,7 +15,7 @@ import { retryUntil } from "@aztec-labs/foundation/retry"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { GasSettings } from "@aztec-labs/stdlib/gas"
 import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client"
-import { getDeployAdminAccount, ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import { getDeployAdminAccount, ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
 import { ANVIL_TEST_MNEMONIC } from "@zkmoney/core/constants"
 import { createNode } from "@zkmoney/sdk"
 import { fileBootstrapClaimStore, type ChainIdentity } from "./bootstrapClaimStore.js"
@@ -112,7 +112,7 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
   }
 
   const node = createNode(options.nodeUrl, options.nodeApiKey)
-  const wallet = await ObsidionWalletBackend.create(node, { proverEnabled: !options.local })
+  const wallet = await ZkMoneyWalletBackend.create(node, { proverEnabled: !options.local })
   const admin = await getDeployAdminAccount(wallet, options.adminSecretKey)
   const l1 = options.l1FunderKey
     ? FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(

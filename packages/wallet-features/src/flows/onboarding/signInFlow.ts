@@ -36,7 +36,7 @@ import {
 } from "@zkmoney/front-core/headless"
 import { failureCode, type FailureCode } from "../../failureCode"
 import { bestEffort } from "@zkmoney/core/errors"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import { fmt } from "../../fmt"
 import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import type { AskRules } from "../../registration/registrationAsk"
@@ -232,7 +232,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   let preparing = new AbortController()
   let rowRead = new AbortController()
   /** A recovered-but-unnamed claim and its rebuilt account, threaded to the confirm step. */
-  let claimed: { claim: EnteredClaim; account: ObsidionAccount; held: () => boolean } | undefined
+  let claimed: { claim: EnteredClaim; account: ZkMoneyAccount; held: () => boolean } | undefined
   let runs = 0
 
   // This rollup's remembered rows, one per wallet; `avoid` hides the failed key's record first.
@@ -397,7 +397,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   // never reaches the wallet at all. `ours` is the attempt's ownership: a cancel while the identity
   // is saved leaves the passkey hint unwritten and navigates nowhere.
   const finish = async (
-    account: ObsidionAccount,
+    account: ZkMoneyAccount,
     entered: { handle: string; address: string },
     ours: () => boolean,
     method: LoginMethod = "chooser",

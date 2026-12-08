@@ -36,8 +36,8 @@ import {
   type ClaimFpcMeasuredTx,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import {
   NOTICEBOARD_POSTS_PER_CALL,
   noticeboardPostInteractions,
@@ -146,15 +146,15 @@ describe("ClaimFPC: recovery entries beside a SIPA publish (e2e)", () => {
   let registeredRail: ClaimFpcRailPolicy
   let resolved: SelfResolvedSipa
 
-  async function freshUser(): Promise<ObsidionAccount> {
+  async function freshUser(): Promise<ZkMoneyAccount> {
     const provider = new EcdsaK256AlphaAuthProvider(
       new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
     )
-    return sandbox.wallet.createObsidionAccount(Fr.random(), provider)
+    return sandbox.wallet.createZkMoneyAccount(Fr.random(), provider)
   }
 
   /** The publish to `user` with `routes` deploy-and-sweeps, then the `post` calls for `entries`. */
-  async function broadcastCalls(user: ObsidionAccount, routes: number, entries: RecoveryEntry[]) {
+  async function broadcastCalls(user: ZkMoneyAccount, routes: number, entries: RecoveryEntry[]) {
     const { l1Deployment, relayerWallet } = sandbox.oxideStack
     const token = l1Deployment.testToken
     const operations = Array.from({ length: routes }, () =>
@@ -194,7 +194,7 @@ describe("ClaimFPC: recovery entries beside a SIPA publish (e2e)", () => {
 
   /** Sends `payload` declaring `rail`'s gas, records it under `flavor`, and returns its gas. */
   async function send(
-    user: ObsidionAccount,
+    user: ZkMoneyAccount,
     rail: ClaimFpcRailPolicy,
     flavor: string,
     payload: ExecutionPayload,

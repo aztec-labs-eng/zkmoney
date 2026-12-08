@@ -34,7 +34,7 @@ import {
   APPLE_AUD,
 } from "../utils/index.js"
 import { STATIC_APPLE_JWKS } from "../utils/jwt/appleJwtGenerator.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import { OidcKeyRegistryService } from "../../src/services/oidc/OidcKeyRegistryService.js"
 import {
   APPLE_OIDC_ISSUER,
@@ -48,7 +48,7 @@ import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistrySe
 // pnpm test:sandbox test/oidcKeyRegistry/oidcKeyRegistry.sandbox.test.ts
 
 describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let node: AztecNode
   let contractService: ContractService
   let operatorAccount: BaseAccount

@@ -30,12 +30,12 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
 } from "../../src/index.js"
-import { readNetworkId } from "../../src/obsidion/ObsidionWallet.js"
-import type { ContractServiceFactory } from "../../src/obsidion/ObsidionWallet.js"
-import { ObsidionWalletTest, pxeDataDirectory } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
-import { WebAuthnAlphaAuthProvider } from "../../src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
-import { alphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySet.js"
+import { readNetworkId } from "../../src/wallet/ZkMoneyWallet.js"
+import type { ContractServiceFactory } from "../../src/wallet/ZkMoneyWallet.js"
+import { ZkMoneyWalletTest, pxeDataDirectory } from "../../src/wallet/ZkMoneyWalletTest.js"
+import type { AlphaAuthProvider } from "../../src/wallet/alpha/auth/AlphaAuthProvider.js"
+import { WebAuthnAlphaAuthProvider } from "../../src/wallet/alpha/auth/WebAuthnAlphaAuthProvider.js"
+import { alphaPasskeySet } from "../../src/wallet/alpha/account/alphaPasskeySet.js"
 import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
@@ -48,7 +48,7 @@ import {
 } from "../utils/wallet/softwareWebauthn.js"
 
 /** The test wallet, re-pointed at the production WebAuthn account class. */
-class ProductionAccountWallet extends ObsidionWalletTest {
+class ProductionAccountWallet extends ZkMoneyWalletTest {
   protected override getAccountContractName(): ContractName {
     return DEFAULT_CONTRACTS.obsidionAccountAlpha
   }
@@ -64,7 +64,7 @@ const ownContractService: ContractServiceFactory = (node, pxe) =>
   })
 
 async function productionWallet(label: string) {
-  // `ObsidionWalletTest.create` constructs its own class, so build the PXE here and wrap it.
+  // `ZkMoneyWalletTest.create` constructs its own class, so build the PXE here and wrap it.
   const pxeConfig = Object.assign(getPXEConfig(), {
     proverEnabled: false,
     autoSync: false,
@@ -95,7 +95,7 @@ async function committedPair() {
 
 /** A cheap sponsored protocol call through the account's `entrypoint`. */
 async function sendThrough(
-  wallet: ObsidionWalletTest,
+  wallet: ZkMoneyWalletTest,
   from: AztecAddress,
   paymentMethod: SponsoredFeePaymentMethod,
 ) {
@@ -105,7 +105,7 @@ async function sendThrough(
 
 /** `authorize_intents` as the account's own call: the outer tx rides `entrypoint_with_intent`. */
 async function authorizeThrough(
-  wallet: ObsidionWalletTest,
+  wallet: ZkMoneyWalletTest,
   from: AztecAddress,
   paymentMethod: SponsoredFeePaymentMethod,
   innerSigner: AlphaAuthProvider,
@@ -133,7 +133,7 @@ describe("ObsidionAccountAlpha validates against the committed passkey set", () 
     async () => {
       const { wallet, sponsored } = await productionWallet("entrypoint")
       const { first, second, set, provider } = await committedPair()
-      const account = await wallet.createObsidionAccount(Fr.random(), provider(first))
+      const account = await wallet.createZkMoneyAccount(Fr.random(), provider(first))
       const from = account.getAddress()
 
       await sendThrough(wallet, from, sponsored)
@@ -163,7 +163,7 @@ describe("ObsidionAccountAlpha validates against the committed passkey set", () 
 
       // A provider over a set without its own key is refused before any witness exists.
       await expect(
-        wallet.createObsidionAccount(
+        wallet.createZkMoneyAccount(
           Fr.random(),
           first.provider([second.pubkeyHex, other.pubkeyHex]),
         ),
@@ -177,7 +177,7 @@ describe("ObsidionAccountAlpha validates against the committed passkey set", () 
     async () => {
       const { wallet, sponsored } = await productionWallet("intents")
       const { first, second, provider } = await committedPair()
-      const account = await wallet.createObsidionAccount(Fr.random(), provider(first))
+      const account = await wallet.createZkMoneyAccount(Fr.random(), provider(first))
       const from = account.getAddress()
 
       await authorizeThrough(wallet, from, sponsored, provider(first))
@@ -206,11 +206,11 @@ describe("ObsidionAccountAlpha validates against the committed passkey set", () 
       const first = await productionWallet("cold-a")
       const { first: keyA, second: keyB, provider } = await committedPair()
       const secret = Fr.random()
-      const account = await first.wallet.createObsidionAccount(secret, provider(keyA))
+      const account = await first.wallet.createZkMoneyAccount(secret, provider(keyA))
       await sendThrough(first.wallet, account.getAddress(), first.sponsored)
 
       const second = await productionWallet("cold-b")
-      const rebuilt = await second.wallet.createObsidionAccount(secret, provider(keyB))
+      const rebuilt = await second.wallet.createZkMoneyAccount(secret, provider(keyB))
       expect(rebuilt.getAddress().equals(account.getAddress())).toBe(true)
       await sendThrough(second.wallet, rebuilt.getAddress(), second.sponsored)
     },

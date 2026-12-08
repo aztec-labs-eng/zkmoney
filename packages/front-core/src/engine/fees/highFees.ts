@@ -1,7 +1,7 @@
 import { Network } from "@zkmoney/core/constants"
 import { UNREAD, type QueryFactory } from "../runtime/query"
 import type { Service } from "../runtime/service"
-import { loadClaimFpcMaxFeePerGas, type ContractService, type ObsidionWallet } from "@zkmoney/sdk"
+import { loadClaimFpcMaxFeePerGas, type ContractService, type ZkMoneyWallet } from "@zkmoney/sdk"
 import type { PublicClient } from "viem"
 
 const POLL_MS = 60_000
@@ -12,7 +12,7 @@ export type HighFees = ReturnType<typeof highFees>
 export function highFees(
   query: QueryFactory,
   l1: { network: Network; publicClient: () => Pick<PublicClient, "getGasPrice"> },
-  wallet: Service<Pick<ObsidionWallet, "sponsoredFeesAboveCap">>,
+  wallet: Service<Pick<ZkMoneyWallet, "sponsoredFeesAboveCap">>,
   contractService: Service<ContractService>,
 ) {
   const needs = { wallet, contractService }

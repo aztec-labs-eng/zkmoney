@@ -1,6 +1,6 @@
 # @zkmoney/account-service
 
-Obsidion's **name-claim server** for deposit-gated registration: signs the EIP-712 `NameClaim`
+zk.money's **name-claim server** for deposit-gated registration: signs the EIP-712 `NameClaim`
 that authorizes an L1 account to claim an oxide `Registry` name, plus the operator-signed
 `SignedTerms` issued beside it that set the registration fee and minimum deposit for that name.
 

@@ -6,7 +6,7 @@ import {
   pubkeyHexOf,
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
-  type ObsidionAccount,
+  type ZkMoneyAccount,
 } from "@zkmoney/sdk"
 
 /**
@@ -16,7 +16,7 @@ import {
  * finds the same one. A session that is no longer `account`'s throws `account.sessionChanged`.
  */
 export async function rootSigner(
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   auth: SourceChainKeys,
 ): Promise<{ secretKey: Fr; root: string; provider: AlphaAuthProvider }> {
   const keys = await auth.sessionKeys()

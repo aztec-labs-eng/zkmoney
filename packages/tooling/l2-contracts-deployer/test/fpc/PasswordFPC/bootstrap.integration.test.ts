@@ -34,8 +34,8 @@ import { BatchCall } from "@aztec-labs/aztec.js/contracts"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { PasswordFPCBootstrapPaymentMethod, PasswordFPCPaymentMethod } from "@zkmoney/sdk"
-import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
-import type { ObsidionWalletTest } from "@zkmoney/sdk/test"
+import type { ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
+import type { ZkMoneyWalletTest } from "@zkmoney/sdk/test"
 import { FeeJuiceBridgeHandler } from "../../../src/fpc/FeeJuiceBridgeHandler.js"
 import {
   fileBootstrapClaimStore,
@@ -71,7 +71,7 @@ const THRESHOLD = 100n * 10n ** 18n
 const SALT = Fr.random()
 
 describe("PasswordFPC self-funded bootstrap", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let bridgeHandler: FeeJuiceBridgeHandler
   let portalManager: L1FeeJuicePortalManager
   let chain: ChainIdentity
@@ -130,7 +130,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
 
     deps = {
       node: wallet.node,
-      wallet: wallet as unknown as ObsidionWalletBackend,
+      wallet: wallet as unknown as ZkMoneyWalletBackend,
       admin: harness.deployerAccount as never,
       store: freshStore(),
       chain,
@@ -457,7 +457,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
     // The real payload plus a public call that always reverts: check_balance asserts the caller
     // holds at least the amount, and nobody holds u128 max.
     const calls = await bootstrapBatchCalls(
-      { wallet: wallet as unknown as ObsidionWalletBackend, admin: deps.admin },
+      { wallet: wallet as unknown as ZkMoneyWalletBackend, admin: deps.admin },
       failedParams,
       instance,
       {

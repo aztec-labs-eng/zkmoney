@@ -3,7 +3,7 @@
 import { createPace } from "@zkmoney/core/cadence"
 import { describe, expect, it } from "vitest"
 import { fixed, memoryStore, queries } from "@zkmoney/front-core"
-import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractService, ZkMoneyWallet } from "@zkmoney/sdk"
 import { contractAddresses } from "../../src/session/contractAddresses"
 
 const ADDRESS = "0x2a"
@@ -24,7 +24,7 @@ function world(failing: "l2" | "node") {
     l1ContractAddresses: { rollupAddress: await (failing === "node" ? answer() : ADDRESS) },
     protocolContractAddresses: {},
   })
-  const node = { getNodeInfo: nodeInfo } as unknown as ObsidionWallet["node"]
+  const node = { getNodeInfo: nodeInfo } as unknown as ZkMoneyWallet["node"]
   const query = queries({
     pace: createPace({ signalled: false }),
     visible: memoryStore(true).readonly,

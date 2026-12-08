@@ -20,10 +20,10 @@ import {
   claimFpcSponsoredFee,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 import { readClaimFpcSubscriptionNotes } from "../../../src/services/claimFpc/claimFpcSpends.js"
-import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import type { EcdsaK256AlphaAuthProvider } from "../../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT } from "../../utils/index.js"
 import {
   TEST_RAIL_REGISTERED,
@@ -53,10 +53,10 @@ import {
 } from "./suite.js"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountArtifact: ContractArtifact
   let accountWitness: ClassWitnessInput
@@ -152,7 +152,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
 
     /** A holder spends a voucher on a transfer: no gate, no note of their own. */
     async function spendVoucher(
-      holder: ObsidionAccount,
+      holder: ZkMoneyAccount,
       provider: EcdsaK256AlphaAuthProvider,
       nonce: number,
     ): Promise<void> {

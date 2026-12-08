@@ -57,10 +57,7 @@ import {
   bridgeQuoteKey,
   type BridgeInStep,
 } from "@zkmoney/wallet-features/flows/deposit/bridgeInTransition"
-import {
-  bridgeInFees,
-  selectQuote,
-} from "@zkmoney/wallet-features/flows/deposit/bridgeInQuoteView"
+import { bridgeInFees, selectQuote } from "@zkmoney/wallet-features/flows/deposit/bridgeInQuoteView"
 import { useRowTxAmountCap } from "@zkmoney/wallet-features/flows/token/useTxAmountCap"
 import { useFundingCapacity } from "@zkmoney/wallet-features/flows/deposit/useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"

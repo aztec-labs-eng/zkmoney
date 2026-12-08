@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractService } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../src/wallet/ZkMoneyWallet.js"
 import {
   ClaimFpcCatalogUnavailableError,
   bindClaimFpcCatalog,
@@ -138,7 +138,7 @@ describe("readClaimFpcIdentityCatalog", () => {
         return new Promise(() => {})
       },
     } as unknown as ContractService
-    const wallet = {} as ObsidionWallet
+    const wallet = {} as ZkMoneyWallet
     await expect(readClaimFpcIdentityCatalog(wallet, contractService)).rejects.toThrow(
       new RegExp(`${RETIRED} does not answer: no artifact for this class`),
     )

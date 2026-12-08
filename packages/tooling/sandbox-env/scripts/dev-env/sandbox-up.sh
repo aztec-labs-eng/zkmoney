@@ -13,7 +13,7 @@
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
 #      (extract oxide's pinned test contracts, codegen via the repo's @aztec-labs/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
-#   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
+#   4. zk.money sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/tooling/sandbox-env/.env) and
 #      sponsorFPC fee-juice funding (a fresh sponsorFPC starts at zero balance).
 #   5. The backend service launcher (start-servers-sandbox.sh) — deploys the
@@ -444,7 +444,7 @@ if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
 fi
 say "oxide sandbox stack OK"
 
-# ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
+# ── 4. zk.money sandbox contracts + sponsorFPC funding ──────────────────────
 if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
   say "generating ADMIN_SECRET_KEY into packages/tooling/sandbox-env/.env"
   (cd "$SANDBOX_ENV_DIR" && umask 077 && node -e "import('@aztec-labs/foundation/curves/bn254').then(m => require('fs').appendFileSync(process.argv[1], 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))" "$SANDBOX_ENV_DIR/.env")

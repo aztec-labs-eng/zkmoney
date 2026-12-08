@@ -24,7 +24,7 @@ import type {
   MigrationSendGate,
   MigrationSourceQuote,
 } from "./MetadataMigrationService.js"
-import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
+import type { ZkMoneyAccount } from "../../wallet/alpha/account/ZkMoneyAccount.js"
 import type { TokenService } from "../token/TokenService.js"
 import { buildClaimSponsorPayload } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import { claimFpcSponsoredFee } from "../../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
@@ -45,7 +45,7 @@ import {
 export interface MetadataMigrationSourceOptions
   extends Omit<MigrationDestinationContext, "node" | "recipient" | "recoveryAccount"> {
   wallet: MetadataMigrationServiceOptions["wallet"]
-  account: ObsidionAccount
+  account: ZkMoneyAccount
   /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
   source: { tuple: OxideEnvTuple; tokenService: TokenService }

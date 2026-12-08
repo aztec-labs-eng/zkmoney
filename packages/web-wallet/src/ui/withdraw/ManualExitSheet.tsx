@@ -7,7 +7,12 @@ import { Modal } from "../parts/Modal"
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
-import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@zkmoney/design-system"
+import {
+  DoubleCheckIcon,
+  PrimaryGradientButton,
+  Spinner,
+  TopNavIconButton,
+} from "@zkmoney/design-system"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"

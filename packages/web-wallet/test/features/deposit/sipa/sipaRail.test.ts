@@ -8,11 +8,11 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   EcdsaK256AlphaAuthProvider,
-  ObsidionAccount,
-  ObsidionAccountContractManager,
+  ZkMoneyAccount,
+  ZkMoneyAccountContractManager,
   getHardcodedArtifact,
   sipaNullifierHidingKey,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
@@ -35,20 +35,20 @@ describe("openSipaKeys", () => {
     const msk = Fr.random()
     const auth = new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer())
     const contractName = DEFAULT_CONTRACTS.obsidionAccountAlpha
-    const manager = await ObsidionAccountContractManager.create(msk, await auth.getPasskeySet(), {
+    const manager = await ZkMoneyAccountContractManager.create(msk, await auth.getPasskeySet(), {
       artifact: await getHardcodedArtifact(contractName),
       contractName,
       pxe: undefined as never,
       contractService,
     })
-    const account = new ObsidionAccount(await manager.getCompleteAddress(), manager, auth, {
+    const account = new ZkMoneyAccount(await manager.getCompleteAddress(), manager, auth, {
       l1ChainId: 31337,
       rollupVersion: 1,
     })
 
     const keys = await openSipaKeys(
       { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
-      fixed("wallet", undefined as unknown as ObsidionWallet),
+      fixed("wallet", undefined as unknown as ZkMoneyWallet),
       fixed("account", account),
       async () => msk,
     ).ready()

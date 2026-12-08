@@ -7,7 +7,7 @@ import type { ContractService, OidcKeyRegistryContract } from "@zkmoney/contract
 import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import { PublicKeyRegistry, SUPPORTED_OIDC_ISSUERS } from "../../email/PublicKeyRegistry.js"
 import { processAud, processIssuer } from "../../email/utils.js"
-import type { ObsidionWalletBackend } from "../../obsidion/ObsidionWalletBackend.js"
+import type { ZkMoneyWalletBackend } from "../../wallet/ZkMoneyWalletBackend.js"
 import { ServiceContractBase } from "../ServiceBase.js"
 
 const MAX_KEYS_PER_ISSUER = 10
@@ -16,7 +16,7 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
   public networkId: string
 
   constructor(
-    wallet: ObsidionWalletBackend,
+    wallet: ZkMoneyWalletBackend,
     admin: Account,
     networkId: string,
     contractService?: ContractService,

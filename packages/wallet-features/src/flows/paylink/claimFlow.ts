@@ -24,7 +24,7 @@ import {
 } from "@zkmoney/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import type { RegistrationSchedule } from "@zkmoney/core/types"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { fmt } from "../../fmt"
 import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
@@ -251,7 +251,7 @@ export function openClaimFlow(
   /** When the sheet opened or the reads last moved: a budget later, they settle as missed. */
   let readSince = session.page.now()
   /** The account, once built; none for a visitor. */
-  let entered: ObsidionAccount | undefined
+  let entered: ZkMoneyAccount | undefined
   const released = new Set<string>()
   const running = () => session.claims.state.get().running.has(fragment)
   const begin = () => {

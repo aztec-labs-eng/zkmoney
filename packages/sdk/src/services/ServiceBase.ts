@@ -1,6 +1,6 @@
 import { EventEmitter } from "eventemitter3"
 import type { ContractName, ContractService } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../wallet/ZkMoneyWallet.js"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   type BatchCall,
@@ -42,14 +42,14 @@ export interface BaseServiceMethodOptions {
 export type MethodOptions<T extends object = object> = BaseServiceMethodOptions & T
 
 export class ServiceBase extends EventEmitter {
-  protected wallet: ObsidionWallet
+  protected wallet: ZkMoneyWallet
   protected _lastProfileSteps: { method: string; gateCount: number }[] | undefined = undefined
   /** Fallback source for `lastProfileSteps`. */
   protected _profileDelegate: ServiceBase | undefined = undefined
   /** Signer for oxide TEE flows. Here, not on ServiceContractBase, because PaylinkService needs it. */
   private _teeSigner?: RegisteredTeeSigner
 
-  constructor(wallet: ObsidionWallet, teeSigner?: RegisteredTeeSigner) {
+  constructor(wallet: ZkMoneyWallet, teeSigner?: RegisteredTeeSigner) {
     super()
     this.wallet = wallet
     this._teeSigner = teeSigner
@@ -278,7 +278,7 @@ export abstract class ServiceContractBase extends ServiceBase {
 
   constructor(
     contractName: ContractName,
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     contractAddress?: AztecAddress,
     deployer?: Account,
     contractService?: ContractService,

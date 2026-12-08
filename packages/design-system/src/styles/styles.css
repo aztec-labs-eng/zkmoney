@@ -1,5 +1,5 @@
 /* ============================================================
-   zk.money / Obsidion — Web design system
+   zk.money — Web design system
    Sen = all text (display and body tokens).
    Themes: :root holds the dark theme, and a theme redefines the color tokens under
    :root[data-theme="<name>"]. Components read only tokens.

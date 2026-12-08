@@ -22,7 +22,7 @@ import type { ContractServiceConfig, OxideEnvProfile } from "@zkmoney/core/types
 export interface Served {
   nodeUrl: string
   l1RpcUrl: string
-  /** The Obsidion contracts the profile names, as a contract service takes them. */
+  /** The zk.money contracts the profile names, as a contract service takes them. */
   contracts: ContractServiceConfig
   /** Where the profile points for the deployment. */
   oxide: OxideEnvProfile

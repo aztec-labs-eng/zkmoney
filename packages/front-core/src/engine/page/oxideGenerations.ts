@@ -1,17 +1,13 @@
 import { bestEffort } from "@zkmoney/core/errors"
 import type { Address } from "viem"
-import {
-  readClaimFpcIdentityCatalog,
-  type ContractService,
-  type ObsidionWallet,
-} from "@zkmoney/sdk"
+import { readClaimFpcIdentityCatalog, type ContractService, type ZkMoneyWallet } from "@zkmoney/sdk"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
 import { retiredIdentityGenerations } from "../../oxide/retiredIdentityGenerations"
 import { requireTupleField, type RegistrationPage } from "../registration/registrationFacts"
 import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 
 export async function loadOxideGenerations(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: ContractService,
   { chain }: Pick<RegistrationPage, "chain">,
 ): Promise<OxideIdentityDeps> {

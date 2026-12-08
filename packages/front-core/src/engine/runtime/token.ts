@@ -2,8 +2,8 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   TokenService,
   type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type RegisteredTeeSigner,
 } from "@zkmoney/sdk"
 import type { TeeSignerSource } from "../../tee/teeSignerSource"
@@ -41,14 +41,14 @@ export function openTeeSigner(
 }
 
 export interface TokenDeps {
-  wallet: Service<ObsidionWallet>
-  account: Service<ObsidionAccount>
+  wallet: Service<ZkMoneyWallet>
+  account: Service<ZkMoneyAccount>
   /** The token's contracts resolve through it. */
   contractService: Service<ContractService>
   teeSigner: ReadonlyStore<ServiceState<RegisteredTeeSigner>>
   /** Builds only while true. */
   when: ReadonlyStore<boolean>
-  create(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
+  create(wallet: ZkMoneyWallet, account: ZkMoneyAccount): Promise<TokenService>
 }
 
 /** The wallet token's service, with its metadata read and the current TEE signer attached. */
@@ -76,22 +76,19 @@ export function openToken(deps: TokenDeps): Service<TokenService> {
 }
 
 /** The page's token services, by account and token, over the page's wallet. */
-export type TokenServices = KeyedService<[ObsidionAccount, string], TokenService>
+export type TokenServices = KeyedService<[ZkMoneyAccount, string], TokenService>
 
 /**
  * One service per L2 token and account: every reader of a token shares it, so the PXE registers
  * the token once. A new wallet builds each again. A failed create is tried again on the next call.
  */
-export const pageTokenServices = (wallet: Service<ObsidionWallet>): TokenServices =>
+export const pageTokenServices = (wallet: Service<ZkMoneyWallet>): TokenServices =>
   keyedService(
     "tokenService",
     {
       from: [wallet],
       retry: "manual",
-      key: (account: ObsidionAccount, l2Token: string) => [
-        account.getAddress().toString(),
-        l2Token,
-      ],
+      key: (account: ZkMoneyAccount, l2Token: string) => [account.getAddress().toString(), l2Token],
     },
     ([account, l2Token], [wallet]) =>
       TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(l2Token)),

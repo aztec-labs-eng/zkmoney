@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@zkmoney/core/cadence"
-import type { ContractService, ObsidionAccount, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractService, ZkMoneyAccount, ZkMoneyWallet } from "@zkmoney/sdk"
 import { createMilestones, type Milestones } from "../../../src/engine/runtime/milestones"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
@@ -41,9 +41,9 @@ function rail(
   let reads = 0
   const entry = sponsoredRail(
     {
-      wallet: fixed("wallet", { node: {} } as ObsidionWallet),
+      wallet: fixed("wallet", { node: {} } as ZkMoneyWallet),
       contractService: fixed("contractService", {} as ContractService),
-      account: fixed("account", {} as ObsidionAccount),
+      account: fixed("account", {} as ZkMoneyAccount),
     },
     { page: { query }, milestones } as unknown as Parameters<typeof sponsoredRail>[1],
     {

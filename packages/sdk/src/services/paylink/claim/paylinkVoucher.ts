@@ -16,7 +16,7 @@ import {
   DEFAULT_CONTRACTS,
   ensureContractRegisteredInPXE,
 } from "@zkmoney/contracts"
-import type { ObsidionWallet, TxHashCallback } from "../../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet, TxHashCallback } from "../../../wallet/ZkMoneyWallet.js"
 import {
   contractClassWitness,
   registerSponsorFpc,
@@ -37,7 +37,7 @@ import { findEscrowDepositTx } from "../escrow/paylinkRecovery.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 
 export interface PaylinkVoucherDeps {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   contractService: ContractService
   /** The voucher rail (`railByName`), where the escrow's note lives. */
   sponsor: ClaimSponsorContext

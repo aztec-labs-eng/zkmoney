@@ -9,12 +9,12 @@ import {
 } from "@zkmoney/contracts"
 import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { RAIL_REGISTERED, RAIL_REGISTRATION_BROADCAST } from "../../feePaymentMethod/claimFpc/rails.js"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import { loadClaimFpcPolicy, registerSponsorFpc } from "../claimFpc/claimSponsor.js"
 
 /** Bind both gates, the token and the broadcaster to one destination deployment before any signing. */
 export async function metadataMigrationContext(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contracts: ContractService,
   tuple: OxideEnvTuple,
   user: AztecAddress,

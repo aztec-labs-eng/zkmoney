@@ -20,7 +20,7 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { bestEffort, bestEffortSync, WalletError } from "@zkmoney/core/errors"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@zkmoney/core/types"
-import { TokenService, type ObsidionWallet } from "@zkmoney/sdk"
+import { TokenService, type ZkMoneyWallet } from "@zkmoney/sdk"
 import type { Account } from "@aztec-labs/aztec.js/account"
 import {
   scanRefundableDeposits,
@@ -107,7 +107,7 @@ export function awaitingFreezeResidual(
 }
 
 export interface HistoricResidualDeps {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   account: Account
   publicClient: PublicClient
   current: OxideEnvTuple

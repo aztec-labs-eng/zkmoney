@@ -1,7 +1,7 @@
 /**
  * Node-side Aztec sandbox wallet bootstrap.
  *
- *   - in-process PXE via `ObsidionWalletBackend.create(node)` (`@aztec-labs/pxe/server`)
+ *   - in-process PXE via `ZkMoneyWalletBackend.create(node)` (`@aztec-labs/pxe/server`)
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
  * The wallet must be pre-funded via the L1-deposit flow before
@@ -25,7 +25,7 @@ import {
   NodeContractServiceStorage,
   DEFAULT_CONTRACTS,
   Network,
-  ObsidionFeeJuicePaymentMethod,
+  ZkMoneyFeeJuicePaymentMethod,
   TokenService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
@@ -35,7 +35,7 @@ import {
   AZTEC_NODE_API_KEY,
   createNode,
 } from "@zkmoney/sdk"
-import { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import { ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
 import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import type { ContractServiceConfig } from "@zkmoney/core/types"
 import type { EffectiveOxidePointer } from "./config.ts"
@@ -51,8 +51,8 @@ export interface AztecWallet {
   tokenDecimals: number
   /** Exposed for the front-core pipeline adapters (verifier, NodeLike, tag resolver). */
   tokenService: TokenService
-  backend: ObsidionWalletBackend
-  account: Awaited<ReturnType<ObsidionWalletBackend["createAdminAccount"]>>["account"]
+  backend: ZkMoneyWalletBackend
+  account: Awaited<ReturnType<ZkMoneyWalletBackend["createAdminAccount"]>>["account"]
   /**
    * Tag-to-tag private transfer via TokenService. Amount is human-readable
    * (e.g. "10" for 10 DAI). Returns the L2 tx hash and the parsed atomic
@@ -101,11 +101,11 @@ export interface GetOrCreateWalletOptions {
  *
  * Priority (matches deploy.ts setupFeePaymentMethod):
  *   1. Our deployed `sponsorFPC` from the profile snapshot, wrapped in
- *      `ObsidionFeeJuicePaymentMethod` (the FPC the wallet uses in production).
+ *      `ZkMoneyFeeJuicePaymentMethod` (the FPC the wallet uses in production).
  *   2. Aztec Labs' default `SponsoredFPC` registered manually on the PXE.
  */
 async function resolveFeePaymentMethod(
-  backend: ObsidionWalletBackend,
+  backend: ZkMoneyWalletBackend,
   contractService: ContractService,
 ): Promise<FeePaymentMethod> {
   const ourFpc = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
@@ -125,7 +125,7 @@ async function resolveFeePaymentMethod(
           gasLimits: Gas.from((await backend.node.getNodeInfo()).txsLimits.gas),
         })
         log.info("using deployed sponsor FPC", { address: ourFpc.toString() })
-        return new ObsidionFeeJuicePaymentMethod(ourFpc, gasSettings)
+        return new ZkMoneyFeeJuicePaymentMethod(ourFpc, gasSettings)
       }
       log.warn("sponsor FPC address in registry but contract instance not on chain", {
         address: ourFpc.toString(),
@@ -170,7 +170,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     "test test test test test test test test test test test junk",
   )
   const portal = new OxidePortalContract(l1Client, tuple.portal as `0x${string}`)
-  const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled }, undefined, {
+  const backend = await ZkMoneyWalletBackend.create(aztecNode, { proverEnabled }, undefined, {
     contractService: (node, pxe) =>
       new ContractService(csStorage, node, pxe, networkType, {
         source: "profile",
@@ -239,7 +239,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     })
   }
   // Lazily spent deposits need the recipient's address preimage + nullifier hiding key
-  // (ObsidionAccounts derive these themselves; Schnorr accounts bind them manually).
+  // (ZkMoneyAccounts derive these themselves; Schnorr accounts bind them manually).
   const resolveDepositSpendMetadata = async (recipient: AztecAddress) => {
     if (recipient.toString() !== account.getAddress().toString()) {
       throw new Error(`deposit-spend metadata requested for foreign recipient ${recipient}`)

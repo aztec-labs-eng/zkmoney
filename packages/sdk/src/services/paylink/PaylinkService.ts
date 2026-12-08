@@ -10,8 +10,8 @@ import type { WithdrawOperation } from "../../oxide/withdrawal/plainWithdrawal.j
 
 import { type Account, NO_FROM } from "@aztec-labs/aztec.js/account"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
-import type { ObsidionWallet, TxHashCallback } from "../../obsidion/ObsidionWallet.js"
-import { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
+import type { ZkMoneyWallet, TxHashCallback } from "../../wallet/ZkMoneyWallet.js"
+import { ZkMoneyAccount } from "../../wallet/alpha/account/ZkMoneyAccount.js"
 import {
   buildSponsoredTeeOperation,
   type SponsoredTeeOperationArgs,
@@ -297,7 +297,7 @@ export class PaylinkService extends ServiceBase {
   public txEffect?: TxEffect
 
   constructor(
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     sender: Account,
     tokenService: TokenService,
     contractService: ContractService,
@@ -834,7 +834,7 @@ export class PaylinkService extends ServiceBase {
         // The funding pull may lazily consume the sender's unclaimed deposits.
         resolveDepositSpendMetadata:
           options?.resolveDepositSpendMetadata ??
-          (this.sender instanceof ObsidionAccount
+          (this.sender instanceof ZkMoneyAccount
             ? await this.sender.makeDepositSpendMetadataResolver()
             : undefined),
       },
@@ -1251,9 +1251,9 @@ export class PaylinkService extends ServiceBase {
    * `authProvider` (intents-only signing) and spend-metadata resolver that the
    * base `Account` type doesn't surface.
    */
-  private asObsidionAccount(): ObsidionAccount {
-    if (!(this.sender instanceof ObsidionAccount)) {
-      throw new Error("sponsored paylinks require an ObsidionAccount sender")
+  private asZkMoneyAccount(): ZkMoneyAccount {
+    if (!(this.sender instanceof ZkMoneyAccount)) {
+      throw new Error("sponsored paylinks require a ZkMoneyAccount sender")
     }
     return this.sender
   }
@@ -1299,7 +1299,7 @@ export class PaylinkService extends ServiceBase {
       args.token.equals(this.tokenService.tokenAddress),
       `paylink token ${args.token.toString()} does not match the wallet's token ${this.tokenService.tokenAddress.toString()}`,
     )
-    const account = this.asObsidionAccount()
+    const account = this.asZkMoneyAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
 
@@ -1635,7 +1635,7 @@ export class PaylinkService extends ServiceBase {
 
   /** Rebuild the escrow in this PXE and register what a sponsored call on it needs. */
   private async prepareSponsoredEscrow(claimParams: PaylinkParams, sponsor: PaylinkSponsorContext) {
-    const account = this.asObsidionAccount()
+    const account = this.asZkMoneyAccount()
     const user = account.getAddress()
     const paylinkType = claimParams.paylinkType as ContractName
     const { instance, keys, depositTxHash } = await this.reconstructPaylinkContract(claimParams)
@@ -1816,7 +1816,7 @@ export class PaylinkService extends ServiceBase {
     sponsor: Pick<PaylinkSponsorContext, "fpcAddress">,
     authwitNonce: Fr,
   ): Promise<Fr> {
-    const user = this.asObsidionAccount().getAddress()
+    const user = this.asZkMoneyAccount().getAddress()
     const { instance } = await this.reconstructPaylinkContract(claimParams)
     const escrow = await this.escrowOf(claimParams, instance)
     return computeAuthWitMessageHash(
@@ -1848,7 +1848,7 @@ export class PaylinkService extends ServiceBase {
       preauthorized?: PreauthorizedIntents
     },
   ): Promise<string> {
-    const account = this.asObsidionAccount()
+    const account = this.asZkMoneyAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
 

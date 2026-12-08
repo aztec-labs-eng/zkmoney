@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { getSponsoredFPCInstance, ObsidionFeeJuicePaymentMethod } from "@zkmoney/sdk"
+import { getSponsoredFPCInstance, ZkMoneyFeeJuicePaymentMethod } from "@zkmoney/sdk"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
 // `aztec start --local-network`).
 import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
@@ -12,7 +12,7 @@ import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from 
 import TestnetSponsorFPCArtifactJson from "../../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
-import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import type { ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 
 const TestnetSponsorFPCContractArtifact = loadContractArtifact(
@@ -21,7 +21,7 @@ const TestnetSponsorFPCContractArtifact = loadContractArtifact(
 
 /** Registers a sponsored FPC on the wallet's PXE and returns a payment method that pays through it. */
 export class FPCDeployer {
-  constructor(private wallet: ObsidionWalletBackend) {}
+  constructor(private wallet: ZkMoneyWalletBackend) {}
 
   /**
    * Register Aztec's existing Sponsored FPC and get its payment method.
@@ -66,7 +66,7 @@ export class FPCDeployer {
         maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
         gasLimits: Gas.from((await this.wallet.node.getNodeInfo()).txsLimits.gas),
       })
-      return new ObsidionFeeJuicePaymentMethod(address, gasSettings)
+      return new ZkMoneyFeeJuicePaymentMethod(address, gasSettings)
     }
 
     // Compute the deterministic SponsoredFPC address and register it on PXE

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { testPage, testCore, closeTestSession, openedTestSession } from "../support/page"
 import { sessionPage } from "../support/session"
 import { createAccountRecord, createOperations } from "@zkmoney/front-core"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import {
   activeNamespace,
@@ -84,7 +84,7 @@ describe("handOffAccount", () => {
     )
     expect(visitor.namespace.id).toBeNull()
     await writeDeviceKeys(deviceDb, { storageId: "account-a" })
-    const session = handOffAccount(visitor, {} as ObsidionAccount)
+    const session = handOffAccount(visitor, {} as ZkMoneyAccount)
 
     expect(session.namespace.id).toBe("account-a")
     await signedInAccount(session).apply(account("0xa"))
@@ -113,7 +113,7 @@ describe("handOffAccount", () => {
     const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(sessionPage()))
     await Promise.allSettled([open.accountRecord!.get()])
     await open.accountRecord!.apply(account("0xa"))
-    const session = handOffAccount(open, {} as ObsidionAccount)
+    const session = handOffAccount(open, {} as ZkMoneyAccount)
 
     expect(session !== open).toBe(replaced)
     expect(openedTestSession()).toBe(session)

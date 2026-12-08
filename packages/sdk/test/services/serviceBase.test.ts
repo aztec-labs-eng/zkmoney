@@ -7,7 +7,7 @@ import {
   Network,
   NodeContractServiceStorage,
 } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../src/wallet/ZkMoneyWallet.js"
 import { ServiceBase, ServiceContractBase } from "../../src/services/ServiceBase.js"
 
 const fakeSigner = () => ({} as RegisteredTeeSigner)
@@ -49,7 +49,7 @@ describe("ServiceBase.setTeeSigner clear path", () => {
 
 describe("ServiceContractBase registration", () => {
   class TokenProbe extends ServiceContractBase {
-    constructor(wallet: ObsidionWallet) {
+    constructor(wallet: ZkMoneyWallet) {
       super(DEFAULT_CONTRACTS.oxideToken, wallet)
     }
     public registered(): Promise<void> {
@@ -83,7 +83,7 @@ describe("ServiceContractBase registration", () => {
       { source: "local-ledger", oxideEnvProfile: null },
     )
     await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, TOKEN)
-    return { wallet: { contractService } as unknown as ObsidionWallet, pxe }
+    return { wallet: { contractService } as unknown as ZkMoneyWallet, pxe }
   }
 
   it("registers a contract in each wallet's PXE", async () => {

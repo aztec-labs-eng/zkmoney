@@ -17,13 +17,13 @@ import {
   ensureContractRegisteredInPXE,
 } from "@zkmoney/contracts"
 
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
 import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../feePaymentMethod/claimFpc/sponsoredCall.js"
-import type { AlphaAuthProvider } from "../../obsidion/alpha/auth/AlphaAuthProvider.js"
+import type { AlphaAuthProvider } from "../../wallet/alpha/auth/AlphaAuthProvider.js"
 import {
   parseClaimFpcPolicyManifest,
   railByName,
@@ -162,7 +162,7 @@ export async function loadClaimFpcPolicyAt(
  * builder's options.
  */
 export async function authorizeSponsoredBatch(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: ContractService,
   _sponsor: ClaimSponsorContext,
   user: AztecAddress,
@@ -224,7 +224,7 @@ export async function signIntents(
  * note is still to be written.
  */
 export async function preauthorizedBatch(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: ContractService,
   user: AztecAddress,
   own: Fr,
@@ -247,7 +247,7 @@ export async function preauthorizedBatch(
  * recipient beside the sender: the note is tagged from the recipient to itself.
  */
 export function giftVoucherInteraction(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   sponsor: ClaimSponsorContext,
   from: AztecAddress,
   recipient: AztecAddress,
@@ -264,7 +264,7 @@ export function giftVoucherInteraction(
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */
 export async function registerSponsorFpc(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   sponsor: ClaimSponsorContext,
 ): Promise<ContractArtifact> {
   await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, sponsor.fpcAddress, () =>
@@ -291,7 +291,7 @@ export async function contractClassWitness(
 
 /** The account call riding a sponsored batch: `authorize_intents` over the batch's intents. */
 export async function buildAccountBatchCall(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: ContractService,
   user: AztecAddress,
   intentHashes: Fr[],
@@ -319,7 +319,7 @@ export async function buildAccountBatchCall(
  * (user, fpcAddress, railId) rather than asking once per transaction.
  */
 export async function hasClaimFpcSubscription(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   fpcAddress: AztecAddress,
   fpcArtifact: ContractArtifact,
   user: AztecAddress,
@@ -338,7 +338,7 @@ export async function hasClaimFpcSubscription(
  * lapsed.
  */
 export async function claimFpcSubscriptionUses(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   fpcAddress: AztecAddress,
   fpcArtifact: ContractArtifact,
   user: AztecAddress,
@@ -351,13 +351,13 @@ export async function claimFpcSubscriptionUses(
 
 /** The rollup a link is stamped with (`PaylinkParams.chainId` / `rollupVersion`), as plain numbers. */
 export async function linkChainInfo(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
 ): Promise<{ chainId: number; rollupVersion: number }> {
   const { l1ChainId, rollupVersion } = await wallet.getNodeIdentity()
   return { chainId: Number(l1ChainId), rollupVersion: Number(rollupVersion) }
 }
 
 /** Chain binding fields for authwit hashes: the wallet's cached snapshot, which its tx contexts use. */
-export function chainInfoFields(wallet: ObsidionWallet): Promise<ChainInfo> {
+export function chainInfoFields(wallet: ZkMoneyWallet): Promise<ChainInfo> {
   return wallet.getChainInfo()
 }

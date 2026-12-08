@@ -1,7 +1,7 @@
 /**
  * Chain-native source of the wallet's own withdrawals: the recovery events the oxide token delivers to the account,
  * one group per burn, each verified against its tx, with any escrow's args decoded off its memo.
- * `ObsidionWallet.getPrivateEvents` syncs PXE first, so a fresh device sees its whole history once the sync reaches
+ * `ZkMoneyWallet.getPrivateEvents` syncs PXE first, so a fresh device sees its whole history once the sync reaches
  * it. Consumed by front-core's `rebuildWithdrawals`.
  */
 
@@ -15,7 +15,7 @@ import { StablecoinWithdrawalRoute } from "@zkmoney/l1-contracts/stablecoin_with
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { OxideTokenContract } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithdrawal.js"
 import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
@@ -90,7 +90,7 @@ export function memoForEscrow(
  */
 export async function unindexedFailures(
   failures: WithdrawalRecoveryResult["failures"],
-  node: Pick<ObsidionWallet["node"], "getTxEffect">,
+  node: Pick<ZkMoneyWallet["node"], "getTxEffect">,
 ): Promise<string[]> {
   const unread: string[] = []
   for (const { txHash, reason } of failures)
@@ -112,7 +112,7 @@ const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT">
 export async function readRecoveredWithdrawals(
   recovered: Awaited<ReturnType<typeof recoverWithdrawals>>,
   deps: {
-    node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
+    node: Pick<ZkMoneyWallet["node"], "getTxEffect" | "getTxReceipt">
     portal: Address
     readExecutor(address: Address): Promise<WithdrawalExecutor>
     /**
@@ -187,7 +187,7 @@ export async function readRecoveredWithdrawals(
 }
 
 export function createWithdrawEventSource(deps: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   portal: PortalDomain
   accountAddress: string
   /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */

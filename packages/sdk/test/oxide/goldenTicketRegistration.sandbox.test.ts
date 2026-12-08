@@ -34,10 +34,7 @@ import {
   encodeDeploySIPA,
   type SipaDeployArgs,
 } from "@zkmoney/l1-contracts/sipa_factory.js"
-import {
-  readRegistrationController,
-  readUserAddress,
-} from "@zkmoney/l1-contracts/name_registry.js"
+import { readRegistrationController, readUserAddress } from "@zkmoney/l1-contracts/name_registry.js"
 import { MintableTokenAbi } from "@zkmoney/l1-contracts/artifacts.js"
 import { p256 } from "@noble/curves/p256"
 import { secp256k1 } from "@noble/curves/secp256k1"
@@ -56,10 +53,10 @@ import {
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
 import { ensureContractRegisteredInPXE } from "@zkmoney/contracts"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { deriveAccountSecretKey } from "../../src/wallet/alpha/account/accountSecretKey.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
 import { buildGoldenTicketWitness } from "../../src/services/paylink/goldenTicket.js"
@@ -200,13 +197,13 @@ describe.skipIf(!dockerAvailable())(
     let fpc: ClaimFPCFixture
     let openRail: ClaimFpcRailPolicy
     let voucherRail: ClaimFpcRailPolicy
-    let creator: ObsidionAccount
+    let creator: ZkMoneyAccount
     let creatorPaylinks: PaylinkService
     let tokenAddress: AztecAddress
     let sweepFee: bigint
     let service: { base: string; shutdown: () => Promise<void> }
     /** The recipient's PXE and its store on disk, both this suite's to stop and remove. */
-    let recipient: ObsidionWalletTest | undefined
+    let recipient: ZkMoneyWalletTest | undefined
     let recipientDir: string | undefined
 
     const sponsorOn = (rail: ClaimFpcRailPolicy): ClaimSponsorContext => ({
@@ -242,7 +239,7 @@ describe.skipIf(!dockerAvailable())(
       const provider = new EcdsaK256AlphaAuthProvider(
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
-      creator = await wallet.createObsidionAccount(Fr.random(), provider)
+      creator = await wallet.createZkMoneyAccount(Fr.random(), provider)
       await sandbox.fundPrivateBalance({
         amount: PAYLINK_AMOUNT * 10n,
         recipient: creator.getAddress(),
@@ -407,7 +404,7 @@ describe.skipIf(!dockerAvailable())(
           new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
         )
         const secret = Fr.random()
-        const fresh = await holder.createObsidionAccount(secret, provider)
+        const fresh = await holder.createZkMoneyAccount(secret, provider)
         await holder.registerContract(
           await fresh.getContractInstance(),
           await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),

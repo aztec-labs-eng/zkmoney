@@ -8,7 +8,7 @@ import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import { claimFpcSubscriptionUses, hasClaimFpcSubscription } from "./claimSponsor.js"
 
 export interface ClaimFpcAllowance {
@@ -29,7 +29,7 @@ interface RailResult {
 
 /** `user`'s allowance on `railId` of the ClaimFPC at `fpcAddress`, read with that instance's artifact. */
 export async function readClaimFpcAllowance(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   fpcAddress: AztecAddress,
   fpcArtifact: ContractArtifact,
   user: AztecAddress,

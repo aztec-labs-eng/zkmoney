@@ -54,8 +54,8 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
@@ -97,7 +97,7 @@ const SETUP_TIMEOUT = 900_000
 describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let sandbox: OxideTokenSandbox
   let admin: BaseAccount
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let broadcaster: BroadcasterContract
   let fpc: ClaimFPCFixture
@@ -216,7 +216,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-    user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
+    user = await wallet.createZkMoneyAccount(Fr.random(), userAuthProvider)
 
     // L2: fresh Broadcaster.
     const broadcasterArtifact = await getBroadcasterArtifact()

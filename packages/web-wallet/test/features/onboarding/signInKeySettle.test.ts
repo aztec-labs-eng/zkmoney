@@ -125,13 +125,13 @@ const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
-const createObsidionAccount = vi.fn(async () => account)
+const createZkMoneyAccount = vi.fn(async () => account)
 /** The account address is a function of the master key AND the key set: only a set holding the real key derives it. */
 const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly string[]) => ({
   toString: () =>
     candidate.toString() === msk.toString() && passkeys.includes(REAL) ? ADDR : "0xother",
 }))
-const wallet = { deriveAccountAddress, createObsidionAccount } as never
+const wallet = { deriveAccountAddress, createZkMoneyAccount } as never
 const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney.eth" }
 const chain = fakeReads({ oxideTuple: async () => tuple })
 const pageFields = {
@@ -237,7 +237,7 @@ const enter = (
   })
 
 const expectNothingAdopted = () => {
-  expect(createObsidionAccount).not.toHaveBeenCalled()
+  expect(createZkMoneyAccount).not.toHaveBeenCalled()
   expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
   expect(h.commitSecret).not.toHaveBeenCalled()
   expect(h.addWebauthnAccount).not.toHaveBeenCalled()
@@ -756,7 +756,7 @@ describe("a key read still running when the wait ends", () => {
     gates: gate.mock.calls.length,
     settles: begun.settle.mock.calls.length,
     commits: h.commitSecret.mock.calls.length,
-    adoptions: createObsidionAccount.mock.calls.length,
+    adoptions: createZkMoneyAccount.mock.calls.length,
     records: h.recordRecoveryMetadata.mock.calls.length,
     warnings: warn.mock.calls.length,
   })
@@ -861,7 +861,7 @@ describe("a cancelled attempt stops before the adoption", () => {
     await drain()
     expect(stale.settle).not.toHaveBeenCalled()
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
-    expect(createObsidionAccount).toHaveBeenCalledTimes(1)
+    expect(createZkMoneyAccount).toHaveBeenCalledTimes(1)
   })
 
   it("the tap resolves but the cancel lands first: no second prompt", async () => {
@@ -965,7 +965,7 @@ describe("a cancelled attempt stops before the adoption", () => {
     answerStale(`0x${"0".repeat(64)}`)
     await expect(firstEntering).rejects.toSatisfy(isGateCancelled)
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
-    expect(createObsidionAccount).toHaveBeenCalledTimes(1)
+    expect(createZkMoneyAccount).toHaveBeenCalledTimes(1)
   })
 
   it("the fallback gate refusing a browser below the floor surfaces the refusal", async () => {
@@ -1059,7 +1059,7 @@ describe("adoption builds the account only after the commit", () => {
       order.push("commit")
       return 1
     })
-    createObsidionAccount.mockImplementationOnce(async () => {
+    createZkMoneyAccount.mockImplementationOnce(async () => {
       order.push("account")
       return account
     })
@@ -1075,7 +1075,7 @@ describe("adoption builds the account only after the commit", () => {
     h.commitSecret.mockResolvedValueOnce(false)
     const { gate } = gateFor()
     await expect(enter(gate)).rejects.toSatisfy(isGateCancelled)
-    expect(createObsidionAccount).not.toHaveBeenCalled()
+    expect(createZkMoneyAccount).not.toHaveBeenCalled()
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 
@@ -1086,7 +1086,7 @@ describe("adoption builds the account only after the commit", () => {
       order.push("commit")
       return 1
     })
-    createObsidionAccount.mockImplementationOnce(async () => {
+    createZkMoneyAccount.mockImplementationOnce(async () => {
       order.push("account")
       return account
     })

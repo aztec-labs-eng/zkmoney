@@ -9,9 +9,9 @@ import {
   SipaSelfResolver,
   selectManifestResolverOperator,
   type ContractService,
-  type ObsidionAccount,
+  type ZkMoneyAccount,
   type AccountRecordState,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type TokenService,
   type MetadataMigrationServiceOptions,
   type MetadataMigrationSource,
@@ -46,8 +46,8 @@ import type { UpgradeActivity } from "./upgradeActivity"
 import { bestEffort, WalletError } from "../../engine/errors"
 
 export interface MetadataMigrationSessionOptions {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
+  wallet: ZkMoneyWallet
+  account: ZkMoneyAccount
   contracts: ContractService
   tokenService: TokenService
   current: OxideEnvTuple

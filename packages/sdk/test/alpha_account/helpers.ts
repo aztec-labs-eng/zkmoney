@@ -10,9 +10,9 @@ import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 
 import type { OxideTokenContract } from "../../src/index.js"
 import { buildTeeOperation } from "../../src/index.js"
-import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { proveTxWithProgress } from "../../src/wallet/proving-progress-helpers.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import type {
   DepositSpendMetadataResolver,
   Operation,
@@ -23,7 +23,7 @@ import { profileExecutionPayload } from "../utils/bench/profiler.js"
 import { emptyTransferMeta } from "@zkmoney/core/constants"
 
 export type OxideTokenTeeTestContext = {
-  wallet: ObsidionWalletTest
+  wallet: ZkMoneyWalletTest
   tokenContract: OxideTokenContract
   teeSigner: RegisteredTeeSigner
   paymentMethod: SponsoredFeePaymentMethod
@@ -122,7 +122,7 @@ export async function buildOxideTokenTeeCall(
 
 export async function buildAlphaTeeCall(
   ctx: OxideTokenTeeTestContext,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   op: Operation,
 ): Promise<TeeCallResult> {
   return buildOxideTokenTeeCall(
@@ -154,7 +154,7 @@ export async function sendOxideTokenTransferViaTee(
 
 export async function sendAlphaTransferViaTee(
   ctx: OxideTokenTeeTestContext,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   to: AztecAddress,
   amount: bigint,
 ) {
@@ -179,8 +179,8 @@ export async function profileTeeBatch(
 /** Alpha-account tests: spend metadata comes from the account's own keys. */
 export function createAlphaTeeHelpers(ctx: OxideTokenTeeTestContext) {
   return {
-    buildTeeCall: (account: ObsidionAccount, op: Operation) => buildAlphaTeeCall(ctx, account, op),
-    sendTransferViaTee: (account: ObsidionAccount, to: AztecAddress, amount: bigint) =>
+    buildTeeCall: (account: ZkMoneyAccount, op: Operation) => buildAlphaTeeCall(ctx, account, op),
+    sendTransferViaTee: (account: ZkMoneyAccount, to: AztecAddress, amount: bigint) =>
       sendAlphaTransferViaTee(ctx, account, to, amount),
     profileTeeBatch: (batchCall: BatchCall, from: AztecAddress, label: string) =>
       profileTeeBatch(ctx, batchCall, from, label),

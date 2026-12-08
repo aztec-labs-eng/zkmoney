@@ -11,7 +11,7 @@ import {
   STAGE_NOTHING,
 } from "@zkmoney/front-core/headless"
 import { WalletError, bestEffort } from "@zkmoney/core/errors"
-import type { ObsidionAccount, ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyAccount, ZkMoneyWallet } from "@zkmoney/sdk"
 import {
   openRegistration,
   registrationTagConfirmed,
@@ -29,7 +29,7 @@ export type ClaimOver = (
 /** Builds the session's claim on a chosen name; onboarding supplies it. */
 export type ChosenNameClaim = (
   session: Session,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   earned: boolean,
   route: RegistrationRoute,
 ) => ClaimOver
@@ -43,7 +43,7 @@ export async function chooseOwnName(
       device: ReadonlyStore<{ credentialId?: string | null; passkeyMap: string | null }>
     },
   tag: string,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   claim: ClaimOver,
 ): Promise<void> {
   // Read once the withdrawals load: a ticket's burn may already fund this address.

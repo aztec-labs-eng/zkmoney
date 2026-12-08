@@ -1,13 +1,14 @@
 ---
-title: Obsidion Account
+title: zk.money Account
 ---
-# Obsidion Account
+# zk.money Account
 
-The authoritative internal reference for the Obsidion account — what it is, and how it works
+The authoritative internal reference for the zk.money account — what it is, and how it works
 **both as a smart contract and as a wallet** (the secret-key model behind it).
 
-> **Naming.** The code says **Obsidion**; the product ships as **zk.money**. They are the same
-> thing — this doc uses "Obsidion" because that's what the source uses.
+> **Naming.** The account contract is `ObsidionAccountAlpha` and its key labels start with
+> `obsidion`. The contract's name is part of its class id and the labels are part of every key, so
+> both stay. The SDK and the product say zk.money.
 
 **Audience:** internal engineers who already know Aztec basics (PXE, private execution, notes,
 nullifiers, master keys). For protocol background see the
@@ -51,7 +52,7 @@ than repeating them:
 
 ## Overview
 
-An Obsidion account is an **Aztec account contract** (`ObsidionAccountAlpha`) plus the **wallet
+A zk.money account is an **Aztec account contract** (`ObsidionAccountAlpha`) plus the **wallet
 key material** that controls it. Two distinct keys do two different jobs, and the account address
 commits to both:
 
@@ -82,11 +83,11 @@ state, and exposes a small set of entrypoints for normal transactions and intent
 is a standard Aztec account contract: every transaction enters through an **entrypoint** that
 validates a signature over the call payload, then dispatches the requested calls.
 
-On the SDK side, `ObsidionAccount`
-([`packages/sdk/src/obsidion/alpha/account/ObsidionAccount.ts`](../../packages/sdk/src/obsidion/alpha/account/ObsidionAccount.ts))
+On the SDK side, `ZkMoneyAccount`
+([`packages/sdk/src/wallet/alpha/account/ZkMoneyAccount.ts`](../../packages/sdk/src/wallet/alpha/account/ZkMoneyAccount.ts))
 implements Aztec's `Account` interface. It builds a `TxExecutionRequest` and picks the entrypoint
 by whether the tx carries intents (see [Entrypoints](#entrypoints)). This is the same
-account-abstraction shape Aztec's built-in accounts use — Obsidion's contribution is the inline
+account-abstraction shape Aztec's built-in accounts use — zk.money's contribution is the inline
 WebAuthn verification against a committed passkey set and the batched-authwit model, not a new
 transaction-submission mechanism.
 
@@ -145,16 +146,16 @@ CompleteAddress = fromSecretKeyAndInstance(accountSecretKey, instance)
 ```
 
 - `DEFAULT_ACCOUNT_SALT = Fr(1)` and the instance construction live in
-  [`ObsidionAccountContractManager.getContractInstance`](../../packages/sdk/src/obsidion/alpha/account/ObsidionAccountContractManager.ts).
+  [`ZkMoneyAccountContractManager.getContractInstance`](../../packages/sdk/src/wallet/alpha/account/ZkMoneyAccountContractManager.ts).
   `initialization_hash` and `deployer` are zero: the contract has no initializer and is never
   publicly deployed ([below](#a-private-contract-deployment-and-registration)).
 - The account secret key is derived in
-  [`deriveAccountSecretKey`](../../packages/sdk/src/obsidion/alpha/account/accountSecretKey.ts); the label lives in
+  [`deriveAccountSecretKey`](../../packages/sdk/src/wallet/alpha/account/accountSecretKey.ts); the label lives in
   `@zkmoney/core/constants`.
 - The MSK is **derived from the creating passkey's WebAuthn PRF output** under a fixed salt — not
   a random scalar. Full mechanism (dual-salt, route-bound slot, determinism) in
   [`secret-key.md`](./secret-key.md).
-- `ObsidionWallet.deriveAccountAddress(masterSecretKey, passkeys)` is the pure, side-effect-free form of
+- `ZkMoneyWallet.deriveAccountAddress(masterSecretKey, passkeys)` is the pure, side-effect-free form of
   the derivation the web sign-in uses to check a candidate MSK against an anchor before committing
   it; `passkeys` are the set's `x‖y` keys in any order.
 
@@ -168,7 +169,7 @@ The label's suffix counts rotations of this derivation, not releases: a release 
 
 ### The set commitment (the `immutables_hash` preimage)
 
-This is the value another implementation (e.g. oxide's refund circuits) must reproduce to rebuild an Obsidion address from a passkey set. The recipe and both separators are oxide's (`oxide_lib::account_address` in Noir; `@oxide/oxide-lib-tee` and `@oxide/oxide-lib/account_address.js` in TypeScript). The TypeScript side calls oxide's functions through [`alphaPasskeySet.ts`](../../packages/sdk/src/obsidion/alpha/account/alphaPasskeySet.ts), which also sorts a set into its slots and refuses an empty, oversized or duplicated one. The Noir side is the wallet's own copy in [`lib/src/keys.nr`](../../packages/contracts/contracts/alpha/lib/src/keys.nr) (`compute_passkey_hash`, `compute_passkey_set_immutables_hash`, `passkey_set_contains`): oxide ships no production account contract, and a path dependency on `oxide_lib` would tie the account's class id, and so every address, to every oxide pin. The copy is pinned to oxide by the separators and the vectors below: `keys.nr`'s tests recompute the separators and pin the vectors (`aztec-nargo test` in the lib crate; no CI job runs them), the SDK's `alphaPasskeySet.test.ts` checks the same vectors against `@oxide/oxide-lib-tee` in CI, and the sandbox suites (`alphaPasskeySet.sandbox.test.ts`) prove the contract accepts what the TypeScript side derives. The wallet team owns the copy. It retires when oxide publishes the derivation as a versioned Noir library the account crate can depend on without that coupling; no oxide issue tracks such a library yet.
+This is the value another implementation (e.g. oxide's refund circuits) must reproduce to rebuild a zk.money address from a passkey set. The recipe and both separators are oxide's (`oxide_lib::account_address` in Noir; `@oxide/oxide-lib-tee` and `@oxide/oxide-lib/account_address.js` in TypeScript). The TypeScript side calls oxide's functions through [`alphaPasskeySet.ts`](../../packages/sdk/src/wallet/alpha/account/alphaPasskeySet.ts), which also sorts a set into its slots and refuses an empty, oversized or duplicated one. The Noir side is the wallet's own copy in [`lib/src/keys.nr`](../../packages/contracts/contracts/alpha/lib/src/keys.nr) (`compute_passkey_hash`, `compute_passkey_set_immutables_hash`, `passkey_set_contains`): oxide ships no production account contract, and a path dependency on `oxide_lib` would tie the account's class id, and so every address, to every oxide pin. The copy is pinned to oxide by the separators and the vectors below: `keys.nr`'s tests recompute the separators and pin the vectors (`aztec-nargo test` in the lib crate; no CI job runs them), the SDK's `alphaPasskeySet.test.ts` checks the same vectors against `@oxide/oxide-lib-tee` in CI, and the sandbox suites (`alphaPasskeySet.sandbox.test.ts`) prove the contract accepts what the TypeScript side derives. The wallet team owns the copy. It retires when oxide publishes the derivation as a versioned Noir library the account crate can depend on without that coupling; no oxide issue tracks such a library yet.
 
 ```
 input        each key: x‖y — the uncompressed P-256 point without the 0x04 prefix: x (32 bytes) then
@@ -351,7 +352,7 @@ different MSKs but the same committed passkey set, so they share a partial addre
 complete addresses can tell they share a credential. Only one sibling is ever used.
 
 The SDK turns a passkey assertion into an Aztec `AuthWitness` via `WebAuthnAlphaAuthProvider`
-([`packages/sdk/src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.ts`](../../packages/sdk/src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.ts)),
+([`packages/sdk/src/wallet/alpha/auth/WebAuthnAlphaAuthProvider.ts`](../../packages/sdk/src/wallet/alpha/auth/WebAuthnAlphaAuthProvider.ts)),
 which lays out the witness exactly as the contract expects:
 
 ```
@@ -441,9 +442,9 @@ would still execute the expensive P-256 account-validation circuit during simula
 just to find out how much gas a transaction will cost. The stub strips those so the kernelless
 simulation stays cheap.
 
-**How it's wired** (all in the SDK `ObsidionWallet`):
+**How it's wired** (all in the SDK `ZkMoneyWallet`):
 
-1. `ObsidionWallet.sendTx` runs a **kernelless pre-simulation** before proving.
+1. `ZkMoneyWallet.sendTx` runs a **kernelless pre-simulation** before proving.
 2. `simulateTxAssumingSynced` splits the payload; the entrypoint leg goes to
    `simulateViaStubEntrypoint`, which builds a txRequest with the no-op
    `StubAlphaAuthProvider` (returns a zeroed
@@ -505,18 +506,18 @@ no app payload, a caller cannot make the sponsor pay for arbitrary app calls.
 
 ## A private contract: deployment and registration
 
-The Obsidion account is a **private contract — it is never publicly deployed and has no
+The zk.money account is a **private contract — it is never publicly deployed and has no
 initializer.** This is a privacy and cost decision, not an oversight.
 
 When an account is created, the SDK does **not** broadcast a deployment transaction. Instead:
 
 1. The contract **instance** is derived deterministically from the artifact, the fixed salt
    (`Fr(1)`), the MSK-derived public keys and the passkey set's commitment
-   (`ObsidionAccountContractManager.getContractInstance`), with `initialization_hash = 0` and
+   (`ZkMoneyAccountContractManager.getContractInstance`), with `initialization_hash = 0` and
    `deployer = 0`.
-2. The account is **registered locally in the PXE** — `createObsidionAccount` builds the account
-   with `register: true` ([`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)),
-   and `ObsidionAccount.register` calls `ContractService.registerUserAccount` →
+2. The account is **registered locally in the PXE** — `createZkMoneyAccount` builds the account
+   with `register: true` ([`ZkMoneyWallet.ts`](../../packages/sdk/src/wallet/ZkMoneyWallet.ts)),
+   and `ZkMoneyAccount.register` calls `ContractService.registerUserAccount` →
    `pxe.registerContract` / `pxe.registerAccount`.
 3. That is all. The account transacts from its first transaction on: `validate` reads the
    instance the PXE registered and checks the witness set and key against its `immutables_hash`. No setup
@@ -529,13 +530,13 @@ capability the design leans on — stated here as intent, not as something prove
 code.) The benefits:
 
 - **More privacy-preserving** — there is no public deployment record tying an address to the
-  Obsidion account class at onboarding time.
+  zk.money account class at onboarding time.
 - **Cheaper onboarding** — no upfront public-deployment cost and no setup transaction; the account
   "exists" as soon as it's registered in the PXE, and pays only when it first transacts.
 
 A restore from a stored `CompleteAddress` re-derives the address from the MSK and the passkey set
 and refuses a stored address the derivation does not reproduce
-(`ObsidionAccountContractManager.createFromCompleteAddress`): such an account is not one this
+(`ZkMoneyAccountContractManager.createFromCompleteAddress`): such an account is not one this
 wallet can run.
 
 ---
@@ -555,10 +556,10 @@ Aztec transactions need a fee payer. The account integrates fee payment directly
 
 ## Authwit: the batched meta-hash model
 
-This is the most distinctive part of the Obsidion account. A single transaction often needs to
+This is the most distinctive part of the zk.money account. A single transaction often needs to
 authorize **several** inner calls (e.g. a token `transfer` that the recipient contract pulls). The
 naïve approach signs one authwit per call — meaning **several passkey prompts per tx**.
-Obsidion batches them into **one signature**.
+zk.money batches them into **one signature**.
 
 ### How it works
 
@@ -572,7 +573,7 @@ Obsidion batches them into **one signature**.
        [app_payload_hash, ...intent_hashes], DOM_SEP__SIGNATURE_PAYLOAD)
    ```
 
-   (`ObsidionAccountEntrypoint.createTxExecutionRequest`;
+   (`ZkMoneyAccountEntrypoint.createTxExecutionRequest`;
    [`lib/src/utils.nr`](../../packages/contracts/contracts/alpha/lib/src/utils.nr),
    `compute_combined_payloads_and_intents_hash`.)
 3. The passkey **signs that one combined hash**, wrapped as the authwit outer hash over the account
@@ -601,7 +602,7 @@ A signature over intents need not be spent in the transaction that carries it. T
 ### Why per-intent witnesses are empty
 
 Because the single combined-payload signature already binds the intent hashes, the **per-intent
-`AuthWitness` carries no signature bytes**. `ObsidionAccount.createAuthWit` returns a witness of
+`AuthWitness` carries no signature bytes**. `ZkMoneyAccount.createAuthWit` returns a witness of
 `MAX_WITNESS_LEN × Fr.ZERO` for a `CallIntent`/`IntentInnerHash`, and **throws** on a raw hash
 — passing a raw hash almost always means the caller expected a real signature, so failing loudly is
 safer than silently returning zeros.
@@ -615,7 +616,7 @@ per inner call.
 
 The intent hashes reach the contract through a `Capsule` at `CAPSULE_SLOT = 1234`; the entrypoint
 displaces any stale capsule at that slot so PXE's first-match-wins lookup can't return outdated
-hashes (`withEntrypointIntentCapsule`, `ObsidionAccountEntrypoint.ts`;
+hashes (`withEntrypointIntentCapsule`, `ZkMoneyAccountEntrypoint.ts`;
 `compute_intents_hash_from_inner_hash`, `lib/src/utils.nr`).
 
 ### Required invariant
@@ -748,4 +749,4 @@ passkey derives the MSK and a backup passkey opens its envelope. See
 - PRF research: [`prf-compat`](https://github.com/obsidionlabs/prf-compat) (esp.
   `docs/prf-cross-device-divergence.md`)
 - Contract: [`packages/contracts/contracts/alpha/`](../../packages/contracts/contracts/alpha/)
-- SDK: [`packages/sdk/src/obsidion/alpha/`](../../packages/sdk/src/obsidion/alpha/)
+- SDK: [`packages/sdk/src/wallet/alpha/`](../../packages/sdk/src/wallet/alpha/)

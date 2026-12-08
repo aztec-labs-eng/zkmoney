@@ -3,7 +3,7 @@
  * holds an account has opened, whatever the consent answer and never in demo mode.
  */
 import { memoryBackend, openDatabase, startRuntime } from "@zkmoney/front-core"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { later, sessions, table } from "../../../front-core/test/engine/taskTable"
 import { currentSession } from "../../src/session/currentSession"
@@ -50,7 +50,7 @@ function browser() {
   })
   ends.push(h.end)
   const backend = memoryBackend()
-  const account = later<ObsidionAccount>("account")
+  const account = later<ZkMoneyAccount>("account")
   const clock = { now: Date.parse("2026-11-18T08:00:00Z") }
   h.tasks.push(
     walletOpenedReport({
@@ -66,7 +66,7 @@ function browser() {
     if (at) clock.now = Date.parse(at)
     h.start()
   }
-  return { ...h, backend, reload, open: () => account.ready({} as ObsidionAccount) }
+  return { ...h, backend, reload, open: () => account.ready({} as ZkMoneyAccount) }
 }
 
 const pings = () => fetchSpy.mock.calls.length

@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
+  ZkMoneyAccount,
+  ZkMoneyWallet,
   TokenService,
   WalletBalanceRead,
 } from "@zkmoney/sdk"
@@ -29,7 +29,7 @@ const reader = (read: () => Promise<bigint>) => ({ readBalanceAssumingSynced: re
 const flush = () => vi.advanceTimersByTimeAsync(0)
 const mainToken = () =>
   ({ metadata: TOKEN, ...reader(async () => 100n) } as unknown as TokenService)
-const ME = { getAddress: () => "0xme" } as unknown as ObsidionAccount
+const ME = { getAddress: () => "0xme" } as unknown as ZkMoneyAccount
 
 describe("transferScan task", () => {
   const ends: (() => void)[] = []
@@ -56,8 +56,8 @@ describe("transferScan task", () => {
     const lookups = vi.fn()
     const readBalanceCoalesced = vi.fn(async () => true)
     const token = later<TokenService>("token")
-    const account = later<ObsidionAccount>("account")
-    const wallet = fixed("wallet", { networkId: "net" } as ObsidionWallet)
+    const account = later<ZkMoneyAccount>("account")
+    const wallet = fixed("wallet", { networkId: "net" } as ZkMoneyWallet)
     const h = sessions(startRuntime)
     const scan = transferScan({
       wallet,
@@ -288,7 +288,7 @@ describe("previousAccountScan task", () => {
     const h = sessions(startRuntime, milestones)
     h.tasks.push(
       previousAccountScan({
-        wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
+        wallet: fixed("wallet", { networkId: "net" } as ZkMoneyWallet),
         account: fixed("account", ME),
         token: token.service,
         contractService: fixed("contractService", {} as ContractService),
@@ -447,7 +447,7 @@ describe("previousAccountHistory task", () => {
     const h = sessions(startRuntime, milestones)
     h.tasks.push(
       previousAccountHistory({
-        wallet: fixed("wallet", {} as ObsidionWallet),
+        wallet: fixed("wallet", {} as ZkMoneyWallet),
         account: fixed("account", ME),
         read: async () => {
           reads++
@@ -510,8 +510,8 @@ describe("previousAccountFind task", () => {
     })
     ends.push(() => milestones.stop())
     const h = sessions(startRuntime, milestones)
-    const wallet = {} as ObsidionWallet
-    const find = vi.fn<(wallet: ObsidionWallet) => Promise<string>>()
+    const wallet = {} as ZkMoneyWallet
+    const find = vi.fn<(wallet: ZkMoneyWallet) => Promise<string>>()
     find.mockRejectedValueOnce(new Error("identity map locked")).mockResolvedValue("0xprevious")
     h.tasks.push(
       previousAccountFind({

@@ -7,7 +7,7 @@ import type { ErrorCode } from "@zkmoney/core/errors"
 import type { Hex } from "viem"
 import type { NameClaimResponse, RegistrationSchedule } from "@zkmoney/core/types"
 import { WalletError, bestEffort } from "@zkmoney/core/errors"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import {
   accountServiceFor,
   activeWithdrawalFee,
@@ -144,7 +144,7 @@ export async function redeemLinkedGoldenTicket(
     },
   keys: OnboardingKeys,
   config: Parameters<typeof accountServiceFor>[0],
-  wallet: ObsidionWallet | undefined,
+  wallet: ZkMoneyWallet | undefined,
   ticket: TicketSignupStash | null,
   onProving?: () => void,
 ): Promise<TicketRedemption> {

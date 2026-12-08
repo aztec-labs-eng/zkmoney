@@ -55,10 +55,10 @@ const TEN_MINUTES = 10 * 60_000
 const CREATOR_SK = process.env.PAYLINK_TEST_CREATOR_SK
 console.log("CREATOR_SK", CREATOR_SK)
 const AMOUNT = 100n // raw atomic units; creator must hold at least this
-// Enable the per-tx timing benchmark so ObsidionWallet.sendTx records the
+// Enable the per-tx timing benchmark so ZkMoneyWallet.sendTx records the
 // entry-sync span as BenchmarkSample.phases.sync — the cold-claim sync timer
 // this gate exists to measure. Must be set before any wallet.sendTx runs.
-process.env.OBSIDION_TX_TIMING_BENCH = "true"
+process.env.ZKMONEY_TX_TIMING_BENCH = "true"
 const BRIDGE_RELAYER_URL =
   process.env.TESTNET_BRIDGE_RELAYER_URL ?? "https://relayer.staging.zk.money"
 // The staging relayer's edge gate
@@ -220,7 +220,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
           // operationId enables benchmark recording for this op (sample emitted via the sink).
           operationId: nextOperationId("paylink-create"),
           resolveSpendMetadata: creator.resolveSpendMetadata,
-          // Pay the deposit fee via Obsidion's PasswordFPC (FPC_PASSWORD), not
+          // Pay the deposit fee via zk.money's PasswordFPC (FPC_PASSWORD), not
           // the upstream Aztec SponsoredFPC the wallet default falls back to.
           sendOptions: {
             from: creator.account.getAddress(),

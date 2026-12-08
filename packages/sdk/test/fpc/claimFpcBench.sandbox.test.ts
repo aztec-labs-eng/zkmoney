@@ -25,9 +25,9 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
 } from "../../src/feePaymentMethod/index.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import {
@@ -53,10 +53,10 @@ const NAME_HASH = toBytes(keccak256(toBytes("bench")))
 
 describe("ClaimFPC: Merkle-policy benchmark", () => {
   const entries: BenchmarkEntry[] = []
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let token: TestTokenContract
   let fpc: ClaimFPCFixture
   let rail: ClaimFpcRailPolicy
@@ -69,7 +69,7 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
     sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    user = await wallet.createObsidionAccount(
+    user = await wallet.createZkMoneyAccount(
       Fr.random(),
       new EcdsaK256AlphaAuthProvider(signingKey),
     )

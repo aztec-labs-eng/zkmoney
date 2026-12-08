@@ -18,7 +18,7 @@ import {
   type SessionDeps,
 } from "@zkmoney/front-core"
 import { useSessionOf, useStore } from "@zkmoney/front-core/react"
-import type { CommitSecretInput, ObsidionAccount } from "@zkmoney/sdk"
+import type { CommitSecretInput, ZkMoneyAccount } from "@zkmoney/sdk"
 import { useContext, useState } from "react"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
@@ -39,12 +39,12 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
  */
 export interface PageSessionDeps {
   current: CurrentSession
-  open(namespace: Namespace, handoff?: ObsidionAccount): SessionDeps
+  open(namespace: Namespace, handoff?: ZkMoneyAccount): SessionDeps
 }
 
 /** The page's one way to change sessions; `app/sessionDeps.ts` builds it over the page's deps. */
 export interface PageSessions {
-  switchTo(namespace: Namespace, handoff?: ObsidionAccount): Session
+  switchTo(namespace: Namespace, handoff?: ZkMoneyAccount): Session
 }
 
 /** The session a switch makes current, and the open one it replaces when it opens one. */
@@ -53,7 +53,7 @@ type Switch = { next: Session; replaces?: Session | null }
 function nextSession(
   namespace: Namespace,
   sessions: PageSessionDeps,
-  handoff?: ObsidionAccount,
+  handoff?: ZkMoneyAccount,
 ): Switch {
   const { current } = sessions
   const open = current.open.get()
@@ -81,7 +81,7 @@ function nextSession(
 export function switchSession(
   namespace: Namespace,
   sessions: PageSessionDeps,
-  handoff?: ObsidionAccount,
+  handoff?: ZkMoneyAccount,
 ): Session {
   const { next, replaces } = nextSession(namespace, sessions, handoff)
   if (replaces === undefined) return next
@@ -94,7 +94,7 @@ export function switchSession(
  * Gives the account a sign-in built to the committed account's session, which it returns: a flow
  * that started in `session` carries on in that one.
  */
-export const handOffAccount = (session: Session, account: ObsidionAccount): Session =>
+export const handOffAccount = (session: Session, account: ZkMoneyAccount): Session =>
   session.page.switchTo(activeNamespace(session.device), account)
 
 /** Resolves once each store the first render reads has loaded or failed. */

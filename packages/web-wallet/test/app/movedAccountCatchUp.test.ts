@@ -145,7 +145,7 @@ const wallet = {
         ? NEW
         : OLD,
   }),
-  createObsidionAccount: async (_msk: Fr, provider: { passkeys?: readonly string[] }) =>
+  createZkMoneyAccount: async (_msk: Fr, provider: { passkeys?: readonly string[] }) =>
     provider.passkeys?.includes(BACKUP) ? accountAt(NEW) : accountAt(OLD),
 } as never
 const listing = (keys: string[], authKeyCount = keys.length) => ({

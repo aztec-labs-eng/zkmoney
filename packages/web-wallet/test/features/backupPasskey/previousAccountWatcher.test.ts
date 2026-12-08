@@ -15,7 +15,7 @@ import {
   type SavedPreviousAccount,
 } from "@zkmoney/front-core"
 import {
-  ObsidionAccount,
+  ZkMoneyAccount,
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
   type TxHashCallback,
@@ -132,7 +132,7 @@ function signIn(key: string, record: unknown = key === ROOT ? rootRecord() : bac
  * signed for by the newest registration's provider.
  */
 function fakeWallet() {
-  const previousAccount: ObsidionAccount = Object.assign(Object.create(ObsidionAccount.prototype), {
+  const previousAccount: ZkMoneyAccount = Object.assign(Object.create(ZkMoneyAccount.prototype), {
     getAddress: () => PREVIOUS,
   })
   const created: AlphaAuthProvider[] = []
@@ -162,7 +162,7 @@ function fakeWallet() {
       if (!held || !at.equals(PREVIOUS)) throw new Error("Account not found")
       return previousAccount
     },
-    createObsidionAccount: async (msk: unknown, provider: AlphaAuthProvider) =>
+    createZkMoneyAccount: async (msk: unknown, provider: AlphaAuthProvider) =>
       provider === (h.unlocked as { authProvider?: unknown } | undefined)?.authProvider
         ? { getAddress: () => SESSION }
         : create(msk, provider),

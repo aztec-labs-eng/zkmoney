@@ -1,4 +1,9 @@
-import { FactBox, GradientText, PrimaryGradientButton, TopNavIconButton } from "@zkmoney/design-system"
+import {
+  FactBox,
+  GradientText,
+  PrimaryGradientButton,
+  TopNavIconButton,
+} from "@zkmoney/design-system"
 import { useStore } from "@zkmoney/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"

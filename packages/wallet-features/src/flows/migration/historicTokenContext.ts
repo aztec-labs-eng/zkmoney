@@ -13,8 +13,8 @@ import {
 import {
   detectHistoricDeployments,
   TokenService,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type RegisteredTeeSigner,
 } from "@zkmoney/sdk"
 import type { Address, PublicClient } from "viem"
@@ -63,8 +63,8 @@ export async function isReadableSource(
 /** Token service + TEE signer for a retired tuple. A dead historic enclave fails loudly here. */
 export async function historicTokenContext(
   chain: TeeSigners,
-  wallet: ObsidionWallet,
-  account: ObsidionAccount,
+  wallet: ZkMoneyWallet,
+  account: ZkMoneyAccount,
   historic: OxideEnvTuple,
 ): Promise<{ tokenService: TokenService; teeSigner: RegisteredTeeSigner }> {
   const teeSigner = await historicTeeSigner(chain, historic)

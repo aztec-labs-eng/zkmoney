@@ -54,8 +54,8 @@ import {
 import {
   migrationDirectCommitment,
   SipaSelfResolver,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type TokenService,
 } from "@zkmoney/sdk"
 import type { OxideEnvTuple } from "@zkmoney/core/types"
@@ -114,11 +114,11 @@ export interface SipaPipelineDeps {
   store: SipaDeposits
   registrations: RegistrationReads
   db: Pick<Database, "get" | "write">
-  wallet: Service<ObsidionWallet>
+  wallet: Service<ZkMoneyWallet>
   keys: Service<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   deployments: ResolverDeployments
-  account: Service<ObsidionAccount>
+  account: Service<ZkMoneyAccount>
   token: Service<TokenService>
   milestones: Pick<Milestones, "mark" | "progress">
   visible: ReadonlyStore<boolean>
@@ -174,7 +174,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const oneAtATime = passQueue()
 
   const scanDeps = (
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     keys: SipaKeys,
     recipient: AztecAddress,
     inputs: Awaited<ReturnType<typeof railInputs>>,
@@ -205,7 +205,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   }
 
   const claimDeps = (
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     recipient: AztecAddress,
     inputs: { tuple: OxideEnvTuple; rows: readonly SipaRow[] },
     tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,

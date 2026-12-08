@@ -196,7 +196,7 @@ async function signedUp(
   const events = [published(original.derivation.registration)]
   const wallet = {
     deriveAccountAddress: derive,
-    createObsidionAccount: async () => account,
+    createZkMoneyAccount: async () => account,
     getPrivateEvents: async () => events,
     // The PXE holds the token that sent the event.
     pxe: {

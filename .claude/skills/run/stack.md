@@ -1,6 +1,6 @@
 # The sandbox stack
 
-`@zkmoney/sandbox-env` (`packages/tooling/sandbox-env`) stands up the local sandbox: it deploys and configures the Oxide L1 stack, runs the Obsidion contract deploy against it, funds sandbox accounts, and writes the generated manifest and `.env.sandbox` files the services boot from. It also holds the local stand-ins for services Oxide hosts in production: `mock-oxide-tee/`, `resolver-service/` and `oxide-relayer/`, each started through its `run.sh`, none a workspace member. `pnpm sandbox:up` at the repo root drives all of it.
+`@zkmoney/sandbox-env` (`packages/tooling/sandbox-env`) stands up the local sandbox: it deploys and configures the Oxide L1 stack, runs the zk.money contract deploy against it, funds sandbox accounts, and writes the generated manifest and `.env.sandbox` files the services boot from. It also holds the local stand-ins for services Oxide hosts in production: `mock-oxide-tee/`, `resolver-service/` and `oxide-relayer/`, each started through its `run.sh`, none a workspace member. `pnpm sandbox:up` at the repo root drives all of it.
 
 ## Prerequisites
 
@@ -111,7 +111,7 @@ A portal roll, a deploy that adopts shared contracts, a mainnet fork, and the E2
 
 `OXIDE_SANDBOX_SKY=0` deploys the DAI bridge alone. A deploy that adopts shared contracts (`OXIDE_SANDBOX_ADOPT_SHARED_FROM`) does too, unless `OXIDE_SANDBOX_SKY=1`: Sky makes the DAI mint for its converter, which only the DAI's owner can allow.
 
-## The Obsidion contracts
+## The zk.money contracts
 
 `pnpm deploy:contracts [--version <slot>]` runs [`@zkmoney/l2-contracts-deployer`](../../../packages/tooling/l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from the package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
 

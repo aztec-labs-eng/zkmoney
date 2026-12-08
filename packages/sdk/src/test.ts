@@ -1,4 +1,4 @@
-export * from "./obsidion/ObsidionWalletTest.js"
+export * from "./wallet/ZkMoneyWalletTest.js"
 export { deployNameRegistryStack } from "@zkmoney/l1-contracts/deploy/index.js"
 export * from "./sandbox/depositRail.js"
 export * from "./sandbox/entryPoint.js"

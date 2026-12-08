@@ -1,5 +1,5 @@
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import type { ReorgNodeLike } from "../../core/services/chain/receiptTypes"
 import {
   ReorgMonitor,
@@ -12,7 +12,7 @@ import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 
 export interface ReorgDeps {
-  wallet: Service<Pick<ObsidionWallet, "node" | "pxe" | "networkId">>
+  wallet: Service<Pick<ZkMoneyWallet, "node" | "pxe" | "networkId">>
   transfers: ReorgTransactionStore
   withdrawals: ReorgWithdrawalStore
   operations: ReorgOperationStore
@@ -24,7 +24,7 @@ export interface ReorgDeps {
 }
 
 /** Status and executionResult pass through as the @aztec enums; block fields become plain values. */
-const receipts = (node: ObsidionWallet["node"]): ReorgNodeLike => ({
+const receipts = (node: ZkMoneyWallet["node"]): ReorgNodeLike => ({
   getTxReceipt: async (txHash) => {
     const receipt = await node.getTxReceipt(TxHash.fromString(txHash))
     return {

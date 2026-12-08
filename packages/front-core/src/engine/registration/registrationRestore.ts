@@ -8,7 +8,7 @@ import { bytesToHex, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import { WalletError } from "@zkmoney/core/errors"
 import type { OxideEnvTuple } from "@zkmoney/core/types"
-import { backupKeyEntry, type AccountRecord, type ObsidionWallet } from "@zkmoney/sdk"
+import { backupKeyEntry, type AccountRecord, type ZkMoneyWallet } from "@zkmoney/sdk"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
 import { deriveRegistrationAddress } from "../../oxide/oxideRegistration"
@@ -37,7 +37,7 @@ export const RESTORE_BROADCAST_READ_MS = 30_000
  *  whose PXE holds the account's `SIPA` events. */
 export interface RegistrationRestoreDeps {
   page: Pick<RegistrationPage, "chain"> & Pick<Page, "now">
-  wallet: Pick<ObsidionWallet, "getPrivateEvents">
+  wallet: Pick<ZkMoneyWallet, "getPrivateEvents">
   /** Registers what the PXE reads the account's `SIPA` events with: the senders their tags name
    *  and `tuple`'s token, which sent them. A browser that never held the account holds neither. */
   eventSources: (tuple: OxideEnvTuple) => Promise<unknown>

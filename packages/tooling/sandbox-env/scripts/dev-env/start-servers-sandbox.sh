@@ -1,6 +1,6 @@
 #!/bin/bash
 # Start all backend services for sandbox development, including the resolver-service and
-# oxide-relayer. Deploys the oxide stack AND the Obsidion contract set first when the chain is
+# oxide-relayer. Deploys the oxide stack AND the zk.money contract set first when the chain is
 # fresh (or --force-deploy). Pass --with-enclave to also start the mock TEE/enclave and register
 # it on-chain, enabling withdrawals/TEE-signed sends; without it, deposits (which need no enclave)
 # still work.
@@ -169,12 +169,12 @@ if [ "$NEEDS_DEPLOY" = "1" ]; then
   drop_oxide_service_state
   (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
   echo ""
-  # A fresh oxide deploy means a fresh (or reset) chain — run the Obsidion deploy too; its
+  # A fresh oxide deploy means a fresh (or reset) chain — run the zk.money deploy too; its
   # on-chain inventory sees the empty chain and redeploys everything.
   FORCE_DEPLOY=1
 fi
 
-# 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, ClaimFPC) on top
+# 0c. Bootstrap the zk.money L2 contract set (FPCs, oidcKeyRegistry, ClaimFPC) on top
 # of the oxide stack — the deployer requires that order (oxide first: ClaimFPC's config binds the oxide
 # manifest). One deploy covers the whole graph, funding included; it is idempotent against the
 # CHAIN (deterministic addresses + on-chain inventory), so a rerun self-heals partial deploys and a
@@ -182,19 +182,19 @@ fi
 # envelope: its slot must match this checkout's version, carry a deployed sponsorFPC, and spell its
 # account entry the way this checkout's profile generator reads it — an envelope written before a
 # contract-key rename would otherwise skip the deploy and fail the generator instead.
-OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
+ZKMONEY_VERSION="${ZKMONEY_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
 ENVELOPE_PATH="$SANDBOX_DEPLOY_STATE/manifest-slice.json"
-NEEDS_OBSIDION="$NEEDS_DEPLOY"
+NEEDS_ZKMONEY="$NEEDS_DEPLOY"
 if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$ENVELOPE_PATH" ]; then
-  NEEDS_OBSIDION=1
-elif [ "$NEEDS_OBSIDION" = "0" ] && \
-   ! node -e "const e=require('$ENVELOPE_PATH');process.exit(e?.slot==='$OBSIDION_VERSION'&&e?.contracts?.sponsorFPC?.address&&e?.contracts?.obsidionAccountAlpha ? 0 : 1)" 2>/dev/null; then
-  NEEDS_OBSIDION=1
+  NEEDS_ZKMONEY=1
+elif [ "$NEEDS_ZKMONEY" = "0" ] && \
+   ! node -e "const e=require('$ENVELOPE_PATH');process.exit(e?.slot==='$ZKMONEY_VERSION'&&e?.contracts?.sponsorFPC?.address&&e?.contracts?.obsidionAccountAlpha ? 0 : 1)" 2>/dev/null; then
+  NEEDS_ZKMONEY=1
 fi
-if [ "$NEEDS_OBSIDION" = "1" ]; then
-  echo "Deploying Obsidion contracts (version $OBSIDION_VERSION)..."
+if [ "$NEEDS_ZKMONEY" = "1" ]; then
+  echo "Deploying zk.money contracts (version $ZKMONEY_VERSION)..."
   (cd "$SANDBOX_ENV_DIR" && \
-    MANIFEST_SLICE_PATH="$ENVELOPE_PATH" "${PNPM[@]}" deploy:contracts --version "$OBSIDION_VERSION")
+    MANIFEST_SLICE_PATH="$ENVELOPE_PATH" "${PNPM[@]}" deploy:contracts --version "$ZKMONEY_VERSION")
   echo ""
 fi
 

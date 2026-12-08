@@ -3,7 +3,7 @@ import {
   ensureContractRegisteredInPXE,
   OxideTokenContract,
   type ContractService,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -13,7 +13,7 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
  * SIPA's `SIPA` event, and a PXE reads those events only once it holds the token.
  */
 export async function registerOxideToken(
-  wallet: Pick<ObsidionWallet, "pxe" | "node">,
+  wallet: Pick<ZkMoneyWallet, "pxe" | "node">,
   contractService: Pick<ContractService, "getArtifactForContract">,
   l2Token: string,
 ): Promise<ContractArtifact> {
@@ -28,7 +28,7 @@ export async function registerOxideToken(
 
 /** The deployment's L2 token, registered in this PXE. */
 export async function getOxideToken(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: Pick<ContractService, "getArtifactForContract">,
   l2Token: string,
 ): Promise<OxideTokenContract> {

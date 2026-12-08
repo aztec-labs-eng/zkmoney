@@ -64,7 +64,7 @@ const h = vi.hoisted(() => ({
   accountBuilds: 0,
   identity: null as { address: string; handle?: string } | null,
   authenticators: {} as Record<string, AuthenticatorRecord | undefined>,
-  obsidionWallet: {},
+  zkMoneyWallet: {},
 }))
 vi.mock("@zkmoney/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@zkmoney/front-core")>()),
@@ -335,7 +335,7 @@ const RELEASE: BackupAddRelease = {
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
 const chain = () => ({
-  wallet: h.obsidionWallet,
+  wallet: h.zkMoneyWallet,
   contractService: {},
   oxideGenerations: async () => GENERATIONS as never,
   keyReads: {

@@ -69,8 +69,8 @@ import {
   registerPaylinkContractWithKeys,
 } from "../../src/services/paylink/escrow/paylinkKeys.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
 import { TokenService } from "../../src/services/token/TokenService.js"
 import {
@@ -118,7 +118,7 @@ const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
 
 /** The message `authorize_intents` verifies for `account`. */
-const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
+const intentsAuthWitHash = (account: ZkMoneyAccount, intents: Fr[]) =>
   computeIntentsOnlyAuthWitHash(
     account.getAddress(),
     { chainId: account.getChainId(), version: account.getVersion() },
@@ -143,7 +143,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let rail: ClaimFpcRailPolicy
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountArtifact: ContractArtifact
   let accountContract: Contract
@@ -166,7 +166,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-    user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
+    user = await wallet.createZkMoneyAccount(Fr.random(), userAuthProvider)
     userSpendResolver = await user.makeSpendMetadataResolver()
 
     // Fund the user's REAL-token private balance through the bridge rail.
@@ -786,7 +786,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const batchAuthProvider = new EcdsaK256AlphaAuthProvider(
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
-      const batchUser = await wallet.createObsidionAccount(Fr.random(), batchAuthProvider)
+      const batchUser = await wallet.createZkMoneyAccount(Fr.random(), batchAuthProvider)
       await sandbox.fundPrivateBalance({
         amount: PAYLINK_AMOUNT * 4n,
         recipient: batchUser.getAddress(),

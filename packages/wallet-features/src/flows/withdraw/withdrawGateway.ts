@@ -24,8 +24,8 @@ import {
   planSwapOnWithdraw,
   predictAccountAddress,
   stablecoinPayoutMinOut,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type SwapEscrowOutput,
   type SwapOnWithdrawPlan,
   type SwapSimulation,
@@ -153,7 +153,7 @@ export interface RescanDeps
 export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
   const passes = new Map<string, Promise<WithdrawalRecord[]>>()
   return async (
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     /** The account whose burns are read. */
     owner: string,
     tokens: RescanToken[],
@@ -196,12 +196,12 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
  */
 export function withdrawalRescan(
   needs: {
-    wallet: Service<ObsidionWallet>
-    account: Service<ObsidionAccount>
+    wallet: Service<ZkMoneyWallet>
+    account: Service<ZkMoneyAccount>
     token: Service<TokenService>
   },
   rescan: ReturnType<typeof rescanWithdrawals>,
-  shares: (account: ObsidionAccount) => Promise<RescanToken[]>,
+  shares: (account: ZkMoneyAccount) => Promise<RescanToken[]>,
 ): Task {
   return task("withdrawalRescan", {
     needs,
@@ -218,7 +218,7 @@ export function withdrawalRescan(
 
 async function rescanToken(
   deps: RescanDeps,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   owner: string,
   {
     tokenService,

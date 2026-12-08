@@ -33,7 +33,7 @@ import {
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { buildNameClaimTypedData } from "@zkmoney/l1-contracts/name_registry.js"
 import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 import { ClaimFPCContract } from "@zkmoney/contracts"
 import { waitForBridgeMessage } from "../helper.js"
 import { claimFpcPasswordHash } from "../../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
@@ -531,7 +531,7 @@ export function fixtureRail(fpc: ClaimFPCFixture, name: string): ClaimFpcRailPol
 
 /** Deploy a ClaimFPC with `config` and bridge it fee juice. */
 export async function setupClaimFPC(
-  wallet: ObsidionWalletTest,
+  wallet: ZkMoneyWalletTest,
   deployerAccount: BaseAccount,
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod,
   deploymentConfig: TestClaimFpcConfig,

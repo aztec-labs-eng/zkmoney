@@ -5,7 +5,7 @@ import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { derivePublicKeyFromSecretKey, hashPublicKey } from "@aztec-labs/stdlib/keys"
 import type { ContractName, ContractService } from "@zkmoney/contracts"
 import { deriveRefundOwnerAddress, type RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
-import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../wallet/ZkMoneyWallet.js"
 import type { FrozenEscrow } from "../../migration/FrozenRefundMigrationRuntime.js"
 import type { CreatedPaylinkParams, PaylinkService } from "../PaylinkService.js"
 import type { TransferEventSource } from "../../token/transferEventSource.js"
@@ -54,7 +54,7 @@ export async function discoverFrozenEscrows(o: {
   /** Bound to the source rollup's wallet and the account. */
   paylinkService: Pick<PaylinkService, "recoverPaylinkFromTransfer">
   /** The source rollup's wallet and contracts, which rebuild and register each escrow. */
-  escrows: { wallet: ObsidionWallet; contractService: ContractService }
+  escrows: { wallet: ZkMoneyWallet; contractService: ContractService }
   events: Pick<TransferEventSource, "headBlock" | "listIncoming">
   account: AztecAddress
   masterSecret: Fr
@@ -91,7 +91,7 @@ export async function discoverFrozenEscrows(o: {
 
 /** The link's escrow, registered, or undefined when the link's own material can never register it. */
 async function frozenEscrow(
-  deps: { wallet: ObsidionWallet; contractService: ContractService },
+  deps: { wallet: ZkMoneyWallet; contractService: ContractService },
   link: CreatedPaylinkParams,
 ): Promise<FrozenEscrow | undefined> {
   const classes = await deps.contractService.getKnownClassIds(link.paylinkType as ContractName)

@@ -11,7 +11,7 @@ import { WalletError } from "@zkmoney/core/errors"
 import type { ChainIdentity } from "@zkmoney/core/types"
 import type { OpenWallet, ReadonlyStore } from "@zkmoney/front-core"
 import {
-  ObsidionWallet,
+  ZkMoneyWallet,
   type ContractServiceFactory,
   type OxideTokenImmutablesSource,
   type SendTurns,
@@ -45,7 +45,7 @@ export type CreateWallet = (
   target: PxeTarget,
   bb: ReturnType<typeof barretenbergWasm>,
   contractService: ContractServiceFactory,
-) => Promise<ObsidionWallet>
+) => Promise<ZkMoneyWallet>
 
 /** The node did not answer a request; the transport error rides as `cause`. */
 export const nodeUnreachable = (cause: unknown) =>
@@ -79,7 +79,7 @@ export const createWallet =
       l1ChainId: l1ChainIdForNetwork(config.network),
       concurrentContractSyncEnabled: true,
     }
-    return ObsidionWallet.create(
+    return ZkMoneyWallet.create(
       node,
       pxeConfig,
       {

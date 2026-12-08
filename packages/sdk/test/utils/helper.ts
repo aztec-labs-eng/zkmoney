@@ -22,12 +22,12 @@ import {
   NodeContractServiceStorage,
   type TestTokenContract,
   Network,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   sendEmptyTxs,
   waitForSandboxL1ToL2Message,
   type EmptyTxFeePaymentMethod,
 } from "../../src/index.js"
-import { ObsidionWalletTest, pxeDataDirectory } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ZkMoneyWalletTest, pxeDataDirectory } from "../../src/wallet/ZkMoneyWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 import type { PXE, PXECreationOptions } from "@aztec-labs/pxe/server"
@@ -62,7 +62,7 @@ export const getTokenArtifact = async () => {
 export interface TestSetupResult {
   node: AztecNode
   pxe: PXE
-  wallet: ObsidionWalletTest
+  wallet: ZkMoneyWalletTest
   accounts: BaseAccount[]
   /** Secret keys corresponding to each account (same order as `accounts`). */
   secretKeys: Fr[]
@@ -90,7 +90,7 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
   DefaultWaitOpts.interval = 0.05
   const node = await getTestNode()
   // One store per vitest worker: files that run side by side must not open the same PXE.
-  const wallet = await ObsidionWalletTest.create(
+  const wallet = await ZkMoneyWalletTest.create(
     node,
     {
       dataDirectory: sharedStack() ? process.env.E2E_PXE_DIRECTORY! : await testPxeDirectory(node),
@@ -196,7 +196,7 @@ export const additionalWallet = (
   dataDirectory: string,
   options: { proverEnabled?: boolean } = {},
 ) =>
-  ObsidionWalletTest.create(node, { dataDirectory, ...options }, undefined, {
+  ZkMoneyWalletTest.create(node, { dataDirectory, ...options }, undefined, {
     contractService: () => contractService,
     tokenImmutables: sandboxTokenImmutables,
   })
@@ -212,7 +212,7 @@ export const setupAdditionalPXE = async (
   dataDirectory?: string,
   options: { proverEnabled?: boolean } = {},
 ): Promise<{
-  wallet: ObsidionWalletTest
+  wallet: ZkMoneyWalletTest
   accounts: BaseAccount[]
   /** Secret keys corresponding to each account (same order as `accounts`). */
   secretKeys: Fr[]
@@ -279,7 +279,7 @@ export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
 }
 
 export async function deployTestToken(
-  adminWallet: ObsidionWalletTest,
+  adminWallet: ZkMoneyWalletTest,
   adminAddress: AztecAddress,
   minterAddress: AztecAddress,
   recipientAddress: AztecAddress,
@@ -396,7 +396,7 @@ export function calculateTotalGates(profileResult: {
 
 /** One more L2 block: the coordinator mines it on a shared stack; a private sandbox gets a filler tx. */
 export async function advanceChain(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   account: Account,
   feePaymentMethod?: EmptyTxFeePaymentMethod,
 ): Promise<void> {

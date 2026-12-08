@@ -70,8 +70,8 @@ import {
   predictAccountAddressLocally,
   type AccountRecord,
   type ContractService,
-  type ObsidionWallet,
-  type ObsidionAccount,
+  type ZkMoneyWallet,
+  type ZkMoneyAccount,
 } from "@zkmoney/sdk"
 import type { AskRules } from "../../registration/registrationAsk"
 import { lookupPasskeyByTag, type PasskeyByTagLookup, type TagPage } from "./findPasskeyByTag"
@@ -153,7 +153,7 @@ export type EnterResult =
       entered: true
       handle: string
       address: string
-      account: ObsidionAccount
+      account: ZkMoneyAccount
       /** Whether the session the account was saved under is still this page's: a sign-out or a
        *  newer commit since ends it, and nothing after installs the account. */
       held: () => boolean
@@ -164,7 +164,7 @@ export type EnterResult =
   | {
       entered: false
       reason: "unclaimed"
-      account: ObsidionAccount
+      account: ZkMoneyAccount
       held: () => boolean
       /** The session the sign-in's commit made current. */
       session: SignInSession
@@ -187,7 +187,7 @@ export type EnterResult =
       entered: false
       reason: "confirm"
       claim: EnteredClaim
-      account: ObsidionAccount
+      account: ZkMoneyAccount
       held: () => boolean
     }
   /** A `cacheOnly` entry that no ceremony-free source answered: nothing was asked or written. */
@@ -620,7 +620,7 @@ export function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: Pick<RegistrationConfig, "accountServiceUrl" | "accountServiceTestMode">,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   onStage?: (stage: SignupStage) => void,
   requireEarnedQuote = false,
   refundedRecord?: PendingRegistrationRecord,
@@ -655,7 +655,7 @@ export function claimTag(
 /** A claim on a chosen name over the registration still owed its deposit, under the build's asks. */
 export const claimChosenName =
   (rules: AskRules) =>
-  (session: ClaimSession, wallet: ObsidionWallet, earned: boolean, route: RegistrationRoute) =>
+  (session: ClaimSession, wallet: ZkMoneyWallet, earned: boolean, route: RegistrationRoute) =>
   (tag: string, keys: OnboardingKeys, replaced: PendingRegistrationRecord) =>
     claimTag(
       rules,
@@ -705,7 +705,7 @@ type EnterPage = RegistrationPage &
  * after a cancel.
  */
 export async function enterWithPasskey(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   page: EnterPage,
   handle: string | undefined,
   options: {
@@ -751,7 +751,7 @@ export async function enterWithPasskey(
 }
 
 async function enterOnce(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   page: EnterPage,
   handle: string | undefined,
   options: Parameters<typeof enterWithPasskey>[3],

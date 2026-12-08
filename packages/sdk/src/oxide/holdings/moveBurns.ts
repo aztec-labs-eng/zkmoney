@@ -17,7 +17,7 @@ import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { decodeFunctionData, getAddress, isAddressEqual } from "viem"
 import type { Address, Hex } from "viem"
 import { OxideTokenContract } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import { unindexedFailures } from "../../services/withdrawal/withdrawEventSource.js"
 import { decodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
 
@@ -75,7 +75,7 @@ export function readVaultMove(
 export async function readVaultMoveBurns(
   recovered: WithdrawalRecoveryResult,
   deps: {
-    node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
+    node: Pick<ZkMoneyWallet["node"], "getTxEffect" | "getTxReceipt">
     executors: readonly Address[]
   },
 ): Promise<{ burns: VaultMoveBurn[]; unread: string[] }> {
@@ -106,7 +106,7 @@ export async function readVaultMoveBurns(
  * burn once its sync reaches it.
  */
 export async function recoverVaultMoveBurns(args: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   portal: PortalDomain
   owner: AztecAddress
   executors: readonly Address[]

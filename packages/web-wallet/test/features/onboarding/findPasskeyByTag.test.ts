@@ -185,7 +185,7 @@ function walletFor(secret: Fr, over: Record<string, unknown> = {}) {
     deriveAccountAddress: async (msk: Fr) => ({
       toString: () => (msk.equals(secret) ? ADDR : OTHER),
     }),
-    createObsidionAccount: vi.fn(async () => account),
+    createZkMoneyAccount: vi.fn(async () => account),
     ...over,
   } as never
 }
@@ -288,8 +288,8 @@ async function until(done: () => boolean) {
   while (!done()) await tick()
 }
 
-const nothingAdopted = (wallet: { createObsidionAccount: ReturnType<typeof vi.fn> }) => {
-  expect(wallet.createObsidionAccount).not.toHaveBeenCalled()
+const nothingAdopted = (wallet: { createZkMoneyAccount: ReturnType<typeof vi.fn> }) => {
+  expect(wallet.createZkMoneyAccount).not.toHaveBeenCalled()
   expect(h.addWebauthnAccount).not.toHaveBeenCalled()
 }
 
@@ -691,7 +691,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@alice")
     const building = deferred<typeof account>()
-    const createObsidionAccount = vi
+    const createZkMoneyAccount = vi
       .fn()
       .mockImplementationOnce(() => building.promise)
       .mockImplementation(async () => account)
@@ -700,7 +700,7 @@ describe("enterWithPasskey under a credential hint", () => {
       deriveAccountAddress: async (msk: Fr) => ({
         toString: () => (msk.equals(a.secretKey) || msk.equals(b.secretKey) ? ADDR : OTHER),
       }),
-      createObsidionAccount,
+      createZkMoneyAccount,
     } as never
     // Nothing cancels the first entry: only the second's commit ends it.
     const enteringA = enterWithPasskey(wallet, page, "alice", {
@@ -710,7 +710,7 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: registry,
       hints: hint(a),
     })
-    await until(() => createObsidionAccount.mock.calls.length === 1)
+    await until(() => createZkMoneyAccount.mock.calls.length === 1)
     ceremony.opts.assertOverride = () => b.credentialId
     const enteredB = await enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
@@ -722,7 +722,7 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(enteredB).toMatchObject({ entered: true, address: ADDR })
     building.resolve(account)
     await expect(enteringA).rejects.toSatisfy(isCommittedFailure)
-    expect(createObsidionAccount).toHaveBeenCalledTimes(2)
+    expect(createZkMoneyAccount).toHaveBeenCalledTimes(2)
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
       type: "saved",
@@ -738,7 +738,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@alice")
     const building = deferred<typeof account>()
-    const createObsidionAccount = vi
+    const createZkMoneyAccount = vi
       .fn()
       .mockImplementationOnce(() => building.promise)
       .mockImplementation(async () => account)
@@ -746,7 +746,7 @@ describe("enterWithPasskey under a credential hint", () => {
       deriveAccountAddress: async (msk: Fr) => ({
         toString: () => (msk.equals(a.secretKey) || msk.equals(b.secretKey) ? ADDR : OTHER),
       }),
-      createObsidionAccount,
+      createZkMoneyAccount,
     } as never
     const enteringA = enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
@@ -755,7 +755,7 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: registry,
       hints: hint(a),
     })
-    await until(() => createObsidionAccount.mock.calls.length === 1)
+    await until(() => createZkMoneyAccount.mock.calls.length === 1)
     // The second session's pointers are saved, and the first build lands before the second's commit
     // has moved the generation.
     let released = false
@@ -802,7 +802,7 @@ describe("enterWithPasskey under a credential hint", () => {
       getAddress: () => ({ toString: () => ELSEWHERE }),
       getCompleteAddress: () => ({ toString: () => `${ELSEWHERE}:complete` }),
     }
-    const createObsidionAccount = vi
+    const createZkMoneyAccount = vi
       .fn()
       .mockImplementationOnce(() => building.promise)
       .mockImplementation(async () => account)
@@ -811,7 +811,7 @@ describe("enterWithPasskey under a credential hint", () => {
         toString: () =>
           !msk.equals(a.secretKey) ? OTHER : passkeys.length === 2 ? ADDR : ELSEWHERE,
       }),
-      createObsidionAccount,
+      createZkMoneyAccount,
     })
     const named: AnchorTier[] = [
       {
@@ -832,7 +832,7 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: named,
       hints: { ...hint(a), l2Address: ELSEWHERE },
     })
-    await until(() => createObsidionAccount.mock.calls.length === 1)
+    await until(() => createZkMoneyAccount.mock.calls.length === 1)
     // The same key and credential under the chain's two-key list: a newer session, same storage id.
     const second = await enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
@@ -864,13 +864,13 @@ describe("enterWithPasskey under a credential hint", () => {
     const envelope = await sealFor(ceremony, b, a)
     await record(service, a, ELSEWHERE)
     await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
-    const createObsidionAccount = vi.fn(async () => account)
+    const createZkMoneyAccount = vi.fn(async () => account)
     const wallet = walletFor(a.secretKey, {
       deriveAccountAddress: async (msk: Fr, passkeys: readonly string[]) => ({
         toString: () =>
           !msk.equals(a.secretKey) ? OTHER : passkeys.length === 2 ? ADDR : ELSEWHERE,
       }),
-      createObsidionAccount,
+      createZkMoneyAccount,
     })
     const held = deferred<void>()
     let holding: Promise<void> | undefined
@@ -901,7 +901,7 @@ describe("enterWithPasskey under a credential hint", () => {
     await expect(entering).rejects.toSatisfy(isCommittedFailure)
     expect(await map.get(a.credentialId)).toMatchObject({ l2Address: ELSEWHERE })
     expect((await map.get(a.credentialId))?.passkeySet).toBeUndefined()
-    expect(createObsidionAccount).not.toHaveBeenCalled()
+    expect(createZkMoneyAccount).not.toHaveBeenCalled()
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 
@@ -914,13 +914,13 @@ describe("enterWithPasskey under a credential hint", () => {
     await record(service, a, ELSEWHERE)
     await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
     const building = deferred<typeof account>()
-    const createObsidionAccount = vi.fn(() => building.promise)
+    const createZkMoneyAccount = vi.fn(() => building.promise)
     const wallet = walletFor(a.secretKey, {
       deriveAccountAddress: async (msk: Fr, passkeys: readonly string[]) => ({
         toString: () =>
           !msk.equals(a.secretKey) ? OTHER : passkeys.length === 2 ? ADDR : ELSEWHERE,
       }),
-      createObsidionAccount,
+      createZkMoneyAccount,
     })
     ceremony.opts.assertOverride = () => b.credentialId
     const cancel = new AbortController()
@@ -932,7 +932,7 @@ describe("enterWithPasskey under a credential hint", () => {
       hints: hint(a, [rootKey(a), backupKey(b, envelope)]),
       signal: cancel.signal,
     })
-    await until(() => createObsidionAccount.mock.calls.length === 1)
+    await until(() => createZkMoneyAccount.mock.calls.length === 1)
     // The same key, so the storage id stayed; only the address moved.
     expect(service.recordsStale()).toBe(true)
     cancel.abort()
@@ -1254,7 +1254,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@bob")
-    const createObsidionAccount = vi.fn(async () => account)
+    const createZkMoneyAccount = vi.fn(async () => account)
     let bobsCommit: Promise<number | false> | undefined
     let bobOwns = true
     const apply = opfsBackend.apply.bind(opfsBackend)
@@ -1277,7 +1277,7 @@ describe("enterWithPasskey under a credential hint", () => {
     )
     try {
       const result = await enterWithPasskey(
-        walletFor(a.secretKey, { createObsidionAccount }),
+        walletFor(a.secretKey, { createZkMoneyAccount }),
         page,
         "alice",
         {
@@ -1297,7 +1297,7 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(await bobsCommit).toBe(false)
     expect(testCore().device.get().credentialId).toBe(a.credentialId)
     expect((await service.getSecretKey())?.equals(a.secretKey)).toBe(true)
-    expect(createObsidionAccount).toHaveBeenCalledTimes(1)
+    expect(createZkMoneyAccount).toHaveBeenCalledTimes(1)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
       type: "saved",
       completeAddress: `${ADDR}:complete`,
@@ -1516,8 +1516,8 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
     const building = deferred<typeof account>()
-    const createObsidionAccount = vi.fn(() => building.promise)
-    const wallet = walletFor(a.secretKey, { createObsidionAccount })
+    const createZkMoneyAccount = vi.fn(() => building.promise)
+    const wallet = walletFor(a.secretKey, { createZkMoneyAccount })
     const cancel = new AbortController()
     const entering = enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
@@ -1527,7 +1527,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
       hints: hint(a),
       signal: cancel.signal,
     })
-    await until(() => createObsidionAccount.mock.calls.length === 1)
+    await until(() => createZkMoneyAccount.mock.calls.length === 1)
     cancel.abort()
     building.resolve(account)
     await expect(entering).rejects.toSatisfy(isGateCancelled)

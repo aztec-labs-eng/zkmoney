@@ -354,10 +354,10 @@ export function ManualSweepAction({
         flow: "deposit",
       })
       attempt.current = signIn
-      const obsidionWallet = await session.wallet.ready(signal)
+      const zkMoneyWallet = await session.wallet.ready(signal)
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
-          obsidionWallet,
+          zkMoneyWallet,
           session.page.signInDeps(session),
           record.l2Address,
           undefined,

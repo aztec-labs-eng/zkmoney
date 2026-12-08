@@ -597,7 +597,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     )
     const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
     const user = (
-      await wallet.createObsidionAccount(
+      await wallet.createZkMoneyAccount(
         Fr.random(),
         new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()),
       )

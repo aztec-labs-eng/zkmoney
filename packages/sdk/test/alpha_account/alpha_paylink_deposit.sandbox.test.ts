@@ -11,9 +11,9 @@
  *
  * Uses `setupOxideTokenSandbox` to provision the L1 portal + TEE
  * registration + oxide-token contract (same fixture as the paylink suites),
- * then creates an ObsidionAccount on the same wallet and funds it via an L1 deposit recorded as a lazy-claim deposit into the alpha's address. The
+ * then creates a ZkMoneyAccount on the same wallet and funds it via an L1 deposit recorded as a lazy-claim deposit into the alpha's address. The
  * deposit tx itself runs as the alpha account's first tx, exercising
- * ObsidionAccountEntrypoint end-to-end.
+ * ZkMoneyAccountEntrypoint end-to-end.
  *
  * Run:
  *   pnpm test:sandbox test/alpha_account/alpha_paylink_deposit.sandbox.test.ts
@@ -28,18 +28,18 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import { parseUnits } from "viem"
 
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
 import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../src/index.js"
 import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
 import { TIMEOUT, DEFAULT_ACCOUNT_INDEX, getChainTimestamp } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
 describe("Alpha Account + PaylinkDirect deposit", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let contractService: ContractService
-  let alphaAccount: ObsidionAccount
+  let alphaAccount: ZkMoneyAccount
   let tokenService: TokenService
   let paylinkService: PaylinkService
   let token: AztecAddress
@@ -63,7 +63,7 @@ describe("Alpha Account + PaylinkDirect deposit", () => {
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
     const secretKey = Fr.random()
-    alphaAccount = await wallet.createObsidionAccount(secretKey, authProvider)
+    alphaAccount = await wallet.createZkMoneyAccount(secretKey, authProvider)
 
     // 3. Fund the alpha's private balance via an L1 deposit recorded on L2 as a lazy-claim deposit.
     //    The store simulation runs as the registered (not-yet-deployed) alpha, so it owns funds

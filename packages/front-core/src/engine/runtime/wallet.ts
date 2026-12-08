@@ -2,13 +2,13 @@
  * The page's wallet: one PXE per page, over the store the host opened. It boots once the page
  * wants it, so a pay page boots nothing until a screen needs it. A failed boot waits for a reload.
  */
-import type { ContractServiceFactory, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractServiceFactory, ZkMoneyWallet } from "@zkmoney/sdk"
 import { WalletError } from "../errors"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import { service, type Service } from "./service"
 
 /** The host's PXE boot, over the page's contract service. */
-export type OpenWallet = (contractService: ContractServiceFactory) => Promise<ObsidionWallet>
+export type OpenWallet = (contractService: ContractServiceFactory) => Promise<ZkMoneyWallet>
 
 export interface PageWalletDeps {
   /** Builds the wallet's contract service; the host's boot hands it to the PXE. */
@@ -18,7 +18,7 @@ export interface PageWalletDeps {
 /** The page's wallet, the no-wallet stand-in until the host opens its store. */
 export interface PageWallet {
   /** Pending until the page wants it over an opened store: demo mode opens none. `ready()` wants it. */
-  wallet: Service<ObsidionWallet>
+  wallet: Service<ZkMoneyWallet>
   /** The rollup address the wallet is pinned to, once it is built. */
   networkId: ReadonlyStore<string | undefined>
   /** The page wants the wallet; the PXE boots while it holds. */
@@ -32,7 +32,7 @@ export interface PageWallet {
 /** A want before the store opens boots nothing, even once it opens. */
 export function createPageWallet({ contractService }: PageWalletDeps): PageWallet {
   const wanted = memoryStore(false)
-  const opened = memoryStore<(() => Promise<ObsidionWallet>) | undefined>(undefined)
+  const opened = memoryStore<(() => Promise<ZkMoneyWallet>) | undefined>(undefined)
   const wallet = service(
     "wallet",
     { from: [], when: wanted.readonly, dispose: (w) => w.pxe.stop(), retry: "manual" },

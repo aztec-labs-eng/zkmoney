@@ -1,4 +1,4 @@
-// Builds the web wallet E2E world once: the sandbox's own deploys (oxide stack, Obsidion contracts) run against
+// Builds the web wallet E2E world once: the sandbox's own deploys (oxide stack, zk.money contracts) run against
 // a light node and L1 in this process instead of anvil and an Aztec local network, and the result is snapshotted for
 // every E2E test to restore. Service URLs are written as placeholder origins (`*.e2e.invalid`); a restored world
 // points them at its own services.

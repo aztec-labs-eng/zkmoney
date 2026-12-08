@@ -31,8 +31,8 @@ const h = vi.hoisted(() => ({
   config: { oxideProfile: { portal: "0x" + "AA".repeat(20) } } as never,
   metadataSession: vi.fn(),
   runMetadata: vi.fn(),
-  aztec: { obsidionWallet: {} },
-  account: { obsidionAccount: {} as unknown },
+  aztec: { zkMoneyWallet: {} },
+  account: { zkMoneyAccount: {} as unknown },
   asset: { current: { tokenService: undefined as unknown, loadAssets: async () => {} } },
   contracts: { contractService: {} },
   railPending: undefined as boolean | undefined,
@@ -201,10 +201,10 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     notifications: bell,
     milestones,
     get wallet() {
-      return core.fixed("wallet", h.aztec.obsidionWallet)
+      return core.fixed("wallet", h.aztec.zkMoneyWallet)
     },
     get account() {
-      return core.fixed("account", h.account.obsidionAccount)
+      return core.fixed("account", h.account.zkMoneyAccount)
     },
     get token() {
       return core.fixed("token", h.asset.current.tokenService)
@@ -411,7 +411,7 @@ beforeEach(() => {
   h.demo = false
   h.keyFor = undefined
   h.savings = { lines: [] }
-  h.account.obsidionAccount = ACCOUNT
+  h.account.zkMoneyAccount = ACCOUNT
   walletStorage.removeItem("webwallet.upgradeLock/0xabc")
   walletStorage.removeItem("webwallet.version/0xabc")
   h.probe.mockResolvedValue(null)
@@ -2726,13 +2726,13 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     h.railPending = true
     h.railReadFailed = true
     enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
-    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
+    h.account.zkMoneyAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
     try {
       probe()
       await render({ request: false })
       expect(upgradeStatus()).toEqual({ state: "checking", registration: false })
     } finally {
-      h.account.obsidionAccount = {}
+      h.account.zkMoneyAccount = {}
     }
   })
 
@@ -2966,7 +2966,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
   it("never has Home wait in the demo, which has nothing to check", async () => {
     h.demo = true
-    h.account.obsidionAccount = undefined
+    h.account.zkMoneyAccount = undefined
 
     await renderWithHome()
 

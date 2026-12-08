@@ -14,10 +14,10 @@ export * from "@zkmoney/core/constants"
 // ── SDK-local: stays in SDK ──────────────────────────────────────────
 
 /**
- * Product-wallet default for tx waits (`ObsidionWallet.defaultWaitOpts`): resolve as soon as the
+ * Product-wallet default for tx waits (`ZkMoneyWallet.defaultWaitOpts`): resolve as soon as the
  * tx is in a proposed L2 block, instead of aztec.js' CHECKPOINTED default. PROPOSED is already an
  * included tier for the wallet (front-core `INCLUDED_TIERS`); `ReorgMonitor` handles the rare
- * proposed-block reorg. Test/backend wallets override to `{}` — see `ObsidionWallet.defaultWaitOpts`.
+ * proposed-block reorg. Test/backend wallets override to `{}` — see `ZkMoneyWallet.defaultWaitOpts`.
  * (Lives in sdk, not core — `TxStatus` is a runtime `@aztec/*` value, which core cannot import.)
  */
 export const DEFAULT_WAIT_OPTS: WaitOpts = {
@@ -39,6 +39,6 @@ export const PASSKEY_SET_INDEX = 485
 
 /**
  * Slot used by alpha account entrypoint when pushing intent capsules.
- * Single in-tree consumer: ObsidionAccountEntrypoint.
+ * Single in-tree consumer: ZkMoneyAccountEntrypoint.
  */
 export const CAPSULE_SLOT = 1234

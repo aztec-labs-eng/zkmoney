@@ -7,7 +7,7 @@ import { createPace } from "@zkmoney/core/cadence"
 import { Network } from "@zkmoney/core/constants"
 import {
   KIND_BY_ANY,
-  ObsidionWallet,
+  ZkMoneyWallet,
   buildClaimFpcPolicy,
   loadClaimFpcMaxFeePerGas,
   serializeClaimFpcPolicyManifest,
@@ -42,7 +42,7 @@ async function manifestAt(maxFeePerGas: bigint) {
 }
 
 /** The real wallet over a node whose L2 min fee is `feePerL2Gas`, with no block yet. */
-function walletAt(feePerL2Gas: bigint): ObsidionWallet {
+function walletAt(feePerL2Gas: bigint): ZkMoneyWallet {
   const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
   const node = {
     getCurrentMinFees: async () => new GasFees(0n, feePerL2Gas),
@@ -50,10 +50,10 @@ function walletAt(feePerL2Gas: bigint): ObsidionWallet {
     getNodeInfo: async () => info,
   }
   const pxe = { sync: async () => {}, getSyncedBlockHeader: async () => ({}) }
-  return new ObsidionWallet(pxe as never, node as never, "0xrollup")
+  return new ZkMoneyWallet(pxe as never, node as never, "0xrollup")
 }
 
-function feesOver(wallet: ObsidionWallet, contracts: ContractService) {
+function feesOver(wallet: ZkMoneyWallet, contracts: ContractService) {
   const pace = createPace({ signalled: true })
   const fees = highFees(
     queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() }),
@@ -69,7 +69,7 @@ describe("highFees", () => {
     let reads = 0
     const wallet = {
       sponsoredFeesAboveCap: async () => (reads++, true),
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     const contracts = contractsPublishing(await manifestAt(FPC_FEE))
     // The first parse hashes the policy tree across many ticks; the poll counts loads, not that.
     await loadClaimFpcMaxFeePerGas(contracts)

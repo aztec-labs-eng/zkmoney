@@ -31,7 +31,7 @@ import {
   type LedgerBurn,
 } from "./holdingLedger"
 import { savingsHoldings, selectHoldings, type HoldingLine } from "./holdings"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 
 /** The shares held, valued at the vault's price. */
 export interface SavingsPosition {
@@ -387,7 +387,7 @@ export interface SavingsPage {
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
 export function savingsLine(
   session: Pick<Session, "moves" | "withdrawals"> & { page: SavingsPage },
-  account: Service<ObsidionAccount>,
+  account: Service<ZkMoneyAccount>,
   balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
 ): ReadonlyStore<SavingsLine> {
   const { page } = session

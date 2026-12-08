@@ -1,7 +1,7 @@
 /** A rotation broadcast over records that do not read waits for a reload; it never fails or ends. */
 import { describe, expect, it } from "vitest"
 import { memoryBackend, type BackupRotations, type BroadcastJobOf } from "@zkmoney/front-core"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import {
   rotationExecutor,
   type ExecutorSession,
@@ -22,7 +22,7 @@ function unreadable() {
   )
   const backupRotations: BackupRotations = testRotations(backend)
   return rotationExecutor(
-    {} as ObsidionWallet,
+    {} as ZkMoneyWallet,
     {
       backupRotations,
       page: { now: () => Date.now() },

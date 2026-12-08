@@ -16,7 +16,7 @@ import {
   type SipaDepositFields,
   type Session,
 } from "@zkmoney/front-core/headless"
-import { epochDay, type ObsidionAccount, type ObsidionWallet } from "@zkmoney/sdk"
+import { epochDay, type ZkMoneyAccount, type ZkMoneyWallet } from "@zkmoney/sdk"
 import type { Address, PublicClient } from "viem"
 import { readSourceHistory } from "../migration/sourceHistoryReplay"
 import { sourceResolverKeys } from "../migration/sourceSipaSources"
@@ -61,7 +61,7 @@ export async function findPreviousVersionDeposit(
 async function fromSourceGeneration(
   { config, chain: pageChain, platform }: Pick<Page, "config" | "chain" | "platform">,
   sipa: Address,
-  active: { wallet: ObsidionWallet; account: ObsidionAccount },
+  active: { wallet: ZkMoneyWallet; account: ZkMoneyAccount },
   sourceChain: OpenSourceChain,
   auth: PreviousVersionSession["auth"],
   handle: string | undefined,

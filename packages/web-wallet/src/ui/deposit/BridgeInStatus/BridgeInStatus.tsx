@@ -16,10 +16,7 @@ import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
-import {
-  bridgeCredit,
-  bridgeTokenLabel,
-} from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
+import { bridgeCredit, bridgeTokenLabel } from "@zkmoney/wallet-features/flows/deposit/bridgeChains"
 import { bridgeInPhase } from "@zkmoney/wallet-features/deposit/bridgeInView"
 import sendCopy from "@zkmoney/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@zkmoney/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"

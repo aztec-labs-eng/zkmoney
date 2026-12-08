@@ -19,7 +19,7 @@ import {
   derivePaylinkKeys,
   type PaylinkKeyMaterial,
 } from "../../../src/index.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import {
   decodePaylinkInline,
@@ -37,7 +37,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
 describe("PaylinkDirect: custom tagging-secret derivation", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let senderAccount: BaseAccount
   let recipientAccount: BaseAccount
   let contractService: ContractService
@@ -45,7 +45,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
-  let receiverWallet: ObsidionWalletTest
+  let receiverWallet: ZkMoneyWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress

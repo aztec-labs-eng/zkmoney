@@ -36,7 +36,7 @@ import { WalletError } from "@zkmoney/core/errors"
 import type { MultiStepExecutor } from "@zkmoney/core/oxide"
 import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { Address, Hex, PublicClient } from "viem"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import type {
   PlainWithdrawalContext,
   WithdrawOperation,
@@ -194,7 +194,7 @@ export interface PlannedBurn {
  * refused beside an escrow or a swap.
  */
 export async function planPayout(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   service: ContractService,
   token: AztecAddress,
   burn: PlannedBurn,
@@ -319,7 +319,7 @@ export async function planPayout(
 
 /** A burn to its recipient through the deployment's stablecoin withdrawal executor. */
 async function planStablecoinPayout(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   service: ContractService,
   tuple: WithdrawalDeployment,
   burn: PlannedBurn,
@@ -399,7 +399,7 @@ export function nestedWithdrawal(
 
 /** {@link planPayout} as a direct `withdraw` from `from`. */
 export async function planWithdrawal(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   service: ContractService,
   token: AztecAddress,
   burn: PlannedBurn & { authwitNonce?: Fr },
@@ -459,7 +459,7 @@ async function currentDeployment(service: ContractService): Promise<WithdrawalDe
 
 /** The Broadcaster at `l2Broadcaster`, registered in the PXE, for building its calls. */
 export async function registerBroadcaster(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   service: ContractService,
   l2Broadcaster: string,
 ): Promise<BroadcasterContract> {

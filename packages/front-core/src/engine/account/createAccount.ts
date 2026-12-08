@@ -2,8 +2,8 @@ import type { SignInRoute } from "@zkmoney/core/types"
 import {
   AUTH_TYPE,
   TESTNET_TIMEOUT,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type AlphaAuthService,
 } from "@zkmoney/sdk"
 import type { AccountRecord } from "./account"
@@ -64,11 +64,11 @@ export async function makePasskey(
  */
 export async function saveMadeAccount(
   {
-    wallet: obsidionWallet,
+    wallet: zkMoneyWallet,
     authService,
     accounts,
   }: {
-    wallet: ObsidionWallet
+    wallet: ZkMoneyWallet
     authService: AlphaAuthService
     /** The signed-in session's account record, read once the secret is committed. */
     accounts: () => Pick<AccountRecord, "apply">
@@ -76,14 +76,14 @@ export async function saveMadeAccount(
   made: MadePasskey,
   updateStatus: (status: string) => void,
   opts?: Pick<CreateOpts, "prod" | "onAccountCreated">,
-): Promise<ObsidionAccount> {
+): Promise<ZkMoneyAccount> {
   const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid } = made
   const { authenticatorType, transports } = made
-  const obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
+  const zkMoneyAccount = await zkMoneyWallet.createZkMoneyAccount(secretKey, authProvider, {
     timeout: opts?.prod ? TESTNET_TIMEOUT : undefined,
     updateStatus,
   })
-  const l2Address = obsidionAccount.getAddress().toString()
+  const l2Address = zkMoneyAccount.getAddress().toString()
   logger.log("Account created at:", l2Address)
 
   // REQUIRED before committing the MSK: persist the recovery record so a fresh-device recover has
@@ -104,8 +104,8 @@ export async function saveMadeAccount(
   updateStatus("Securing your master key...")
   await authService.commitSecret({ secretKey, authProvider })
 
-  await storeAccount(accounts(), obsidionAccount, credentialId, pubkey, authenticatorType)
-  return obsidionAccount
+  await storeAccount(accounts(), zkMoneyAccount, credentialId, pubkey, authenticatorType)
+  return zkMoneyAccount
 }
 
 /** Creates the passkey and its account in one go: `makePasskey`, then `saveMadeAccount`. */
@@ -115,7 +115,7 @@ export async function createAccount(
   updateStatus: (status: string) => void,
   accountName?: string,
   opts?: CreateOpts,
-): Promise<ObsidionAccount> {
+): Promise<ZkMoneyAccount> {
   logger.log("createAccount...")
   try {
     const made = await makePasskey(deps.authService, updateStatus, accountName, opts)
@@ -128,14 +128,14 @@ export async function createAccount(
 
 async function storeAccount(
   accounts: Pick<AccountRecord, "apply">,
-  obsidionAccount: ObsidionAccount,
+  zkMoneyAccount: ZkMoneyAccount,
   credentialId: string,
   pubkey: string,
   authenticatorType?: "platform" | "security-key",
 ) {
   await accounts.apply({
     type: "saved",
-    completeAddress: obsidionAccount.getCompleteAddress().toString(),
+    completeAddress: zkMoneyAccount.getCompleteAddress().toString(),
     signer: { credentialId, pubkey, ...(authenticatorType ? { authenticatorType } : {}) },
   })
 }

@@ -12,8 +12,8 @@ import {
   RAIL_REGISTERED,
   waitForRegistrationMessage,
   type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import type { After, Milestones } from "../runtime/milestones"
 import type { QueryEntry, QueryFactory, QueryState } from "../runtime/query"
@@ -70,8 +70,8 @@ const RAIL_AFTER: After = { firstBalance: true, depositsReplayed: 10_000 }
  */
 export function sponsoredRail(
   needs: {
-    wallet: Service<ObsidionWallet>
-    account: Service<ObsidionAccount>
+    wallet: Service<ZkMoneyWallet>
+    account: Service<ZkMoneyAccount>
     contractService: Service<ContractService>
   },
   session: ClaimSponsorDeps["session"] & {

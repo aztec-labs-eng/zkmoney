@@ -8,8 +8,8 @@ import { p256 } from "@noble/curves/p256"
 import {
   WebAuthnAlphaAuthProvider,
   type WebAuthnSignResult,
-} from "../../../src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
-import type { AlphaPasskeySet } from "../../../src/obsidion/alpha/account/alphaPasskeySet.js"
+} from "../../../src/wallet/alpha/auth/WebAuthnAlphaAuthProvider.js"
+import type { AlphaPasskeySet } from "../../../src/wallet/alpha/account/alphaPasskeySet.js"
 
 const RP_ID = "test.zk.money"
 const ORIGIN = `https://${RP_ID}`

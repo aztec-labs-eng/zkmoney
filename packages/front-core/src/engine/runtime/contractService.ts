@@ -6,7 +6,7 @@ import {
   type ContractServiceOptions,
   type IContractServiceStorage,
   Network,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { logger } from "../../utils/logger"
 import { bestEffort, WalletError } from "../errors"
@@ -45,7 +45,7 @@ export function contractServiceFactory({
 }
 
 export interface OpenContractServiceDeps {
-  wallet: Service<ObsidionWallet>
+  wallet: Service<ZkMoneyWallet>
   options: Pick<ContractServiceOptions, "onL1AddressesLoaded">
 }
 

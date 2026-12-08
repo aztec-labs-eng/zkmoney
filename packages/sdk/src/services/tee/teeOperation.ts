@@ -57,10 +57,10 @@ import {
   priceDeclaredEffectDeltas,
   type FinalizedPayload,
   type PayloadFinalizer,
-} from "../../obsidion/stagedExecution.js"
-import { benchmarkRegistry } from "../../obsidion/benchmark/benchmarkRegistry.js"
-import { benchNow } from "../../obsidion/benchmark/proveTimingExtract.js"
-import { readTimingBenchFlag } from "../../obsidion/proving-progress-helpers.js"
+} from "../../wallet/stagedExecution.js"
+import { benchmarkRegistry } from "../../wallet/benchmark/benchmarkRegistry.js"
+import { benchNow } from "../../wallet/benchmark/proveTimingExtract.js"
+import { readTimingBenchFlag } from "../../wallet/proving-progress-helpers.js"
 
 // Re-export `RegisteredTeeSigner` from the SDK barrel so front-core callers can consume it without
 // depending on `@oxide/oxide-client` directly.
@@ -153,8 +153,8 @@ export interface BuildTeeOperationSendOpts {
   fee?: { paymentMethod: FeePaymentMethod }
   additionalScopes?: AztecAddress[]
   /**
-   * Staged-execution finalizer (see `obsidion/stagedExecution.ts`):
-   * `ObsidionWallet.sendTx` invokes it with the result of its single
+   * Staged-execution finalizer (see `wallet/stagedExecution.ts`):
+   * `ZkMoneyWallet.sendTx` invokes it with the result of its single
    * kernelless pre-simulation of the simulation-shape batch. The finalizer
    * hydrates the TEE-attested token effects from that result, signs them,
    * assembles the production batch (signature + strict-mode capsules on every
@@ -206,7 +206,7 @@ export function requireSpendMetadataResolver(
   const resolver = options.resolveSpendMetadata
   if (!resolver) {
     throw new Error(
-      `[${callerLabel}] \`resolveSpendMetadata\` is required: the TEE dispatch helper needs a resolver to hydrate nullified notes for signing. Pass \`accountManager.makeSpendMetadataResolver()\` (ObsidionAccount) or \`buildSpendMetadata\`-backed resolver (Schnorr fixtures).`,
+      `[${callerLabel}] \`resolveSpendMetadata\` is required: the TEE dispatch helper needs a resolver to hydrate nullified notes for signing. Pass \`accountManager.makeSpendMetadataResolver()\` (ZkMoneyAccount) or \`buildSpendMetadata\`-backed resolver (Schnorr fixtures).`,
     )
   }
   return resolver
@@ -383,7 +383,7 @@ export function encodeFinalizationRequests(data: WithdrawalFinalizationData[]): 
  * stage / persist pipeline runs); the wallet owns the
  * single simulation that feeds BOTH the TEE attestation and its own
  * authwit-capture / gas-estimation pass, plus the PXE sync point and the
- * gas pricing of the finalize delta (see `obsidion/stagedExecution.ts`).
+ * gas pricing of the finalize delta (see `wallet/stagedExecution.ts`).
  *
  * For the `Operation` variants this helper batches (`transfer` / `withdraw` /
  * `outerCall`), see the canonical type definition at

@@ -21,9 +21,9 @@ import {
   claimFpcCallGas,
   claimFpcSponsoredFee,
 } from "../../../src/feePaymentMethod/index.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
+import type { ZkMoneyAccount } from "../../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import type { EcdsaK256AlphaAuthProvider } from "../../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, getChainTimestamp } from "../../utils/index.js"
 import { warpSandboxTimeTo } from "../../../src/utils/helper.js"
 import {
@@ -49,10 +49,10 @@ import {
 } from "./suite.js"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
   let accountContract: Contract

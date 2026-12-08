@@ -33,7 +33,7 @@ import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -58,7 +58,7 @@ const REFUND_MEMO = "rent, refunded"
 
 describe("PaylinkDirect: deposit flows", () => {
   const benchmarkResults: BenchmarkEntry[] = []
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let senderAccount: BaseAccount
   let recipientAccount: BaseAccount
   let contractService: ContractService
@@ -66,7 +66,7 @@ describe("PaylinkDirect: deposit flows", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
-  let receiverWallet: ObsidionWalletTest
+  let receiverWallet: ZkMoneyWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress

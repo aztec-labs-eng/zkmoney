@@ -65,7 +65,7 @@ it("account holder claims a direct paylink as ETH through the running relayer", 
     const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
     const createAccount = async () => {
       const auth = new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer())
-      const account = await wallet.createObsidionAccount(Fr.random(), auth)
+      const account = await wallet.createZkMoneyAccount(Fr.random(), auth)
       const { witness } = await makeNameClaimWitness(
         account.getAddress(),
         toBytes(keccak256(toBytes(account.getAddress().toString()))),

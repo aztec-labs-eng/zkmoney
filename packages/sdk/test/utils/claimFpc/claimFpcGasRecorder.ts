@@ -2,7 +2,7 @@
  * ClaimFPC gas recorder: captures the gas of whole sponsored txs as the fpc test suites send them,
  * and regenerates src/feePaymentMethod/claimFpc/gas/claimFpcGasTable.ts. Off unless CLAIMFPC_GAS_REPORT is set,
  * in which case each wrapped send records `simResult.totalGas + teardownGas + finalize gasDelta` —
- * the exact quantities `ObsidionWallet.sendTx` turns into the tx's gas limits, which is what the
+ * the exact quantities `ZkMoneyWallet.sendTx` turns into the tx's gas limits, which is what the
  * FPC's private fee assert bounds.
  *
  * Implemented as a `finalize` wrapper (staged execution) so measurement adds ZERO extra
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { Gas } from "@aztec-labs/stdlib/gas"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
-import type { PayloadFinalizer } from "../../../src/obsidion/stagedExecution.js"
+import type { PayloadFinalizer } from "../../../src/wallet/stagedExecution.js"
 import type { ClaimFpcMeasuredTx } from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasTable.js"
 
 const TABLE_PATH = join(

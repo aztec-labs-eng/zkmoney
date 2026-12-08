@@ -2,7 +2,7 @@
  * Testnet harness for SDK E2E gates.
  *
  * Mirrors the sandbox `setupTest` but targets the public Aztec testnet
- * (URL pinned in `@zkmoney/core/constants`) and pays fees via Obsidion's
+ * (URL pinned in `@zkmoney/core/constants`) and pays fees via zk.money's
  * own `sponsorFPC` — seeded from the committed staging profile document's
  * live version — so the test account does NOT need pre-funded fee juice.
  *
@@ -10,7 +10,7 @@
  *   - Connects to `TESTNET_V6_NODE_URL` from `@zkmoney/core/constants`.
  *   - Generates a fresh K256 signing key + secret key per process via
  *     `Fr.random()` — no operator setup.
- *   - Seeds Obsidion's `sponsorFPC` and `passwordFPC` from the profile
+ *   - Seeds zk.money's `sponsorFPC` and `passwordFPC` from the profile
  *     document and registers them in PXE so the fee call decodes against
  *     the right contract class; the oxide token comes from the oxide
  *     overlay, never a seed.
@@ -34,23 +34,19 @@ import { Fr, type Fq } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec-labs/stdlib/keys"
-import {
-  TESTNET_V6_NODE_URL,
-  AZTEC_NODE_API_KEY,
-  DEFAULT_CONTRACTS,
-} from "@zkmoney/core/constants"
+import { TESTNET_V6_NODE_URL, AZTEC_NODE_API_KEY, DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 
 import {
   ContractService,
   EcdsaK256AlphaAuthProvider,
   Network,
   NodeContractServiceStorage,
-  type ObsidionAccount,
-  ObsidionFeeJuicePaymentMethod,
+  type ZkMoneyAccount,
+  ZkMoneyFeeJuicePaymentMethod,
   PasswordFPCPaymentMethod,
   createNode,
 } from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
@@ -64,7 +60,7 @@ import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
  */
 export interface SetupTestnetOptions {
   /**
-   * Account type. "alpha" (default) = ObsidionAccount with ECDSA K256 auth.
+   * Account type. "alpha" (default) = ZkMoneyAccount with ECDSA K256 auth.
    * "schnorr" = a plain Schnorr account mirroring the fee-service admin —
    * signing key DERIVED from the secret, no separate ECDSA key.
    */
@@ -91,18 +87,18 @@ export interface SetupTestnetOptions {
 }
 
 export interface TestnetSetupResult {
-  wallet: ObsidionWalletTest
-  /** ObsidionAccount for "alpha", a Schnorr Account for "schnorr". */
+  wallet: ZkMoneyWalletTest
+  /** ZkMoneyAccount for "alpha", a Schnorr Account for "schnorr". */
   account: Account
   fromAddress: AztecAddress
   secretKey: Fr
   /** Present only for "alpha" accounts. */
   authProvider?: EcdsaK256AlphaAuthProvider
-  /** Obsidion sponsorFPC payment method, ready to thread through fee opts. */
-  sponsoredFeePaymentMethod: ObsidionFeeJuicePaymentMethod
-  /** Obsidion sponsorFPC contract address, resolved from the profile document. */
+  /** zk.money sponsorFPC payment method, ready to thread through fee opts. */
+  sponsoredFeePaymentMethod: ZkMoneyFeeJuicePaymentMethod
+  /** zk.money sponsorFPC contract address, resolved from the profile document. */
   sponsorFpcAddress: AztecAddress
-  /** Obsidion passwordFPC contract address (testnet sponsored-fee path). */
+  /** zk.money passwordFPC contract address (testnet sponsored-fee path). */
   passwordFpcAddress?: AztecAddress
   /** PasswordFPC payment method — built only when FPC_PASSWORD is set. */
   passwordFeePaymentMethod?: PasswordFPCPaymentMethod
@@ -134,7 +130,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
 
   const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   // The harness owns its address store: the deployed contracts are seeded from the staging
-  // profile document's live version below, so we resolve the Obsidion sponsorFPC deployment (rather
+  // profile document's live version below, so we resolve the zk.money sponsorFPC deployment (rather
   // than the upstream Aztec SponsoredFPC, which is a different contract). oxideToken is deliberately
   // NOT seeded — the profile never carries it, and the ContractService oxide overlay supplies it
   // from the manifest pointer above.
@@ -156,12 +152,12 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // `packages/tooling/l2-contracts-deployer/scripts/bridgeFeeJuice.ts` which sets
   // `proverEnabled = !isSandbox`. (Server-side PXE proving for testnet
   // is several seconds per circuit — WASM via bb.js.)
-  const wallet = await ObsidionWalletTest.create(
+  const wallet = await ZkMoneyWalletTest.create(
     node,
     { proverEnabled: true, dataDirectory: options?.dataDirectory },
     undefined,
     {
-      // local-ledger: ObsidionWalletTest pulls ObsidionAccountAlphaTest (a TEST-only
+      // local-ledger: ZkMoneyWalletTest pulls ObsidionAccountAlphaTest (a TEST-only
       // artifact) which the deployed slots do not describe.
       contractService: (node, pxe) =>
         new ContractService(storage, node, pxe, Network.TESTNET, {
@@ -175,11 +171,11 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     },
   )
 
-  // CRITICAL: ObsidionWalletTest.completeFeeOptions defaults the fee
+  // CRITICAL: ZkMoneyWalletTest.completeFeeOptions defaults the fee
   // payer to upstream Aztec's SponsoredFPC (sponsored.aztec) when the
   // executionPayload doesn't embed a feePayer. On testnet that FPC has
   // ZERO fee juice (the canonical sponsored.aztec deployment is
-  // sandbox-only). Patch completeFeeOptions to route through Obsidion's
+  // sandbox-only). Patch completeFeeOptions to route through zk.money's
   // own sponsorFPC (resolved below) — same architectural pattern as
   // Aztec's, but funded.
   // We do this by attaching the override AFTER the sponsorFPC address
@@ -213,22 +209,19 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     passwordFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.passwordFPC)
   }
 
-  // Build the Obsidion sponsorFPC payment method. Selector is
+  // Build the zk.money sponsorFPC payment method. Selector is
   // `fee_entrypoint_private(u128, Field)` per
   // `packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr`.
-  // gasSettings: scale current min fees just like ObsidionWallet does
+  // gasSettings: scale current min fees just like ZkMoneyWallet does
   // internally (see getGasSettings — protected, so we mirror the math).
   const minFees = await wallet.node.getCurrentMinFees()
   const maxFeesPerGas = minFees.mul(TESTNET_FEE_MULTIPLIER)
   // v5 GasSettings.fallback requires explicit gasLimits — the network's per-tx admission limit.
   const { txsLimits } = await wallet.node.getNodeInfo()
   const gasSettings = GasSettings.fallback({ maxFeesPerGas, gasLimits: Gas.from(txsLimits.gas) })
-  const sponsoredFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(
-    sponsorFpcAddress,
-    gasSettings,
-  )
+  const sponsoredFeePaymentMethod = new ZkMoneyFeeJuicePaymentMethod(sponsorFpcAddress, gasSettings)
   // PasswordFPC method for testnet sends (paylink create/claim). Routes fees
-  // through Obsidion's password-gated FPC instead of the upstream Aztec
+  // through zk.money's password-gated FPC instead of the upstream Aztec
   // SponsoredFPC (which carries no testnet balance). Undefined when the FPC
   // isn't registered (non-token suites) or FPC_PASSWORD is unset.
   const fpcPassword = process.env.FPC_PASSWORD
@@ -237,7 +230,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
       ? new PasswordFPCPaymentMethod(fpcPassword, passwordFpcAddress, gasSettings)
       : undefined
 
-  // Patch ObsidionWalletTest.completeFeeOptions to default to Obsidion's
+  // Patch ZkMoneyWalletTest.completeFeeOptions to default to zk.money's
   // sponsorFPC instead of Aztec's. Without this, sendTx for an alpha
   // account routes through Aztec's SponsoredFPC (zero balance on
   // testnet), giving a misleading `Insufficient fee payer balance`
@@ -262,14 +255,11 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
         : GasSettings.fallback({ maxFeesPerGas, gasLimits: Gas.from(limits.gas) })
 
     if (!feePayer) {
-      // Default path: route through Obsidion's sponsorFPC.
-      const obsidionFpcMethod = new ObsidionFeeJuicePaymentMethod(
-        sponsorFpcAddress,
-        fullGasSettings,
-      )
+      // Default path: route through zk.money's sponsorFPC.
+      const zkMoneyFpcMethod = new ZkMoneyFeeJuicePaymentMethod(sponsorFpcAddress, fullGasSettings)
       return {
         gasSettings: fullGasSettings,
-        walletFeePaymentMethod: obsidionFpcMethod,
+        walletFeePaymentMethod: zkMoneyFpcMethod,
         // EXTERNAL=0: alpha entrypoint won't call `set_as_fee_payer`
         // itself; the FPC's `fee_entrypoint_private` does it via the
         // fee call merged into the payload.
@@ -291,9 +281,9 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
 
   // Patch getDefaultSendOptions too. The paylink create/claim fee resolver
   // (resolveFeePaymentMethod) falls back to wallet.getDefaultSendOptions(sender)
-  // when no explicit fee is threaded, and ObsidionWalletTest's version returns
+  // when no explicit fee is threaded, and ZkMoneyWalletTest's version returns
   // the upstream Aztec SponsoredFPC — undeployed on testnet, so it throws
-  // "SponsoredFPC not deployed." Route the no-options default through Obsidion's
+  // "SponsoredFPC not deployed." Route the no-options default through zk.money's
   // own FPC: the PasswordFPC when FPC_PASSWORD is set, else the fee-juice
   // sponsorFPC. Explicit-options calls defer to the original behavior.
   const origGetDefaultSendOptions = (wallet as any).getDefaultSendOptions.bind(wallet)
@@ -325,7 +315,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     account = await manager.getAccount()
     if (options?.deployAccount) {
       // A fresh Schnorr account does not auto-deploy. Mirror
-      // ObsidionWalletBackend.createAdminAccount: idempotent init-status
+      // ZkMoneyWalletBackend.createAdminAccount: idempotent init-status
       // check, then a signerless universal deploy paid via the sponsorFPC.
       const meta = await wallet.getContractMetadata(account.getAddress())
       if (meta.initializationStatus !== ContractInitializationStatus.INITIALIZED) {
@@ -336,7 +326,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
         // Assign to a variable first (not a fresh object literal) so TS's
         // excess-property check doesn't reject `universalDeploy` — it's
         // accepted at runtime but absent from the declared DeployOptions type
-        // (same pattern as ObsidionWalletBackend.createAdminAccount).
+        // (same pattern as ZkMoneyWalletBackend.createAdminAccount).
         const deploySendOptions = {
           from: NO_FROM,
           universalDeploy: true,
@@ -352,7 +342,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   } else {
     const signingKey = options?.signingKey ?? new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-    account = await wallet.createObsidionAccount(secretKey, authProvider)
+    account = await wallet.createZkMoneyAccount(secretKey, authProvider)
   }
   const fromAddress = account.getAddress()
   console.log(
@@ -387,7 +377,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     }
     if (accountType === "schnorr") {
       // Build the resolver from the account's own key material, mirroring the
-      // sandbox's buildSpendMetadata resolver (ObsidionAccount's
+      // sandbox's buildSpendMetadata resolver (ZkMoneyAccount's
       // makeSpendMetadataResolver does not apply to a Schnorr account).
       const sgk = schnorrSigningKey!
       resolveSpendMetadata = async (nullified) => {
@@ -404,7 +394,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
         })
       }
     } else {
-      resolveSpendMetadata = await (account as ObsidionAccount).makeSpendMetadataResolver()
+      resolveSpendMetadata = await (account as ZkMoneyAccount).makeSpendMetadataResolver()
     }
     console.log("[setupTestnet] TEE signer attached")
   }

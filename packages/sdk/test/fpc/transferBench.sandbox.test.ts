@@ -41,8 +41,8 @@ import {
   type SponsoredTeeOperationResult,
 } from "../../src/services/tee/sponsoredTeeOperation.js"
 import type { Operation, SpendMetadataResolver } from "../../src/oxide/index.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
@@ -77,7 +77,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let rail: ClaimFpcRailPolicy
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let userSpendResolver: SpendMetadataResolver
   let accountContract: Contract
@@ -91,7 +91,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-    user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
+    user = await wallet.createZkMoneyAccount(Fr.random(), userAuthProvider)
     userSpendResolver = await user.makeSpendMetadataResolver()
     recipient = sandbox.accounts[1]!.getAddress()
 

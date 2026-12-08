@@ -80,7 +80,7 @@ export class ConnectBackCodec implements ContentCodec<ConnectBackContent> {
    * Human-readable text shown by any XMTP client that doesn't have this codec
    * registered. Must be non-empty per XMTP convention. Kept deliberately
    * generic — no UUID, no sender identity — to avoid leaking the handshake
-   * token to non-Obsidion clients.
+   * token to non-zk.money clients.
    */
   fallback(_content: ConnectBackContent): string {
     return "Connected on zk.money"

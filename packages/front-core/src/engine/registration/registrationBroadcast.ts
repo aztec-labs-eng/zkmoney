@@ -33,8 +33,8 @@ import {
   type ContractService,
   ensureContractRegisteredInPXE,
   RAIL_REGISTRATION_BROADCAST,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
@@ -50,8 +50,8 @@ import { bridgeUnderlying } from "@zkmoney/core/oxide"
 import type { OxideEnvTuple } from "@zkmoney/core/types"
 
 export interface RegistrationBroadcasterDeps {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
+  wallet: ZkMoneyWallet
+  account: ZkMoneyAccount
   contractService: ContractService
   /** The bare tag being registered — names the cached NameClaim so the subscribe leg resolves it. */
   handle: string
@@ -98,7 +98,7 @@ export async function cacheFreshClaim(
  */
 export async function registeredBroadcaster(
   chain: Pick<RegistrationPageChain, "broadcasterArtifact">,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   tuple: OxideEnvTuple,
 ): Promise<BroadcasterContract> {
   const address = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Broadcaster"))

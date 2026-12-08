@@ -2,7 +2,11 @@
  * The upgrade's sheets: Move your funds (Figma 388:30582), the working beat (409:36603, 409:36710),
  * Leave upgrade? (389:31506) and the error (409:37782).
  */
-import { DestructiveActionButton, GradientSpinner, PrimaryGradientButton } from "@zkmoney/design-system"
+import {
+  DestructiveActionButton,
+  GradientSpinner,
+  PrimaryGradientButton,
+} from "@zkmoney/design-system"
 import stopBadge from "../../assets/cutover/stop-badge.png"
 import type { useSubmit } from "../parts/hooks"
 import {

@@ -11,15 +11,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ContractName } from "@zkmoney/contracts"
 import { DEFAULT_CONTRACTS } from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { alphaPasskeySet } from "../../src/obsidion/alpha/account/alphaPasskeySet.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
+import { alphaPasskeySet } from "../../src/wallet/alpha/account/alphaPasskeySet.js"
 import { passkeyRefundOwner } from "../../src/services/migration/FrozenRefundMigrationRuntime.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 
 /** The production account class over the sandbox wallet's PXE; a refund is authorized with a P-256 key. */
-class PasskeyAccountWallet extends ObsidionWalletTest {
+class PasskeyAccountWallet extends ZkMoneyWalletTest {
   protected override getAccountContractName(): ContractName {
     return DEFAULT_CONTRACTS.obsidionAccountAlpha
   }
@@ -44,7 +44,7 @@ describe("passkeyRefundOwner", () => {
       const b = new SoftwareWebauthnKey()
       const set = [a.pubkeyHex, b.pubkeyHex]
       const { slots } = await alphaPasskeySet(set)
-      const account = await wallet.createObsidionAccount(Fr.random(), a.provider(set))
+      const account = await wallet.createZkMoneyAccount(Fr.random(), a.provider(set))
       await account.register()
 
       const strings = (fields: readonly Fr[]) => fields.map((f) => f.toString())

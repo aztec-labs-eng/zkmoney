@@ -129,7 +129,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       await makeTestClaimFpcConfig([openRailSpec({ maxTx: 10 })]),
     )
     const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
-    const account = await wallet.createObsidionAccount(
+    const account = await wallet.createZkMoneyAccount(
       Fr.random(),
       new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()),
     )

@@ -17,7 +17,7 @@ import type { RecoveredCandidates } from "./resolveRecoveredMsk"
  *   unverified MSK could land on an unreachable wallet (the P0 hazard).
  *
  * `deriveAddress` MUST be the pure, side-effect-free derivation
- * (`ObsidionWallet.deriveAccountAddress`, bound to the recovered signing key by the
+ * (`ZkMoneyWallet.deriveAccountAddress`, bound to the recovered signing key by the
  * caller) that uses the same inputs as account creation, so the recover-time and
  * create-time addresses are comparable.
  */

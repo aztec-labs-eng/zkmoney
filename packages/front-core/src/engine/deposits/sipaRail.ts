@@ -13,8 +13,8 @@ import {
   DEFAULT_CONTRACTS,
   predictAccountAddressLocally,
   sipaNullifierHidingKey,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import {
   deriveBootstrapKey,
@@ -54,7 +54,7 @@ export async function railRows({ config, chain }: SipaRailPage): Promise<SipaRow
 
 /** The unlocked account's keys the rail derives, observes and claims with. */
 export interface SipaKeys {
-  account: ObsidionAccount
+  account: ZkMoneyAccount
   recipient: AztecAddress
   msk: Fr
   stealthKey: ReturnType<typeof deriveStealthKey>
@@ -76,8 +76,8 @@ export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
 /** The account's SIPA keys, rebuilt with the account. */
 export function openSipaKeys(
   page: SipaRailPage,
-  wallet: Service<ObsidionWallet>,
-  account: Service<ObsidionAccount>,
+  wallet: Service<ZkMoneyWallet>,
+  account: Service<ZkMoneyAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
 ): Service<SipaKeys> {
   return service(
@@ -117,7 +117,7 @@ export interface SipaDiscovery {
  */
 export function openSipaDiscovery(
   { config, chain }: SipaRailPage,
-  wallet: Service<ObsidionWallet>,
+  wallet: Service<ZkMoneyWallet>,
   contractService: Service<ContractService>,
 ): KeyedService<[], SipaDiscovery> {
   return keyedService(

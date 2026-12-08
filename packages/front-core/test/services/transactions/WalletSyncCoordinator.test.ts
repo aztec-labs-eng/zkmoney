@@ -9,8 +9,8 @@ import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/tr
 import { createBalanceStore, selectEntry } from "../../../src/engine/balances/balances"
 import type {
   ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
+  ZkMoneyAccount,
+  ZkMoneyWallet,
   ScannedTransferEvent,
   TokenService,
 } from "@zkmoney/sdk"
@@ -106,9 +106,9 @@ function harness(
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   const visible = memoryStore(true).readonly
   const scan = transferScan({
-    wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
+    wallet: fixed("wallet", { networkId: "net" } as ZkMoneyWallet),
     contractService: fixed("contractService", {} as ContractService),
-    account: fixed("account", { getAddress: () => ME } as unknown as ObsidionAccount),
+    account: fixed("account", { getAddress: () => ME } as unknown as ZkMoneyAccount),
     token: fixed("token", {} as TokenService),
     tag: () => "me",
     visible,

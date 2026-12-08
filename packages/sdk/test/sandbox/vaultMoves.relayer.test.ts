@@ -92,7 +92,7 @@ it.each(vaults.map((h) => [h.id, h] as const))(
         await makeTestClaimFpcConfig([openRailSpec({ maxTx: 4 })]),
       )
       const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
-      const account = await wallet.createObsidionAccount(
+      const account = await wallet.createZkMoneyAccount(
         Fr.random(),
         new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()),
       )

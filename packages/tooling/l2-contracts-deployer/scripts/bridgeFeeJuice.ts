@@ -40,7 +40,7 @@ import {
 } from "@zkmoney/sdk"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
-import { getDeployAdminAccount, ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import { getDeployAdminAccount, ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -166,7 +166,7 @@ async function main() {
   console.log("📡 Connecting to Aztec node...")
   const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   const proverEnabled = !isSandbox
-  const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
+  const wallet = await ZkMoneyWalletBackend.create(node, { proverEnabled })
   console.log(`   Prover: ${proverEnabled ? "enabled" : "disabled"}`)
 
   // 2. Recover admin account (registers with PXE)

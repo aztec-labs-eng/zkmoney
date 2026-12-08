@@ -27,23 +27,23 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { PXE } from "@aztec-labs/pxe/server"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
 
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import {
   computeIntentsOnlyAuthWitHash,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { getSandboxGasSettings, proveAndSendTxRequest } from "./helpers.js"
 
-let wallet: ObsidionWalletTest
+let wallet: ZkMoneyWalletTest
 let node: AztecNode
 let pxe: PXE
 let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-let account: ObsidionAccount
+let account: ZkMoneyAccount
 let provider: EcdsaK256AlphaAuthProvider
 let chainInfo: ChainInfo
 
@@ -55,7 +55,7 @@ beforeAll(async () => {
   sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 
   provider = new EcdsaK256AlphaAuthProvider(new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer())
-  account = await wallet.createObsidionAccount(Fr.random(), provider)
+  account = await wallet.createZkMoneyAccount(Fr.random(), provider)
   chainInfo = await wallet.getChainInfo()
 }, TIMEOUT)
 

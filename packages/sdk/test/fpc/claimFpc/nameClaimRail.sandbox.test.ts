@@ -30,9 +30,9 @@ import {
   claimFpcSponsoredFee,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
+import type { ZkMoneyAccount } from "../../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, mintTokensToPrivate } from "../../utils/index.js"
 import {
   type ClaimFPCFixture,
@@ -62,10 +62,10 @@ import {
 const CLAIM_FPC_TX_TTL_SECONDS = 3600n
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
   let fpc: ClaimFPCFixture
@@ -333,7 +333,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       // address the batch names. Forge the pair apart — a gate receipt for one L2 address, a
       // subscribe for another — and the entrypoint refuses. Without that check, anyone seeing a
       // claim (public on L1) could mint a subscription for their own address.
-      const other = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
+      const other = await wallet.createZkMoneyAccount(Fr.random(), userAuthProvider)
       const { witness } = await makeNameClaimWitness(other.getAddress(), NAME_HASH, BOOTSTRAP_PK)
       const forOther = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
@@ -567,7 +567,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     async () => {
       const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
       const provider2 = new EcdsaK256AlphaAuthProvider(signingKey)
-      const user2 = await wallet.createObsidionAccount(Fr.random(), provider2)
+      const user2 = await wallet.createZkMoneyAccount(Fr.random(), provider2)
       await mintTokensToPrivate(token, wallet, user2.getAddress(), TRANSFER_AMOUNT, {
         from: admin.getAddress(),
         fee: { paymentMethod: sponsoredFeePaymentMethod },

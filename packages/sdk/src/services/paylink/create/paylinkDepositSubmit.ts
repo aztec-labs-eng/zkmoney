@@ -9,7 +9,7 @@ import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 
-import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../wallet/ZkMoneyWallet.js"
 import type { MethodOptions } from "../../ServiceBase.js"
 import {
   type BuildTeeOperationSendOpts,
@@ -64,7 +64,7 @@ export interface PreparedDepositSubmit {
  * claim/refund path.
  */
 export async function prepareDepositSubmit(args: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   node: AztecNode
   sender: AztecAddress
   teeSigner: RegisteredTeeSigner

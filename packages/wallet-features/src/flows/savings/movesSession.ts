@@ -57,8 +57,8 @@ import {
   recoverVaultMoveBurns,
   registerBroadcaster,
   type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type RegisteredTeeSigner,
   type TokenService,
   WithdrawFinalizationError,
@@ -95,7 +95,7 @@ export type MovesSession = BurnSession &
 /** The account's moves ports, once its wallet is up. A locked key fails the build, which retries. */
 export function movesPorts(
   session: MovesSession & {
-    account: Service<ObsidionAccount>
+    account: Service<ZkMoneyAccount>
     token: Service<TokenService>
     /** The balance store's reads, share tokens among them. */
     balances: ReadonlyStore<RecordSet<BalanceEntry>>
@@ -246,7 +246,7 @@ const skyExecutorReads = (
  */
 export async function shareRescanTokens(
   page: Pick<MovesSession["page"], "chain" | "tokenServices">,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
 ): Promise<RescanToken[]> {
   const sky = (await page.chain.holdings.read()).holdings.filter(isSky)
   const readExecutor = skyExecutorReads(page.chain, sky)
@@ -262,8 +262,8 @@ export async function shareRescanTokens(
 
 interface AccountParts {
   session: MovesSession
-  wallet: ObsidionWallet
-  account: ObsidionAccount
+  wallet: ZkMoneyWallet
+  account: ZkMoneyAccount
   /** The session's Main token, wired with its co-signer. */
   main: TokenService
   contractService: ContractService

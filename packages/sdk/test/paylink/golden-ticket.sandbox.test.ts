@@ -19,7 +19,7 @@ import {
   type PaylinkParams,
   PaylinkService,
 } from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import {
   buildGoldenTicketWitness,
   GoldenTicketWitnessError,
@@ -87,17 +87,17 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
   let paylinkService: PaylinkService
   let circuit: CompiledCircuit
   let params: PaylinkParams
-  let holder: ObsidionWalletTest
+  let holder: ZkMoneyWalletTest
   let blockBeforeDeposit: number
 
-  const build = (wallet: ObsidionWalletTest, opts: { threshold: bigint; blockNumber?: number }) =>
+  const build = (wallet: ZkMoneyWalletTest, opts: { threshold: bigint; blockNumber?: number }) =>
     buildGoldenTicketWitness({ wallet, contractService: sandbox.contractService }, params, {
       owner: OWNER,
       ...opts,
     })
 
   const openHolder = () =>
-    ObsidionWalletTest.create(sandbox.node, { dataDirectory: HOLDER_DIR }, undefined, {
+    ZkMoneyWalletTest.create(sandbox.node, { dataDirectory: HOLDER_DIR }, undefined, {
       contractService: () => sandbox.contractService,
       tokenImmutables: sandboxTokenImmutables,
     })

@@ -10,7 +10,7 @@ import {
   readClaimFpcAllowance,
   type ClaimSponsorContext,
   type ContractService,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { WalletError } from "@zkmoney/core/errors"
 import type { AllowanceRead } from "../../core/sponsorship/allowanceStore"
@@ -21,7 +21,7 @@ import type { ClaimSponsorDeps } from "./claimSponsorship"
 
 /** The services an account session's allowance reads over. */
 interface SignerServices {
-  wallet: Service<ObsidionWallet>
+  wallet: Service<ZkMoneyWallet>
   contractService: Service<ContractService>
   account: AccountService | null
 }

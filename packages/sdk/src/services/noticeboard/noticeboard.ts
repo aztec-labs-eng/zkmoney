@@ -7,7 +7,7 @@ import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
 import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import {
   bundledClasses,
   classOnlyInstance,
@@ -48,7 +48,7 @@ async function postClassId(contractService: NoticeboardPoster): Promise<string> 
  * {@link NOTICEBOARD_POSTS_PER_CALL} posts, so everything a transaction carries usually takes one.
  */
 export async function noticeboardPostInteractions(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: NoticeboardPoster,
   posts: readonly NoticeboardPost[],
 ): Promise<ContractFunctionInteraction[]> {

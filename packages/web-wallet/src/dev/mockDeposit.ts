@@ -20,11 +20,7 @@ import { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS, DEMO_TOKEN_DECIMALS } from "./fakeL1Rp
 import { demoDepositAddress } from "./demoDeposit"
 import { chainFor, playJourney, savedWallet, seedSavedWallets, type DemoMock } from "./demoMock"
 import type { DepositMockName } from "../app/devRoutes"
-import {
-  loadDepositTokens,
-  settlementDecimals,
-  type DepositTokenOption,
-} from "@zkmoney/front-core"
+import { loadDepositTokens, settlementDecimals, type DepositTokenOption } from "@zkmoney/front-core"
 import type { DepositFlowStep } from "@zkmoney/wallet-features/deposit/depositStart"
 import type { SentDeposit } from "@zkmoney/wallet-features/deposit/sentDepositRecord"
 

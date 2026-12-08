@@ -32,14 +32,14 @@ import {
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import { type TestTokenContract, DepositContract } from "@zkmoney/contracts"
 import type { OxideTokenContract } from "../../src/index.js"
 import { TIMEOUT, deployTestToken, shouldProfile } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { SANDBOX_URL } from "../utils/constants.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
 import { AccountFeePaymentMethodOptions } from "@aztec-labs/entrypoints/account"
 import {
   createAlphaTeeHelpers,
@@ -67,7 +67,7 @@ import { emptyTransferMeta } from "@zkmoney/core/constants"
 const INTENT_HASHES_LEN = 4
 
 async function deployDepositContract(
-  wallet: ObsidionWalletTest,
+  wallet: ZkMoneyWalletTest,
   from: AztecAddress,
 ): Promise<DepositContract> {
   const pre_artifact = await import(
@@ -78,7 +78,7 @@ async function deployDepositContract(
   return result.contract
 }
 
-let obsidionWallet: ObsidionWalletTest
+let zkMoneyWallet: ZkMoneyWalletTest
 let deployer: BaseAccount
 let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 let oxideToken: OxideTokenContract
@@ -90,7 +90,7 @@ beforeAll(async () => {
   // TEE-portal stack (portal + registered signer).
   const sandbox = await setupOxideTokenSandbox()
 
-  obsidionWallet = sandbox.wallet
+  zkMoneyWallet = sandbox.wallet
   deployer = sandbox.accounts[0]!
   sponsoredFeePaymentMethod = sandbox.sponsoredFeePaymentMethod
   oxideToken = sandbox.tokenContract
@@ -108,11 +108,11 @@ function getTxStatus(result: { receipt?: { status?: string }; status?: string })
 
 /**
  * Helper: create an alpha account with K256 auth provider.
- * ObsidionWalletTest overrides getAccountArtifact()/getAccountContractName()
+ * ZkMoneyWalletTest overrides getAccountArtifact()/getAccountContractName()
  * to automatically use the test artifact (ObsidionAccountAlphaTest).
  */
 async function createAlphaTestAccount(): Promise<{
-  account: ObsidionAccount
+  account: ZkMoneyAccount
   authProvider: EcdsaK256AlphaAuthProvider
   secretKey: Fr
 }> {
@@ -120,7 +120,7 @@ async function createAlphaTestAccount(): Promise<{
   const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
   const secretKey = Fr.random()
 
-  const account = await obsidionWallet.createObsidionAccount(secretKey, authProvider)
+  const account = await zkMoneyWallet.createZkMoneyAccount(secretKey, authProvider)
 
   return { account, authProvider, secretKey }
 }
@@ -141,7 +141,7 @@ async function deployAndFundToken(
 // 2. entrypoint benchmark
 // ============================================================================
 describe("Alpha Account: entrypoint", () => {
-  let alphaAccount: ObsidionAccount
+  let alphaAccount: ZkMoneyAccount
 
   it(
     "should create alpha account and fund it",
@@ -192,19 +192,19 @@ describe("Alpha Account: tx nonce replay", () => {
       const buildRequest = async () =>
         account.createTxExecutionRequest(
           payload,
-          await getSandboxGasSettings(obsidionWallet.node),
-          await obsidionWallet.getChainInfo(),
+          await getSandboxGasSettings(zkMoneyWallet.node),
+          await zkMoneyWallet.getChainInfo(),
           options,
         )
 
       const first = await buildRequest()
-      const receipt = await proveAndSendTxRequest(obsidionWallet.pxe, obsidionWallet.node, first)
+      const receipt = await proveAndSendTxRequest(zkMoneyWallet.pxe, zkMoneyWallet.node, first)
       expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(receipt.status)
 
       const replay = await buildRequest()
       expect(replay.salt.equals(first.salt)).toBe(false)
       await expect(
-        proveAndSendTxRequest(obsidionWallet.pxe, obsidionWallet.node, replay),
+        proveAndSendTxRequest(zkMoneyWallet.pxe, zkMoneyWallet.node, replay),
       ).rejects.toThrow(/Existing nullifier/)
     },
     TIMEOUT * 2,
@@ -215,7 +215,7 @@ describe("Alpha Account: tx nonce replay", () => {
 // 4. entrypoint_with_intent benchmark
 // ============================================================================
 describe("Alpha Account: entrypoint_with_intent", () => {
-  let alphaAccount: ObsidionAccount
+  let alphaAccount: ZkMoneyAccount
   let authProvider: EcdsaK256AlphaAuthProvider
   let tokenContract: OxideTokenContract
   let depositContract: DepositContract
@@ -229,7 +229,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
 
       tokenContract = await deployAndFundToken(alphaAccount.getAddress())
 
-      depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
+      depositContract = await deployDepositContract(zkMoneyWallet, deployer.getAddress())
     },
     TIMEOUT,
   )
@@ -288,7 +288,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
 // ============================================================================
 //
 // Validates gj's simulate-before-send mechanism end-to-end: the caller does
-// NOT pre-populate `authWitnesses` on `.send()`. `ObsidionWallet.sendTx` is
+// NOT pre-populate `authWitnesses` on `.send()`. `ZkMoneyWallet.sendTx` is
 // expected to (a) sim with empty authwits, (b) capture
 // `CallAuthorizationRequest` offchain effects emitted by
 // `assert_current_call_valid_authwit` in `aztec-nr`, (c) sign each one via
@@ -327,9 +327,9 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
   // account/contract setup doesn't time out.
   const PROVING_TIMEOUT = TIMEOUT * 4
 
-  let provingWallet: ObsidionWalletTest
+  let provingWallet: ZkMoneyWalletTest
   let provingDeployer: BaseAccount
-  let alphaAccount: ObsidionAccount
+  let alphaAccount: ZkMoneyAccount
   let authProvider: EcdsaK256AlphaAuthProvider
   let tokenContract: TestTokenContract
   let depositContract: DepositContract
@@ -340,7 +340,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // wallet's PXE store.
     const node = createAztecNodeClient(SANDBOX_URL)
     const provingStorage = new NodeContractServiceStorage(Network.SANDBOX)
-    provingWallet = await ObsidionWalletTest.create(
+    provingWallet = await ZkMoneyWalletTest.create(
       node,
       { proverEnabled: true, dataDirectory: `pxe-proving-${Date.now()}` },
       undefined,
@@ -384,7 +384,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // Fresh alpha account on the proving wallet.
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-    alphaAccount = await provingWallet.createObsidionAccount(Fr.random(), authProvider)
+    alphaAccount = await provingWallet.createZkMoneyAccount(Fr.random(), authProvider)
 
     // Token + initial fund.
     const tokenResult = await deployTestToken(
@@ -422,8 +422,8 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
         tokenContract.address,
       )
 
-      // KEY: no `authWitnesses` in opts. `ObsidionWallet.sendTx`'s pre-sim path
-      // (packages/sdk/src/obsidion/ObsidionWallet.ts lines 949-977) must:
+      // KEY: no `authWitnesses` in opts. `ZkMoneyWallet.sendTx`'s pre-sim path
+      // (packages/sdk/src/wallet/ZkMoneyWallet.ts lines 949-977) must:
       //   1. Simulate with empty authwits.
       //   2. Collect `CallAuthorizationRequest` offchain effects emitted by
       //      `assert_current_call_valid_authwit` inside the token's

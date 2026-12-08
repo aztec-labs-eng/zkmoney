@@ -20,7 +20,7 @@ import {
   selfSipaNonce,
   sipaFactoryOf,
   SipaSelfResolver,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import {
   broadcastJob,
@@ -161,7 +161,7 @@ export type SipaPage = Pick<Page, "config" | "chain" | "now">
  */
 export async function deriveSipa(
   page: SipaPage,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   tuple: OxideEnvTuple,
   keys: SipaKeys,
   day: number,
@@ -212,7 +212,7 @@ export async function deriveSipa(
 export interface SipaAddressesDeps {
   page: SipaPage
   store: SipaDeposits
-  wallet: Service<ObsidionWallet>
+  wallet: Service<ZkMoneyWallet>
   keys: Service<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   /** Whose pooled addresses a hand-out takes. */
@@ -239,7 +239,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * broadcasts the same address. From the next day nothing derives it: the scan's self window finds
    * its funds for {@link RESOLVER_LOOKBACK_DAYS} chain days, and Settings recovery after that.
    */
-  const eventSalts = async (wallet: ObsidionWallet, tuple: OxideEnvTuple, keys: SipaKeys) => {
+  const eventSalts = async (wallet: ZkMoneyWallet, tuple: OxideEnvTuple, keys: SipaKeys) => {
     await deps.discovery().ready()
     const events = await fetchSipaEvents(
       wallet,
@@ -249,7 +249,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     return new Set(events.map((event) => event.sharedSecretSalt.toString()))
   }
   const nextNonce = async (
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     tuple: OxideEnvTuple,
     keys: SipaKeys,
     day: number,
@@ -267,7 +267,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * A new slot is refused while `SELF_SLOTS.lookahead` are unpublished; a `shown` one never is.
    */
   const deriveSlot = (
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     tuple: OxideEnvTuple,
     keys: SipaKeys,
     owed: { kind: "deposit"; shownAt: number } | { kind: "pool"; deployment: string },
@@ -330,7 +330,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * waiting on, and the landed broadcast is the pool's.
    */
   const refillPool = async (
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     keys: SipaKeys,
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {

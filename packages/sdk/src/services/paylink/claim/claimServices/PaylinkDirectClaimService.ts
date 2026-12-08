@@ -1,5 +1,5 @@
 import { emptyTransferMeta } from "@zkmoney/core/constants"
-import type { ObsidionWallet } from "../../../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../../wallet/ZkMoneyWallet.js"
 import { type MethodOptions, ServiceBase } from "../../../ServiceBase.js"
 import type { ClaimService, ClaimSubmitContext, ClaimTransactionResult } from "../../types.js"
 import { preparePaylinkClaimSubmit } from "../paylinkClaimSubmit.js"
@@ -20,7 +20,7 @@ import assert from "assert"
 export class PaylinkDirectClaimService extends ServiceBase implements ClaimService {
   public contractAddress?: AztecAddress
 
-  constructor(wallet: ObsidionWallet, _sender: Account) {
+  constructor(wallet: ZkMoneyWallet, _sender: Account) {
     super(wallet)
   }
 

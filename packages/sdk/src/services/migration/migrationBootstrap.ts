@@ -18,7 +18,7 @@ import {
 import { claimFpcSponsoredFee } from "../../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import type { PreparedRecordUpdate } from "./metadataMigration.js"
 import type { SipaOperationBroadcaster } from "../sipa/sipaIntents.js"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import { hasClaimFpcSubscription } from "../claimFpc/claimSponsor.js"
 
 type SubscribeOptions = Parameters<typeof buildClaimSubscribePayload>[0]
@@ -72,7 +72,7 @@ export async function claimFpcRegistrationSubscribed(
 }
 
 export interface MigrationBootstrapOptions {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   recordUpdate: PreparedRecordUpdate
   /** The destination L2 broadcaster the relayer reads L1 operations from. */
   broadcaster: SipaOperationBroadcaster

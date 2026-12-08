@@ -2,7 +2,7 @@
 
 A recording overlay over the wallet, PXE, node client, HTTP and bb.js WASM: hit **Rec**, run a flow,
 hit **Stop**, and the panel opens a waterfall of every span with a per-category roll-up under it.
-Ported from `aztec-kit`'s `apps/swap` profiler, re-fitted to `ObsidionWallet` and off MUI.
+Ported from `aztec-kit`'s `apps/swap` profiler, re-fitted to `ZkMoneyWallet` and off MUI.
 
 Nothing in `front-core` or `sdk` knows this exists. `instrumentWallet` wraps methods on the live
 wallet, its PXE, the node client and the PXE's own sub-services from the outside, and the
@@ -62,7 +62,7 @@ roll-up:
 
 | Category | Where the span comes from                                                                |
 | -------- | ---------------------------------------------------------------------------------------- |
-| `wallet` | A method on `ObsidionWallet` — `sendTx`, `proveTx`, `simulateTx`.                        |
+| `wallet` | A method on `ZkMoneyWallet` — `sendTx`, `proveTx`, `simulateTx`.                        |
 | `pxe`    | A method on the PXE instance.                                                            |
 | `store`  | A PXE sub-service or KV store reached by walking the PXE's own fields.                   |
 | `sim`    | One circuit execution, labelled `Contract:function`.                                     |

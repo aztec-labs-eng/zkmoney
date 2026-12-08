@@ -6,7 +6,7 @@ import {
 } from "@zkmoney/core/types"
 import { aztecMajorOf, type NodeGenerations } from "@zkmoney/front-core"
 import { WalletError } from "@zkmoney/core/errors"
-import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@zkmoney/sdk"
+import { WebAuthnAlphaAuthProvider, type ZkMoneyAccount } from "@zkmoney/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { iosSettings } from "./barretenberg"
 import type { SourceChainKeys } from "@zkmoney/front-core"
@@ -92,7 +92,7 @@ export function withSourceSigner<T>(
 
 /** The identity's keys on an older network, in the plain form a source generation takes. */
 export async function sourceAccountKeys(
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   auth: SourceChainKeys,
 ): Promise<SourceAccountKeys> {
   const { secretKey, root, provider } = await rootSigner(account, auth)
@@ -120,7 +120,7 @@ const sessions = new Map<string, Promise<SourceGenerationSession>>()
 export async function openSourceGenerationSession(
   page: SourcePage,
   nodeUrl: string,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   auth: SourceChainKeys,
   load = loadSourceGeneration,
 ): Promise<SourceGenerationSession> {

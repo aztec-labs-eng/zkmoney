@@ -35,7 +35,7 @@ import type {
   SpendMetadataResolver,
   DepositSpendMetadataResolver,
 } from "../../oxide/index.js"
-import type { FinalizedPayload, PayloadFinalizer } from "../../obsidion/stagedExecution.js"
+import type { FinalizedPayload, PayloadFinalizer } from "../../wallet/stagedExecution.js"
 import {
   MAX_SPONSORED_CALLS,
   buildClaimSponsorPayload,
@@ -54,10 +54,10 @@ import {
   simulationFinalizationData,
   type OperationCallBuilder,
 } from "./teeOperation.js"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import type { BenchmarkFlow } from "@zkmoney/core/types"
-import { benchmarkRegistry } from "../../obsidion/benchmark/benchmarkRegistry.js"
-import { readTimingBenchFlag } from "../../obsidion/proving-progress-helpers.js"
+import { benchmarkRegistry } from "../../wallet/benchmark/benchmarkRegistry.js"
+import { readTimingBenchFlag } from "../../wallet/proving-progress-helpers.js"
 
 const log = createLogger("wallet-sdk:sponsored-tee-operation")
 
@@ -130,7 +130,7 @@ const SPONSOR_DEPS = { buildClaimSponsorPayload, buildClaimSubscribePayload, cla
 
 export async function buildSponsoredTeeOperation(
   ctx: {
-    wallet: ObsidionWallet
+    wallet: ZkMoneyWallet
     node: AztecNode
     /** Benchmark correlation id; when set (and the flag is on) the finalizer contributes the TEE leg. */
     operationId?: string

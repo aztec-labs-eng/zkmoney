@@ -14,7 +14,7 @@ import {
   type AccountRecord,
   type BackupPointer,
   type ContractService,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { type Hex, hexToBytes } from "viem"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
@@ -35,7 +35,7 @@ const RECOVERY_LOGS_STALE_MS = 30_000
 /** The recovery logs over the page's node, whose tags silo under the contract service's noticeboard. */
 export function recoveryLogs(
   query: QueryFactory,
-  wallet: Service<ObsidionWallet>,
+  wallet: Service<ZkMoneyWallet>,
   contractService: Service<ContractService>,
 ): RecoveryLogs {
   const needs = { wallet, contractService }

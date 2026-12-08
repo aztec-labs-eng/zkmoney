@@ -28,7 +28,7 @@ const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(re
 const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
-const aztec = { obsidionWallet: { networkId: "0xnet" } }
+const aztec = { zkMoneyWallet: { networkId: "0xnet" } }
 
 const navigate = vi.hoisted(() => vi.fn())
 // What the rail observes at the address.
@@ -101,7 +101,7 @@ beforeEach(async () => {
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
   const session = openTestSession({
     capacity: capacityFake,
-    wallet: aztec.obsidionWallet,
+    wallet: aztec.zkMoneyWallet,
     contractService: {},
     account: { getAddress: () => "0xaztec" },
     sipaAddresses: gateway,

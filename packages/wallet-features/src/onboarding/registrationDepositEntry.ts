@@ -3,11 +3,7 @@
  * the figure, detail amounts and pay ask the row shows once front-core's `registrationDepositRow`
  * has read the address. The front words the detail's token amounts.
  */
-import {
-  WALLET_TOKEN_SYMBOL,
-  tokenDecimalsForNetwork,
-  type Network,
-} from "@zkmoney/core/constants"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork, type Network } from "@zkmoney/core/constants"
 import type { RegistrationKind, RegistrationSchedule } from "@zkmoney/core/types"
 import type {
   PendingRegistrationRecord,

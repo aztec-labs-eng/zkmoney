@@ -1,9 +1,9 @@
 import { createLogger } from "@aztec-labs/foundation/log"
 import {
   createNode,
-  ObsidionWallet,
+  ZkMoneyWallet,
   type AlphaAuthProvider,
-  type ObsidionAccount,
+  type ZkMoneyAccount,
 } from "@zkmoney/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./barretenberg"
@@ -12,8 +12,8 @@ import { rootSigner } from "@zkmoney/wallet-features/flows/identity/rootSigner"
 import { createPxeStore } from "@zkmoney/front-core/opfs"
 
 export interface SourceRollupWallet {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
+  wallet: ZkMoneyWallet
+  account: ZkMoneyAccount
 }
 
 /** An opened account, with the session signer it was made for. */
@@ -56,12 +56,12 @@ export async function openSourceRollupWallet(
 }
 
 async function signedAs(
-  wallet: ObsidionWallet,
-  account: ObsidionAccount,
+  wallet: ZkMoneyWallet,
+  account: ZkMoneyAccount,
   auth: SourceChainKeys,
 ): Promise<Signed> {
   const { secretKey, provider } = await rootSigner(account, auth)
-  const source = { wallet, account: await wallet.createObsidionAccount(secretKey, provider) }
+  const source = { wallet, account: await wallet.createZkMoneyAccount(secretKey, provider) }
   return { source, signer: account.getAuthProvider() }
 }
 
@@ -76,7 +76,7 @@ async function open(
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), sourceNodeEndpointDigest)
   try {
-    const wallet = await ObsidionWallet.create(
+    const wallet = await ZkMoneyWallet.create(
       node,
       { proverEnabled },
       { loggers: { pxe: createLogger("pxe:source") }, proverOrOptions: barretenbergWasm(), store },

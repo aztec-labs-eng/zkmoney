@@ -1,5 +1,11 @@
 import { useRef } from "react"
-import { InfoBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@zkmoney/design-system"
+import {
+  InfoBox,
+  KeyStatusRow,
+  SheetCard,
+  SheetShell,
+  type SheetAction,
+} from "@zkmoney/design-system"
 import { fmt } from "../../../../lib/fmt"
 import { useDomLayoutEffect } from "../../../parts/useDomEffect"
 import type { BackupScreenProps } from "@zkmoney/wallet-features/flows/backupPasskey/backupScreen"

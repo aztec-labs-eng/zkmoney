@@ -37,10 +37,10 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { deriveAccountSecretKey } from "../../src/wallet/alpha/account/accountSecretKey.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import {
   registerSponsorFpc,
   type ClaimSponsorContext,
@@ -113,7 +113,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   let fpc: ClaimFPCFixture
   let openRail: ClaimFpcRailPolicy
   let voucherRail: ClaimFpcRailPolicy
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let paylinkService: PaylinkService
   let tokenAddress: AztecAddress
   let emailFixture: ZkJwtFixture
@@ -135,7 +135,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     const provider = new EcdsaK256AlphaAuthProvider(
       new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
     )
-    user = await wallet.createObsidionAccount(Fr.random(), provider)
+    user = await wallet.createZkMoneyAccount(Fr.random(), provider)
     await sandbox.fundPrivateBalance({ amount: PAYLINK_AMOUNT * 10n, recipient: user.getAddress() })
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     const accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
@@ -225,14 +225,14 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   /** A wallet over a fresh PXE holding no account at all: what a recipient without zk.money has. */
   const linkHolder = () => additionalWallet(sandbox, `pxe-holder-${Date.now()}`)
 
-  const usesOf = (holder: ObsidionWalletTest, params: PaylinkParams) =>
+  const usesOf = (holder: ZkMoneyWalletTest, params: PaylinkParams) =>
     paylinkVoucherUses(
       { wallet: holder, contractService: sandbox.contractService, sponsor: sponsorOn(voucherRail) },
       params,
     )
 
   function exit(
-    holder: ObsidionWalletTest,
+    holder: ZkMoneyWalletTest,
     params: PaylinkParams,
     opts: {
       flavor?: string
@@ -320,7 +320,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
       const secret = Fr.random()
-      const fresh = await holder.createObsidionAccount(secret, provider)
+      const fresh = await holder.createZkMoneyAccount(secret, provider)
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
@@ -469,7 +469,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
       const secret = Fr.random()
-      const fresh = await holder.createObsidionAccount(secret, provider)
+      const fresh = await holder.createZkMoneyAccount(secret, provider)
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
@@ -752,7 +752,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       // What signup leaves behind: keys and an instance the PXE knows, nothing on chain. The
       // shared ContractService registers into the sandbox wallet's PXE, so the holder's is fed here.
       const secret = Fr.random()
-      const fresh = await holder.createObsidionAccount(secret, provider)
+      const fresh = await holder.createZkMoneyAccount(secret, provider)
       await holder.registerContract(
         await fresh.getContractInstance(),
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),

@@ -26,7 +26,7 @@ import {
   type ReadonlyStore,
 } from "@zkmoney/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
-import type { ContractService, ObsidionAccount, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractService, ZkMoneyAccount, ZkMoneyWallet } from "@zkmoney/sdk"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import type { DetectionDeps, DetectionStores } from "../registration/registrationDetection"
 import { buildPageDetectionDeps } from "../registration/registrationFront"
@@ -121,13 +121,11 @@ async function rebuild(
  * to publish.
  */
 export async function registrationBroadcastPayload(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   front: RegistrationRebuildFront,
   record: PendingRegistrationRecord,
   session: RegistrationBroadcastStores,
-): Promise<
-  { payload: RegistrationBroadcastPayload; account: ObsidionAccount } | BroadcastDeferral
-> {
+): Promise<{ payload: RegistrationBroadcastPayload; account: ZkMoneyAccount } | BroadcastDeferral> {
   if (isTerminalRegistrationPhase(record.phase))
     throw new WalletError("deposit.addressRetired", "registration ended")
   if (record.replaced?.broadcastSpent)
@@ -147,7 +145,7 @@ export async function registrationBroadcastPayload(
 }
 
 export function registrationExecutor(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   front: RegistrationRebuildFront,
   session: RegistrationBroadcastStores,
   contractService: Service<ContractService>,

@@ -1,7 +1,7 @@
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { WalletError } from "@zkmoney/core/errors"
 import type { OutcomeNode, TokenServices } from "@zkmoney/front-core/headless"
-import type { ObsidionAccount, ObsidionWallet, RegisteredTeeSigner } from "@zkmoney/sdk"
+import type { ZkMoneyAccount, ZkMoneyWallet, RegisteredTeeSigner } from "@zkmoney/sdk"
 import { l2TokenService } from "../../token/l2TokenService"
 
 /** What a sponsored send reads of its page: the token's service, and the co-signer of its sends. */
@@ -13,7 +13,7 @@ export type SponsoredSendPage = {
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
 export async function sponsoredTokenService(
   page: SponsoredSendPage,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   token: string,
 ) {
   const { chain } = page
@@ -26,7 +26,7 @@ export async function sponsoredTokenService(
 }
 
 /** The wallet's node as `txOutcome` reads it. */
-export function walletOutcomeNode(wallet: ObsidionWallet): OutcomeNode {
+export function walletOutcomeNode(wallet: ZkMoneyWallet): OutcomeNode {
   return {
     getTxReceipt: async (txHash) => {
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))

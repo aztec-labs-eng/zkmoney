@@ -13,7 +13,7 @@ import {
   decodePaylinkInline,
   finishGoldenTicketWitness,
   prepareGoldenTicketWitness,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type PreparedGoldenTicketWitness,
 } from "@zkmoney/sdk"
 import {
@@ -53,9 +53,9 @@ export const PREPARED_ROOT_MAX_AGE_BLOCKS = 100
  */
 export function createPreparedTicket(prover: GoldenTicketProver) {
   let prepared:
-    | { wallet: ObsidionWallet; fragment: string; witness: Promise<PreparedGoldenTicketWitness> }
+    | { wallet: ZkMoneyWallet; fragment: string; witness: Promise<PreparedGoldenTicketWitness> }
     | undefined
-  const holds = (wallet: ObsidionWallet, fragment: string) =>
+  const holds = (wallet: ZkMoneyWallet, fragment: string) =>
     prepared?.wallet === wallet && prepared.fragment === fragment
   return {
     prover,
@@ -72,7 +72,7 @@ export function createPreparedTicket(prover: GoldenTicketProver) {
       }
       return prepared.witness
     },
-    forget(wallet: ObsidionWallet, fragment: string): void {
+    forget(wallet: ZkMoneyWallet, fragment: string): void {
       if (holds(wallet, fragment)) prepared = undefined
     },
   }
@@ -127,7 +127,7 @@ async function redeemableWitness(
  * redeem reads as unavailable too: the route refuses before anything is spent.
  */
 export async function redeemGoldenTicketForLink(args: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   contractService: ContractService
   accountService: AccountServiceClient
   secretKey: Fr

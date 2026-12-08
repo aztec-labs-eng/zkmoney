@@ -11,7 +11,7 @@ import {
   type Store,
 } from "@zkmoney/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import { openRegistration, registrationTagConfirmed } from "../registration/openRegistration"
 import { renewRegistrationQuote } from "./renewQuote"
 import { signedWithoutSchedule } from "../../registration/registrationAsk"
@@ -42,7 +42,7 @@ export function openActivationHomeFlow({
   report,
 }: {
   session: SignupSession & {
-    account: Service<ObsidionAccount> | null
+    account: Service<ZkMoneyAccount> | null
     confirmTag(record: PendingRegistrationRecord): Promise<void>
     registrationAsk: ReadonlyStore<RegistrationAskFacts | null>
   }

@@ -86,7 +86,7 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
    * Human-readable text shown by any XMTP client that doesn't have this codec
    * registered. Must be non-empty per XMTP convention. Kept deliberately
    * generic and per-kind — no amount, no identity — to avoid leaking request
-   * details to non-Obsidion clients (the ConnectBack precedent).
+   * details to non-zk.money clients (the ConnectBack precedent).
    */
   fallback(content: AztecPaymentRequestContent): string {
     switch (content.kind) {

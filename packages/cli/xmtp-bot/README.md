@@ -161,12 +161,12 @@ test contact across sessions.
 ## Aztec wallet bootstrap
 
 Same path as `packages/backend/bridge-relayer/`:
-`ObsidionWalletBackend.create(node, { proverEnabled: false })` (in-process PXE), deterministic
+`ZkMoneyWalletBackend.create(node, { proverEnabled: false })` (in-process PXE), deterministic
 Schnorr admin account derived from the CLI's secret with `salt = Fr.ONE`, and a sponsor FPC chosen
 by:
 
 1. **Our deployed `sponsorFPC`** (preferred) — taken from the profile snapshot via
-   `ContractService`, registered on the PXE, used via `ObsidionFeeJuicePaymentMethod`. Same FPC the
+   `ContractService`, registered on the PXE, used via `ZkMoneyFeeJuicePaymentMethod`. Same FPC the
    wallet itself uses.
 2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the document has no entry.
 

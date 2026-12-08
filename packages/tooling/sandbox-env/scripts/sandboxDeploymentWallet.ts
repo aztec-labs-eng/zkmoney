@@ -8,7 +8,7 @@ import {
   type ContractServiceFactory,
   type OxideTokenImmutablesSource,
 } from "@zkmoney/sdk"
-import { ObsidionWalletTest as ObsidionWalletTestClass } from "@zkmoney/sdk/test"
+import { ZkMoneyWalletTest as ZkMoneyWalletTestClass } from "@zkmoney/sdk/test"
 
 export interface DeploymentWalletOptions {
   /** Where the PXE keeps its store; a new one per run when absent. */
@@ -26,13 +26,13 @@ export async function createAztecDeploymentWallet(
   opts: DeploymentWalletOptions = {},
 ): Promise<{
   node: AztecNode
-  wallet: ObsidionWalletTestClass
+  wallet: ZkMoneyWalletTestClass
   from: Account
   paymentMethod: Awaited<ReturnType<typeof getSponsoredFeePaymentMethod>>
 }> {
   const node = typeof aztecNode === "string" ? createAztecNodeClient(aztecNode) : aztecNode
   const nodeInfo = await node.getNodeInfo()
-  const wallet = await ObsidionWalletTestClass.create(
+  const wallet = await ZkMoneyWalletTestClass.create(
     node,
     {
       dataDirectory: opts.dataDirectory ?? `pxe-oxide-sandbox-${Date.now()}`,
@@ -48,7 +48,7 @@ export async function createAztecDeploymentWallet(
   })
 }
 
-async function prefunded(node: AztecNode, wallet: ObsidionWalletTestClass) {
+async function prefunded(node: AztecNode, wallet: ZkMoneyWalletTestClass) {
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {

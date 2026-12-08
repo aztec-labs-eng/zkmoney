@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { OxideBridge } from "@zkmoney/core/oxide"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import {
@@ -10,7 +10,7 @@ import {
 import { holdingsOf } from "../../support/holdings"
 
 type Page = Parameters<typeof shareRescanTokens>[0]
-const ACCOUNT = {} as ObsidionAccount
+const ACCOUNT = {} as ZkMoneyAccount
 const bridge = (byte: string): Partial<OxideBridge> => {
   const portal = `0x${byte.repeat(20)}`
   const l2Token = `0x${byte.repeat(32)}`
@@ -26,7 +26,7 @@ const signer = { address: "0xsigner" }
 const page = (held: Partial<OxideBridge>[], portals: Record<string, string> = {}) =>
   ({
     config: { holdings: [] },
-    tokenServices: (_account: ObsidionAccount, l2Token: string) => ({
+    tokenServices: (_account: ZkMoneyAccount, l2Token: string) => ({
       ready: async () => ({ l2Token }),
     }),
     chain: {

@@ -5,19 +5,19 @@
 import { describe, it, expect, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { resolveFeePaymentMethod } from "../../../src/services/helpers/feeResolution.js"
-import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../src/wallet/ZkMoneyWallet.js"
 import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 
 const explicitPm = { __tag: "explicit" } as unknown as FeePaymentMethod
 const ctxPm = { __tag: "ctx" } as unknown as FeePaymentMethod
 const walletPm = { __tag: "wallet" } as unknown as FeePaymentMethod
 
-function makeWallet(defaultPm: FeePaymentMethod | undefined): ObsidionWallet {
+function makeWallet(defaultPm: FeePaymentMethod | undefined): ZkMoneyWallet {
   return {
     getDefaultSendOptions: vi
       .fn()
       .mockResolvedValue(defaultPm ? { fee: { paymentMethod: defaultPm } } : {}),
-  } as unknown as ObsidionWallet
+  } as unknown as ZkMoneyWallet
 }
 
 const sender = AztecAddress.fromBigIntUnsafe(1n)

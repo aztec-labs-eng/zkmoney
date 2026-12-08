@@ -10,12 +10,12 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   normalizePubkeyHex,
-  ObsidionAccount,
+  ZkMoneyAccount,
   pubkeyHexOf,
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
   type ClaimSponsorContext,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type RecoveryMetadata,
 } from "@zkmoney/sdk"
 import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "../../core/rotation/feePayer"
@@ -24,8 +24,8 @@ import { claimSponsorContext, claimSponsorRail } from "./claimSponsorship"
 
 /** Who pays a sponsored batch, and the account it acts for. */
 export interface SponsorAccounts {
-  payer: ObsidionAccount
-  acting: ObsidionAccount
+  payer: ZkMoneyAccount
+  acting: ZkMoneyAccount
 }
 
 /** What the rule reads and writes on this device. */
@@ -42,11 +42,11 @@ export interface SponsorSession {
 }
 
 export interface SponsorAccountsDeps {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   session: SponsorSession
   registering: KeyedTurn
   /** Whether `account` holds the rail's note on the instance. */
-  holdsSubscription(account: ObsidionAccount): Promise<boolean>
+  holdsSubscription(account: ZkMoneyAccount): Promise<boolean>
 }
 
 const sameKey = (a: string, b: string) => normalizePubkeyHex(a) === normalizePubkeyHex(b)
@@ -60,7 +60,7 @@ const sameKey = (a: string, b: string) => normalizePubkeyHex(a) === normalizePub
  */
 export async function sponsorAccounts(
   deps: SponsorAccountsDeps,
-  acting: ObsidionAccount,
+  acting: ZkMoneyAccount,
   sponsor: ClaimSponsorContext,
 ): Promise<SponsorAccounts> {
   const self = { payer: acting, acting }
@@ -93,7 +93,7 @@ async function payerAccount(
   deps: SponsorAccountsDeps,
   record: RecoveryMetadata,
   entry: FeePayerEntry,
-): Promise<ObsidionAccount> {
+): Promise<ZkMoneyAccount> {
   const account = await singleKeyAccount(deps, record, entry.passkey)
   if (!sameAddress(entry.address, account.getAddress())) {
     throw new WalletError("invariant", "the fee payer's key does not derive the account it names")
@@ -113,7 +113,7 @@ export async function singleKeyAccount(
   record: RecoveryMetadata,
   passkey: string,
   mode: "held" | "sign" = "held",
-): Promise<ObsidionAccount> {
+): Promise<ZkMoneyAccount> {
   const keys = await deps.session.sessionKeys()
   if (!keys) throw new WalletError("account.locked", "no session keys to resolve the fee payer")
   const address = await deps.wallet.deriveAccountAddress(keys.secretKey, [passkey])
@@ -132,17 +132,17 @@ export async function singleKeyAccount(
         "the session changed while the passkey prompt was open",
       )
     }
-    return deps.wallet.createObsidionAccount(keys.secretKey, provider)
+    return deps.wallet.createZkMoneyAccount(keys.secretKey, provider)
   })
 }
 
 async function heldAccount(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   address: AztecAddress,
-): Promise<ObsidionAccount | undefined> {
+): Promise<ZkMoneyAccount | undefined> {
   try {
     const account = await wallet.getAccountFromAddress(address)
-    return account instanceof ObsidionAccount ? account : undefined
+    return account instanceof ZkMoneyAccount ? account : undefined
   } catch {
     return undefined
   }
@@ -189,7 +189,7 @@ function providerOver(
 
 /** What a batch asks the page's sponsors with: its account, its session's auth, its note read. */
 export interface SponsorQuery extends Pick<SponsorAccountsDeps, "wallet" | "holdsSubscription"> {
-  account: ObsidionAccount
+  account: ZkMoneyAccount
   session: { auth: SponsorSession }
 }
 

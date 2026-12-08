@@ -1,7 +1,7 @@
 /**
  * XMTP signer derivation and EIP-191 signing.
  *
- * Each Obsidion user's XMTP inbox is backed by a secp256k1 key deterministically
+ * Each zk.money user's XMTP inbox is backed by a secp256k1 key deterministically
  * derived from their Aztec secret as `sha256(domain || secret) mod n`. The derived
  * identity is treated by XMTP as an EOA.
  *

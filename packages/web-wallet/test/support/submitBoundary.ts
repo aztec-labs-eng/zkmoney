@@ -8,7 +8,7 @@ export interface WalletSendOptions {
 }
 
 /**
- * `ObsidionWallet.sendTx` across its submit boundary: the caller's `onTxHash` is awaited, then
+ * `ZkMoneyWallet.sendTx` across its submit boundary: the caller's `onTxHash` is awaited, then
  * Mining is reported in the page prover's turn, then `node()` stands for `aztecNode.sendTx`. A rejected `onTxHash` sends
  * nothing.
  */

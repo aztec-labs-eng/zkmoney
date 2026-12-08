@@ -12,7 +12,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { bytesToHex, getAddress, hexToBytes, type Hex } from "viem"
 import type { ContractService } from "../../src/index.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import {
   type AccountRecord,
   accountRecordEntries,
@@ -75,7 +75,7 @@ const record = (sequence: bigint): AccountRecord => ({
   ],
 })
 
-let wallet: ObsidionWalletTest
+let wallet: ZkMoneyWalletTest
 let contractService: ContractService
 let sponsored: SponsoredFeePaymentMethod
 let node: AztecNode

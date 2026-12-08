@@ -30,8 +30,8 @@ import {
   registerPaylinkContractWithKeys,
 } from "../../src/services/paylink/escrow/paylinkKeys.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import {
@@ -54,7 +54,7 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let rail: ClaimFpcRailPolicy
-  let user: ObsidionAccount
+  let user: ZkMoneyAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountArtifact: ContractArtifact
   let accountContract: Contract
@@ -70,7 +70,7 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
 
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-    user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
+    user = await wallet.createZkMoneyAccount(Fr.random(), userAuthProvider)
     userSpendResolver = await user.makeSpendMetadataResolver()
 
     // The user only ever RECEIVES funds — no tx of their own before the send.

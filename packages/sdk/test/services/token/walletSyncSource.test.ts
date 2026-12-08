@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createWalletSyncSource } from "../../../src/services/token/transferEventSource.js"
-import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../src/wallet/ZkMoneyWallet.js"
 
 describe("createWalletSyncSource", () => {
   it("prepares the token in the snapshot it reads", async () => {
@@ -18,7 +18,7 @@ describe("createWalletSyncSource", () => {
           return { events: [], projection: await readProjection(), anchorBlock: 7 }
         },
       ),
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     const source = createWalletSyncSource({
       wallet,
       tokenAddress: (await AztecAddress.random()).toString(),

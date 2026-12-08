@@ -27,7 +27,7 @@ import {
   type TokenService,
   type ContractName,
 } from "../../src/index.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import { PaylinkService, type RecoveredPaylink } from "../../src/services/paylink/PaylinkService.js"
 import { epochDay } from "../../src/utils/helper.js"
 import {
@@ -50,7 +50,7 @@ const ARTIFACTS: Record<string, string> = {
 }
 
 describe("Paylink recovery: master secret → escrows → refund", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let senderAccount: BaseAccount
   let contractService: ContractService
   let token: AztecAddress

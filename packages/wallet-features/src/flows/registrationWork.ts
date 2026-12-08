@@ -29,7 +29,7 @@ import {
   type TransferScanDeps,
   STAGE_NOTHING,
 } from "@zkmoney/front-core/headless"
-import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractService, ZkMoneyWallet } from "@zkmoney/sdk"
 import { signedWithoutSchedule } from "../registration/registrationAsk"
 import {
   oweRegistrationBroadcast,
@@ -93,7 +93,7 @@ export interface RegistrationParts extends RegistrationPricing {
 
 /** What a session's registration builds: its Tasks, the executor of its broadcast and its parts. */
 export interface RegistrationWork {
-  executor(wallet: ObsidionWallet): BroadcastExecutor<BroadcastJobOf<"registration">>
+  executor(wallet: ZkMoneyWallet): BroadcastExecutor<BroadcastJobOf<"registration">>
   tasks: Task[]
   named: Record<"registrationDetection" | "registrationIdentity" | "registrationRefunds", Task>
   parts: RegistrationParts
@@ -160,7 +160,7 @@ export function registrationWork(
       ]
     : []
   return {
-    executor: (wallet: ObsidionWallet) =>
+    executor: (wallet: ZkMoneyWallet) =>
       registrationExecutor(wallet, front, session, ports.contractService),
     tasks: [detection, entering, refunds, savedFunding, entry, ...seeding],
     named: {

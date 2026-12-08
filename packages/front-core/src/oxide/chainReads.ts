@@ -9,7 +9,7 @@ import {
   type SavingsPortal,
   type SipaIntentName,
 } from "@zkmoney/core/oxide"
-import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@zkmoney/sdk"
+import { readSipaPortalTerms, type ZkMoneyWallet, type SipaPortalTerms } from "@zkmoney/sdk"
 import type { Address, Chain, PublicClient, Transport } from "viem"
 import { rpcOriginChain } from "../core/services/crossChain/rpcOriginChain"
 import { ensNames, type EnsClient, type EnsNames } from "../core/services/ens"
@@ -96,7 +96,7 @@ export interface ChainReads {
    * instance when the caller already read it.
    */
   broadcasterArtifact(
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     address: string | AztecAddress,
     instance?: { currentContractClassId: { toString(): string } },
   ): Promise<ContractArtifact>

@@ -22,8 +22,8 @@ const sessionChanged = () =>
   new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 type Fr = AnchoredKey["msk"]
-type ObsidionWallet = Parameters<EngineSignIn["auth"]>[0]
-type ObsidionAccount = NonNullable<EngineSignIn["handoff"]>
+type ZkMoneyWallet = Parameters<EngineSignIn["auth"]>[0]
+type ZkMoneyAccount = NonNullable<EngineSignIn["handoff"]>
 type AuthProvider = NonNullable<
   Awaited<ReturnType<ReturnType<EngineSignIn["auth"]>["getAuthProvider"]>>
 >
@@ -131,7 +131,7 @@ export interface SignInDeps<
     stillOwns: () => boolean,
   ): Promise<{ generation: number; session: S } | false>
   /** The session a hand-off of `account` opens over `session`'s namespace, which reads its save. */
-  handOff(session: S, account: ObsidionAccount): S
+  handOff(session: S, account: ZkMoneyAccount): S
 }
 
 /**
@@ -172,7 +172,7 @@ export const recoveryRecord = (
 
 /** The save of the account a reload's session unlocks: `account`, signed by the passkey. */
 export const accountSaved = (
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   credentialId: string,
   pubkey: string,
 ): Extract<AccountEvent, { type: "saved" }> => ({
@@ -184,7 +184,7 @@ export const accountSaved = (
 /** Persist the account so a reload's session can unlock it. */
 async function persistAccount(
   accounts: AccountsOf,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   credentialId: string,
   pubkey: string,
 ) {
@@ -218,7 +218,7 @@ async function persistAccount(
  * the ownership it was saved under, for whatever it hands on.
  */
 export async function adoptRecoveredAccount<S extends AdoptedSession, Scope extends SignInScope>(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   signIn: SignInDeps<S, Scope>,
   recovered: AdoptedKey,
   msk: Fr,
@@ -227,7 +227,7 @@ export async function adoptRecoveredAccount<S extends AdoptedSession, Scope exte
   attempt: AbortSignal,
   beforeCommit?: () => Promise<void>,
   stillOwns?: () => boolean,
-): Promise<{ account: ObsidionAccount; held: () => boolean; session: S }> {
+): Promise<{ account: ZkMoneyAccount; held: () => boolean; session: S }> {
   const start = signIn.session
   const { auth } = start
   const { platform } = start.page
@@ -264,7 +264,7 @@ export async function adoptRecoveredAccount<S extends AdoptedSession, Scope exte
       if (staleRecord) await writeRecord(held)
       if (!held()) throw sessionChanged()
     })
-    const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
+    const account = await wallet.createZkMoneyAccount(msk, recovered.authProvider)
     await session.sessionLock(async () => {
       if (!held()) throw sessionChanged()
       await persistAccount(signIn.accounts, account, recovered.credentialId, recovered.pubkey)
@@ -292,7 +292,7 @@ export const markCommitted = (err: unknown): unknown =>
 
 /** `deriveAccountAddress` bound to the wallet and the account's key set, in the string form every anchor compares. */
 export const deriveAddressWith =
-  (wallet: ObsidionWallet, passkeys: readonly string[]) => async (msk: Fr) =>
+  (wallet: ZkMoneyWallet, passkeys: readonly string[]) => async (msk: Fr) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
 /** The key set a settled recovery derives with: the account's when it was read, else the signer alone. */
@@ -505,7 +505,7 @@ export async function settleRecovery<R extends RecoveredKey>(
 
 /** An adopted account's key material: what the claim and subscription steps need of it. */
 export interface AccountKeys {
-  account: ObsidionAccount
+  account: ZkMoneyAccount
   secretKey: Fr
   authProvider: AuthProvider
   /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
@@ -513,7 +513,7 @@ export interface AccountKeys {
 }
 
 async function keysFor(
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   recovered: Pick<AdoptedKey, "authProvider">,
   secretKey: Fr,
   active?: () => boolean,
@@ -561,7 +561,7 @@ export async function reusePasskeyAccount<
   Scope extends SignInScope & { auth: CeremonyAuth<RecoveredKey, RecoveredKey | UnsettledKey, O> },
   O = never,
 >(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   signIn: SignInDeps<S, Scope>,
   expectedL2Address: string,
   hints: PasskeyHints | undefined,

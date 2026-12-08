@@ -21,7 +21,7 @@ import type { VerifiedWithdrawalInTx } from "@oxide/oxide-client/withdrawal_in_t
 
 import { recoverBurnWithdrawals } from "../../../src/oxide/withdrawal/burnWithdrawals.js"
 import { decodeWalletWithdrawalPayload } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
-import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../src/wallet/ZkMoneyWallet.js"
 import type { PaylinkService, PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
 import { registerEscrow } from "../../../src/services/paylink/claim/paylinkVoucher.js"
 import type { TokenService } from "../../../src/services/token/TokenService.js"
@@ -64,7 +64,7 @@ export async function readL1Claim(
   sandbox: ClaimSandbox,
   txHash: TxHash,
   owner: AztecAddress,
-  wallet: Pick<ObsidionWallet, "getPrivateEvents"> = sandbox.wallet,
+  wallet: Pick<ZkMoneyWallet, "getPrivateEvents"> = sandbox.wallet,
 ): Promise<L1ClaimWithdrawal[]> {
   const { node, portalDomain: portal } = sandbox
   const withdrawals = await recoverBurnWithdrawals({ wallet, node, portal, owner, txHash })
@@ -80,7 +80,7 @@ export async function readEscrowL1Claim(
   sandbox: ClaimSandbox,
   txHash: TxHash,
   params: PaylinkParams,
-  wallet: ObsidionWallet = sandbox.wallet,
+  wallet: ZkMoneyWallet = sandbox.wallet,
 ): Promise<L1ClaimWithdrawal[]> {
   const { contractService } = sandbox
   const { instance } = await registerEscrow({ wallet, contractService }, params)

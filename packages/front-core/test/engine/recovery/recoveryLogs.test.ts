@@ -17,7 +17,7 @@ import {
   recoveryKey,
   type AccountRecord,
   type ContractService,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type RecoveryEntry,
 } from "@zkmoney/sdk"
 import type { Hex } from "viem"
@@ -77,7 +77,7 @@ async function nodeWith(entries: RecoveryEntry[], failures: number) {
 const logsOver = (node: Awaited<ReturnType<typeof nodeWith>>) =>
   recoveryLogs(
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
-    fixed("wallet", { node } as unknown as ObsidionWallet),
+    fixed("wallet", { node } as unknown as ZkMoneyWallet),
     fixed("contractService", bundledNoticeboard as unknown as ContractService),
   )
 

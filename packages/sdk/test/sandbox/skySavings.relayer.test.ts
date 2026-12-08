@@ -68,7 +68,7 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
       await makeTestClaimFpcConfig([openRailSpec({ maxTx: 4 })]),
     )
     const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
-    const account = await wallet.createObsidionAccount(
+    const account = await wallet.createZkMoneyAccount(
       Fr.random(),
       new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer()),
     )

@@ -5,7 +5,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAccountRecord, loadRecords, STAGE_NOTHING, type Session } from "@zkmoney/front-core"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import { afterEach, describe, expect, it } from "vitest"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { rerootDeps } from "@zkmoney/wallet-features/flows/backupPasskey/backupFlowDeps"
@@ -36,7 +36,7 @@ const derive = async (_msk: Fr, passkeys: readonly string[]) =>
 const twoKeyAccount = {
   getAddress: () => ({ toString: () => TWO_KEY }),
   getCompleteAddress: () => ({ toString: () => TWO_KEY }),
-} as unknown as ObsidionAccount
+} as unknown as ZkMoneyAccount
 
 /** The page's auth service as the wallet wires it, reading the committed account's record. */
 const service = () =>
@@ -88,7 +88,7 @@ function reroot(session: Session) {
   const commit = gate()
   const wallet = {
     deriveAccountAddress: derive,
-    createObsidionAccount: async () => {
+    createZkMoneyAccount: async () => {
       await build.pass()
       return twoKeyAccount
     },

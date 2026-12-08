@@ -270,9 +270,9 @@ The [wallet guidelines](../conventions/wallet-architecture.md#services) call a r
 
 | Name | Is | Never |
 |---|---|---|
-| `wallet` | the sdk `ObsidionWallet`: the PXE plus the node. It knows `wallet.networkId` (a string, the rollup's L1 address), read once at creation. | called `pxe` |
+| `wallet` | the sdk `ZkMoneyWallet`: the PXE plus the node. It knows `wallet.networkId` (a string, the rollup's L1 address), read once at creation. | called `pxe` |
 | `pxe` | only the PXE object itself, reached as `wallet.pxe` at the call that syncs it | a store, stage or variable holding anything else |
-| `account` | the unlocked `ObsidionAccount` | `unlockedAccount`, `facts.account` |
+| `account` | the unlocked `ZkMoneyAccount` | `unlockedAccount`, `facts.account` |
 | `token` | the `TokenService` for the wallet's token | a task |
 | resource | async value with a lifetime (pending/ready/failed), built from input resources, rebuilt on input change, retried with a backoff. `wallet`, `account`, `token`, `teeSigner` are resources | a task, a store a task writes |
 | task | periodic or one-shot work that reads resources and writes stores; declares `needs`, `after`, cadence, hidden pace, backoff | something that builds a resource |

@@ -24,7 +24,7 @@ import {
   readSipaBroadcastTxHashes,
   sipaFactoryOf,
   type ClaimSponsorContext,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type SipaIntent,
 } from "@zkmoney/sdk"
 import {
@@ -135,7 +135,7 @@ async function recordedPublishInputs(
  */
 async function broadcastLanded(
   session: SlotSession,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   address: string,
   sinceBlock?: number,
 ): Promise<boolean> {
@@ -166,7 +166,7 @@ async function broadcastLanded(
  * device, publishes from its record instead; nothing else is published under it.
  */
 async function broadcastSipa(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   tuple: OxideEnvTuple,
   keys: SipaKeys,
   record: SipaDeposit,
@@ -292,7 +292,7 @@ type SlotSession = ExecutorSession & {
 
 /** What the broadcasts task runs for the account's own deposit addresses. */
 export function slotExecutor(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   session: SlotSession,
 ): BroadcastExecutor<BroadcastJobOf<"slot">> {
   return {
@@ -336,7 +336,7 @@ export function slotExecutor(
 /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
 export async function broadcastTxHashes(
   session: Pick<SlotSession, "sipaDiscovery" | "page">,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   user: AztecAddress,
   fromBlock: number,
 ): Promise<Set<string>> {

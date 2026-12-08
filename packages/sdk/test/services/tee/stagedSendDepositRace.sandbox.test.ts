@@ -23,8 +23,8 @@ import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import type { ClaimSponsorContext } from "../../../src/services/claimFpc/claimSponsor.js"
 import {
   readSipaDepositsConsumed,
@@ -56,7 +56,7 @@ const HIGH = 100n
 const SEND = 30n
 
 let sandbox: OxideTokenSandbox
-let payer: ObsidionAccount
+let payer: ZkMoneyAccount
 let sponsor: ClaimSponsorContext
 
 const authProvider = () =>
@@ -66,7 +66,7 @@ const bob = () => sandbox.accounts[1]!
 
 /** Two L1 deposits to a fresh account: `low` first, so it has the lower inbox index. */
 async function fundTwoDeposits() {
-  const user = await sandbox.wallet.createObsidionAccount(Fr.random(), authProvider())
+  const user = await sandbox.wallet.createZkMoneyAccount(Fr.random(), authProvider())
   const deposit = (amount: bigint) =>
     l1PortalDeposit({
       oxideStack: sandbox.oxideStack,
@@ -84,7 +84,7 @@ async function fundTwoDeposits() {
   return { user, low, high }
 }
 
-const claim = (user: ObsidionAccount, d: FrozenDepositDescriptor) =>
+const claim = (user: ZkMoneyAccount, d: FrozenDepositDescriptor) =>
   sandbox.tokenService.claimSweptDeposit({
     inboxIndex: BigInt(d.messageLeafIndex),
     amount: BigInt(d.amount),
@@ -112,7 +112,7 @@ function recordingSigner(duringSigning?: () => Promise<void>) {
 }
 
 const rails = {
-  sendToken: async (user: ObsidionAccount) => {
+  sendToken: async (user: ZkMoneyAccount) => {
     const sent = await sandbox.tokenService.sendToken(bob().getAddress(), SEND.toString(), {
       userAccount: user,
       useRawAmount: true,
@@ -120,7 +120,7 @@ const rails = {
     })
     return (await sent.txPromise).txHash
   },
-  sendTokenSponsored: async (user: ObsidionAccount) =>
+  sendTokenSponsored: async (user: ZkMoneyAccount) =>
     (
       await sandbox.tokenService.sendTokenSponsored(
         bob().getAddress(),
@@ -183,7 +183,7 @@ beforeAll(async () => {
   sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
   const { wallet, node, tokenContract, teeSigner } = sandbox
   const payerSigns = authProvider()
-  payer = await wallet.createObsidionAccount(Fr.random(), payerSigns)
+  payer = await wallet.createZkMoneyAccount(Fr.random(), payerSigns)
   const funded = await sandbox.tokenService.sendToken(payer.getAddress(), (10n ** 19n).toString(), {
     userAccount: sandbox.accounts[0]!,
     useRawAmount: true,

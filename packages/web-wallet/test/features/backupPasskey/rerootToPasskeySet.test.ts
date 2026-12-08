@@ -1,5 +1,5 @@
 import { WalletError } from "@zkmoney/front-core"
-import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@zkmoney/sdk"
+import type { AlphaAuthProvider, ZkMoneyAccount, RecoveryMetadata } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   rerootToPasskeySet,
@@ -26,7 +26,7 @@ function harness(stored: RecoveryMetadata | undefined = ROOT_RECORD) {
   const account = {
     getAddress: () => ({ toString: () => TWO_KEY }),
     getCompleteAddress: () => ({ toString: () => TWO_KEY }),
-  } as unknown as ObsidionAccount
+  } as unknown as ZkMoneyAccount
   const deps: RerootDeps = {
     derive: vi.fn(async (set: readonly string[]) => (set.length === 2 ? TWO_KEY : OWNER)),
     root: { credentialId: "root-credential", pubkeyHex: ROOT },

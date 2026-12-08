@@ -10,7 +10,7 @@ import {
   type TabStash,
 } from "@zkmoney/front-core/headless"
 import { bestEffortSync, WalletError } from "@zkmoney/core/errors"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import {
   pastUserReducer,
   type PastUser,
@@ -93,16 +93,16 @@ export function createPastUser(
     setOpen: (open: boolean) => patch({ open }),
     setVerified,
     /** "Used zk.money before": the old wallet signs, this browser proves. */
-    async check(account: Hex, obsidionAccount: ObsidionAccount | undefined) {
-      const owner = obsidionAccount?.getAddress().toString()
+    async check(account: Hex, zkMoneyAccount: ZkMoneyAccount | undefined) {
+      const owner = zkMoneyAccount?.getAddress().toString()
       patch({ running: true })
       dispatch(owner, { type: "connected", account })
       try {
         const signature = await sign(account)
         dispatch(owner, { type: "signed" })
         let listed: boolean
-        if (obsidionAccount) {
-          const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
+        if (zkMoneyAccount) {
+          const keys = await collectOnboardingKeys({ auth }, zkMoneyAccount)
           listed = await claimPastUser(signature, {
             keys,
             accountService: accountServiceFor(config, keys, now),

@@ -35,7 +35,7 @@ import {
 } from "../../../src/services/paylink/link/paylinkInlineCodec.js"
 import { linkChainInfo } from "../../../src/services/claimFpc/claimSponsor.js"
 import type { PaylinkParams } from "../../../src/services/paylink/PaylinkService.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 
 const SENT_HUMAN = "3"
 
@@ -127,7 +127,7 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
 
   /** No creator account, no registered senders. */
   async function newReader(name: string) {
-    const reader = await ObsidionWalletTest.create(
+    const reader = await ZkMoneyWalletTest.create(
       node,
       { dataDirectory: `pxe-${name}-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}` },
       undefined,

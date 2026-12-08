@@ -11,7 +11,7 @@ import {
   openDatabase,
   service,
 } from "@zkmoney/front-core"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testPage, committed } from "../../support/page"
@@ -73,7 +73,7 @@ const render = async () =>
     page.auth,
     h.wallet
       ? fixed("wallet", h.wallet as never)
-      : service<[], ObsidionWallet>(
+      : service<[], ZkMoneyWallet>(
           "wallet",
           { from: [], retry: "manual" },
           () => new Promise<never>(() => {}),

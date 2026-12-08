@@ -84,13 +84,13 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
     },
     /** A verified past user's free claim of the paid tag waiting on activation. */
     async claimTag(tag: string) {
-      const obsidionAccount = account()
+      const zkMoneyAccount = account()
       const wallet = valueOf(session.wallet)
-      if (!obsidionAccount || !wallet || progress.get().claiming) return
+      if (!zkMoneyAccount || !wallet || progress.get().claiming) return
       progress.set({ claiming: true })
       try {
         const over = deps.claim(session, wallet, true, "past_user")
-        await chooseOwnName(session, tag, obsidionAccount, over)
+        await chooseOwnName(session, tag, zkMoneyAccount, over)
         session.page.platform.telemetry.onboardingEvent("name_route_chosen", { route: "past_user" })
         pastUser.setOpen(false)
       } catch (error) {

@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   accountRecord: vi.fn(),
   providerFor: vi.fn(),
   create: vi.fn(),
-  createObsidionAccount: vi.fn(),
+  createZkMoneyAccount: vi.fn(),
   opfs: { createPxeStore: async () => ({ close: async () => {} }) },
 }))
 
@@ -21,7 +21,7 @@ vi.mock("@zkmoney/sdk", async (importOriginal) => ({
   createNode: () => ({
     getL1ContractAddresses: async () => ({ rollupAddress: { toString: () => "0xrollup" } }),
   }),
-  ObsidionWallet: { create: h.create },
+  ZkMoneyWallet: { create: h.create },
 }))
 vi.mock("@zkmoney/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
 
@@ -52,12 +52,12 @@ function setup(keys: ReturnType<typeof session>) {
   h.providerFor.mockReset()
   h.sessionKeys.mockReset()
   h.sessionKeys.mockResolvedValue(keys)
-  h.createObsidionAccount.mockReset()
-  h.createObsidionAccount.mockImplementation(async (_key: unknown, authProvider: unknown) =>
+  h.createZkMoneyAccount.mockReset()
+  h.createZkMoneyAccount.mockImplementation(async (_key: unknown, authProvider: unknown) =>
     accountOn(authProvider),
   )
   h.create.mockReset()
-  h.create.mockResolvedValue({ createObsidionAccount: h.createObsidionAccount })
+  h.create.mockResolvedValue({ createZkMoneyAccount: h.createZkMoneyAccount })
   return `https://node-${++nodes}.example`
 }
 
@@ -71,11 +71,11 @@ describe("the source rollup wallet", () => {
     const resigned = await open(node, accountOn(bob.authProvider))
     expect(resigned.wallet).toBe(first.wallet)
     expect(resigned.account.getAuthProvider()).toBe(bob.authProvider)
-    expect(h.createObsidionAccount).toHaveBeenLastCalledWith(bob.secretKey, bob.authProvider)
+    expect(h.createZkMoneyAccount).toHaveBeenLastCalledWith(bob.secretKey, bob.authProvider)
     expect(h.create).toHaveBeenCalledTimes(1)
     expect(h.create.mock.calls[0]![3].tokenImmutables).toBe(active.tokenImmutables)
     expect(await open(node, accountOn(bob.authProvider))).toBe(resigned)
-    expect(h.createObsidionAccount).toHaveBeenCalledTimes(2)
+    expect(h.createZkMoneyAccount).toHaveBeenCalledTimes(2)
   })
 
   it("keeps the account as it was when the re-sign fails", async () => {
@@ -85,7 +85,7 @@ describe("the source rollup wallet", () => {
     h.sessionKeys.mockResolvedValueOnce(undefined)
     await expect(open(node, accountOn({}))).rejects.toMatchObject({ code: "account.locked" })
     expect(await open(node, accountOn(alice.authProvider))).toBe(first)
-    expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
+    expect(h.createZkMoneyAccount).toHaveBeenCalledTimes(1)
   })
 
   it("opens nothing for an account that is not the session's", async () => {
@@ -100,7 +100,7 @@ describe("the source rollup wallet", () => {
       code: "account.sessionChanged",
     })
     expect(await open(node, accountOn(alice.authProvider))).toBe(first)
-    expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
+    expect(h.createZkMoneyAccount).toHaveBeenCalledTimes(1)
   })
 })
 

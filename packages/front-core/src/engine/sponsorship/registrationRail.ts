@@ -20,7 +20,7 @@ import {
   readPortalChainIdentity,
   registrationInbox,
   type ClaimFpcGateWitness,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
 import { registrationKeyProof } from "../../oxide/metadataMigrationBinding"
@@ -32,7 +32,7 @@ import { rollupScanFloor } from "../../oxide/deploymentScanRange"
 import { WalletError } from "../errors"
 
 export interface RegistrationRailDeps {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   page: Pick<RegistrationPage, "config" | "chain">
   /**
    * The L1 account the portal attested about and the name it holds, or undefined when no published

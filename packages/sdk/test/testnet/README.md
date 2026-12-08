@@ -12,10 +12,10 @@ time-to-mine.
 |---|---|---|
 | `pending-record-resume.testnet.test.ts` | (Scaffold — `it.todo`.) Process-death recovery: NO_WAIT submit → wallet discarded → fresh wallet + TxLifecycleService over same `IPendingTxStore` → `resumeAll()` reconciles. Lives here but will likely move to front-core (TxLifecycleService is front-core, SDK can't import upward). | n/a — scaffold |
 
-## Funding model — Obsidion `sponsorFPC`, NOT Aztec `SponsoredFPC`
+## Funding model — zk.money `sponsorFPC`, NOT Aztec `SponsoredFPC`
 
 The test account does NOT need a pre-funded fee-juice balance. All txs
-go through the Obsidion-deployed `sponsorFPC`, the same fee path the
+go through the zk.money-deployed `sponsorFPC`, the same fee path the
 wallet uses on testnet. Seeded from the committed staging profile
 document's live version — so nothing has to be running.
 

@@ -7,7 +7,7 @@ import {
   type Service,
   type Task,
 } from "@zkmoney/front-core/headless"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 
 /**
  * Runs once per account session, as soon as the account opens: it counts wallets that hold an
@@ -23,7 +23,7 @@ export function walletOpenedReport({
   telemetry,
   markWalletOpened,
 }: {
-  account: Service<ObsidionAccount>
+  account: Service<ZkMoneyAccount>
   database: Database
   now: () => number
   telemetry: Pick<PlatformTelemetry, "onboardingEvent">

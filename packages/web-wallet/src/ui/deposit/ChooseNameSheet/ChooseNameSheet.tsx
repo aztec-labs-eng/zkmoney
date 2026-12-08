@@ -62,12 +62,12 @@ export function ChooseNameSheet({
 
   const claimAs = (earned: boolean) => async (name: string) => {
     if (!unlocked || !walletBuilt || !session.account) return
-    const [obsidionWallet, obsidionAccount] = await Promise.all([
+    const [zkMoneyWallet, zkMoneyAccount] = await Promise.all([
       session.wallet.ready(),
       session.account.ready(),
     ])
-    const over = claimName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
-    await chooseOwnName(session, name, obsidionAccount, over)
+    const over = claimName(session, zkMoneyWallet, earned, REGISTRATION_ROUTES[route])
+    await chooseOwnName(session, name, zkMoneyAccount, over)
     analytics.fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
     onClose()
     navigate("/")

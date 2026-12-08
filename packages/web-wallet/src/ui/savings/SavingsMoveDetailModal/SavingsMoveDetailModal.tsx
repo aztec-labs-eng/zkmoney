@@ -8,7 +8,12 @@ import {
   type WithdrawalRecord,
 } from "@zkmoney/front-core"
 import { savingsMoveLabel, shortHex } from "@zkmoney/wallet-features/savings/savingsMoveLabel"
-import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@zkmoney/design-system"
+import {
+  GradientText,
+  Icon,
+  PrimaryGradientButton,
+  type StatusBadgeStyle,
+} from "@zkmoney/design-system"
 import { useStore } from "@zkmoney/front-core/react"
 import { localDay } from "@zkmoney/wallet-features/dateLabels"
 import { l2TxUrl } from "../../../lib/explorer"

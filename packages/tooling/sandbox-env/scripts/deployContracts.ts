@@ -1,5 +1,5 @@
 /**
- * The Obsidion contract deploy against the local sandbox. The deployer reads its oxide manifest,
+ * The zk.money contract deploy against the local sandbox. The deployer reads its oxide manifest,
  * portal and domain-owner key from env on every network; this fills them from the files the
  * sandbox oxide deploy writes — the portal is the newest deployment's fee-token bridge — and has
  * the run emit the envelope the sandbox profile is built from.

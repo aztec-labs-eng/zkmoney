@@ -7,7 +7,7 @@
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import type { ContractService } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../wallet/ZkMoneyWallet.js"
 import { linkChainInfo } from "../../claimFpc/claimSponsor.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { linkEscrow } from "./paylinkEscrow.js"
@@ -26,7 +26,7 @@ export interface RegisteredEscrow {
   artifact: ContractArtifact
 }
 
-type EscrowDeps = { wallet: ObsidionWallet; contractService: ContractService }
+type EscrowDeps = { wallet: ZkMoneyWallet; contractService: ContractService }
 
 const registrations = new WeakMap<object, Map<string, Promise<RegisteredEscrow>>>()
 const deposits = new WeakMap<object, Map<string, Awaited<ReturnType<typeof findEscrowDepositTx>>>>()
@@ -96,7 +96,7 @@ export function registerEscrow(deps: EscrowDeps, params: PaylinkParams): Promise
 
 /** The escrow's funding tx, remembered once found: it never changes. Undefined until mined. */
 export async function escrowDepositTx(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   instance: Pick<ContractInstanceWithAddress, "address" | "initializationHash">,
 ): Promise<Awaited<ReturnType<typeof findEscrowDepositTx>>> {
   const byKey = scoped(deposits, wallet)

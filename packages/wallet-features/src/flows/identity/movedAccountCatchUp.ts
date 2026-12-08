@@ -43,8 +43,8 @@ const sessionChanged = () =>
   new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 type ValueOf<S> = S extends Service<infer V> ? V : never
-type ObsidionWallet = ValueOf<TransferScanDeps["wallet"]>
-type ObsidionAccount = ValueOf<TransferScanDeps["account"]>
+type ZkMoneyWallet = ValueOf<TransferScanDeps["wallet"]>
+type ZkMoneyAccount = ValueOf<TransferScanDeps["account"]>
 type ContractService = ValueOf<TransferScanDeps["contractService"]>
 
 /** The tag's user record as the account service holds it: the key it names, and its set and slot. */
@@ -129,14 +129,14 @@ const RECHECK_HIDDEN_MS = 5 * 60_000
 export function movedAccountCatchUp<S extends CatchUpSession>(
   needs: {
     session: S
-    wallet: Service<ObsidionWallet>
-    account: Service<ObsidionAccount>
+    wallet: Service<ZkMoneyWallet>
+    account: Service<ZkMoneyAccount>
     contractService: Service<ContractService>
   },
   deps: CatchUpDeps<S>,
 ): Task {
   let read:
-    | { wallet: ObsidionWallet; contractService: ContractService; generations: OxideIdentityDeps }
+    | { wallet: ZkMoneyWallet; contractService: ContractService; generations: OxideIdentityDeps }
     | undefined
   const generationsOf: GenerationsRead = async (wallet, contractService) => {
     if (read?.wallet === wallet && read.contractService === contractService) return read.generations
@@ -165,7 +165,7 @@ export function movedAccountCatchUp<S extends CatchUpSession>(
  */
 export async function catchUpMovedAccount<S extends CatchUpSession>(
   session: S,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: ContractService,
   signal: AbortSignal,
   deps: CatchUpDeps<S>,

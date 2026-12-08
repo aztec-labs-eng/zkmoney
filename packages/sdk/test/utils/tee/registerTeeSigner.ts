@@ -27,7 +27,7 @@ import type { EnclaveIdentity } from "@oxide/oxide-lib/types.js"
 
 import { Network, type NetworkType } from "../../../src/index.js"
 import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
-import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../src/wallet/ZkMoneyWallet.js"
 import { SANDBOX_URL } from "../constants.js"
 import type { TestAttestationFixture } from "./gen_test_attestation.js"
 
@@ -131,7 +131,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
  * default sandbox node.
  */
 export async function awaitTeeRegistrationMessage(args: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   registration: TeeRegistration
   network: NetworkType
   timeoutSeconds?: number

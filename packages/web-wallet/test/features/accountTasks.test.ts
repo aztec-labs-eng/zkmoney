@@ -10,7 +10,7 @@ import {
   type Contacts,
   type MoveRecord,
 } from "@zkmoney/front-core"
-import type { ObsidionAccount, ObsidionWallet, TokenService } from "@zkmoney/sdk"
+import type { ZkMoneyAccount, ZkMoneyWallet, TokenService } from "@zkmoney/sdk"
 import { historicImports } from "@zkmoney/wallet-features/flows/migration/historicActivityImport"
 import { namespaceOf } from "../../src/session/session"
 import { testCore } from "../support/page"
@@ -23,9 +23,9 @@ import {
 import { burn, feedOf, HOUR, NOW } from "../../../front-core/test/engine/feedFixtures"
 import { flush, later, onceSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
 
-const WALLET = { node: "node" } as unknown as ObsidionWallet
+const WALLET = { node: "node" } as unknown as ZkMoneyWallet
 const ADDRESS = `0x${"0a".repeat(32)}`
-const ACCOUNT = { getAddress: () => ({ toString: () => ADDRESS }) } as unknown as ObsidionAccount
+const ACCOUNT = { getAddress: () => ({ toString: () => ADDRESS }) } as unknown as ZkMoneyAccount
 const TOKEN = { symbol: "DAI" } as unknown as TokenService
 const ends: (() => void)[] = []
 beforeEach(() => vi.useFakeTimers())
@@ -116,7 +116,7 @@ describe("the account's one-shot rescans and imports", () => {
 
   it("imports the account's retired activity and contacts once per session, once the wallet is ready", async () => {
     const h = harness()
-    const wallet = later<ObsidionWallet>("wallet")
+    const wallet = later<ZkMoneyWallet>("wallet")
     const activity = vi.fn(async () => null)
     const contacts = vi.fn<(storageId: string, contacts: unknown) => Promise<number>>(async () => 0)
     const account = { storageId: "acct", contacts: {} as Contacts }

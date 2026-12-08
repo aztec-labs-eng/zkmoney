@@ -54,7 +54,7 @@ import {
   OxideSipaIntent,
   type RecoveryEntry,
   sipaFactoryOf,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type PersistedRotation,
 } from "@zkmoney/sdk"
 import type { Address } from "viem"
@@ -142,7 +142,7 @@ function signedRotation(record: BackupRotationRecord): PersistedRotation {
 
 /** A visitor's session owes no rotation broadcast, and sends none. */
 export function rotationExecutor(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   session: ExecutorSession,
 ): BroadcastExecutor<BroadcastJobOf<"rotation">> {
   const store = () => {

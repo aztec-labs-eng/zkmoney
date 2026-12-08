@@ -421,7 +421,7 @@ class Profiler {
   }
 
   /**
-   * Wrap an `ObsidionWallet` plus its PXE, node client and PXE-internal stores. Called once per
+   * Wrap an `ZkMoneyWallet` plus its PXE, node client and PXE-internal stores. Called once per
    * wallet; `aztecNode` is accepted alongside `node` so a wallet shape from another kit still
    * instruments.
    */

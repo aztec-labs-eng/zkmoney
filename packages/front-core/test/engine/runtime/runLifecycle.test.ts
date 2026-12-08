@@ -5,8 +5,8 @@ import { openDatabase } from "../../../src/engine/store/database"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
+  ZkMoneyAccount,
+  ZkMoneyWallet,
   TokenService,
   WalletBalances,
 } from "@zkmoney/sdk"
@@ -36,9 +36,9 @@ function harness() {
   const balances = async (): Promise<WalletBalances> => ({ [TOKEN.address]: 1n })
   let coordinator!: WalletSyncCoordinator
   const scan = transferScan({
-    wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
+    wallet: fixed("wallet", { networkId: "net" } as ZkMoneyWallet),
     contractService: fixed("contractService", {} as ContractService),
-    account: fixed("account", { getAddress: () => "0xme" } as unknown as ObsidionAccount),
+    account: fixed("account", { getAddress: () => "0xme" } as unknown as ZkMoneyAccount),
     token: fixed("token", {
       metadata: TOKEN,
       readBalanceAssumingSynced: async () => 1n,

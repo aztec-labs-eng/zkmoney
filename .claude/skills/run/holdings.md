@@ -83,7 +83,7 @@ It took 38 seconds: the burn is proven and mined on L2, the relayer releases it 
 
 ## Mainnet fork
 
-`SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n` and brings the same stack up on it: the Aztec local network, the Oxide stack, the Obsidion contracts and the services. Start from `pnpm sandbox:down --wipe`. The bring-up refuses a fork request while the anvil on 8545 is a plain one or forked another block, and the relayer and resolver keep state per sandbox. Without `SANDBOX_L1_FORK_URL` a bring-up from `--wipe` is the plain one, and a re-run over a live fork completes that fork's stack.
+`SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n` and brings the same stack up on it: the Aztec local network, the Oxide stack, the zk.money contracts and the services. Start from `pnpm sandbox:down --wipe`. The bring-up refuses a fork request while the anvil on 8545 is a plain one or forked another block, and the relayer and resolver keep state per sandbox. Without `SANDBOX_L1_FORK_URL` a bring-up from `--wipe` is the plain one, and a re-run over a live fork completes that fork's stack.
 
 What the fork changes:
 

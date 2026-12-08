@@ -6,7 +6,7 @@ import {
   type WithdrawalSpeedupEstimate,
 } from "../../core/services/bridge/withdrawalSpeedup"
 import type { BurnDurations } from "./burnDurations"
-import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@zkmoney/sdk"
+import { quoteWithdrawalProverTip, type ZkMoneyWallet, type ProverTipQuote } from "@zkmoney/sdk"
 import type { Address } from "viem"
 import { burnLanding } from "./burnTiming"
 
@@ -18,7 +18,7 @@ export interface FasterWithdrawalQuote {
 
 /** The page's estimator over its wallet's node: it keeps the proof-latency calibration across flows. */
 export const pageSpeedupEstimator = (
-  wallet: Service<ObsidionWallet>,
+  wallet: Service<ZkMoneyWallet>,
   config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
   now: () => number,
 ): Service<WithdrawalSpeedupEstimator> =>

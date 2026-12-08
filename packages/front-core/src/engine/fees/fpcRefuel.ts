@@ -1,4 +1,4 @@
-import { FpcRefuelService, type FpcRefuelTarget, type ObsidionWallet } from "@zkmoney/sdk"
+import { FpcRefuelService, type FpcRefuelTarget, type ZkMoneyWallet } from "@zkmoney/sdk"
 import type { PublicClient } from "viem"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { rollupScanFloor } from "../../oxide/deploymentScanRange"
@@ -21,7 +21,7 @@ export interface FpcRefuel {
  * Its scans start at the rollup's first deployment block: no deposit to its FPCs is older.
  */
 export const pageFpcRefuel = (
-  wallet: Service<ObsidionWallet>,
+  wallet: Service<ZkMoneyWallet>,
   l1: { publicClient: () => PublicClient; threshold: bigint },
   chain: Pick<ChainFacts, "manifestDeployments">,
 ): Service<FpcRefuel> =>

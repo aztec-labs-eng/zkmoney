@@ -138,7 +138,7 @@ const versionSchema = z.strictObject({
   deployedAt: isoInstant,
   nodeUrl: httpUrl,
   l1RpcUrl: httpUrl,
-  /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
+  /** zk.money's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
   accountServiceUrl: httpUrl,
   zkmoneyApiUrl: httpUrl.optional(),
   /** The tier's wallet origin, e.g. `https://wallet.staging.zk.money`. Required, but nothing reads it at runtime: the wallet mints links on its own origin. */

@@ -13,7 +13,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../wallet/ZkMoneyWallet.js"
 import {
   bundledClasses,
   classOnlyInstance,
@@ -234,7 +234,7 @@ export async function findLinkPayloads(
 
 /** The `announce` call publishing `bytes` signed by `key`, with the locator registered in the PXE. */
 export async function linkAnnounceInteraction(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: LinkAnnouncer,
   kind: LinkKind,
   key: LinkKey,

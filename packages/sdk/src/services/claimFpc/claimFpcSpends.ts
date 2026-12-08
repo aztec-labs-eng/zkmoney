@@ -11,7 +11,7 @@ import type { NotesFilter } from "@aztec-labs/pxe/client/lazy"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
 import { OxideTokenContract } from "@zkmoney/contracts"
 
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 
 /** One SubscriptionNote and the tx that wrote it. */
 export interface ClaimFpcSubscriptionNote {
@@ -23,12 +23,12 @@ export interface ClaimFpcSubscriptionNote {
 }
 
 /**
- * `user`'s SubscriptionNotes on `railId`, spent and unspent. Read through `ObsidionWallet.getNotes`,
+ * `user`'s SubscriptionNotes on `railId`, spent and unspent. Read through `ZkMoneyWallet.getNotes`,
  * over the one note-preimage read `@aztec-labs/pxe` exposes; the note layout is the wallet's own
  * ClaimFPC (`rail, uses, refilled_at`), and the slot comes from the artifact's storage layout.
  */
 export async function readClaimFpcSubscriptionNotes(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   fpcAddress: AztecAddress,
   fpcArtifact: ContractArtifact,
   user: AztecAddress,
@@ -60,7 +60,7 @@ export async function readClaimFpcSubscriptionNotes(
 
 /** Txs from `fromBlock` on that sent `recipient` a `SIPA` event on `token`: its SIPA broadcasts. */
 export async function readSipaBroadcastTxHashes(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   token: AztecAddress,
   recipient: AztecAddress,
   fromBlock: number,

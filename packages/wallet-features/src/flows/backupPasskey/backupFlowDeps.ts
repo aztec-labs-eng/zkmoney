@@ -77,8 +77,8 @@ import {
   type CommitSecretInput,
   type FundingAmount,
   type BackupRotationTuple,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type PersistedRotation,
   type PreauthorizedIntents,
   type RecoveryMetadata,
@@ -220,7 +220,7 @@ export type RerootSession = Session & {
 }
 
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
-export async function sessionRootKey(session: KeyedSession, wallet: ObsidionWallet) {
+export async function sessionRootKey(session: KeyedSession, wallet: ZkMoneyWallet) {
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "wallet locked")
   return { keys, rootPubkeyHex: keys.pubkeyHex.slice(2) }
@@ -300,7 +300,7 @@ export interface BackupFlowInput {
   session: BackupFlowSession
   owner: Address
   /** Hands the page the two-key account once the re-root switched to it. */
-  switchAccount?: (account: ObsidionAccount) => void
+  switchAccount?: (account: ZkMoneyAccount) => void
   front: BackupFlowFront
   reads?: BackupFlowReads
 }
@@ -308,7 +308,7 @@ export interface BackupFlowInput {
 type SessionRootKey = Awaited<ReturnType<typeof sessionRootKey>>
 
 /** The two-key address of the root key and `pubkeyHex`, as the account contract derives it. */
-const twoKeyAddress = (wallet: ObsidionWallet, session: SessionRootKey, pubkeyHex: string) =>
+const twoKeyAddress = (wallet: ZkMoneyWallet, session: SessionRootKey, pubkeyHex: string) =>
   wallet.deriveAccountAddress(session.keys.secretKey, [session.rootPubkeyHex, pubkeyHex])
 
 const keyHex = (key: { qx: string; qy: string }) => `${key.qx.slice(2)}${key.qy.slice(2)}`
@@ -342,14 +342,14 @@ export function signedChangeFor(
  */
 export function rerootDeps(input: {
   session: RerootSession
-  wallet: Pick<ObsidionWallet, "deriveAccountAddress" | "createObsidionAccount">
+  wallet: Pick<ZkMoneyWallet, "deriveAccountAddress" | "createZkMoneyAccount">
   secretKey: OnboardingKeys["secretKey"]
   /** The one-key account's address, which the root's record still names. */
   oneKeyAddress: string
   root: { credentialId: string; pubkeyHex: string }
-  switchAccount: (account: ObsidionAccount) => void
+  switchAccount: (account: ZkMoneyAccount) => void
   /** Stages what else commits with the two-key account, in the same write. */
-  stage?: (w: Write, account: ObsidionAccount) => void
+  stage?: (w: Write, account: ZkMoneyAccount) => void
 }): RerootDeps {
   const { session, wallet, secretKey, oneKeyAddress, root, switchAccount, stage } = input
   const { auth, device, page } = session
@@ -360,7 +360,7 @@ export function rerootDeps(input: {
     rootRecord: () => auth.accountRecord(oneKeyAddress),
     session: () => auth.holdsSession(root.credentialId),
     providerFor: (set) => auth.providerFor({ ...root, passkeys: set }),
-    account: (authProvider) => wallet.createObsidionAccount(secretKey, authProvider),
+    account: (authProvider) => wallet.createZkMoneyAccount(secretKey, authProvider),
     persist: async (account, records, held) => {
       const accounts = page.platform.session.signedInAccount(session)
       const { prefix } = page.platform.session.activeNamespace(device)
@@ -450,12 +450,12 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     return { number: Number(block.number), hash: block.hash }
   }
   /** The one-key account under the root passkey alone: the move spends from it after the re-root. */
-  let oneKey: Promise<ObsidionAccount> | undefined
+  let oneKey: Promise<ZkMoneyAccount> | undefined
   /** The signal of the send in flight: the account is built once, so its key reads it per request. */
   let sending: AbortSignal | undefined
   const oneKeyAccount = async (source: string) => {
     oneKey ??= wallet
-      .createObsidionAccount(
+      .createZkMoneyAccount(
         keys.secretKey,
         auth.providerFor({
           credentialId,
@@ -570,7 +570,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
   /** Paylink calls as the one-key account: only the link's creator can take it back. */
   const linkDeps = async (): Promise<SponsoredPaylinkDeps> =>
     linkDepsOf(await oneKeyAccount((await signedChange()).source))
-  const linkDepsOf = async (account: ObsidionAccount): Promise<SponsoredPaylinkDeps> => {
+  const linkDepsOf = async (account: ZkMoneyAccount): Promise<SponsoredPaylinkDeps> => {
     const [tokenService, teeSigner] = await Promise.all([
       l2TokenService(session.page, account, l2Token),
       chain.teeSignerOfToken(l2Token),

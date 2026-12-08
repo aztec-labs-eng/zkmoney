@@ -43,8 +43,8 @@ import {
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
   type FpcRefuelTarget,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import type { OxideEnvTuple } from "@zkmoney/core/types"
@@ -77,8 +77,8 @@ export interface SponsorPage extends RegistrationPage, Pick<Page, "sponsors"> {}
 
 export interface SponsorLegDeps {
   session: ClaimSponsorDeps["session"]
-  wallet: ObsidionWallet
-  account: ObsidionAccount
+  wallet: ZkMoneyWallet
+  account: ZkMoneyAccount
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   /** The rail whose subscription this leg is about — its gate decides the witness minted here. */
@@ -86,13 +86,13 @@ export interface SponsorLegDeps {
 }
 
 export interface ClaimSponsorRailDeps {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   contractService: ContractService
 }
 
 export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
   session: SponsorParts
-  account: ObsidionAccount
+  account: ZkMoneyAccount
 }
 
 const accountsFor = (deps: ClaimSponsorDeps, sponsor: ClaimSponsorContext) =>
@@ -101,14 +101,14 @@ const accountsFor = (deps: ClaimSponsorDeps, sponsor: ClaimSponsorContext) =>
     sponsor,
   )
 
-const sameAccount = (a: ObsidionAccount, b: ObsidionAccount) =>
+const sameAccount = (a: ZkMoneyAccount, b: ZkMoneyAccount) =>
   a.getAddress().toString() === b.getAddress().toString()
 
 /** The context with `holder` as its payer; unchanged when the acting account pays itself. */
 const withPayer = (
   sponsor: ClaimSponsorContext,
-  holder: ObsidionAccount,
-  acting: ObsidionAccount,
+  holder: ZkMoneyAccount,
+  acting: ZkMoneyAccount,
 ): ClaimSponsorContext =>
   sameAccount(holder, acting) ? sponsor : { ...sponsor, payer: holder.getAddress() }
 
@@ -212,7 +212,7 @@ export async function claimSponsorContext(
 /** The leg deps of one account on one registered instance. */
 const legFor =
   (deps: ClaimSponsorDeps, sponsor: ClaimSponsorContext, rail: ClaimFpcRailPolicy) =>
-  (account: ObsidionAccount): SponsorLegDeps => ({
+  (account: ZkMoneyAccount): SponsorLegDeps => ({
     session: deps.session,
     wallet: deps.wallet,
     account,
@@ -227,9 +227,9 @@ const legFor =
  * acting account; the acting account subscribes itself.
  */
 async function subscribedPayer(
-  leg: (account: ObsidionAccount) => SponsorLegDeps,
+  leg: (account: ZkMoneyAccount) => SponsorLegDeps,
   { payer, acting }: SponsorAccounts,
-): Promise<ObsidionAccount | undefined> {
+): Promise<ZkMoneyAccount | undefined> {
   if (!(await needsSubscription(leg(payer)))) return payer
   if (sameAccount(payer, acting)) return undefined
   return (await needsSubscription(leg(acting))) ? undefined : acting
@@ -238,7 +238,7 @@ async function subscribedPayer(
 // One utility call per (account, FPC, rail), not per transaction. Keying on the FPC address is what
 // makes a redeploy re-ask instead of trusting an answer about a contract that no longer serves us;
 // keying on the rail is what keeps one rail's answer from standing in for another's.
-const subscriptionKey = (account: ObsidionAccount, fpcAddress: AztecAddress, railId: number) =>
+const subscriptionKey = (account: ZkMoneyAccount, fpcAddress: AztecAddress, railId: number) =>
   `${account.getAddress().toString()}|${fpcAddress.toString()}|${railId}`
 
 type SubscriptionReadDeps = Pick<
@@ -250,9 +250,9 @@ type SubscriptionSession = Pick<SponsorParts, "subscriptionChecks">
 
 /** Whether `account` holds the rail's note on the registered instance `sponsor` names. */
 export async function holdsSubscription(
-  deps: { session: SubscriptionSession; wallet: ObsidionWallet },
+  deps: { session: SubscriptionSession; wallet: ZkMoneyWallet },
   sponsor: ClaimSponsorContext,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
 ): Promise<boolean> {
   return !(await needsSubscription({
     session: deps.session,
@@ -293,7 +293,7 @@ async function readSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
 
 /** Record a landed subscribe so the next batch on this rail rides `sponsor` without re-reading. */
 export function noteSubscribed(
-  deps: { session: SubscriptionSession; account: ObsidionAccount },
+  deps: { session: SubscriptionSession; account: ZkMoneyAccount },
   fpcAddress: AztecAddress,
   railId: number,
 ): void {
@@ -336,7 +336,7 @@ async function subscribeLeg(deps: SponsorLegDeps): Promise<ClaimSubscribeContext
 }
 
 /** The NameClaim the session saved for the account, if it holds one. */
-export const savedNameClaim = (session: Pick<Session, "nameClaims">, account: ObsidionAccount) =>
+export const savedNameClaim = (session: Pick<Session, "nameClaims">, account: ZkMoneyAccount) =>
   session.nameClaims.get(account.getAddress().toString())
 
 /**

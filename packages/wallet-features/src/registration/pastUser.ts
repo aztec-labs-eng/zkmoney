@@ -5,7 +5,7 @@
 import type { Hex } from "viem"
 import type { ErrorCode } from "@zkmoney/core/errors"
 import type { ReadonlyStore } from "@zkmoney/front-core/headless"
-import type { ObsidionAccount } from "@zkmoney/sdk"
+import type { ZkMoneyAccount } from "@zkmoney/sdk"
 import type { PastUserProof } from "../flows/registration/pastUserClaim"
 
 /** `not_found` and `claimed` end a check that cannot pass with this wallet. */
@@ -84,7 +84,7 @@ export interface PastUser {
   setOpen(open: boolean): void
   setVerified(verified: PastUserVerified | undefined): void
   /** "Used zk.money before": the old wallet signs, this browser proves. */
-  check(account: Hex, obsidionAccount: ObsidionAccount | undefined): Promise<void>
+  check(account: Hex, zkMoneyAccount: ZkMoneyAccount | undefined): Promise<void>
   /** Starts over unless a check is running or has passed. */
   reset(owner: string | undefined): void
   /** A grant refused the owner-less proof as spent: the check ends as claimed and says so. */

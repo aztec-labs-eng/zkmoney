@@ -1,7 +1,7 @@
 /** The unlocked session's keys, and what tells whether a registration's broadcast mined. */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { fetchSipaEvents, type ObsidionWallet } from "@zkmoney/sdk"
+import { fetchSipaEvents, type ZkMoneyWallet } from "@zkmoney/sdk"
 import { WalletError } from "@zkmoney/core/errors"
 import type { OxideEnvTuple } from "@zkmoney/core/types"
 import { pubkeyHexFrom } from "../../oxide/oxideWebAuthn"
@@ -13,14 +13,14 @@ import type { PendingRegistrationRecord } from "./registrationRecord"
 /** The unlocked session's keys without a ceremony; undefined while locked. */
 export async function unlockedSessionKeys(
   session: KeyedSession,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
 ): Promise<OnboardingKeys | undefined> {
   const keys = await session.auth.sessionKeys()
   if (!keys) return undefined
   const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()
   return {
-    account: await wallet.createObsidionAccount(secretKey, authProvider),
+    account: await wallet.createZkMoneyAccount(secretKey, authProvider),
     secretKey,
     authProvider,
     pubkeyHex: pubkeyHexFrom(x, y),
@@ -38,7 +38,7 @@ export async function registrationBroadcastSeen(
   deposits: Pick<SipaDeposits, "get">,
   record: PendingRegistrationRecord,
   { chain }: Pick<RegistrationPage, "chain">,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   sinceBlock?: number,
 ): Promise<boolean> {
   const deposit = await deposits.get(record.sipaAddress)
@@ -55,7 +55,7 @@ export async function registrationBroadcastSeen(
  * `intentHash` under `salt`, from `sinceBlock` on when given.
  */
 export async function sipaEventSeen(
-  wallet: Pick<ObsidionWallet, "getPrivateEvents">,
+  wallet: Pick<ZkMoneyWallet, "getPrivateEvents">,
   tuple: OxideEnvTuple,
   recipient: string,
   { salt, intentHash }: { salt: string; intentHash: string },

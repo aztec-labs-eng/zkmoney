@@ -49,7 +49,7 @@ export {
 export { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"
-export * from "./obsidion/index.js"
+export * from "./wallet/index.js"
 export * from "./services/index.js"
 export * from "./utils/index.js"
 export * from "./xmtp/index.js"

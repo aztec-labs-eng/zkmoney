@@ -10,10 +10,10 @@ import { foundry } from "viem/chains"
 import { DEFAULT_CONTRACTS } from "@zkmoney/core/constants"
 import type { ContractName, OxideEnvTuple } from "@zkmoney/core/types"
 import { nodeDebug, waitForProvenBlock } from "@zkmoney/e2e-harness/proven"
-import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
-import { ObsidionWalletTest } from "../../../../sdk/src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyAccount } from "../../../../sdk/src/wallet/alpha/account/ZkMoneyAccount.js"
+import { ZkMoneyWalletTest } from "../../../../sdk/src/wallet/ZkMoneyWalletTest.js"
 import { makeRollupNonCanonical } from "../../../../sdk/src/sandbox/rollup.js"
-import { alphaPasskeySet } from "../../../../sdk/src/obsidion/alpha/account/alphaPasskeySet.js"
+import { alphaPasskeySet } from "../../../../sdk/src/wallet/alpha/account/alphaPasskeySet.js"
 import {
   readRefundableFrozenDeposits,
   readRefundableFrozenNotes,
@@ -40,7 +40,7 @@ export type SourceChain = Pick<
 }
 
 /** The production account class over the sandbox wallet's PXE; the test class verifies only K256 keys. */
-class PasskeyAccountWallet extends ObsidionWalletTest {
+class PasskeyAccountWallet extends ZkMoneyWalletTest {
   protected override getAccountContractName(): ContractName {
     return DEFAULT_CONTRACTS.obsidionAccountAlpha
   }
@@ -62,14 +62,14 @@ export async function createPasskeyUsers(
     secret: Fr.random(),
     passkey: new SoftwareWebauthnKey(),
   },
-): Promise<ObsidionAccount[]> {
+): Promise<ZkMoneyAccount[]> {
   const set = [passkey.pubkeyHex, other.pubkeyHex]
   const signer = (await alphaPasskeySet(set)).keys[1] === passkey.pubkeyHex ? passkey : other
   return Promise.all(
     chains.map(async ({ wallet, node }) => {
       const user = await new PasskeyAccountWallet(wallet.pxe, node, wallet.networkId, {
         contractService: () => wallet.contractService,
-      }).createObsidionAccount(secret, signer.provider(set))
+      }).createZkMoneyAccount(secret, signer.provider(set))
       await wallet.setAccounts([user], "alpha")
       return user
     }),
@@ -98,7 +98,7 @@ const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 /** A second portal on `chain`, on the destination's L1 token, holding one claimed deposit for `user`. */
 async function deploySourcePortal(
   sandbox: OxideTokenSandbox,
-  user: ObsidionAccount,
+  user: ZkMoneyAccount,
   chain: SourceChain,
 ) {
   const { wallet, node, accounts, rollupVersion } = chain
@@ -167,7 +167,7 @@ async function deploySourcePortal(
  */
 export async function prepareFrozenMetadataSource(
   sandbox: OxideTokenSandbox,
-  user: ObsidionAccount,
+  user: ZkMoneyAccount,
   chain: SourceChain,
   funds: FrozenFunds = "notes",
 ) {

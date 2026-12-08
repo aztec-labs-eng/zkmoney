@@ -32,8 +32,8 @@ import {
   migrationRouteFor,
   readSipaDepositsConsumed,
   type AlphaAuthService,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
 } from "@zkmoney/sdk"
 import { isReadableSource } from "./historicTokenContext"
 import {
@@ -105,12 +105,12 @@ function pendingPaylinkService(own: LinkSession, steps: ProbeSteps, checkSpent?:
   }
 }
 
-const chainSeconds = async (wallet: ObsidionWallet) =>
+const chainSeconds = async (wallet: ZkMoneyWallet) =>
   (await bestEffort("unknown", latestChainSeconds(wallet.node))) ?? null
 
 export async function reconcilePendingPaylinks(
   session: LinkSession,
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   checkSpent?: CheckSpent,
   steps: ProbeSteps = FRONT_CORE_STEPS,
 ): Promise<void> {
@@ -196,8 +196,8 @@ export type ProbeSession = LinkSession & {
 
 export async function probeAccountResiduals(
   session: ProbeSession,
-  wallet: ObsidionWallet,
-  account: ObsidionAccount,
+  wallet: ZkMoneyWallet,
+  account: ZkMoneyAccount,
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined,
   steps: ProbeSteps = FRONT_CORE_STEPS,

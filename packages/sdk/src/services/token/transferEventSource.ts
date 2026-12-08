@@ -1,7 +1,7 @@
 /**
  * Chain-native source of the account's `Transfer` events, both received and sent (the token
  * delivers each transfer to both parties): reads the account-scoped private events of the oxide
- * token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
+ * token and decodes their `meta`. `ZkMoneyWallet.getPrivateEvents` syncs
  * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
  * `TransferEventScanner`. A payout lane is kept only when its keys derive the event's `from` under
  * the given contract service, so a lane reaching a consumer is a verified paylink claim; without a
@@ -12,7 +12,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import type { PrivateEvent } from "@aztec-labs/aztec.js/wallet"
 import {
   decodeTransferMeta,
@@ -91,7 +91,7 @@ export interface TransferEventSource {
 }
 
 export function createTransferEventSource(deps: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   tokenAddress: string
   accountAddress: string
   /** Verifies payout lanes; absent, they are dropped. */
@@ -141,7 +141,7 @@ export function createTransferEventSource(deps: {
  * `readBalances` picks the tokens; it runs at the anchor the events were read at.
  */
 export function createWalletSyncSource(deps: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   tokenAddress: string
   accountAddress: string
   contractService?: EscrowVerifier

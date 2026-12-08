@@ -1,6 +1,6 @@
 import { WalletError } from "@zkmoney/core/errors"
 import { decodePaylinkInline, readPaylinkEscrowNote } from "@zkmoney/sdk"
-import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractService, ZkMoneyWallet } from "@zkmoney/sdk"
 import type { OxideEnvTuple } from "@zkmoney/core/types"
 import type { ChainFacts } from "@zkmoney/front-core/headless"
 import { findHistoricTuple } from "../migration/historicTokenContext"
@@ -23,7 +23,7 @@ export async function paylinkTuple(
 }
 
 export async function readPaylinkSource(
-  deps: { wallet: ObsidionWallet; contractService: ContractService },
+  deps: { wallet: ZkMoneyWallet; contractService: ContractService },
   fragment: string,
   page: PaylinkSourcePage,
 ) {

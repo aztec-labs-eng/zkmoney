@@ -55,7 +55,7 @@ It ends with `Stack and web wallet are up: http://localhost:5173`. If it exits n
 
 Read the file for the task in front of you:
 
-- [stack.md](stack.md): prerequisites, ports, health checks, rebuilds after a branch switch, teardown, and how the Oxide stack and the Obsidion contracts deploy.
+- [stack.md](stack.md): prerequisites, ports, health checks, rebuilds after a branch switch, teardown, and how the Oxide stack and the zk.money contracts deploy.
 - [wallet-flows.md](wallet-flows.md): onboarding and funding a sandbox account, worked examples, and the web-wallet e2e suite.
 - [migration.md](migration.md): portal rolls, frozen-portal and two-rollup migrations, and a v5 source.
 - [holdings.md](holdings.md): Sky savings, vault holdings, the holdings CLI and a mainnet fork.

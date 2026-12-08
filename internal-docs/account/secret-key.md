@@ -2,14 +2,15 @@
 title: The Secret Key (passkey-PRF–derived MSK)
 ---
 
-# The Secret Key — how the Obsidion master key is derived from a passkey
+# The Secret Key — how the zk.money master key is derived from a passkey
 
 The authoritative internal reference for **where the wallet's master secret key comes from**: it is
 **derived from the signing passkey's WebAuthn PRF output**, not minted as a random scalar. This is
 the secret-key half of the account model; the contract / signing / recovery machinery lives in
 [`README.md`](./README.md).
 
-> **Naming.** The code says **Obsidion**; the product ships as **zk.money**. Same thing.
+> **Naming.** The derivation labels start with `obsidion`. They are part of every key, so they
+> stay. The SDK and the product say zk.money.
 
 **Audience:** internal engineers working on the web wallet. Assumes the account-model basics in
 [`README.md`](./README.md#the-secret-key-msk) (MSK → account secret key → `deriveKeys`, plus the passkey's committed
@@ -1150,7 +1151,7 @@ The SIPA checks nothing about the record before the operation runs: only the acc
 | Concern                                                                                        | File                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Salt label and bytes, accepted-provider AAGUIDs, RP name, `PrfSlot` type                       | [`core/constants`](../../packages/core/src/constants/index.ts) (salt pinned by core's test), [`core/types`](../../packages/core/src/types/index.ts)                                                                                                                                                                  |
-| `K(x)` contextualize, both salts                                                               | [`passkey-web/src/derivation.ts`](../../packages/passkey-web/src/derivation.ts); pinned to sdk's contextualization in [`sdk mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                      |
+| `K(x)` contextualize, both salts                                                               | [`passkey-web/src/derivation.ts`](../../packages/passkey-web/src/derivation.ts); pinned to sdk's contextualization in [`sdk mskPrf.ts`](../../packages/sdk/src/wallet/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                      |
 | Route → slot, route rules, security-key class, transports and hints                            | [`passkey-web/src/rules/slotRule.ts`](../../packages/passkey-web/src/rules/slotRule.ts)                                                                                                                                                                                                                             |
 | Laptop creation: which laptops may create on their own manager, with which, and the withdrawals | [`passkey-web/src/rules/laptopCreation.ts`](../../packages/passkey-web/src/rules/laptopCreation.ts)                                                                                                                                                                                                                 |
 | Backup passkeys: admitted providers, candidates, slot, same-manager, telemetry facts            | [`passkey-web/src/rules/backupAdmission.ts`](../../packages/passkey-web/src/rules/backupAdmission.ts); events in [`backupPasskeyTelemetry.ts`](../../packages/web-wallet/src/lib/backupPasskeyTelemetry.ts)                                                                                                       |
@@ -1162,7 +1163,7 @@ The SIPA checks nothing about the record before the operation runs: only the acc
 | Wallet: anchors, identity map, plain-text MSK cache, proved restore                             | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`WebPasskeyIdentityMap.ts`](../../packages/web-wallet/src/platform/auth/WebPasskeyIdentityMap.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
 | Verify-before-commit selection over two candidates                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |
 | Backup passkey envelope (seal, open, metadata readers); the account's keys by tag              | [`passkeyEnvelope.ts`](../../packages/front-core/src/oxide/passkeyEnvelope.ts), [`passkeyCredentialByTag.ts`](../../packages/front-core/src/oxide/passkeyCredentialByTag.ts)                                                                                                                                        |
-| `AlphaAuthService` contract, pure `deriveAccountAddress(msk, [key])`                           | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
+| `AlphaAuthService` contract, pure `deriveAccountAddress(msk, [key])`                           | [`AlphaAuthService.ts`](../../packages/sdk/src/wallet/alpha/auth/AlphaAuthService.ts), [`ZkMoneyWallet.ts`](../../packages/sdk/src/wallet/ZkMoneyWallet.ts)                                                                                                                                                     |
 
 ---
 

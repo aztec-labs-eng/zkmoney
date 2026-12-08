@@ -14,7 +14,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { TokenContract } from "@aztec-labs/noir-contracts.js/Token"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import { setupTest, TIMEOUT } from "../utils/index.js"
 
 const MINT_AMOUNT = 1000n
@@ -22,7 +22,7 @@ const TRANSFER_AMOUNT = 100n
 
 describe("transfer between accounts in one PXE", () => {
   let node: AztecNode
-  let senderWallet: ObsidionWalletTest
+  let senderWallet: ZkMoneyWalletTest
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 
   beforeAll(async () => {
@@ -64,7 +64,7 @@ describe("transfer between accounts in one PXE", () => {
       await token.methods.mint_to_private(sender, MINT_AMOUNT).send({ from: sender, fee })
       await token.methods.transfer(recipient, TRANSFER_AMOUNT).send({ from: sender, fee })
 
-      const recipientWallet = await ObsidionWalletTest.create(node, {
+      const recipientWallet = await ZkMoneyWalletTest.create(node, {
         dataDirectory: `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
       })
       await recipientWallet.createSchnorrAccount(

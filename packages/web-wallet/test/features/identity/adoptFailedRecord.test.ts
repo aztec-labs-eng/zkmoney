@@ -1,6 +1,6 @@
 /** A recovered account saved over a record that failed to open, and the session it goes on in. */
 import { afterEach, describe, expect, it } from "vitest"
-import type { ObsidionAccount, ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyAccount, ZkMoneyWallet } from "@zkmoney/sdk"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { adoptRecoveredAccount } from "@zkmoney/wallet-features/flows/identity/passkeyAccount"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
@@ -18,8 +18,8 @@ import { sessionPage } from "../../support/session"
 const deviceDb = testPage().database
 const account = {
   getCompleteAddress: () => ({ toString: () => "0xa" }),
-} as unknown as ObsidionAccount
-const wallet = { createObsidionAccount: async () => account } as unknown as ObsidionWallet
+} as unknown as ZkMoneyAccount
+const wallet = { createZkMoneyAccount: async () => account } as unknown as ZkMoneyWallet
 const auth = {
   recordRecoveryMetadata: async () => {},
   sessionAddress: async () => undefined,

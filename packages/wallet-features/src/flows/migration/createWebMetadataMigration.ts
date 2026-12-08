@@ -22,8 +22,8 @@ import {
   frozenRuntimeFromSourceGeneration,
   migrationRouteFor,
   type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
+  type ZkMoneyAccount,
+  type ZkMoneyWallet,
   type TokenService,
 } from "@zkmoney/sdk"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@zkmoney/core/types"
@@ -42,14 +42,14 @@ const sessionChanged = () =>
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
 ) =>
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
 
 /** `accountRecordState` with this session's key and the pinned deployment. */
 export async function webAccountRecordState(
   session: KeyedSession & { page: Pick<Page, "chain" | "platform"> },
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
 ) {
   const { chain: pageChain } = session.page
   const [keys, current, metadataCurrent] = await Promise.all([
@@ -93,8 +93,8 @@ const FRONT_CORE_STEPS: MigrationSteps = { session: createMetadataMigrationSessi
  * prompts and prover.
  */
 export async function createWebMetadataMigration(params: {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
+  wallet: ZkMoneyWallet
+  account: ZkMoneyAccount
   /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
   auth: MigrationAuth

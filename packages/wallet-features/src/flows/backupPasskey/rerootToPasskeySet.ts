@@ -4,7 +4,7 @@ import type {
   StoredRecoveryMetadata,
 } from "@zkmoney/front-core/headless"
 import { WalletError } from "@zkmoney/front-core/headless"
-import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@zkmoney/sdk"
+import type { AlphaAuthProvider, ZkMoneyAccount, RecoveryMetadata } from "@zkmoney/sdk"
 
 /** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */
 export const sessionChanged = () => new WalletError("aborted", "the session changed")
@@ -20,14 +20,14 @@ export interface RerootDeps {
   session(): () => boolean
   /** The root passkey's signer over `set`. */
   providerFor(set: readonly string[]): AlphaAuthProvider
-  account(provider: AlphaAuthProvider): Promise<ObsidionAccount>
+  account(provider: AlphaAuthProvider): Promise<ZkMoneyAccount>
   /**
    * Saves `records` and `account` as the browser's account in one write, which throws and saves
    * nothing unless `held()` inside it. A reload's cached-key check needs the session's record and
    * the saved account to name the same address.
    */
   persist(
-    account: ObsidionAccount,
+    account: ZkMoneyAccount,
     records: readonly StoredRecoveryMetadata[],
     held: () => boolean,
   ): Promise<void>
@@ -40,9 +40,9 @@ export interface RerootDeps {
    * Points the identity at `account`'s address. The action gate opens once it moves, so it follows
    * the switch to `account`.
    */
-  moveIdentity(account: ObsidionAccount): Promise<void>
+  moveIdentity(account: ZkMoneyAccount): Promise<void>
   /** Hands the page the account it now runs on. */
-  switchAccount(account: ObsidionAccount): void
+  switchAccount(account: ZkMoneyAccount): void
 }
 
 const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -113,7 +113,7 @@ export async function moveToPasskeySet(
     owner: string
     address?: string
   },
-): Promise<ObsidionAccount> {
+): Promise<ZkMoneyAccount> {
   const { backup } = input
   const held = deps.session()
   const set = [deps.root.pubkeyHex, backup.pubkeyHex]

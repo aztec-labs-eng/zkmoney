@@ -1,7 +1,7 @@
 import { DEFAULT_CONTRACTS, type OidcKeyRegistryContract } from "@zkmoney/contracts"
 import { ServiceContractBase } from "../ServiceBase.js"
 import { assert } from "ts-essentials"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import type { Account } from "@aztec-labs/aztec.js/account"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -12,7 +12,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
  * pre-validate cached zkJWT proofs before reuse.
  */
 export class OidcKeyRegistryService extends ServiceContractBase {
-  constructor(wallet: ObsidionWallet, oidcKeyRegistryAddress?: AztecAddress) {
+  constructor(wallet: ZkMoneyWallet, oidcKeyRegistryAddress?: AztecAddress) {
     super(DEFAULT_CONTRACTS.oidcKeyRegistry, wallet, oidcKeyRegistryAddress)
   }
 

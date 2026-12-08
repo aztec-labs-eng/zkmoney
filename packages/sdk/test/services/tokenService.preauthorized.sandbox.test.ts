@@ -12,9 +12,9 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@zkmoney/contracts"
 import { padIntentHashes } from "../../src/feePaymentMethod/index.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import type { AlphaAuthProvider } from "../../src/wallet/alpha/auth/AlphaAuthProvider.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
 import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
 import { buildTransferMetaForSend } from "../../src/services/token/transferMeta.js"
@@ -43,14 +43,14 @@ const AMOUNT = 10n ** 18n
 describe("sponsored sends an earlier signature covers", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let sponsor: ClaimSponsorContext
-  let acting: ObsidionAccount
+  let acting: ZkMoneyAccount
   /** Whether the account's key answers a prompt; off once a batch is signed. */
   let signing = true
   /** What the subscribing send's one signature covers: its own transfer and two later ones. */
   let firstBatch: Fr[]
   const later = { first: Fr.random(), second: Fr.random() }
 
-  const balanceOf = async (account: ObsidionAccount) =>
+  const balanceOf = async (account: ZkMoneyAccount) =>
     BigInt(
       (
         await sandbox.tokenContract.methods.balance_of!(account.getAddress()).simulate({
@@ -90,7 +90,7 @@ describe("sponsored sends an earlier signature covers", () => {
       createAuthWit: (hash, options) =>
         signing ? key.createAuthWit(hash, options) : Promise.reject(new Error("no prompt here")),
     }
-    acting = await wallet.createObsidionAccount(Fr.random(), prompts)
+    acting = await wallet.createZkMoneyAccount(Fr.random(), prompts)
     const funded = await sandbox.tokenService.sendToken(
       acting.getAddress(),
       (AMOUNT * 10n).toString(),

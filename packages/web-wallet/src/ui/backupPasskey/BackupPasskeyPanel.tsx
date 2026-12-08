@@ -1,4 +1,10 @@
-import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@zkmoney/design-system"
+import {
+  Icon,
+  IconCircle,
+  PrimaryGradientButton,
+  Spinner,
+  StatusBadge,
+} from "@zkmoney/design-system"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@zkmoney/core/constants"
 import { useStore } from "@zkmoney/front-core/react"

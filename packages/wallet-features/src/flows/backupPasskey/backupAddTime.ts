@@ -19,7 +19,7 @@ import {
   SWAP_QUOTE_REFRESH_MS,
   within,
 } from "@zkmoney/front-core/headless"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 
 /** The page's withdrawal speed-up estimator, which the front builds. */
 export type SpeedupPage = { speedupEstimator: Service<WithdrawalSpeedupEstimator> }
@@ -31,7 +31,7 @@ const CALIBRATE_WITHIN_MS = 10_000
 export async function readBackupAddTakesMs(
   durations: BurnDurations,
   page: SpeedupPage,
-  node: ObsidionWallet["node"],
+  node: ZkMoneyWallet["node"],
 ): Promise<number> {
   const calibrate = page.speedupEstimator.ready().then((estimator) => estimator.calibrate())
   const [landing, constants, calibration] = await Promise.all([
@@ -43,12 +43,12 @@ export async function readBackupAddTakesMs(
   return backupAddTakesMs(landing.latest, constants, fullProof)
 }
 
-type ReleasePage = SpeedupPage & { wallet: Service<ObsidionWallet> }
+type ReleasePage = SpeedupPage & { wallet: Service<ZkMoneyWallet> }
 
 /** The estimate for the funding that landed in L2 block `landedBlock`, or for one landing now. */
 async function estimateFunding(
   estimator: WithdrawalSpeedupEstimator,
-  node: ObsidionWallet["node"],
+  node: ZkMoneyWallet["node"],
   durations: BurnDurations,
   landedBlock: number | undefined,
 ) {

@@ -24,7 +24,7 @@ import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { GasFees } from "@aztec-labs/stdlib/gas"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { ensureContractRegisteredInPXE } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import { claimFpcRefuelFee } from "../../feePaymentMethod/claimFpc/claimFpcRefuel.js"
 
 const log = createLogger("wallet-sdk:fpc-refuel")
@@ -47,7 +47,7 @@ export interface RefuelDeposit {
 /** An FPC's refuel reads and its `refuel` send: its caller picks the deposit, and when. */
 export class FpcRefuelService {
   constructor(
-    private readonly wallet: ObsidionWallet,
+    private readonly wallet: ZkMoneyWallet,
     private readonly node: AztecNode,
   ) {}
 

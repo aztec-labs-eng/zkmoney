@@ -9,8 +9,8 @@ import type {
   AlphaAuthService,
   ContractService,
   Network,
-  ObsidionAccount,
-  ObsidionWallet,
+  ZkMoneyAccount,
+  ZkMoneyWallet,
   Token,
   TokenService,
 } from "@zkmoney/sdk"
@@ -72,10 +72,10 @@ export type Namespace = { readonly id: string | null; readonly prefix: string }
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
   storageId: string
-  auth(wallet: ObsidionWallet): AlphaAuthService
-  createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
+  auth(wallet: ZkMoneyWallet): AlphaAuthService
+  createToken(wallet: ZkMoneyWallet, account: ZkMoneyAccount): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
-  handoff?: ObsidionAccount
+  handoff?: ZkMoneyAccount
   /** Hears a saved backup rotation that fails its check: telemetry's source. */
   backupRotationUnreadable?(row: UnreadableRotationRow): void
 }
@@ -99,7 +99,7 @@ export interface SessionDeps {
   database: Database
   leaving: Store<Leaving>
   /** The page's: it outlives every session. */
-  wallet: Service<ObsidionWallet>
+  wallet: Service<ZkMoneyWallet>
   /** The page's, over `wallet`. */
   contractService: Service<ContractService>
   visible: ReadonlyStore<boolean>

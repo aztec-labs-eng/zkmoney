@@ -6,7 +6,7 @@
 # versions, so only the first worktree pays the Noir and Solidity compiles.
 #
 # usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
-# env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
+# env:   ZKMONEY_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
 #        OXIDE_PAT=<token>                     check out Oxide over HTTPS with this token (CI has no SSH key)
 #        OXIDE_REFUND_CIRCUITS=required        extract Oxide's pinned refund circuits; fail without the pins
 #        REQUIRE_SOURCE_GENERATIONS=true       fetch the v5 bundle (GH_TOKEN), building it when none is published
@@ -57,7 +57,7 @@ ${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init --recursive
 step "pnpm install"
 pnpm install --frozen-lockfile
 
-CACHE_ROOT=${OBSIDION_BUILD_CACHE:-$HOME/.cache/obsidion-wallet}
+CACHE_ROOT=${ZKMONEY_BUILD_CACHE:-$HOME/.cache/obsidion-wallet}
 # build-oxide-tee.mjs skips the forge compile when this directory holds the artifacts and its pin stamp.
 OXIDE_L1_DIST=vendor/oxide/dist/l1_contracts
 # The inputs that decide the forge output.
@@ -127,7 +127,7 @@ union_args() {
 }
 
 OXIDE_PID=
-# oxide-build reads no Obsidion artifact, so it runs alongside the contract steps.
+# oxide-build reads no zk.money artifact, so it runs alongside the contract steps.
 start_oxide_build() {
   OXIDE_LOG=$(mktemp)
   step "oxide-build, in the background (log: $OXIDE_LOG)"

@@ -1,11 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  ContractService,
-  Network,
-  ObsidionWallet,
-  type ContractServiceFactory,
-} from "@zkmoney/sdk"
+import { ContractService, Network, ZkMoneyWallet, type ContractServiceFactory } from "@zkmoney/sdk"
 import {
   contractServiceFactory,
   openContractService,
@@ -19,7 +14,7 @@ const profileOptions = (network: Network) =>
   ({ source: "profile", config: { network, contracts: {} } } as never)
 
 const walletOver = (contractService: ContractServiceFactory) =>
-  new ObsidionWallet({ id: "a" } as never, { id: "b" } as never, "0xrollup", { contractService })
+  new ZkMoneyWallet({ id: "a" } as never, { id: "b" } as never, "0xrollup", { contractService })
 
 /** A built service's reads: its L1 addresses. */
 function fakeService() {
@@ -55,11 +50,11 @@ describe("openContractService", () => {
   })
 
   it("takes the wallet's service once a late wallet arrives", async () => {
-    let ready!: (w: ObsidionWallet) => void
+    let ready!: (w: ZkMoneyWallet) => void
     const late = buildService(
       "wallet",
       { from: [], retry: "manual" },
-      () => new Promise<ObsidionWallet>((r) => (ready = r)),
+      () => new Promise<ZkMoneyWallet>((r) => (ready = r)),
     )
     const built = build({ wallet: late })
     await flush()

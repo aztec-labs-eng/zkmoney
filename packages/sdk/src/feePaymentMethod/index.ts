@@ -1,4 +1,4 @@
-export * from "./obsidion_feepayment_method.js"
+export * from "./zkmoney_feepayment_method.js"
 export * from "./sponsored_fpc.js"
 export * from "./passwordFpc/password_fpc_payment_method.js"
 export * from "./passwordFpc/password_fpc_bootstrap_payment_method.js"

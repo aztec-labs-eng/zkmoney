@@ -44,7 +44,7 @@ import {
   PasswordFPCBootstrapPaymentMethod,
   PasswordFPCPaymentMethod,
 } from "@zkmoney/sdk"
-import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import type { ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
 import {
   isClaimRecord,
   type BootstrapClaimStore,
@@ -106,7 +106,7 @@ export interface BootstrapParams {
 
 export interface BootstrapDeps {
   node: AztecNode
-  wallet: ObsidionWalletBackend
+  wallet: ZkMoneyWalletBackend
   admin: Account
   store: BootstrapClaimStore
   /** The chain incarnation records are bound to; a mismatch refuses the run. */
@@ -329,7 +329,7 @@ async function inventoryPasswordFpc(
 }
 
 async function feeJuiceBalance(
-  wallet: ObsidionWalletBackend,
+  wallet: ZkMoneyWalletBackend,
   owner: AztecAddress,
   from: AztecAddress,
 ): Promise<bigint> {

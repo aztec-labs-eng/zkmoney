@@ -161,7 +161,7 @@ const packagesByRoot = [...packages].sort((a, b) => b.root.length - a.root.lengt
 const packagesByName = new Map(packages.map((entry) => [entry.name, entry]))
 // Product packages are the audit surface, but every root-workspace package is a valid import
 // target. In particular, vendored @oxide/* packages live outside packages/ and must not become
-// invisible merely because we deliberately do not enforce Obsidion conventions inside them.
+// invisible merely because we deliberately do not enforce zk.money conventions inside them.
 const importTargets = allPackages.filter(({ root }) => root !== repoRoot)
 const importTargetsByName = new Map(importTargets.map((entry) => [entry.name, entry]))
 const importTargetsByRoot = [...importTargets].sort((a, b) => b.root.length - a.root.length)

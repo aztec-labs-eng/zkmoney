@@ -23,8 +23,8 @@ import type {
   ContractServiceOptions,
   IContractServiceStorage,
   Network,
-  ObsidionAccount,
-  ObsidionWallet,
+  ZkMoneyAccount,
+  ZkMoneyWallet,
   RecoverPasskeyResult,
   RecoveryMetadata,
 } from "@zkmoney/sdk"
@@ -194,7 +194,7 @@ export interface SessionHolder {
   /** Stages the device's session as signed out: the cached key alone when the pointers stay. */
   stageSignedOutKeys(w: Write, keepPointers: boolean): void
   /** The session over `account` that a sign-in hands off to: the page makes it current. */
-  handOff(session: Session, account: ObsidionAccount): Session
+  handOff(session: Session, account: ZkMoneyAccount): Session
   /** The committed account's record, read from the session that serves it. */
   signedInAccount(session: Session): AccountRecord
   /** Whether `session` still serves the account the device committed. */
@@ -244,7 +244,7 @@ export interface SourceGenerations {
  * Aztec generation, through that generation's session.
  */
 export type SourceChain =
-  | { kind: "pxe"; wallet: ObsidionWallet; account: ObsidionAccount }
+  | { kind: "pxe"; wallet: ZkMoneyWallet; account: ZkMoneyAccount }
   | { kind: "generation"; session: SourceGenerationSession }
 
 /**
@@ -252,7 +252,7 @@ export type SourceChain =
  * rollup. The front opens it: another generation's session runs from that generation's own bundle.
  */
 export type OpenSourceChain = (
-  active: { wallet: ObsidionWallet; account: ObsidionAccount },
+  active: { wallet: ZkMoneyWallet; account: ZkMoneyAccount },
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
 ) => Promise<SourceChain>
@@ -920,7 +920,7 @@ export interface Page extends PageWallet {
   sponsors: PageSponsors
   /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
   oxideGenerations(
-    wallet: ObsidionWallet,
+    wallet: ZkMoneyWallet,
     contractService: ContractService,
   ): Promise<OxideIdentityDeps>
   /** At most `MAX_PASSKEY_CANDIDATES` of `account`'s installed passkey keys, with its total count. */

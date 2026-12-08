@@ -21,7 +21,7 @@ import {
   makeRegistrationDepositSeeder,
   seedRegistrationCandidates,
 } from "@zkmoney/front-core"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import type { Hex } from "viem"
 import {
   detectionCadence,
@@ -216,14 +216,14 @@ describe("a session's tag confirmation", () => {
 })
 
 describe("the seeding tasks", () => {
-  const WALLET = { networkId: "0xnet" } as ObsidionWallet
+  const WALLET = { networkId: "0xnet" } as ZkMoneyWallet
   const ALICE = { value: { handle: "alice", address: "0xa1", claimedAt: 1 }, loaded: true }
   function seeding(
     factory: typeof registrationRederive | typeof registrationHeal,
     after?: () => Promise<boolean>,
   ) {
     const h = harness(after)
-    const wallet = later<ObsidionWallet>("wallet")
+    const wallet = later<ZkMoneyWallet>("wallet")
     const identity = memoryStore<IdentityView>({ ...ALICE, failed: false })
     const secret = vi.fn(async (): Promise<Fr | undefined> => Fr.ONE)
     const own = { identity, auth: { getSecretKey: secret }, config: () => ({}) } as never
@@ -283,7 +283,7 @@ describe("registrationRederive", () => {
 
   it("seeds every fee under both salts, reading nothing but the derivations", async () => {
     const h = harness()
-    const wallet = later<ObsidionWallet>("wallet")
+    const wallet = later<ZkMoneyWallet>("wallet")
     const deposits = createSipaDeposits({
       db: openDatabase(memoryBackend()).scoped("a."),
       account: true,
@@ -338,7 +338,7 @@ describe("registrationRederive", () => {
         seedRegistrationCandidates(candidates as never),
       ),
     )
-    wallet.ready({ networkId: "0xnet" } as ObsidionWallet)
+    wallet.ready({ networkId: "0xnet" } as ZkMoneyWallet)
     h.start()
     await flush()
     expect(derive).toHaveBeenCalledTimes(4)

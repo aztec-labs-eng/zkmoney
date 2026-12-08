@@ -25,7 +25,7 @@ import {
   type PublicKey,
 } from "@aztec-labs/stdlib/keys"
 import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@zkmoney/contracts"
-import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../wallet/ZkMoneyWallet.js"
 import {
   type LinkKey,
   LinkKind,
@@ -287,7 +287,7 @@ export async function computeEscrowTagSecret(args: {
  * costs one extra sweep, which is why only paths that read the escrow's note call this.
  */
 export async function registerEscrowTagSecret(args: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   escrow: AztecAddress
   secret: PublicKey
 }): Promise<void> {
@@ -309,7 +309,7 @@ export async function registerEscrowTagSecret(args: {
 }
 
 export async function registerPaylinkContractWithKeys(args: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   instance: ContractInstanceWithAddress
   artifact: ContractArtifact
   keyMaterial: PaylinkKeyMaterial

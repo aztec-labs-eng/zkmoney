@@ -4,11 +4,11 @@
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@zkmoney/core/errors"
-import type { AlphaAuthProvider, ObsidionAccount } from "@zkmoney/sdk"
+import type { AlphaAuthProvider, ZkMoneyAccount } from "@zkmoney/sdk"
 import { pubkeyHexFrom } from "../../oxide/oxideWebAuthn"
 
 export interface OnboardingKeys {
-  account: ObsidionAccount
+  account: ZkMoneyAccount
   secretKey: Fr
   authProvider: AlphaAuthProvider
   /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
@@ -22,7 +22,7 @@ export interface KeyedSession {
   }
 }
 
-const signsFor = (keys: { authProvider: AlphaAuthProvider }, account: ObsidionAccount) =>
+const signsFor = (keys: { authProvider: AlphaAuthProvider }, account: ZkMoneyAccount) =>
   account.getAuthProvider() === keys.authProvider
 
 /**
@@ -31,7 +31,7 @@ const signsFor = (keys: { authProvider: AlphaAuthProvider }, account: ObsidionAc
  */
 export async function sessionOwnsAccount(
   session: KeyedSession,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
 ): Promise<boolean> {
   const keys = await session.auth.sessionKeys()
   return keys !== undefined && signsFor(keys, account)
@@ -45,7 +45,7 @@ export async function sessionOwnsAccount(
  */
 export async function collectOnboardingKeys(
   session: KeyedSession,
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
 ): Promise<OnboardingKeys> {
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new WalletError("account.locked", "no session keys to continue onboarding")

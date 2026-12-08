@@ -11,7 +11,7 @@ import {
   type BroadcastJobOf,
   type SipaDepositFields,
 } from "@zkmoney/front-core"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import { slotExecutor } from "@zkmoney/wallet-features/flows/broadcasts/slotExecutor"
 import {
   rotationExecutor,
@@ -33,7 +33,7 @@ const TUPLE = {
   l2Token: `0x${"01".repeat(32)}`,
   rollupVersion: "1",
 } as OxideEnvTuple
-const WALLET = { networkId: "0xnet" } as ObsidionWallet
+const WALLET = { networkId: "0xnet" } as ZkMoneyWallet
 const attempt = { onTxHash: async () => {} }
 /** A wallet whose keys are not unlocked. */
 const locked = { sessionKeys: async () => undefined }
@@ -157,11 +157,11 @@ describe("a registration's broadcast", () => {
     })
     const wallet = {
       networkId: "0xnet",
-      createObsidionAccount: async () => ({
+      createZkMoneyAccount: async () => ({
         getAddress: () => ({ toString: () => L2_ADDRESS }),
         getAuthProvider: () => authProvider,
       }),
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     // The test page reads the env through the resolver record on L1, so the read is replaced.
     const chain = over(session.page.chain, {
       oxideEnv: {

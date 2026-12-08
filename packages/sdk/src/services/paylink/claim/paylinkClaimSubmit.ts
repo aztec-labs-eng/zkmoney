@@ -8,7 +8,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Capsule } from "@aztec-labs/stdlib/tx"
 
-import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../../wallet/ZkMoneyWallet.js"
 import type { MethodOptions } from "../../ServiceBase.js"
 import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../../tee/teeOperation.js"
 import type { Operation } from "../../../oxide/index.js"
@@ -93,7 +93,7 @@ export interface PreparedPaylinkClaimSubmit {
  * not the paylink-flavoured one this helper builds.
  */
 export async function preparePaylinkClaimSubmit(args: {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   node: AztecNode
   interaction: ContractFunctionInteraction
   batchSender: AztecAddress

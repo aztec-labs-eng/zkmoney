@@ -19,7 +19,7 @@ import {
 import { predictAccountAddressLocally } from "@zkmoney/l1-contracts/account.js"
 import { encodeUserHandle, runBackupPasskeyCreation } from "@zkmoney/passkey-web"
 import { decodePaylinkInline, encodePaylinkInline, RevertingSweepError } from "@zkmoney/sdk"
-import type { FundingAmount, ObsidionWallet } from "@zkmoney/sdk"
+import type { FundingAmount, ZkMoneyWallet } from "@zkmoney/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address, PublicClient } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -214,10 +214,10 @@ const unlock = (
 /** `wallet`, building the unlocked session's account for its signer. */
 const sessionWallet = (wallet: unknown) =>
   Object.assign(Object.create(wallet as object), {
-    createObsidionAccount: (secretKey: unknown, provider: unknown) => {
+    createZkMoneyAccount: (secretKey: unknown, provider: unknown) => {
       const keys = fakes.keys
       if (keys && provider === keys.authProvider) return keys.account
-      return (wallet as ObsidionWallet).createObsidionAccount(secretKey as never, provider as never)
+      return (wallet as ZkMoneyWallet).createZkMoneyAccount(secretKey as never, provider as never)
     },
   })
 
@@ -247,7 +247,7 @@ describe("buildBackupAddDeps", () => {
         return creation
       },
     })
-    const wallet = { createObsidionAccount: async () => ({}) } as unknown as ObsidionWallet
+    const wallet = { createZkMoneyAccount: async () => ({}) } as unknown as ZkMoneyWallet
     const signal = new AbortController().signal
     const saved: unknown[] = []
     const save = async (made: unknown) => {
@@ -299,7 +299,7 @@ describe("buildBackupAddDeps", () => {
         authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] },
       }),
     })
-    const wallet = { createObsidionAccount: async () => ({}) } as unknown as ObsidionWallet
+    const wallet = { createZkMoneyAccount: async () => ({}) } as unknown as ZkMoneyWallet
     const upgrade = memoryStore<UpgradeStatus>({ state: "none", registration: false })
     const deps = await buildBackupAddDeps({
       session: sessionWith(testRotations(), wallet),
@@ -372,7 +372,7 @@ describe("the route check", () => {
     openSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     return buildBackupFlowDeps({
       reads: FLOW_READS,
       owner: RECORD_OWNER,
@@ -448,9 +448,9 @@ describe("the move's send", () => {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
         toString: () => (set.length === 1 ? source : PLAN.address),
       }),
-      createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
+      createZkMoneyAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     const session = sessionWith(undefined, wallet)
     return {
       deps: await buildBackupFlowDeps({ reads: FLOW_READS, owner: RECORD_OWNER, session }),
@@ -554,10 +554,10 @@ describe("the move's paylinks", () => {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
         toString: () => (set.length === 1 ? source : PLAN.address),
       }),
-      createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
+      createZkMoneyAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
       networkId: "0xnet",
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     const session = sessionWith(undefined, wallet)
     for (const row of links) await session.paylinks.put(row)
     const deps = await buildBackupFlowDeps({ reads: FLOW_READS, owner: RECORD_OWNER, session })
@@ -689,7 +689,7 @@ describe("the move's tokens", () => {
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
       node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     return buildBackupFlowDeps({
       reads: FLOW_READS,
       owner: RECORD_OWNER,
@@ -798,9 +798,9 @@ describe("the funding", () => {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
         toString: () => (set.length === 1 ? source : PLAN.address),
       }),
-      createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
+      createZkMoneyAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     // The burn reads its wallet off the session it runs in.
     openSession({ contractService: {} })
     open = sessionWith(store, wallet)
@@ -1147,11 +1147,11 @@ describe("the re-root", () => {
     const twoKey = { toString: () => PLAN.address }
     const wallet = {
       deriveAccountAddress: async () => twoKey,
-      createObsidionAccount: async () => ({
+      createZkMoneyAccount: async () => ({
         getAddress: () => twoKey,
         getCompleteAddress: () => ({ toString: () => `0x${"2b".repeat(288)}` }),
       }),
-    } as unknown as ObsidionWallet
+    } as unknown as ZkMoneyWallet
     const deps = await buildBackupFlowDeps({
       reads: FLOW_READS,
       owner: RECORD_OWNER,

@@ -2,7 +2,7 @@ import { PER_INSTANCE_CONTRACTS } from "@zkmoney/config-client"
 import { DEFAULT_CONTRACTS_NAME } from "@zkmoney/core/constants"
 import type { ContractName, OxideEnvTuple } from "@zkmoney/core/types"
 import type { Query, QueryFactory, Service } from "@zkmoney/front-core"
-import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractService, ZkMoneyWallet } from "@zkmoney/sdk"
 
 type Chain = "L1" | "L2"
 
@@ -97,7 +97,7 @@ const text = (value: unknown): string | undefined => {
 
 type ContractAddressServices = {
   contractService: Service<ContractService>
-  wallet: Service<Pick<ObsidionWallet, "node">>
+  wallet: Service<Pick<ZkMoneyWallet, "node">>
 }
 
 /**
@@ -116,7 +116,7 @@ export const contractAddresses = (
 
 async function addressGroups(
   contractService: ContractService,
-  node: ObsidionWallet["node"],
+  node: ZkMoneyWallet["node"],
 ): Promise<Group[]> {
   const tuple = await contractService.oxideTuple()
   const l2 = await Promise.all(

@@ -8,7 +8,7 @@ import {
   startRuntime,
   type Milestone,
 } from "@zkmoney/front-core/headless"
-import type { AccountRecordState, ObsidionAccount } from "@zkmoney/sdk"
+import type { AccountRecordState, ZkMoneyAccount } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import {
   metadataRecordStates,
@@ -18,7 +18,7 @@ import {
 async function boot(state: AccountRecordState) {
   const pace = createPace()
   const query = queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() })
-  const account = fixed("account", {} as ObsidionAccount)
+  const account = fixed("account", {} as ZkMoneyAccount)
   let reads = 0
   const record = metadataRecordStates(query, account, async () => {
     reads += 1

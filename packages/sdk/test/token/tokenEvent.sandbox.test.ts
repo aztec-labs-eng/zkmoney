@@ -7,12 +7,12 @@ import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import { OxideTokenContract, type Transfer as TransferEvent } from "@zkmoney/contracts"
 import type { TokenService } from "../../src/index.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
 describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let alice: BaseAccount
   let bob: BaseAccount
   /** The sandbox's token service, whose decimals match the published token. */

@@ -20,8 +20,8 @@ import {
   Network,
   NodeContractServiceStorage,
 } from "@zkmoney/sdk"
-import { ObsidionWalletTest } from "@zkmoney/sdk/test"
-import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import { ZkMoneyWalletTest } from "@zkmoney/sdk/test"
+import type { ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
@@ -43,7 +43,7 @@ export interface FeesTestHarnessOptions {
 
 export interface FeesTestHarness {
   node: AztecNode
-  wallet: ObsidionWalletTest
+  wallet: ZkMoneyWalletTest
   accounts: BaseAccount[]
   deployerAccount: BaseAccount
   recipientAccount: BaseAccount
@@ -61,7 +61,7 @@ export async function setupFeesTestHarness(
 ): Promise<FeesTestHarness> {
   const node = createAztecNodeClient(AZTEC_NODE_URL)
   // Its own store: files run side by side, each against its own chain.
-  const wallet = await ObsidionWalletTest.create(
+  const wallet = await ZkMoneyWalletTest.create(
     node,
     { dataDirectory: `pxe-fpc-${process.pid}-${Math.random().toString(16).slice(2, 10)}` },
     undefined,
@@ -99,7 +99,7 @@ export async function setupFeesTestHarness(
     throw new Error("Expected at least two initial Aztec test accounts")
   }
 
-  const fpcDeployer = new FPCDeployer(wallet as unknown as ObsidionWalletBackend)
+  const fpcDeployer = new FPCDeployer(wallet as unknown as ZkMoneyWalletBackend)
 
   // The test wallet pays every send that names no fee payer through Aztec's SponsoredFPC, which
   // it finds only once the PXE knows it: the bridge's claim is one such send.
@@ -134,7 +134,7 @@ export async function getSandboxGasSettings(
 
 /** Small, cheap contract deploy for fee tests. */
 export async function deployDepositContract(
-  wallet: ObsidionWalletTest,
+  wallet: ZkMoneyWalletTest,
   from: AztecAddress,
   sendOptions?: SendInteractionOptions,
 ): Promise<DepositContract> {
@@ -159,7 +159,7 @@ export async function setupFeesTestHarnessWithBridge(
     l1ChainId,
   )
   const bridgeHandler = new FeeJuiceBridgeHandler(
-    harness.wallet as unknown as ObsidionWalletBackend,
+    harness.wallet as unknown as ZkMoneyWalletBackend,
     l1Client,
     l1RpcUrl,
     l1ChainId,

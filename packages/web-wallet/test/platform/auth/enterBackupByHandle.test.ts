@@ -78,7 +78,7 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
     const set = [root.pubkey, backup.pubkey]
     const derive = async (msk: Fr, keys: readonly string[]) =>
       msk.equals(root.secretKey) && keys.join() === set.join() ? ADDR : "0xbb"
-    const wallet = { deriveAccountAddress: derive, createObsidionAccount: async () => account }
+    const wallet = { deriveAccountAddress: derive, createZkMoneyAccount: async () => account }
     const service = (h.service = serviceOver(ceremony))
     openTestSession({ auth: service })
     ceremony.asserts.length = 0
@@ -291,7 +291,7 @@ describe("a backup L1 does not hold yet settles through the pointer its broadcas
     const set = [root.pubkey, backup.pubkey]
     const derive = async (msk: Fr, keys: readonly string[]) =>
       msk.equals(root.secretKey) && keys.join() === set.join() ? ADDR : "0xbb"
-    const wallet = { deriveAccountAddress: derive, createObsidionAccount: async () => account }
+    const wallet = { deriveAccountAddress: derive, createZkMoneyAccount: async () => account }
     const service = (h.service = serviceOver(ceremony))
     openTestSession({ auth: service })
     ceremony.asserts.length = 0
@@ -371,7 +371,7 @@ describe("a root L1 does not hold yet settles from the account record, which nam
     const set = [root.pubkey, backup.pubkey]
     const derive = async (msk: Fr, keys: readonly string[]) =>
       msk.equals(root.secretKey) && keys.join() === set.join() ? ADDR : "0xbb"
-    const wallet = { deriveAccountAddress: derive, createObsidionAccount: async () => account }
+    const wallet = { deriveAccountAddress: derive, createZkMoneyAccount: async () => account }
     h.service = serviceOver(ceremony)
     openTestSession({ auth: h.service })
     ceremony.asserts.length = 0

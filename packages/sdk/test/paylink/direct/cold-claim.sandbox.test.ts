@@ -46,7 +46,7 @@ import {
   decodePaylinkInline,
   encodePaylinkInline,
 } from "../../../src/services/paylink/link/paylinkInlineCodec.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 
 describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let node: AztecNode
@@ -61,7 +61,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     ReturnType<typeof setupOxideTokenSandbox>
   >["resolveDepositSpendMetadata"]
 
-  let claimerWallet: ObsidionWalletTest
+  let claimerWallet: ZkMoneyWalletTest
   let claimerAccount: BaseAccount
   let claimerTokenService: TokenService
   let claimerPaylinkService: PaylinkService
@@ -121,7 +121,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     // Isolated claimer PXE — registers ONLY the recipient account. The creator
     // is deliberately never added, so it is absent from `keyStore.getAccounts()`
     // and the discovery sender set.
-    claimerWallet = await ObsidionWalletTest.create(
+    claimerWallet = await ZkMoneyWalletTest.create(
       node,
       { dataDirectory: "pxe-coldclaim" },
       undefined,

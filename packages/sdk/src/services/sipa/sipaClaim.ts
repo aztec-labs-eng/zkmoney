@@ -42,7 +42,7 @@ import { readSipaRouteFee, type SipaRoute } from "../../oxide/portal/sipaPortalT
 import { readSipaEvents, type SipaEvent } from "@zkmoney/app-client/sipa_event_calls.js"
 import type { PrivateEventFilter, Wallet } from "@aztec-labs/aztec.js/wallet"
 import { OxideTokenContract } from "@zkmoney/contracts"
-import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
+import type { ZkMoneyAccount } from "../../wallet/alpha/account/ZkMoneyAccount.js"
 
 export type { SipaEvent }
 
@@ -55,7 +55,7 @@ const BALANCE_CALLS_PER_MULTICALL = 1_000
 /** What every deposit of one recipient through one token shares in its consumed check. */
 export interface SipaDepositClaimScope {
   l2Token: AztecAddress
-  /** The recipient's key as its PXE holds it. An Obsidion account's comes from its account secret. */
+  /** The recipient's key as its PXE holds it. A zk.money account's comes from its account secret. */
   masterNullifierHidingKey: GrumpkinScalar
 }
 
@@ -94,7 +94,7 @@ export async function readSipaDepositsConsumed(
 
 /** `account`'s `SipaDepositClaimScope` key, as its PXE holds it. */
 export async function sipaNullifierHidingKey(
-  account: Pick<ObsidionAccount, "getAddress" | "makeDepositSpendMetadataResolver">,
+  account: Pick<ZkMoneyAccount, "getAddress" | "makeDepositSpendMetadataResolver">,
 ): Promise<GrumpkinScalar> {
   const resolve = await account.makeDepositSpendMetadataResolver()
   return (await resolve(account.getAddress())).masterNullifierHidingKey

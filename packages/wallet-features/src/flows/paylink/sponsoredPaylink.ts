@@ -94,11 +94,11 @@ import {
   UnknownRailError,
   ClaimBatchFullError,
   type ClaimSponsorContext,
-  type ObsidionAccount,
+  type ZkMoneyAccount,
   type PaylinkNoteView,
   type PaylinkParams,
   type PreauthorizedIntents,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type RegisteredTeeSigner,
   type TokenService,
   type TxHashCallback,
@@ -186,7 +186,7 @@ export interface SponsoredPaylinkDeps {
   /** The session the flow runs in: a task's core, or the screen's session. */
   session: PaylinkSession
   /** Who pays in place of the session: a backup's one-key account, or signup's new account. */
-  account?: ObsidionAccount
+  account?: ZkMoneyAccount
   tokenService?: TokenService
   teeSigner?: RegisteredTeeSigner
 }
@@ -219,10 +219,10 @@ export interface LinkPage {
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
 export interface ViewLinkDeps {
   session: { page: LinkPage & { chain: Pick<PageChainCore, "resolveTag"> } }
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
-  account?: ObsidionAccount
+  account?: ZkMoneyAccount
 }
 
 /** What `linkRefundable` reads of the page: the checkpointed tip a spend is final at. */
@@ -1964,7 +1964,7 @@ export function emitLinkOpened(
  */
 function statusService(deps: ViewLinkDeps): PaylinkService {
   const sender =
-    deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
+    deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ZkMoneyAccount)
   return new PaylinkService(deps.wallet, sender, {} as TokenService, deps.contractService)
 }
 

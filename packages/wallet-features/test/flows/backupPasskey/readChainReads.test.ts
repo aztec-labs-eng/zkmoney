@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** The entry's chain reads, which need the session's keys. */
-import type { ContractService, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractService, ZkMoneyWallet } from "@zkmoney/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { fixed, type KeyedSession } from "@zkmoney/front-core/headless"
 import { readChainReads } from "../../../src/flows/backupPasskey/backupPasskeyFacts"
@@ -8,7 +8,7 @@ import { readChainReads } from "../../../src/flows/backupPasskey/backupPasskeyFa
 describe("readChainReads", () => {
   it("refuses to read while the session holds no keys, and reads nothing off the wallet", async () => {
     const auth = { sessionKeys: async () => undefined } as unknown as KeyedSession["auth"]
-    const wallet = { createObsidionAccount: vi.fn() } as unknown as ObsidionWallet
+    const wallet = { createZkMoneyAccount: vi.fn() } as unknown as ZkMoneyWallet
     await expect(
       readChainReads(
         {
@@ -20,6 +20,6 @@ describe("readChainReads", () => {
         { wallet, contractService: {} as ContractService },
       ),
     ).rejects.toThrow("locked")
-    expect(wallet.createObsidionAccount).not.toHaveBeenCalled()
+    expect(wallet.createZkMoneyAccount).not.toHaveBeenCalled()
   })
 })

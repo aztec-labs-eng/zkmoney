@@ -36,9 +36,9 @@ import {
   claimFpcRefuelMaxFee,
   type ClaimFpcMeasuredTx,
 } from "../../src/feePaymentMethod/index.js"
-import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
+import type { PayloadFinalizer } from "../../src/wallet/stagedExecution.js"
 import { FpcRefuelService } from "../../src/services/claimFpc/FpcRefuelService.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import { getBlockBaseMaxFees, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { TIMEOUT } from "../utils/index.js"
@@ -56,7 +56,7 @@ import {
 } from "../utils/claimFpc/claimFpcGasRecorder.js"
 
 describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let fpc: ClaimFPCFixture

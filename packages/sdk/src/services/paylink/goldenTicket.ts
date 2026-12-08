@@ -13,7 +13,7 @@ import { computeUniqueNoteHash, siloNoteHash } from "@aztec-labs/stdlib/hash"
 import type { NoteDao } from "@aztec-labs/stdlib/note"
 import { type ContractName, type ContractService, DEFAULT_CONTRACTS } from "@zkmoney/contracts"
 import { DOM_SEP__GOLDEN_TICKET } from "@zkmoney/core/constants"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import type { PaylinkParams } from "./PaylinkService.js"
 import { LINK_CLASS_REFUSAL } from "./link/paylinkInlineCodec.js"
 import { unpackPaylinkData } from "./escrow/paylinkNoteData.js"
@@ -35,7 +35,7 @@ export class GoldenTicketWitnessError extends Error {
 }
 
 export interface GoldenTicketDeps {
-  wallet: ObsidionWallet
+  wallet: ZkMoneyWallet
   contractService: ContractService
 }
 

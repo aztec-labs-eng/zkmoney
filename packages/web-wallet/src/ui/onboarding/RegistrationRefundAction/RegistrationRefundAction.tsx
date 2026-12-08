@@ -70,9 +70,9 @@ export function RegistrationRefundAction({
     setRefusal(undefined)
     try {
       if (!walletBuilt) throw new WalletError("wallet.notReady")
-      const obsidionWallet = await session.wallet.ready()
+      const zkMoneyWallet = await session.wallet.ready()
       const keys = await reusePasskeyAccount(
-        obsidionWallet,
+        zkMoneyWallet,
         session.page.signInDeps(session),
         record.l2Address,
         undefined,
@@ -80,7 +80,7 @@ export function RegistrationRefundAction({
       )
       if (reloadIfSessionSwitched(session, record.l2Address)) return
       if (restart) await onRestart(keys)
-      else setDeposit(await session.registrationRecovery.prepare(record, obsidionWallet.networkId))
+      else setDeposit(await session.registrationRecovery.prepare(record, zkMoneyWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (err instanceof WalletError && isPasskeyRefusal(err.code))

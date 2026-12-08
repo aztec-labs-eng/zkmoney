@@ -258,7 +258,7 @@ electron-updater's `latest*.yml` metadata, and the docs site's own `content/desk
 `content/how-it-works.md` — to a draft GitHub release. The notes link each guide's source on GitHub,
 pinned to the release's tag. The attached copies are the offline fallback, since the hosted pages go
 down with the rest of zk.money.
-In `obsidion-wallet`, **Deploy Production Release** calls this workflow after a successful `vX.Y.Z` production deployment, using the same tagged commit and `production` GitHub environment. The installer version is `X.Y.Z`. Bootstrap tags skip desktop. **Currently disabled**: the caller and manual runs skip desktop until the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`. A branch `workflow_dispatch` selects `prod` or `staging` and uploads artifacts without creating a release. The legacy `zkmoney-public` mirror retains its standalone `release-desktop.yml` workflow on `desktop-v*` tags until that repository is retired.
+In `zkmoney`, **Deploy Production Release** calls this workflow after a successful `vX.Y.Z` production deployment, using the same tagged commit and `production` GitHub environment. The installer version is `X.Y.Z`. Bootstrap tags skip desktop. **Currently disabled**: the caller and manual runs skip desktop until the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`. A branch `workflow_dispatch` selects `prod` or `staging` and uploads artifacts without creating a release. The legacy `zkmoney-public` mirror retains its standalone `release-desktop.yml` workflow on `desktop-v*` tags until that repository is retired.
 
 **GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
 either from the releases page directly or through the download page's stable permalinks
@@ -318,7 +318,7 @@ downloadable).
    secrets used by `deploy-new-version.yml` exist (the desktop bundle bakes the same tier). Signing
    is optional and independently switchable — the macOS and Windows secret tables above; unsigned
    releases still ship.
-2. **Cut a release in `obsidion-wallet`**: run **Release Prod** for a normal `vX.Y.Z` release, wait for the production deployment and desktop draft release, check the installers, then publish the draft.
+2. **Cut a release in `zkmoney`**: run **Release Prod** for a normal `vX.Y.Z` release, wait for the production deployment and desktop draft release, check the installers, then publish the draft.
 
 Users can get installers from the GitHub releases page or the docs' [download page](https://docs.zk.money/docs/download).
 See the [website deployment runbook](../../iac/websites/README.md#download-and-docs) for hosting details.

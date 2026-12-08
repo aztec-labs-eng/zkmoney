@@ -18,7 +18,7 @@ const { composeWireNameHash, createRegistrationSipaDeriver, deriveRegistrationAd
 const {
   ContractService,
   DEFAULT_CONTRACTS,
-  ObsidionAccountContractManager,
+  ZkMoneyAccountContractManager,
   alphaPasskeySet,
   getHardcodedArtifact,
 } = await import("@zkmoney/sdk")
@@ -75,7 +75,7 @@ const NAME_HASH = composeWireNameHash("cris", ENV.ensDomain)
 /** The account address the master secret and the key set derive, as the wallet derives it. */
 async function accountAddress(msk: Fr, keys: readonly string[]): Promise<string> {
   const contractName = DEFAULT_CONTRACTS.obsidionAccountAlpha
-  const manager = await ObsidionAccountContractManager.create(msk, await alphaPasskeySet(keys), {
+  const manager = await ZkMoneyAccountContractManager.create(msk, await alphaPasskeySet(keys), {
     artifact: await getHardcodedArtifact(contractName),
     contractName,
     pxe: undefined as never,

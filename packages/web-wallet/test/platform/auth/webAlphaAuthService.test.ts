@@ -2959,7 +2959,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       const passkeys = [created.pubkey, "ef".repeat(64)]
       const accounts = recordingAccounts()
       const wallet = {
-        createObsidionAccount: async () => ({
+        createZkMoneyAccount: async () => ({
           getAddress: () => ({ toString: () => NEW }),
           getCompleteAddress: () => ({ toString: () => `${NEW}:complete` }),
         }),

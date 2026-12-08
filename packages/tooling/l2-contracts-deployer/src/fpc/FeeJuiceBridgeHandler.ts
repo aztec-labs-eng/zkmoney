@@ -17,7 +17,7 @@ import { FeeJuicePaymentMethodWithClaim, type FeePaymentMethod } from "@aztec-la
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import { waitForSandboxL1ToL2Message } from "@zkmoney/sdk"
-import type { ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import type { ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -61,7 +61,7 @@ export class FeeJuiceBridgeHandler {
   private logger: Logger
 
   constructor(
-    private wallet: ObsidionWalletBackend,
+    private wallet: ZkMoneyWalletBackend,
     private l1Client: ExtendedViemWalletClient,
     _l1RpcUrl: string,
     _chainId: number,

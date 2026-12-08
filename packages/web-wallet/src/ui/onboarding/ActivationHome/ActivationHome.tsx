@@ -640,13 +640,13 @@ export function ActivationHome() {
           onPick={async (name) => {
             if (!unlocked || !walletBuilt || !session.account)
               throw new WalletError("wallet.notReady")
-            const [obsidionWallet, obsidionAccount] = await Promise.all([
+            const [zkMoneyWallet, zkMoneyAccount] = await Promise.all([
               session.wallet.ready(),
               session.account.ready(),
             ])
             const route = free ? "past_user" : "paid"
-            const over = claimName(session, obsidionWallet, free, route)
-            await chooseOwnName(session, name, obsidionAccount, over)
+            const over = claimName(session, zkMoneyWallet, free, route)
+            await chooseOwnName(session, name, zkMoneyAccount, over)
             analytics.fireOnboardingEvent("name_route_chosen", {
               route: free ? "past_user" : "pay",
             })

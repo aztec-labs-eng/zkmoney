@@ -2,7 +2,7 @@
 /** The checks a backup's flow makes over this session's keys and records before it reads or sends. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { BackupRotationRecord, KeyedSession } from "@zkmoney/front-core/headless"
-import type { ObsidionWallet } from "@zkmoney/sdk"
+import type { ZkMoneyWallet } from "@zkmoney/sdk"
 import { describe, expect, it } from "vitest"
 import {
   backupFlowDeps,
@@ -42,7 +42,7 @@ function flowDeps(
   const { record, credentialId = "root-credential", identity, twoKey = TWO_KEY } = over
   const account = { getAddress: () => over.oneKey ?? ONE_KEY }
   const wallet = {
-    createObsidionAccount: async () => account,
+    createZkMoneyAccount: async () => account,
     deriveAccountAddress: async () => twoKey,
   }
   const session = {
@@ -91,7 +91,7 @@ describe("signedChangeFor", () => {
 describe("the session's keys", () => {
   it("refuses a locked session's root key", async () => {
     const session = { auth: { sessionKeys: async () => undefined } } as unknown as KeyedSession
-    await expect(sessionRootKey(session, {} as ObsidionWallet)).rejects.toEqual(
+    await expect(sessionRootKey(session, {} as ZkMoneyWallet)).rejects.toEqual(
       coded("account.locked"),
     )
   })

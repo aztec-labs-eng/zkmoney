@@ -1,7 +1,6 @@
 /**
- * The zk.money account the `holdings` commands move from: an Obsidion account whose keys and PXE
- * store persist under the sandbox's state dir, so each command reuses it. It pays fees through the
- * sandbox's SponsoredFPC.
+ * The zk.money account the `holdings` commands move from. Its keys and PXE store persist under the
+ * sandbox's state dir, so each command reuses it. It pays fees through the sandbox's SponsoredFPC.
  */
 import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -20,10 +19,10 @@ import {
   loadTeeSigner,
   readOxideTokenImmutables,
   sendEmptyTxs,
-  type ObsidionAccount,
+  type ZkMoneyAccount,
   type OxideTokenImmutablesSource,
 } from "@zkmoney/sdk"
-import type { ObsidionWalletTest } from "@zkmoney/sdk/test"
+import type { ZkMoneyWalletTest } from "@zkmoney/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { createPublicClient, fallback, http, type Address, type Hex, type PublicClient } from "viem"
 import { generatePrivateKey } from "viem/accounts"
@@ -92,8 +91,8 @@ function openWallet(
   })
 }
 
-const obsidionAccount = (wallet: ObsidionWalletTest, stored: Omit<StoredAccount, "address">) =>
-  wallet.createObsidionAccount(
+const zkMoneyAccount = (wallet: ZkMoneyWalletTest, stored: Omit<StoredAccount, "address">) =>
+  wallet.createZkMoneyAccount(
     Fr.fromString(stored.masterSecret),
     new EcdsaK256AlphaAuthProvider(Buffer.from(stored.signingKey.slice(2), "hex")),
   )
@@ -117,7 +116,7 @@ export async function createAccount(
       signingKey: generatePrivateKey(),
       recoveryKey: generatePrivateKey(),
     }
-    const account = await obsidionAccount(wallet, keys)
+    const account = await zkMoneyAccount(wallet, keys)
     const stored: StoredAccount = { ...keys, address: account.getAddress().toString() }
     atomicWrite(paths.keys, `${JSON.stringify(stored, null, 2)}\n`, 0o600)
     return stored
@@ -129,8 +128,8 @@ export async function createAccount(
 export interface OpenedAccount {
   l1RpcUrl: string
   l1: PublicClient
-  wallet: ObsidionWalletTest
-  account: ObsidionAccount
+  wallet: ZkMoneyWalletTest
+  account: ZkMoneyAccount
   stored: StoredAccount
   paymentMethod: Awaited<ReturnType<typeof createAztecDeploymentWallet>>["paymentMethod"]
   /** The account's token service on `bridge`. A burn sets its co-signer; a read needs none. */
@@ -163,7 +162,7 @@ export async function openAccount(
     return readOxideTokenImmutables(portalContract(l1, portal))
   })
   try {
-    const account = await obsidionAccount(wallet, stored)
+    const account = await zkMoneyAccount(wallet, stored)
     if (!account.getAddress().equals(AztecAddress.fromStringUnsafe(stored.address)))
       throw new WalletError("invariant", `account ${alias} derives ${account.getAddress()}`)
     return {
@@ -190,7 +189,7 @@ export async function openAccount(
 }
 
 /** One token service per bridge, built on first use; a failed build is built again. */
-function tokenServices(wallet: ObsidionWalletTest, account: Account) {
+function tokenServices(wallet: ZkMoneyWalletTest, account: Account) {
   const built = new Map<string, Promise<TokenService>>()
   return (bridge: OxideBridge) => {
     const key = bridge.portal.toLowerCase()

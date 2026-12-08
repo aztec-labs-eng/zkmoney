@@ -1,5 +1,5 @@
 /**
- * AccountServiceClient — drives Obsidion's account-service `/domain` routes. Every mutating route is
+ * AccountServiceClient — drives zk.money's account-service `/domain` routes. Every mutating route is
  * bootstrap-key gated: the client builds a service-namespaced preimage, `sha256`es it, and the
  * wallet's bootstrap key signs the digest into `BOOTSTRAP_SIGNATURE_HEADER`. `testMode` clients
  * (web on sandbox, where the server gate is a pass-through) send none.

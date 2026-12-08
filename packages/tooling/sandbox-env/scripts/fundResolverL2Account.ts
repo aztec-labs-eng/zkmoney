@@ -17,7 +17,7 @@ import { parseArgs } from "node:util"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { AZTEC_NODE_URL, L1_CHAIN_ID, L1_RPC_URL, createNode } from "@zkmoney/sdk"
-import { getDeployAdminAccount, ObsidionWalletBackend } from "@zkmoney/sdk/backend"
+import { getDeployAdminAccount, ZkMoneyWalletBackend } from "@zkmoney/sdk/backend"
 import { FeeJuiceBridgeHandler, FPCDeployer } from "@zkmoney/l2-contracts-deployer/fpc"
 import { resolverL2Address } from "./deploySandboxOxide.js"
 import dotenv from "dotenv"
@@ -51,7 +51,7 @@ async function main(): Promise<void> {
   const recipient = AztecAddress.fromStringUnsafe(await resolverL2Address())
 
   const node = createNode(nodeUrl)
-  const wallet = await ObsidionWalletBackend.create(node, { proverEnabled: false })
+  const wallet = await ZkMoneyWalletBackend.create(node, { proverEnabled: false })
   const admin = await getDeployAdminAccount(wallet, Fr.fromString(adminSecretKey))
   const l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
     l1PrivateKey,

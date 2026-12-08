@@ -31,14 +31,14 @@ import {
 } from "../../src/services/withdrawal/plainWithdrawal.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
 import { shouldProfile } from "../utils/bench/testFlags.js"
 import { inspectTransaction } from "../utils/bench/txInspector.js"
 
 const profile = shouldProfile()
 
 describe("TokenService (OxideToken)", () => {
-  let wallet: ObsidionWalletTest
+  let wallet: ZkMoneyWalletTest
   let node: AztecNode
   let networkTxGasLimits: Gas
   let tokenService: TokenService

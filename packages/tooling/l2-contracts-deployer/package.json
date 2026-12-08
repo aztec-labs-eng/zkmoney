@@ -2,7 +2,7 @@
   "name": "@zkmoney/l2-contracts-deployer",
   "version": "0.0.0",
   "private": true,
-  "description": "Deploys and funds the Obsidion L2 contract graph on sandbox, testnet and mainnet.",
+  "description": "Deploys and funds the zk.money L2 contract graph on sandbox, testnet and mainnet.",
   "license": "MIT",
   "type": "module",
   "exports": {

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import type { ContractServiceFactory, ObsidionWallet } from "@zkmoney/sdk"
+import type { ContractServiceFactory, ZkMoneyWallet } from "@zkmoney/sdk"
 import { createPageWallet } from "@zkmoney/front-core"
 import { Profiler, openProfilerFlow } from "../../src/profiling"
 import type { WebWalletConfig } from "../../src/config/env"
@@ -20,7 +20,7 @@ function openPage() {
   page.openWallet(async () => {
     const wallet = new FakeWallet()
     built.push(wallet)
-    return wallet as unknown as ObsidionWallet
+    return wallet as unknown as ZkMoneyWallet
   })
   return { page, built }
 }

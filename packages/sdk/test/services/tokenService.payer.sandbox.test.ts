@@ -25,10 +25,10 @@ import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
-import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { ZkMoneyWalletTest } from "../../src/wallet/ZkMoneyWalletTest.js"
+import type { ZkMoneyAccount } from "../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import type { AlphaAuthProvider } from "../../src/wallet/alpha/auth/AlphaAuthProvider.js"
+import { EcdsaK256AlphaAuthProvider } from "../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TokenService } from "../../src/services/token/TokenService.js"
 import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
@@ -67,10 +67,10 @@ describe("sponsored send paid by another account's note", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let rail: ClaimFpcRailPolicy
-  let payer: ObsidionAccount
+  let payer: ZkMoneyAccount
   let payerSecret: Fr
   let payerSigns: EcdsaK256AlphaAuthProvider
-  let acting: ObsidionAccount
+  let acting: ZkMoneyAccount
   let actingSecret: Fr
   let actingSigns: EcdsaK256AlphaAuthProvider
   let sponsor: ClaimSponsorContext
@@ -96,7 +96,7 @@ describe("sponsored send paid by another account's note", () => {
       )
     ).uses
 
-  const fund = async (account: ObsidionAccount) => {
+  const fund = async (account: ZkMoneyAccount) => {
     const sent = await sandbox.tokenService.sendToken(
       account.getAddress(),
       (AMOUNT * 10n).toString(),
@@ -110,7 +110,7 @@ describe("sponsored send paid by another account's note", () => {
     await sent.txPromise
   }
 
-  const balanceOf = async (account: ObsidionAccount) =>
+  const balanceOf = async (account: ZkMoneyAccount) =>
     BigInt(
       (
         await sandbox.tokenContract.methods.balance_of!(account.getAddress()).simulate({
@@ -119,7 +119,7 @@ describe("sponsored send paid by another account's note", () => {
       ).result,
     )
 
-  const subscribed = (account: ObsidionAccount) =>
+  const subscribed = (account: ZkMoneyAccount) =>
     hasClaimFpcSubscription(
       sandbox.wallet,
       fpc.fpcAddress,
@@ -133,10 +133,10 @@ describe("sponsored send paid by another account's note", () => {
     const { wallet } = sandbox
     payerSigns = signer()
     payerSecret = Fr.random()
-    payer = await wallet.createObsidionAccount(payerSecret, payerSigns)
+    payer = await wallet.createZkMoneyAccount(payerSecret, payerSigns)
     actingSigns = signer()
     actingSecret = Fr.random()
-    acting = await wallet.createObsidionAccount(actingSecret, actingSigns)
+    acting = await wallet.createZkMoneyAccount(actingSecret, actingSigns)
     await fund(payer)
     await fund(acting)
 
@@ -279,7 +279,7 @@ describe("sponsored send paid by another account's note", () => {
       // master key, and only the acting account signs.
       const storage = new NodeContractServiceStorage(Network.SANDBOX)
       await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, sandbox.tokenContract.address)
-      const fresh = await ObsidionWalletTest.create(
+      const fresh = await ZkMoneyWalletTest.create(
         sandbox.node,
         { dataDirectory: `pxe-payer-fresh-${Date.now()}` },
         undefined,
@@ -292,9 +292,9 @@ describe("sponsored send paid by another account's note", () => {
           tokenImmutables: sandboxTokenImmutables,
         },
       )
-      const payerHere = await fresh.createObsidionAccount(payerSecret, neverSigns(payerSigns))
+      const payerHere = await fresh.createZkMoneyAccount(payerSecret, neverSigns(payerSigns))
       expect(payerHere.getAddress().toString()).toBe(payer.getAddress().toString())
-      const actingHere = await fresh.createObsidionAccount(actingSecret, actingSigns)
+      const actingHere = await fresh.createZkMoneyAccount(actingSecret, actingSigns)
       await fresh.registerContract(
         (await sandbox.node.getContract(fpc.fpcAddress))!,
         fpc.fpcArtifact,

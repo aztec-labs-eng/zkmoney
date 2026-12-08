@@ -26,13 +26,13 @@ import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
 import type { OxideDeployment } from "@zkmoney/core/oxide"
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@zkmoney/core/types"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
+import type { ZkMoneyAccount } from "../../wallet/alpha/account/ZkMoneyAccount.js"
 import {
   WebAuthnAlphaAuthProvider,
   type SignChallengeOptions,
   type WebAuthnSignResult,
-} from "../../obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
+} from "../../wallet/alpha/auth/WebAuthnAlphaAuthProvider.js"
 import {
   FrozenMetadataMigrationSource,
   type FrozenMigrationRuntime,
@@ -53,7 +53,7 @@ import { TokenService } from "../token/TokenService.js"
 const SOURCE_AZTEC_MAJOR = "6"
 
 /** The source PXE a fresh scan syncs before it may establish completion. */
-type SourcePxe = Pick<ObsidionWallet["pxe"], "sync" | "getSyncedBlockHeader">
+type SourcePxe = Pick<ZkMoneyWallet["pxe"], "sync" | "getSyncedBlockHeader">
 
 /** A payment link's escrow the account created, as the owner its notes refund under. */
 export interface FrozenEscrow {
@@ -105,8 +105,8 @@ export type RefundChallengeSigner = (
  * for the same challenge.
  */
 export async function passkeyRefundOwner(
-  wallet: ObsidionWallet,
-  account: ObsidionAccount,
+  wallet: ZkMoneyWallet,
+  account: ZkMoneyAccount,
   wrapSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner = (sign) => sign,
 ): Promise<RefundOwner> {
   const auth = account.getAuthProvider()
@@ -303,8 +303,8 @@ export async function syncSourcePxe(o: {
  */
 export async function frozenSourceSummary(o: {
   client: unknown
-  wallet: ObsidionWallet
-  account: ObsidionAccount
+  wallet: ZkMoneyWallet
+  account: ZkMoneyAccount
   tuple: OxideEnvTuple
   /** Read only once the portal is known frozen. */
   depositDescriptors: () => Promise<FrozenDepositDescriptor[]>
@@ -716,7 +716,7 @@ export async function createLocalMetadataMigrationSource(
   options: MetadataMigrationSourceOptions & {
     teeSigner: RegisteredTeeSigner
     /** The account on the source's rollup; on one rollup it is the destination's. */
-    sourceChain?: { wallet: ObsidionWallet; account: ObsidionAccount }
+    sourceChain?: { wallet: ZkMoneyWallet; account: ZkMoneyAccount }
     /** The source account's swept deposits on the source portal, read on the source rollup. */
     depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
     /** The source account's payment link escrows, registered in the source chain's wallet. */

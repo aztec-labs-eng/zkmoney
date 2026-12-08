@@ -55,7 +55,7 @@ import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   fetchWithdrawalIds,
-  type ObsidionWallet,
+  type ZkMoneyWallet,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
 } from "@zkmoney/sdk"
@@ -573,7 +573,7 @@ export function withdrawalStepper(
 }
 
 export interface WithdrawalTrackerDeps {
-  wallet: Service<Pick<ObsidionWallet, "node">>
+  wallet: Service<Pick<ZkMoneyWallet, "node">>
   store: Withdrawals
   operations: Pick<Operations, "live">
   /** The manifest's withdrawal rails; null where it has none. */

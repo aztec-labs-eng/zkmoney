@@ -47,7 +47,7 @@ import {
   TokenService,
   readOxideTokenImmutables,
 } from "../../../src/index.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import {
   awaitTeeRegistrationMessage,
@@ -340,7 +340,7 @@ export async function l1PortalDeposit(params: {
  */
 export async function l1DepositAndClaimPrivateBalance(params: {
   oxideStack: SandboxTeePortalStack
-  wallet: ObsidionWalletTest
+  wallet: ZkMoneyWalletTest
   recipient: AztecAddress
   amount: bigint
   sharedSecretFr: Fr
@@ -378,7 +378,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
  * `SpendMetadataResolver` wired against the same fixture keys. See {@link setupOxideTokenSandbox}.
  */
 export type OxideTokenSandbox = {
-  wallet: ObsidionWalletTest
+  wallet: ZkMoneyWalletTest
   node: AztecNode
   contractService: ContractService
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -673,7 +673,7 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
     })
   }
   // Deposit-privacy counterpart of the spend resolver: lazy deposit claims carry the
-  // recipient's address preimage + master nullifier hiding key (ObsidionAccounts derive
+  // recipient's address preimage + master nullifier hiding key (ZkMoneyAccounts derive
   // this themselves; Schnorr fixtures bind it from the test account data).
   const accountsByAddress = new Map(
     accounts.map((account) => [account.getAddress().toString(), account]),

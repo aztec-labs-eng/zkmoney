@@ -1,7 +1,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { type ContractService, DEFAULT_CONTRACTS } from "@zkmoney/contracts"
 
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { ZkMoneyWallet } from "../../wallet/ZkMoneyWallet.js"
 import { readPublicImmutable } from "../../utils/publicImmutable.js"
 
 export class ClaimFpcCatalogUnavailableError extends Error {
@@ -130,7 +130,7 @@ async function answering<T>(fpcAddress: string, step: () => Promise<T>): Promise
 
 /** Read through the node: a generation the PXE has never registered costs no class hash. */
 async function readConfig(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: ContractService,
   fpcAddress: string,
 ): Promise<ClaimFpcConfigFields> {
@@ -173,7 +173,7 @@ export async function bindClaimFpcCatalog(
 }
 
 export async function readClaimFpcIdentityCatalog(
-  wallet: ObsidionWallet,
+  wallet: ZkMoneyWallet,
   contractService: ContractService,
 ): Promise<ClaimFpcIdentityBinding[]> {
   const { address, meta } = await contractService

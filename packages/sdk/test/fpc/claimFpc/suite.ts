@@ -26,10 +26,10 @@ import {
   computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import type { ContractServiceFactory } from "../../../src/obsidion/ObsidionWallet.js"
-import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ContractServiceFactory } from "../../../src/wallet/ZkMoneyWallet.js"
+import type { ZkMoneyWalletTest } from "../../../src/wallet/ZkMoneyWalletTest.js"
+import type { ZkMoneyAccount } from "../../../src/wallet/alpha/account/ZkMoneyAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../../src/wallet/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { deployTestToken, mintTokensToPrivate } from "../../utils/index.js"
 import { setupTest } from "../../utils/helper.js"
 import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
@@ -59,13 +59,13 @@ export const MESSAGE_RAIL = "message-gated"
 export const MESSAGE_RAIL_ALT = "message-gated-alt"
 
 export type ClaimFpcSuite = {
-  wallet: ObsidionWalletTest
+  wallet: ZkMoneyWalletTest
   admin: BaseAccount
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   contractService: ContractService
   recipient: AztecAddress
   /** Registered and funded with tokens, no tx of its own yet. */
-  user: ObsidionAccount
+  user: ZkMoneyAccount
   userAuthProvider: EcdsaK256AlphaAuthProvider
   token: TestTokenContract
   paylinkArtifact: ContractArtifact
@@ -102,7 +102,7 @@ export async function setupClaimFpcSuite({
 
   const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
   s.userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-  s.user = await s.wallet.createObsidionAccount(Fr.random(), s.userAuthProvider)
+  s.user = await s.wallet.createZkMoneyAccount(Fr.random(), s.userAuthProvider)
 
   const deployed = await deployTestToken(
     s.wallet,
@@ -153,7 +153,7 @@ export async function setupClaimFpcSuite({
 }
 
 /** The message `authorize_intents` verifies for `account`. */
-export const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
+export const intentsAuthWitHash = (account: ZkMoneyAccount, intents: Fr[]) =>
   computeIntentsOnlyAuthWitHash(
     account.getAddress(),
     { chainId: account.getChainId(), version: account.getVersion() },
@@ -170,7 +170,7 @@ export function transferInteraction(from: AztecAddress, nonce: number, amount = 
 }
 
 export async function buildSponsoredTransfer(
-  account: ObsidionAccount,
+  account: ZkMoneyAccount,
   provider: EcdsaK256AlphaAuthProvider,
   nonce: number,
   amount = TRANSFER_AMOUNT,
@@ -222,7 +222,7 @@ export const ownContractService: ContractServiceFactory = (node, pxe) =>
 
 /** An account with no tx of its own, funded with tokens: what a first sponsored tx starts from. */
 export async function freshFundedUser(): Promise<{
-  account: ObsidionAccount
+  account: ZkMoneyAccount
   provider: EcdsaK256AlphaAuthProvider
   secret: Fr
 }> {
@@ -230,7 +230,7 @@ export async function freshFundedUser(): Promise<{
     new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
   )
   const secret = Fr.random()
-  const account = await s.wallet.createObsidionAccount(secret, provider)
+  const account = await s.wallet.createZkMoneyAccount(secret, provider)
   await mintTokensToPrivate(s.token, s.wallet, account.getAddress(), TRANSFER_AMOUNT * 100n, {
     from: s.admin.getAddress(),
     fee: { paymentMethod: s.sponsoredFeePaymentMethod },

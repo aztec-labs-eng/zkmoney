@@ -6,13 +6,13 @@ import {
   type Service,
   type Task,
 } from "@zkmoney/front-core/headless"
-import type { AccountRecordState, ObsidionAccount } from "@zkmoney/sdk"
+import type { AccountRecordState, ZkMoneyAccount } from "@zkmoney/sdk"
 
 /** How the account's L1 metadata record names it, read once a session for every reader. */
 export const metadataRecordStates = (
   query: QueryFactory,
-  account: Service<ObsidionAccount>,
-  read: (account: ObsidionAccount) => Promise<AccountRecordState>,
+  account: Service<ZkMoneyAccount>,
+  read: (account: ZkMoneyAccount) => Promise<AccountRecordState>,
 ): Query<[], AccountRecordState> => {
   const needs = { account }
   return query<[], AccountRecordState, typeof needs>("metadataRecordState", {
@@ -26,7 +26,7 @@ export const metadataRecordStates = (
  * made here, so the upgrade check reads its old versions in the background.
  */
 export function oldVersionsByRecord(deps: {
-  account: Service<ObsidionAccount>
+  account: Service<ZkMoneyAccount>
   record: Query<[], AccountRecordState>
   milestones: Pick<Milestones, "mark">
 }): Task {
