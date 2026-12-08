@@ -5,6 +5,7 @@
  */
 import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import {
+  derived,
   loadRecords,
   memoryStore,
   type OperationRecord,
@@ -142,6 +143,25 @@ function followPhone<S>(phone: ReadonlyStore<S | undefined>, on: (stage: S) => v
   const stop = phone.subscribe(emit)
   emit()
   return stop
+}
+
+/**
+ * When the credential was last written, ms: the end of the newest settled `issue`, or `openedAt`
+ * when none settled since. It moves only when an `issue` settles, so a Task that runs on it runs
+ * once per issue.
+ */
+export function issuedSince(
+  operations: ReadonlyStore<RecordSet<OperationRecord>>,
+  openedAt: number,
+): ReadonlyStore<number> {
+  return derived([operations], ({ records }) =>
+    Math.max(
+      openedAt,
+      ...records
+        .filter((r) => r.flow === CREDENTIAL_FLOW && r.state === "settled")
+        .map((r) => r.endedAt ?? 0),
+    ),
+  )
 }
 
 /** Reads the credential again each time an `issue` settles. Returns the stop. */

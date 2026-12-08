@@ -97,6 +97,16 @@
       }
     }
   },
+  "deposit_auth_contract": {
+    "dir": "vendor/oxide/noir-projects/deposit_auth_contract",
+    "upstream": "deposit_auth_contract",
+    "artifacts": {
+      "deposit_auth_contract-DepositAuth.json": {
+        "sha256": "c4c300f9e075fa9664055d7c5594548622869cfb6d2c96061b06fc4e5aaf22db",
+        "classId": "0x2d35a64aecf920c20cdce4795251c75cc9103d53c400e8d7f27faa2d1caa57b8"
+      }
+    }
+  },
   "eligibility": {
     "dir": "packages/contracts/circuits/eligibility",
     "source": "a72331bd367f9e47d7695236389f11d5f985be5d986256742161d1326c353124",

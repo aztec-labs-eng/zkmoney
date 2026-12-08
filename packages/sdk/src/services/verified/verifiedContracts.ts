@@ -6,10 +6,12 @@ import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   ensureContractRegisteredInPXE,
+  getDepositAuthArtifact,
   getZkPassportCredentialsArtifact,
 } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type { DepositAuthHandle } from "./depositAuthorization.js"
 
 /** Oxide's ZkPassportCredentials at `address`, registered in the wallet's PXE once. */
 export async function credentialsContract(
@@ -23,4 +25,19 @@ export async function credentialsContract(
     getZkPassportCredentialsArtifact,
   )
   return Contract.at(address, await getZkPassportCredentialsArtifact(), wallet)
+}
+
+/** Oxide's DepositAuth at `address`, registered in the wallet's PXE once. */
+export async function depositAuthContract(
+  wallet: ObsidionWallet,
+  address: AztecAddress,
+): Promise<DepositAuthHandle> {
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, getDepositAuthArtifact)
+  const { methods } = await Contract.at(address, await getDepositAuthArtifact(), wallet)
+  return {
+    methods: {
+      authorize: (...args) => methods.authorize!(...args),
+      get_limit: (...args) => methods.get_limit!(...args),
+    },
+  }
 }

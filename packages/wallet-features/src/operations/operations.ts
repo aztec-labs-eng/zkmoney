@@ -26,6 +26,7 @@ export type OperationFlow =
   | "savings"
   | "backup-move"
   | "credential"
+  | "authorize"
 
 /**
  * Whether the user stopped the flow before anything was sent, such as by closing the passkey

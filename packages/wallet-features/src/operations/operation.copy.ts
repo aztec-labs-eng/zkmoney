@@ -78,6 +78,12 @@ export default {
       failed: "Verification failed",
       busy: "Waiting for your verification to finish",
     },
+    // Proposed: a verified deposit address's authorization, run in the background.
+    "authorize": {
+      live: "Preparing",
+      failed: "Verified deposit address failed",
+      busy: "Waiting for your verified deposit address",
+    },
   },
   /** A failure's row text, after its summary. */
   failure: {

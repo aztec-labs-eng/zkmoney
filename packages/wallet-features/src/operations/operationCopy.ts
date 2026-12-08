@@ -131,6 +131,12 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "operation",
     ...failures(false),
   },
+  "authorize": {
+    ...flows.authorize,
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
 }
 
 export function flowCopy(flow: string): FlowCopy {

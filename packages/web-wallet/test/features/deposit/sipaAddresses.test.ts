@@ -1,5 +1,8 @@
 // @vitest-environment node
-/** A deposit address hand-out: a pooled address first, else a fresh derivation within its limit. */
+/**
+ * A deposit address hand-out: a pooled address first, else a fresh derivation within its limit.
+ * And the verified pool's fill, which only `verifiedFill` runs.
+ */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -12,6 +15,8 @@ import {
   openDatabase,
   type SipaBroadcast,
   type SipaDeposit,
+  type VerifiedAuthorization,
+  verifiedSipaSet,
 } from "@obsidion/front-core"
 import {
   createSipaAddresses,
@@ -28,7 +33,14 @@ const TUPLE = {
   forwardingTable: "0x00000000000000000000000000000000000000fb",
 } as OxideEnvTuple
 
-const record = (address: string, broadcast: SipaBroadcast): SipaDeposit => ({
+/** The verified factory on the same portal and table. */
+const VERIFIED_SET = verifiedSipaSet(TUPLE, {
+  sipaFactory: "0x00000000000000000000000000000000000000f5",
+  depositImplementation: "0x00000000000000000000000000000000000000c5",
+  forwardingTable: TUPLE.forwardingTable!,
+})
+
+const record = (address: string, broadcast?: SipaBroadcast): SipaDeposit => ({
   sipaAddress: address as Address,
   recipientL2Address: ACCOUNT,
   messageSecret: "0x1",
@@ -45,8 +57,25 @@ const record = (address: string, broadcast: SipaBroadcast): SipaDeposit => ({
     nonce: 1,
     deployment: sipaPoolDeployment(TUPLE),
   },
-  broadcast,
+  ...(broadcast && { broadcast }),
 })
+
+/** A verified pool address at its step: `ready` once a broadcast of its authorization landed. */
+const verified = (address: string, step: "publishing" | "ready"): SipaDeposit => {
+  const authorization: VerifiedAuthorization = {
+    operationId: `authorize_${address}`,
+    deadline: Math.floor(Date.now() / 1000) + 86_400,
+    maxAmount: "1000",
+    authorized: true,
+    log: { operationId: `log_${address}`, ...(step === "ready" && { landed: true as const }) },
+  }
+  const { slot } = record(address)
+  return {
+    ...record(address),
+    slot: { ...slot!, deployment: sipaPoolDeployment(VERIFIED_SET) },
+    verified: { authorizations: [authorization] },
+  }
+}
 
 const pooled = (address: string, state: SipaBroadcast["state"]) =>
   record(address, { kind: "pool", source: { type: "slot" }, state, createdAt: 1, failures: 0 })
@@ -81,11 +110,13 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
     throw NODE_DOWN
   })
   const wake = vi.fn(async () => {})
+  const wallet = { node: { getBlock }, networkId: "0xnet" } as never
+  const keys = { recipient: { toString: () => ACCOUNT } } as never
   const addresses = createSipaAddresses({
     page: testPage(undefined, defaultConfig, { tuple }),
     store,
-    wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
-    keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),
+    wallet: fixed("wallet", wallet),
+    keys: fixed("keys", keys),
     discovery: () => fixed("discovery", {} as never),
     identity: memoryStore({
       value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
@@ -95,8 +126,9 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
     railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
     wakeBroadcasts: () => {},
     wake,
+    verified: { set: async () => VERIFIED_SET },
   })
-  return { addresses, getBlock, wake }
+  return { addresses, getBlock, wake, wallet, keys }
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -144,6 +176,36 @@ describe("depositAddress", () => {
     expect(getBlock).not.toHaveBeenCalled()
   })
 
+  it("hands out on the verified rail only an address that takes deposits, and only once", async () => {
+    const ready = "0x00000000000000000000000000000000000000e1"
+    const { addresses, getBlock } = await addressesOver([
+      verified("0x00000000000000000000000000000000000000e2", "publishing"),
+      pooled("0x00000000000000000000000000000000000000e3", "landed"),
+      verified(ready, "ready"),
+    ])
+
+    const handed = await addresses.depositAddress("alice", { rail: "verified" })
+
+    expect(handed).toMatchObject({ name: "alice", source: "pool" })
+    expect(handed?.address.toLowerCase()).toBe(ready)
+    expect(await addresses.depositAddress("alice", { rail: "verified" })).toBeNull()
+    expect(getBlock).not.toHaveBeenCalled()
+  })
+
+  it("hands neither rail's pooled address out on the other", async () => {
+    const onVerified = await addressesOver([
+      verified("0x00000000000000000000000000000000000000f1", "ready"),
+    ])
+    // The main rail finds no pooled address, so it derives, and the node is down.
+    await expect(onVerified.addresses.depositAddress("alice")).rejects.toBe(NODE_DOWN)
+    expect(onVerified.getBlock).toHaveBeenCalledOnce()
+
+    const onMain = await addressesOver([
+      pooled("0x00000000000000000000000000000000000000f2", "landed"),
+    ])
+    expect(await onMain.addresses.depositAddress("alice", { rail: "verified" })).toBeNull()
+  })
+
   it("derives a fresh address below the limit, and reports the derivation's failure", async () => {
     const { addresses, getBlock } = await addressesOver([
       shown("0x00000000000000000000000000000000000000d3"),
@@ -155,5 +217,19 @@ describe("depositAddress", () => {
     )
     expect(onStage).toHaveBeenCalledWith("resolving")
     expect(getBlock).toHaveBeenCalledOnce()
+  })
+})
+
+describe("fillVerified", () => {
+  it("fills the verified pool as it stood at `since`: an address handed out after it holds its place", async () => {
+    const { addresses, wallet, keys } = await addressesOver([
+      verified("0x00000000000000000000000000000000000000e4", "ready"),
+    ])
+    const since = Date.now()
+    expect(await addresses.depositAddress("alice", { rail: "verified" })).not.toBeNull()
+
+    await expect(addresses.fillVerified(wallet, keys, since)).resolves.toBeUndefined()
+    // From a later `since` the pool is empty, so a fill derives, and the node is down.
+    await expect(addresses.fillVerified(wallet, keys, Date.now() + 1)).rejects.toBe(NODE_DOWN)
   })
 })
