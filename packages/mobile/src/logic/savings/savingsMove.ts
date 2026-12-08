@@ -7,7 +7,6 @@ import type {
   SavingsMoveProblem,
   SavingsMoveQuote,
 } from "@obsidion/mobile-engine/protocol"
-import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { dollars, feeDollars, maxAmount, signed } from "../amount/amount.ts"
 import { fill, sentences } from "../fill/fill.ts"
 import { decimalAmount } from "../pay/pay.ts"
@@ -52,7 +51,10 @@ export function amountHead(
   const vault = vaultName(quote)
   if (direction === "out") return { title, subtitle: fill(copy.from, { vault }) }
   const rate = vaultRate(quote, lines)
-  return { title, subtitle: rate ? fill(copy.earns, { rate, vault }) : fill(copy.intoUnrated, { vault }) }
+  return {
+    title,
+    subtitle: rate ? fill(copy.earns, { rate, vault }) : fill(copy.intoUnrated, { vault }),
+  }
 }
 
 /** What the source holds, under the figure. */
@@ -69,7 +71,10 @@ export function feeNote(direction: MoveDirection, max: boolean): string {
   return max ? copy.feeNote.inMax : copy.feeNote.onTop
 }
 
-/** A problem in words, as the web's move sheet says it, the vault switch it offers left out. */
+/**
+ * A problem in words, as the web's move sheet says it, the vault switch it offers left out. The
+ * public limit goes unnamed: its figure is core's, which the app doesn't bundle.
+ */
 export function problemWords(problem: SavingsMoveProblem, direction: MoveDirection): string {
   switch (problem.kind) {
     case "noTerms":
@@ -81,9 +86,11 @@ export function problemWords(problem: SavingsMoveProblem, direction: MoveDirecti
     case "feeOverspent":
       return fill(copy.problem.feeOverspent, { amount: debit(problem.amount) })
     case "limit":
-      return fill(copy.problem.limit[problem.limit], { limit: formatPublicLimit() })
+      return copy.problem.limit[problem.limit]
     case "price":
-      return problem.fee ? fill(copy.problem.fee, { fee: debit(problem.fee) }) : copy.problem.feeUnread
+      return problem.fee
+        ? fill(copy.problem.fee, { fee: debit(problem.fee) })
+        : copy.problem.feeUnread
   }
 }
 
@@ -206,12 +213,9 @@ export const reviewable = (ask: SavingsMoveAsk, quote: SavingsMoveQuote | undefi
  */
 export function moveFailureWords(
   failure: EngineFailure,
-  direction: MoveDirection,
-  reached: boolean,
-  general: string,
+  { direction, reached, general }: { direction: MoveDirection; reached: boolean; general: string },
 ): string {
-  if (reached) return copy.failure.reached
-  const limit = formatPublicLimit()
+  if (reached) return sentences(copy.failure.reached.title, copy.failure.reached.body)
   switch (failure.code) {
     case "move.quoteChanged":
       return copy.failure.quoteChanged
@@ -223,9 +227,9 @@ export function moveFailureWords(
     case "withdraw.overNetworkMax":
       return copy.failure.overNetwork
     case "withdraw.overPublicLimit":
-      return fill(copy.failure.overLimit, { limit })
+      return copy.failure.overLimit
     case "withdraw.limitUnvalued":
-      return fill(copy.failure.unvalued, { limit })
+      return copy.failure.unvalued
     case "tx.failed":
       return copy.failure.failed
     // The page went away before it answered: the move may still finish, as these words say.

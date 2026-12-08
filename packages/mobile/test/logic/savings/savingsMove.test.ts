@@ -1,0 +1,235 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { SavingsMoveQuote } from "@obsidion/mobile-engine/protocol"
+import {
+  amountHead,
+  availableText,
+  doneRows,
+  doneWords,
+  feeNote,
+  maxText,
+  moveAsk,
+  moveFailureWords,
+  moveRequest,
+  movingWords,
+  problemWords,
+  reviewable,
+  reviewHead,
+  reviewProblems,
+  reviewRows,
+} from "../../../src/logic/savings/savingsMove.ts"
+
+const usd = (dollars: number) => ({ atomic: String(Math.round(dollars * 1e6)), decimals: 6 })
+const SKY = {
+  id: "sky",
+  name: "Sky Savings Rate",
+  terms: {
+    provider: "Sky",
+    links: [
+      { label: "Terms of Use", url: "https://sky.money/terms" },
+      { label: "User Risks", url: "https://sky.money/risks" },
+    ],
+  },
+}
+const LINES = [{ id: "sky", terms: [], rateText: "4.75%" }] as never
+
+/** Paper's S2: $1,000 into Sky with an $0.84 fee on top. */
+const IN: SavingsMoveQuote = {
+  direction: "in",
+  vault: SKY,
+  available: usd(4820.15),
+  max: usd(4819.31),
+  feeOnTop: true,
+  price: { leaves: usd(1000.84), lands: usd(1000), fee: usd(0.84) },
+  problems: [],
+}
+/** Paper's S3: $500 out of Sky, its $0.62 fee off what lands. */
+const OUT: SavingsMoveQuote = {
+  direction: "out",
+  vault: { id: "sky", name: "Sky Savings Rate" },
+  available: usd(7800),
+  max: usd(7800),
+  feeOnTop: false,
+  price: { leaves: usd(500), lands: usd(499.38), fee: usd(0.62) },
+  problems: [],
+}
+
+test("the form asks the page for the typed figure, or MAX", () => {
+  assert.deepEqual(moveAsk("in", { amount: "1000", max: false }), {
+    direction: "in",
+    amount: "1000.00",
+  })
+  // A phone's decimal pad types a comma in some regions.
+  assert.deepEqual(moveAsk("in", { amount: "12,5", max: false }), {
+    direction: "in",
+    amount: "12.50",
+  })
+  assert.deepEqual(moveAsk("out", { amount: "", max: true }), {
+    direction: "out",
+    amount: "",
+    max: true,
+  })
+})
+
+test("the amount step names the vault: what it earns moving in, where it comes from moving out", () => {
+  assert.deepEqual(amountHead("in", IN, LINES), {
+    title: "Add to Savings",
+    subtitle: "Earns 4.75% a year in Sky Savings Rate",
+  })
+  assert.deepEqual(amountHead("in", IN), {
+    title: "Add to Savings",
+    subtitle: "Into Sky Savings Rate",
+  })
+  assert.deepEqual(amountHead("out", OUT, LINES), {
+    title: "Move to Wallet",
+    subtitle: "From Sky Savings Rate",
+  })
+  assert.deepEqual(amountHead("in", undefined), { title: "Add to Savings" })
+  assert.equal(availableText("in", IN), "Available in Wallet: $4,820.15")
+  assert.equal(availableText("out", OUT), "Available: $7,800.00")
+  assert.equal(maxText(IN), "4819.31")
+})
+
+test("the fee goes on top of a move in, except MAX, and comes off what lands moving out", () => {
+  assert.equal(
+    feeNote("in", false),
+    "The network fee is added on top. You'll see it before you confirm.",
+  )
+  assert.equal(feeNote("in", true), "The network fee comes off what lands in Savings.")
+  assert.equal(feeNote("out", false), "The network fee comes off what lands in your Wallet.")
+})
+
+test("each problem reads in the app's words, with the figures it names", () => {
+  const cases: [Parameters<typeof problemWords>[0], "in" | "out", string][] = [
+    [{ kind: "noTerms" }, "in", "Money can't move into this vault: its terms aren't available."],
+    [{ kind: "overVault" }, "out", "That's more than this vault holds."],
+    [{ kind: "overspent" }, "in", "That's more than your Wallet holds."],
+    [{ kind: "overspent" }, "out", "That's more than Savings holds."],
+    [
+      { kind: "feeOverspent", amount: usd(4821.004) },
+      "in",
+      "Your Wallet doesn't cover this plus the network fee ($4,821.01 in all).",
+    ],
+    [
+      { kind: "limit", limit: "public" },
+      "in",
+      "That's over zk.money's limit per move, fees included.",
+    ],
+    [{ kind: "limit", limit: "protocol" }, "out", "That's over the network's maximum per move."],
+    [{ kind: "price", fee: usd(2.5) }, "out", "This amount doesn't cover the network fee ($2.50)."],
+    [
+      { kind: "price" },
+      "in",
+      "The network fee can't be read right now. Check your connection and try again.",
+    ],
+  ]
+  for (const [problem, direction, words] of cases)
+    assert.equal(problemWords(problem, direction), words, problem.kind)
+})
+
+test("the review shows the shortfall and the price's error, else the first problem", () => {
+  const quote = {
+    ...IN,
+    problems: [{ kind: "limit", limit: "protocol" }, { kind: "overspent" }, { kind: "price" }],
+  } as SavingsMoveQuote
+  assert.deepEqual(reviewProblems(quote, "in"), [
+    "That's more than your Wallet holds.",
+    "The network fee can't be read right now. Check your connection and try again.",
+  ])
+  assert.deepEqual(
+    reviewProblems({ ...IN, problems: [{ kind: "limit", limit: "protocol" }] }, "in"),
+    ["That's over the network's maximum per move."],
+  )
+  assert.deepEqual(reviewProblems(IN, "in"), [])
+})
+
+test("the review signs each figure by its effect, and shows what lands as a credit", () => {
+  assert.deepEqual(reviewHead("in", IN, LINES), {
+    title: "Add $1,000.00 to Savings?",
+    subtitle: "Into Sky Savings Rate · 4.75% a year",
+  })
+  assert.deepEqual(reviewRows(IN, "in"), [
+    { label: "Amount", value: "-$1,000.00" },
+    { label: "Network fee", value: "-$0.84" },
+    { label: "Leaves Wallet", value: "-$1,000.84" },
+    { label: "Lands in Savings", value: "+$1,000.00", credit: true },
+    { label: "Arrives in", value: "About 40 min" },
+  ])
+  assert.deepEqual(reviewHead("out", OUT, LINES), {
+    title: "Move $500.00 to Wallet?",
+    subtitle: "From Sky Savings Rate",
+  })
+  assert.deepEqual(reviewRows(OUT, "out"), [
+    { label: "Leaves Savings", value: "-$500.00" },
+    { label: "Network fee", value: "-$0.62" },
+    { label: "Lands in Wallet", value: "+$499.38", credit: true },
+    { label: "Arrives in", value: "About 40 min" },
+  ])
+  assert.deepEqual(reviewRows({ ...IN, price: undefined }, "in"), [])
+})
+
+test("the move on its way names what left and what lands", () => {
+  assert.equal(movingWords(IN, "in"), "Adding $1,000.00 to Savings")
+  assert.equal(movingWords(OUT, "out"), "Moving $500.00 to Wallet")
+  assert.deepEqual(doneWords(OUT, "out"), {
+    title: "On its way to Wallet",
+    body: "Your $499.38 lands in about 40 min. You can spend it once it's in your Wallet.",
+  })
+  assert.deepEqual(doneRows(IN, "in"), [
+    { label: "Left Wallet", value: "-$1,000.84" },
+    { label: "Lands in Savings", value: "+$1,000.00", credit: true },
+  ])
+})
+
+test("a move in goes only with the vault's terms ticked, and names the vault it accepts", () => {
+  const ask = moveAsk("in", { amount: "1000", max: false })
+  assert.equal(moveRequest(ask, IN, false), undefined)
+  assert.deepEqual(moveRequest(ask, IN, true), { ...ask, direction: "in", terms: "sky" })
+  assert.equal(moveRequest(ask, { ...IN, vault: { id: "sky" } }, true), undefined)
+  const out = moveAsk("out", { amount: "500", max: false })
+  assert.deepEqual(moveRequest(out, OUT, false), { ...out, direction: "out" })
+})
+
+test("a move can't go unpriced, with a problem, or once the page offers only the other direction", () => {
+  const ask = moveAsk("in", { amount: "1000", max: false })
+  assert.equal(reviewable(ask, IN), true)
+  assert.equal(reviewable(moveAsk("in", { amount: "", max: false }), IN), false)
+  assert.equal(reviewable(moveAsk("in", { amount: "", max: true }), IN), true)
+  for (const quote of [
+    undefined,
+    { ...IN, price: undefined },
+    { ...IN, problems: [{ kind: "overspent" as const }] },
+    { ...IN, direction: "out" as const },
+  ]) {
+    assert.equal(reviewable(ask, quote), false)
+    assert.equal(moveRequest(ask, quote, true), undefined)
+  }
+})
+
+test("a failed move says whether money moved", () => {
+  const general = "Something went wrong."
+  const words = (code: string, direction: "in" | "out" = "in", reached = false) =>
+    moveFailureWords({ code } as never, { direction, reached, general })
+  assert.equal(
+    words("tx.failed", "in", true),
+    "Your move may have gone through. Check Activity before you try again.",
+  )
+  assert.equal(
+    words("move.quoteChanged"),
+    "The network fee went up since your review. Nothing moved. Check the new fee, then confirm again.",
+  )
+  assert.equal(words("move.exitOnly"), "This vault no longer takes money. Nothing moved.")
+  assert.equal(words("move.overspent", "out"), "That's more than Savings holds now. Nothing moved.")
+  assert.equal(
+    words("move.overNetworkLimit", "out"),
+    "That's over the network's maximum per move. Nothing moved.",
+  )
+  assert.equal(
+    words("withdraw.overPublicLimit"),
+    "That's over zk.money's limit per move, fees included. Nothing moved.",
+  )
+  assert.equal(words("tx.failed"), "The move didn't go through. Your money stays where it is.")
+  // The page went away before it answered: the general words say the move may still finish.
+  assert.equal(words("wallet.lost"), general)
+  assert.equal(words("invariant"), "Something went wrong. Nothing moved.")
+})

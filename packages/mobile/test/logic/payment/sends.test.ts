@@ -98,6 +98,17 @@ test("a confirmed send goes at once, and Wallet carries it once its passkey answ
   assert.equal(carried(sends.get()), true)
 })
 
+test("Wallet carries a move to or from Savings once its passkey answered, as it does a send", () => {
+  const { payment, sends, asked } = phone()
+  sends.pay({ method: "moveSavings", params: { direction: "in", amount: "1000.00", terms: "sky" } })
+  assert.deepEqual(asked, ["moveSavings"])
+  const move = { kind: "moveSavings", amount: "1000.00", move: "in", since: Date.now() } as const
+  payment.set({ ...move, step: "passkey" })
+  assert.equal(carried(sends.get()), undefined)
+  payment.set({ ...move, step: "proving" })
+  assert.equal(carried(sends.get()), true)
+})
+
 test("a send waits for the last payment to land and the app in front, then goes once", () => {
   const { payment, sends, asked, goTo } = phone()
   payment.set(LAST)

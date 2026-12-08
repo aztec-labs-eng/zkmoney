@@ -88,17 +88,23 @@ test("each EAS profile opens links on its own variant's apex and wallet host, ov
   }
 })
 
-/** The mandatory update check's settings when app.config.ts loads with `env`. */
-function appUpdate(env: Record<string, string>) {
+/** What app.config.ts gives the build in `extra` when it loads with `env`. */
+function extra(env: Record<string, string>) {
   const script =
-    'const { extra } = (await import("./app.config.ts")).default; console.log(JSON.stringify(extra.appUpdate))'
+    'const { extra } = (await import("./app.config.ts")).default; console.log(JSON.stringify(extra))'
   const out = execFileSync(
     process.execPath,
     ["--no-warnings", "--input-type=module", "-e", script],
     { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
   )
-  return JSON.parse(out) as { minimumVersionUrl: string; stores: { ios: string; android: string } }
+  return JSON.parse(out) as {
+    appUpdate: { minimumVersionUrl: string; stores: { ios: string; android: string } }
+    savingsMoves: boolean
+  }
 }
+
+/** The mandatory update check's settings when app.config.ts loads with `env`. */
+const appUpdate = (env: Record<string, string>) => extra(env).appUpdate
 
 test("each EAS profile checks its own tier's minimum and sends an update to its own app's store page", () => {
   const expected: Record<string, { api: string; package: string }> = {
@@ -116,6 +122,12 @@ test("each EAS profile checks its own tier's minimum and sends an update to its 
       name,
     )
   }
+})
+
+test("Add to Savings and Move to Wallet show on staging builds alone", () => {
+  const expected: Record<string, boolean> = { staging: true, production: false }
+  for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build))
+    assert.equal(extra(profile.env).savingsMoves, expected[name], name)
 })
 
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {

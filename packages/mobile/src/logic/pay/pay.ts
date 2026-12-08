@@ -184,7 +184,11 @@ export function afterPay(
 ): { outcome?: PayOutcome; failure?: EngineFailure } {
   // The user closed the passkey sheet: nothing was sent, and nothing needs saying.
   if (!reply.ok) return reply.failure.code === "aborted" ? {} : { failure: reply.failure }
-  if (request.method === "send" || request.method === "withdraw" || request.method === "moveSavings")
+  if (
+    request.method === "send" ||
+    request.method === "withdraw" ||
+    request.method === "moveSavings"
+  )
     return { outcome: { kind: "sent" } }
   const { url } = reply.value as { url: string }
   return { outcome: { kind: "link", url, asks: request.method === "createRequestLink" } }

@@ -8,7 +8,8 @@ import { versionCode } from "./plugins/androidRelease.js"
  * the apex and the wallet host whose links open the app (internal-docs/mobile/README.md, "Links").
  * `zkmoneyApi` is zkmoney-api on the variant's tier, which names the oldest build that may still
  * run, and `stores` are the variant's own pages that the Update screen opens (internal-docs/mobile/README.md,
- * "Mandatory updates").
+ * "Mandatory updates"). `savingsMoves` shows Add to Savings and Move to Wallet on the Savings page:
+ * staging builds only, until Théo turns them on for production.
  */
 export const VARIANTS = {
   staging: {
@@ -31,6 +32,7 @@ export const VARIANTS = {
       ios: "https://beta.itunes.apple.com/v1/app/6836748899",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile.staging",
     },
+    savingsMoves: true,
   },
   production: {
     icons: {
@@ -51,6 +53,7 @@ export const VARIANTS = {
       ios: "https://apps.apple.com/app/id6838345195",
       android: "https://play.google.com/store/apps/details?id=money.zk.mobile",
     },
+    savingsMoves: false,
   },
 }
 
@@ -58,8 +61,16 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { icons, bundleIdentifier, passkeyDomain, uploadCertificate, linkHosts, zkmoneyApi, stores } =
-  VARIANTS[variant as keyof typeof VARIANTS]
+const {
+  icons,
+  bundleIdentifier,
+  passkeyDomain,
+  uploadCertificate,
+  linkHosts,
+  zkmoneyApi,
+  stores,
+  savingsMoves,
+} = VARIANTS[variant as keyof typeof VARIANTS]
 const now = new Date()
 
 // The pages each host opens the app on, as its apple-app-site-association and Digital Asset Links
@@ -78,6 +89,7 @@ const config: ExpoConfig = {
     eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" },
     // Read through expo-constants (App.tsx, src/logic/appUpdate/appUpdate.ts).
     appUpdate: { minimumVersionUrl: `${zkmoneyApi}/v1/app/minimum-version`, stores },
+    savingsMoves,
   },
   version: "0.1.0",
   orientation: "portrait",

@@ -254,4 +254,8 @@ test("a reply ends as what was made, a failure, or nothing for a closed passkey 
     failure: { code: "tx.failed" },
   })
   assert.deepEqual(afterPay(send, { ok: false, failure: { code: "aborted" } }), {})
+  const move = { method: "moveSavings", params: { direction: "out", amount: "500.00" } } as const
+  assert.deepEqual(afterPay(move, { ok: true, value: { txHash: "0x1" } }), {
+    outcome: { kind: "sent" },
+  })
 })

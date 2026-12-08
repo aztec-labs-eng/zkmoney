@@ -1,0 +1,439 @@
+import type {
+  EngineFailure,
+  EngineSavingsLine,
+  SavingsMoveQuote,
+} from "@obsidion/mobile-engine/protocol"
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { AccessibilityInfo, Linking, StyleSheet, View } from "react-native"
+import {
+  Button,
+  CheckRow,
+  DetailRows,
+  Disc,
+  haptic,
+  NoteLine,
+  Sheet,
+  SheetHead,
+  size,
+  space,
+  Text,
+  usePalette,
+  type DetailItem,
+} from "@obsidion/mobile-ds"
+import { useSavingsMoveQuote } from "../../hooks/useSavingsMoveQuote"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { failureWords } from "../../logic/failure/failure"
+import { fill, sentences } from "../../logic/fill/fill"
+import { TERMS_URL } from "../../logic/legal/legal"
+import { shownAmount } from "../../logic/pay/pay"
+import { atNode, paymentSince, sheetBeat, type EnginePayment } from "../../logic/payment/payment"
+import type { Sends } from "../../logic/payment/sends"
+import {
+  amountHead,
+  availableText,
+  doneRows,
+  doneWords,
+  feeNote,
+  maxText,
+  moveAsk,
+  moveFailureWords,
+  moveRequest,
+  movingWords,
+  problemWords,
+  reviewable,
+  reviewHead,
+  reviewProblems,
+  reviewRows,
+  type MoveDirection,
+  type MoveForm,
+  type MoveRow,
+} from "../../logic/savings/savingsMove"
+import { copy } from "../../logic/savings/savingsMove.copy"
+import { AmountForm } from "../AmountForm/AmountForm"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { Held, Wait } from "../PaySheet/PaySheet"
+import { copy as payCopy } from "../PaySheet/PaySheet.copy"
+
+interface Props {
+  engine: EngineClient
+  direction: MoveDirection
+  /** The figure it opens with, as Try again on Wallet's notice gives it. */
+  amount?: string
+  /** Savings' vaults, whose rates the heads name. */
+  lines?: readonly EngineSavingsLine[]
+  /** No account is open: a form has nothing to move from. */
+  signedOut: boolean
+  hidden: boolean
+  /** iOS or Android ended the app's background time while the move ran. */
+  paused: boolean
+  sends: Sends
+  onClose(): void
+  /** The person confirmed the move, which the sheet now carries. */
+  onConfirmed?(): void
+}
+
+/**
+ * Add to Savings and Move to Wallet, after Paper's S2 and S3: the amount, priced by the page as it
+ * changes, then its review, with the vault's terms to accept on a move in, then the passkey, and
+ * the move on its way. The move goes through the pay sheet's queue (`Sends`), so it waits for the
+ * last payment and asks the passkey only with the app in front. A failure says whether money moved.
+ */
+export function SavingsMoveSheet({
+  engine,
+  direction,
+  amount = "",
+  lines,
+  signedOut,
+  hidden,
+  paused,
+  sends,
+  onClose,
+  onConfirmed,
+}: Props) {
+  const demo = !!engine.demo
+  const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
+  const sent = useSyncExternalStore(sends.subscribe, sends.get)
+  const mine = sent?.request.method === "moveSavings" ? sent : undefined
+  const went = mine?.step === "asked" ? mine : undefined
+  const waitingSince = mine && !went ? mine.confirmedAt : undefined
+  const { outcome, failure } = went?.result ?? {}
+  // A sheet shown again while its move runs opens on the review it was confirmed from.
+  const [form, setForm] = useState<MoveForm>(() =>
+    mine?.request.method === "moveSavings"
+      ? { amount: mine.request.params.amount, max: !!mine.request.params.max }
+      : { amount, max: false },
+  )
+  const [step, setStep] = useState<"amount" | "review">(mine ? "review" : "amount")
+  const [accepted, setAccepted] = useState(false)
+  /** The price the person confirmed, which the passkey's words and the move on its way show. */
+  const [reviewed, setReviewed] = useState<SavingsMoveQuote>()
+  /** The move as this ask last saw it, kept should iOS end the page, which empties its Stores. */
+  const [last, setLast] = useState<EnginePayment>()
+  const ask = moveAsk(direction, form)
+  const quoted = useSavingsMoveQuote(engine, ask)
+  const { quote } = quoted
+  const shown = quote ?? quoted.last
+  const priced = reviewed ?? shown
+  // MAX names the figure it moves, which the field shows and the move carries.
+  const maxFigure = form.max ? maxText(quote) : undefined
+  useEffect(() => {
+    if (maxFigure && maxFigure !== form.amount) setForm({ amount: maxFigure, max: true })
+  }, [maxFigure, form.amount])
+  const ours = went ? paymentSince(payment, went.at) : undefined
+  useEffect(() => {
+    if (ours) setLast(ours)
+  }, [ours])
+  // The page reads the price again after a refusal, so the review shows the new one.
+  const { retry } = quoted
+  useEffect(() => {
+    if (failure) retry()
+  }, [failure, retry])
+  const working = !!went && !went.result && !went.carried
+  const onItsWay = !!went && !failure && (outcome?.kind === "sent" || !!went.carried)
+  /** The network had the move's burn before it failed, so its money may have moved. */
+  const seen = ours ?? last
+  const reached = !!seen && atNode(seen)
+  // A form has nothing to move from.
+  useEffect(() => {
+    if (signedOut && !working && !onItsWay) onClose()
+  }, [signedOut, working, onItsWay, onClose])
+
+  const what = priced
+    ? movingWords(priced, direction)
+    : fill(copy.what[direction], { amount: shownAmount(form.amount) })
+  // A close in the frame the move went finds it gone, and the passkey needs the sheet.
+  const cancel = () => {
+    if (sends.cancel()) onClose()
+  }
+  const back = () => {
+    sends.clear()
+    setStep("amount")
+  }
+  const request = moveRequest(ask, quote, accepted)
+  const onConfirm = () => {
+    if (!request) return
+    setReviewed(quote)
+    onConfirmed?.()
+    sends.pay({ method: "moveSavings", params: request })
+  }
+
+  if (failure && reached) {
+    return (
+      <Sheet onClose={onClose}>
+        <Unsure failure={failure} reports={engine.reports} onClose={onClose} />
+      </Sheet>
+    )
+  }
+  if (onItsWay && priced) {
+    return (
+      <Sheet onClose={onClose}>
+        <OnItsWay quote={priced} direction={direction} onDone={onClose} />
+      </Sheet>
+    )
+  }
+  if (waitingSince !== undefined) {
+    return (
+      <Sheet onClose={cancel}>
+        {mine?.step === "held" ? (
+          <Held what={what} onSend={sends.sendAnyway} onCancel={cancel} />
+        ) : (
+          <Wait beat="landing" since={waitingSince} what={what} paused={false} demo={demo} />
+        )}
+      </Sheet>
+    )
+  }
+  if (went && (working || onItsWay)) {
+    return (
+      <Sheet>
+        <Wait
+          beat={sheetBeat(ours)}
+          since={ours?.since ?? went.at}
+          what={what}
+          paused={paused}
+          demo={demo}
+        />
+        <NoteLine icon="info" label={copy.lands[direction]} />
+      </Sheet>
+    )
+  }
+
+  if (step === "review" && shown) {
+    return (
+      <Sheet onClose={onClose}>
+        <Review
+          direction={direction}
+          quote={shown}
+          lines={lines}
+          accepted={accepted}
+          onAccept={setAccepted}
+          onBack={back}
+          onClose={onClose}
+          ready={!!request}
+          onConfirm={onConfirm}
+        >
+          {failure && (
+            <FailureMessage
+              failure={failure}
+              reports={engine.reports}
+              words={moveFailureWords(failure, {
+                direction,
+                reached: false,
+                general: fill(failureWords(failure, failureCopy), { tag: "" }),
+              })}
+            />
+          )}
+        </Review>
+      </Sheet>
+    )
+  }
+
+  const typed = form.max || ask.amount !== ""
+  const closed = !!quote && quote.direction !== direction
+  const [problem] = quote?.problems ?? []
+  const head = amountHead(direction, shown, lines)
+  const available = availableText(direction, shown)
+  const max = maxText(shown)
+  return (
+    <Sheet onClose={onClose}>
+      <AmountForm
+        title={head.title}
+        subtitle={head.subtitle}
+        onClose={onClose}
+        amount={form.max && max ? max : form.amount}
+        onAmount={(next) => setForm({ amount: next, max: false })}
+        available={{
+          text: hidden
+            ? fill(copy.available[direction], { amount: payCopy.hidden })
+            : available || fill(copy.available[direction], { amount: "…" }),
+          label: hidden
+            ? fill(copy.available[direction], { amount: payCopy.hiddenSpoken })
+            : undefined,
+        }}
+        action={
+          max ? { label: copy.max, onPress: () => setForm({ amount: max, max: true }) } : undefined
+        }
+        limit={
+          closed
+            ? copy.problem.closed
+            : typed && problem
+            ? problemWords(problem, direction)
+            : undefined
+        }
+        submit={copy.review}
+        ready={!closed && reviewable(ask, quote)}
+        onSubmit={() => setStep("review")}
+      >
+        <NoteLine icon="info" label={feeNote(direction, form.max)} />
+        {quoted.failure && (
+          <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={retry} />
+        )}
+      </AmountForm>
+    </Sheet>
+  )
+}
+
+/** The review: the move with its figure, its rows, the vault's terms on a move in, and confirm. */
+function Review({
+  direction,
+  quote,
+  lines,
+  accepted,
+  onAccept,
+  onBack,
+  onClose,
+  ready,
+  onConfirm,
+  children,
+}: {
+  direction: MoveDirection
+  quote: SavingsMoveQuote
+  lines?: readonly EngineSavingsLine[]
+  accepted: boolean
+  onAccept(accepted: boolean): void
+  onBack(): void
+  onClose(): void
+  /** The move can go: priced with no problem, and its terms ticked on a move in. */
+  ready: boolean
+  onConfirm(): void
+  /** What went wrong the last time it was confirmed. */
+  children?: ReactNode
+}) {
+  const { title, subtitle } = reviewHead(direction, quote, lines)
+  const terms = direction === "in" ? quote.vault?.terms : undefined
+  return (
+    <>
+      <SheetHead title={title} subtitle={subtitle} onBack={onBack} onClose={onClose} />
+      <Rows rows={reviewRows(quote, direction)} />
+      {terms && <Terms {...terms} accepted={accepted} onAccept={onAccept} />}
+      {reviewProblems(quote, direction).map((words) => (
+        <Text key={words} variant="caption" tone="bad">
+          {words}
+        </Text>
+      ))}
+      {children}
+      <Button title={copy.confirm[direction]} isDisabled={!ready} onPress={onConfirm} />
+    </>
+  )
+}
+
+/** A move's rows, with what lands in the credit color. */
+function Rows({ rows }: { rows: readonly MoveRow[] }) {
+  const items = rows.map(
+    ({ label, value, credit }): DetailItem =>
+      credit
+        ? {
+            label,
+            value: (
+              <Text variant="bodyMed" tone="good" align="right">
+                {value}
+              </Text>
+            ),
+            spoken: value,
+          }
+        : { label, value },
+  )
+  return <DetailRows rows={items} />
+}
+
+/** The box that accepts zk.money's terms and the vault provider's, each document a link. */
+function Terms({
+  provider,
+  links,
+  accepted,
+  onAccept,
+}: NonNullable<NonNullable<SavingsMoveQuote["vault"]>["terms"]> & {
+  accepted: boolean
+  onAccept(accepted: boolean): void
+}) {
+  return (
+    <CheckRow checked={accepted} onChange={onAccept} label={fill(copy.terms.spoken, { provider })}>
+      {copy.terms.lead}
+      <Link url={TERMS_URL}>{copy.terms.ours}</Link>
+      {fill(copy.terms.provider, { provider })}
+      {links.map(({ label, url }, i) => (
+        <Fragment key={url}>
+          {i === 0 ? "" : i === links.length - 1 ? copy.terms.and : ", "}
+          <Link url={url}>{label}</Link>
+        </Fragment>
+      ))}
+      {copy.terms.end}
+    </CheckRow>
+  )
+}
+
+/** A document inside the terms' words, which opens in the browser. */
+function Link({ url, children }: { url: string; children: string }) {
+  const { color } = usePalette()
+  return (
+    <Text
+      accessibilityRole="link"
+      style={{ color: color.action, textDecorationLine: "underline" }}
+      onPress={() => void Linking.openURL(url)}
+    >
+      {children}
+    </Text>
+  )
+}
+
+/** The move passed its passkey and is on its way: what left, and what lands. */
+function OnItsWay({
+  quote,
+  direction,
+  onDone,
+}: {
+  quote: SavingsMoveQuote
+  direction: MoveDirection
+  onDone(): void
+}) {
+  const { title, body } = doneWords(quote, direction)
+  // VoiceOver's focus was on the wait, which is gone.
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(sentences(title, body))
+    haptic("success")
+  }, [title, body])
+  return (
+    <>
+      <SheetHead
+        mark={<Disc icon="check" tone="good" size={size.waitMark} />}
+        title={title}
+        subtitle={body}
+        onClose={onDone}
+      />
+      <Rows rows={doneRows(quote, direction)} />
+      <Button title={copy.done.button} onPress={onDone} />
+    </>
+  )
+}
+
+/**
+ * The move failed after the network had its burn, so its money may have moved: Activity shows
+ * where it went. The sheet offers no Try again, which could move the money twice.
+ */
+function Unsure({
+  failure,
+  reports,
+  onClose,
+}: {
+  failure: EngineFailure
+  reports: EngineClient["reports"]
+  onClose(): void
+}) {
+  const { title, body } = copy.failure.reached
+  useEffect(() => {
+    haptic("failure")
+  }, [])
+  return (
+    <>
+      <SheetHead
+        mark={<Disc icon="alert" tone="warn" size={size.waitMark} />}
+        title={title}
+        onClose={onClose}
+      />
+      <FailureMessage failure={failure} reports={reports} words={body} style={styles.unsure} />
+      <Button title={copy.done.button} onPress={onClose} />
+    </>
+  )
+}
+
+const styles = StyleSheet.create({ unsure: { alignItems: "center", gap: space[8] } })

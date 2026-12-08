@@ -31,7 +31,11 @@ export function CheckRow({ checked, onChange, label, children }: CheckRowProps) 
         accessibilityState={{ checked }}
         hitSlop={space[8]}
         onPress={toggle}
-        style={({ pressed }) => [styles.box, checked && styles.checked, pressed && pressable.pressed]}
+        style={({ pressed }) => [
+          styles.box,
+          checked && styles.checked,
+          pressed && pressable.pressed,
+        ]}
       >
         {checked && <Icon name="check" size={BOX - space[8]} color={color.white} />}
       </Pressable>

@@ -1,12 +1,6 @@
 import type { ActivityItem, EngineDollars, EngineSavings } from "@obsidion/mobile-engine/protocol"
 import { dollars, type Figure } from "../amount/amount.ts"
 
-/**
- * Add to Savings and Move to Wallet show on the Savings page once the page can price and run a move
- * (MOB-130's next PR). Until then they stay hidden.
- */
-export const SAVINGS_MOVES = false
-
 /** A move between the wallet and Savings, as Activity lists it. */
 export type SavingsMove = Extract<ActivityItem, { kind: "savingsMove" }>
 

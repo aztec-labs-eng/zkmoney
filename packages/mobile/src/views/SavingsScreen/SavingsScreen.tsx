@@ -30,7 +30,6 @@ import { dollars } from "../../logic/amount/amount"
 import { fill } from "../../logic/fill/fill"
 import {
   earnedFigure,
-  SAVINGS_MOVES,
   savingsFigure,
   savingsMoves,
   type SavingsMove,
@@ -51,14 +50,15 @@ interface Props {
   onOpen(item: SavingsMove): void
   /** Opens Activity. */
   onViewAll(): void
-  /** Opens Add to Savings and Move to Wallet, which show while `SAVINGS_MOVES` is on. */
+  /** Opens Add to Savings and Move to Wallet, whose buttons show only on a build that offers them. */
   moves?: { onAdd(): void; onMoveOut(): void }
 }
 
 /**
  * Savings' tab, after Paper's S1: what Savings holds, its combined rate and what it earned, each
  * vault with its rate, its figure and its terms, and the newest moves between it and the wallet.
- * Adding money and moving it back come with the moves themselves (`SAVINGS_MOVES`).
+ * Add to Savings and Move to Wallet show where the build offers them (`savingsMoves`,
+ * app.config.ts).
  */
 export function SavingsScreen({
   savings,
@@ -95,7 +95,7 @@ export function SavingsScreen({
         }
         pager={pager}
       >
-        {SAVINGS_MOVES && moves && (
+        {moves && (
           <View style={styles.actions}>
             <View style={styles.action}>
               <Button icon="arrow-down-left-bold" title={copy.add} onPress={moves.onAdd} />

@@ -23,7 +23,10 @@ export type Send = {
       at: number
       /** What the page's reply left: an outcome, a failure to show, or the form as it was. */
       result?: ReturnType<typeof afterPay>
-      /** Wallet carries a send or a withdrawal: the pay sheet goes. */
+      /**
+       * Wallet carries a send, a withdrawal or a move to or from Savings: the pay sheet goes, and a
+       * move's sheet says it's on its way.
+       */
       carried?: true
     }
 )
@@ -41,6 +44,9 @@ export interface Sends {
   clear(): void
 }
 
+/** The payments Wallet carries once their passkey answered: the rest wait for the page's reply. */
+const CARRIED = new Set<PayRequest["method"]>(["send", "withdraw", "moveSavings"])
+
 /** Whether the passkey can ask now: the app is in front, with the pay sheet's payment on screen. */
 export interface AppFocus {
   inFront(): boolean
@@ -50,9 +56,9 @@ export interface AppFocus {
 /**
  * The pay sheet's payment, outside React (internal-docs/mobile/README.md). It waits until the last payment
  * ended and the passkey can ask, then asks the page and keeps what its reply left. Wallet carries a
- * send or a withdrawal once a payment of its kind that began since the ask passed its passkey, or
- * once the page replied that it sent it. The payment outlives its sheet until the next one opens:
- * a sheet that the claim sheet showed in place of shows it again.
+ * send, a withdrawal or a move once a payment of its kind that began since the ask passed its
+ * passkey, or once the page replied that it sent it. The payment outlives its sheet until the next
+ * one opens: a sheet that the claim sheet showed in place of shows it again.
  */
 export function followSends(
   engine: Pick<EngineClient, "payment" | "request" | "requestSigned" | "getState" | "subscribe">,
@@ -94,7 +100,7 @@ export function followSends(
   const follow = () => {
     if (current?.step === "asked") {
       const { request, at, carried } = current
-      if (carried || (request.method !== "send" && request.method !== "withdraw")) return
+      if (carried || !CARRIED.has(request.method)) return
       const ours = paymentSince(payment.get(), at)
       if (ours?.kind === request.method && onWallet(ours)) set({ ...current, carried: true })
       return

@@ -1,7 +1,7 @@
 export const copy = {
   /** Over the figure: Paper's S1. */
   label: "Savings",
-  /** Paper's S1 names; they show once the page can price and run a move (`SAVINGS_MOVES`). */
+  /** Paper's S1 names, on a build that offers the moves (`savingsMoves`, app.config.ts). */
   add: "Add to Savings",
   moveOut: "Move to Wallet",
   /** Over the yearly rate across the vaults, weighted by what each holds. */

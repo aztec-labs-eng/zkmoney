@@ -3,7 +3,7 @@ import type {
   SavingsMoveAsk,
   SavingsMoveQuote,
 } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import type { EngineClient } from "../logic/engineClient/engineClient"
 
 /** How long the form holds still before the page prices it, so a typed figure asks once. */
@@ -40,14 +40,10 @@ export function useSavingsMoveQuote(
       clearTimeout(timer)
     }
   }, [engine, key, attempt])
+  const retry = useCallback(() => {
+    setReply(undefined)
+    setAttempt((n) => n + 1)
+  }, [])
   const mine = reply?.key === key ? reply : undefined
-  return {
-    quote: mine?.quote,
-    last,
-    failure: mine?.failure,
-    retry: () => {
-      setReply(undefined)
-      setAttempt((n) => n + 1)
-    },
-  }
+  return { quote: mine?.quote, last, failure: mine?.failure, retry }
 }

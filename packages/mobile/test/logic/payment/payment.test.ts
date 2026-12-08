@@ -121,7 +121,11 @@ test("a pay sheet spends the balance less the payment the page still holds", () 
     assert.equal(spendable(balance, last)?.atomic, "75000000")
   const claim = at("proving", {}, { kind: "claimPaylink", amount: "25", since: NOW })
   const cancel = at("proving", {}, { kind: "cancelPaylink", amount: "25", since: NOW })
-  for (const last of [MINED, failed("sent"), claim, cancel, undefined])
+  // A move to Wallet brings money in; a move to Savings takes it out, as a send does.
+  const move = { kind: "moveSavings", amount: "25", since: NOW } as const
+  const toWallet = at("proving", {}, { ...move, move: "out" })
+  assert.equal(spendable(balance, at("proving", {}, { ...move, move: "in" }))?.atomic, "75000000")
+  for (const last of [MINED, failed("sent"), claim, cancel, toWallet, undefined])
     assert.deepEqual(spendable(balance, last), balance, last?.step ?? "none")
   assert.equal(spendable({ atomic: "10000000", decimals: 6 }, SENT)?.atomic, "0")
   assert.equal(spendable(undefined, SENT), undefined)
@@ -558,6 +562,15 @@ const op = (state: OperationView["state"], more: Partial<OperationView> = {}): O
 test("a payment follows the page's run until its Operation holds the transaction, then the Operation", () => {
   const sentAt = NOW - 1_000
   assert.equal(paymentOf(undefined, undefined, sentAt, NOW), undefined)
+  // A move to or from Savings keeps its direction.
+  const move: PaymentRun = {
+    ...RUN,
+    kind: "moveSavings",
+    flow: "savings",
+    tag: undefined,
+    move: "in",
+  }
+  assert.equal(paymentOf(move, undefined, sentAt, NOW)?.move, "in")
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
     operationId: "send-1",
