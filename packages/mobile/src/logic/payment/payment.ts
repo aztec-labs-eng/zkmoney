@@ -33,7 +33,7 @@ export const INCLUDED_WAIT_MS = 5 * 60_000
  * leaves no payment.
  */
 export type EnginePayment = {
-  /** The request that pays: a send to a name, a withdrawal, or a paylink. */
+  /** The request that pays: a send to a name, a withdrawal, a paylink, or a move to or from Savings. */
   kind: BusyWork
   /** Decimal text in whole tokens, as the request gave it. */
   amount: string
@@ -47,6 +47,8 @@ export type EnginePayment = {
   address?: string
   /** A paylink's address, once its flow names it. */
   url?: string
+  /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
+  move?: "in" | "out"
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
   /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
@@ -104,6 +106,7 @@ export function paymentOf(
     ...(run.requesterPin && { requesterPin: run.requesterPin }),
     ...(run.address && { address: run.address }),
     ...(run.url && { url: run.url }),
+    ...(run.move && { move: run.move }),
     ...(operation && { operationId: operation.operationId }),
   }
   const txHash = operation?.txHash
@@ -230,7 +233,9 @@ export const holdsNext = (payment: EnginePayment | undefined) =>
 
 /** A paylink's claim and its cancel bring money in. */
 const bringsIn = (payment: EnginePayment) =>
-  payment.kind === "claimPaylink" || payment.kind === "cancelPaylink"
+  payment.kind === "claimPaylink" ||
+  payment.kind === "cancelPaylink" ||
+  (payment.kind === "moveSavings" && payment.move === "out")
 
 /**
  * What the account can still pay: its balance, less the last payment while the page holds the next
@@ -365,9 +370,11 @@ export interface PaymentAbout {
   address?: string
   /** A paylink's claim, which brings money in from `tag`, its sender. */
   claim?: true
+  /** A move to or from Savings, and its direction once the payment names it. */
+  move?: { direction?: "in" | "out" }
 }
 
-type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "move">
 
 /**
  * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
@@ -383,6 +390,9 @@ const aboutOf = (payment: Payee & Pick<EnginePayment, "kind">): PaymentAbout => 
   ...(payment.tag && { tag: payment.tag }),
   ...(payment.address && { address: payment.address }),
   ...(payment.kind === "claimPaylink" && { claim: true }),
+  ...(payment.kind === "moveSavings" && {
+    move: payment.move ? { direction: payment.move } : {},
+  }),
 })
 
 /** What Wallet's notice says of the payment it carries, under Receive and Send. */

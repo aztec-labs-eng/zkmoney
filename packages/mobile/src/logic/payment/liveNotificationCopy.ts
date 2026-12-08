@@ -55,6 +55,8 @@ export function liveNotificationCopy(
         ? fill(copy.withdrawing, { amount, address: payee })
         : payment.kind === "createPaylink"
         ? fill(copy.creating, { amount })
+        : payment.kind === "moveSavings" && payment.move
+        ? copy.liveNotification.move[payment.move]
         : copy.liveNotification.title[payment.kind],
     subtitle: copy.beat[sheetBeat(payment)],
     kind: payment.kind,

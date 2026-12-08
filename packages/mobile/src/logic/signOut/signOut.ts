@@ -37,13 +37,15 @@ export interface LogOutStops {
   amount: string
   /** The payee's tag, without its @. */
   tag?: string
+  /** A move's direction: `in` to Savings, `out` to the wallet. */
+  move?: "in" | "out"
 }
 
 /**
  * The payment a log out would stop, which Log out names and waits for: a send, a withdrawal, a
- * paylink or a paylink's cancel the page still prepares, proves or sends. Once the node has it, it
- * goes on without the app. A payment the person queued behind it waits on its own sheet, which the
- * menu can't reach.
+ * paylink, a paylink's cancel or a move to or from Savings the page still prepares, proves or
+ * sends. Once the node has it, it goes on without the app. A payment the person queued behind it
+ * waits on its own sheet, which the menu can't reach.
  */
 export function stoppedByLogOut(payment: EnginePayment | undefined): LogOutStops | undefined {
   if (!payment || payment.kind === "claimPaylink") return undefined
@@ -53,6 +55,7 @@ export function stoppedByLogOut(payment: EnginePayment | undefined): LogOutStops
     kind: payment.kind,
     amount: shownAmount(payment.amount),
     ...(payment.tag && { tag: payment.tag }),
+    ...(payment.move && { move: payment.move }),
   }
 }
 
