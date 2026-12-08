@@ -103,13 +103,18 @@ export function offersOf(
   return [{ tag: "", kind: "request", title: fmt(copy.request, { amount }) }]
 }
 
-/** The row Enter takes. A send takes only the tag typed, never a suggestion or a look-alike. */
+/**
+ * The row Enter takes. A send, or a request that names someone, takes only the tag typed, never a
+ * suggestion or a look-alike. A request link names nobody, so a request also takes one.
+ */
 export function enterTarget<O extends Payee>(
   intent: PayIntent | undefined,
   offers: readonly O[],
 ): O | undefined {
   if (intent?.kind === "send") return offers.find((offer) => offer.tag === intent.tag)
-  return offers[0]
+  if (intent?.tag === undefined) return offers[0]
+  const { tag } = intent
+  return offers.find((offer) => offer.tag === tag || offer.tag === "")
 }
 
 /**

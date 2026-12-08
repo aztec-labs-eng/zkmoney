@@ -2,6 +2,7 @@ import type {
   ActivityItem,
   DepositToken,
   EngineContact,
+  EngineFailure,
   EngineReply,
   EngineL1Wallet,
 } from "@obsidion/mobile-engine/protocol"
@@ -54,6 +55,7 @@ import {
 } from "../../logic/withdraw/withdraw"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { ContactItem } from "../ContactItem/ContactItem"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as scanCopy } from "../ScanScreen/ScanScreen.copy"
 import { copy as searchCopy } from "./UniversalSearch.copy"
 import type { PayTo } from "../PaySheet/PaySheet"
@@ -180,7 +182,8 @@ export function UniversalSearch({
       ? l1Wallets
       : []
   const paylink = intent?.kind === "paylink" ? intent.amount : undefined
-  const tokens = useDepositTokens(engine, intent?.kind === "deposit")
+  const deposits = useDepositTokens(engine, intent?.kind === "deposit")
+  const { tokens } = deposits
   const typedToken = intent?.kind === "deposit" ? intent.token : undefined
   const toDeposit =
     typedToken && tokens ? searchTokens([...tokens], typedToken).slice(0, TOKENS_SHOWN) : []
@@ -263,7 +266,7 @@ export function UniversalSearch({
     >
       {offers.map((offer, index) => (
         <IntentRow
-          key={offer.tag}
+          key={`${offer.kind}:${offer.tag}`}
           announce={index === 0}
           icon={OFFER_ICONS[offer.kind]}
           title={offer.title}
@@ -303,6 +306,16 @@ export function UniversalSearch({
           onPress={() => deposit(token)}
         />
       ))}
+      {typedToken && deposits.failure && (
+        <ListRow size="large">
+          <FailureMessage
+            failure={deposits.failure}
+            reports={engine.reports}
+            onRetry={deposits.retry}
+            style={styles.failure}
+          />
+        </ListRow>
+      )}
       {scanned && <LinkRow next={scanned} onGo={go} />}
       {tagShown && (
         <IntentRow
@@ -372,23 +385,26 @@ export function UniversalSearch({
   )
 }
 
-/** Add money's tokens, read from the page once a typed deposit needs them. */
+/** Add money's tokens, read from the page once a typed deposit needs them, or why the read failed. */
 function useDepositTokens(
   engine: EngineClient,
   wanted: boolean,
-): readonly DepositToken[] | undefined {
+): { tokens?: readonly DepositToken[]; failure?: EngineFailure; retry(): void } {
   const [tokens, setTokens] = useState<DepositToken[]>()
+  const [failure, setFailure] = useState<EngineFailure>()
   useEffect(() => {
-    if (!wanted || tokens) return
+    if (!wanted || tokens || failure) return
     let current = true
     void engine.request("depositTokens", null).then((reply) => {
-      if (current && reply.ok) setTokens(reply.value)
+      if (!current) return
+      if (reply.ok) setTokens(reply.value)
+      else setFailure(reply.failure)
     })
     return () => {
       current = false
     }
-  }, [engine, wanted, tokens])
-  return tokens
+  }, [engine, wanted, tokens, failure])
+  return { tokens, failure, retry: () => setFailure(undefined) }
 }
 
 /** What a pasted link or code opens, once the scanner's reader has read it. */
@@ -613,4 +629,5 @@ const styles = StyleSheet.create({
   grid: { gap: space[8], padding: space[4] },
   gridRow: { flexDirection: "row", gap: space[8] },
   cell: { flex: 1 },
+  failure: { flex: 1 },
 })

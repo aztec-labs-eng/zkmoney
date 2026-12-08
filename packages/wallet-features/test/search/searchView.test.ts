@@ -93,6 +93,15 @@ describe("searchView", () => {
     expect(enterTarget(send(), offers)).toBeUndefined()
   })
 
+  it("lets Enter ask only the tag typed, or take a request link", () => {
+    const ask = { kind: "request" as const, amount: "10", tag: "ada" }
+    expect(enterTarget(ask, [{ tag: "adam" }, { tag: "ada" }])).toEqual({ tag: "ada" })
+    expect(enterTarget({ ...ask, tag: "ad" }, [{ tag: "adam" }])).toBeUndefined()
+    // A request link names nobody, so it stands whatever tag was typed.
+    expect(enterTarget(ask, [{ tag: "" }])).toEqual({ tag: "" })
+    expect(enterTarget({ kind: "request", amount: "10" }, [{ tag: "" }])).toEqual({ tag: "" })
+  })
+
   it("shows the registry's row for a found tag, and no result for a word it lacks", () => {
     const row = (query: string, matched: boolean, kind: "add-offer" | "not-found" | "none") =>
       registryRow({ query, intent: undefined, offered: false, matched, lookup: { kind } })
