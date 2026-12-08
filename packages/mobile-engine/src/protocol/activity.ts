@@ -58,7 +58,10 @@ export type ActivityItem = {
     }
   | {
       kind: "deposit"
-      /** The Ethereum wallet that funded it, once its transfer is read. */
+      /**
+       * The wallet that sent it, as the web names it: a bridge's depositor on the chain it left, else
+       * the sender of its funding transfer. Absent until its funding is read, never a bridge's relayer.
+       */
       from?: string
       /** The @tag it registered, which the web names its row by. */
       tag?: string
@@ -118,6 +121,11 @@ export type ActivityItem = {
 /** The account's activity, newest first. */
 export interface EngineActivity {
   items: ActivityItem[]
+  /**
+   * The ENS primary name of each Ethereum wallet the items name (a deposit's `from`, a withdrawal's
+   * `address`), by lowercase address. Absent until one is read.
+   */
+  ensNames?: Record<string, string>
   /** False until the page has read what it stored, so an empty list may not be empty yet. */
   complete: boolean
 }
