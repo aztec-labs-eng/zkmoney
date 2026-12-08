@@ -116,7 +116,7 @@ jobs:
       - name: Publish marketing
         run: .github/scripts/marketing-web-publish.sh "$TARGET"
 
-      # The hosting facts keep the site's first name (iac/websites/desktop-download-web.tf).
+      # The hosting facts name the site desktop-download-web, not its folder (iac/websites/desktop-download-web.tf).
       - name: Publish download and docs
         run: .github/scripts/static-sites-publish.sh "$TARGET" packages/docs desktop-download-web
 

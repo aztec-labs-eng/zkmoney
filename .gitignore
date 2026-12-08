@@ -99,12 +99,10 @@ res
 .context/
 
 # docs
-/docs/brainstorms
-/docs/plans
-/docs/superpowers/plans
-/docs/reviews
-/docs/futurework
-/docs/feedback
+/internal-docs/superpowers/plans
+/internal-docs/reviews
+/internal-docs/futurework
+/internal-docs/feedback
 
 # seed-{staging,prod}-secrets.sh key backups — NEVER commit (fresh private keys)
 *-secrets-backup-*.txt
