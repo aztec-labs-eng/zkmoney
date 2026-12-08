@@ -1,6 +1,11 @@
 import { Redirect } from "@docusaurus/router"
+import { rootRedirectPath } from "../docsHostRoot"
 
-/** The docs index is the home page, so `/` only leads there. */
+/**
+ * `/` holds no page of its own: it redirects by host. The build knows no host and renders the docs
+ * index's redirect.
+ */
 export default function Home() {
-  return <Redirect to="/docs" />
+  const hostname = typeof window === "undefined" ? "" : window.location.hostname
+  return <Redirect to={rootRedirectPath(hostname)} />
 }

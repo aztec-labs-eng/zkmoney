@@ -1,6 +1,6 @@
 # @obsidion/docs
 
-The product docs, served at **docs.zk.money** (on staging, `docs.staging.zk.money`), with the desktop wallet's download page among them. **download.zk.money** redirects there. A static [Docusaurus](https://docusaurus.io/) site, dark only, themed from `@obsidion/web-ds` tokens, with self-hosted Inter for the text and Sen for the brand.
+The product docs, served at **docs.zk.money** (on staging, `docs.staging.zk.money`), with the desktop wallet's download page among them. **download.zk.money** serves the same site, and its root opens the download page. A static [Docusaurus](https://docusaurus.io/) site, dark only, themed from `@obsidion/web-ds` tokens, with self-hosted Inter for the text and Sen for the brand.
 
 ```shell
 pnpm dev        # Docusaurus dev server, with draft FAQ entries
@@ -34,7 +34,7 @@ https://github.com/aztec-labs-eng/zkmoney/releases/latest/download/<asset-name>
 
 The docs live under `/docs`, and the Privacy Policy and Terms of Use at `/privacy-policy` and `/terms`, because the Privacy Policy's own text sends readers to `docs.zk.money/terms`.
 
-One deploy serves an environment's two hosts. Docusaurus writes one `index.html` per route, and CloudFront's viewer-request function maps a page path on the docs host to its file. Any other missing key, a hashed asset included, gets `not-found.html` with HTTP 404. `/` holds no page: the function redirects it to `/docs`, and `src/pages/index.tsx` does the same in the browser where no CDN is in front, such as `pnpm serve`. The download host serves nothing of its own: the function redirects its root to the docs host's `/docs/download`, and every other path to the same path there.
+One deploy serves an environment's two hosts, `docs` and `download`, with the same pages. Docusaurus writes one `index.html` per route, and CloudFront's viewer-request function maps a page path to its file and the docs host's root to `/docs/index.html`. Any other missing key, a hashed asset included, gets `not-found.html` with HTTP 404. `/` holds no page of its own. On a docs host the CDN serves the docs index there, so `src/docsHostRoot.ts` changes the address bar to `/docs` before the app hydrates. On every other host `src/pages/index.tsx` redirects in the browser: to `/docs/download` on a download host, and to `/docs` elsewhere.
 
 ## What the build writes
 

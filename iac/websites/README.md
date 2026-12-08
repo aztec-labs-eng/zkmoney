@@ -27,9 +27,7 @@ Auth is production-only; a staging plan proposes no auth resources. It serves th
 
 ## Download and docs
 
-`desktop-download-web.tf` hosts `packages/docs` on both tiers through `static-site`: `docs.<domain>` and `download.<domain>` share one bucket and distribution, under the tier's existing wildcard certificate. `function/desktop-download-web.js` serves the docs host: it redirects `/` to `/docs`, and maps a path ending in `/` to its `index.html` and a last segment without a `.` to its `/index.html`. Any missing key, a hashed asset included, serves `/not-found.html` with HTTP 404. The download host only redirects, with a 302 that drops the query string: its root to `https://docs.<domain>/docs/download`, and every other path to the same path on the docs host. This root owns the `download` and `docs` CNAMEs, which point at the distribution.
-
-A redirect target must be in the bucket before the function names it, so apply a function change after `Deploy Websites` has published the site it expects.
+`desktop-download-web.tf` hosts `packages/docs` on both tiers through `static-site`: `download.<domain>` and `docs.<domain>` share one bucket and distribution, under the tier's existing wildcard certificate. `function/desktop-download-web.js` maps the docs host's `/` to `/docs/index.html`, a path ending in `/` to its `index.html`, and a last segment without a `.` to its `/index.html`. Any missing key, a hashed asset included, serves `/not-found.html` with HTTP 404. This root owns the `download` and `docs` CNAMEs, which point at the distribution.
 
 ### Verify the live sites
 
@@ -37,14 +35,12 @@ Check the download and docs hosts after `Deploy Websites` publishes the site. Us
 
 ```sh
 Z=zk.money
-check() { curl -sS -D - "https://$1.$Z$2" | grep -a -i -E '^HTTP/|^location:|^cache-control:|<title>'; }
-check docs /                    # 302 to /docs
-check docs /docs                # 200, must-revalidate, the docs index's title
-check docs /docs/download       # 200, the download page's title
-check download /                # 302 to https://docs.$Z/docs/download
-check download /docs/desktop    # 302 to https://docs.$Z/docs/desktop
-check docs /no-such-page        # 404, the not-found page's title
-check docs /assets/x.js         # 404
+check() { curl -sS -D - "https://$1.$Z$2" | grep -a -i -E '^HTTP/|^cache-control:|<title>'; }
+check download /                # 200, must-revalidate, the download page's title
+check docs /                    # 200, the docs index's title
+check docs /docs/deposit        # 200, that doc's title
+check download /no-such-page    # 404, the not-found page's title
+check download /assets/x.js     # 404
 # For a real hashed asset from the page HTML, expect 200 and immutable cache headers.
 ```
 

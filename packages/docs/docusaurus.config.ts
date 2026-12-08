@@ -80,7 +80,7 @@ const config: Config = {
             "./src/css/custom.css",
           ],
         },
-        // `/` only redirects to the docs index (src/pages/index.tsx).
+        // `/` only redirects (src/pages/index.tsx).
         sitemap: { ignorePatterns: ["/search", "/"] },
       } satisfies Preset.Options,
     ],
@@ -110,6 +110,8 @@ const config: Config = {
         enclaveNetwork: target === "production" ? "mainnet" : "testnet",
       }),
   ],
+
+  clientModules: ["./src/docsHostRoot.ts"],
 
   themeConfig: {
     colorMode: { defaultMode: "dark", disableSwitch: true, respectPrefersColorScheme: false },
