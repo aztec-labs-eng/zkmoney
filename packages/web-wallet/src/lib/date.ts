@@ -9,3 +9,6 @@ function format(formatter: Intl.DateTimeFormat, iso: string): string {
 
 export const formatUtcDate = (iso: string) => format(UTC_DATE, iso)
 export const formatLocalDate = (iso: string) => format(LOCAL_DATE, iso)
+/** `Nov 30, 2026` for Unix `seconds`, in the device's time zone. */
+export const formatLocalDay = (seconds: number) =>
+  formatLocalDate(new Date(seconds * 1000).toISOString())
