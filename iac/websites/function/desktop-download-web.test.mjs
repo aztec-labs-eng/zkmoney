@@ -26,16 +26,11 @@ test("maps each docs request to the bucket key that holds its page", () => {
   }
 })
 
-test("redirects the root to the docs index", () => {
-  for (const host of ["docs.zk.money", "docs.staging.zk.money", "d111111abcdef8.cloudfront.net"]) {
-    const response = handle(host, "/")
-    assert.equal(response.statusCode, 302, host)
-    assert.equal(response.headers.location.value, "/docs", host)
-  }
-})
-
-test("redirects the download host to the tier's docs host", () => {
+test("redirects the root to the docs index and the download host to the tier's docs host", () => {
   for (const [host, uri, location] of [
+    ["docs.zk.money", "/", "/docs"],
+    ["docs.staging.zk.money", "/", "/docs"],
+    ["d111111abcdef8.cloudfront.net", "/", "/docs"],
     ["download.zk.money", "/", "https://docs.zk.money/docs/download"],
     ["download.staging.zk.money", "/", "https://docs.staging.zk.money/docs/download"],
     ["download.zk.money", "/docs/desktop", "https://docs.zk.money/docs/desktop"],
