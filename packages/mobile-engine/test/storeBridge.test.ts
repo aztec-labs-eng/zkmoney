@@ -42,6 +42,7 @@ function session() {
       claimPaylink: async () => ({ txHash: "0x3" }),
       cancelPaylink: async () => ({ txHash: "0x5" }),
       withdraw: async () => ({ txHash: "0x4" }),
+      moveSavings: async () => ({ txHash: "0x6" }),
     },
   }
   return { operations, paymentRun, bridged }

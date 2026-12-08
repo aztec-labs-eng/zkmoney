@@ -20,6 +20,7 @@ import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ReportRequests } from "./protocol/reports"
+import type { SavingsMoveRequests } from "./protocol/savingsMove"
 import type { ScanRequests } from "./protocol/scan"
 import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
@@ -38,6 +39,7 @@ export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
+export type * from "./protocol/savingsMove"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
 export type * from "./protocol/stores"
@@ -98,8 +100,10 @@ export type * from "./protocol/withdraw"
  * recovers a move an old version left unfinished (`recovery`). Next to each Savings rate, the
  * combined `rate`, the `offered` rate and each line's `rate`, it adds the rate as the web shows it
  * (`rateText`, `offeredText`).
+ * Version 34 adds a move between the wallet and Savings: `quoteSavingsMove`, the `moveSavings`
+ * payment, and a payment's `move`.
  */
-export type ProtocolVersion = 33
+export type ProtocolVersion = 34
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -200,6 +204,7 @@ export interface EngineRequests
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,
+    SavingsMoveRequests,
     ScanRequests,
     SignUpRequests,
     StoreRequests,

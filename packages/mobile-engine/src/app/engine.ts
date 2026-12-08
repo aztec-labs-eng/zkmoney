@@ -56,6 +56,8 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
   QueuedPayment,
+  SavingsMoveAsk,
+  SavingsMoveQuote,
   Sent,
   SignedInAccount,
   SignInStep,
@@ -128,6 +130,8 @@ export interface OpenedAccount extends Payments {
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
   /** What a withdrawal to an address costs, and whether the account sent there before. */
   quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
+  /** What a move between the wallet and Savings takes, lands and costs, and what stops it. */
+  quoteSavingsMove(ask: SavingsMoveAsk): Promise<SavingsMoveQuote>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /**
@@ -220,7 +224,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 33
+const PROTOCOL: ProtocolVersion = 34
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -564,8 +568,8 @@ export function createEngine(deps: EngineDeps): Engine {
       void bestEffort("unknown", held.queued.asked())
       const ready = takePrepared(kind, params)
       if (paying || (!ready && othersRunning(held))) throw new WalletError("operation.running")
-      type Paid = { amount: string; tag?: unknown; address?: unknown }
-      const { amount, tag: typed, address }: Paid = about?.(params) ?? (params as Paid)
+      type Paid = { amount: string; tag?: unknown; address?: unknown; move?: "in" | "out" }
+      const { amount, tag: typed, address, move }: Paid = about?.(params) ?? (params as Paid)
       const { requestId, requesterPin } = params as { requestId?: unknown; requesterPin?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
@@ -577,6 +581,7 @@ export function createEngine(deps: EngineDeps): Engine {
         ...(typeof requestId === "string" && requestId && { requestId }),
         ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
+        ...(move && { move }),
         ...(ready && { startedAt: ready.at }),
       })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
@@ -639,6 +644,7 @@ export function createEngine(deps: EngineDeps): Engine {
             }),
             cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
             withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
+            moveSavings: payment(held, "moveSavings", held.bridged.payments.moveSavings),
           },
         }
       )
@@ -954,6 +960,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))

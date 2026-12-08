@@ -473,6 +473,8 @@ export function createDemoEngineClient(
     closeLink: async () => null,
     readLinkAgain: async () => refuse("invariant", "the demo holds no paylink to read"),
     claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),
+    quoteSavingsMove: async () => refuse("invariant", "the demo holds no Savings"),
+    moveSavings: async () => refuse("invariant", "the demo holds no Savings"),
     // As the page's, it answers once the cancel is in a block: the money is back in the balance.
     async cancelPaylink({ id }) {
       const link = account().activity.items.find((item) => item.id === id)
