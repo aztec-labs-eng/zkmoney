@@ -263,6 +263,8 @@ export class FakeL1 {
     tx?: Hex
     /** The swept clone's arguments; zero when the test does not care. */
     clone?: CloneArgs
+    /** The credits of the parts the portal makes of the deposit, at inbox indexes from `index`. */
+    parts?: bigint[]
   }): { tx: Hex; key: Hex } {
     const tx = s.tx ?? this.tx()
     if (s.clone || !this.clones.has(lower(s.sipa)))
@@ -276,7 +278,6 @@ export class FakeL1 {
           implementation: zeroAddress,
         },
       )
-    const key = pad(toHex(0x5000n + s.index), { size: 32 })
     const at = { tx, block: s.block }
     for (const forger of s.alsoEmitted ?? [])
       this.emit(forger, SIPAAbi as Abi, "Sweep", { index: s.index, amount: s.credit }, at)
@@ -289,14 +290,19 @@ export class FakeL1 {
     )
     this.setBalance(s.sipa, s.token, this.balanceOf(s.sipa, s.token) - s.gross)
     this.emit(s.sipa, SIPAAbi as Abi, "Sweep", { index: s.index, amount: s.credit }, at)
-    this.emit(
-      s.portal,
-      OxidePortalEventsAbi as Abi,
-      "Deposit",
-      { recipientCommitment: s.commitment, amount: s.credit, key, index: s.index },
-      at,
-    )
-    return { tx, key }
+    const keys = (s.parts ?? [s.credit]).map((amount, i) => {
+      const index = s.index + BigInt(i)
+      const key = pad(toHex(0x5000n + index), { size: 32 })
+      this.emit(
+        s.portal,
+        OxidePortalEventsAbi as Abi,
+        "Deposit",
+        { recipientCommitment: s.commitment, amount, key, index },
+        at,
+      )
+      return key
+    })
+    return { tx, key: keys[0]! }
   }
 
   /** A reorg leaves `tx` out: its logs go. Balances are the test's to set. */

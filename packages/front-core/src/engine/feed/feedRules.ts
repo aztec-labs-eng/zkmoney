@@ -24,6 +24,7 @@ import {
   isAccountMoveSipa,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
+  sipaSweeps,
   type SIPADepositPhase,
   type SipaDeposit,
 } from "../deposits/sipaDeposits"
@@ -518,14 +519,15 @@ export function backupFee(
   if (fundingRecovery(record, rotations, deposit, ops)) return undefined
   const released = withdrawalAmounts(record)
   const sent = released.grossAtomic
-  // The claimed sweep keeps the credit's figures: money paid to the address later rewrites the
-  // record's own.
-  const sweep =
+  // The first claimed sweep keeps the credit's figures: money paid to the address later rewrites
+  // the record's own. Its latest part carries its fee.
+  const parts =
     record.phase === "done" && deposit && isAccountMoveSipa(deposit)
-      ? deposit.sweeps?.[0]
+      ? sipaSweeps(deposit.sweeps ?? [])[0]
       : undefined
-  if (sweep?.fee != null) {
-    const returned = BigInt(sweep.netAmount)
+  const sweep = parts?.at(-1)
+  if (parts && sweep?.fee != null) {
+    const returned = parts.reduce((sum, part) => sum + BigInt(part.netAmount), 0n)
     // Other money paid to the address before the sweep would read as returned.
     if (!released.feeKnown || returned + BigInt(sweep.fee) !== released.netAtomic) return undefined
     return { amount: sent - returned, hold: returned, returned: true }

@@ -47,6 +47,22 @@ describe("a deposit admits", () => {
   ])("%s", (_, route, amount, admitted) => {
     expect(depositAdmitted(rules, { terms, route }, held(amount))).toBe(admitted)
   })
+
+  // A sweep credited in two parts: 2 and 2, with its fee of 1 on the latest part.
+  const parts = [
+    { inboxIndex: "7", sweepTxHash: "0xsplit", credit: "2", fee: "0" },
+    { inboxIndex: "8", sweepTxHash: "0xsplit", credit: "2", fee: "1" },
+  ] as const
+  it.each([
+    ["claimed", { sweeps: parts.map(({ credit, ...p }) => ({ ...p, netAmount: credit })) }],
+    [
+      "seen and not yet claimed",
+      { pendingSweeps: parts.map(({ credit, ...p }) => ({ ...p, amount: credit })) },
+    ],
+  ])("a sweep credited in parts, %s, by all it took", (_, swept) => {
+    const deposit = { ...held(0n), ...swept } as SipaDeposit
+    expect(depositAdmitted(rules, { terms, route: "random" }, deposit)).toBe(true)
+  })
 })
 
 describe("a refund's entry", () => {

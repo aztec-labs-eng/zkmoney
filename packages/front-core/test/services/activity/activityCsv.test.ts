@@ -7,7 +7,11 @@ import { describe, expect, it } from "vitest"
 import { parseUnits, type Address } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
-import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
+import type {
+  SipaDeposit,
+  SIPAPendingSweep,
+  SIPASweep,
+} from "../../../src/engine/deposits/sipaDeposits"
 import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import {
@@ -414,6 +418,60 @@ describe("fees come from chain amounts only", () => {
     expect(row?.sent).toBeUndefined()
     expect(row?.fee).toBeUndefined()
   })
+
+  it("a sweep credited in parts is one row: it receives its gross, and what its parts did not credit is the fee", () => {
+    const part = { sweepTxHash: "0xsplit" as SIPASweep["sweepTxHash"] }
+    const row = only({
+      items: [
+        deposit({
+          inboxIndex: "9",
+          claimedInboxIndexes: ["7", "8", "9"],
+          sweeps: [
+            sweep("7", undefined, "9", part),
+            sweep("8", undefined, "5", part),
+            sweep("9", "20", "5", part),
+          ],
+        }),
+      ],
+    })
+    expect(row).toMatchObject({
+      received: { amount: "20", currency: "DAI" },
+      fee: { amount: "1", currency: "DAI" },
+      ethereumTxHash: "0xfund",
+    })
+  })
+
+  const part = { sweepTxHash: "0xsplit" as SIPASweep["sweepTxHash"] }
+  const unclaimed = (inboxIndex: string, net: string): SIPAPendingSweep => ({
+    ...part,
+    inboxIndex,
+    amount: parseUnits(net, 18).toString(),
+    messageKey: "0x01",
+    blockNumber: "1",
+  })
+  it.each([
+    ["latest", sweep("9", "20", "5", part), [unclaimed("7", "9"), unclaimed("8", "5")]],
+    ["earliest", sweep("7", undefined, "9", part), [unclaimed("8", "5"), unclaimed("9", "5")]],
+  ] as const)(
+    "a sweep credited in parts is left out until each part is claimed: its %s part claims first",
+    (_, claimed, pending) => {
+      const row = only({
+        items: [
+          deposit({
+            phase: "pendingClaim",
+            inboxIndex: "9",
+            claimedInboxIndexes: ["5", claimed.inboxIndex],
+            sweeps: [sweep("5", "10", "9.5"), claimed],
+            pendingSweeps: pending,
+          }),
+        ],
+      })
+      expect(row).toMatchObject({
+        received: { amount: "10", currency: "DAI" },
+        fee: { amount: "0.5", currency: "DAI" },
+      })
+    },
+  )
 
   it("a sweep whose gross was never read receives the net, with no fee", () => {
     const row = only({ items: [deposit({ sweeps: [sweep("7", undefined, "19")] })] })

@@ -11,7 +11,8 @@ import type { StoredRequest } from "../../engine/messaging/requests.js"
 type SipaFulfillmentRecord = Pick<
   SipaDeposit,
   "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "sweepTxHash"
->
+> &
+  Partial<Pick<SipaDeposit, "inboxIndex" | "sweeps" | "pendingSweeps">>
 
 type SipaFulfillmentRequest = Pick<StoredRequest, "direction" | "sipaAddress" | "amountAtomic">
 
