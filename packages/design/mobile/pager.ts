@@ -32,15 +32,11 @@ export function pageTarget(from: number, position: number, velocityX: number, co
 /** Where the pages stand for a finger at `position`: with it between the first and the last, and short of it past them. */
 export function rubberBand(position: number, count: number) {
   "worklet"
-  const last = count - 1
-  if (position < 0) return -stretch(-position)
-  if (position > last) return last + stretch(position - last)
-  return position
-}
-
-function stretch(over: number) {
-  "worklet"
-  return 1 - 1 / (over * STRETCH + 1)
+  // It calls no other worklet: a worklet's closure takes the ones it calls where it is defined, so a
+  // worklet defined further down would be missing on the UI thread.
+  const edge = Math.min(count - 1, Math.max(0, position))
+  const over = Math.abs(position - edge)
+  return edge + Math.sign(position - edge) * (1 - 1 / (over * STRETCH + 1))
 }
 
 /** How much of page `index` shows at `position`: all of it on its place, none a page away or more. */
