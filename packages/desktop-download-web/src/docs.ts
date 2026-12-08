@@ -12,7 +12,7 @@ export type DocPage = {
   nav: { group: string; label: string }
 }
 
-/** The FAQ's doc id. Its markdown is written from content/faq.json at build time (src/faqDoc.ts). */
+/** The FAQ's doc id. Its markdown is written from content/faq.json at build time (src/content.ts). */
 export const FAQ_DOC_ID = "faq"
 
 /** The sidebar group the "Download the desktop app" link opens. */
