@@ -11,15 +11,15 @@ import { useRef, type ReactNode } from "react"
 import { Animated, StyleSheet, useWindowDimensions } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { copy } from "./Sheet.copy"
-import { useSheetContentHeight } from "./sheetHeight"
+import { SHEET_TOP, useSheetContentHeight } from "./sheetHeight"
 import { SheetScroll } from "./sheetScroll"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
 
 /**
- * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A sheet
- * without `onClose` takes no swipe, back press or tap outside. Its head's back and close stay at its
- * top while the rest scrolls.
+ * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A swipe down,
+ * a back press and a tap outside close it, and a sheet without `onClose` takes none of them. Its
+ * head's back stays at its top while the rest scrolls.
  */
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
@@ -87,10 +87,10 @@ const HANDLE_ABOVE = 22
 
 /**
  * The drag handle with the room above it, over the content of a sheet that shows one. Without
- * Material's room below it, back and close can rise as close to it as they do on iOS.
+ * Material's room below it, back can rise as close to it as it does on iOS.
  */
 const DRAG_HANDLE = HANDLE_ABOVE + 4
 
 const styles = StyleSheet.create({
-  body: { gap: space[24], padding: space[16], paddingTop: space[24] },
+  body: { gap: space[24], padding: space[16], paddingTop: SHEET_TOP },
 })
