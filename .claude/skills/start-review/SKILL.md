@@ -18,8 +18,8 @@ what happens to each, and `/address-review` carries it out:
    `<repo_root>/.claude/review/team-rules.md`. Skipped when that file holds no
    rules (`grep -c '^- \*\*'` prints `0`).
 3. **guidelines** — the diff checked against
-   `<repo_root>/docs/conventions/wallet-architecture.md`, and on a refactor
-   branch also `<repo_root>/docs/proposals/web-wallet-refactor-preamble.md`.
+   `<repo_root>/internal-docs/conventions/wallet-architecture.md`, and on a refactor
+   branch also `<repo_root>/internal-docs/proposals/web-wallet-refactor-preamble.md`.
    Runs only when the diff touches `packages/web-wallet`, `wallet-features`,
    `front-core` or `passkey-web`:
    `grep -qE '^diff --git a/.* b/packages/(web-wallet|wallet-features|front-core|passkey-web)/' <diff>`.

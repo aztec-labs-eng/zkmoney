@@ -27,7 +27,7 @@ Auth is production-only; a staging plan proposes no auth resources. It serves th
 
 ## Download and docs
 
-`desktop-download-web.tf` hosts `packages/desktop-download-web` on both tiers through `static-site`: `download.<domain>` and `docs.<domain>` share one bucket and distribution, under the tier's existing wildcard certificate. `function/desktop-download-web.js` maps the docs host's `/` to `/docs/index.html`, a path ending in `/` to its `index.html`, and a last segment without a `.` to its `/index.html`. Any missing key, a hashed asset included, serves `/not-found.html` with HTTP 404. This root owns the `download` and `docs` CNAMEs, which point at the distribution.
+`desktop-download-web.tf` hosts `packages/docs` on both tiers through `static-site`: `download.<domain>` and `docs.<domain>` share one bucket and distribution, under the tier's existing wildcard certificate. `function/desktop-download-web.js` maps the docs host's `/` to `/docs/index.html`, a path ending in `/` to its `index.html`, and a last segment without a `.` to its `/index.html`. Any missing key, a hashed asset included, serves `/not-found.html` with HTTP 404. This root owns the `download` and `docs` CNAMEs, which point at the distribution.
 
 ### Verify the live sites
 

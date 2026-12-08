@@ -1,4 +1,4 @@
-// The one criterion for code migrated to the wallet's rules (docs/conventions/wallet-architecture.md):
+// The one criterion for code migrated to the wallet's rules (internal-docs/conventions/wallet-architecture.md):
 // ESLint rules plus the repo's Prettier format, reported by one `eslint` run. Each package passes the paths it has
 // migrated; a slice grows those lists and never weakens the rules.
 import { readFileSync } from "node:fs"
@@ -234,7 +234,7 @@ const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
 const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
 const WALL_CLOCK =
-  'Take the time from the `now` in deps or an argument, not Date.now, performance.now, new Date() or Date() (docs/conventions/wallet-architecture.md, "The engine").'
+  'Take the time from the `now` in deps or an argument, not Date.now, performance.now, new Date() or Date() (internal-docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
   "Keep ui/parts/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."

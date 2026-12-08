@@ -65,7 +65,7 @@ export function setTimingBenchFlag(on: boolean | (() => boolean) | undefined): v
 }
 
 /**
- * Reads the dedicated time-performance benchmark flag (docs/plans/2026-06-03-001):
+ * Reads the dedicated time-performance benchmark flag (internal-docs/plans/2026-06-03-001):
  *   1. the {@link setTimingBenchFlag} runtime override, when set
  *   2. process.env.OBSIDION_TX_TIMING_BENCH  (Node / tests)
  *

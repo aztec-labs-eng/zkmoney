@@ -189,7 +189,7 @@ To lift a minimum, delete its key (`aws ssm delete-parameter --name /obsidion/$E
 
 ### Send error reports to Sentry
 
-With `SENTRY_DSN` set, zkmoney-api sends each error report to Sentry and writes no `error_reports` row. Without it, reports stay in Postgres. [Error reports](../../docs/analytics/dashboards.md#sentry) lists what a report holds when it reaches Sentry.
+With `SENTRY_DSN` set, zkmoney-api sends each error report to Sentry and writes no `error_reports` row. Without it, reports stay in Postgres. [Error reports](../../internal-docs/analytics/dashboards.md#sentry) lists what a report holds when it reaches Sentry.
 
 Set Sentry up once, as an owner of the organization:
 
@@ -250,7 +250,7 @@ Apply the prod account root's Sentinel subscription removal before applying the 
 
 A new container service touches the package, the image recipe, Terraform, secrets and possibly the database. Use account-service and zkmoney-api as templates.
 
-1. **Package.** Create `packages/backend/<name>` with a `GET /health` route. Load secrets with `@obsidion/service-runtime/secrets` (`OBSIDION_SECRETS_SOURCE=aws`). Follow [package graph rules](../../docs/conventions/package-graph.md).
+1. **Package.** Create `packages/backend/<name>` with a `GET /health` route. Load secrets with `@obsidion/service-runtime/secrets` (`OBSIDION_SECRETS_SOURCE=aws`). Follow [package graph rules](../../internal-docs/conventions/package-graph.md).
 2. **Image.** Add an entry to [`packages/backend/images.json`](../../packages/backend/images.json): `dir`, `entry`, `kind` (`service` or `scheduled`), `maxBytes`, and `migrations` plus `migrationsDir` if it has a database.
 3. **Terraform.** In `iac/modules/app-tier/`:
    - Add `<name>.tf` using `../lib/ecs-service`. Pick an unused listener rule priority.
