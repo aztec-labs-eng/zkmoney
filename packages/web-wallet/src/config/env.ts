@@ -27,7 +27,7 @@ import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
-import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
+import { WalletError, type CardAuth, type PredicateScreeningConfig } from "@obsidion/front-core"
 import type { Chain } from "viem/chains"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
@@ -155,13 +155,25 @@ export type WebWalletConfig = {
 
 /** Where the card flows reach the card services. */
 export interface CardConfig {
+  /** The User-Provider Proxy (`/card/...`), or the dev server's mount of it. */
   cardholderApiUrl: string
-  cardVaultsUrl: string
   waitlistUrl: string
-  /** A card sandbox's services: the wallet names its caller with the sandbox header. */
-  sandbox: boolean
-  /** The control routes of a deployed card sandbox. Absent: the dev server's `/svc/card-control` mount. */
+  /**
+   * How the services know the caller. `sandbox`: a card sandbox takes the account address in a
+   * header. `session`: the real services take a session of the account's card auth key.
+   */
+  auth: CardAuth
+  /** The Card screen shows the Sandbox tools: a card sandbox, or a dev tier's provider simulator. */
+  tools: boolean
+  /**
+   * The services accept the fixed KYC proof `sandbox-proof` of a stand-in verifier, so the
+   * zkPassport step gives it. False: the build has no zkPassport step yet.
+   */
+  kycStandIn: boolean
+  /** The control routes of a deployed card sandbox or provider simulator. Absent: the dev server's `/svc/card-control` mount. */
   controlUrl?: string
+  /** The control routes ask for HTTP Basic: the provider simulator of a dev tier. The person types the credentials. */
+  controlBasic?: boolean
   /** The Aztec addresses that each card vault needs. Absent: the profile names none. */
   vault?: { registry: string; cardServiceAccount: string }
 }
@@ -508,40 +520,67 @@ function customDigest({ url, provenance }: { url: string; provenance: EndpointPr
 
 /**
  * The card program, behind the build flag `VITE_CARD_ENABLED` (off by default). The profile names its
- * three card services; a build with `VITE_CARD_SANDBOX=true` names a deployed card sandbox instead.
+ * card services; a build with `VITE_CARD_MODE` names deployed ones instead (`deployedCardServices`).
  */
 function cardConfig(
   env: Record<string, string | undefined>,
   boot: WalletProfileBoot,
 ): CardConfig | undefined {
   if (env.VITE_CARD_ENABLED !== "true") return undefined
-  const deployed = deployedCardSandbox(env)
+  const deployed = deployedCardServices(env)
   if (deployed) return deployed
-  const { cardholderApiUrl, cardVaultsUrl, waitlistUrl, cardSandbox, cardRegistry } = boot.version
+  const { cardholderApiUrl, waitlistUrl, cardSandbox, cardRegistry } = boot.version
   const { cardServiceAccount } = boot.version
-  if (!cardholderApiUrl || !cardVaultsUrl || !waitlistUrl) return undefined
+  if (!cardholderApiUrl || !waitlistUrl) return undefined
+  const sandbox = cardSandbox === true
   return {
     cardholderApiUrl: sameOrigin(cardholderApiUrl, "/svc/card"),
-    cardVaultsUrl: sameOrigin(cardVaultsUrl, "/svc/card-vaults"),
     waitlistUrl: sameOrigin(waitlistUrl, "/svc/waitlist"),
-    sandbox: cardSandbox === true,
+    auth: sandbox ? "sandbox" : "session",
+    tools: sandbox,
+    kycStandIn: sandbox,
     ...(cardRegistry &&
       cardServiceAccount && { vault: { registry: cardRegistry, cardServiceAccount } }),
   }
 }
 
 /**
- * A deployed card sandbox, which a playground build names by `VITE_CARD_SANDBOX=true` and the origin
- * of its cardholder API. The page calls it across origins, so the sandbox must allow the wallet's
- * origin. Its API also registers vaults, under `/card`, and it has no waitlist: a join there fails.
- * Mainnet refuses the setting, since the sandbox trusts the address a caller names.
+ * The card mode of a build that names deployed card services (`VITE_CARD_MODE`):
+ * - `sandbox`: a deployed card sandbox, which names the caller by the sandbox header and trusts
+ *   it. `VITE_CARD_SANDBOX=true` is the older name of this mode.
+ * - `dev-services`: the real card services of a dev tier, with a session of the card auth key,
+ *   the dev stand-in of the KYC verifier (proof `sandbox-proof`), and a provider simulator behind
+ *   HTTP Basic at `VITE_CARD_CONTROL_URL` for the Sandbox tools and the vault's public values.
+ * Absent: the profile's card services.
  */
-function deployedCardSandbox(env: Record<string, string | undefined>): CardConfig | undefined {
-  if (env.VITE_CARD_SANDBOX !== "true") return undefined
+export type CardMode = "sandbox" | "dev-services"
+
+export function cardModeOf(env: Record<string, string | undefined>): CardMode | undefined {
+  const mode = env.VITE_CARD_MODE || (env.VITE_CARD_SANDBOX === "true" ? "sandbox" : undefined)
+  if (mode === undefined) return undefined
+  if (mode !== "sandbox" && mode !== "dev-services")
+    throw new WalletError(
+      "config.invalid",
+      `VITE_CARD_MODE is "${mode}": it must be sandbox or dev-services`,
+    )
+  return mode
+}
+
+/**
+ * Deployed card services, which a playground build names by `VITE_CARD_MODE` and the origin of the
+ * services' API. The page calls them across origins, so they must allow the wallet's origin. Each
+ * mode trusts a stand-in that proves nothing (the sandbox header, or the fixed KYC proof), so
+ * mainnet refuses both. There is no waitlist: a join fails.
+ */
+export function deployedCardServices(
+  env: Record<string, string | undefined>,
+): CardConfig | undefined {
+  const mode = cardModeOf(env)
+  if (mode === undefined) return undefined
   if (resolveNetwork(env) === Network.MAINNET) {
     throw new WalletError(
       "config.invalid",
-      "VITE_CARD_SANDBOX=true names callers by the sandbox header — not valid on mainnet",
+      `VITE_CARD_MODE=${mode} trusts a card stand-in that proves nothing — not valid on mainnet`,
     )
   }
   const origin = (url: string | undefined) => (url ? new URL(url).origin : undefined)
@@ -550,12 +589,15 @@ function deployedCardSandbox(env: Record<string, string | undefined>): CardConfi
   const control = origin(env.VITE_CARD_CONTROL_URL)
   const registry = env.VITE_CARD_REGISTRY
   const cardServiceAccount = env.VITE_CARD_SERVICE_ACCOUNT
+  const services = mode === "dev-services"
   return {
     cardholderApiUrl: api,
-    cardVaultsUrl: `${api}/card`,
     waitlistUrl: api,
-    sandbox: true,
+    auth: services ? "session" : "sandbox",
+    tools: services ? control !== undefined : true,
+    kycStandIn: true,
     ...(control && { controlUrl: control }),
+    ...(services && control && { controlBasic: true }),
     ...(registry && cardServiceAccount && { vault: { registry, cardServiceAccount } }),
   }
 }

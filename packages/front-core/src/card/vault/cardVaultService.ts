@@ -14,15 +14,16 @@ import {
   type CardVault,
   type VaultBalances,
   type VaultCall,
-  type VaultGrant,
-  type VaultRegistrationJson,
+  addCardCall,
   addVaultToWallet,
+  cardKeyOf,
   cardVault,
   deployVaultCall,
   depositCall,
   readVaultBalances,
   registrationJson,
-  vaultCommitment,
+  sealVaultKeys,
+  vaultHasCard,
   vaultKeysOf,
   vaultRegistration,
   vaultSpendData,
@@ -31,9 +32,7 @@ import {
   withdrawalRequestCall,
 } from "@zkmoney-card/wallet"
 import { WalletError } from "../../engine/errors"
-
-/** The JSON a vault registration sends to the card service, and the commitment its grant names. */
-export type PreparedVaultRegistration = { json: VaultRegistrationJson; commitment: string }
+import type { SealedVaultKeys } from "../cardholderService"
 
 /**
  * What a send threads to the wallet: the caller's operation, and `onTxHash`, which saves the hash
@@ -42,45 +41,46 @@ export type PreparedVaultRegistration = { json: VaultRegistrationJson; commitmen
  */
 export type VaultSendAttempt = { operationId?: string; onTxHash?: TxHashCallback }
 
-/** The body of `POST /vaults` of the card service: the registration and its grant. */
-export type VaultRegistrationBody = VaultRegistrationJson & { grant: VaultGrant }
+/**
+ * The index of the account's card vault. The card program gives an account one vault: each card of
+ * the account, a replacement too, is a card of that vault (`add_card`).
+ */
+export const CARD_VAULT_INDEX = 0
 
 /**
- * The card vault of the person's account: a contract that holds the funds of one card. Every call
+ * The card vault of the person's account: a contract that holds the funds of its cards. Every call
  * runs in the account's entrypoint, so the vault sees the account as its cardholder.
  */
 export interface CardVaultService {
-  /** The vault of the card, with its keys registered in the wallet's PXE. Any device derives the same vault. */
-  vaultOf(cardId: string): Promise<CardVault>
+  /** The account's vault, with its keys registered in the wallet's PXE. Any device derives the same vault. */
+  vault(): Promise<CardVault>
   /** Whether the vault is deployed: its private initializer ran. */
   isDeployed(vault: CardVault): Promise<boolean>
   deploy(vault: CardVault, attempt?: VaultSendAttempt): Promise<{ txHash: string }>
+  /** Whether the vault holds the card's key (`cardKeyOf(cardId)`). */
+  hasCard(vault: CardVault, cardId: string): Promise<boolean>
+  /** Adds the card to the vault and makes it the active card. */
+  addCard(vault: CardVault, cardId: string, attempt?: VaultSendAttempt): Promise<{ txHash: string }>
+  /** The vault's registration JSON, sealed to the key store whose PEM public key is given. */
+  seal(vault: CardVault, keyStorePem: string): Promise<SealedVaultKeys>
   /** Moves `amount` token units from the primary balance into the vault, in one transaction. */
   deposit(vault: CardVault, amount: bigint, attempt?: VaultSendAttempt): Promise<{ txHash: string }>
   balances(vault: CardVault): Promise<VaultBalances>
   /**
-   * `blockNumber` is the request's block: `withdraw` takes it once `WITHDRAW_DELAY` seconds passed.
-   * `withdrawableAt` is that time in milliseconds since the Unix epoch, from the block's timestamp.
+   * `blockNumber` is the request's block. `withdrawableAt` is when `withdraw` may follow, in
+   * milliseconds since the Unix epoch: `WITHDRAW_DELAY` seconds after the block's timestamp. The
+   * vault counts its delay from the request's anchor block and window, so an early call fails and
+   * the person tries again.
    */
   requestWithdrawal(
     vault: CardVault,
     amount: bigint,
     attempt?: VaultSendAttempt,
   ): Promise<{ txHash: string; blockNumber: BlockNumber; withdrawableAt: number }>
-  /**
-   * The time of the latest block, in milliseconds since the Unix epoch. The vault checks the
-   * withdrawal delay against the time of the block that a transaction reads, and that is this block.
-   */
+  /** The time of the latest block, in milliseconds since the Unix epoch. */
   chainTime(): Promise<number>
-  /** Moves the requested amount from the vault to the primary balance. */
-  withdraw(
-    vault: CardVault,
-    requestBlockNumber: BlockNumber,
-    attempt?: VaultSendAttempt,
-  ): Promise<{ txHash: string }>
-  /** A registration with a new salt. The cardholder API grants its commitment. */
-  prepareRegistration(vault: CardVault): Promise<PreparedVaultRegistration>
-  registrationBody(prepared: PreparedVaultRegistration, grant: VaultGrant): VaultRegistrationBody
+  /** Moves the requested amount from the vault to the primary balance. The vault keeps the request. */
+  withdraw(vault: CardVault, attempt?: VaultSendAttempt): Promise<{ txHash: string }>
 }
 
 export interface CardVaultDeps {
@@ -90,8 +90,6 @@ export interface CardVaultDeps {
   tokenService: TokenService
   /** The wallet master secret, which the passkey PRF gives on every device of the person. */
   masterSecretKey(): Promise<Fr>
-  /** The record element of a card (`hashReapCard` for a Reap card). */
-  cardOf(cardId: string): Promise<bigint>
   /** The signer registry of the card deployment. */
   registry: AztecAddress
   /** The card service's account. With it, the PXE finds the notes it sends the vault before their first handshake. */
@@ -156,13 +154,13 @@ export function createCardVaultService(deps: CardVaultDeps): CardVaultService {
   }
 
   return {
-    async vaultOf(cardId) {
+    async vault() {
       const accountSecretKey = deriveAccountSecretKey(await deps.masterSecretKey())
       const token = (await tokenService.getTokenContract()).address
       const vault = await cardVault(
         wallet,
-        { cardholder: from, card: await deps.cardOf(cardId), token, registry: deps.registry },
-        await vaultKeysOf(accountSecretKey, cardId),
+        { cardholder: from, token, registry: deps.registry },
+        await vaultKeysOf(accountSecretKey, CARD_VAULT_INDEX),
       )
       await addVaultToWallet(wallet, vault, deps.cardService)
       return vault
@@ -182,6 +180,22 @@ export function createCardVaultService(deps: CardVaultDeps): CardVaultService {
         ...attempt,
       })
       return { txHash: receipt.txHash.toString() }
+    },
+
+    hasCard: async (vault, cardId) => vaultHasCard(vault, await cardKeyOf(cardId)),
+
+    async addCard(vault, cardId, attempt) {
+      const receipt = await sendPlain(addCardCall(vault, await cardKeyOf(cardId)), attempt)
+      return { txHash: receipt.txHash.toString() }
+    },
+
+    async seal(vault, keyStorePem) {
+      const json = registrationJson(await vaultRegistration(vault))
+      return sealVaultKeys(
+        keyStorePem,
+        vault.instance.address.toString(),
+        new TextEncoder().encode(JSON.stringify(json)),
+      )
     },
 
     async deposit(vault, amount, attempt) {
@@ -205,17 +219,6 @@ export function createCardVaultService(deps: CardVaultDeps): CardVaultService {
 
     chainTime: () => blockTime("latest"),
 
-    withdraw: (vault, requestBlockNumber, attempt) =>
-      sendMovingTokens(vault, withdrawalCall(vault, requestBlockNumber), attempt),
-
-    async prepareRegistration(vault) {
-      const registration = await vaultRegistration(vault)
-      return {
-        json: registrationJson(registration),
-        commitment: await vaultCommitment(vault.instance.address.toString(), registration.salt),
-      }
-    },
-
-    registrationBody: ({ json }, grant) => ({ ...json, grant }),
+    withdraw: (vault, attempt) => sendMovingTokens(vault, withdrawalCall(vault), attempt),
   }
 }

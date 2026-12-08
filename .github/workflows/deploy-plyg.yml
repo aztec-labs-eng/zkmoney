@@ -42,15 +42,20 @@ on:
         type: boolean
         default: true
       card_enabled:
-        description: "Card flows against a card sandbox (needs card_api_url)"
+        description: "Card flows against deployed card services (needs card_api_url)"
         type: boolean
         default: false
+      card_mode:
+        description: "sandbox: a card sandbox. dev-services: the real dev services, with a provider simulator at card_control_url"
+        type: choice
+        options: [sandbox, dev-services]
+        default: sandbox
       card_api_url:
-        description: "Origin of the card sandbox's cardholder API"
+        description: "Origin of the card sandbox's API, or of the dev services' user proxy"
         required: false
         type: string
       card_control_url:
-        description: "Origin of the card sandbox's control routes"
+        description: "Origin of the card sandbox's control routes, or of the provider simulator"
         required: false
         type: string
       card_registry:
@@ -80,6 +85,7 @@ jobs:
       backend: ${{ inputs.backend }}
       web_wallet: ${{ inputs.web_wallet }}
       card_enabled: ${{ inputs.card_enabled }}
+      card_mode: ${{ inputs.card_mode }}
       card_api_url: ${{ inputs.card_api_url }}
       card_control_url: ${{ inputs.card_control_url }}
       card_registry: ${{ inputs.card_registry }}

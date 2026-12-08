@@ -38,7 +38,6 @@ describe("openCard", () => {
       lock: unused,
       unlock: unused,
       replace: unused,
-      vaultGrant: unused,
       registerVault: unused,
     }
     const vaults: CardVaults = { read: unused, setUp: unused, deposit: unused, withdraw: unused }

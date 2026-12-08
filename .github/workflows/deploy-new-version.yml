@@ -59,11 +59,15 @@ on:
         required: false
         type: boolean
         default: false
-      # A playground wallet's card sandbox (build_wallet_bundle.sh); no other target reads these.
+      # A playground wallet's card services (build_wallet_bundle.sh); no other target reads these.
       card_enabled:
         required: false
         type: boolean
         default: false
+      card_mode:
+        required: false
+        type: string
+        default: sandbox
       card_api_url:
         required: false
         type: string
@@ -350,6 +354,7 @@ jobs:
           VITE_APP_VERSION: ${{ github.sha }}
           # A playground wallet's card sandbox; build_wallet_bundle.sh bakes it for playground alone.
           PLYG_CARD_ENABLED: ${{ inputs.card_enabled }}
+          PLYG_CARD_MODE: ${{ inputs.card_mode }}
           PLYG_CARD_API_URL: ${{ inputs.card_api_url }}
           PLYG_CARD_CONTROL_URL: ${{ inputs.card_control_url }}
           PLYG_CARD_REGISTRY: ${{ inputs.card_registry }}

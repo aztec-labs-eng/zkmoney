@@ -219,13 +219,7 @@ export function demoCard(state: DemoCardState, { now }: { now: () => number }): 
       update(cardId, { status: "cancelled" })
       return cardholder.issueCard()
     },
-    vaultGrant: async (cardId, commitment) => ({
-      cardId,
-      commitment,
-      expiresAt: now() + 270_000,
-      signature: "0x00",
-    }),
-    registerVault: async () => "added",
+    registerVault: async () => {},
   }
 
   const ports: CardPorts = {

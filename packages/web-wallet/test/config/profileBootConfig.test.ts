@@ -10,7 +10,11 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "../../src/config/endpointOverrides"
-import { resolveBootConfig, type RuntimeEndpoints } from "../../src/config/env"
+import {
+  deployedCardServices,
+  resolveBootConfig,
+  type RuntimeEndpoints,
+} from "../../src/config/env"
 import { analyticsUrl } from "../../src/lib/analytics"
 import { F32, PORTAL, sandboxProfile, testnetProfile } from "../fixtures/sandboxProfile"
 
@@ -187,9 +191,10 @@ describe("profile mode", () => {
       // A loopback service goes through its dev-server mount; any other stays as the profile says.
       {
         cardholderApiUrl: "/svc/card",
-        cardVaultsUrl: "/svc/card-vaults",
         waitlistUrl: "https://waitlist.example",
-        sandbox: true,
+        auth: "sandbox",
+        tools: true,
+        kycStandIn: true,
       },
     ],
   ])("shows the card program only when %s", async (_, flag, services, card) => {
@@ -212,9 +217,10 @@ describe("profile mode", () => {
       (await boot({ ...PROFILE_ENV, ...env }, serve(sandboxProfile()))).config.card
     const deployed = {
       cardholderApiUrl: "https://card-api.example",
-      cardVaultsUrl: "https://card-api.example/card",
       waitlistUrl: "https://card-api.example",
-      sandbox: true,
+      auth: "sandbox",
+      tools: true,
+      kycStandIn: true,
       controlUrl: "https://card-control.example",
     }
     expect(await cardOf(sandbox)).toEqual(deployed)
@@ -230,6 +236,45 @@ describe("profile mode", () => {
     expect(await cardOf({ ...sandbox, VITE_CARD_SANDBOX: "" })).toBeUndefined()
     expect(await cardOf({ ...sandbox, VITE_CARD_ENABLED: "" })).toBeUndefined()
     expect(await cardOf({ ...sandbox, VITE_CARD_API_URL: "" })).toBeUndefined()
+    // VITE_CARD_MODE=sandbox is the same mode.
+    expect(await cardOf({ ...sandbox, VITE_CARD_SANDBOX: "", VITE_CARD_MODE: "sandbox" })).toEqual(
+      deployed,
+    )
+  })
+
+  it("names the real dev services, with a session and the provider simulator behind HTTP Basic", async () => {
+    const services = {
+      VITE_CARD_ENABLED: "true",
+      VITE_CARD_MODE: "dev-services",
+      VITE_CARD_API_URL: "https://card-api.dev.example/",
+      VITE_CARD_CONTROL_URL: "https://card-sim.dev.example",
+      VITE_CARD_REGISTRY: `0x${"1".repeat(64)}`,
+      VITE_CARD_SERVICE_ACCOUNT: `0x${"2".repeat(64)}`,
+    }
+    const cardOf = async (env: Record<string, string>) =>
+      (await boot({ ...PROFILE_ENV, ...env }, serve(sandboxProfile()))).config.card
+    expect(await cardOf(services)).toEqual({
+      cardholderApiUrl: "https://card-api.dev.example",
+      waitlistUrl: "https://card-api.dev.example",
+      auth: "session",
+      tools: true,
+      kycStandIn: true,
+      controlUrl: "https://card-sim.dev.example",
+      controlBasic: true,
+      vault: { registry: services.VITE_CARD_REGISTRY, cardServiceAccount: services.VITE_CARD_SERVICE_ACCOUNT },
+    })
+    // Without a simulator there are no Sandbox tools, and the vault setup cannot read its L2 values.
+    expect(await cardOf({ ...services, VITE_CARD_CONTROL_URL: "" })).toMatchObject({
+      auth: "session",
+      tools: false,
+    })
+    await expect(cardOf({ ...services, VITE_CARD_MODE: "production" })).rejects.toThrow(
+      /VITE_CARD_MODE/,
+    )
+    for (const mode of ["sandbox", "dev-services"])
+      expect(() =>
+        deployedCardServices({ ...services, VITE_CARD_MODE: mode, VITE_NETWORK: "mainnet" }),
+      ).toThrow(/not valid on mainnet/)
   })
 
   it("gives the card vault addresses only when the profile names both", async () => {

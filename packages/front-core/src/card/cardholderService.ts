@@ -70,21 +70,38 @@ export interface CardTransactionPage {
   next?: string
 }
 
-/** The cardholder API's signed permission to register the vault with `commitment` for `cardId`. */
-export interface VaultGrant {
-  cardId: string
-  commitment: string
-  /** Milliseconds since the Unix epoch. */
-  expiresAt: number
-  signature: string
+/**
+ * The vault keys sealed to the key store of the card service's Vault Manager, each part base64: the
+ * envelope of `sealVaultKeys` of `@zkmoney-card/wallet`. Only the Vault Manager opens it.
+ */
+export interface SealedVaultKeys {
+  kmsKeyId: string
+  wrappedDataKey: string
+  nonce: string
+  ciphertext: string
 }
 
-/** The body of a vault registration with the card service: the vault instance and its privacy keys. */
-export interface VaultRegistration {
-  instance: string
-  privacyKeys: Record<string, string>
-  cardholder: string
-  salt: string
+/**
+ * The link of a card to its vault. The first registration of a vault carries its keys; a later card
+ * of the same vault (a replacement) sends none.
+ */
+export interface VaultLink {
+  /** The vault address. */
+  vault: string
+  cardId: string
+  sealed?: SealedVaultKeys
+}
+
+/**
+ * The control routes of a card sandbox or of a dev tier's provider simulator (`/sandbox/...`): the
+ * Sandbox tools' shortcuts. A simulator asks for HTTP Basic: the person types the credentials, and
+ * the port keeps them in memory only.
+ */
+export interface CardControl {
+  /** The routes ask for credentials, and the person has given none yet (or wrong ones). */
+  needsCredentials(): boolean
+  setCredentials(user: string, password: string): void
+  post(path: string, body: object): Promise<Record<string, unknown>>
 }
 
 /** The regions of the waitlist form. The waitlist service refuses any other. */
@@ -106,7 +123,10 @@ export interface CardholderService {
   applicationStatus(): Promise<CardApplicationStatus>
   /** Each card of the caller in the order of issue, active and cancelled. */
   listCards(): Promise<Card[]>
-  /** The caller's active card. The provider issues one when the caller has none. */
+  /**
+   * The caller's active card. The services issue the first card when they read an approved
+   * application, so this reads the application, then the card.
+   */
   issueCard(): Promise<Card>
   listTransactions(
     cardId: string,
@@ -121,10 +141,11 @@ export interface CardholderService {
   unlock(cardId: string): Promise<Card>
   /** Cancels the active card for good, and gives the new card. */
   replace(cardId: string): Promise<Card>
-  /** A grant for the vault whose `vaultCommitment(address, salt)` is `commitment`. */
-  vaultGrant(cardId: string, commitment: string): Promise<VaultGrant>
-  /** `added`: the card service serves the vault from now on. `served`: it served it before. */
-  registerVault(registration: VaultRegistration, grant: VaultGrant): Promise<"added" | "served">
+  /**
+   * Links the card to its vault. The services accept it only once the vault holds the card's key
+   * on the L2 (`add_card`). A link the services already have changes nothing.
+   */
+  registerVault(link: VaultLink): Promise<void>
 }
 
 /**
@@ -157,8 +178,8 @@ export interface CardVaultWithdrawal {
 
 /**
  * The vault steps of a card, which run in the browser with the person's account. The vault calls
- * fill this port: make the vault from the account secret and the card ID, register it with a
- * grant through `CardholderService`, deposit, read and withdraw.
+ * fill this port: make the account's vault from its secret, add the card to it, register it
+ * through `CardholderService` with its keys sealed to the card service, deposit, read and withdraw.
  */
 export interface CardVaults {
   read(cardId: string): Promise<CardVaultState>

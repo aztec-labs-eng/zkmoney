@@ -77,17 +77,25 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
     assert.equal(baked.VITE_CONFIG_EDITOR, "true")
     assert.equal(baked.VITE_ZKMONEY_API_URL, "")
     assert.equal(baked.VITE_CARD_ENABLED, undefined)
-    assert.equal(baked.VITE_CARD_SANDBOX, undefined)
+    assert.equal(baked.VITE_CARD_MODE, undefined)
     const card = build("", {
       PLYG_CARD_ENABLED: "true",
       PLYG_CARD_API_URL: "https://card-api.example.com",
       PLYG_CARD_CONTROL_URL: "https://card-control.example.com",
     })
     assert.equal(card.VITE_CARD_ENABLED, "true")
-    assert.equal(card.VITE_CARD_SANDBOX, "true")
+    assert.equal(card.VITE_CARD_MODE, "sandbox")
     assert.equal(card.VITE_CARD_API_URL, "https://card-api.example.com")
     assert.equal(card.VITE_CARD_CONTROL_URL, "https://card-control.example.com")
     assert.equal(card.VITE_CARD_REGISTRY, "")
+    const services = build("", {
+      PLYG_CARD_ENABLED: "true",
+      PLYG_CARD_MODE: "dev-services",
+      PLYG_CARD_API_URL: "https://card-api.example.com",
+      PLYG_CARD_CONTROL_URL: "https://card-sim.example.com",
+    })
+    assert.equal(services.VITE_CARD_MODE, "dev-services")
+    assert.equal(services.VITE_CARD_CONTROL_URL, "https://card-sim.example.com")
     const overridden = build("https://other-rollup.example.com")
     assert.equal(overridden.NODE_URL, "https://other-rollup.example.com")
     assert.equal(overridden.VITE_NODE_URL, overridden.NODE_URL)

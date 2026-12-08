@@ -42,7 +42,6 @@ function world(overrides: Partial<CardholderService> = {}) {
       ]
       return NEW
     },
-    vaultGrant: unused,
     registerVault: unused,
     ...overrides,
   }
