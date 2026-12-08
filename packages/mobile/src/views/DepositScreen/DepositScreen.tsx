@@ -30,14 +30,16 @@ import { copy } from "./DepositScreen.copy"
 interface Props {
   engine: EngineClient
   token: DepositToken
-  /** Back, and Back to wallet: the page sits over Wallet. */
+  /** Back to Add money, where the token was picked. */
   onBack(): void
+  /** Back to wallet, once the deposit is on its way. */
+  onWallet(): void
   /** The test network a test build takes deposits on, named where Ethereum would be. */
   testNetwork?: string
 }
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
-export function DepositScreen({ engine, token, onBack, testNetwork }: Props) {
+export function DepositScreen({ engine, token, onBack, onWallet, testNetwork }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -164,7 +166,7 @@ export function DepositScreen({ engine, token, onBack, testNetwork }: Props) {
             />
           </View>
           <View style={styles.button}>
-            <Button title={copy.backToWallet} onPress={onBack} />
+            <Button title={copy.backToWallet} onPress={onWallet} />
           </View>
         </Card>
       )}

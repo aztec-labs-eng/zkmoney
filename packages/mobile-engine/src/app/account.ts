@@ -5,6 +5,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { loadOxideManifestTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOxideL1Reader,
@@ -50,6 +51,7 @@ import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import type { ClaimAccount } from "./linkClaim"
+import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
 import { readScan } from "./scan"
 import type { PaymentStage } from "./paymentStage"
 import { bridgedSession } from "./bridged"
@@ -73,6 +75,8 @@ export interface WalletContext {
   rollupVersion: string
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** The config profile's earlier generations, whose rollups an account may not have left. */
+  sourceRollups: readonly SourceRollup[]
   /** The XMTP network the config profile names, which each account's client joins. */
   xmtpEnv: WebXmtpEnv
   /** What each account's Session reads of the page. */
@@ -138,7 +142,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
-  /** What names an account on Ethereum, for this rollup alone, and what this phone already holds. */
+  /**
+   * What names an account on Ethereum, for this rollup alone, what this phone already holds, and
+   * the rollups an account may not have upgraded from.
+   */
   const signInChain = async (
     tuple: OxideEnvTuple,
     held: readonly string[],
@@ -161,6 +168,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ensDomain: required(tuple, "ensDomain"),
       held,
       byTag: (tag) => lookupPasskeyByTag(tag, { page: ctx.page, resolveTag: resolveSignInTag }),
+      retiredRollups: () =>
+        retiredRollupsOf(tuple, ctx.sourceRollups, {
+          listed: () => chain.retiredRollupSources.read(),
+          load: (pin) => loadOxideManifestTuple({ ...pin, network: ctx.network }),
+        }),
+      webWallet: ctx.linkOrigin,
     }
   }
 
