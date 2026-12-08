@@ -6,6 +6,7 @@ import {
   depositTokenValuation,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
+  type DepositQuoteRail,
   type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
@@ -52,6 +53,7 @@ import brandCopy from "../../parts/brand/brand.copy"
 import type { BridgeInStart } from "@obsidion/wallet-features/deposit/depositStart"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { openBridgeInFlow } from "@obsidion/wallet-features/flows/deposit/bridgeInFlow"
+import { selectRecipientTakes } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
 import {
   bridgeInStart,
   bridgeQuoteKey,
@@ -105,6 +107,7 @@ export function BridgeInModal({
   carried,
   onCarry,
   recipient,
+  rail,
   onSent,
   onRetry,
   onEthereum,
@@ -144,6 +147,11 @@ export function BridgeInModal({
   onCarry?: (amount: CarriedAmount) => void
   /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
+  /**
+   * The rail this account's `recipient` is on, which prices the deposit and sets its ceiling. Set,
+   * the recipient is asked again before the bridge call whether it still takes deposits.
+   */
+  rail?: DepositQuoteRail
   /** The address was paid by the bridge call in `originTxHash`. */
   onSent: (originTxHash: Hex) => void
   /** A bridge that came back: start the deposit over from its first step. */
@@ -176,8 +184,8 @@ export function BridgeInModal({
         platform: page.platform,
         quote: page.bridgeInQuote,
         reader: page.chain.bridgeChainClient,
-        depositFee: async (token) =>
-          (await page.depositQuote(token as Address, "deposit").read()).fee,
+        depositFee: async (token, on) =>
+          (await page.depositQuote(token as Address, "deposit", on).read()).fee,
         bridgeIns: session.bridgeIns,
         contacts: session.contacts,
         track: () => void session.wake(session.tasks.bridgeInTracker),
@@ -206,8 +214,12 @@ export function BridgeInModal({
   const credit = bridgeCredit(coins, landing)
   const settlement = credit?.coin
   // The fee the landing row's sweep keeps from what lands, decimal in its coin.
-  const rowQuote = useStore(landing ? page.depositQuote(landing.settlesIn, "deposit") : UNREAD)
+  const rowQuote = useStore(
+    landing ? page.depositQuote(landing.settlesIn, "deposit", rail) : UNREAD,
+  )
   const depositFee = rowQuote.status === "ready" ? rowQuote.value.fee : undefined
+  // A verified address's ceiling takes the cap's place, and the published limit does not apply.
+  const ceiling = rowQuote.status === "ready" ? rowQuote.value.verifiedCeiling : undefined
   const sweepFee =
     landing && depositFee !== undefined ? bridgeDepositFee(landing, depositFee) : undefined
   const { side, maxed } = s.amount
@@ -331,7 +343,13 @@ export function BridgeInModal({
     landing && sweepFee && inDecimals !== undefined
       ? (q: BridgeInQuote) =>
           admitDeposit(
-            { token: landing, depositFeeAtomic: sweepFee.atomic, txAmountCap, minimumAtomic },
+            {
+              token: landing,
+              depositFeeAtomic: sweepFee.atomic,
+              txAmountCap: ceiling ?? txAmountCap,
+              verified: ceiling !== undefined,
+              minimumAtomic,
+            },
             {
               landedAtomic: q.expectedOutputAmount,
               gross: {
@@ -353,6 +371,7 @@ export function BridgeInModal({
     sentSymbol: landing?.symbol ?? "",
     minimumAtomic,
     unknownCapacity: UNKNOWN_CAPACITY,
+    ceiling,
   })
   const [aboutLimits, setAboutLimits] = useState(false)
   // MAX within both limits: the most that may land, back in origin units at the quote's rate.
@@ -414,7 +433,12 @@ export function BridgeInModal({
       walletName: l1?.walletName ?? undefined,
       admit,
       capacity: capacity.store,
-      depositFee: { shown: depositFee, row: landing.settlesIn },
+      depositFee: { shown: depositFee, row: landing.settlesIn, rail },
+      ceiling,
+      ...(rail && {
+        takes: (to: Address) =>
+          selectRecipientTakes(session.sipaDeposits.view.get(), to, rail, page.now()),
+      }),
     })
   }
 
@@ -533,7 +557,11 @@ export function BridgeInModal({
       <LimitNotice
         operation="deposit"
         problem={problem}
-        maximum={problem === "public" && maxReceive ? usdFigureGrouped(maxReceive) : undefined}
+        maximum={
+          (problem === "public" || (ceiling !== undefined && problem === "protocol")) && maxReceive
+            ? usdFigureGrouped(maxReceive)
+            : undefined
+        }
         onUseMaximum={onUseMaximum}
         onAboutLimits={() => setAboutLimits(true)}
       />
@@ -717,6 +745,14 @@ export function BridgeInModal({
               {fmt(copy.progress.unreachable, { network: chainName })}
             </p>
           )}
+          {s.failure === "lapsed" && (
+            <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-lapsed">
+              {copy.progress.lapsed}{" "}
+              <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={onRetry}>
+                {copy.failed.retry}
+              </button>
+            </p>
+          )}
         </>
       }
       button={{
@@ -836,6 +872,7 @@ export function BridgeInModal({
           topic="capacity"
           capacity={{ kind: "active", token: landing?.settlesIn }}
           settlementSymbol={settlement?.symbol ?? ""}
+          depositLimit={ceiling === undefined ? undefined : formatUnits(ceiling, outDecimals)}
           onClose={() => setAboutLimits(false)}
         />
       )}

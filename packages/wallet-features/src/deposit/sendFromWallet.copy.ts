@@ -35,6 +35,8 @@ export default {
     unreachable: "Couldn't reach {network}. Try again in a few minutes.",
     feeChanged: "The fee changed. Check the new amounts before sending.",
     capacityChanged: "Network capacity changed. Review your deposit.",
+    // Proposed: a bridge-in whose deposit address stopped taking deposits before the bridge call.
+    lapsed: "This deposit address has stopped taking deposits. Try again to get a new one.",
   },
   fees: {
     bridging: "Bridging fee",
