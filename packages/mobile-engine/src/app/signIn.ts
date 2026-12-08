@@ -1,15 +1,17 @@
 // The wallet's sign-in over a passkey's answer, for a device that has never held the account and
 // for a new account this phone holds before its @tag registers. It reads Ethereum and sends nothing.
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { WalletError } from "@obsidion/core/errors"
-import type { PrfSlot } from "@obsidion/core/types"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple, PrfSlot } from "@obsidion/core/types"
 import {
   PasskeyEnvelopeError,
   answeringKey,
   claimedTag,
   collectingDeriver,
+  deriveBootstrapKey,
   envelopeSlot,
   generationFactories,
+  isZeroHash,
   openMasterKey,
   readInstalledPasskeyKey,
   registryCandidateProbe,
@@ -27,7 +29,8 @@ import {
   prfOutputsOf,
   type PasskeyAssertResult,
 } from "@obsidion/passkey-web"
-import { deriveMskFromPrfOutput } from "@obsidion/sdk"
+import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
+import type { Address } from "viem"
 import type { PasskeyByTagLookup } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { assertionResult } from "../platform/passkeyCeremony"
 import type { PasskeyAssertion } from "../protocol"
@@ -44,7 +47,21 @@ export interface SignInChain {
   held: readonly string[]
   /** The keys L1 lists for a tag's account, which name a backup passkey's account. */
   byTag(tag: string): Promise<PasskeyByTagLookup>
+  /**
+   * The rollups this deployment cut over from, read only once this rollup opens no account for the
+   * passkey. Their L1 registries are this rollup's, so an account there keeps its name.
+   */
+  retiredRollups(): Promise<readonly Pick<OxideEnvTuple, "rollupVersion" | "accountFactory">[]>
+  /** The web wallet, which upgrades an account still on a retired rollup. */
+  webWallet: string
 }
+
+/**
+ * The web wallet that upgrades the account a sign-in refused, when that account is still on a
+ * rollup this deployment cut over from. Only the web wallet reads that rollup.
+ */
+export const upgradesAt = (e: unknown): string | undefined =>
+  e instanceof WalletError && e.code === "identity.unverified" ? e.data?.webWallet : undefined
 
 /** What a sign-in found. It stays in the page. */
 export interface SignedIn {
@@ -80,7 +97,65 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
   const assertion = assertionResult(answer)
   const candidates = masterKeys(assertion)
   const keys = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
+  try {
+    return await signInHere(chain, assertion, candidates, keys)
+  } catch (error) {
+    if (!opensNoAccountHere(error)) throw error
+    // A check that fails leaves the refusal this rollup gave.
+    const retired = await bestEffort("unknown", rollupLeftBehind(chain, keys))
+    if (!retired) throw error
+    throw new WalletError(
+      "identity.unverified",
+      `the passkey's account is still on rollup ${retired}, which this deployment cut over from`,
+      { cause: error, data: { webWallet: chain.webWallet, rollupVersion: retired } },
+    )
+  }
+}
 
+/** This rollup holds no account for the passkey, or one it can't confirm. */
+const opensNoAccountHere = (error: unknown) =>
+  error instanceof NoWalletForPasskeyError ||
+  (error instanceof WalletError && error.code === "identity.unverified")
+
+/**
+ * The retired rollup the passkey's account still names, if any. Each master key the passkey's PRF
+ * gives predicts one account per factory, the same way on every rollup. An account the Registry
+ * names is registered, and its record names the rollup it last moved to. Nothing here opens the
+ * account: its address on another Aztec generation takes that generation's code to derive.
+ */
+async function rollupLeftBehind(chain: SignInChain, keys: readonly Fr[]) {
+  const retired = await chain.retiredRollups()
+  const versions = new Set(retired.map((tuple) => tuple.rollupVersion))
+  if (versions.size === 0) return undefined
+  const { reader, registry } = chain.identity
+  const factories = new Map(
+    [
+      ...generationFactories(chain.identity),
+      ...retired.flatMap((tuple) =>
+        tuple.accountFactory ? [tuple.accountFactory as Address] : [],
+      ),
+    ].map((factory) => [factory.toLowerCase(), factory]),
+  )
+  const metadataRegistry = await reader.readAccountMetadataRegistry(registry)
+  const named = await Promise.all(
+    [...factories.values()].flatMap((factory) =>
+      keys.map(async (msk) => {
+        const account = predictAccountAddressLocally(factory, deriveBootstrapKey(msk).address)
+        if (isZeroHash(await reader.readNameOf(registry, account))) return undefined
+        return (await reader.readUserRecord(metadataRegistry, account))?.rollupVersion.toString()
+      }),
+    ),
+  )
+  return named.find((version) => version !== undefined && versions.has(version))
+}
+
+/** The account this rollup opens for the passkey. */
+async function signInHere(
+  chain: SignInChain,
+  assertion: PasskeyAssertResult,
+  candidates: ReturnType<typeof masterKeys>,
+  keys: readonly Fr[],
+): Promise<SignedIn> {
   const { identity } = chain
   const factories = generationFactories(identity)
   // With no factory to predict an account from, finding none says nothing about the passkey.
