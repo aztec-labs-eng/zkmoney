@@ -23,12 +23,16 @@ import { funded, testNetworkName, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
 import {
+  afterPost,
   asking,
   IDLE,
   keptDue,
+  NO_LOSSES,
   registeredTag,
   rememberedTag,
   settle,
+  stoppedAsking,
+  unlocked,
   type KeptTurn,
 } from "../../logic/signIn/signIn"
 import { afterSignOut, lostByLogOut, SIGNED_IN, stoppedByLogOut } from "../../logic/signOut/signOut"
@@ -172,6 +176,9 @@ export function Root({
   const [keptTurn, setKeptTurn] = useState<KeptTurn>("due")
   /** Why Face ID or a fingerprint didn't open the kept account, until one signs in or out. */
   const [missed, setMissed] = useState<KeptMissed["kind"]>()
+  /** The pages iOS or Android ended while the kept account opened, and the page's last post. */
+  const [losses, setLosses] = useState(NO_LOSSES)
+  const posted = useRef(state)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   /** The sign-up, from Create an account until its account opens or the person closes its sheet. */
   const [signUp, setSignUp] = useState<SignUp>()
@@ -310,6 +317,8 @@ export function Root({
     setKeptTurn("over")
     switch (opening.outcome) {
       case "opened":
+        // Also a reply the page never sent, because the phone ended it while the account opened.
+        setLosses((current) => unlocked(current, Date.now()))
         if (!opening.reply.ok) return
         // The reply may land before the state that holds the account: no passkey is asked for it.
         setMayAskEarly(false)
@@ -353,11 +362,27 @@ export function Root({
   }
 
   useEffect(() => {
+    const before = posted.current
+    posted.current = state
+    if (before !== state) setLosses((current) => afterPost(current, before, state, Date.now()))
+  }, [state])
+
+  useEffect(() => {
     // A page iOS or Android replaced holds no account, and the kept one opens on it again.
     if (!state && keptTurn === "over" && !signOut.leaving) setKeptTurn("due")
     if (!keptDue(keptTurn, state, signIn)) return
-    if (engine.keepsAccount()) void onReopen()
-    else setKeptTurn("over")
+    if (!engine.keepsAccount()) {
+      setKeptTurn("over")
+      return
+    }
+    // Each try ended the page while the account opened, so another would only ask Face ID again.
+    if (stoppedAsking(losses)) {
+      setKeptTurn("over")
+      setMissed("stopped")
+      void engine.request("reportPageLoss", { losses: losses.count })
+      return
+    }
+    void onReopen()
   })
 
   useEffect(() => {
@@ -388,6 +413,7 @@ export function Root({
     setMayAskEarly(false)
     setKeptTurn("over")
     setMissed(undefined)
+    setLosses(NO_LOSSES)
     if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
     setSignIn(IDLE)
     setSignOut({ leaving: true, deleting: true })
@@ -406,7 +432,8 @@ export function Root({
   const onOpenAccount = (tag: string) => {
     const chosen = remembered.find((one) => one.tag === tag)
     if (!chosen) return
-    if (chosen === last && missed === "cancelled" && engine.keepsAccount()) void onReopen()
+    const again = missed === "cancelled" || missed === "stopped"
+    if (chosen === last && again && engine.keepsAccount()) void onReopen()
     else void onSignIn(chosen.credentialId)
   }
 
