@@ -21,13 +21,18 @@ import {
  */
 export type AddressRoute = {
   txAmountCap?: bigint
-}
-/**
- * A deposit address: the sender picks the amount. A swapped token's credit is set by the swap. On a
- * `verified` address `txAmountCap` is its ceiling (`verifiedDepositCeiling`), and the published
- * limit does not apply.
- */ & (
-  | { kind: "deposit"; decimals: number; swap: boolean; feeAtomic?: bigint; verified?: boolean }
+} /** A deposit address: the sender picks the amount. A swapped token's credit is set by the swap. */ & (
+  | {
+      kind: "deposit"
+      decimals: number
+      swap: boolean
+      feeAtomic?: bigint
+      /**
+       * A verified address: `txAmountCap` is its ceiling (`verifiedDepositCeiling`), and the
+       * published limit does not apply.
+       */
+      verified?: boolean
+    }
   /** A request with a fixed amount: the payer sends it plus the deposit fee. */
   | { kind: "fixed-request"; decimals: number; requestedAtomic: bigint; feeAtomic: bigint }
   /** A request with no amount. */
