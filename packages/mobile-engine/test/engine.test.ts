@@ -177,6 +177,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   requestLink: memoryStore(undefined).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
+  quoteWithdrawalArrival: () => Promise.resolve(null),
   quoteSavingsMove: () => Promise.reject(new Error("no Savings")),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   // A claim's Session: no test here opens a link that reads it.
@@ -236,7 +237,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 37, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 38, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

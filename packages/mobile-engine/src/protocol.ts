@@ -103,10 +103,13 @@ export type * from "./protocol/withdraw"
  * recovers a move an old version left unfinished (`recovery`). Next to each Savings rate, the
  * combined `rate`, the `offered` rate and each line's `rate`, it adds the rate as the web shows it
  * (`rateText`, `offeredText`). Versions 34 and 35 were held by open PRs when it landed.
- * Version 37 adds a move between the wallet and Savings: `quoteSavingsMove`, the `moveSavings`
+ * Version 37 lets a withdrawal arrive as USDC or USDT: `quoteWithdrawal` names the `coins` an
+ * address takes, `quoteWithdrawalArrival` prices a swapped one, and `withdraw` takes its `coin`.
+ * Version 34 was held by an open PR when it landed.
+ * Version 38 adds a move between the wallet and Savings: `quoteSavingsMove`, the `moveSavings`
  * payment, and a payment's `move`.
  */
-export type ProtocolVersion = 37
+export type ProtocolVersion = 38
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

@@ -34,7 +34,7 @@ import {
 import { resolveSignInTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { lookupPasskeyByTag } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { defineChain, type Address, type PublicClient } from "viem"
+import { defineChain, parseUnits, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
@@ -63,7 +63,14 @@ import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { quoteSavingsMove } from "./savingsMove"
-import { quoteWithdrawal } from "./withdraw"
+import {
+  arrivalCommit,
+  quoteWithdrawal,
+  quoteWithdrawalArrival,
+  savedEtherfi,
+  withdrawCoins,
+  type PayoutReads,
+} from "./withdraw"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -311,6 +318,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     })
 
     const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked)
+    const payout: PayoutReads = {
+      arrival: (recipient, amountAtomic, coin) =>
+        arrivalCommit(ctx.page.swapQuote, recipient, amountAtomic, coin),
+      coins: async (recipient) =>
+        withdrawCoins(await ctx.page.chain.oxideTuple.read(), await savedEtherfi(book, recipient)),
+    }
     return {
       ...payments,
       running: session.operations.running,
@@ -329,6 +342,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         decimals,
         book,
         madeLink: activity.madeLink,
+        payout,
       }),
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
@@ -337,7 +351,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>
-        quoteWithdrawal({ chain: ctx.page.chain, withdrawals: session.withdrawals.list }, to),
+        quoteWithdrawal(
+          {
+            chain: ctx.page.chain,
+            withdrawals: session.withdrawals.list,
+            etherfi: { book, etherfiVerdict: ctx.page.etherfiVerdict },
+          },
+          to,
+        ),
+      quoteWithdrawalArrival: ({ amount, ...ask }) =>
+        quoteWithdrawalArrival(payout.arrival, ask, parseUnits(amount, decimals)),
       quoteSavingsMove: (ask) => quoteSavingsMove(session, ask),
       address: recipient.toString(),
       tag,

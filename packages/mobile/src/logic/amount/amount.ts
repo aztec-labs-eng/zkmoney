@@ -45,6 +45,9 @@ export const decimalText = (value: bigint) =>
 export const feeDollars = (atomic: string, decimals: number) =>
   dollars(String(BigInt(atomic) + tenTo(Math.max(decimals - 2, 0)) - 1n), decimals)
 
+/** `1,234.56` of a coin that is not the balance's, such as the USDC a withdrawal pays out, floored. */
+export const coinAmount = (atomic: string, decimals: number) => dollars(atomic, decimals).slice(1)
+
 /** The balance as an amount field takes it, for MAX. */
 export const maxAmount = (atomic: string, decimals: number) => decimalText(cents(atomic, decimals))
 

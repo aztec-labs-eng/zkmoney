@@ -20,6 +20,8 @@ import {
   createClaims,
   createXmtpCatchUp,
   derived,
+  etherfiDeps,
+  etherfiVerdicts,
   fixed,
   highFees,
   keyedService,
@@ -43,9 +45,11 @@ import {
   SAVINGS_ESTIMATE_TICK_MS,
   savingsMoveTimings,
   selectEntry,
+  simulateSwapForTuple,
   sipaBroadcasts,
   sponsoredRail,
   stageIdentity,
+  swapQuotes,
   syncCatchUp,
   tokenMetadata,
   trackerRails,
@@ -252,6 +256,7 @@ export function mobilePage(
     async (_args, _inputs, signal) =>
       trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), () => null),
   )
+  const executorReads = withdrawalReads(page.chain.l1Client, query)
   const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   // One co-signer per fleet and portal domain, as the web's page chain keeps them.
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
@@ -278,7 +283,7 @@ export function mobilePage(
       holdingPrice: reads.holdingPrice,
       ensName: reads.ensName,
       withdrawalRails: () => rails(),
-      ...withdrawalReads(page.chain.l1Client, query),
+      ...executorReads,
       // Read only to price a paylink ticket, which the app redeems none of.
       activeWithdrawalExecutor: absent<QueryEntry<WithdrawalExecutor>>("withdrawal executor"),
       /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
@@ -292,6 +297,21 @@ export function mobilePage(
       },
     },
     screener,
+    /** Whether an address is an ether.fi Cash account, read again on every read, as the web's page keeps it. */
+    etherfiVerdict: etherfiVerdicts(query, () => etherfiDeps(config, () => page.chain.l1Client())),
+    /**
+     * The swap simulations a withdrawal to USDC or USDT prices its payout with, as the web's page
+     * keeps them. The page sends no swap escrow and prices no paylink's token.
+     */
+    swapQuote: swapQuotes(query, {
+      active: (signal) => page.chain.oxideTuple.read(signal),
+      token: refuse("paylink token deployment"),
+      simulate: (args, tuple) =>
+        simulateSwapForTuple(args, tuple, {
+          config,
+          chain: { ...executorReads, swapSimulator: refuse("swap escrow") },
+        }),
+    }),
     // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
     highFees: highFees(
       query,

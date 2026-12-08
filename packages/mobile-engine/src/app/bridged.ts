@@ -35,6 +35,7 @@ import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
 import { moveSavings, type SavingsMoveSession } from "./savingsMove"
 import type { Bridged } from "./storeBridge"
+import { withdrawalSwap, type PayoutReads } from "./withdraw"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
 const WALLET_ASSET = { logo: "", price: 1 }
@@ -98,6 +99,8 @@ export interface BridgedDeps {
   book: Pick<Contacts, "upsertL1WalletContact">
   /** The paylink this account made that its activity lists as `id`. */
   madeLink(id: string): PaylinkRecord | undefined
+  /** What a withdrawal can arrive as, and the price its swap commits to. */
+  payout: PayoutReads
 }
 
 /** An Operation's fields that the app reads. */
@@ -296,15 +299,21 @@ export function bridgedSession(
       },
       withdraw: {
         flow: "withdraw",
-        async run({ amount, address }) {
+        async run({ amount, address, coin = "DAI" }) {
           // viem's getAddress re-checksums a mistyped address rather than refusing it.
           if (!isAddress(address))
             throw new WalletError("invariant", "the address fails its checksum")
+          const recipient = getAddress(address)
+          const burn = parseUnits(amount, deps.decimals)
+          const swap = await withdrawalSwap(deps.payout, recipient, burn, coin)
           const record = await submitSponsoredWithdrawal(
             { screener: deps.screener, session },
-            getAddress(address),
-            parseUnits(amount, deps.decimals),
+            recipient,
+            burn,
             () => {},
+            undefined,
+            coin,
+            swap,
           )
           // The burn's hash is stamped when it is submitted.
           if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
