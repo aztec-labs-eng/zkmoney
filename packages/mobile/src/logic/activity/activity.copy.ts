@@ -12,7 +12,7 @@ export const copy = {
     Sent: "Sent",
     Received: "Received",
     Pending: "Pending",
-    /** Proposed: paylinks this account made that are still open, which it can take back. */
+    /** Paylinks this account made that are still open, which it can take back. */
     Paylinks: "Open paylinks",
   },
   type: { send: "Send", receive: "Receive" },

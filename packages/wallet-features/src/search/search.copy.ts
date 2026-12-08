@@ -1,4 +1,3 @@
-// Proposed copy, pending review.
 /** The search's words, the words it answers to, and the pages it offers. */
 export default {
   label: "Search people, activity and pages",
