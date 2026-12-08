@@ -153,7 +153,7 @@ jobs:
           VITE_ZKMONEY_API_URL: https://wallet.zk.money/svc/usage
           # A mainnet page refuses a withdrawal without screening. The proxy holds the Predicate key.
           VITE_PREDICATE_BASE_URL: https://wallet.zk.money/svc/predicate
-          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.MOBILE_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
