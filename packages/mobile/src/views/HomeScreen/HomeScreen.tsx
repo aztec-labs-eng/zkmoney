@@ -1,8 +1,9 @@
+import type { PageDotsProps } from "@obsidion/mobile-ds"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { ReactNode } from "react"
 import { useMoneyReceivedHaptic } from "../../hooks/useMoneyReceivedHaptic"
 import type { PaymentRow } from "../../logic/payment/payment"
-import { BalanceHead } from "../BalanceHead/BalanceHead"
+import { BalanceHead, ReceiveSend } from "../BalanceHead/BalanceHead"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 import type { WalletAccount } from "../../logic/engineClient/engineClient"
@@ -29,6 +30,8 @@ interface Props {
   onSend(): void
   onOpen(item: ActivityItem): void
   onViewAll(): void
+  /** The tab bar's tabs, as dots under the balance. */
+  pager: PageDotsProps
 }
 
 /**
@@ -53,6 +56,7 @@ export function HomeScreen({
   onSend,
   onOpen,
   onViewAll,
+  pager,
 }: Props) {
   useMoneyReceivedHaptic(account?.activity, open)
   return (
@@ -64,11 +68,10 @@ export function HomeScreen({
         guest={guest}
         hidden={hidden}
         onHide={onHide}
-        receive={receive}
-        send={send}
-        onReceive={onReceive}
-        onSend={onSend}
-      />
+        pager={pager}
+      >
+        <ReceiveSend receive={receive} send={send} onReceive={onReceive} onSend={onSend} />
+      </BalanceHead>
       {notice}
       <HomeTransactions
         activity={account?.activity}

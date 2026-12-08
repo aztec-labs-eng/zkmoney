@@ -48,6 +48,7 @@ import { savingsAccount } from "../../logic/accounts/accounts"
 import {
   back,
   backAction,
+  barTabs,
   isBarTab,
   stackOf,
   type BarTab,
@@ -87,7 +88,9 @@ import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
 import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
+import { SavingsScreen } from "../SavingsScreen/SavingsScreen"
 import { Shell } from "../Shell/Shell"
+import { copy as shellCopy } from "../Shell/Shell.copy"
 import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
@@ -666,6 +669,7 @@ export function Root({
         item={opened}
         onClose={() => closeSheet(detail)}
         contact={contact}
+        vaults={account?.savings?.lines}
       />
     ) : asked && askedLine?.request ? (
       <RequestSheet
@@ -752,11 +756,19 @@ export function Root({
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
   const walletOpen = tab === "wallet" && !over && !sheet && !scanning
+  // Savings' tab stays while it is open, so the page reading Savings again keeps it in place.
+  const tabs = barTabs(!!account?.savings?.shown || bar === "savings")
+  const pager = {
+    pages: tabs.map((name) => shellCopy.nav[name]),
+    at: tabs.indexOf(bar),
+    onPage: (index: number) => open(tabs[index]!),
+  }
   return (
     <>
       <Shell
         engine={engine}
         account={account}
+        tabs={tabs}
         pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
         onEnd={
@@ -833,8 +845,10 @@ export function Root({
                   send={page.send}
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
+                  pager={pager}
                   onWallet={() => open("wallet")}
                   savings={savingsAccount(account)}
+                  onSavings={() => open("savings")}
                 />
               )}
               {holds === "wallet" && (
@@ -885,6 +899,18 @@ export function Root({
                   guest={page.guest}
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}
+                  onOpen={openDetail}
+                  onViewAll={() => open("activity")}
+                  pager={pager}
+                />
+              )}
+              {holds === "savings" && (
+                <SavingsScreen
+                  savings={account?.savings}
+                  activity={account?.activity}
+                  hidden={hidden}
+                  onHide={onHide}
+                  pager={pager}
                   onOpen={openDetail}
                   onViewAll={() => open("activity")}
                 />

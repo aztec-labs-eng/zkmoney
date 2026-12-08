@@ -301,6 +301,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
+      moveTiming: ctx.page.savingsMoveTiming(),
     })
     const savings = openSavings(
       session.milestones,

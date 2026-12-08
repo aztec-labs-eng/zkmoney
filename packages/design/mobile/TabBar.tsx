@@ -15,6 +15,7 @@ import { usePalette } from "./theme"
 const icons = {
   "home": require("./assets/tabs/home.png"),
   "wallet": require("./assets/tabs/wallet.png"),
+  "chart-line-up": require("./assets/tabs/chart-line-up.png"),
   "history-clock": require("./assets/tabs/history-clock.png"),
 }
 
