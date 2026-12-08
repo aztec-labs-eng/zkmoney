@@ -1,5 +1,8 @@
 import type { QueryEntry } from "@obsidion/front-core/headless"
 import type { HeldCredential } from "@obsidion/sdk"
+import { formatDateLabel } from "../dateLabels"
+import { fmt } from "../fmt"
+import copy from "./verified.copy"
 
 const DAY_MS = 24 * 60 * 60_000
 const DAY_SECONDS = 24 * 60 * 60
@@ -28,6 +31,22 @@ export function selectCredential(
   return validUntil < verifiedDeadline(now * 1000)
     ? { kind: "renew", validUntil }
     : { kind: "valid", validUntil }
+}
+
+/** What Settings' ID verification row says of `standing`; `today` is any moment of today, in ms. */
+export function selectCredentialDetail(standing: CredentialStanding, today: number): string {
+  if (standing.kind === "none") return copy.credential.none
+  const date = formatDateLabel(standing.validUntil * 1000, today)
+  return fmt(copy.credential[standing.kind], { date })
+}
+
+/** The scan a standing asks for: a first one, or a new one before the credential ends. */
+export type CredentialAction = "verify" | "renew"
+
+/** The scan `standing` asks for; none while the credential is valid. */
+export function selectCredentialAction(standing: CredentialStanding): CredentialAction | undefined {
+  if (standing.kind === "none") return "verify"
+  return standing.kind === "renew" ? "renew" : undefined
 }
 
 /** Days an authorization lasts past the end of the UTC day it is made on. */
