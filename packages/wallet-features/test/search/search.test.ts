@@ -98,6 +98,15 @@ describe("searchResults", () => {
     expect(rows(query)).toEqual(ids)
   })
 
+  it("reads a status word typed with its @ as a tag", () => {
+    const tagged: Row[] = [
+      { id: "tag", ts: NOW, title: "@pending", amount: "$1", states: ["received"] },
+      { id: "state", ts: NOW, title: "@bob", amount: "$1", states: ["sent", "pending"] },
+    ]
+    const found = searchResults("@pending", { people, activity: tagged }, NOW)
+    expect(found.activity.map(({ id }) => id)).toEqual(["tag"])
+  })
+
   it.each([
     // Strictly over or under, by the figure without its sign.
     ["over $20", ["b", "d"]],

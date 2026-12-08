@@ -213,17 +213,18 @@ function wordAt(words: readonly string[], i: number, now: number, order: DateOrd
   const word = words[i]!
   const joins: readonly string[] = [...copy.dateJoins, copy.of]
   if (i === words.length - 1 && joins.includes(word)) return { length: 1 }
-  return { length: 1, test: wordTest(word.replace(/^@/, ""), now, order) }
+  return { length: 1, test: wordTest(word, now, order) }
 }
 
 /**
  * One word: the row's words hold it, its figure or its date matches it, or it names the row's state.
  * A status word keeps only the rows in its state. Half typed, from 3 letters, it finds them too, so
- * rows only ever drop out as the word is finished.
+ * rows only ever drop out as the word is finished. Typed with its @, it is a tag, as "@pending".
  */
-function wordTest(word: string, now: number, order: DateOrder): Test {
+function wordTest(typed: string, now: number, order: DateOrder): Test {
+  const word = typed.replace(/^@/, "")
   const statuses = (Object.keys(copy.statuses) as SearchStatus[]).filter(
-    (status) => word.length >= 3 && copy.statuses[status].startsWith(word),
+    (status) => word === typed && word.length >= 3 && copy.statuses[status].startsWith(word),
   )
   const whole = statuses.find((status) => copy.statuses[status] === word)
   if (whole) return ({ states }) => states?.includes(whole) ?? false
