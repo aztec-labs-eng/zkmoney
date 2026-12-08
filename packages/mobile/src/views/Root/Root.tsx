@@ -667,6 +667,7 @@ export function Root({
         item={opened}
         onClose={() => closeSheet(detail)}
         contact={contact}
+        vaults={account?.savings?.lines}
       />
     ) : asked && askedLine?.request ? (
       <RequestSheet

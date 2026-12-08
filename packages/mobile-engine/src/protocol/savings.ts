@@ -40,6 +40,8 @@ export interface EngineSavings {
    * drops while a move lands. Absent until every line is read.
    */
   balance?: EngineDollars
+  /** The money on its way into Savings, which `balance` already counts. Absent while none is. */
+  arriving?: EngineDollars
   /** What the shares earned so far; absent until read, and while nothing was ever held. */
   earned?: EngineDollars
   /** The yearly rate across the lines, weighted by what each holds, at 18 decimals as decimal text. */

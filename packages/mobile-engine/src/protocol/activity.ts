@@ -1,5 +1,5 @@
 /** The account's activity: every movement of its funds. */
-import type { SavingsMoveState } from "./savings"
+import type { EngineDollars, SavingsMoveState } from "./savings"
 
 /**
  * The other side of a transfer, the name the chain verified for it and its L2 address, or the contact
@@ -113,6 +113,16 @@ export type ActivityItem = {
       state: SavingsMoveState
       /** The move as Savings' own list shows it: its title, and its figure signed for Savings. */
       savings: { title: string; amount: string }
+      /** The vault it moved into or out of: the id of a line the `savings` Store lists. */
+      vault?: string
+      /** How long it still takes while on its way, in the web's words: "About 12 min left". */
+      eta?: string
+      /** The network fee it paid, in dollars, once its quote and its vault's price are read. */
+      fee?: EngineDollars
+      /** When it landed, in ms since 1970. */
+      endedAt?: number
+      /** A move an old version left unfinished: the web wallet, whose Withdraw recovers it. */
+      recovery?: { url: string }
     }
 )
 

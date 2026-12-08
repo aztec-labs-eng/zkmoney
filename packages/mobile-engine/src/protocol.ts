@@ -89,8 +89,11 @@ export type * from "./protocol/withdraw"
  * Version 27 adds `reportPageLoss`, which reports a page the phone ended while the kept account opened.
  * Version 28 adds the `savings` Store, the account's Savings as the web's Savings view reads it, and
  * the `savingsMove` Activity item, a move between the wallet and Savings.
+ * Version 30 adds the money on its way into Savings, `savings.arriving`, and to a `savingsMove` item
+ * its `vault`, its time left (`eta`), its `fee`, when it landed (`endedAt`), and the web wallet that
+ * recovers a move an old version left unfinished (`recovery`).
  */
-export type ProtocolVersion = 28
+export type ProtocolVersion = 30
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

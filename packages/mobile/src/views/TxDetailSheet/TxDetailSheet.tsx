@@ -1,4 +1,4 @@
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineSavingsLine } from "@obsidion/mobile-engine/protocol"
 import { useState } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
@@ -27,6 +27,7 @@ import {
   sheetStatus,
   signedFigure,
 } from "../../logic/activity/activity"
+import { dollars } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import type { SavingsMove } from "../../logic/savings/savings"
@@ -46,12 +47,15 @@ export function TxDetailSheet({
   item,
   onClose,
   contact,
+  vaults,
 }: {
   engine: EngineClient
   item: ActivityItem
   onClose(): void
   /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
   contact?: { name: string; open(): void }
+  /** Savings' lines, which name the vault a move went into or out of. */
+  vaults?: readonly EngineSavingsLine[]
 }) {
   const [cancelling, setCancelling] = useState(false)
   const { copied, copyText } = useCopy()
@@ -71,7 +75,7 @@ export function TxDetailSheet({
     )
   }
   const now = Date.now()
-  const head = sheetHead(item)
+  const head = sheetHead(item, vaults)
   const status = sheetStatus(item)
   const amount = figure(item)
   const shown = signedFigure(item)
@@ -109,7 +113,14 @@ export function TxDetailSheet({
   const note: DetailItem[] = item.note ? [[copy.row.note, item.note]] : []
   const rows: DetailItem[] =
     item.kind === "savingsMove"
-      ? [...moveFigures(item, shown), [copy.move.started, date], hash, "divider", badge]
+      ? [
+          ...moveFigures(item, shown),
+          [copy.move.started, date],
+          ...moveTimes(item, now),
+          hash,
+          "divider",
+          badge,
+        ]
       : item.kind === "paylink" && item.created
       ? [
           ...note,
@@ -126,6 +137,8 @@ export function TxDetailSheet({
   const url = item.kind === "paylink" ? item.url : undefined
   const cancellable = item.kind === "paylink" && item.cancellable
   const recovery = item.kind === "deposit" ? item.recovery : undefined
+  // A move an old version left unfinished is recovered on the web, as a stuck deposit is.
+  const stuck = item.kind === "savingsMove" ? item.recovery : undefined
   const copyLink = async (link: string) => {
     if (await copyText("link", link)) onClose()
   }
@@ -145,6 +158,13 @@ export function TxDetailSheet({
       />
       <DetailRows rows={rows} />
       {item.kind === "savingsMove" && <MoveNotice item={item} />}
+      {stuck && (
+        <Button
+          icon="share-box"
+          title={copy.recovery.open}
+          onPress={() => void Linking.openURL(stuck.url)}
+        />
+      )}
       {url && (
         <View style={styles.buttons}>
           <View style={styles.half}>
@@ -200,7 +220,15 @@ export function TxDetailSheet({
  * two vaults.
  */
 function moveFigures(item: SavingsMove, shown: string): DetailItem[] {
-  if (item.move === "switch") return [[copy.row.amount, shown]]
+  const fee: DetailItem[] = item.fee
+    ? [
+        [
+          copy.move.fee,
+          fill(copy.move.feeAmount, { amount: dollars(item.fee.atomic, item.fee.decimals) }),
+        ],
+      ]
+    : []
+  if (item.move === "switch") return [[copy.row.amount, shown], ...fee]
   const into = item.move === "in"
   const out = into ? shown : item.savings.amount
   const lands = into ? item.savings.amount : shown
@@ -214,8 +242,17 @@ function moveFigures(item: SavingsMove, shown: string): DetailItem[] {
       : undefined
   return [
     [into || !left ? copy.row.amount : copy.move.leftSavings, out],
+    ...fee,
     ...(landing ? [[landing, lands] as const] : []),
   ]
+}
+
+/** A move's time left while it is on its way, and when it landed once it has, Paper's S4. */
+function moveTimes(item: SavingsMove, now: number): DetailItem[] {
+  if (item.state === "moving" && item.eta) return [[copy.move.time, item.eta]]
+  if (item.state === "done" && item.endedAt !== undefined)
+    return [[copy.move.arrived, rowTime(item.endedAt, now)]]
+  return []
 }
 
 /**

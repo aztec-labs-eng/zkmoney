@@ -20,10 +20,11 @@ import {
   skeleton,
   SkeletonBlock,
   space,
+  StatusPill,
   Text,
   usePalette,
 } from "@obsidion/mobile-ds"
-import { savingsRowView } from "../../logic/activity/activity"
+import { rowWhen, savingsRowView } from "../../logic/activity/activity"
 import { dollars } from "../../logic/amount/amount"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -33,7 +34,6 @@ import {
   savingsMoves,
   type SavingsMove,
 } from "../../logic/savings/savings"
-import { rowTime } from "../../logic/time/time"
 import { BalanceHead } from "../BalanceHead/BalanceHead"
 import { copy } from "./SavingsScreen.copy"
 
@@ -74,6 +74,7 @@ export function SavingsScreen({
   const now = Date.now()
   const shown = (text: string) => (hidden ? copy.hidden : text)
   const earned = savings?.earned && `+${dollars(savings.earned.atomic, savings.earned.decimals)}`
+  const arriving = savings?.arriving && dollars(savings.arriving.atomic, savings.arriving.decimals)
   return (
     <>
       <BalanceHead
@@ -82,6 +83,15 @@ export function SavingsScreen({
         figure={savingsFigure(savings)}
         hidden={hidden}
         onHide={onHide}
+        note={
+          arriving && (
+            <StatusPill
+              tone="pending"
+              icon="circle-notch"
+              label={fill(copy.arriving, { amount: shown(arriving) })}
+            />
+          )
+        }
         pager={pager}
       >
         {SAVINGS_MOVES && moves && (
@@ -160,7 +170,7 @@ export function SavingsScreen({
                   status={status}
                   mark={mark}
                   struck={struck}
-                  timestamp={rowTime(item.ts, now)}
+                  timestamp={rowWhen(item, now)}
                   onPress={() => onOpen(item)}
                 />
               )

@@ -1,10 +1,9 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { Share } from "react-native"
 import { ActivityRow } from "@obsidion/mobile-ds"
-import { figure, rowView } from "../../logic/activity/activity"
+import { figure, rowView, rowWhen } from "../../logic/activity/activity"
 import { isDemoLink } from "../../logic/demo/demoState"
 import { fill } from "../../logic/fill/fill"
-import { rowTime } from "../../logic/time/time"
 import { copy } from "./ActivityItemRow.copy"
 
 /** Opens the phone's share sheet on a paylink the account made, saying so when the demo made it. */
@@ -36,7 +35,7 @@ export function ActivityItemRow({
       status={status}
       mark={mark}
       struck={struck}
-      timestamp={rowTime(item.ts, now)}
+      timestamp={rowWhen(item, now)}
       actions={
         url
           ? [

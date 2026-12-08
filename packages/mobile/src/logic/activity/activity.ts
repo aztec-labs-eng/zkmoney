@@ -1,12 +1,13 @@
 import type {
   ActivityItem,
   EngineActivity,
+  EngineSavingsLine,
   SavingsMoveState,
 } from "@obsidion/mobile-engine/protocol"
 import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
 import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
-import { dayLabel } from "../time/time.ts"
+import { dayLabel, rowTime } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
 
 type Of<K extends ActivityItem["kind"]> = Extract<ActivityItem, { kind: K }>
@@ -174,6 +175,10 @@ export function savingsRowView(item: Of<"savingsMove">): RowView {
   return { ...view, counterparty: item.savings.title, amount: item.savings.amount }
 }
 
+/** The line under a row's name, after its status: a moving move's time left, else when it happened. */
+export const rowWhen = (item: ActivityItem, now: number): string =>
+  (item.kind === "savingsMove" && item.state === "moving" && item.eta) || rowTime(item.ts, now)
+
 /** The badge of a deposit that registered the account's @tag, while no state of its own shows. */
 const registered: Badge = { label: copy.registration, tone: "paid" }
 
@@ -227,13 +232,23 @@ export interface SheetHead {
   subtitle?: string
 }
 
-/** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
-export function sheetHead(item: ActivityItem): SheetHead {
+/**
+ * A detail sheet's title and the line under it, as the web wallet's transaction detail. A move
+ * between the wallet and Savings names its vault from `vaults`, Savings' lines.
+ */
+export function sheetHead(
+  item: ActivityItem,
+  vaults: readonly EngineSavingsLine[] = [],
+): SheetHead {
   if (item.kind === "deposit" && item.tag) return { title: item.title, subtitle: copy.registration }
+  if (item.kind === "savingsMove") {
+    const vault = item.move !== "switch" && vaults.find((line) => line.id === item.vault)?.name
+    const route = item.move === "in" ? copy.route.in : copy.route.out
+    return { title: item.title, ...(vault && { subtitle: fill(route, { vault }) }) }
+  }
   if (item.kind === "tagPurchase")
     return { title: item.title, subtitle: fill(copy.subtitle, { tag: item.tag }) }
-  if (item.kind === "deposit" || item.kind === "request" || item.kind === "savingsMove")
-    return { title: item.title }
+  if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
   if (item.kind === "withdrawal")
     return {
       title: item.state === "success" ? copy.title.sent : copy.type.send,

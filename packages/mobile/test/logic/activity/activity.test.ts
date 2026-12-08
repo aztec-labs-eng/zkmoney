@@ -7,6 +7,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import { fill } from "../../../src/logic/fill/fill.ts"
 import { copy as days } from "../../../src/logic/time/time.copy.ts"
+import { rowTime } from "../../../src/logic/time/time.ts"
 import { copy } from "../../../src/logic/activity/activity.copy.ts"
 import {
   ARRIVAL_SLACK_MS,
@@ -18,6 +19,7 @@ import {
   matches,
   returnsFromBackground,
   rowView,
+  rowWhen,
   savingsRowView,
   sheetHead,
   sheetStatus,
@@ -178,6 +180,17 @@ test("a move between the wallet and Savings reads in the page's words, under its
   assert.deepEqual(row.status, { label: "Failed", tone: "failed" })
   assert.deepEqual(row.mark, { icon: "arrow-up-right", tone: "failed" })
   assert.deepEqual(sheetHead(item), { title: "To Savings (USDS)" })
+  const sky = { id: "sky", name: "Sky Savings Rate", open: true, terms: [] }
+  const route: [Partial<SavingsMove>, string | undefined][] = [
+    [{ vault: "sky" }, fill(copy.route.in, { vault: sky.name })],
+    [{ vault: "sky", move: "out" }, fill(copy.route.out, { vault: sky.name })],
+    [{ vault: "sky", move: "switch" }, undefined],
+    [{ vault: "gone" }, undefined],
+  ]
+  for (const [over, subtitle] of route) {
+    const head = sheetHead({ ...item, ...over } as SavingsMove, [sky])
+    assert.deepEqual(head, { title: "To Savings (USDS)", ...(subtitle && { subtitle }) }, subtitle)
+  }
   for (const label of ["Moving to Savings", "Moving to Main Account", "Switching", "Delayed"]) {
     const moving = rowView({ ...item, pending: true, state: "moving", label })
     assert.deepEqual(moving.status, { label, tone: "pending" }, label)
@@ -241,6 +254,26 @@ test("a move's row reads its state as Paper draws it: Moved once landed, a clock
     assert.equal(row.struck ?? row.mark.tone === "failed", struck, state)
     assert.deepEqual(row.avatar, { icon: "arrow-up-right" }, state)
   }
+})
+
+test("a moving move's row counts its time left where other rows show their time", () => {
+  const now = Date.UTC(2026, 11, 8, 12)
+  const move: SavingsMove = {
+    ...at,
+    ts: now - 60_000,
+    title: "To Savings (USDS)",
+    direction: "out",
+    pending: true,
+    amount: "-$10.00",
+    kind: "savingsMove",
+    move: "in",
+    state: "moving",
+    eta: "About 32 min left",
+    savings: { title: "Savings (USDS)", amount: "+$10.00" },
+  }
+  assert.equal(rowWhen(move, now), "About 32 min left")
+  assert.equal(rowWhen({ ...move, eta: undefined }, now), rowTime(move.ts, now))
+  assert.equal(rowWhen({ ...move, state: "delayed" }, now), rowTime(move.ts, now))
 })
 
 test("a move's row on Savings' page takes Savings' side: its title, its figure and its direction", () => {

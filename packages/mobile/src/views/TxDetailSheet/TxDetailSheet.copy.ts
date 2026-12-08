@@ -23,6 +23,12 @@ export const copy = {
   /** A move between the wallet and Savings, as Paper's S4 frames word its sheet. */
   move: {
     started: "Started",
+    /** While it is on its way: the web's words for its time left, such as "About 12 min left". */
+    time: "Time",
+    arrived: "Arrived",
+    /** What the move paid the network, with its sign: "-$0.84". */
+    fee: "Network fee",
+    feeAmount: "-{amount}",
     leftSavings: "Left Savings",
     delayed: "This move is taking longer than usual.",
     failed: "Money not moved",

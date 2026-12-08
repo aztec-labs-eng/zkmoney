@@ -12,6 +12,8 @@ export const copy = {
   earned: "Earned so far",
   /** A rate or a figure the page has not read, or one Savings does not have yet. */
   noValue: "—",
+  /** Under the figure: the money on its way into Savings, which the figure already counts. */
+  arriving: "+{amount} on its way",
   /** A figure while the eye hides it. */
   hidden: "$••••••",
   vaults: "Vaults",

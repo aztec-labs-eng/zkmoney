@@ -9,7 +9,9 @@ import {
   type FeedSources,
   type PaylinkRecord,
   type PaymentRequest,
+  type QueryState,
   type RegistrationRef,
+  type SavingsMoveTiming,
   type SipaDeposit,
   type TokenTransaction,
 } from "@obsidion/front-core/headless"
@@ -23,6 +25,10 @@ import { activityItems, openActivity } from "../src/app/activity"
 
 const ME = `0x${"1f".repeat(32)}`
 const BOB = `0x${"2e".repeat(32)}`
+const UNTIMED = memoryStore<QueryState<SavingsMoveTiming>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 const ZERO = `0x${"00".repeat(32)}`
 const ZERO_L1 = `0x${"00".repeat(20)}` as const
 const DAI = 10n ** 18n
@@ -559,6 +565,7 @@ describe("openActivity", () => {
       chainClock: chainClock.readonly,
       clock: memoryStore(1).readonly,
       savings: memoryStore({}).readonly,
+      moveTiming: UNTIMED,
     })
     return { activity, chainClock }
   }
@@ -695,6 +702,7 @@ describe("openActivity", () => {
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
+      moveTiming: UNTIMED,
     })
     const off = activity.chats.subscribe(() => {})
     expect(activity.chats.get().nonContact).toEqual([])
@@ -733,6 +741,7 @@ describe("openActivity", () => {
       chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
       clock: memoryStore(nowSec * 1000).readonly,
       savings: memoryStore({}).readonly,
+      moveTiming: UNTIMED,
     })
     const off = activity.asks.subscribe(() => {})
     expect(activity.asks.get()).toEqual([])

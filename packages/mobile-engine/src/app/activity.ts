@@ -28,6 +28,8 @@ import {
   type Transaction,
   type Arriving,
   type HoldingPrice,
+  type QueryState,
+  type SavingsMoveTiming,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
@@ -48,7 +50,7 @@ import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "..
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
 import type { ContactAsk } from "./requestNotices"
-import { savingsMoveRow, type SavingsFeedContext } from "./savings"
+import { savingsMoveRow, type MoveRowContext, type SavingsFeedContext } from "./savings"
 
 export interface ActivityDeps {
   /** The Session's feed: its rows, links, requests, deposits and operations. */
@@ -70,6 +72,8 @@ export interface ActivityDeps {
   chainClock: ChainClock
   /** What the feed reads of Savings: the holdings' prices and when each balance was read. */
   savings: ReadonlyStore<SavingsFeedContext>
+  /** The rollup's timing, which counts down a Savings move's time left. */
+  moveTiming: ReadonlyStore<QueryState<SavingsMoveTiming>>
 }
 
 export interface AccountActivity {
@@ -112,8 +116,16 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // Each poll reads a new time, and only a new block's moves the seconds.
   const chainNowSec = derived([deps.chainClock], chainSeconds)
   const read = derived(
-    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec, deps.savings] as const,
-    (sources, book, { records }, nowSec, savings) => {
+    [
+      deps.feed,
+      deps.contacts.view,
+      deps.registrations,
+      chainNowSec,
+      deps.savings,
+      deps.moveTiming,
+      deps.clock,
+    ] as const,
+    (sources, book, { records }, nowSec, savings, timing, now) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         ...savings,
@@ -130,6 +142,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
         deps.links.origin,
         savings.holdingPrices,
+        { ...(timing.status === "ready" && { timing: timing.value }), now },
       )
       const current = hydrated && !failed ? contacts : undefined
       return { sources, book: book.records, contacts: current, feed, items }
@@ -270,6 +283,8 @@ export function activityItems(
   webWallet?: string,
   /** Each holding's price by id, which values a Savings move's shares. */
   holdingPrices: ReadonlyMap<string, HoldingPrice> = new Map(),
+  /** What a Savings move's time left is counted from. */
+  moves: Omit<MoveRowContext, "webWallet"> = {},
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -431,7 +446,11 @@ export function activityItems(
       }
       case "move":
         return [
-          { ...base, ...savingsMoveRow(item, holdingPrices), ...onChain(item.burn?.l2TxHash) },
+          {
+            ...base,
+            ...savingsMoveRow(item, holdingPrices, { ...moves, webWallet }),
+            ...onChain(item.burn?.l2TxHash),
+          },
         ]
       default:
         return []
