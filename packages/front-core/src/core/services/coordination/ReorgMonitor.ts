@@ -211,7 +211,8 @@ export class ReorgMonitor {
     const status = receipt.status
     // Rows filed in different passes can disagree. The row the receipt moves stands for the
     // transaction: one not yet successful when the chain includes it, a successful one otherwise.
-    const included = status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)
+    const included =
+      !isRevertedInclusion(receipt) && (status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status))
     const row = rows.find((r) => (r.status === "success") !== included) ?? rows[0]
     const epoch = row.reorgEpoch
     const incoming =

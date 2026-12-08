@@ -174,20 +174,22 @@ describe("ReorgMonitor.runPass", () => {
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
   })
 
+  /** One of `TX`'s transfers to this account, as the scan files it. */
+  const received = (amountAtomic: bigint) =>
+    scannedRow({
+      amountAtomic,
+      txHash: TX,
+      from: "@alice",
+      senderL2Address: "0xa11ce",
+      to: "0xme",
+      token: sampleToken(),
+      timestamp: Date.now(),
+      blockNumber: 42,
+      networkId: NET,
+    })
+
   it("moves a transaction's transfers together, reading its receipt once", async () => {
     const { chain, outcomes, deps } = setup()
-    const received = (amountAtomic: bigint) =>
-      scannedRow({
-        amountAtomic,
-        txHash: TX,
-        from: "@alice",
-        senderL2Address: "0xa11ce",
-        to: "0xme",
-        token: sampleToken(),
-        timestamp: Date.now(),
-        blockNumber: 42,
-        networkId: NET,
-      })
     await transfers.record(received(1n))
     await transfers.record(received(2n), { event: 1 })
     const read = async () =>
@@ -221,6 +223,22 @@ describe("ReorgMonitor.runPass", () => {
       [2n, "success", 1, 50, "proposed"],
       [3n, "success", undefined, 50, "proposed"],
     ])
+  })
+
+  it.each([
+    ["dropped", { status: "dropped" }],
+    ["a reverted inclusion", { status: "proposed", blockNumber: 50, executionResult: "reverted" }],
+  ] as const)("fails a transfer filed late beside a failed one on %s", async (_, receipt) => {
+    const { chain, deps } = setup()
+    await transfers.record(received(1n))
+    chain.script(TX, { status: "dropped" })
+    await runPass(deps)
+    await transfers.record(received(2n), { event: 1 })
+    chain.script(TX, receipt)
+
+    await runPass(deps)
+
+    expect((await transfers.allByHash(TX)).map((row) => row.status)).toEqual(["failed", "failed"])
   })
 
   it("rows on a foreign network are untouched — no receipt fetch, no writes", async () => {
