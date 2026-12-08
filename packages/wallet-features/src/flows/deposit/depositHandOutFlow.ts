@@ -53,8 +53,8 @@ export interface HandOutSource {
  * One deposit screen's address, on the rail `rail` names when it is handed out. A derivation waits
  * for the account's keys until the screen goes. A refused one waits for a counted address in
  * `records` to land or be funded. While the rail is unread, or its verified address is not ready,
- * a hand-out waits, and runs once the rail can hand out. A shown address stays whatever the rail
- * turns to.
+ * a hand-out waits, runs once the rail can hand out, and only then settles, so a tap that asked for
+ * an address gets it. A shown address stays whatever the rail turns to.
  */
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
@@ -81,6 +81,18 @@ export function openDepositHandOutFlow(
 
   /** The rail a verified hand-out came back empty on: the wait ends only on another. */
   let refused: DepositRail | undefined
+  /** Settles every hand-out that waited on the rail, with the run they waited for. */
+  let waited: ((run: boolean | Promise<boolean>) => void) | undefined
+  let waitedRun: Promise<boolean> | undefined
+  const awaitRail = () =>
+    (waitedRun ??= new Promise<boolean>((resolve) => {
+      waited = resolve
+    }))
+  const settleWaited = (run: boolean | Promise<boolean>) => {
+    const resolve = waited
+    waited = waitedRun = undefined
+    resolve?.(run)
+  }
   /** Runs the hand-out that waited, once the rail can hand out. */
   const wake = () => {
     const { waiting, address, running } = state.get()
@@ -88,7 +100,7 @@ export function openDepositHandOutFlow(
     if (waiting === undefined || address || running || railWaits(on) || on === refused) return
     batch(() => {
       set({ waiting: undefined })
-      void handOut(waiting)
+      settleWaited(handOut(waiting))
     })
   }
 
@@ -160,7 +172,7 @@ export function openDepositHandOutFlow(
     const on = rail.get()
     if (railWaits(on)) {
       set({ waiting: Math.max(state.get().waiting ?? limit, limit) })
-      return Promise.resolve(false)
+      return screen?.aborted ? Promise.resolve(false) : awaitRail()
     }
     if (on.kind === "verified") {
       if (!handle || !verified || screen?.aborted) return Promise.resolve(false)
@@ -209,6 +221,7 @@ export function openDepositHandOutFlow(
       screen = signal
       signal.addEventListener("abort", records.subscribe(release))
       signal.addEventListener("abort", rail.subscribe(wake))
+      signal.addEventListener("abort", () => settleWaited(false))
     },
   }
 }

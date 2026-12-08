@@ -116,6 +116,7 @@ import {
   selectVerifiedLimitLine,
   selectVerifiedWaiting,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
+import { railWaits } from "@obsidion/wallet-features/flows/deposit/depositRail"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import { useSession } from "../../../session/session"
@@ -379,10 +380,13 @@ function DepositScreenBody({
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
     if (!offering || fee == null || (claiming && !target)) return
-    // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
+    // The sheet moves the wallet's funds, so it opens only for an address whose broadcast landed.
     if (shown) return steps.open({ kind: "fund" })
-    if (!generating) void handOut.handOut().then((ok) => ok && steps.open({ kind: "fund" }))
-  }, [offering, fee, shown, generating, handOut, claiming, target, steps])
+    if (generating) return
+    // While the rail waits, the address sheet says why; the funding sheet opens once one shows.
+    if (railWaits(rail)) steps.coin(token.symbol)
+    void handOut.handOut().then((ok) => ok && steps.open({ kind: "fund" }))
+  }, [offering, fee, shown, generating, handOut, claiming, target, steps, rail, token])
 
   const switching = selectSwitch(screen, l1)
   /** Fund or bridge in from the connected wallet; a saved one must be the account it has selected. */

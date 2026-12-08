@@ -217,7 +217,10 @@ export function DepositAddressSheet({
   creatingNote?: string
   /** What a verified address takes, and until when, or that it stopped taking deposits. */
   verifiedLine?: string
-  /** The address stopped taking deposits: the sheet offers the next one in place of copying it. */
+  /**
+   * The address stopped taking deposits: the sheet hides it and its send heading, and offers the
+   * next one in place of copying it.
+   */
   onNextAddress?: () => void
   address?: string
   /** The EIP-681 transfer URI the QR encodes; absent while nothing may be scanned. */
@@ -270,6 +273,8 @@ export function DepositAddressSheet({
   const [limitsOpen, setLimitsOpen] = useState(false)
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
+  // An address that stopped taking deposits shows neither itself nor a call to send to it.
+  const lapsed = !!onNextAddress
 
   // A withheld address reads as one still being made, its broadcast's status in its place.
   const head = withheld && phase !== "spotted" ? "creating" : phase
@@ -411,10 +416,12 @@ export function DepositAddressSheet({
           ) : (
             <CoinIcon token={token} badge={l1Chain} />
           )}
-          <GradientText size={24} weight={700}>
-            {title}
-          </GradientText>
-          {paused ? (
+          {!lapsed && (
+            <GradientText size={24} weight={700}>
+              {title}
+            </GradientText>
+          )}
+          {lapsed ? null : paused ? (
             <p data-testid="deposit-paused">{pausedCopy.notice}</p>
           ) : (
             <>
@@ -443,7 +450,7 @@ export function DepositAddressSheet({
         </div>
       ) : paused ? null : (
         <>
-          {withheld && address ? (
+          {lapsed ? null : withheld && address ? (
             <BroadcastStatusRow address={address} />
           ) : phase === "waiting" ? (
             card(
