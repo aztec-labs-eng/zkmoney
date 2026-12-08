@@ -5,7 +5,6 @@ import {
   type RecordSet,
   type SipaDeposit,
 } from "@obsidion/front-core/headless"
-import type { CredentialStanding } from "../../verified/credential"
 import { inSipaPool, SIPA_POOL_MAX_AGE_MS, verifiedOffer } from "./sipaAddresses"
 import type { VerifiedFillRun } from "./verifiedAddresses"
 
@@ -23,13 +22,21 @@ type Waiting = Exclude<VerifiedReady["kind"], "ready">
 
 const RANK: Record<Waiting, number> = { none: 0, authorizing: 1, publishing: 2 }
 
+/**
+ * Where the account's credential stands, by kind: the verified feature's `CredentialStanding`,
+ * which its caller passes in so that this feature imports nothing of that one.
+ */
+export interface VerifiedStanding {
+  kind: "none" | "renew" | "valid"
+}
+
 /** What tells whether a verified address is still being prepared. */
 export interface VerifiedPreparing {
   /** When the pool's fill counts from, ms: `issuedSince`. */
   since: number
   /** `verifiedFill`'s newest run. */
   fill: VerifiedFillRun | undefined
-  standing: CredentialStanding
+  standing: VerifiedStanding
   operations: Pick<RecordSet<OperationRecord>, "records">
 }
 

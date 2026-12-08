@@ -43,6 +43,7 @@ import {
   type MainRailAddresses,
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import type { VerifiedFillRun } from "@obsidion/wallet-features/flows/deposit/verifiedAddresses"
+import { selectCredential } from "@obsidion/wallet-features/verified/credential"
 import {
   depositScreenStart,
   type DepositScreenState,
@@ -1005,6 +1006,7 @@ describe("the deposit screen's rail", () => {
       deployment: memoryStore(ready(DEPLOYMENT)).readonly,
       profile: PROFILE,
       credential: credential.readonly,
+      standing: selectCredential,
       since: memoryStore(0).readonly,
       fill: fill.readonly,
       operations: memoryStore<RecordSet<OperationRecord>>({

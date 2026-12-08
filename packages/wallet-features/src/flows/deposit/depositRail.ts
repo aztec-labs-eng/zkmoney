@@ -11,9 +11,8 @@ import {
   type VerifiedDepositsProfile,
 } from "@obsidion/front-core/headless"
 import type { HeldCredential } from "@obsidion/sdk"
-import { selectCredential } from "../../verified/credential"
 import type { VerifiedFillRun } from "./verifiedAddresses"
-import { selectVerifiedReady, type VerifiedReady } from "./verifiedReady"
+import { selectVerifiedReady, type VerifiedReady, type VerifiedStanding } from "./verifiedReady"
 
 /** Which address the deposit screen hands out. */
 export type DepositRail =
@@ -29,6 +28,8 @@ export interface DepositRailReads {
   /** The features document's `verifiedDeposits`. */
   profile: VerifiedDepositsProfile | undefined
   credential: QueryState<HeldCredential | null>
+  /** Where `credential` stands at `now`, Unix seconds: the verified feature's `selectCredential`. */
+  standing(credential: HeldCredential | null, now: number): VerifiedStanding
   /** When the verified pool's fill counts from, ms, and its newest run. */
   since: number
   fill: VerifiedFillRun | undefined
@@ -57,10 +58,16 @@ export function selectDepositRail(
     return { kind: "plain" }
   if (credential.status === "pending") return { kind: "unknown" }
   if (credential.status === "failed") return { kind: "plain" }
-  const standing = selectCredential(credential.value, Math.floor(now / 1000))
+  const standing = reads.standing(credential.value, Math.floor(now / 1000))
   if (standing.kind === "none") return { kind: "plain" }
   const set = verifiedSipaSet(routes.bridge.tuple, routes)
-  const ready = selectVerifiedReady(records, account, set, now, { ...reads, standing })
+  const { since, fill, operations } = reads
+  const ready = selectVerifiedReady(records, account, set, now, {
+    since,
+    fill,
+    standing,
+    operations,
+  })
   return ready.kind === "none" ? { kind: "plain" } : { kind: "verified", ready }
 }
 

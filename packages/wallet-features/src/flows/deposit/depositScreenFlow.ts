@@ -82,6 +82,7 @@ export interface DepositScreenVerified {
   /** The features document's `verifiedDeposits`. */
   profile: VerifiedDepositsProfile | undefined
   credential: ReadonlyStore<QueryState<HeldCredential | null>>
+  standing: DepositRailReads["standing"]
   /** When the verified pool's fill counts from, ms, and its newest run. */
   since: ReadonlyStore<number>
   fill: ReadonlyStore<VerifiedFillRun | undefined>
@@ -221,6 +222,7 @@ export function openDepositScreenFlow(
           deployment,
           profile: verified.profile,
           credential,
+          standing: verified.standing,
           since,
           fill,
           operations,

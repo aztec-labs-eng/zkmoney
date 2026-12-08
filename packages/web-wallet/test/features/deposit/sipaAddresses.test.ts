@@ -196,7 +196,7 @@ describe("depositAddress", () => {
       selectVerifiedReady(store.view.get(), ACCOUNT, VERIFIED_SET, Date.now(), {
         since: 0,
         fill: { since: 0, state: "done" },
-        standing: { kind: "valid", validUntil: Date.now() / 1000 + 30 * 86_400 },
+        standing: { kind: "valid" },
         operations: { records: [] },
       })
 
