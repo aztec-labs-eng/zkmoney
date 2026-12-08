@@ -28,6 +28,7 @@ import { VerifySheet } from "../parts/VerifySheet/VerifySheet"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
+import { useVerifiedDepositLimit } from "@obsidion/wallet-features/flows/useVerifiedDepositLimit"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../parts/EndpointsModal"
 import { StrandedRecoveryModal } from "../deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
@@ -110,6 +111,7 @@ export function SettingsScreen() {
   >()
   const session = useSession()
   const verifyEntry = useVerifyEntry(session)
+  const depositLimit = useVerifiedDepositLimit(session)
   const nonContact = useNonContactInbox()
   // The bell's move entry opens Account history through the router; closing it consumes the link.
   const routed = !!(useLocation().state as { openAccountHistory?: true } | null)?.openAccountHistory
@@ -374,11 +376,16 @@ export function SettingsScreen() {
         <WalletAboutLimitsSheet
           topic="sponsorship"
           capacity={false}
+          depositLimit={depositLimit}
           onClose={() => setModal(undefined)}
         />
       )}
       {modal === "limits" && (
-        <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
+        <WalletAboutLimitsSheet
+          capacity={false}
+          depositLimit={depositLimit}
+          onClose={() => setModal(undefined)}
+        />
       )}
       {modal === "verify" && verifyEntry && (
         <VerifySheet
