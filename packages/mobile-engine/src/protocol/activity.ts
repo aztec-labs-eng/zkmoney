@@ -27,10 +27,7 @@ export type ActivityItem = {
   amount: string
   /** The row's badge. */
   label?: string
-  /**
-   * The transaction and its explorer page: on L2, or for a deposit, and the tag its first payment
-   * bought, the L1 transfer that funded it.
-   */
+  /** The transaction and its explorer page: on L2, or for a deposit the L1 transfer that funded it. */
   tx?: { hash: string; url: string }
   /** What the sender wrote on it. */
   note?: string
@@ -75,14 +72,6 @@ export type ActivityItem = {
        * which the web can't recover it either.
        */
       recovery?: { address: string; url: string } | { pending: true }
-    }
-  | {
-      /**
-       * The @tag a registration deposit bought. Its price came out of that deposit before it reached
-       * the balance, so it lists apart, as the web's activity does.
-       */
-      kind: "tagPurchase"
-      tag: string
     }
   | {
       /** A withdrawal to an Ethereum address, which oxide's relayer pays on L1. */

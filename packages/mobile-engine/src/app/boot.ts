@@ -131,6 +131,16 @@ export async function bootWallet(
       rpId: page.rpId,
       accountServiceUrl: profile.version.accountServiceUrl,
       accountServiceTestMode: network === Network.SANDBOX,
+      // The live profile's portal, which the page's Reload check compares with the one it booted on.
+      liveProfilePortal: async () =>
+        assertProfilePolicy(
+          await resolveWalletProfile({
+            profileUrl,
+            expectedProfileId: config.expectedProfileId,
+            network,
+          }),
+          network,
+        ).portal,
       contractServiceOptions: {
         source: "profile",
         config: profile.snapshot,
@@ -151,7 +161,7 @@ export async function bootWallet(
           concurrentContractSyncEnabled: true,
           streamChonkSteps: true,
           // A first sync's single sync_state run over every tagged log outgrows iOS's per-page memory
-          // limit; paging keeps each run small (docs/conventions/dependency-patches.md).
+          // limit; paging keeps each run small (internal-docs/conventions/dependency-patches.md).
           maxTaggedLogsPerSync: 64,
         },
         {

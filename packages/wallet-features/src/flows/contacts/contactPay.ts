@@ -279,9 +279,9 @@ export interface ContactRequest {
 
 /**
  * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
- * account's services, then its client, until `signal`, the screen's, aborts. The services come
- * first because waiting for them asks for the wallet, and the client builds only from a built
- * account.
+ * account's services, then its client, until `signal`, the screen's, aborts, and once it has, it
+ * rejects `aborted` without sending. The services come first because waiting for them asks for the
+ * wallet, and the client builds only from a built account.
  */
 export async function requestFromContact(
   session: ContactSession,
@@ -296,16 +296,19 @@ export async function requestFromContact(
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
-  const status = await broadcaster.announce({
-    recipientXmtpAddress: resolved.xmtpAddress,
-    requestId,
-    requesterTag: args.requesterTag,
-    amountAtomic,
-    token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-    // The wire value a receiver compares: another network's packet is dropped.
-    networkId: wallet.networkId,
-    note: args.note,
-  })
+  const status = await broadcaster.announce(
+    {
+      recipientXmtpAddress: resolved.xmtpAddress,
+      requestId,
+      requesterTag: args.requesterTag,
+      amountAtomic,
+      token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+      // The wire value a receiver compares: another network's packet is dropped.
+      networkId: wallet.networkId,
+      note: args.note,
+    },
+    signal,
+  )
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
   if (status.status === "failed") throw new WalletError(status.failure.code, status.failure.detail)
 

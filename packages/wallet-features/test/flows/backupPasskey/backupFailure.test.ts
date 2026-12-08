@@ -9,7 +9,6 @@ import type { BackupScreenPasskey } from "../../../src/flows/backupPasskey/backu
 const PASSKEY: BackupScreenPasskey = {
   isCancelled: () => false,
   written: () => false,
-  backupRefusal: () => undefined,
   providerName: () => undefined,
 }
 

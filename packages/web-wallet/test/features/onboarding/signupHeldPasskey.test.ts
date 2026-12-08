@@ -1,6 +1,7 @@
 // A signup's passkey made before the claim: held until Activate, given up for a new tag, and its
 // saved account kept for the next claim.
 import { describe, expect, it, vi } from "vitest"
+import { backupRefused } from "@obsidion/passkey-web"
 import { WalletError } from "@obsidion/core/errors"
 import { BackupCredentialIdLengthError } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
@@ -109,11 +110,10 @@ describe("a passkey made before the claim", () => {
     }
   })
 
-  const sameManager = new Error("the backup landed beside the sign-up passkey")
   it.each([
     // What the make throws for a 129-byte credential id, before anything is written.
     { refusal: "credential-too-long", error: new BackupCredentialIdLengthError(129) },
-    { refusal: "same-manager", error: sameManager },
+    { refusal: "same-manager", error: backupRefused("same-manager") },
   ] as const)("goes back to the picker, refused as $refusal", async ({ refusal, error }) => {
     const { flow, io, front } = await open(undefined, "drawn", {}, true)
     io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
@@ -123,7 +123,6 @@ describe("a passkey made before the claim", () => {
         make: async () => {
           throw error
         },
-        sameManager: (err: unknown) => err === sameManager,
       },
     })
     flow.createChosenAccount()
@@ -136,6 +135,31 @@ describe("a passkey made before the claim", () => {
       step: "backup",
       backupRefused: refusal,
       modalError: undefined,
+    })
+  })
+
+  it("shows any other refused backup on the card, with the refusal as its cause", async () => {
+    const { flow, io, front } = await open(undefined, "drawn", {}, true)
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    const refused = backupRefused("no-prf")
+    Object.assign(front, {
+      signupBackup: {
+        ...signupBackup,
+        make: async () => {
+          throw refused
+        },
+      },
+    })
+    flow.createChosenAccount()
+    await flush()
+    flow.pickBackup()
+    flow.addBackup()
+    await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
+    expect(flow.state.get()).toMatchObject({ step: "backup", modalError: undefined })
+    expect(flow.state.get().backupRefusal).toEqual({
+      code: "passkey.backupRefused",
+      data: refused.data,
+      cause: refused,
     })
   })
 

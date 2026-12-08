@@ -7,7 +7,7 @@
  *
  * Postgres is authoritative, so an hour PostHog will not take blocks every later hour instead of
  * being dropped. The block is logged with its counts for alerting, and an operator moves the
- * cursor by hand to step over it (see docs/analytics/dashboards.md §7).
+ * cursor by hand to step over it (see internal-docs/analytics/dashboards.md §7).
  */
 import { createHmac, randomBytes, randomInt } from "node:crypto"
 import { setImmediate } from "node:timers/promises"

@@ -16,7 +16,10 @@ import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
-import { bridgeCredit } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import {
+  bridgeCredit,
+  bridgeTokenLabel,
+} from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { bridgeInPhase } from "@obsidion/wallet-features/deposit/bridgeInView"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/BridgeInStatus/BridgeInStatus.copy"
@@ -60,11 +63,19 @@ export function BridgeInStatus({
   onTryAgain: () => void
   onClose: () => void
 }) {
-  const landed = useStore(useSession().sipaDeposits.view, (set) =>
+  const { sipaDeposits, page } = useSession()
+  const landed = useStore(sipaDeposits.view, (set) =>
     sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
   const phase = bridgeInPhase(record, landed)
-  const amount = coinFigure(BigInt(record.inputAmount), record.inputDecimals, record.symbol)
+  const label = (symbol: string) =>
+    bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
+  const amount = coinFigure(
+    BigInt(record.inputAmount),
+    record.inputDecimals,
+    record.symbol,
+    label(record.symbol),
+  )
   // Named as the coin it credits; the amount stays the landing's.
   const credit = bridgeCredit(
     coins,
@@ -91,7 +102,12 @@ export function BridgeInStatus({
       : copy.failed.expired,
     {
       amount,
-      returned: coinFigure(returned.amount, returned.decimals, returned.symbol),
+      returned: coinFigure(
+        returned.amount,
+        returned.decimals,
+        returned.symbol,
+        label(returned.symbol),
+      ),
       chain: chainName,
     },
   )
@@ -100,7 +116,7 @@ export function BridgeInStatus({
       key: "bridging",
       title: payee
         ? fmt(copy.paying.title, { payee })
-        : fmt(copy.bridging.title, { coin: record.symbol }),
+        : fmt(copy.bridging.title, { coin: label(record.symbol) }),
       line: payee
         ? fmt(copy.paying.line, { amount, chain: chainName, payee })
         : fmt(copy.bridging.line, { amount, chain: chainName }),

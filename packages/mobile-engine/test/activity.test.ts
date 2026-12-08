@@ -364,7 +364,7 @@ describe("activityItems", () => {
     expect(ownToken).toMatchObject({ amount: "+$9" })
   })
 
-  it("names a deposit that registered the tag by it, and lists what the tag cost apart", () => {
+  it("names a deposit that registered the tag by it, with what reached the balance", () => {
     const fundingTxHash = "0xf00d"
     const paid = deposit({
       phase: "claimed",
@@ -373,40 +373,14 @@ describe("activityItems", () => {
       fundingTxHash,
       l1ChainId: 1,
     }) as Extract<FeedItem, { kind: "deposit" }>
-    const [registered, purchase] = activityItems(
-      [
-        { ...paid, intent: "registration", tag: "ada", tagPrice: 2n * DAI },
-        {
-          kind: "tagPurchase",
-          id: "0xs:tag",
-          ts: paid.ts - 1,
-          direction: "out",
-          pending: false,
-          record: paid.record,
-          tag: "ada",
-          price: 2n * DAI,
-        },
-      ],
-      url,
-    )
-    const tx = { hash: fundingTxHash, url: "https://etherscan.io/tx/0xf00d" }
-    expect(registered).toMatchObject({
+    const items = activityItems([{ ...paid, intent: "registration", tag: "ada" }], url)
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({
       kind: "deposit",
       title: "@ada",
       tag: "ada",
-      amount: "+$22",
-      tx,
-    })
-    expect(purchase).toEqual({
-      id: "0xs:tag",
-      ts: paid.ts - 1,
-      direction: "out",
-      pending: false,
-      title: copy.counterparty.tagPurchase,
-      amount: "-$2",
-      tx,
-      kind: "tagPurchase",
-      tag: "ada",
+      amount: "+$20",
+      tx: { hash: fundingTxHash, url: "https://etherscan.io/tx/0xf00d" },
     })
   })
 
@@ -709,7 +683,7 @@ describe("openActivity", () => {
     })
   })
 
-  it("lists a deposit that bought the account's tag as the web does, with the tag's price apart", () => {
+  it("lists a deposit that bought the account's tag as the web does, as one row of what landed", () => {
     const record = {
       sipaAddress: "0x5e",
       phase: "claimed",
@@ -726,10 +700,7 @@ describe("openActivity", () => {
       off()
       return items.map(({ kind, title, amount }) => [kind, title, amount])
     }
-    const split = [
-      ["deposit", "@ada", "+$22.50"],
-      ["tagPurchase", copy.counterparty.tagPurchase, "-$2.50"],
-    ]
+    const split = [["deposit", "@ada", "+$20"]]
     // Signed in on a phone that never saw the registration: the deposit's intent names it.
     expect(rows({ deposits: [{ ...record, intent: "registration" }], tag: "ada" })).toEqual(split)
     // On the phone that registered, its record does.

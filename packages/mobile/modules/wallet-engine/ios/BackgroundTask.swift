@@ -6,7 +6,7 @@ import UIKit
 /// The page's work held as a continued processing task, on iOS 26 and later. iOS keeps the app
 /// running for it once the person leaves, past the background time an `AppLifecycle.Hold` gets,
 /// and shows its words and progress in a Live Activity, in the Dynamic Island and on the Lock
-/// Screen, where the person can stop it (docs/mobile/README.md, "Leaving the app").
+/// Screen, where the person can stop it (internal-docs/mobile/README.md, "Leaving the app").
 @MainActor
 final class BackgroundTask {
   /// What the Live Activity says, and how many of the work's steps are done. `stalled` is what it

@@ -1,5 +1,5 @@
 /**
- * The sdk's copies of aztec.js's receipt and message waits (docs/conventions/dependency-patches.md)
+ * The sdk's copies of aztec.js's receipt and message waits (internal-docs/conventions/dependency-patches.md)
  * against the installed aztec.js: each case runs both over the same scripted node and fake clock,
  * and each must read at the same times and end the same way. A failure here means the pinned
  * aztec.js changed its waits: port the change into the copy, or drop the copy. The last suite covers

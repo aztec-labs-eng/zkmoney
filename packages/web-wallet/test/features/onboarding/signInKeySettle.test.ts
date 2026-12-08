@@ -16,7 +16,7 @@ import {
   type Page,
   type RecoveryLogs,
 } from "@obsidion/front-core"
-import { PhoneUnreachableError } from "@obsidion/passkey-web"
+import { phoneUnreachable } from "@obsidion/passkey-web"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -97,7 +97,6 @@ const { enterWithPasskey } = await import(
 const { reusePasskeyAccount } = await import(
   "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
 const { gateCancelled, isGateCancelled } = await import(
   "@obsidion/wallet-features/flows/identity/ceremonyGate"
@@ -436,7 +435,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
       at === accountOf(msk) ? [authKey(REAL)] : [authKey(REAL), authKey("ef".repeat(64))],
     )
     const { gate } = gateFor()
-    await expect(enter(gate)).rejects.toMatchObject({ name: "AmbiguousPasskeyError" })
+    await expect(enter(gate)).rejects.toMatchObject({ code: "passkey.ambiguous" })
     expect(gate).toHaveBeenCalledTimes(1)
     expect(begun.settle).not.toHaveBeenCalled()
     expectNothingAdopted()
@@ -973,9 +972,9 @@ describe("a cancelled attempt stops before the adoption", () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
     const { gate } = gateFor(async () => {
-      throw new PhoneUnreachableError()
+      throw phoneUnreachable()
     })
-    await expect(enter(gate)).rejects.toMatchObject({ name: "PhoneUnreachableError" })
+    await expect(enter(gate)).rejects.toMatchObject({ code: "passkey.phoneUnreachable" })
     expect(begun.settle).not.toHaveBeenCalled()
     expectNothingAdopted()
   })
@@ -1013,7 +1012,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     const { gate } = gateFor()
     await expect(
       reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate),
-    ).rejects.toBeInstanceOf(PasskeyMismatchError)
+    ).rejects.toMatchObject({ code: "passkey.claimMismatch" })
     expect(keysDerivedUnder()).toEqual(new Set([WRONG]))
     expectNothingAdopted()
   })

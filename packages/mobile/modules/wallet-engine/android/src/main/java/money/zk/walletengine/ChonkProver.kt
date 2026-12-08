@@ -30,7 +30,7 @@ internal object ZkmProverV6 {
 
 /**
  * Makes a transaction's Chonk proof with the app's own barretenberg, in this process
- * (docs/mobile/README.md, "Proving").
+ * (internal-docs/mobile/README.md, "Proving").
  */
 internal object ChonkProver {
   /** The proof in the two forms the page's `NativeProof` names. */
@@ -42,7 +42,7 @@ internal object ChonkProver {
   /** The page's name for the handler that makes proofs of this Aztec version. */
   const val HANDLER = "zkmProverV6"
 
-  /** The figure is provisional (docs/mobile/README.md, "Proving"). */
+  /** The figure is provisional (internal-docs/mobile/README.md, "Proving"). */
   private const val LOW_MEMORY_FREE_BYTES = 1L shl 30
 
   /** The CRS file the app ships, named as barretenberg names it in its CRS folder. */
@@ -62,7 +62,7 @@ internal object ChonkProver {
 
   /**
    * Normal mode on every phone: barretenberg 6.0.0's low memory mode takes as much memory as normal
-   * mode, and more time (docs/mobile/native-prover.md, "Parity test"). A debug build takes
+   * mode, and more time (internal-docs/mobile/native-prover.md, "Parity test"). A debug build takes
    * `--ez ZKMProverLowMemory true` on the launch intent instead. Streamed proofs take normal mode,
    * so the page proves in one go while low memory mode is on.
    */

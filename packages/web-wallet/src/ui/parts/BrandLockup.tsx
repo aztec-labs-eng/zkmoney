@@ -1,6 +1,7 @@
 import { Link, useInRouterContext } from "react-router-dom"
 import brandCopy from "./brand/brand.copy"
 import { BrandTile } from "./brand/BrandTile/BrandTile"
+import copy from "./BrandLockup.copy"
 import "../shell/shell.css"
 
 /** App-store tile + wordmark. A link to the wallet's front door where a router is mounted. */
@@ -14,7 +15,7 @@ export function BrandLockup() {
   )
   if (!inRouter) return <div className="ww-brand">{body}</div>
   return (
-    <Link to="/" className="ww-brand" aria-label="zk.money home">
+    <Link to="/" className="ww-brand" aria-label={copy.home}>
       {body}
     </Link>
   )

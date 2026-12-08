@@ -36,8 +36,8 @@ const opened = (ago: number, balance?: true): WalletState => ({
   },
 })
 const NO_WALLET = {
-  code: "account.unlockFailed",
-  refusal: { name: "NoWalletForPasskeyError", message: "Try the passkey you signed up with." },
+  code: "passkey.noWallet",
+  refusal: { name: "passkey.noWallet", message: "Try the passkey you signed up with." },
 }
 const NOT_UPGRADED = {
   code: "identity.unverified",

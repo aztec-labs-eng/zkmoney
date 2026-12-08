@@ -40,7 +40,7 @@ enum KeptAccountOpening: Equatable {
 }
 
 /// The signed-in account's key, so a launch opens the account with Face ID or Touch ID instead of
-/// its passkey (docs/mobile/README.md, "Where keys rest"). The page hands the record over after a
+/// its passkey (internal-docs/mobile/README.md, "Where keys rest"). The page hands the record over after a
 /// sign-in and the module hands it back to the page at the next launch, so the app's JavaScript
 /// never holds it. The Keychain also keeps an item when the app is deleted, so a flag in
 /// `UserDefaults`, which the delete takes with it, says this install kept it; an item without the

@@ -6,7 +6,7 @@
  *
  * Every claim is gated by the name-policy store: blocked names are refused outright, and a
  * name already reserved by a different subject is refused until its reservation lapses
- * (registration-fee.md Campaign). Depends only on the Registry address, the domainOwner signer, and
+ * Depends only on the Registry address, the domainOwner signer, and
  * oxide's `buildNameClaimTypedData`.
  */
 

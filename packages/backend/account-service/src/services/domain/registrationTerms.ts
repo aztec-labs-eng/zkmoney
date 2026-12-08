@@ -1,5 +1,5 @@
 /**
- * EIP-712 typed data for operator-signed registration terms (registration-fee.md): a signature
+ * EIP-712 typed data for operator-signed registration terms: a signature
  * over `(nameHash, owner, fee, minDeposit, nonce, deadline)` that DEFINES the registration fee and
  * minimum deposit for one name — absent terms, the contract falls back to its immutable schedule.
  * `nonce` is single-use on-chain, a namespace separate from the domain-auth nonce.

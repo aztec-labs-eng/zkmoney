@@ -158,13 +158,6 @@ export function rowView(item: ActivityItem): RowView {
           status: badge(item.label) ?? (item.tag ? registered : undefined),
           avatar: { icon: "arrow-down-circle" },
         }
-      case "tagPurchase":
-        return {
-          counterparty,
-          amount,
-          status: { label: fill(copy.tag, { tag: item.tag }), tone: "paid" },
-          avatar: { icon: "at" },
-        }
       case "withdrawal":
       case "savingsMove":
         return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
@@ -181,8 +174,6 @@ export interface SheetHead {
 /** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
 export function sheetHead(item: ActivityItem): SheetHead {
   if (item.kind === "deposit" && item.tag) return { title: item.title, subtitle: copy.registration }
-  if (item.kind === "tagPurchase")
-    return { title: item.title, subtitle: fill(copy.subtitle, { tag: item.tag }) }
   if (item.kind === "deposit" || item.kind === "request" || item.kind === "savingsMove")
     return { title: item.title }
   if (item.kind === "withdrawal")

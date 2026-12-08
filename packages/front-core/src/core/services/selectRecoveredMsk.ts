@@ -3,17 +3,6 @@ import type { PrfSlot } from "@obsidion/core/types"
 import { WalletError } from "../../engine/errors"
 import type { RecoveredCandidates } from "./resolveRecoveredMsk"
 
-/** Every candidate derived an address and none was the stored one. */
-export class StoredAddressMismatchError extends Error {
-  constructor() {
-    super(
-      "Recovered key does not match the stored account address — refusing to bind a " +
-        "wrong master key (this would land on an unreachable wallet).",
-    )
-    this.name = "StoredAddressMismatchError"
-  }
-}
-
 /**
  * R10 verify-before-commit selection. Given a dual-slot recovery result and a
  * pure (side-effect-free) address-derivation function, return the MSK to commit,
@@ -75,5 +64,9 @@ export async function selectRecoveredMsk(
     const derived = (await deriveAddress(cand)).toLowerCase()
     if (derived === expected) return cand
   }
-  throw new StoredAddressMismatchError()
+  throw new WalletError(
+    "passkey.storedAddressMismatch",
+    "Recovered key does not match the stored account address — refusing to bind a " +
+      "wrong master key (this would land on an unreachable wallet).",
+  )
 }

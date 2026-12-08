@@ -1,8 +1,6 @@
 import type { BackupSignInRoute, UnreadableRotationRow } from "@obsidion/front-core"
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync, isPasskeyRefusal } from "@obsidion/core/errors"
 import {
-  BackupPasskeyRefusedError,
-  ExistingBackupRefusedError,
   type BackupAddChoice,
   type BackupPasskeyFacts,
   BrowserPasskeyCeremony,
@@ -12,11 +10,11 @@ import {
   type PasskeyAnswerEvidence,
   type PasskeyCeremony,
   type PasskeyRequestHook,
+  type TabRequestSink,
   backupAnswerFacts,
   backupCreationFacts,
   backupSignInFacts,
   isPasskeyCancelled,
-  isPasskeyPolicyError,
   providerSlugFor,
   windowsReleaseFromHints,
 } from "@obsidion/passkey-web"
@@ -52,12 +50,13 @@ export interface BackupAddContext {
  */
 function backupPasskeyCeremony(
   clock: CeremonyClock,
+  passkeyRequest: TabRequestSink,
   saved: (evidence: PasskeyAnswerEvidence) => void,
 ): PasskeyCeremony {
   const hook: PasskeyRequestHook = (signal) => {
     if (signal.phase === "answered" && signal.kind === "create") saved(signal.evidence)
   }
-  return new BrowserPasskeyCeremony(clock, DEFAULT_CEREMONY_TIMING, hook)
+  return new BrowserPasskeyCeremony(clock, DEFAULT_CEREMONY_TIMING, hook, passkeyRequest)
 }
 
 export function backupPasskeyOutcomeFor(
@@ -68,7 +67,7 @@ export function backupPasskeyOutcomeFor(
     "unknown",
     () => {
       if (isPasskeyCancelled(error)) return "cancelled"
-      if (isPasskeyPolicyError(error)) return "refused"
+      if (error instanceof WalletError && isPasskeyRefusal(error.code)) return "refused"
       return "failed"
     },
     "failed",
@@ -99,8 +98,9 @@ function reportBackupPasskeyAdd(
         device_bound: facts?.deviceBound,
         prf_at_create: facts?.prfAtCreate,
         reason:
-          error instanceof BackupPasskeyRefusedError || error instanceof ExistingBackupRefusedError
-            ? error.kind
+          error instanceof WalletError &&
+          (error.code === "passkey.backupRefused" || error.code === "passkey.existingBackupRefused")
+            ? error.data?.kind
             : undefined,
         aaguid: otherAaguid(facts),
         windows_release: windowsRelease,
@@ -115,11 +115,13 @@ function reportBackupPasskeyAdd(
  * Runs one backup add attempt and reports it once, when `run` settles: `succeeded` when it
  * resolves, else what its error maps to. `run` gets the ceremony to run on and the observer to
  * pass to `runBackupPasskeyCreation`, so a refusal, a dismissed second prompt or a saved passkey
- * whose response failed to decode still names the passkey. `context` rides on the report.
+ * whose response failed to decode still names the passkey. The ceremony reports the tab's request
+ * to `passkeyRequest`. `context` rides on the report.
  */
 export async function trackBackupPasskeyAdd<T>(
   analytics: Analytics,
   clock: CeremonyClock,
+  passkeyRequest: TabRequestSink,
   run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
   context?: BackupAddContext,
 ): Promise<T> {
@@ -128,7 +130,7 @@ export async function trackBackupPasskeyAdd<T>(
   // Read beside the ceremony, so the prompt still opens on the tap. Windows Hello's key material
   // depends on the release; the event keeps the release only, never the build.
   const windowsRelease = bestEffort("unknown", userAgentInfoSoon().then(windowsReleaseFromHints))
-  const ceremony = backupPasskeyCeremony(clock, (evidence) => {
+  const ceremony = backupPasskeyCeremony(clock, passkeyRequest, (evidence) => {
     saved = evidence
   })
   const observe: CeremonyObserver = (event) => {

@@ -248,6 +248,7 @@ const openSession = (made: Made, work: ReturnType<typeof rotations>) =>
     balances: { view: mainBalance.readonly, records: balancesOf().records },
     fasterOffer: fasterOffers(
       queries({ pace: offerPace, visible: memoryStore(true).readonly, now: () => Date.now() }),
+      {},
       made.quoteFaster,
       () => Date.now(),
     ),

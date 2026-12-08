@@ -297,7 +297,7 @@ export function mobilePage(
       wallet,
       page.contractService,
     ),
-    savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
+    savingsMoveTiming: savingsMoveTimings(query, { wallet, speedupEstimator }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),
     // The app redeems no paylink ticket at sign-up.
@@ -319,13 +319,17 @@ export function mobilePage(
    * Each paylink's status, read again while the claim sheet follows it. The page reads it on its own
    * wallet, before a sign-in and in the account's Session alike.
    */
-  const linkStatus: LinkStatuses = linkStatuses<LinkStatus>(query, (fragment, held, signal) =>
-    readLinkStatus(
-      { wallet, contractService: page.contractService, page: mobile },
-      fragment,
-      held,
-      signal,
-    ),
+  const linkStatus: LinkStatuses = linkStatuses(
+    query,
+    { wallet, contractService: page.contractService },
+    (fragment, held: LinkStatus | undefined, signal, chain) =>
+      readLinkStatus(
+        { wallet, contractService: page.contractService, page: mobile },
+        chain,
+        fragment,
+        held,
+        signal,
+      ),
   )
   return { ...mobile, linkStatus }
 }
@@ -692,12 +696,10 @@ const mobileFront =
           core.withdrawals,
           core.sipaDeposits,
         ),
-        oneKeyBalances: oneKeyBalances(page.query, (account, signal) =>
-          readOneKeyAccount(
-            { wallet: core.wallet, contractService: core.contractService, chain: page.chain },
-            account,
-            signal,
-          ),
+        oneKeyBalances: oneKeyBalances(
+          page.query,
+          { wallet: core.wallet, contractService: core.contractService },
+          (account, _signal, chain) => readOneKeyAccount(page.chain, chain, account),
         ),
         backupChainReads: backupChainReads(page.query, { ...core, page, auth }),
         sipaKeys,

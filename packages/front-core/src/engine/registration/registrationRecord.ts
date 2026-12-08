@@ -1,5 +1,5 @@
 /**
- * The record behind deposit-gated tag registration (registration-fee.md: registration by deposit),
+ * The record behind deposit-gated tag registration,
  * one per registration SIPA. It is created before the deposit address shows and closed when the
  * Registry settles the name. It holds no bearer material: the NameClaim and the consent signature
  * are re-requestable or re-derivable, so it stays valid in plain storage.

@@ -62,11 +62,14 @@ describe("usdFigure", () => {
 })
 
 /** The figure `coinFigure` shows for `amount` of a coin with `decimals`, and the symbol after it. */
-const shown = (amount: string, decimals: number, symbol: string) => {
-  const [figure, after, ...rest] = coinFigure(parseUnits(amount, decimals), decimals, symbol).split(
-    " ",
-  )
-  expect(after).toBe(symbol)
+const shown = (amount: string, decimals: number, symbol: string, label?: string) => {
+  const [figure, after, ...rest] = coinFigure(
+    parseUnits(amount, decimals),
+    decimals,
+    symbol,
+    label,
+  ).split(" ")
+  expect(after).toBe(label ?? symbol)
   expect(rest).toEqual([])
   return figure
 }
@@ -107,5 +110,9 @@ describe("coinFigure", () => {
 
   it("shows a coin with fewer decimals than its display places exactly", () => {
     expect(shown("1.5", 1, "ETH")).toBe("1.5")
+  })
+
+  it("names a coin by its label at its symbol's places", () => {
+    expect(shown("0.0123456", 18, "ETH", "WETH.e")).toBe("0.01235")
   })
 })

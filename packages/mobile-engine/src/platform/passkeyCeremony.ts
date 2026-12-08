@@ -70,7 +70,7 @@ export function registrationResult(
 }
 
 /**
- * The app's passkey sheet, as passkey-web's ceremony (docs/mobile/README.md, "Creating a
+ * The app's passkey sheet, as passkey-web's ceremony (internal-docs/mobile/README.md, "Creating a
  * passkey"). The app picks the challenge and the salts, so the page sends neither, and it reads
  * only the passkey it has just created. A plain browser has no app.
  */

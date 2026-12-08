@@ -152,6 +152,7 @@ const DEVTOOLS_PIPE_FLAG = "--remote-debugging-pipe"
 
 function buildChromeArguments({
   hostname,
+  passkeyHostname,
   localPort,
   spkiSha256,
   profilePath,
@@ -167,11 +168,13 @@ function buildChromeArguments({
   const targetUrl = isLocalhost
     ? `https://localhost:${localPort}${startPath}`
     : `https://${hostname}${startPath}`
+  const resolverRules = [hostname, passkeyHostname]
+    .filter(Boolean)
+    .map((host) => `MAP ${host}:443 127.0.0.1:${localPort}`)
+    .join(",")
   const argumentsList = [
     `--user-data-dir=${profilePath}`,
-    ...(isLocalhost
-      ? []
-      : [`--host-resolver-rules=MAP ${hostname}:443 127.0.0.1:${localPort},EXCLUDE localhost`]),
+    ...(isLocalhost ? [] : [`--host-resolver-rules=${resolverRules},EXCLUDE localhost`]),
     `--ignore-certificate-errors-spki-list=${spkiSha256}`,
     "--no-first-run",
     "--no-default-browser-check",

@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import { runExistingBackupAssertion } from "../src/drivers.js"
-import { ExistingBackupRefusedError } from "../src/refusals/passkeyErrors.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
 const RP_ID = "wallet.test"
@@ -69,8 +68,10 @@ describe("a backup passkey the account already has", () => {
     const { ceremony, signUp, pick, run } = await holding()
     pick(signUp.credentialId)
     const refused = await run().catch((err: unknown) => err)
-    expect(refused).toBeInstanceOf(ExistingBackupRefusedError)
-    expect(refused).toMatchObject({ kind: "sign-up" })
+    expect(refused).toMatchObject({
+      code: "passkey.existingBackupRefused",
+      data: { kind: "sign-up" },
+    })
     expect(ceremony.asserts).toHaveLength(1)
   })
 
@@ -78,15 +79,20 @@ describe("a backup passkey the account already has", () => {
     const { ceremony, otherAccount, pick, run } = await holding()
     pick(otherAccount.credentialId)
     const refused = await run().catch((err: unknown) => err)
-    expect(refused).toBeInstanceOf(ExistingBackupRefusedError)
-    expect(refused).toMatchObject({ kind: "other-account" })
+    expect(refused).toMatchObject({
+      code: "passkey.existingBackupRefused",
+      data: { kind: "other-account" },
+    })
     expect(ceremony.asserts).toHaveLength(1)
   })
 
   it("is refused when its handle names no account", async () => {
     const { ceremony, backup, pick, run } = await holding({ assertHandle: false })
     pick(backup.credentialId)
-    await expect(run()).rejects.toMatchObject({ kind: "other-account" })
+    await expect(run()).rejects.toMatchObject({
+      code: "passkey.existingBackupRefused",
+      data: { kind: "other-account" },
+    })
     expect(ceremony.asserts).toHaveLength(1)
   })
 
@@ -99,8 +105,7 @@ describe("a backup passkey the account already has", () => {
       const { ceremony, backup, pick, run } = await holding(opts)
       pick(backup.credentialId)
       const refused = await run().catch((err: unknown) => err)
-      expect(refused).toBeInstanceOf(ExistingBackupRefusedError)
-      expect(refused).toMatchObject({ kind })
+      expect(refused).toMatchObject({ code: "passkey.existingBackupRefused", data: { kind } })
       expect(ceremony.asserts).toHaveLength(1)
     },
   )
