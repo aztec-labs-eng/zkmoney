@@ -132,10 +132,10 @@ export interface OpenedAccount extends Payments {
   feesTooHigh: ReadonlyStore<QueryState<boolean>>
   /** What a withdrawal to an address costs, the coins it takes, and whether the account sent there before. */
   quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
-  /** What a move between the wallet and Savings takes, lands and costs, and what stops it. */
-  quoteSavingsMove(ask: SavingsMoveAsk): Promise<SavingsMoveQuote>
   /** What a swapped withdrawal delivers now. */
   quoteWithdrawalArrival(ask: WithdrawArrivalAsk): Promise<WithdrawArrival>
+  /** What a move between the wallet and Savings takes, lands and costs, and what stops it. */
+  quoteSavingsMove(ask: SavingsMoveAsk): Promise<SavingsMoveQuote>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
   queued: QueuedPayments
   /**
@@ -964,8 +964,8 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
-    quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
     quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
+    quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))

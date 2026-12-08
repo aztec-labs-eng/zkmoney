@@ -177,8 +177,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   requestLink: memoryStore(undefined).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
-  quoteSavingsMove: () => Promise.reject(new Error("no Savings")),
   quoteWithdrawalArrival: () => Promise.resolve(null),
+  quoteSavingsMove: () => Promise.reject(new Error("no Savings")),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
