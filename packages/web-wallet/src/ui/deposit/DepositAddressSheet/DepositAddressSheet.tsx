@@ -170,6 +170,8 @@ export function DepositAddressSheet({
   withheld = false,
   paused = false,
   creatingNote,
+  verifiedLine,
+  onNextAddress,
   address,
   paymentUri,
   canCopy,
@@ -212,6 +214,10 @@ export function DepositAddressSheet({
   paused?: boolean
   /** Why the address is not here yet, when it is not just slow. */
   creatingNote?: string
+  /** What a verified address takes, and until when, or that it stopped taking deposits. */
+  verifiedLine?: string
+  /** The address stopped taking deposits: the sheet offers the next one in place of copying it. */
+  onNextAddress?: () => void
   address?: string
   /** The EIP-681 transfer URI the QR encodes; absent while nothing may be scanned. */
   paymentUri?: string
@@ -456,6 +462,15 @@ export function DepositAddressSheet({
               {capacityNote}
             </p>
           )}
+          {verifiedLine && head !== "creating" && (
+            <p
+              className="ww-deposit-sheet__fine"
+              role={onNextAddress ? "alert" : undefined}
+              data-testid="deposit-verified-line"
+            >
+              {verifiedLine}
+            </p>
+          )}
           {phase === "creating" ? (
             <PrimaryGradientButton
               title={copy.waiting}
@@ -463,7 +478,14 @@ export function DepositAddressSheet({
               className="ww-deposit-sheet__cta"
               onClick={() => {}}
             />
-          ) : withheld ? null : phase === "ready" ? (
+          ) : withheld ? null : onNextAddress ? (
+            <PrimaryGradientButton
+              title={copy.verified.next}
+              onClick={onNextAddress}
+              className="ww-deposit-sheet__cta"
+              testId="deposit-next-address"
+            />
+          ) : phase === "ready" ? (
             <>
               <PrimaryGradientButton
                 title={copiedNow ? copy.copiedCta : copy.copy}
