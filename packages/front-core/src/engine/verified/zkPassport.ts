@@ -1,3 +1,4 @@
+import type { CredentialProof } from "@obsidion/sdk"
 import type { ReadonlyStore } from "../store/store"
 
 /** What the phone has done with the request since it scanned the code. */
@@ -18,11 +19,6 @@ export interface VerifyRequest<Proof> {
   phone: ReadonlyStore<PhoneStage | undefined>
   /** Rejects when the user declines or the request fails. */
   proof: Promise<Proof>
-}
-
-/** The proof `ZkPassportCredentials.issue` reads, as the capsules it reads it from. */
-export interface CredentialProof {
-  capsules: readonly { slot: number; fields: readonly string[] }[]
 }
 
 /** What a credential request binds and asks the phone to prove. */

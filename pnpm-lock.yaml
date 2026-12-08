@@ -69,6 +69,9 @@ patchedDependencies:
   '@ethereumjs/vm@10.1.3':
     hash: h7evaqg5eqy6kcbr46h6z3dveq
     path: patches/@ethereumjs__vm@10.1.3.patch
+  '@zkpassport/aztec@0.1.0-beta.2':
+    hash: jfjyfrbf3sqboe32733opaqm5u
+    path: patches/@zkpassport__aztec@0.1.0-beta.2.patch
 
 importers:
 
@@ -1412,6 +1415,9 @@ importers:
       '@xmtp/content-type-primitives':
         specifier: ^2.0.2
         version: 2.0.3
+      '@zkpassport/aztec':
+        specifier: 0.1.0-beta.2
+        version: 0.1.0-beta.2(patch_hash=jfjyfrbf3sqboe32733opaqm5u)(@aztec-labs/aztec.js@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))(@aztec-labs/stdlib@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))
       '@zkpassport/poseidon2':
         specifier: 0.6.2
         version: 0.6.2
@@ -7626,6 +7632,12 @@ packages:
   '@zk-kit/utils@1.3.0':
     resolution: {integrity: sha512-Gqsq5KLDf2WPuZSsNc2KZy25XeK5d5UV9hwLaPEM5wq+GD2qCi1ZBFzNs0OptiJ9GRGtP2J/xptrszWri+pRqQ==}
 
+  '@zkpassport/aztec@0.1.0-beta.2':
+    resolution: {integrity: sha512-FqoqdXaxd3bNmKaqkDl4rOWFuBgDRVXZ8VLznhkFaB5+DukGVobhFENrwN0gAYFdyLRSd4PTgjEUO6mbr+5Nvw==}
+    peerDependencies:
+      '@aztec-labs/aztec.js': 6.0.x
+      '@aztec-labs/stdlib': 6.0.x
+
   '@zkpassport/poseidon2@0.6.2':
     resolution: {integrity: sha512-6sFHX9kAcrmDmBEEndvjZ8DA9FomunirQ5oCV6oD7bqr/lP0n0OBSRn86SZgQBXwRR+vq7sk16y31OgRBIOJ5Q==}
 
@@ -7637,6 +7649,9 @@ packages:
 
   '@zkpassport/utils@0.42.0':
     resolution: {integrity: sha512-9xL1GDQybzWVxXH7dp31OocdY36lpEZTZdovmTc+Gw1JL/ooN+cwoqXtSX8JM923TzQBsnuumUx7s/2Biq0iew==}
+
+  '@zkpassport/utils@0.42.0-beta.0':
+    resolution: {integrity: sha512-bmBsR96bAZ6h5bSG23h1fx7trteTD1zDMtj9ICoEjd6UXUDyEva7jPXDA7zYjPKo4X2sSmXkYMXsaIyCpsp1mQ==}
 
   '@zkpassport/utils@0.43.0-beta.0':
     resolution: {integrity: sha512-pnj4UQ5zZh99SCCYb7vhjaWiSTYm/DolYMWZrl6FbKtNrwo0nepTtEih429srsth2z4f5kn7BrmvZUWMRoPX0g==}
@@ -21666,6 +21681,12 @@ snapshots:
     dependencies:
       buffer: 6.0.3
 
+  '@zkpassport/aztec@0.1.0-beta.2(patch_hash=jfjyfrbf3sqboe32733opaqm5u)(@aztec-labs/aztec.js@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))(@aztec-labs/stdlib@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))':
+    dependencies:
+      '@aztec-labs/aztec.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@zkpassport/utils': 0.42.0-beta.0
+
   '@zkpassport/poseidon2@0.6.2': {}
 
   '@zkpassport/registry@0.17.0':
@@ -21702,6 +21723,28 @@ snapshots:
       - zod
 
   '@zkpassport/utils@0.42.0':
+    dependencies:
+      '@lapo/asn1js': 2.1.3
+      '@noble/ciphers': 1.3.0
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
+      '@noble/secp256k1': 2.3.0
+      '@peculiar/asn1-cms': 2.11.1
+      '@peculiar/asn1-ecc': 2.11.1
+      '@peculiar/asn1-rsa': 2.11.1
+      '@peculiar/asn1-schema': 2.11.1
+      '@peculiar/asn1-x509': 2.11.1
+      '@peculiar/x509': 1.14.3
+      '@taceo/oprf-client': 0.9.2
+      '@taceo/oprf-core': 0.4.2
+      '@zk-kit/utils': 1.3.0
+      '@zkpassport/poseidon2': 0.6.2
+      date-fns: 4.4.0
+      fflate: 0.8.3
+      i18n-iso-countries: 7.14.0
+      tslib: 2.8.1
+
+  '@zkpassport/utils@0.42.0-beta.0':
     dependencies:
       '@lapo/asn1js': 2.1.3
       '@noble/ciphers': 1.3.0

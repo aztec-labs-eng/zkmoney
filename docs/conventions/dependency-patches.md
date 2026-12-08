@@ -4,7 +4,7 @@ title: Local patches to dependencies
 
 # Local patches to dependencies
 
-The workspace patches five dependencies through pnpm (`pnpm.patchedDependencies` in the root
+The workspace patches six dependencies through pnpm (`pnpm.patchedDependencies` in the root
 `package.json`, the diffs under `patches/`). Patching `@aztec-labs/*` is the exception the
 [boundary rule (CLAUDE.md)](../../CLAUDE.md#dont-copy-oxideaztec-logic-to-work-around-a-boundary)
 allows only with a rationale, an upstream issue or fix, a test that fails when the patch stops
@@ -93,6 +93,16 @@ Outside the boundary rule, recorded here so every patch is in one place.
 - **Test**: `packages/sdk/test/services/passkeyRotation.sandbox.test.ts` and the other light-node
   suites that send from a contract account.
 - **Removal**: drop it if `@ethereumjs/vm` gains an option for exempt senders.
+
+## `@zkpassport/aztec@0.1.0-beta.2`
+
+Outside the boundary rule, recorded here so every patch is in one place.
+
+- **What**: adds `defaultZKPassportRegistryAddress(chainId, rollupVersion)` and `registerDefaultZKPassportRegistry(wallet, node, artifact?)`, which find zkPassport's registry from the node's L1 chain id and rollup version as Noir's `default_registry` does, and throw on TXE and a local network. The code is upstream's build output, unchanged, in a new `dist/default-registry.js` that re-exports the package and becomes its entry; their declarations are added to `dist/index.d.ts`. `dist/index.js` is one minified line, so a patch that edited it would carry the whole file.
+- **Why**: `ZkPassportCredentials.issue` checks a proof against zkPassport's registry, which the sdk registers in the PXE first (`buildCredentialIssue`). The registry's address per network is zkPassport's, and no published version exports it.
+- **Test**: none in this tree. The address table mirrors `REGISTRY_DEPLOYMENTS` in zkpassport-packages' `noir/verifier/src/verify.nr`, which is not in this tree; upstream's `test/deployments.test.ts` holds the two together.
+- **Upstream**: `zkpassport/zkpassport-packages` branch `mv/aztec-default-registry`, commit `0e2f8c9f`.
+- **Removal**: delete the patch and its `patchedDependencies` entry when a published `@zkpassport/aztec` has these two exports, and depend on that version.
 
 ## The E2E world's copy of an `@oxide/*` seam
 
