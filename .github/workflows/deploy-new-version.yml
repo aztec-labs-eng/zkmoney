@@ -259,7 +259,8 @@ jobs:
 
       - name: Init oxide and card submodules
         env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          # OXIDE_SUBMODULE_PAT cannot read zkmoney-card yet. CARD_SUBMODULE_PAT reads both repositories.
+          OXIDE_PAT: ${{ secrets.CARD_SUBMODULE_PAT || secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh vendor/zkmoney-card
 
       # On main this job writes the store of the self-hosted runners. A deploy from another ref reads
