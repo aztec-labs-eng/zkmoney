@@ -71,9 +71,9 @@ export const copy = {
     /** Under the buttons in place of `note` until the paylink is in a block, as the web wallet says. */
     pending: "The link can be claimed once the network confirms it.",
     /**
-     * Proposed copy, pending review (AZT-597). While nobody can say yet whether the paylink went,
-     * because the wallet page went away before it replied: `title` in place of the sheet's, and
-     * `line` in place of the line under the buttons.
+     * While nobody can say yet whether the paylink went, because the wallet page went away before
+     * it replied: `title` in place of the sheet's, and `line` in place of the line under the
+     * buttons.
      */
     unknown: {
       title: "Paylink pending",

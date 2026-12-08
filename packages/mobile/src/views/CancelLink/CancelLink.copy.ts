@@ -35,8 +35,7 @@ export const copy = {
     byCode: {
       "tx.failed": "The cancel didn't go through.",
       "sponsorship.feesTooHigh": "Network fees are too high right now.",
-      // Proposed copy, pending review (AZT-597): the next page may restore the cancel, so this
-      // takes no `body`.
+      // The next page may restore the cancel, so this takes no `body`.
       "wallet.lost": "The cancel is still pending. Wait for it to finish before you try again.",
     },
   },

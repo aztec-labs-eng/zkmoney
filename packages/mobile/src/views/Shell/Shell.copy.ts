@@ -15,7 +15,7 @@ export const copy = {
   logOutFailed: "Couldn't log out",
   /** Where the app's words for a failure don't fit a log out. */
   logOutByCode: {
-    // Proposed copy, pending review (AZT-597): the page went away before it logged out.
+    // The page went away before it logged out.
     "wallet.lost": "The log out didn't finish. Try again.",
   },
   /** The log out question once the account's @tag stopped registering: logging out loses it. */
