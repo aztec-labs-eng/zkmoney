@@ -6,9 +6,9 @@ hosted wallet you reach in a browser at the `zk.money` domain.
 zk.money Desktop runs the same wallet on your own computer, using the passkey you already created
 on the website, so your funds stay reachable while the website is down.
 
-Launching the app starts a local web server and opens a dedicated Chrome profile, and closing the
-wallet window shuts both down. The profile, which holds your wallet data, and the app's certificate
-stay in the app's data folder for the next launch. There is nothing you need to configure.
+Launching the desktop app starts a local web server and opens a dedicated Chrome profile, and closing the
+wallet window shuts both down. The profile, which holds your wallet data, and the desktop app's certificate
+stay in the desktop app's data folder for the next launch. There is nothing you need to configure.
 
 ## Why zk.money Desktop serves the wallet at `wallet.zk.money`
 
@@ -57,5 +57,5 @@ deposit or withdrawal, so no money moves.
 Your passkey never leaves where it is kept, whether that is Apple Passwords, Google Password
 Manager, 1Password or a security key. The wallet asks your authenticator for the same operation the
 zk.money website asks for, and your authenticator applies the same checks it always does. Like the
-website, the app keeps your [secret key](/docs/passkeys#signing-and-secret-keys) in its own browser storage until
+website, the desktop app keeps your [secret key](/docs/passkeys#signing-and-secret-keys) in its own browser storage until
 you sign out.

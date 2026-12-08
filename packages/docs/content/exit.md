@@ -25,7 +25,7 @@ Use zk.money Desktop. It runs the wallet from your own computer, and it uses the
 needs Google Chrome. See [How to run the desktop app](/docs/desktop).
 
 In zk.money Desktop you can point the wallet at a different Ethereum RPC, a different Aztec node,
-and a different enclave, from the wallet's settings or the app's own settings page. It is the local
+and a different enclave, from the wallet's settings or the desktop app's own settings page. It is the local
 exit you can use today.
 
 For funds on the previous zk.money version, on Aztec v5, a copy of the old network is stored
