@@ -56,7 +56,7 @@ export interface StoredRequest {
   remindedAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
-  /** A Receive code minted without an amount: kept out of the requests the feed lists. */
+  /** A Receive code not handed out yet: kept out of the requests the feed lists. */
   unlisted?: boolean
   /** Its payer was made a full contact. Set once, so a payer deleted since stays deleted. */
   payerApproved?: boolean
@@ -94,6 +94,8 @@ export interface Requests {
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
+  /** Lists a Receive code's request once it is handed out. */
+  list(id: string): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
 }
 
@@ -158,6 +160,7 @@ export type RequestEvent =
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  | { type: "list" }
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
@@ -184,6 +187,8 @@ export function requestTransition(
       return { ...row, status: "cancelled" }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
+    case "list":
+      return row.unlisted ? { ...row, unlisted: false } : undefined
   }
 }
 
@@ -247,6 +252,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
+    list: (id) => apply(id, { type: "list" }),
     remove: store.remove,
   }
 }

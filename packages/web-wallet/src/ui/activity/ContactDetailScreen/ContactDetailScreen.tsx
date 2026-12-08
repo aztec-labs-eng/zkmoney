@@ -589,7 +589,7 @@ function ContactDetail() {
               />
             }
             name={name}
-            badge={(compact ? copy.kindShort : copy.kind)[kind]}
+            badge={saved ? (compact ? copy.kindShort : copy.kind)[kind] : undefined}
             subtitle={subtitle}
           />
         </span>

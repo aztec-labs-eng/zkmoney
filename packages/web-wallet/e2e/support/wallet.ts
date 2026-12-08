@@ -38,7 +38,7 @@ export async function navigateTo(page: Page, label: string) {
       .click()
     return
   }
-  // On a phone the account button opens Settings, and Send's "See all" opens Contacts.
+  // On a phone the account button opens Settings, and Send's "All contacts" opens Contacts.
   if (phone && label === "Settings") {
     await page
       .locator(".ww-topbar")
@@ -48,7 +48,7 @@ export async function navigateTo(page: Page, label: string) {
   }
   if (phone && label === "Contacts") {
     await navigateTo(page, "Send")
-    await page.getByRole("button", { name: "See all", exact: true }).click()
+    await page.getByRole("button", { name: "All contacts", exact: true }).click()
     return
   }
   // On a desktop Settings opens from the account menu.

@@ -208,6 +208,17 @@ describe("requestTransition", () => {
       if (next) expect(requestTransition(next, approved, resolved)).toBeUndefined()
     }
   })
+
+  it("lists an unlisted request once, only while it reads pending", () => {
+    const list = { type: "list" } as const
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition(request({ status, unlisted: true }), list, resolved)
+      expect(next?.unlisted, `${status}/${resolved}`).toBe(
+        resolved === "pending" ? false : undefined,
+      )
+      if (next) expect(requestTransition(next, list, resolved)).toBeUndefined()
+    }
+  })
 })
 
 describe("a payment racing a cancel", () => {

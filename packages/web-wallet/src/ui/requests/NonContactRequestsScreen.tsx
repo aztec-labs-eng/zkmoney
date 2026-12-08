@@ -21,6 +21,7 @@ import {
 import { fmt } from "../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
 import { useBack } from "../parts/hooks"
+import { useCompactLayout } from "../parts/usePhoneLayout"
 import { relativeTimeLabel, requestAmountLabel } from "../parts/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useStore } from "@obsidion/front-core/react"
@@ -138,6 +139,8 @@ export function NonContactRequestsScreen() {
   const detail = requests.find((r) => r.id === detailId)
   const [decliningAll, setDecliningAll] = useState(false)
   const now = useStore(session.page.wallClock)
+  // A narrow row gives the whole tag the room the badge would take.
+  const compact = useCompactLayout()
 
   const declineFailed = (cause: unknown, context: string) =>
     session.page.platform.errors.report(
@@ -210,7 +213,7 @@ export function NonContactRequestsScreen() {
                 />
               }
               title={requesterHandle(request.contactTag)}
-              titleBadge={copy.notContact}
+              titleBadge={compact ? undefined : copy.notContact}
               subtitle={requestMeta(request, relativeTimeLabel(request.createdAt, now))}
               value={requestAmountLabel(request.amount)}
               stack

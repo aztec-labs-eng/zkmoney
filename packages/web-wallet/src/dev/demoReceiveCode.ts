@@ -29,6 +29,7 @@ export function demoCodeDeps(tag: string, codes: ReceiveCodes, now: () => number
         ...args,
       }),
     cancel: async () => {},
+    list: async () => {},
     paid: async () => false,
   }
 }

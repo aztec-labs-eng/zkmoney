@@ -3,9 +3,9 @@ category: Status & Feedback
 ---
 
 One notification in the bell's panel (Figma 2685:43538): a 36px disc on the brand gradient with an
-18px glyph, the title (14px) over its description (12px, up to three lines), and at the trailing
-edge the time (11px) followed by its status. `status="unread"` shows the 6px green dot, `"pending"`
-a spinner for work still running. Both end at the row's padding.
+18px glyph, the title (14px) over its description (12px), both wrapping to as many lines as they
+need, and at the trailing edge the time (11px) followed by its status. `status="unread"` shows the
+6px green dot, `"pending"` a spinner for work still running. Both end at the row's padding.
 
 The clear button takes the dot's place while the pointer rests on it or it has keyboard focus, so it
 never pushes the dot or the spinner inward. On a touch screen, with no pointer to rest, it stays in

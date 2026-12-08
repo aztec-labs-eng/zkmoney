@@ -113,6 +113,7 @@ export function ReceiveScreen() {
   const handOut = () => {
     if (!code || counted.current === code.requestId) return
     counted.current = code.requestId
+    flow.handOut(code.requestId)
     analytics.fireEvent("request_created", {
       source: "link",
       amount_bucket: requestAmountBucket(code.amount),

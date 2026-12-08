@@ -82,6 +82,7 @@ export function walletCodeDeps(
       )
     },
     cancel: (requestId) => requests.cancel(requestId),
+    list: (requestId) => requests.list(requestId),
     paid: async (code) => {
       const saved = (await requests.all()).find((r) => r.id === code.requestId)
       if (saved?.status === "fulfilled") return true

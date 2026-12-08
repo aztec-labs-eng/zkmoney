@@ -6,8 +6,9 @@ export interface SecondaryPageProps {
   /** The way back to the page it was reached from. */
   back: NonNullable<PageHeaderProps["back"]>
   /**
-   * The content's column, which the title row shares. "form": one column at --page-form-width,
-   * centered, for a page filled in top to bottom, as New request and Send. "wide": the full --shell-content-width, for a page of several
+   * The content's column. "form": one column at --page-form-width, centered, for a page filled in
+   * top to bottom, as New request and Send; above --breakpoint-wide the title row starts at its left
+   * edge, else at the page's. "wide": the full --shell-content-width, for a page of several
    * actions, as Deposit and Withdraw.
    */
   width: "form" | "wide"
