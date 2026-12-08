@@ -9,9 +9,8 @@ import {
   GroupLabel,
   ListRow,
   Notice,
+  ScreenHeader,
   SearchField,
-  Sheet,
-  SheetHead,
   Text,
   TextButton,
   radius,
@@ -30,7 +29,7 @@ import {
 } from "../../logic/receive/receive"
 import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { copy } from "./AddFundsSheet.copy"
+import { copy } from "./AddFundsScreen.copy"
 
 interface Props {
   engine: EngineClient
@@ -38,22 +37,13 @@ interface Props {
   onPick(token: DepositToken): void
   /** Absent while the build has no Connect wallet path. */
   onConnectWallet?(): void
-  /** Absent while the account has no money yet, when Receive opens this sheet itself. */
-  onBack?(): void
-  onClose(): void
+  onBack(): void
   /** The test network a test build takes deposits on, named where Ethereum would be. */
   testNetwork?: string
 }
 
-/** Add money: the network, and the token a deposit address on Ethereum takes. */
-export function AddFundsSheet({
-  engine,
-  onPick,
-  onConnectWallet,
-  onBack,
-  onClose,
-  testNetwork,
-}: Props) {
+/** Add money's page: the network, and the token a deposit address on Ethereum takes. */
+export function AddFundsScreen({ engine, onPick, onConnectWallet, onBack, testNetwork }: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -81,8 +71,8 @@ export function AddFundsSheet({
     setChoosing(false)
   }
   return (
-    <Sheet onClose={onClose}>
-      <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
+    <>
+      <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {CONNECT_WALLET && onConnectWallet && (
         <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
       )}
@@ -125,16 +115,19 @@ export function AddFundsSheet({
           body={fill(receiveCopy.testWarning.body, { network: test })}
         />
       )}
-      <SearchField
-        value={query}
-        onChangeText={setQuery}
-        focused={searching}
-        onFocusChange={setSearching}
-        label={copy.search}
-        placeholder={copy.search}
-        clear={{ label: copy.clear, onPress: () => setQuery("") }}
-        alone
-      />
+      {/* The field grows to fill its column, and a page's body stretches to the screen. */}
+      <View>
+        <SearchField
+          value={query}
+          onChangeText={setQuery}
+          focused={searching}
+          onFocusChange={setSearching}
+          label={copy.search}
+          placeholder={copy.search}
+          clear={{ label: copy.clear, onPress: () => setQuery("") }}
+          alone
+        />
+      </View>
       <View style={styles.group}>
         {shown && (
           <GroupLabel>
@@ -177,7 +170,7 @@ export function AddFundsSheet({
           </View>
         </Notice>
       )}
-    </Sheet>
+    </>
   )
 }
 
