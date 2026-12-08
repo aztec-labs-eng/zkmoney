@@ -13,9 +13,14 @@ const VERIFIED_PROJECT = "verified"
 /** The role the Oxide feature binds its bridge in. */
 const BRIDGE_ROLE = "dai"
 
-/** What the features document's `verifiedDeposits` binds: the Oxide feature, by its id. */
+/**
+ * What the features document's `verifiedDeposits` says: the Oxide feature it binds, by its id, and
+ * the service domain and dev mode its zkPassport requests name.
+ */
 export interface VerifiedDepositsProfile {
   oxide: { verified: string }
+  domain: string
+  devMode?: boolean
 }
 
 /**

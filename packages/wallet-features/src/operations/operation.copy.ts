@@ -71,6 +71,13 @@ export default {
       failed: "Couldn't publish your new address",
       busy: "Waiting for your new address",
     },
+    // Proposed: a zkPassport credential's issue.
+    "credential": {
+      live: "Verifying",
+      settled: "Verified",
+      failed: "Verification failed",
+      busy: "Waiting for your verification to finish",
+    },
   },
   /** A failure's row text, after its summary. */
   failure: {

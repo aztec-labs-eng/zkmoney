@@ -71,6 +71,7 @@ import {
   type PageChainCore,
 } from "./pageChain"
 import { loadOxideGenerations } from "./oxideGenerations"
+import type { PlatformZkPassport } from "../verified/zkPassport"
 
 /** What a passkey attempt reports itself as: its ceremony, and the flow that asked for it. */
 export interface PasskeyAttemptContext {
@@ -846,6 +847,7 @@ export interface WalletPlatform {
   errors: PlatformErrors
   telemetry: PlatformTelemetry
   provers: PlatformProvers
+  zkPassport: PlatformZkPassport
   links: LinkOrigins
   identityMap: IdentityMap<SignInKey>
   authErrors: AuthErrors

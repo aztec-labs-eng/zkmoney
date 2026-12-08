@@ -13,7 +13,7 @@ const TABLE = l1("fb")
 const FACTORY = l1("5f")
 const IMPLEMENTATION = l1("5e")
 const FEATURE = "fea-verified-sandbox"
-const PROFILE: VerifiedDepositsProfile = { oxide: { verified: FEATURE } }
+const PROFILE: VerifiedDepositsProfile = { oxide: { verified: FEATURE }, domain: "zk.money" }
 const VERIFICATION = {
   depositAuth: l2("d1"),
   tiers: [
@@ -90,7 +90,11 @@ describe("selectVerifiedRoutes", () => {
 
   it.each<[string, ReturnType<typeof deployment>, VerifiedDepositsProfile | undefined]>([
     ["the feature is off", deployment(), undefined],
-    ["the deployment lists no such Oxide feature", deployment(), { oxide: { verified: "gone" } }],
+    [
+      "the deployment lists no such Oxide feature",
+      deployment(),
+      { ...PROFILE, oxide: { verified: "gone" } },
+    ],
     ["the bound bridge has no verification", deployment({ verified: false }), PROFILE],
     [
       "the Oxide feature is another project's",
