@@ -6,8 +6,8 @@ export default {
   cancel: "Cancel",
   noResults: "No results",
   /**
-   * Proposed: the settings the search changes or opens in place, under Settings' title, by their
-   * titles and the words people type for them.
+   * The settings the search changes or opens in place, under Settings' title, by their titles and
+   * the words people type for them.
    */
   settings: {
     hideBalance: { title: "Hide balance", keywords: ["show balance", "privacy"] },
