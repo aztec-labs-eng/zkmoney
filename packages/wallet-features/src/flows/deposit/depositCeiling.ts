@@ -22,17 +22,19 @@ export interface VerifiedCeilingReads {
 
 /**
  * A verified deposit's own ceiling, `verifiedDepositCeiling` of its `verifiedDepositLimit`, else
- * the row's cap. `decimals` are the row token's. Undefined until `rowCap` and `verified` are read.
+ * the row's cap. `decimals` are the row token's. Undefined until `rowCap`, `verified` and, for a
+ * verified deposit, `decimals` are read.
  */
 export function selectDepositCeiling(
   record: Pick<SipaDeposit, "verified">,
   rowCap: bigint | undefined,
-  decimals: number,
+  decimals: number | undefined,
   verified: VerifiedCeilingReads | undefined,
 ): DepositCeiling {
   if (!record.verified) return { cap: rowCap }
   const limit = verified && verifiedDepositLimit(record.verified, verified.tierLimit)
-  if (rowCap === undefined || !verified || limit === undefined) return { cap: undefined }
+  if (rowCap === undefined || !verified || limit === undefined || decimals === undefined)
+    return { cap: undefined }
   const cap = verifiedDepositCeiling(limit, verified.maxParts, rowCap)
   return { cap, limit: formatPublicLimit(formatUnits(cap, decimals)) }
 }

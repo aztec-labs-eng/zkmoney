@@ -20,7 +20,7 @@ export function useDepositCeiling(
   },
   record: Pick<SipaDeposit, "verified">,
   rowToken: string | undefined,
-  decimals: number,
+  decimals: number | undefined,
 ): DepositCeiling {
   const { chain, config } = session.page
   const rowCap = useRowTxAmountCap(session, rowToken)
