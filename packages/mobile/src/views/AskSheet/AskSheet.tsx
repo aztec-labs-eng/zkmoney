@@ -14,6 +14,8 @@ interface Props {
   engine: EngineClient
   /** The contact the request asks. */
   tag: string
+  /** The amount the sheet opens with, as one typed into the search. */
+  initialAmount?: string
   /** Called once the contact has the request, and when the person closes the sheet. */
   onClose(): void
 }
@@ -23,9 +25,9 @@ interface Props {
  * Send's wait while the request goes to them over XMTP. The sheet closes once they have it, and the
  * chat shows it. A request still on its way when the sheet closes, or another takes its place, stops.
  */
-export function AskSheet({ engine, tag, onClose }: Props) {
+export function AskSheet({ engine, tag, initialAmount = "", onClose }: Props) {
   const demo = !!engine.demo
-  const [amount, setAmount] = useState("")
+  const [amount, setAmount] = useState(initialAmount)
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   /** When the request went, while it is on its way. */

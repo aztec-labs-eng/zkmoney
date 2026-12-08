@@ -7,6 +7,7 @@ import {
   exampleTag,
   isPaste,
   searchRow,
+  settingsOffered,
 } from "../../../src/logic/search/search.ts"
 
 const contact = (tag: string): EngineContact => ({ tag, name: tag, address: `0x${tag}` })
@@ -129,4 +130,10 @@ test("reads a numeric date in the order the locale writes it", () => {
 
 test("reads a numeric date day first in a locale it can't read", () => {
   assert.equal(dateOrderOf("not a locale"), "day-first")
+})
+
+test("offers every setting found, and Log out only where the menu offers it", () => {
+  const found = ["darkMode", "logOut"] as const
+  assert.deepEqual(settingsOffered(found, { logOut: true }), ["darkMode", "logOut"])
+  assert.deepEqual(settingsOffered(found, { logOut: false }), ["darkMode"])
 })
