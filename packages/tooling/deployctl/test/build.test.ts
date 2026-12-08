@@ -25,6 +25,7 @@ test("the build wrapper uses the playground node default or override instead of 
       "packages/tooling/deployctl/bash/web/build_wallet_bundle.sh",
       "packages/tooling/deployctl/bash/lib",
       "packages/tooling/deployctl/src",
+      "targets/playground.json",
     ]) {
       mkdirSync(dirname(join(root, path)), { recursive: true })
       cpSync(join(repository, path), join(root, path), { recursive: true })

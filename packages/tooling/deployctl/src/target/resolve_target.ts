@@ -1,8 +1,44 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { createHash } from "node:crypto"
+import {
+  resolvePlaygroundBridgeSource,
+  type PlaygroundBridgeSelection,
+} from "./playground_bridge_source.ts"
 
 type Values = Record<string, string | undefined>
+
+type Relayer = "shared" | "dedicated"
+
+type PlaygroundTemplate = {
+  domain: string
+  network: string
+  l1ChainId: number
+  l1RpcUrl: string
+  awsAccountId: string
+  awsRegion: string
+  stateBucket: string
+  registrationMode: string
+  shared: { xmtpEnv: string }
+  policy: {
+    relayer: Relayer
+    resolverRequired: true
+    peripheryRecipe: { name: string; walletBridgeKeys: string[] }
+  }
+}
+
+function readPlaygroundTemplate(root: string): PlaygroundTemplate {
+  return JSON.parse(readFileSync(join(root, "targets/playground.json"), "utf8"))
+}
+
+function playgroundDeployment(selection: string): string {
+  const deployment = /^playground\/([a-z](?:[a-z0-9-]{0,6}[a-z0-9])?)$/.exec(selection)?.[1]
+  if (!deployment)
+    throw new Error(
+      "Target must be dev, staging, prod, or playground/<deployment> (1-8 lowercase slug characters)",
+    )
+  return deployment
+}
 
 export function generationForSource(root: string): string {
   const pkg = JSON.parse(readFileSync(join(root, "packages/contracts/package.json"), "utf8"))
@@ -80,49 +116,65 @@ export function resolveTarget(
       zkmoneyApiUrl: base.zkmoneyApi ? `https://api.${domain}` : null,
     }
   }
-  env = {
-    PLYG_AWS_ACCOUNT_ID: "537528034684",
-    PLYG_STATE_BUCKET: "zkmoney-tfstate-dev",
-    ...Object.fromEntries(
-      Object.entries(env).filter(([, value]) => value !== "" && value !== undefined),
-    ),
-  }
-  const deployment = /^playground\/([a-z](?:[a-z0-9-]{0,6}[a-z0-9])?)$/.exec(selection)?.[1]
-  if (!deployment)
-    throw new Error(
-      "Target must be dev, staging, prod, or playground/<deployment> (1-8 lowercase slug characters)",
-    )
-  if (!/^\d{12}$/.test(env.PLYG_AWS_ACCOUNT_ID ?? ""))
-    throw new Error("PLYG_AWS_ACCOUNT_ID is required")
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.PLYG_STATE_BUCKET ?? ""))
-    throw new Error("PLYG_STATE_BUCKET is required")
-  const selectedGeneration = generation ?? env.MANIFEST_AZTEC_VERSION ?? generationForSource(root)
-  if (selectedGeneration !== generationForSource(root))
-    throw new Error("MANIFEST_AZTEC_VERSION must match the checked-out source generation")
-  const prefix = `plyg-${deployment}`
-  const domain = `${deployment}.plyg.zk.money`
-  const portal = env.OXIDE_PORTAL?.toLowerCase()
+  const deployment = playgroundDeployment(selection)
+  const target = playgroundDestination(
+    root,
+    deployment,
+    readPlaygroundTemplate(root),
+    generation,
+    env,
+  )
+  const portal = env.OXIDE_PORTAL?.toLowerCase() || undefined
   if (portal && !/^0x(?!0{40}$)[a-fA-F0-9]{40}$/.test(portal))
     throw new Error("Invalid Oxide Portal")
-  const region = env.PLYG_AWS_REGION || "eu-west-2"
+  return {
+    ...target,
+    nodeUrl: endpoint(env.NODE_URL || env.PLYG_V6_NODE_URL, "Aztec node URL"),
+    v5ArchiveNodeUrl: endpoint(
+      env.V5_ARCHIVE_NODE_URL || env.PLYG_V5_ARCHIVE_NODE_URL,
+      "v5 archive node URL",
+    ),
+    oxide: { manifestUrl: endpoint(env.OXIDE_MANIFEST_URL, "Oxide manifest URL"), portal },
+  }
+}
+
+function playgroundDestination(
+  root: string,
+  deployment: string,
+  template: PlaygroundTemplate,
+  generation: string | undefined,
+  env: Values,
+) {
+  const awsAccountId = env.PLYG_AWS_ACCOUNT_ID || template.awsAccountId
+  const stateBucket = env.PLYG_STATE_BUCKET || template.stateBucket
+  if (!/^\d{12}$/.test(awsAccountId)) throw new Error("PLYG_AWS_ACCOUNT_ID is required")
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(stateBucket))
+    throw new Error("PLYG_STATE_BUCKET is required")
+  const sourceGeneration = generationForSource(root)
+  const selectedGeneration = generation ?? (env.MANIFEST_AZTEC_VERSION || sourceGeneration)
+  if (selectedGeneration !== sourceGeneration)
+    throw new Error("MANIFEST_AZTEC_VERSION must match the checked-out source generation")
+  const prefix = `plyg-${deployment}`
+  const domain = `${deployment}.${template.domain}`
+  const region = env.PLYG_AWS_REGION || template.awsRegion
   if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw new Error("Invalid playground AWS region")
   // Two adjacent ALB priorities per deployment. AWS reports a collision for the operator to resolve.
   const listenerPriority =
     1000 + (createHash("sha256").update(deployment).digest().readUInt32BE(0) % 24000) * 2
   return {
-    target: selection,
+    target: `playground/${deployment}`,
     environment: "playground",
     deployment,
     generation: selectedGeneration,
     profilePrefix: prefix,
     resourcePrefix: `obsidion-${prefix}`,
     ssmPrefix: `/obsidion/plyg/deployments/${deployment}`,
-    awsAccountId: env.PLYG_AWS_ACCOUNT_ID!,
+    awsAccountId,
     awsRegion: region,
-    stateBucket: env.PLYG_STATE_BUCKET,
+    stateBucket,
     stateKey: `iac/envs/plyg/deployments/${deployment}/terraform.tfstate`,
     terraformRoot: "playground/app",
-    network: "testnet",
+    network: template.network,
     domain,
     walletOrigin: `https://wallet.${domain}`,
     passkeyRpId: domain,
@@ -133,15 +185,50 @@ export function resolveTarget(
     zkmoneyApi: false,
     zkmoneyApiUrl: null,
     listenerPriority,
-    registrationMode: "test",
-    l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
-    l1ChainId: 11155111,
-    shared: { xmtpEnv: "dev" },
-    nodeUrl: endpoint(env.NODE_URL || env.PLYG_V6_NODE_URL, "Aztec node URL"),
-    v5ArchiveNodeUrl: endpoint(
-      env.V5_ARCHIVE_NODE_URL || env.PLYG_V5_ARCHIVE_NODE_URL,
-      "v5 archive node URL",
-    ),
-    oxide: { manifestUrl: endpoint(env.OXIDE_MANIFEST_URL, "Oxide manifest URL"), portal },
+    registrationMode: template.registrationMode,
+    l1RpcUrl: template.l1RpcUrl,
+    l1ChainId: template.l1ChainId,
+    shared: template.shared,
+  }
+}
+
+export async function resolvePlaygroundBridgeTarget(
+  root: string,
+  selection: string,
+  input: PlaygroundBridgeSelection & { relayer?: string },
+  env: Values = process.env,
+  fetcher: typeof fetch = fetch,
+) {
+  const deployment = playgroundDeployment(selection)
+  const template = readPlaygroundTemplate(root)
+  const {
+    l1ChainId,
+    l1RpcUrl: _,
+    ...destination
+  } = playgroundDestination(root, deployment, template, undefined, env)
+  if (destination.generation !== "v6") throw new Error("Playground bridge input requires v6 source")
+  const relayer = input.relayer ?? template.policy.relayer
+  if (relayer !== "shared" && relayer !== "dedicated") throw new Error("Invalid playground relayer")
+  const { source, bytes } = await resolvePlaygroundBridgeSource(root, input, {
+    chainId: l1ChainId,
+    walletBridgeKeys: template.policy.peripheryRecipe.walletBridgeKeys,
+    fetcher,
+  })
+  return {
+    target: {
+      source,
+      destination: {
+        ...destination,
+        scope: destination.profilePrefix,
+        peripherySsmPrefix: `${destination.ssmPrefix}/periphery/`,
+        resolverDomain: `resolver-${deployment}.${template.domain}`,
+        cdnDomain: `cdn.${destination.domain}`,
+      },
+      policy: {
+        ...template.policy,
+        relayer,
+      },
+    },
+    bytes,
   }
 }

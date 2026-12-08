@@ -1,6 +1,12 @@
 # targets/ — non-secret deployment-target metadata
 
-One JSON file per deploy target. `@obsidion/deployctl` reads `dev`, `staging` and `prod`. The Oxide periphery's Terraform root, its deployer and its workflows read every target with an `oxidePeriphery` entry, `devnext` included. Playground deployments derive their identity from the deployment name; see the [runbook](../internal-docs/named-deployments.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
+One JSON file per permanent deploy target. `@obsidion/deployctl` reads `dev`, `staging` and `prod`. The Oxide periphery's Terraform root, its deployer and its workflows read every target with an `oxidePeriphery` entry, `devnext` included. Playground deployments derive their identity from the deployment name; see the [runbook](../internal-docs/named-deployments.md). Everything here is public-by-nature identity metadata — account IDs, region, chain, and SSM prefixes. Secrets never live here; they stay in SSM/Secrets Manager and are resolved at the consumption point.
+
+`playground.json` supplies shared playground defaults. It is not a registered periphery target. `playground-sources/global-dev.json` separately approves the bridge release URL and its Sepolia identity. Its chain values come from Oxide's `global-dev` profile at the vendored pin.
+
+The target writer's opt-in `--bridge-manifest-url` path selects a v6 Sepolia bridge release that satisfies the playground recipe. Use `--deployment-id` or `--primary-portal` to narrow the selection. The primary Portal must be the DAI row; the other wallet rows stay available. Use `--relayer dedicated` to override the shared default.
+
+Pass an explicit run-scoped `plyg-<name>.json` output path outside the legacy `.deploy-state/targets/` directory. The writer places `bridge-<sha256>.json` beside it. Use both files together and verify the snapshot digest before use. The periphery deployer must check live Sepolia and Aztec node identity before using the selected bridge. The target does not record RPC overrides, API keys or signer credentials. Existing deployment commands do not use this path.
 
 | Field          | Meaning                                                                 |
 | -------------- | ----------------------------------------------------------------------- |

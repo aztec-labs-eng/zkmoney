@@ -1,0 +1,16 @@
+{
+  "domain": "plyg.zk.money",
+  "network": "testnet",
+  "l1ChainId": 11155111,
+  "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+  "awsAccountId": "537528034684",
+  "awsRegion": "eu-west-2",
+  "stateBucket": "zkmoney-tfstate-dev",
+  "registrationMode": "test",
+  "shared": { "xmtpEnv": "dev" },
+  "policy": {
+    "relayer": "shared",
+    "resolverRequired": true,
+    "peripheryRecipe": { "name": "zk-money", "walletBridgeKeys": ["dai", "susds"] }
+  }
+}
