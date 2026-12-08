@@ -15,6 +15,7 @@ import {
   type RegistrationStage,
   serviceStatus,
   reservedUntil,
+  registrationFunder,
   type L1ExitStage,
 } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
@@ -64,6 +65,7 @@ import type { RegistrationDepositDetail } from "@obsidion/wallet-features/flows/
 import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
+import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { WalletError, type WalletPromptToken } from "@obsidion/front-core"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -124,6 +126,12 @@ export function RegistrationDepositDetailModal({
     ? { label: copy.status.refund, badge: "pending" as const }
     : stage && registrationDepositStatus(record.tag, stage)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
+  const rail = useSipaRecord(session, record.sipaAddress)
+  const bridged = useStore(session.bridgeIns.list, (list) => list.records)
+  // A bridge's relayer sent a fill: the bridge-in names who paid.
+  const funder =
+    funding &&
+    registrationFunder(funding.from, rail, bridged, readsBridgeFills(session.page.config))
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   const now = useStore(session.page.wallClock)
@@ -224,9 +232,9 @@ export function RegistrationDepositDetailModal({
       />
       {publishing && <BroadcastStatusRow address={record.sipaAddress} />}
       {/* Where the funds came from identifies the deposit, so both rows hold their place
-          until the Transfer log read lands. */}
-      {funding ? (
-        <AddressRow label={copy.rows.funder} address={funding.from} />
+          until the Transfer log read lands, and the funder's until a fill is told apart. */}
+      {funder ? (
+        <AddressRow label={copy.rows.funder} address={funder} />
       ) : (
         <DetectingRow label={copy.rows.funder} />
       )}

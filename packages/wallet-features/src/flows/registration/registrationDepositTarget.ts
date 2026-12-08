@@ -3,7 +3,9 @@
  * registration's fee and needs its floor, and what is seen there feeds the registration.
  */
 import type { Address } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  bridgeInLanding,
   derived,
   registrationPayment,
   selectSipaDeposit,
@@ -20,9 +22,9 @@ import type { DepositTarget } from "../../sipa/depositTarget"
 
 export type RegistrationTargetReads = Pick<
   Session,
-  "registrationAsk" | "owedRegistration" | "identity" | "sipaDeposits"
+  "registrationAsk" | "owedRegistration" | "identity" | "sipaDeposits" | "bridgeIns"
 > & {
-  page: Pick<Page, "platform">
+  page: Pick<Page, "platform" | "wallClock">
 }
 
 const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) =>
@@ -44,16 +46,23 @@ const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) 
  * The registration's target while the owed registration lets the deposit screen ask for it, under
  * the wallet's name. The pending step resolves the rest first. Its address is withheld while it waits
  * on its broadcast, paused while registrations are, which price nothing to ask, and sending while
- * a transfer this wallet saved to it may still land.
+ * a transfer or a bridge-in this wallet saved to it may still land.
  */
 export function registrationDepositTarget(
   session: RegistrationTargetReads,
 ): ReadonlyStore<DepositTarget | undefined> {
-  const { registrationAsk, owedRegistration, identity, sipaDeposits, page } = session
+  const { registrationAsk, owedRegistration, identity, sipaDeposits, bridgeIns, page } = session
   const rules = page.platform.registrationAsks.admissionRules
   return derived(
-    [registrationAsk, owedRegistration, identity, sipaDeposits.view],
-    (facts, owed, { value }, deposits): DepositTarget | undefined => {
+    [
+      registrationAsk,
+      owedRegistration,
+      identity,
+      sipaDeposits.view,
+      bridgeIns.list,
+      page.wallClock,
+    ],
+    (facts, owed, { value }, deposits, bridged, now): DepositTarget | undefined => {
       const name = value?.handle
       if (!facts || owed?.needsCheck !== false || !name) return undefined
       const { record } = facts
@@ -73,8 +82,18 @@ export function registrationDepositTarget(
           // An earlier build's pay block saved its transfer and dropped the send hold before the
           // receipt: it may still land until the address holds the ask.
           sending:
-            registrationPayment(record.sipaAddress, record, { status: "none" }) === "check" &&
-            !(ask?.total !== undefined && ask.seen >= ask.total),
+            (registrationPayment(record.sipaAddress, record, { status: "none" }) === "check" &&
+              !(ask?.total !== undefined && ask.seen >= ask.total)) ||
+            // Unread, a bridge-in from an earlier tab may be on its way. The ask is priced in the
+            // registration token, at its default decimals.
+            !bridged.hydrated ||
+            bridgeInLanding(
+              bridged.records,
+              record.sipaAddress,
+              ask?.seen ?? 0n,
+              DEFAULT_DECIMALS,
+              now,
+            ),
         },
         fee: ask?.spent,
         floor: ask?.floor,

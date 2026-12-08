@@ -259,7 +259,10 @@ describe("a deposit's detail headline and gross", () => {
     expect(depositAttribution({ ...paid, funding: "bridge" }, true).funder).toBeUndefined()
     // Nothing reads a funding where the profile names no bridge: the sender shows as it is.
     expect(depositAttribution(paid, false).funder).toBe(FUNDER)
-    expect(depositAttribution({ ...paid, intent: "registration" }, true).funder).toBe(FUNDER)
+    // A registration's address can be bridged into, so it waits for its funding too.
+    const registration: SipaDeposit = { ...paid, intent: "registration" }
+    expect(depositAttribution(registration, true).funder).toBeUndefined()
+    expect(depositAttribution({ ...registration, funding: "plain" }, true).funder).toBe(FUNDER)
   })
 
   it("takes a direct migration deposit's portal deposit as its funding tx", () => {

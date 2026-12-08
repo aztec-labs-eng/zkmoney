@@ -222,11 +222,17 @@ const PAY_MOCKS = {
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
+const OWED = "Owed registration"
 
 const HOME_MOCKS = {
   "ticket-sent": { group: LOADING, about: "A paylink's ticket is on its way to the address" },
   "deposit-detected": { group: LOADING, about: "The deposit reached the address" },
   "claiming": { group: LOADING, about: "Funds are in, the name is being claimed" },
+  "registration-owed": {
+    group: OWED,
+    about: "The tag is owed, with a wallet connected that can bridge in",
+  },
+  "registration-bridging": { group: OWED, about: "A bridge-in to the tag's address is on its way" },
 } satisfies Record<string, MockListing>
 
 const PASSKEY = "Passkey"

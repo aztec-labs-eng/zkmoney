@@ -35,6 +35,7 @@ import {
 } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
 import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
 import { settledInCoin } from "@obsidion/wallet-features/sipa/depositTarget"
+import { targetBridge } from "@obsidion/wallet-features/flows/registration/targetBridge"
 import { RegistrationAskLine } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { registrationOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
@@ -678,8 +679,17 @@ function DepositScreenBody({
   const bridgeRecipient = async () =>
     (shown?.address as Address | undefined) ??
     ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
+  // A bridge-in to an owed registration's address lands its ask, in decimals every landing coin reads.
+  const targetLanding =
+    target &&
+    targetBridge(target, {
+      coin: Math.min(...coins.map((c) => c.decimals)),
+      settlement: tokens.settlement.decimals,
+    })
+  // It is offered once that is priced, to an address nothing holds back.
+  const registrationBridge = !!targetLanding && tagConfirmed && offering && !unoffered
   // The desktop launcher signs Ethereum sends only, through its helper page.
-  const canBridge = !!bridge && !!bridgeIn && !owed && !bridgeMode
+  const canBridge = !!bridge && !!bridgeIn && !bridgeMode && (!owed || registrationBridge)
   const bridgeChains = canBridge && bridge ? bridge.chains : []
   const tagLabel = handle ? `@${handle}` : depositCopy.tagFallback
   const walletLabel = l1.account
@@ -993,6 +1003,8 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
+        fixedAmount={targetLanding?.amount}
+        fee={targetLanding?.fee}
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
@@ -1280,7 +1292,9 @@ function DepositScreenBody({
           coins={coins}
           token={token}
           onPickToken={steps.pickToken}
-          routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
+          routes={
+            canBridge && bridge ? bridgeRoutes(bridge, coins, { sameToken: !!targetLanding }) : []
+          }
           steps={opening?.steps}
           startChainId={opening?.origin?.chainId}
           startSymbol={opening?.origin?.symbol}

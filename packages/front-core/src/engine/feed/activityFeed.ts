@@ -817,15 +817,18 @@ function depositItems(
 
 /**
  * Bridge-ins from another chain, once their call is sent. One still delivering shows until its
- * deposit is funded, then the deposit's row carries it. One that pays someone else is an outgoing
- * payment.
+ * deposit is funded, then the deposit's row carries it, or until the pending registration it pays
+ * shows its own row. One that pays someone else is an outgoing payment.
  */
-function bridgeInItems(sources: FeedSources): FeedItem[] {
+function bridgeInItems(sources: FeedSources, ctx: FeedContext): FeedItem[] {
   const deposits = new Map(sources.deposits.records.map((d) => [lower(d.sipaAddress), d]))
+  const registration = ctx.registration && lower(ctx.registration.sipaAddress)
   return sources.bridgeIns.records.flatMap((record): FeedItem[] => {
     if (!record.originTxHash) return []
     const deposit = !record.pays && deposits.get(lower(record.recipient))
     if (bridgeInDelivers(record) && deposit && !isUnfundedSipaDeposit(deposit)) return []
+    if (bridgeInDelivers(record) && !record.pays && lower(record.recipient) === registration)
+      return []
     return [
       {
         kind: "bridgeIn",
@@ -1084,7 +1087,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       }),
     ),
     ...groupItems(groups, now),
-    ...bridgeInItems(sources),
+    ...bridgeInItems(sources, ctx),
     ...bridge.flatMap((item): FeedItem[] => {
       if (item.kind === "bridge.withdrawal") {
         const { record } = item

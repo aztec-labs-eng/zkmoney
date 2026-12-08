@@ -1,8 +1,9 @@
+import type { BridgeInRecord } from "../../core/services/crossChain/types"
 import type { SipaDeposit } from "./sipaDeposits"
 
-/** A plain deposit, which a bridge may have funded. */
+/** A plain deposit or a registration's, either of which a bridge may have funded. */
 export const mayBeBridgedIn = (record: Pick<SipaDeposit, "intent" | "direct">) =>
-  !record.intent && !record.direct
+  (!record.intent || record.intent === "registration") && !record.direct
 
 /**
  * Whether a deposit's funding still waits to be read for a bridge fill. Never where the profile
@@ -27,3 +28,21 @@ export const depositFunder = (
   fundingUnread(record, readsFills) || record.funding === "bridge"
     ? undefined
     : record.fundingFromAddress ?? record.walletAddress
+
+/**
+ * Who sent a registration's deposit: `from`, the sender of the first transfer into its address,
+ * unless that transfer was a bridge's fill, which a relayer sent. Then the bridge-in that filled it
+ * names the depositor. Unknown while the funding is unread.
+ */
+export function registrationFunder(
+  from: string,
+  deposit: Pick<SipaDeposit, "intent" | "direct" | "funding" | "fundingTxHash"> | undefined,
+  bridgeIns: readonly Pick<BridgeInRecord, "fillTxHash" | "depositor">[],
+  readsFills: boolean,
+): string | undefined {
+  if (!readsFills) return from
+  if (!deposit || fundingUnread(deposit, readsFills)) return undefined
+  if (deposit.funding !== "bridge") return from
+  const fill = deposit.fundingTxHash?.toLowerCase()
+  return bridgeIns.find((r) => !!fill && r.fillTxHash?.toLowerCase() === fill)?.depositor
+}

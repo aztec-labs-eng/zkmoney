@@ -98,6 +98,7 @@ export function BridgeInModal({
   requestId,
   title = copy.bridgeTitle,
   fixedAmount,
+  fee,
   l1ChainId,
   l1ChainName,
   coins,
@@ -132,6 +133,11 @@ export function BridgeInModal({
   title?: string
   /** What must land, where the amount is not the payer's to choose: a fixed request's gross. */
   fixedAmount?: string
+  /**
+   * A target's fee, decimal in its coin: its sweep takes this in place of the deposit fee. The
+   * target fixes it, so it is never read again.
+   */
+  fee?: string
   l1ChainId: number
   l1ChainName: string
   /** The L1 deposit tokens: a bridge-in lands as the one {@link bridgeLanding} picks. */
@@ -177,7 +183,7 @@ export function BridgeInModal({
         quote: page.bridgeInQuote,
         reader: page.chain.bridgeChainClient,
         depositFee: async (token) =>
-          (await page.depositQuote(token as Address, "deposit").read()).fee,
+          fee ?? (await page.depositQuote(token as Address, "deposit").read()).fee,
         bridgeIns: session.bridgeIns,
         contacts: session.contacts,
         track: () => void session.wake(session.tasks.bridgeInTracker),
@@ -206,8 +212,10 @@ export function BridgeInModal({
   const credit = bridgeCredit(coins, landing)
   const settlement = credit?.coin
   // The fee the landing row's sweep keeps from what lands, decimal in its coin.
-  const rowQuote = useStore(landing ? page.depositQuote(landing.settlesIn, "deposit") : UNREAD)
-  const depositFee = rowQuote.status === "ready" ? rowQuote.value.fee : undefined
+  const rowQuote = useStore(
+    landing && fee === undefined ? page.depositQuote(landing.settlesIn, "deposit") : UNREAD,
+  )
+  const depositFee = fee ?? (rowQuote.status === "ready" ? rowQuote.value.fee : undefined)
   const sweepFee =
     landing && depositFee !== undefined ? bridgeDepositFee(landing, depositFee) : undefined
   const { side, maxed } = s.amount
