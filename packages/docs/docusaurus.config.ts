@@ -5,14 +5,14 @@ import type * as Preset from "@docusaurus/preset-classic"
 import type { Config } from "@docusaurus/types"
 import { buildTarget } from "./src/buildTarget"
 import { assertNoReviewComments, writeFaqDoc } from "./src/content"
-import { docPages, downloadPageHref } from "./src/docs"
+import { docPages } from "./src/docs"
 import { showDrafts } from "./src/env"
 import { describe } from "./src/llms"
 import sitePlugin from "./src/sitePlugin"
-import { DOWNLOAD_ORIGIN, SITE_ORIGIN } from "./src/site"
+import { SITE_ORIGIN } from "./src/site"
 
 const CONTENT_DIR = fileURLToPath(new URL("./content", import.meta.url))
-// Inter, self-hosted, for the docs' text and headings. The brand and the download page keep Sen.
+// Inter, self-hosted, for the docs' text and headings. The brand keeps Sen.
 const INTER_CSS = createRequire(import.meta.url).resolve("@fontsource-variable/inter")
 
 const target = buildTarget(process.env)
@@ -21,7 +21,6 @@ if (target === "production") assertNoReviewComments(CONTENT_DIR)
 const faqOptions = { showDrafts: showDrafts(process.env) }
 const pages = docPages({ faq: writeFaqDoc(CONTENT_DIR, faqOptions) })
 const pageByFile = new Map(pages.map((page) => [`${page.id}.md`, page]))
-const downloadHref = downloadPageHref(target)
 
 const config: Config = {
   title: "zk.money",
@@ -32,7 +31,6 @@ const config: Config = {
   onBrokenLinks: "throw",
   onBrokenAnchors: "throw",
   onDuplicateRoutes: "throw",
-  customFields: { downloadHref },
 
   markdown: {
     // Plain CommonMark for .md, as the pages were written: raw HTML anchors, autolinks.
@@ -82,16 +80,8 @@ const config: Config = {
             "./src/css/custom.css",
           ],
         },
-        sitemap: {
-          ignorePatterns: ["/search"],
-          // The root of this build is the download page, which is the download host's root.
-          async createSitemapItems({ defaultCreateSitemapItems, ...params }) {
-            const items = await defaultCreateSitemapItems(params)
-            return items.map((item) =>
-              item.url === `${SITE_ORIGIN}/` ? { ...item, url: `${DOWNLOAD_ORIGIN}/` } : item,
-            )
-          },
-        },
+        // `/` only redirects to the docs index (src/pages/index.tsx).
+        sitemap: { ignorePatterns: ["/search", "/"] },
       } satisfies Preset.Options,
     ],
   ],
@@ -121,14 +111,11 @@ const config: Config = {
       }),
   ],
 
-  clientModules: ["./src/docsHostRoot.ts"],
-
   themeConfig: {
     colorMode: { defaultMode: "dark", disableSwitch: true, respectPrefersColorScheme: false },
     navbar: {
       title: "zk.money",
-      // The brand opens the docs: `/` is the download page, and on a docs host the CDN serves the
-      // docs index there instead.
+      // The brand opens the docs index, which is the home page.
       logo: { alt: "zk.money", src: "favicon.png", href: "/docs" },
       items: [
         {

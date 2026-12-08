@@ -1,5 +1,5 @@
 import Head from "@docusaurus/Head"
-import useDocusaurusContext from "@docusaurus/useDocusaurusContext"
+import Link from "@docusaurus/Link"
 import clsx from "clsx"
 
 /**
@@ -7,7 +7,6 @@ import clsx from "clsx"
  * never runs the app still sees it.
  */
 export default function NotFoundContent({ className }: { className?: string }) {
-  const { siteConfig } = useDocusaurusContext()
   return (
     <main className={clsx("container margin-vert--xl", className)}>
       <Head>
@@ -19,9 +18,7 @@ export default function NotFoundContent({ className }: { className?: string }) {
           <h1>Page not found</h1>
           <p>This page does not exist.</p>
           <p>
-            <a className="dlw-link" href={String(siteConfig.customFields?.downloadHref ?? "/")}>
-              Download zk.money Desktop
-            </a>
+            <Link to="/docs">Read the zk.money documentation</Link>
           </p>
         </div>
       </div>

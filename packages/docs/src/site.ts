@@ -1,12 +1,7 @@
-/**
- * Where each half of the site is served. One deploy answers both hosts, and `/` is a different page
- * on each: the download page on the download host, the docs index on the docs host. So each page's
- * canonical link names its own host.
- */
+/** Where the site is served: the origin of its canonical links, its sitemap and llms.txt. */
 export const SITE_ORIGIN = "https://docs.zk.money"
-export const DOWNLOAD_ORIGIN = "https://download.zk.money"
 
-export const HOME_TITLE = "Download zk.money Desktop"
-export const HOME_DESCRIPTION =
-  "Run the zk.money wallet on your own computer. Same passkey, same accounts — reachable even if " +
-  "the zk.money website is unavailable."
+/** The site in one sentence, for llms.txt. */
+export const SITE_DESCRIPTION =
+  "The documentation of zk.money, an open source, self-custodial wallet that lets people send and " +
+  "receive crypto privately."
