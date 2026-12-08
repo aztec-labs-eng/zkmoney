@@ -80,6 +80,8 @@ export interface PaymentRun {
   requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
+  move?: "in" | "out"
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
   startedAt: number
   /** The last step the page heard, and when it began. */

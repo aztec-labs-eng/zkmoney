@@ -131,6 +131,11 @@ const bridged = (
       about: () => ({ amount: "5" }),
     },
     withdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
+    moveSavings: {
+      flow: "savings",
+      run: () => Promise.resolve(SENT),
+      about: () => ({ amount: "21", move: "out" }),
+    },
   },
   prepare: () => Promise.resolve(),
   lastPayment: () => Promise.resolve(undefined),
@@ -172,6 +177,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   requestLink: memoryStore(undefined).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
+  quoteSavingsMove: () => Promise.reject(new Error("no Savings")),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
@@ -230,7 +236,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 32, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 34, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1569,6 +1575,18 @@ describe("engine payments", () => {
     await page.request("signIn", SIGN_IN)
     await page.request("send", JSON.stringify({ amount: "5", tag: " @Bob " }))
     expect(run(page)?.tag).toBe("bob")
+  })
+
+  it("names a Savings move's direction, as its flow says it", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const move = { direction: "out", amount: "21" }
+    expect(await page.request("moveSavings", JSON.stringify(move))).toEqual({
+      ok: true,
+      value: SENT,
+    })
+    expect(run(page)).toMatchObject({ kind: "moveSavings", amount: "21", move: "out" })
   })
 
   it("keeps the contact's request a failed send paid, and a queued one's, for Try again", async () => {

@@ -33,6 +33,7 @@ export const copy = {
       claimPaylink: "Claiming a paylink",
       cancelPaylink: "Canceling a paylink",
       withdraw: "Withdrawing money",
+      moveSavings: "Moving money",
     },
     /** How the payment ended, as Activity says it, once the node has it or it failed. */
     outcome: { sent: "Sent", failed: "Failed" },

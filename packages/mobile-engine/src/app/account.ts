@@ -61,6 +61,7 @@ import { openQueued } from "./queued"
 import { openAccountSession, type MobilePage } from "./session"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
+import { quoteSavingsMove } from "./savingsMove"
 import { quoteWithdrawal } from "./withdraw"
 
 /** The booted wallet and what named its chain. */
@@ -332,6 +333,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>
         quoteWithdrawal({ chain: ctx.page.chain, withdrawals: session.withdrawals.list }, to),
+      quoteSavingsMove: (ask) => quoteSavingsMove(session, ask),
       address: recipient.toString(),
       tag,
       kept: {

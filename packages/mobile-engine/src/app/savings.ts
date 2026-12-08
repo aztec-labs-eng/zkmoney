@@ -8,7 +8,6 @@ import {
   replayMoves,
   savingsLine,
   savingsLookup,
-  savingsMoveFigure,
   savingsMoveStatus,
   selectHoldingPrices,
   selectHoldingRows,
@@ -17,7 +16,6 @@ import {
   selectSavingsRate,
   selectSavingsTokens,
   settleMoves,
-  vaultSwapFigures,
   type Arriving,
   type BalanceStore,
   type FeedContext,
@@ -28,20 +26,15 @@ import {
   type ReadonlyStore,
   type SavingsAccount,
   type SavingsLine,
-  type SavingsMoveStatus,
   type SavingsPriceRead,
   type Service,
   type TransferScan,
 } from "@obsidion/front-core/headless"
 import type { HoldingWords } from "@obsidion/config-client"
 import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
-import { fmt } from "@obsidion/wallet-features/fmt"
-import { usdAtomicFloor } from "@obsidion/wallet-features/format"
 import { movePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 import { movesPorts, type MovesSession } from "@obsidion/wallet-features/flows/savings/movesSession"
-import rowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
-import moveCopy from "@obsidion/wallet-features/savings/savingsMove.copy"
-import { savingsMoveLabel } from "@obsidion/wallet-features/savings/savingsMoveLabel"
+import { savingsMoveRow as moveRow } from "@obsidion/wallet-features/flows/savings/savingsMoveRow"
 import { selectSavingsShown } from "@obsidion/wallet-features/savings/savingsShown"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import type { ActivityItem, EngineDollars, EngineSavings, SavingsMoveState } from "../protocol"
@@ -199,44 +192,10 @@ export function openSavings(
   }
 }
 
-/** The vault a priced move names; absent until its asset symbol is read. */
-const vaultName = (price: HoldingPrice | undefined) =>
-  price && fmt(moveCopy.vaultName, { symbol: price.assetSymbol })
-
-/** Who a move went between, as the web's `SavingsMoveRow` names it from `perspective`. */
-function counterparty(
-  perspective: SavingsAccount,
-  direction: MoveItem["move"]["direction"],
-  vault: string | undefined,
-): string {
-  if (!vault) return rowCopy.counterparty[perspective][direction]
-  if (perspective === "savings")
-    return direction === "in" ? vault : rowCopy.counterparty.savings.out
-  return fmt(direction === "in" ? rowCopy.toVault : rowCopy.fromVault, { vault })
-}
-
-/** A move's pill, as the web's `SavingsMoveRow` words it. */
-function statusLabel(status: SavingsMoveStatus, move: MoveItem["move"]): string {
-  switch (status.kind) {
-    case "stranded":
-      return rowCopy.stranded
-    case "failed":
-      return moveCopy.failed
-    case "recovered":
-      return moveCopy.recovered
-    case "delayed":
-      return moveCopy.delayed
-    case "moving":
-      return move.intoHoldingId === undefined
-        ? savingsMoveLabel(move.direction)
-        : moveCopy.switching
-  }
-}
-
 /**
- * A move's row, from the wallet's side and from Savings', as the web's `SavingsMoveRow` shows each:
- * a credit on the side the money lands, a debit on the side it leaves, and a switch between vaults
- * unsigned. A figure in a vault's shares is unknown until that vault is priced.
+ * A move's row, from the wallet's side and from Savings', each as wallet-features' `savingsMoveRow`
+ * words it for the web: a credit on the side the money lands, a debit on the side it leaves, and a
+ * switch between vaults unsigned. A figure in a vault's shares is unknown until that vault is priced.
  */
 export function savingsMoveRow(
   item: MoveItem,
@@ -247,32 +206,20 @@ export function savingsMoveRow(
   state: SavingsMoveState
   savings: { title: string; amount: string }
 } {
-  const { move } = item
+  const { move, state } = item
   const price = prices.get(move.holdingId)
   const into = move.intoHoldingId === undefined ? undefined : prices.get(move.intoHoldingId)
-  const switched = move.intoHoldingId !== undefined
-  const status = savingsMoveStatus(move, item.state)
-  const side = (perspective: SavingsAccount) => {
-    const figure = switched
-      ? vaultSwapFigures(move, price, into).left
-      : savingsMoveFigure(move, perspective, price)
-    const credit = (move.direction === "in") === (perspective === "savings")
-    return {
-      title: switched
-        ? rowCopy.switched
-        : counterparty(perspective, move.direction, vaultName(price)),
-      amount:
-        figure === undefined
-          ? rowCopy.noFigure
-          : `${switched ? "" : credit ? "+" : "-"}${usdAtomicFloor(figure)}`,
-    }
-  }
+  const side = (perspective: SavingsAccount) =>
+    moveRow({ move, state, perspective, price, ...(into && { into }) })
+  const main = side("main")
+  const savings = side("savings")
   return {
-    ...side("main"),
-    ...(status && { label: statusLabel(status, move) }),
+    title: main.title,
+    amount: main.amount,
+    ...(main.status && { label: main.status }),
     kind: "savingsMove",
-    move: switched ? "switch" : move.direction,
-    state: status?.kind ?? "done",
-    savings: side("savings"),
+    move: move.intoHoldingId === undefined ? move.direction : "switch",
+    state: savingsMoveStatus(move, state)?.kind ?? "done",
+    savings: { title: savings.title, amount: savings.amount },
   }
 }

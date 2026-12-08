@@ -20,6 +20,7 @@ import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { ReportRequests } from "./protocol/reports"
+import type { SavingsMoveRequests } from "./protocol/savingsMove"
 import type { ScanRequests } from "./protocol/scan"
 import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
 import type { signedRequests } from "./protocol/signing"
@@ -38,6 +39,7 @@ export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
 export type * from "./protocol/reports"
 export type * from "./protocol/savings"
+export type * from "./protocol/savingsMove"
 export type * from "./protocol/scan"
 export type * from "./protocol/signUp"
 export type * from "./protocol/stores"
@@ -93,8 +95,10 @@ export type * from "./protocol/withdraw"
  * is one row with what reached the balance, as the web's activity is since main's #5093. A
  * failure's `refusal` is named by its `passkey.*` code, since main's #4984 made passkey refusals
  * error codes. Versions 29 to 31 were held by open PRs when it landed.
+ * Version 34 adds a move between the wallet and Savings: `quoteSavingsMove`, the `moveSavings`
+ * payment, and a payment's `move`.
  */
-export type ProtocolVersion = 32
+export type ProtocolVersion = 34
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -195,6 +199,7 @@ export interface EngineRequests
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,
+    SavingsMoveRequests,
     ScanRequests,
     SignUpRequests,
     StoreRequests,
