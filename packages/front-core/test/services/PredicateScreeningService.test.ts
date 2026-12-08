@@ -94,14 +94,14 @@ describe("PredicateScreeningService", () => {
     })
   })
 
-  it("omits x-api-key when no key is configured — a key-injecting proxy owns it", async () => {
+  it("sends a keyless request as text/plain with no key, so it needs no CORS preflight", async () => {
     fetchSpy.mockResolvedValue(compliant())
     const { apiKey: _key, ...keyless } = CONFIG
     await new PredicateScreeningService({ ...keyless, baseUrl: "/svc/predicate" }).screen(ADDRESS)
 
     const [url, init] = fetchSpy.mock.calls[0]
     expect(url).toBe("/svc/predicate/v2/attestation")
-    expect(init!.headers as Record<string, string>).not.toHaveProperty("x-api-key")
+    expect(init!.headers).toEqual({ "Content-Type": "text/plain" })
   })
 
   it("targets the staging tier through baseUrl", async () => {

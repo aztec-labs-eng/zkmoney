@@ -66,10 +66,11 @@ export class PredicateScreeningService implements AddressScreener {
   async screen(address: string, chainId?: number): Promise<ScreeningVerdict> {
     const response = await fetch(`${this.baseUrl}/v2/attestation`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(this.config.apiKey ? { "x-api-key": this.config.apiKey } : {}),
-      },
+      // Without a key the request goes to the /svc proxy, which sends Predicate JSON. As text/plain
+      // it needs no preflight, so the mobile app's page can make it from its own origin.
+      headers: this.config.apiKey
+        ? { "Content-Type": "application/json", "x-api-key": this.config.apiKey }
+        : { "Content-Type": "text/plain" },
       body: JSON.stringify({
         verification_hash: this.config.verificationHash,
         from: address,
