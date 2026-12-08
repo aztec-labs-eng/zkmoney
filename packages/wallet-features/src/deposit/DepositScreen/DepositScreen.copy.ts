@@ -15,6 +15,8 @@ export default {
     now: "Limit right now",
     // Proposed: a verified address's ceiling, which no shared capacity meters.
     perDeposit: "Limit per deposit",
+    // Proposed: the ceiling counts what the address credits, so the fee comes on top of it.
+    perDepositValue: "{limit} after fees",
     nowValue: "{limit} incl. fees",
     unchecked: "Could not check",
     aboutCapacity: "About network capacity",

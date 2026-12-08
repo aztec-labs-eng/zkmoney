@@ -122,7 +122,7 @@ import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposi
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import { fmt, fmtNodes } from "../../../lib/fmt"
-import { formatLocalDay } from "../../../lib/date"
+import { formatLocalTime } from "../../../lib/date"
 import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/spottedFunds"
 import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
@@ -513,7 +513,9 @@ function DepositScreenBody({
       label={authorized ? depositCopy.limits.perDeposit : depositCopy.limits.now}
       value={
         capacityKnown || authorized
-          ? fmt(depositCopy.limits.nowValue, { limit: limitNow })
+          ? fmt(authorized ? depositCopy.limits.perDepositValue : depositCopy.limits.nowValue, {
+              limit: limitNow,
+            })
           : capacityEligibility.kind === "checking"
           ? depositCopy.quotePending
           : depositCopy.limits.unchecked
@@ -738,7 +740,7 @@ function DepositScreenBody({
             ? undefined
             : { atomic: verifiedCeiling, decimals: settlement.decimals },
           now,
-          formatLocalDay,
+          formatLocalTime,
         )
       : undefined
   // A bridge-in pays the screen's address, so it is priced on that address's rail. A verified one

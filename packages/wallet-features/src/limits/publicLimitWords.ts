@@ -19,6 +19,9 @@ export function formatPublicLimit(ceiling?: string): string {
 
 export const DEPOSIT_LIMIT_BASIS = "sent, including fees"
 
+/** A verified address's ceiling counts what it credits, so the fee comes on top of it. */
+export const VERIFIED_LIMIT_BASIS = "credited, after fees"
+
 /** Names the valuation the limit is checked with, so no `$` figure reads as a market price. */
 export function nominalValuationNote(symbol: string): string {
   return `The limit counts 1 ${symbol} as $1. This is a fixed rate, not a market price.`

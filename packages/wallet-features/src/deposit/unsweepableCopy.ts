@@ -17,6 +17,7 @@ import {
   DEPOSIT_LIMIT_BASIS,
   formatPublicLimit,
   nominalValuationNote,
+  VERIFIED_LIMIT_BASIS,
 } from "../limits/publicLimitWords"
 
 type UnsweepableRecord = Pick<SipaDeposit, "messageSecret"> &
@@ -65,8 +66,10 @@ export function unsweepableCopy(
   const cause =
     txAmountCap !== undefined && forwarded > txAmountCap
       ? `This deposit is larger than the network can process in one deposit, so it can't be moved into your private balance. Waiting won't change this. Each deposit is limited to ${
-          limit ?? formatPublicLimit()
-        } ${DEPOSIT_LIMIT_BASIS}. ${nominalValuationNote(symbol)}`
+          limit === undefined
+            ? `${formatPublicLimit()} ${DEPOSIT_LIMIT_BASIS}`
+            : `${limit} ${VERIFIED_LIMIT_BASIS}`
+        }. ${nominalValuationNote(symbol)}`
       : "This deposit can't be moved into your private balance automatically. Its deposit address may already have been used once."
   const exit = recovery ? `You can ${recovery}` : undiscovered
   return `${cause} ${exit}`
