@@ -297,6 +297,7 @@ module "verified" {
   daiUnderlying = each.value.daiUnderlying
   sweepTip = each.value.sweepTip
   beneficiaryFee = each.value.beneficiaryFee
+  written = each.value.written
   depositSIPAFactoryCodeHash = each.value.depositSIPAFactoryCodeHash
   depositSIPAFactoryImplementationCodeHash = each.value.depositSIPAFactoryImplementationCodeHash
 }

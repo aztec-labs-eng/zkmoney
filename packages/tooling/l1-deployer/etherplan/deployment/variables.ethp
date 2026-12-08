@@ -98,7 +98,7 @@ variable "skyFeatures" {
 
 variable "verifiedFeatures" {
   type = any
-  description = "Zero or one field, with the variables of the verified module and the keys of its connections: forwardingTable and lastForwardingRow, those of the name-core, and daiBridge."
+  description = "Zero or one field, with the variables of the verified module, written among them, and the keys of its connections: forwardingTable and lastForwardingRow, those of the name-core, and daiBridge."
 }
 
 variable "forwardingRows" {

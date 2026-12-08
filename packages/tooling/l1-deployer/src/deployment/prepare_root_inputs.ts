@@ -267,6 +267,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       ),
     ]),
   );
+  const tableAddresses = record(bindings.forwardingTables ?? {}, 'forwarding-table addresses');
   let names: Awaited<ReturnType<typeof nameCoreInputs>> | null = null;
   if (core) {
     const tableKey = stringField(core.forwardingTable, 'name-core forwarding-table key');
@@ -275,7 +276,6 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       'name-core needs selected accounts, channel and forwarding table',
     );
     const nameCorePins = record(bindings.nameCores ?? {}, 'name-core pins');
-    const tableAddresses = record(bindings.forwardingTables ?? {}, 'forwarding-table addresses');
     names = await nameCoreInputs(
       environment,
       coreId!,
@@ -318,10 +318,12 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     verifiedFeatures: {},
     fees: { main: fees.variables },
   };
-  const features: Record<string, ReturnType<typeof featureInputs>> = {};
+  // A verified feature reads its row on name-core's table once the bindings give the table's address.
+  const boundTable = names ? tableAddresses[names.variables.forwardingTable] : undefined;
+  const features: Record<string, Awaited<ReturnType<typeof featureInputs>>> = {};
   for (const [key, id] of Object.entries(featureIds)) {
     const pins = record(featurePins[key] ?? {}, `pins of feature ${key}`) as FeaturePins;
-    const feature = featureInputs(
+    const feature = await featureInputs(
       environment,
       id,
       bridges,
@@ -333,6 +335,14 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         forwardingTable: names.variables.forwardingTable,
         lastForwardingRow: names.variables.lastForwardingRow,
         rows: names.evidence.rows,
+        ...(boundTable === undefined
+          ? {}
+          : {
+              live: {
+                table: stringField(boundTable, 'forwarding-table address', address),
+                client: createPublicClient({ transport: http(l1Rpc()) }),
+              },
+            }),
       },
     );
     const group = variables[`${feature.project}Features`] as Record<string, unknown>;

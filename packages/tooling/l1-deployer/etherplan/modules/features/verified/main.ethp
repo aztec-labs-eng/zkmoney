@@ -22,18 +22,21 @@ resource "check" "depositSIPAFactoryState" {
   FORWARDING_TABLE = var.forwardingTable
 }
 
-# The dai row lists the factory once name-core has written its rows. A listed factory with the same fees is reused.
+# The dai row lists the factory once name-core has written its rows. Preparation reads the row, and a run whose row
+# already lists the factory with the seed's fees has no call.
 
 resource "call" "addFactory" {
+  enabled = var.written
   signer_role = "nameOwner"
   target = var.forwardingTable
   method = "addFactories"
   args = [var.daiUnderlying, [[contracts.depositSIPAFactory.address, var.beneficiaryFee, var.sweepTip]]]
   owner_only = true
-  after = [var.tableReady]
+  after = [contracts.depositSIPAFactory, var.tableReady]
 }
 
 resource "check" "addFactoryResult" {
+  enabled = var.written
   target = calls.addFactory
   getter = "rowFor"
   args = [var.daiUnderlying, contracts.depositSIPAFactory.address]

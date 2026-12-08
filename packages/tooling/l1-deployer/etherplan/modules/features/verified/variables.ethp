@@ -24,6 +24,11 @@ variable "daiUnderlying" {
   type = address
 }
 
+# Whether the run lists the factory on the dai row: false once the row lists it with the seed's fees.
+variable "written" {
+  type = bool
+}
+
 # The seed's fees of the factory on the dai row.
 variable "sweepTip" {
   type = string
