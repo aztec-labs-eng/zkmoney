@@ -83,6 +83,7 @@ The node operators stop the v5 archive node only when every line holds for every
 - The snapshot's public URL answers, and its block number equals the pinned block.
 - Every surface reads the snapshot: the feature is published, and each baked URL points at it.
 - The recovery check passed on web and desktop.
+- The snapshot's recovery bundle is on IPFS: its CID and SHA-256 are published in the public docs, and several independent parties pin it. The bundle carries the chain data, the snapshot service source and image, and a script that checks the data against L1 and serves it.
 
 ## What the snapshot does not replace
 
