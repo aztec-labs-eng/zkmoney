@@ -72,10 +72,14 @@ const DEPLOYMENT = pinnedOxideDeployment(
             l2Token: `0x${"d0".repeat(32)}`,
             verification: {
               depositAuth: `0x${"d1".repeat(32)}`,
-              credentials: `0x${"c1".repeat(32)}`,
-              policyId: 0,
-              tier: 1,
-              depositLimit: "50000000000000000000000",
+              tiers: [
+                {
+                  tier: 0,
+                  credentials: `0x${"c1".repeat(32)}`,
+                  policyId: 0,
+                  depositLimit: "50000000000000000000000",
+                },
+              ],
             },
           },
         ],

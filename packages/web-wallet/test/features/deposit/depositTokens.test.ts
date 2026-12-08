@@ -270,10 +270,7 @@ describe("a verified quote", () => {
             ...bridge("test", TEST, TEST_PORTAL, "a1"),
             verification: {
               depositAuth: `0x${"d4".repeat(32)}`,
-              credentials: `0x${"c4".repeat(32)}`,
-              policyId: 0,
-              tier: 1,
-              depositLimit,
+              tiers: [{ tier: 0, credentials: `0x${"c4".repeat(32)}`, policyId: 0, depositLimit }],
             },
           } as ReturnType<typeof bridge>,
           bridge("usd2", USD2, USD2_PORTAL, "b2"),
