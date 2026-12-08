@@ -106,6 +106,7 @@ export function BridgeInModal({
   carried,
   onCarry,
   recipient,
+  heldBack,
   onSent,
   onRetry,
   onEthereum,
@@ -150,6 +151,8 @@ export function BridgeInModal({
   onCarry?: (amount: CarriedAmount) => void
   /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
+  /** Whether the address no longer takes this bridge-in, asked again right before the bridge call. */
+  heldBack?: () => boolean
   /** The address was paid by the bridge call in `originTxHash`. */
   onSent: (originTxHash: Hex) => void
   /** A bridge that came back: start the deposit over from its first step. */
@@ -409,6 +412,7 @@ export function BridgeInModal({
       fixed: fixedAmount !== undefined,
       balance,
       recipient,
+      heldBack,
       units: {
         symbol: origin.symbol,
         inputDecimals: inDecimals,

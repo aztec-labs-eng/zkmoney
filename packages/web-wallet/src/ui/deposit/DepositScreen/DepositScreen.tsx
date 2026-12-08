@@ -679,10 +679,13 @@ function DepositScreenBody({
           sentCoin.symbol,
         )
       : undefined
-  const bridgeRecipient = async () => {
-    // Read again at send: a payment that landed since the sheet opened holds the address.
+  // Read again at send: a payment that landed since the sheet opened holds a registration's address.
+  const bridgeHeldBack = () => {
     const latest = steps.target.get()
-    if (latest && targetHeldBack(latest)) return undefined
+    return !!latest && targetHeldBack(latest)
+  }
+  const bridgeRecipient = async () => {
+    if (bridgeHeldBack()) return undefined
     return (
       (shown?.address as Address | undefined) ??
       ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
@@ -1013,6 +1016,7 @@ function DepositScreenBody({
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
+        heldBack={bridgeHeldBack}
         start={opening?.bridge}
         onSent={dropAddress}
         onRetry={() => {

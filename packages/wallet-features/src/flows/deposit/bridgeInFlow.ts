@@ -85,6 +85,11 @@ export interface BridgeInSend {
   balance?: bigint
   /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
+  /**
+   * Whether the recipient no longer takes this bridge-in, such as a registration another payment
+   * covered while the approvals landed. Asked again right before the bridge call.
+   */
+  heldBack?: () => boolean
   /** The record's units. */
   units: { symbol: string; inputDecimals: number; outputSymbol: string; outputDecimals: number }
   /** The bridge's fee in dollars, decimal, where it can be priced. */
@@ -273,6 +278,8 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           )
             return reprice(fresh)
         }
+        // A payment that landed while the approvals did stops the bridge call.
+        if (send.heldBack?.()) return
         // Lets the tracker find the call by its nonce should its hash never come back.
         const nonceHint = await reader.getTransactionCount({
           address: account,
