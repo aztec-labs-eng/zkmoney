@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/wallet-features`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §11, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/wallet-features`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `internal-docs/proposals/web-wallet-rewrite.md` (§3, §4, §11, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -113,7 +113,7 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 ## Tests in a slice
 
 - When you convert a module, delete its mock-mirroring tests and replace them with tests of the engine or the features. Never patch them to pass.
-- Run the e2e journeys the slice touches, each in its own in-process E2E world: `packages/web-wallet/scripts/run_test.sh e2e/<spec>`, after `./bootstrap.sh` (or `make wallet-dist`) builds the world snapshot and the wallet (`docs/conventions/test-all.md`). A journey against the shared sandbox needs one: if none answers, start it with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run.
+- Run the e2e journeys the slice touches, each in its own in-process E2E world: `packages/web-wallet/scripts/run_test.sh e2e/<spec>`, after `./bootstrap.sh` (or `make wallet-dist`) builds the world snapshot and the wallet (`internal-docs/conventions/test-all.md`). A journey against the shared sandbox needs one: if none answers, start it with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run.
 
 ## Process
 

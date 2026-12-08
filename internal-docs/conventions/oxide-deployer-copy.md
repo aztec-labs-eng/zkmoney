@@ -4,7 +4,7 @@ title: Oxide code copied into the wallet
 
 # Oxide code copied into the wallet
 
-AGENTS.md forbids copying `@oxide/*` code to work around a repository boundary, unless `docs/` records an exception with a rationale, an upstream issue, a parity check, and an owner with a removal condition. Moving Oxide's app into the wallet (ZKM-2244) needed two such exceptions. Everything else came across whole: oxide#1678 deletes it from Oxide, so it moved rather than copied.
+AGENTS.md forbids copying `@oxide/*` code to work around a repository boundary, unless `internal-docs/` records an exception with a rationale, an upstream issue, a parity check, and an owner with a removal condition. Moving Oxide's app into the wallet (ZKM-2244) needed two such exceptions. Everything else came across whole: oxide#1678 deletes it from Oxide, so it moved rather than copied.
 
 ## The deployer code that deploys the app
 

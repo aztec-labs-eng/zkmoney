@@ -336,10 +336,10 @@ without the flag carries none of it. Caveats and how to read a report:
 5. **Stack:** React + Vite 8 (minimal config, measured polyfills), design-system CSS consumed from
    source, OPFS-sqlite storage, the MSK cached in the clear as a device key in the wallet
    **Database** (`webwallet.msk`) beside the session pointers (an accepted risk; see
-   `docs/account/secret-key.md`).
+   `internal-docs/account/secret-key.md`).
 
 ## Passkey RP policy
 
 `VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`, or the public host a local dev server is served at ([public URL](../../.claude/skills/run/public-url.md)). Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
 
-The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID` or `WEB_WALLET_CAMPAIGN_URL`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers and cached keys are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.
+The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID` or `WEB_WALLET_CAMPAIGN_URL`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers and cached keys are removed so disposable accounts can onboard again. See the [browser RP runbook](../../internal-docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.

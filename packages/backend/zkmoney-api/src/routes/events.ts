@@ -1239,7 +1239,7 @@ const ATTRIBUTION = {
 const LOGIN_METHOD = enumOf("chooser", "pinned")
 
 /**
- * The onboarding stream (docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
+ * The onboarding stream (internal-docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
  * and its daily wallet ping: each event's props and their domains. Sent before any consent answer,
  * or whatever it is, so they are kept like a signup passkey result: no identifier, no user agent,
  * the UTC hour.

@@ -15,7 +15,7 @@ Arguments:
 - `ci`: run step 2.
 - `merge`: run steps 2 and 3. Step 3 runs last.
 
-The bar for every fix in this skill is a **real problem**: a defect a user could hit, such as wrong funds movement, a crash, data loss, a security hole, or a broken flow. A break of the [wallet guidelines](../../../docs/conventions/wallet-architecture.md) is a real problem in the code they cover. Style preferences, speculative hardening and "consider also" ideas are not. Record them as rejected and move on.
+The bar for every fix in this skill is a **real problem**: a defect a user could hit, such as wrong funds movement, a crash, data loss, a security hole, or a broken flow. A break of the [wallet guidelines](../../../internal-docs/conventions/wallet-architecture.md) is a real problem in the code they cover. Style preferences, speculative hardening and "consider also" ideas are not. Record them as rejected and move on.
 
 The review, the trim and the scope check happen before the PR opens, in `start-review`. This skill does only what follows on GitHub: Greptile, CI and the merge.
 

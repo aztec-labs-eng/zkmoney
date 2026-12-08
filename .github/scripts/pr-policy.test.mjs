@@ -20,15 +20,17 @@ const facts = ({ pr, ...over } = {}) => ({
     assignees: [{ login: "engineer", type: "User" }],
     ...pr,
   },
-  files: [{ filename: "docs/a.md", status: "added", additions: 10, deletions: 0 }],
+  files: [{ filename: "internal-docs/a.md", status: "added", additions: 10, deletions: 0 }],
   tree: new Set([
-    "docs",
-    "docs/a.md",
-    "docs/b.md",
+    "internal-docs",
+    "internal-docs/a.md",
+    "internal-docs/b.md",
     "packages/x/package.json",
     "packages/x/README.md",
   ]),
-  markdown: { "docs/a.md": "See [b](b.md#part) and [site](https://zk.money) and [home](/docs/x)." },
+  markdown: {
+    "internal-docs/a.md": "See [b](b.md#part) and [site](https://zk.money) and [home](/docs/x).",
+  },
   claudeMd: "word ".repeat(1200),
   parent: "ZKM-2411",
   diagram: true,
@@ -79,7 +81,7 @@ test("each broken rule fails only its own line", () => {
       { files: [{ filename: "src/NOTES.md", status: "added", additions: 1, deletions: 0 }] },
       ["docs"],
     ],
-    ["broken link", { markdown: { "docs/a.md": "[c](./c.md)" } }, ["docs"]],
+    ["broken link", { markdown: { "internal-docs/a.md": "[c](./c.md)" } }, ["docs"]],
     ["long CLAUDE.md", { claudeMd: "word ".repeat(1201) }, ["CLAUDE.md size"]],
   ]
   for (const [name, over, rules] of cases)
@@ -130,7 +132,18 @@ test("each allowed shape passes", () => {
         ].map((filename) => ({ filename, status: "added", additions: 1, deletions: 0 })),
       },
     ],
-    ["link in code", { markdown: { "docs/a.md": "`[c](c.md)`\n\n```\n[d](d.md)\n```" } }],
+    [
+      "product docs pages and the security policy",
+      {
+        files: ["packages/docs/content/a.md", ".github/SECURITY.md"].map((filename) => ({
+          filename,
+          status: "renamed",
+          additions: 0,
+          deletions: 0,
+        })),
+      },
+    ],
+    ["link in code", { markdown: { "internal-docs/a.md": "`[c](c.md)`\n\n```\n[d](d.md)\n```" } }],
   ]
   for (const [name, over] of cases) assert.deepEqual(failing(evaluate(facts(over))), [], name)
 })
