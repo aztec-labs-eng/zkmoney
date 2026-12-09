@@ -733,6 +733,7 @@
       "skyEscrowFactoryImplementationCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999"
     }
   },
+  "verifiedFeatures": {},
   "fees": {
     "main": {
       "mixer": "oxide/v6-prod/fee-v6",

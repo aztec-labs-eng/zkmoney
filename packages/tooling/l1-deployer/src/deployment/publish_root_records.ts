@@ -130,6 +130,10 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     unit: unit('fees', 'main'),
   });
 
+  // The name owner, who owns each forwarding table.
+  const nameOwner = () =>
+    stringField(record(evidence('accounts').selection, 'accounts selection').owner, 'name owner', address);
+
   const tableRefs: Record<string, CatalogRef> = {};
   for (const key of Object.keys(selection.tableIds)) {
     tableRefs[key] = await publishForwardingTable({
@@ -137,7 +141,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       environment,
       sourceCommit,
       evidence: evidence('forwardingTables', key),
-      owner: stringField(record(evidence('accounts').selection, 'accounts selection').owner, 'name owner', address),
+      owner: nameOwner(),
       bridges: bridgeRefs,
       fees: feesRef,
       unit: unit('forwardingTable', key),
@@ -164,15 +168,18 @@ export async function publishRootRecords(args: string[]): Promise<void> {
   const featureRefs: Record<string, CatalogRef> = {};
   for (const [key, id] of Object.entries(selection.featureIds)) {
     const feature = evidence('features', key);
+    const project = stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project');
     featureRefs[id] = publishFeature({
       bucket,
       environment,
       sourceCommit,
       evidence: feature,
       rollup: common.rollup,
-      owner: common.owner,
+      // A verified feature's call lists its factory on name-core's forwarding table. Other features call contracts
+      // that the Portal owner owns.
+      owner: project === 'verified' ? nameOwner() : common.owner,
       bridges: bridgeRefs,
-      unit: unit(stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project'), key),
+      unit: unit(project, key),
     });
   }
 

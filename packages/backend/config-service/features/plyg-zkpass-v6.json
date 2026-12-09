@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "1",
+  "profileId": "plyg-zkpass-v6",
+  "network": "testnet",
+  "features": {
+    "verifiedDeposits": {
+      "oxide": { "verified": "fea-verified-zkp2" },
+      "domain": "wallet.zkpass.plyg.zk.money",
+      "devMode": true
+    }
+  }
+}

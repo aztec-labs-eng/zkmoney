@@ -1,12 +1,14 @@
 import { parseHcl } from 'etherplan';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { Address, PublicClient } from 'viem';
 
 import type { RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { requireValue } from '../lib/commands.js';
 import { environmentChain } from '../lib/environment.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
+import { type FactoryFees, type RowTarget, parseFees, planRowWrites } from '../names/table_rows.js';
 import { type FeaturePins, pinVariables } from './feature_pins.js';
 import { featureUnit } from './feature_record.js';
 import {
@@ -17,8 +19,42 @@ import {
   withFeatureBridges,
 } from './feature_seed.js';
 
+// The name-core of the root, which a verified feature lists its factory beside: its table key, the last row that it
+// writes on the table or null, the bridge key of each of its rows, and, once preparation has bound it, the table's
+// address with a client that reads it.
+export type FeatureNameCore = {
+  forwardingTable: string;
+  lastForwardingRow: string | null;
+  rows: string[];
+  live?: { table: string; client: PublicClient };
+};
+
+// Whether a run lists the verified factory on the dai row. Before the table and the factory's pin are bound, it does.
+// After, the live row decides: a factory listed with the seed's fees needs no call, and planRowWrites refuses other
+// fees. A deployed table without the row refuses too, since the call's check cannot hold both before and after
+// name-core writes the row in the same run.
+async function verifiedFactoryWritten(
+  live: FeatureNameCore['live'],
+  factory: string | undefined,
+  row: Omit<RowTarget, 'factories'>,
+  fees: FactoryFees,
+): Promise<boolean> {
+  if (!live || !factory) return true;
+  const table = live.table as Address;
+  const code = await live.client.getCode({ address: table });
+  const [write] = await planRowWrites(live.client, table, {
+    dai: { ...row, factories: { [factory.toLowerCase()]: fees } },
+  });
+  requireValue(
+    code === undefined || code === '0x' || !write || write.listed,
+    `forwarding table ${table} lists no dai row yet; deploy once without the verified feature, so that name-core ` +
+      'writes the row first',
+  );
+  return write !== undefined;
+}
+
 // Feature roles name selected bridge keys; the root connects their owned resources.
-export function featureInputs(
+export async function featureInputs(
   environment: string,
   id: string,
   bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
@@ -26,11 +62,12 @@ export function featureInputs(
   operationExecutorCodeHash: string,
   pins: FeaturePins,
   store: Store,
+  nameCore: FeatureNameCore | null,
 ) {
   parseUnitId('feature', id);
   const file = readFeatureSeedFile(environment, id);
   requireValue(
-    ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'].includes(file.project),
+    ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky', 'verified'].includes(file.project),
     `feature ${id} has no root module`,
   );
   const directory = featureModuleDirectory(file.project);
@@ -131,6 +168,34 @@ export function featureInputs(
       converter === undefined ? null : { address: converter, codeHash: seed.variables.skyDaiUsdsCodeHash };
     delete variables.skyDaiUsdsAddress;
     delete variables.skyDaiUsdsCodeHash;
+  } else if (seed.project === 'verified') {
+    requireValue(Object.keys(file.bridges).join(',') === 'dai', 'verified must bind only the dai bridge');
+    const dai = bridges[file.bridges.dai!]!;
+    // The wallet serves a verified feature only on a bridge whose Portal checks a DepositAuth.
+    requireValue(
+      dai.evidence.oxide.verification,
+      `feature ${id} binds bridge ${dai.id} as dai, which the bridges file lists without a verification`,
+    );
+    // The factory joins name-core's row of the dai bridge, so name-core lists or writes that row first.
+    requireValue(
+      nameCore?.rows.includes(file.bridges.dai!),
+      `feature ${id} binds bridge key ${file.bridges.dai} as dai, which is not a row of the selected name-core`,
+    );
+    const fees = parseFees(
+      { sweepTip: seed.variables.sweepTip, beneficiaryFee: seed.variables.beneficiaryFee },
+      `feature ${id} fees`,
+    );
+    variables.sweepTip = fees.sweepTip;
+    variables.beneficiaryFee = fees.beneficiaryFee;
+    variables.forwardingTable = nameCore!.forwardingTable;
+    variables.lastForwardingRow = nameCore!.lastForwardingRow;
+    variables.daiBridge = file.bridges.dai;
+    variables.written = await verifiedFactoryWritten(
+      nameCore!.live,
+      pins.depositSIPAFactory?.address,
+      { token: dai.variables.underlyingAddress.toLowerCase(), portal: dai.variables.portal.toLowerCase() },
+      fees,
+    );
   } else requireValue(Object.keys(file.bridges).join(',') === 'dai', `${seed.project} must bind the dai bridge`);
   return {
     project: seed.project,

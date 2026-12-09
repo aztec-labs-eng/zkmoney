@@ -6,7 +6,9 @@ import { test } from 'node:test';
 
 import { oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
 import { portalBindings } from '../bridge/prepare_bridge_inputs.js';
+import { type ComposeRequest, buildEntry, resolveRecords } from '../composer/compose_deployment.js';
 import { rootPortalOwner } from '../deployment/prepare_root_inputs.js';
+import { addBridge, hex, memoryStore, portal as recordedPortal, token } from './fixtures.js';
 
 const owner = '0x5ee9e77baa272deeb932edd917ede5457195b1a0';
 const ownerChecksummed = '0x5ee9E77BAA272dEEb932EDd917EDE5457195B1a0';
@@ -56,15 +58,19 @@ function bridgesFile(listed: { portalOwner: string; portal: string }) {
   };
 }
 
-function parsed(listed: { portalOwner: string; portal: string }) {
+function read(value: unknown) {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'bridges-file-'));
   try {
     const file = path.join(directory, 'releases.json');
-    writeFileSync(file, JSON.stringify(bridgesFile(listed)));
-    return oxideDeployment(readBridgesFile('https://oxide.example/bridges/releases.json', file), 'dep-v1');
+    writeFileSync(file, JSON.stringify(value));
+    return readBridgesFile('https://oxide.example/bridges/releases.json', file);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+function parsed(listed: { portalOwner: string; portal: string }) {
+  return oxideDeployment(read(bridgesFile(listed)), 'dep-v1');
 }
 
 const upper = (value: string) => `0x${value.slice(2).toUpperCase()}`;
@@ -101,4 +107,48 @@ test("the root takes the Portal owner in the case of PORTAL_OWNER, and only for 
     if (previous === undefined) delete process.env.PORTAL_OWNER;
     else process.env.PORTAL_OWNER = previous;
   }
+});
+
+// The dai bridge of the fixtures' catalog as the bridges file lists it, with `verification` when given.
+function listingFixtureBridge(verification?: unknown) {
+  const value = bridgesFile({ portalOwner: owner, portal: recordedPortal });
+  const deployment = value.deployments[0]!;
+  Object.assign(deployment, { teeRegistry: hex('7', 40), portalFactory: hex('6', 40) });
+  Object.assign(deployment.bridges[0]!, {
+    portalCodeHash: hex('1', 64),
+    l2Token: token,
+    ...(verification === undefined ? {} : { verification }),
+  });
+  return read(value);
+}
+
+test("the app entry carries a bridge's verification from the bridges file, and a malformed one stops the compose", () => {
+  const store = memoryStore();
+  const request: ComposeRequest = {
+    deploymentId: 'dep-zkm1',
+    deploymentType: 'oxide-app',
+    bridges: [{ key: 'dai', ref: addBridge(store, 'brg-dai-v1').ref }],
+  };
+  const compose = (verification?: unknown) =>
+    buildEntry(
+      resolveRecords(request, store, { bridgesFile: () => listingFixtureBridge(verification) }),
+      { warnings: [] },
+      { gitSha: 'a'.repeat(40), deployedAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
+    ).bridges[0]!;
+  const verification = {
+    depositAuth: hex('3', 64),
+    tiers: [{ tier: 0, credentials: hex('4', 64), policyId: 0, depositLimit: '20000000000000000000000' }],
+  };
+  assert.deepEqual(compose(verification).verification, verification);
+  assert.ok(!('verification' in compose()));
+  const tier = verification.tiers[0]!;
+  for (const [malformed, message] of [
+    [{ ...verification, depositAuth: hex('0', 64) }, /depositAuth is zero/],
+    [{ ...verification, tiers: [] }, /tiers must be a non-empty list/],
+    [{ ...verification, tiers: [{ ...tier, tier: -1 }] }, /tiers\[0\]\.tier must be a non-negative integer/],
+    [{ ...verification, tiers: [{ ...tier, policyId: '0' }] }, /tiers\[0\]\.policyId must be a non-negative integer/],
+    [{ ...verification, tiers: [{ ...tier, credentials: hex('0', 64) }] }, /credentials is zero/],
+    [{ ...verification, tiers: [{ ...tier, depositLimit: '0' }] }, /depositLimit/],
+  ] as [unknown, RegExp][])
+    assert.throws(() => compose(malformed), message);
 });

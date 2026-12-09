@@ -202,3 +202,65 @@ test("each bridge's withdrawal executors pay the jar of the fees once the factor
       assert.ok(executor?.after?.includes(`call:${resourceId('fees', 'main', 'deployFeeJar')}`));
     }
 });
+
+// The root with a verified feature on name-core's table, which lists its factory on the dai row when `written`.
+function withVerified(written: boolean) {
+  const core = (inputs.nameCores as Record<string, Json>).main!;
+  const zero = `0x${'0'.repeat(64)}`;
+  return loadRoot(path.join(root, 'etherplan/deployment/main.ethp'), {
+    verifiedFeatures: {
+      verified: {
+        mixer: 'oxide/v6-prod/fea-verified-v6',
+        forwardingTable: core.forwardingTable,
+        lastForwardingRow: core.lastForwardingRow,
+        daiBridge: 'dai',
+        daiUnderlying: (inputs.bridges as Record<string, Json>).dai!.underlyingAddress,
+        sweepTip: '250000000000000000',
+        beneficiaryFee: '7',
+        written,
+        depositSIPAFactoryCodeHash: zero,
+        depositSIPAFactoryImplementationCodeHash: zero,
+      },
+    },
+  });
+}
+
+test("a verified feature builds its factory on name-core's table and lists it on the dai row after name-core's rows", async () => {
+  const core = (inputs.nameCores as Record<string, Json>).main!;
+  const fees = (inputs.fees as Record<string, Json>).main!;
+  const dai = (inputs.bridges as Record<string, Json>).dai!;
+  const spec = await withVerified(true);
+  const id = (name: string) => resourceId('verified', 'verified', name);
+  const table = resourceId('forwardingTable', String(core.forwardingTable), 'forwardingTable');
+  const factory = { ref: `contracts.${id('depositSIPAFactory')}.address` };
+  const contract = spec.contracts.find(item => item.id === id('depositSIPAFactory'));
+  assert.equal(contract?.name, 'VerifiedDepositSIPAFactory');
+  assert.deepEqual(contract?.args, [{ ref: `contracts.${table}.address` }]);
+  assert.deepEqual(contract?.createdCode?.map(child => [child.getter, child.createNonce]), [['IMPLEMENTATION', 1]]);
+  const call = spec.calls.find(item => item.id === id('addFactory'));
+  assert.equal(call?.target, table);
+  assert.equal(call?.signerRole, 'nameOwner');
+  assert.deepEqual(call?.args, [dai.underlyingAddress, [[factory, '7', '250000000000000000']]]);
+  assert.ok(call?.after?.includes(`call:module2_13_forwardingRow_k11_${core.lastForwardingRow}_configure`));
+  assert.ok(call?.after?.includes(`contract:${id('depositSIPAFactory')}`));
+  assert.deepEqual(call?.check, {
+    function: 'rowFor',
+    args: [dai.underlyingAddress, factory],
+    equals: [
+      { ref: `externals.${resourceId('bridge', 'dai', 'portal')}.address` },
+      fees.feeJar,
+      '7',
+      '250000000000000000',
+    ],
+  });
+  assert.deepEqual(call?.before, {
+    revert: { error: 'ForwardingTable__FactoryNotListed', args: [dai.underlyingAddress, factory] },
+  });
+});
+
+test("a verified feature whose dai row lists its factory with the seed's fees deploys the factory and calls nothing", async () => {
+  const spec = await withVerified(false);
+  const id = (name: string) => resourceId('verified', 'verified', name);
+  assert.ok(spec.contracts.some(item => item.id === id('depositSIPAFactory')));
+  assert.ok(!JSON.stringify(spec).includes(id('addFactory')));
+});
