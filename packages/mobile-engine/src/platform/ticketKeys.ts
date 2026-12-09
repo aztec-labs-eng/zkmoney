@@ -11,7 +11,7 @@ import {
 export interface TicketKeys extends ReadonlyStore<TicketDeviceKeys> {
   /**
    * Reads the saved keys at its turn among the database's writes, so it sees every earlier commit
-   * and a later one lands over it. The page awaits it once its wallet database opens.
+   * and a later one lands over it. Boot awaits it before the wallet starts.
    */
   load(): Promise<void>
 }

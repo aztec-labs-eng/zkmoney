@@ -86,7 +86,6 @@ import {
 } from "@obsidion/front-core/headless"
 import type { MovePrices } from "@obsidion/wallet-features/flows/savings/movePrice"
 import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
-import { ticketKeys } from "../platform/ticketKeys"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
@@ -231,6 +230,7 @@ type MobileAuth = SponsorSession & Pick<WithdrawAuth, "getSecretKey">
  * `profileRollupVersion` is the profile's rollup, which tells a paylink made on a retired one.
  * `node` is the page's node client, which reads the rollup's slot grid.
  * `screener` checks a withdrawal's recipient against the policy oxide's relayer enforces.
+ * `ticketKeys` are the phone's ticket keys, read already.
  */
 export function mobilePage(
   page: Page,
@@ -240,6 +240,7 @@ export function mobilePage(
   profileRollupVersion: string,
   node: ReturnType<typeof createNode>,
   screener: AddressScreener,
+  ticketKeys: ReadonlyStore<TicketDeviceKeys>,
 ) {
   const { query, now, visible, wallet, config } = page
   const reads = createChainReads(
@@ -335,7 +336,7 @@ export function mobilePage(
     /** Whether the claim server issues paylink tickets, and on what terms. */
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     /** The phone's ticket keys, which a paylink's signup binds its account in. */
-    ticketKeys: ticketKeys(page.database),
+    ticketKeys,
     /** The chain's seconds, which place a paylink's claim window. */
     chainClock: chainClock(query, wallet, now),
     /** The rollup's slot grid, which places the block that opens a paylink's claim window. */
@@ -365,7 +366,7 @@ export function mobilePage(
         signal,
       ),
   )
-  /** The sponsored transactions each paylink's escrow still holds, read afresh for each claim sheet. */
+  /** The sponsored transactions each paylink's escrow still holds, read afresh by each new reader. */
   const vouchers: ReturnType<typeof linkVouchers> = linkVouchers(
     query,
     { wallet, contractService: page.contractService },
@@ -420,8 +421,8 @@ type MobileDevice = PendingDepositsDevice &
   TicketDeviceKeys & { passkeyMap: string | null; credentialId: string | null }
 
 /**
- * The phone's ticket keys. The page keeps no passkey map, as the app remembers the account's tag
- * itself, and parks no deposit, which only the web's e2e funding does.
+ * The Session's device: the phone's ticket keys, with no passkey map, as the app remembers the
+ * account's tag itself, and no parked deposit, which only the web's e2e funding does.
  */
 const mobileDevice = (keys: ReadonlyStore<TicketDeviceKeys>): ReadonlyStore<MobileDevice> =>
   derived([keys] as const, (ticket) => ({

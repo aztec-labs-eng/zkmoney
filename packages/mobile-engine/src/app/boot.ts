@@ -27,6 +27,7 @@ import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { mobilePlatform, refuse } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
+import { ticketKeys } from "../platform/ticketKeys"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import { bootFeatures } from "./features"
@@ -151,6 +152,9 @@ export async function bootWallet(
   )
   const proverLog = createLogger("pxe:prover")
   try {
+    // Read before the wallet starts, so a failed read leaves no PXE running.
+    const keys = ticketKeys(engine.database)
+    await keys.load()
     engine.openWallet((contractService) =>
       ObsidionWallet.create(
         node,
@@ -195,8 +199,8 @@ export async function bootWallet(
       profile.profile.shared.rollupVersion,
       node,
       screenerFor(config.predicate, network),
+      keys,
     )
-    await shared.ticketKeys.load()
     const accounts = openAccounts(
       {
         wallet,
