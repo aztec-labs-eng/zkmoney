@@ -161,6 +161,8 @@ interface SandboxDeploymentMeta {
   accountServiceUrl: string
   fpcBeneficiary: string
   fpcBeneficiarySalt: string
+  /** What a withdrawal's protocol fee pays: the manifest's `fees.jar`. */
+  feeJar: string
   frozenNotesRefundVkSha256?: string
   frozenDepositsRefundVkSha256?: string
   unprocessedDepositRefundVkSha256?: string
@@ -293,6 +295,7 @@ export function sandboxDeployment(
       : {}),
     forwardingTable: outputs.forwardingTable,
     feeToken: outputs.feeToken,
+    fees: { jar: meta.feeJar },
     nameRegistry: outputs.registry,
     accountMetadataRegistry: outputs.accountMetadataRegistry,
     ...optional("registrationController", outputs.registrationController),

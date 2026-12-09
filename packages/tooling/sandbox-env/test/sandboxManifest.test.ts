@@ -117,6 +117,7 @@ const META = {
   accountServiceUrl: "http://localhost:5060",
   fpcBeneficiary: L2("d"),
   fpcBeneficiarySalt: L2("e"),
+  feeJar: L1("f"),
 }
 
 /** The bridge of a deployment as the wallet reads it: the deployment's fields beside its own. Default: the last. */

@@ -204,6 +204,7 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number):
       priorityFee: 500_000_000n,
     },
     withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
+    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip,
   }
 }
@@ -654,7 +655,11 @@ export function withdrawMock(
   if (!def) return undefined
   const routes = def.noBridge
     ? []
-    : bridgeOutChains(config, DEMO_OXIDE_TUPLE.acrossBridgeEscrowFactory, DEMO_OXIDE_TUPLE)
+    : bridgeOutChains(
+        config,
+        { kind: "escrow", factory: DEMO_OXIDE_TUPLE.acrossBridgeEscrowFactory as Address },
+        DEMO_OXIDE_TUPLE,
+      )
   const reads = readsOf(def)
   const loaders: Partial<PageLoaders> = {
     bridgeOutRoutes: async () => routes,

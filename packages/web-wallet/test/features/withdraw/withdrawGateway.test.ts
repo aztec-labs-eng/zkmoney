@@ -163,6 +163,7 @@ const rescanDeps = () => ({
   l1Symbol,
   wake: () => {},
   readExecutor: fakeReads({ withdrawalExecutorAt: executorAt }).withdrawalExecutorAt,
+  multiStepExecutor: async () => undefined,
   chain: fakeReads({
     tokenImmutablesOf: () => ({ portal: WIRED_TUPLE.portal }),
     portalDomain: () => ({}),

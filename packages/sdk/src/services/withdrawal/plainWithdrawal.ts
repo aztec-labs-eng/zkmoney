@@ -58,6 +58,7 @@ export type WithdrawalDeployment = Pick<
   | "stablecoinWithdrawalExecutor"
   | "stablecoinWithdrawalSubsidy"
   | "l2Broadcaster"
+  | "feeJar"
   | "swapEscrowFactoryV2"
 >
 
@@ -86,9 +87,10 @@ export interface WithdrawalOptions {
     withdrawalFee: bigint
   }
   /**
-   * A vault move `buildMove` built: the burn pays `operation`'s executor, the deployment's
-   * `MultiStepExecutor`, which the burn's recipient names, under a route through `executor`'s
-   * adapters. Its memo names the move. Nothing rides the burn tx.
+   * A vault move `buildMove` built, or a bridge-out `buildExecutorBridgeOut` built: the burn pays
+   * `operation`'s executor, the deployment's `MultiStepExecutor`, which the burn's recipient names,
+   * under a route through `executor`'s adapters and to the deployment's fee jar. Its memo names the
+   * move or the bridge-out. Nothing rides the burn tx.
    */
   multiStep?: { operation: WithdrawOperation; executor: MultiStepExecutor }
   /**
@@ -190,8 +192,8 @@ export interface PlannedBurn {
  * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
  * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
  * Any other burn settles into the plain withdrawal executor: a swap or escrow withdrawal pays the escrow `recipient`
- * names and broadcasts the escrow's run too. A vault move pays the `MultiStepExecutor` `recipient` names, and is
- * refused beside an escrow or a swap.
+ * names and broadcasts the escrow's run too. A vault move or an executor bridge-out pays the `MultiStepExecutor`
+ * `recipient` names, and is refused beside an escrow or a swap.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -210,7 +212,7 @@ export async function planPayout(
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
-  if (options.multiStep) assertVaultMove(burn, options, options.multiStep)
+  if (options.multiStep) assertMultiStepBurn(burn, options, options.multiStep, tuple.feeJar)
   const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)
   const dai = EthAddress.fromString(tuple.token)
   const [broadcaster, fee] = await Promise.all([
@@ -424,23 +426,27 @@ export async function planWithdrawal(
   }
 }
 
-/** Throws unless `move` is this burn's, alone, over a route through its executor's adapters. */
-function assertVaultMove(
+/**
+ * Throws unless `route` is this burn's, alone, over a route through its executor's adapters and
+ * the deployment's fee jar. The route never names its sender, so a link's escrow burns a route
+ * built before its address is known.
+ */
+function assertMultiStepBurn(
   burn: PlannedBurn,
   options: WithdrawalOptions,
-  move: NonNullable<WithdrawalOptions["multiStep"]>,
+  route: NonNullable<WithdrawalOptions["multiStep"]>,
+  feeJar: string | undefined,
 ): void {
   if (options.escrow || options.swap) {
-    throw new WalletError("invariant", "a vault move's burn pays no escrow")
+    throw new WalletError("invariant", "a multi-step burn pays no escrow")
   }
-  const { operation, executor } = move
+  const { operation, executor } = route
   if (
     !operation.executor.equals(burn.recipient) ||
-    !operation.from.equals(burn.from) ||
     operation.amount !== burn.amount ||
     operation.proverTip !== (burn.proverTip ?? 0n)
   ) {
-    throw new WalletError("invariant", "the vault move was built for another burn")
+    throw new WalletError("invariant", "the multi-step route was built for another burn")
   }
   assertRouteOnExecutor(
     {
@@ -448,6 +454,7 @@ function assertVaultMove(
       payload: decodeMultiStepPayload(operation.userPayload),
     },
     executor,
+    feeJar as Address | undefined,
   )
 }
 

@@ -91,6 +91,7 @@ const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
     priorityFee: 500_000_000n,
   },
   withdrawalFee: dai("0.05"),
+  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   proverTip,
 })
 

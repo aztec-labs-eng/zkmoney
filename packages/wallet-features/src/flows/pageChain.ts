@@ -3,6 +3,7 @@ import {
   createPublicClient,
   erc20Abi,
   http,
+  isAddressEqual,
   type Address,
   type Chain,
   type Hex,
@@ -10,7 +11,12 @@ import {
   type Transport,
 } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { OxideDeployment, SipaIntentName } from "@obsidion/core/oxide"
+import {
+  deploymentMultiStepExecutor,
+  type MultiStepExecutor,
+  type OxideDeployment,
+  type SipaIntentName,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   type BridgeOutProviderId,
@@ -152,6 +158,11 @@ export interface PageChain extends PageChainCore, ChainReads {
    * pinned deployment; undefined where the page has no Across exit for it.
    */
   acrossEscrowFactory(tuple: OxideEnvTuple): Promise<string | undefined>
+  /**
+   * The `MultiStepExecutor` a burn from `tuple` bridges out through: the pinned deployment's, when
+   * that deployment lists `tuple`'s portal; undefined elsewhere.
+   */
+  multiStepExecutor(tuple: OxideEnvTuple): Promise<MultiStepExecutor | undefined>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
   withdrawalRails(): Service<TrackerRails | null>
   /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
@@ -323,6 +334,13 @@ export function createPageChain<E>(
       if (!across?.oxide.exit) return undefined
       const { deployment } = await core.oxideDeployment.read()
       return acrossEscrowFactory(acrossExit(across, deployment), tuple)
+    },
+    multiStepExecutor: async (tuple) => {
+      const { deployment } = await core.oxideDeployment.read()
+      const listed = deployment.bridges.some((bridge) =>
+        isAddressEqual(bridge.portal as Address, tuple.portal as Address),
+      )
+      return listed ? deploymentMultiStepExecutor(deployment.features ?? []) : undefined
     },
     withdrawalRails: keyedService(
       "withdrawalRails",

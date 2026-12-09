@@ -14,7 +14,7 @@ import type { BridgeLeg, EscrowKind } from "./escrowLeg"
 export const acrossEscrow: EscrowKind<BridgeLeg> = {
   leg(record) {
     const { bridgeOut, swapOutput, swapEscrow: escrow, swapEscrowFactory: factory } = record
-    if (!bridgeOut || !escrow || !factory) return undefined
+    if (!bridgeOut?.recoveryCommitment || !escrow || !factory) return undefined
     if (swapOutput !== "USDC" && swapOutput !== "USDT") return undefined
     const token: BridgeOutToken = swapOutput
     const values = {

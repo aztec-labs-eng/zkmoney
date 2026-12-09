@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { acrossBridgeRoute, quoteAcrossBridgeOnWithdraw } from "@obsidion/sdk"
 
-import { belowFloorCost, bridgeFloor } from "../../../src/flows/withdraw/bridgeOutQuote"
+import { belowFloorCost } from "../../../src/flows/withdraw/bridgeOutQuote"
 
 /**
  * Drift test: `belowFloorCost` parses oxide-client's refusal text, so each case raises the refusal
@@ -65,13 +64,5 @@ describe("belowFloorCost", () => {
 
   it("leaves any other failure alone", () => {
     expect(belowFloorCost(new Error("Across has no route there"))).toBeUndefined()
-  })
-})
-
-describe("bridgeFloor", () => {
-  it("adds the withdrawal's fee, relayer tip and prover tip to the bridge's cost", () => {
-    expect(bridgeFloor({ withdrawalFee: 10n, proverTip: 5n }, 100n)).toBe(
-      115n + WITHDRAW_RELAYER_TIP,
-    )
   })
 })

@@ -24,18 +24,19 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 /**
  * Whether a burn funds a Savings move: a Sky burn's memo names it, and a vault burn pays the move
- * executor of one of the deployment's `holdings`.
+ * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out.
  */
 export const isMoveBurn = (
-  burn: Pick<ScannedWithdrawEvent, "sky" | "executor">,
+  burn: Pick<ScannedWithdrawEvent, "sky" | "executor" | "executorBridge">,
   holdings: readonly Holding[],
 ): boolean =>
   burn.sky !== undefined ||
-  holdings.some(
-    (holding) =>
-      holding.rail === "executor" &&
-      holding.executor.address.toLowerCase() === burn.executor.toLowerCase(),
-  )
+  (burn.executorBridge === undefined &&
+    holdings.some(
+      (holding) =>
+        holding.rail === "executor" &&
+        holding.executor.address.toLowerCase() === burn.executor.toLowerCase(),
+    ))
 
 export interface WithdrawalRescanDeps {
   source: WithdrawEventSource
@@ -116,13 +117,14 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
-  const { swap, sky, bridge, stablecoin } = event
+  const { swap, sky, bridge, stablecoin, executorBridge } = event
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,
-    recipient: swap?.recipient ?? bridge?.recipient ?? event.l1Recipient,
+    recipient:
+      swap?.recipient ?? bridge?.recipient ?? executorBridge?.recipient ?? event.l1Recipient,
     recipientProvenance: "saved-recipient",
     amount: formatUnits(event.amount, deps.tokenDecimals),
     rawAmount: event.amount.toString(),
@@ -168,6 +170,25 @@ function rebuiltRecord(
             recoveryCommitment: bridge.recoveryCommitment,
             relayerTip: bridge.relayerTip.toString(),
           },
+        }
+      : {}),
+    ...(executorBridge
+      ? {
+          swapOutput: executorBridge.token,
+          swapOutputDecimals: acrossBridgeRoute(executorBridge.token, executorBridge.chainId)
+            ?.acrossOutputTokenDecimals,
+          bridgeOut: {
+            provider: "across",
+            chainId: executorBridge.chainId,
+            chainName: deps.chainName?.(executorBridge.chainId) ?? String(executorBridge.chainId),
+            minReceived: executorBridge.minReceived.toString(),
+            acrossFee: executorBridge.acrossFee.toString(),
+            nonce: executorBridge.nonce,
+            relayerTip: event.relayerTip.toString(),
+            executor: event.executor,
+            refundTo: executorBridge.refundTo,
+          },
+          relayerTip: "0",
         }
       : {}),
     ...(stablecoin

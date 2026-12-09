@@ -83,9 +83,16 @@ describe("assertRouteOnExecutor", () => {
     steps: route.steps,
   }
   const stranger = `0x${"99".repeat(20)}` as Address
+  const jar = `0x${"6a".repeat(20)}` as Address
 
-  it("takes a move the manifest's executor runs through its adapters", () => {
-    expect(() => assertRouteOnExecutor({ executor: EXECUTOR, payload }, MULTI_STEP)).not.toThrow()
+  it.each([
+    { name: "a move the manifest's executor runs through its adapters", payload },
+    {
+      name: "a transfer to the deployment's fee jar",
+      payload: { ...payload, transfers: [{ amount: 1n, recipient: jar }] },
+    },
+  ])("takes $name", ({ payload }) => {
+    expect(() => assertRouteOnExecutor({ executor: EXECUTOR, payload }, MULTI_STEP, jar)).not.toThrow()
   })
 
   it.each([
@@ -105,8 +112,18 @@ describe("assertRouteOnExecutor", () => {
       executor: EXECUTOR,
       payload: { ...payload, transfers: [{ amount: 1n, recipient: stranger }] },
     },
+    {
+      name: "funds to the fee jar",
+      executor: EXECUTOR,
+      payload: { ...payload, remainderRecipient: jar },
+    },
+    {
+      name: "a call to the fee jar",
+      executor: EXECUTOR,
+      payload: { ...payload, steps: [...payload.steps, { target: jar, data: "0x" as Hex }] },
+    },
   ])("refuses $name", ({ executor, payload }) => {
-    expect(() => assertRouteOnExecutor({ executor, payload }, MULTI_STEP)).toThrow(
+    expect(() => assertRouteOnExecutor({ executor, payload }, MULTI_STEP, jar)).toThrow(
       expect.objectContaining({ code: "move.routeMismatch" }),
     )
   })

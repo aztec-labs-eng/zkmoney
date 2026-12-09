@@ -231,7 +231,7 @@ async function cashOutLinkFlow(
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const l1 = deps.session.page.chain.l1Client()
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(l1, tuple), escrow: bridgeLeg.escrow }
+    ? { ...withdrawalOptions(l1, tuple), ...bridgeLeg.options }
     : payoutOptions(l1, tuple, swap, stablecoin)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
@@ -285,7 +285,7 @@ async function cashOutLinkFlow(
     // The burn's own figures, not the link packet's: the escrow note is what was spent.
     minedFigures: async (exit) => ({
       amount: exit.amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: bridgeLeg?.record.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
     }),
   })
   if (result) onStage?.("submitting")

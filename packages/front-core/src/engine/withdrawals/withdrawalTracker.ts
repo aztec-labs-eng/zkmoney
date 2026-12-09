@@ -407,8 +407,11 @@ export function withdrawalStepper(
         l1TxHash && executor
           ? await reader.recoveryIn?.(l1TxHash, executor as Address, withdrawalId as Hex)
           : undefined
+      // An executor's bridge-out deposited to Across in the release: its fill is read off that tx.
       const phase = recovery
         ? "recovered"
+        : record.bridgeOut?.executor && l1TxHash
+        ? "bridging"
         : withdrawalRecipients(record).viaEscrow && swapEscrowReader
         ? "swapping"
         : "done"
@@ -423,7 +426,7 @@ export function withdrawalStepper(
           ? await reader.gasShareIn?.(l1TxHash, executor as Address)
           : undefined
       const endTime =
-        phase === "swapping"
+        phase === "swapping" || phase === "bridging"
           ? undefined
           : (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
       const released = await patch(l2TxHash, {
@@ -440,6 +443,7 @@ export function withdrawalStepper(
         reorgEpoch: record.reorgEpoch,
       })
       if (released.phase === "swapping") await stepSwap(released)
+      if (released.phase === "bridging") await stepBridge(released)
       return
     }
 
@@ -450,12 +454,17 @@ export function withdrawalStepper(
     }
   }
 
-  /** A bridge-out's deposit, once its escrow ran: filled on the other chain, or refunded to the escrow. */
+  /**
+   * A bridge-out's deposit, once its escrow ran or its executor released it: filled on the other
+   * chain, or refunded. An escrow's refund waits in the escrow; an executor's lands on `refundTo`.
+   */
   const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
-    if (!record.swapExecuteTxHash || !record.bridgeOut) return
+    const { executor, refundTo } = record.bridgeOut ?? {}
+    const depositTx = executor ? record.l1TxHash : record.swapExecuteTxHash
+    if (!depositTx || !record.bridgeOut) return
     const provider = bridgeOut?.(record.bridgeOut.provider)
     if (!provider) return
-    const status = await provider.status(record.swapExecuteTxHash)
+    const status = await provider.status(depositTx)
     if (status?.status === "filled") {
       // A failed read throws: the record stays bridging and the next pass reads it again.
       const filled = await provider.fill(
@@ -474,7 +483,17 @@ export function withdrawalStepper(
         reorgEpoch: record.reorgEpoch,
       })
     } else if (status?.status === "refunded") {
-      await advancePhase(record, "recoverable")
+      if (executor) {
+        await patch(record.l2TxHash!, {
+          phase: "recovered",
+          recoveryTarget: refundTo,
+          ...(status.refundTxHash ? { recoveryTxHash: status.refundTxHash } : {}),
+          endTime: rebuiltSettledAt(record),
+          reorgEpoch: record.reorgEpoch,
+        })
+      } else {
+        await advancePhase(record, "recoverable")
+      }
     }
   }
 

@@ -14,6 +14,7 @@ import {
   decodeWithdrawalMemo,
   encodeWithdrawalMemo,
   type BridgeWithdrawalMemo,
+  type BurnMemo,
   type SkyWithdrawalMemo,
   type SwapWithdrawalMemo,
 } from "../../../src/services/withdrawal/withdrawalMemo.js"
@@ -231,16 +232,11 @@ describe("withdrawalMemo", () => {
     expect(decode([...bridgeBytes(), ...entry(0x09, [SkyRoute.Stake])])).toEqual({})
   })
 
-  it("round-trips a stablecoin payout's nonce, alone", () => {
+  it.each(["stablecoin", "executorBridge"] as const)("round-trips a %s nonce, alone", (kind) => {
     const nonce = `0x${"9a".repeat(32)}` as const
-    expect(decodeWithdrawalMemo(encodeWithdrawalMemo({ stablecoin: { nonce } }))).toEqual({
-      stablecoin: { nonce },
-    })
-    const both = Buffer.concat([
-      encodeWithdrawalMemo({ stablecoin: { nonce } }),
-      Buffer.from([0x10, 32]),
-      Buffer.from(nonce.slice(2), "hex"),
-    ])
+    const memo = encodeWithdrawalMemo({ [kind]: { nonce } } as BurnMemo)
+    expect(decodeWithdrawalMemo(memo)).toEqual({ [kind]: { nonce } })
+    const both = Buffer.concat([memo, Buffer.from([0x10, 32]), Buffer.from(nonce.slice(2), "hex")])
     expect(decodeWithdrawalMemo(both)).toEqual({})
   })
 
@@ -263,6 +259,7 @@ describe("withdrawalMemo", () => {
       bridgeMinReceived: 0x0f,
       vaultMoveNonce: 0x10,
       stablecoinNonce: 0x11,
+      executorBridgeNonce: 0x12,
     })
     const tags = Object.values(WITHDRAWAL_MEMO_TAGS)
     expect(new Set(tags).size).toBe(tags.length)

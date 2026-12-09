@@ -12,7 +12,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffortSync, isPasskeyRefusal, toFailure, type Failure } from "@obsidion/core/errors"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying, type MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
 import { formatUnits } from "viem"
@@ -107,9 +107,16 @@ export async function currentDeployment(
   return { portal: wiring.portal, l2Token: wiring.l2Token, executor }
 }
 
-/** A burn pays the plain executor when it pays an escrow, and the stablecoin executor when it pays its recipient. */
-export function burnPayout(legs: { swap?: unknown; escrow?: unknown }): WithdrawalPayout {
-  return legs.swap || legs.escrow ? "plain" : "stablecoin"
+/**
+ * A burn takes the plain executor's terms when it pays an escrow or runs an executor route, and the
+ * stablecoin executor's when it pays its recipient.
+ */
+export function burnPayout(legs: {
+  swap?: unknown
+  escrow?: unknown
+  multiStep?: unknown
+}): WithdrawalPayout {
+  return legs.swap || legs.escrow || legs.multiStep ? "plain" : "stablecoin"
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */
@@ -139,6 +146,8 @@ export interface RescanDeps
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
   readExecutor: ExecutorReads["withdrawalExecutorAt"]
+  /** The `MultiStepExecutor` whose bridge-outs a token's burns may pay. */
+  multiStepExecutor(tuple: OxideEnvTuple): Promise<MultiStepExecutor | undefined>
   chain: WithdrawChain
 }
 
@@ -232,8 +241,12 @@ async function rescanToken(
   const deployment = tuple ?? (await deps.deployment())
   const wiring = resolveWithdrawalWiring(deployment)
   if (!wiring) return []
-  // The L1 token the burned amounts count, not the L2 token's own symbol.
-  const tokenSymbol = await deps.l1Symbol(bridgeUnderlying(deployment) as Address)
+  const [executor, tokenSymbol] = await Promise.all([
+    deps.multiStepExecutor(deployment),
+    // The L1 token the burned amounts count, not the L2 token's own symbol.
+    deps.l1Symbol(bridgeUnderlying(deployment) as Address),
+  ])
+  const multiStepExecutor = executor?.address as Address | undefined
   // Reading the token's events runs its sync, which needs its immutables stored in this PXE.
   await tokenService.getTokenContract()
   const rebuilt = await rebuildWithdrawals({
@@ -247,6 +260,7 @@ async function rescanToken(
           forget()
           throw err
         }),
+      multiStepExecutor,
       onSighted: deps.onSighted,
     }),
     store: deps.store,
@@ -765,9 +779,10 @@ export interface SponsoredBurnInput {
 async function sponsoredExit(l1: PublicClient, tuple: OxideEnvTuple, input: SponsoredBurnInput) {
   const { recipient, amount, swap } = input
   const seed = { recipient, ...swapRecordFields(swap), ...input.record }
-  const settles = input.options?.escrow
-    ? withdrawalOptions(l1, tuple)
-    : payoutOptions(l1, tuple, swap, input.stablecoin)
+  const settles =
+    input.options?.escrow || input.options?.multiStep
+      ? withdrawalOptions(l1, tuple)
+      : payoutOptions(l1, tuple, swap, input.stablecoin)
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
@@ -788,7 +803,7 @@ export async function runSponsoredBurn(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
-  const payout = burnPayout({ swap, escrow: input.options?.escrow })
+  const payout = burnPayout({ swap, ...input.options })
   const [exit, withdrawalFee, deployment] = await Promise.all([
     sponsoredExit(deps.session.page.chain.l1Client(), tuple, input),
     withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
@@ -829,7 +844,7 @@ export async function runSponsoredBurn(
     },
     minedFigures: async (burned) => ({
       amount: burned.amount.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      relayerTip: input.record?.relayerTip ?? WITHDRAW_RELAYER_TIP.toString(),
     }),
   })
   if (!result) return { record, mined: false }

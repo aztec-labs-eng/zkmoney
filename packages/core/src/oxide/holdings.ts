@@ -198,6 +198,14 @@ function multiStepExecutor(feature: OxideFeature): MultiStepExecutor | Problem {
   return { id: feature.id, address, adapters }
 }
 
+/** The deployment's one usable `MultiStepExecutor`, which a bridge-out's route runs on. */
+export function deploymentMultiStepExecutor(
+  features: readonly OxideFeature[],
+): MultiStepExecutor | undefined {
+  const read = deploymentExecutor(features, []) // rejected
+  return "code" in read ? undefined : read
+}
+
 /**
  * The deployment's executor, or why it has none. Two `multistep` features reject both: a move must
  * not guess which executor its route runs on.
