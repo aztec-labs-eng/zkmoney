@@ -378,7 +378,6 @@ export const SIGN_UP_SHEET_COPY = {
       "On Windows 10, Windows Hello can't hold your passkey. When Chrome asks where to save it, " +
       "pick Google Password Manager.",
     /** Where Edge's row admits Windows Hello, before a prompt that also offers Microsoft's manager. */
-    // Proposed copy, pending review.
     edgeHello: "In Edge's prompt, choose Windows Hello, not Microsoft Password Manager.",
     /** Where the row admits Windows Hello, which keeps the only copy, as a key does. */
     helloWarning: {
