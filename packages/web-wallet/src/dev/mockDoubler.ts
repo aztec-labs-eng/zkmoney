@@ -26,8 +26,9 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import type { DoublerMockName, GameMockName } from "../app/devRoutes"
 import { roundAt, roundAtOrAfter } from "../ui/doubler/doubler"
-import type { Session } from "@obsidion/front-core"
+import type { Page, Session } from "@obsidion/front-core"
 import type { DemoMock } from "./demoMock"
+import { delay } from "./delay"
 import { DEMO_L2_ADDRESS, DEMO_L2_TOKEN, DEMO_NETWORK_ID } from "./demoFixtures"
 
 const E = 10n ** 18n
@@ -136,7 +137,7 @@ async function mockDoublerFragment(
   })
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+type PageClock = Pick<Page, "now" | "seconds">
 
 /** How long the mock's passkey prompt, the bet's proof, and its block's discovery each take, ms. */
 const PROMPT_MS = 700
@@ -148,8 +149,8 @@ const CLAIM_MS = 25_000
 const SLOT_S = 12
 
 /** A fake game, and the drand rounds it reveals: a placed flip lands as the mock says, the round its bet gives. */
-function fakeDoubler(def: MockDef, wait: number) {
-  const now = () => BigInt(Math.floor(Date.now() / 1000))
+function fakeDoubler(def: MockDef, wait: number, clock: () => PageClock) {
+  const now = () => BigInt(Math.floor(clock().now() / 1000))
   const config: DoublerConfig = {
     token: AztecAddress.ZERO,
     admin: def.admin ? AztecAddress.fromStringUnsafe(DEMO_L2_ADDRESS) : AztecAddress.ZERO,
@@ -220,40 +221,40 @@ function fakeDoubler(def: MockDef, wait: number) {
     pending: async () => {
       if (!flip) return undefined
       const { wins: _wins, foundAt, ...pending } = flip
-      if (Date.now() >= foundAt) return pending
+      if (clock().now() >= foundAt) return pending
       const { betBlock: _block, betTimestamp: _time, targetRound: _round, ...landing } = pending
       return landing
     },
     async play(heads, expectedPot, options) {
-      await sleep(PROMPT_MS)
+      await delay(clock(), PROMPT_MS)
       if (def.beaten) {
         game = { ...game, pot: game.pot * 2n, flips: game.flips + 1n }
         throw new WalletError("doubler.potMoved", "stake must match the pot")
       }
       // The bet's batch settles a pending flip whose round is out first, as the real one does.
       if (flip) {
-        if (!flip.targetRound || Date.now() < roundAt(config, flip.targetRound))
+        if (!flip.targetRound || clock().now() < roundAt(config, flip.targetRound))
           throw new WalletError("doubler.roundNotOut", "the pending flip's round is not out")
         settleFlip()
       }
       if (expectedPot !== game.pot)
         throw new WalletError("doubler.potMoved", "stake must match the pot")
       options?.onAuthorized?.()
-      await sleep(PROVE_MS)
+      await delay(clock(), PROVE_MS)
       const txHash = `0x${"ab".repeat(32)}`
-      await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
+      await options?.onTxHash?.(txHash, { expiresAtMs: clock().now() + 60_000 })
       // Every block in a slot carries the slot's start.
       const slotStart = Number(now()) - (Number(now()) % SLOT_S)
-      place(heads, true, def.wins, slotStart, Date.now() + LAND_MS)
+      place(heads, true, def.wins, slotStart, clock().now() + LAND_MS)
       return { txHash, flip: game.flips }
     },
     // The winner's claim: it settles the flip and pays the main account at once.
     async settle() {
-      if (!flip?.targetRound || Date.now() < roundAt(config, flip.targetRound))
+      if (!flip?.targetRound || clock().now() < roundAt(config, flip.targetRound))
         throw new WalletError("doubler.roundNotOut", "the pending flip's round is not out")
       const settling = flip.flip
       // A "pot" game's settle moves no tokens: a plain batch, proved like a bet.
-      await sleep(def.pot ? PROVE_MS : CLAIM_MS)
+      await delay(clock(), def.pot ? PROVE_MS : CLAIM_MS)
       // A bet's batch that settled this flip first spent its nullifier: this settle reverts, as it would on chain.
       if (flip?.flip !== settling)
         throw new WalletError("tx.failed", "the flip was settled already")
@@ -266,28 +267,28 @@ function fakeDoubler(def: MockDef, wait: number) {
     async withdrawPot(options) {
       if (game.stake > 0n) throw new WalletError("doubler.flipPending")
       if (!game.holder.equals(MINE)) throw new WalletError("doubler.notHolder")
-      await sleep(PROVE_MS)
+      await delay(clock(), PROVE_MS)
       if (def.withdrawFails) throw new WalletError("tx.failed", "withdrawal reverted")
       const txHash = `0x${"cf".repeat(32)}`
-      await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
+      await options?.onTxHash?.(txHash, { expiresAtMs: clock().now() + 60_000 })
       game = { ...game, pot: config.seed, holder: AztecAddress.ZERO, openedAt: now() }
       return txHash
     },
     async withdrawTreasury(amount, options) {
-      await sleep(wait * 1_000)
+      await delay(clock(), wait * 1_000)
       if (def.admin === "fails") throw new WalletError("unknown", "withdrawal reverted")
       if (amount <= 0n || amount > game.treasury) throw new WalletError("doubler.overTreasury")
       game = { ...game, treasury: game.treasury - amount }
       const txHash = `0x${"ef".repeat(32)}`
-      await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
+      await options?.onTxHash?.(txHash, { expiresAtMs: clock().now() + 60_000 })
       return txHash
     },
     chainTime: async () => now(),
     async expire(options) {
       if (game.stake > 0n) throw new WalletError("doubler.flipPending")
-      await sleep(PROVE_MS)
+      await delay(clock(), PROVE_MS)
       const txHash = `0x${"ab".repeat(32)}`
-      await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
+      await options?.onTxHash?.(txHash, { expiresAtMs: clock().now() + 60_000 })
       const treasury = game.treasury + game.pot
       game = { ...game, treasury: treasury - config.seed, pot: config.seed, openedAt: now() }
       return txHash
@@ -296,7 +297,8 @@ function fakeDoubler(def: MockDef, wait: number) {
     history: async () => past,
   }
   const reveal = async (round: bigint): Promise<boolean> => {
-    if (Date.now() < roundAt(config, round)) throw new WalletError("unknown", "round not published")
+    if (clock().now() < roundAt(config, round))
+      throw new WalletError("unknown", "round not published")
     if (flip?.targetRound !== round) throw new WalletError("unknown", "no flip on this round")
     return flip.wins === flip.heads
   }
@@ -304,10 +306,13 @@ function fakeDoubler(def: MockDef, wait: number) {
 }
 
 /** The games list's records: one of each game this build opens, a day and a week old, and one of an older class. */
-async function seedGames(session: Session, config: Pick<WebWalletConfig, "l1ChainId">) {
+async function seedGames(
+  session: Session,
+  config: Pick<WebWalletConfig, "l1ChainId">,
+  now: number,
+) {
   const classId = (await doublerClassId("classic")).toString()
   const potClassId = (await doublerClassId("pot")).toString()
-  const now = Date.now()
   const games = [
     { game: 1, classId, createdAt: now - 26 * 3_600_000 },
     { game: 2, classId: potClassId, createdAt: now - 7 * 86_400_000 },
@@ -324,16 +329,20 @@ async function seedGames(session: Session, config: Pick<WebWalletConfig, "l1Chai
     })
 }
 
-export function doublerMock(name: string, query: URLSearchParams): DemoMock | undefined {
+export function doublerMock(
+  name: string,
+  query: URLSearchParams,
+  clock: () => PageClock,
+): DemoMock | undefined {
   const def = DOUBLER_MOCKS[name as DoublerMockName]
   if (!def) return undefined
   const wait = Math.max(8, Number(query.get("wait") ?? 20))
-  const { client, reveal } = fakeDoubler(def, wait)
+  const { client, reveal } = fakeDoubler(def, wait, clock)
   const read = Number(query.get("read") ?? 0) * 1_000
   const game = client.game
   let held = read > 0
   client.game = async () => {
-    if (held) await sleep(read)
+    if (held) await delay(clock(), read)
     held = false
     return game()
   }
@@ -379,12 +388,16 @@ const GAME_DEFS: Record<GameMockName, GameDef> = {
   empty: { opens: true, games: false },
 }
 
-export function gameMock(name: string, query: URLSearchParams): DemoMock | undefined {
+export function gameMock(
+  name: string,
+  query: URLSearchParams,
+  clock: () => PageClock,
+): DemoMock | undefined {
   const def = GAME_DEFS[name as GameMockName] as GameDef | undefined
   if (!def) return undefined
   const { opens } = def
   const wait = Math.max(1, Number(query.get("wait") ?? 4))
-  const { client, reveal } = fakeDoubler(DOUBLER_MOCKS.admin, Math.max(8, wait))
+  const { client, reveal } = fakeDoubler(DOUBLER_MOCKS.admin, Math.max(8, wait), clock)
   return {
     connected: false,
     balance: 2_500n * E,
@@ -400,15 +413,15 @@ export function gameMock(name: string, query: URLSearchParams): DemoMock | undef
           shortFragment: encodeLinkFragment(LinkKind.Doubler, seed),
         }
         await save(created)
-        await sleep(wait * 1_000)
+        await delay(clock(), wait * 1_000)
         if (!opens) throw new WalletError("unknown", "open reverted")
         const txHash = `0x${"cd".repeat(32)}`
-        await options.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
+        await options.onTxHash?.(txHash, { expiresAtMs: clock().now() + 60_000 })
         return { ...created, txHash }
       },
     },
     async seed(session) {
-      if (def.games) await seedGames(session, session.page.config)
+      if (def.games) await seedGames(session, session.page.config, session.page.now())
       return {}
     },
   }

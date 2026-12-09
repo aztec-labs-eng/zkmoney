@@ -4,12 +4,8 @@
  * imports no feature.
  */
 import { WalletError } from "@obsidion/core/errors"
-import {
-  claimSponsorContext,
-  createDoublerGames,
-  RAIL_REGISTERED,
-  sponsorDeps,
-} from "@obsidion/front-core"
+import { claimSponsorContext, createDoublerGames, sponsorDeps } from "@obsidion/front-core"
+import { RAIL_REGISTERED } from "@obsidion/sdk"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import type { MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"

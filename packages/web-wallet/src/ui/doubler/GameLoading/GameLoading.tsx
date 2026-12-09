@@ -4,7 +4,7 @@
  */
 import type { DoublerConfig } from "@obsidion/sdk"
 import { useSession } from "../../../session/session"
-import { usePxeBoot } from "../../shell/PxeBoot"
+import { usePxeBoot } from "../../shell/PxeBoot/PxeBoot"
 import { ActivityListSkeleton, BalanceSkeleton, TextSkeleton } from "../../parts/Skeletons"
 import sides from "../doubler.copy"
 import shared from "../doubler.module.css"

@@ -62,7 +62,7 @@ export function GamesScreen() {
     )
   else
     yours = rows.map(({ record, variant, opening }) => {
-      const date = formatDateLabel(record.createdAt)
+      const date = formatDateLabel(record.createdAt, session.page.now())
       return (
         <SettingsRow
           key={record.game}

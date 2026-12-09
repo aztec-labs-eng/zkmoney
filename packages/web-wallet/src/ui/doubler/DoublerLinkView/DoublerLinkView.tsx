@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { encodeDoublerInline, resolveShortDoubler, type DoublerLink } from "@obsidion/sdk"
 import { enteredIdentity } from "../../../session/account"
-import { chainOf } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
 import { useScreenFlow } from "../../parts/useScreenFlow"
@@ -21,8 +20,8 @@ export function ShortDoublerView({ seed }: { seed: Uint8Array }) {
         {
           page: session.page,
           seed,
-          find: async (linkSeed, signal) => {
-            const { wallet, contractService } = await chainOf(session, signal)
+          needs: { wallet: session.wallet, contractService: session.contractService },
+          find: async (linkSeed, _signal, { wallet, contractService }) => {
             const link = await resolveShortDoubler({ node: wallet.node, contractService }, linkSeed)
             return link && encodeDoublerInline(link)
           },
