@@ -1,4 +1,4 @@
-import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
 import type { SearchAction } from "@obsidion/wallet-features/search/search"
@@ -107,6 +107,10 @@ interface Props {
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
+  /** Opens the request sheet to a person the search offered. */
+  onAsk(tag: string, amount?: string): void
+  /** Opens the deposit address of a token typed into the search. */
+  onDeposit(token: DepositToken): void
   /** Opens an activity item the search found. */
   onDetail(item: ActivityItem): void
   /** Opens a page the search found. */
@@ -115,6 +119,11 @@ interface Props {
   onScan(): void
   /** Opens the bell's page. */
   onNotifications(): void
+  /** Whether Wallet hides the balance, which the search's Hide balance switch changes. */
+  hidden: boolean
+  onHide(hide: boolean): void
+  /** Picks Dark or Light from the search's Dark mode switch. */
+  onDark(dark: boolean): void
   /** A swipe from the left edge can take the open page back, on iOS. */
   swipeBack: boolean
   /** iOS took the open page away at the end of a swipe. */
@@ -158,10 +167,15 @@ export function Shell({
   onPaylink,
   onPay,
   onRequest,
+  onAsk,
+  onDeposit,
   onDetail,
   onAction,
   onScan,
   onNotifications,
+  hidden,
+  onHide,
+  onDark,
   swipeBack,
   onSwipedBack,
   signingOut,
@@ -281,8 +295,15 @@ export function Shell({
         onPaylink={onPaylink}
         onPay={onPay}
         onRequest={onRequest}
+        onAsk={onAsk}
+        onDeposit={onDeposit}
         onDetail={onDetail}
         onAction={onAction}
+        hidden={hidden}
+        onHide={onHide}
+        onDark={onDark}
+        onNotifications={onNotifications}
+        onLogOut={onLeaveDemo ? undefined : confirmSignOut}
         disabled={!account}
       />
       <RoundButton

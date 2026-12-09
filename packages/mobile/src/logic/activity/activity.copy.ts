@@ -7,7 +7,14 @@ export const copy = {
     sending: "Sending",
     receiving: "Receiving",
   },
-  filters: { All: "All", Sent: "Sent", Received: "Received", Pending: "Pending" },
+  filters: {
+    All: "All",
+    Sent: "Sent",
+    Received: "Received",
+    Pending: "Pending",
+    /** Paylinks this account made that are still open, which it can take back. */
+    Paylinks: "Open paylinks",
+  },
   type: { send: "Send", receive: "Receive" },
   title: { sent: "Sent", received: "Received" },
   linkTitle: { sent: "Send via paylink", unsettled: "Paylink" },

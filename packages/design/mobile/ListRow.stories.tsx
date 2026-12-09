@@ -44,6 +44,15 @@ export const NotAContact: Story = {
   },
 }
 
+export const Setting: Story = {
+  args: {
+    size: "large",
+    leading: <Disc icon="moon" tone="control" size={size.avatar} />,
+    title: "Dark mode",
+    toggle: { on: true, onChange: action("change") },
+  },
+}
+
 export const NotFound: Story = {
   args: { size: "large", title: "User not found", subtitle: "To find a user type full @tag" },
 }
