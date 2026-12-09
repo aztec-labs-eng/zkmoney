@@ -35,6 +35,7 @@ import { resolveTagViaRegistry } from "../../oxide/registryTagResolution"
 import { deploymentScans } from "../../oxide/resolverOperatorRecords"
 import type { RegistryTagResolution } from "../../core/services/RegistryTagResolver"
 import { WalletError } from "../errors"
+import { sponsoredRelays } from "../relay/sponsoredRelays"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
 import type { Database } from "../store/database"
 import {
@@ -163,7 +164,7 @@ export type TagResolver = (
 /** The page's chain core: what every front's chain reads are built over. */
 export interface PageChainCore
   extends ChainFacts,
-    Pick<ChainReads, "scans" | "broadcasterArtifact"> {
+    Pick<ChainReads, "scans" | "broadcasterArtifact" | "sponsoredRelay"> {
   /** An L1 client over the page's chain and RPC. */
   l1Client(): PublicClient
   /** An L1 client that folds the contract reads it is handed into Multicall3 calls. */
@@ -212,6 +213,7 @@ export function openPageChain(
         getBroadcasterArtifact,
         resolve,
       ),
+    sponsoredRelay: sponsoredRelays(client),
     /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
     oxideEnv: query<[], OxideEnv>("oxideEnv", {
       load: async (signal) => {

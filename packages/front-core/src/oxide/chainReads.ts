@@ -20,6 +20,7 @@ import {
 } from "../core/services/holdings/holdingFigures"
 import type { OriginChain } from "../engine/deposits/bridgeInTracker"
 import { savingsHolding, savingsHoldings } from "../engine/balances/holdings"
+import type { SponsoredRelays } from "../engine/relay/sponsoredRelays"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
 import type { ChainFacts } from "./chainFacts"
 import type { DeploymentScans } from "./resolverOperatorRecords"
@@ -100,6 +101,8 @@ export interface ChainReads {
     address: string | AztecAddress,
     instance?: { currentContractClassId: { toString(): string } },
   ): Promise<ContractArtifact>
+  /** A relay deployment's sponsor, registered once per wallet. */
+  sponsoredRelay: SponsoredRelays
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null
   /** ENS primary names over {@link ensClient}, one entry per address. */
@@ -145,7 +148,8 @@ export function l1AddressActivities(
 export function createChainReads(
   config: ChainReadsConfig,
   deps: ChainReadsDeps,
-  core: Pick<ChainFacts, "oxideDeployment"> & Pick<ChainReads, "scans" | "broadcasterArtifact">,
+  core: Pick<ChainFacts, "oxideDeployment"> &
+    Pick<ChainReads, "scans" | "broadcasterArtifact" | "sponsoredRelay">,
 ): ChainReads {
   const { oxideDeployment: deployment } = core
   const { query, client, now } = deps
@@ -203,6 +207,7 @@ export function createChainReads(
       poll: HOLDING_PRICE_EVERY_MS,
     })(),
     broadcasterArtifact: core.broadcasterArtifact,
+    sponsoredRelay: core.sponsoredRelay,
     ensClient: deps.ensClient,
     ensName: ensNames(query, () => reads.ensClient()),
     scans: core.scans,

@@ -28,6 +28,7 @@ const PLAIN = new Set([
   "l1Client",
   "invalidateDeployment",
   "broadcasterArtifact",
+  "sponsoredRelay",
   "ensClient",
   "ensName",
   "teeSignerOfToken",

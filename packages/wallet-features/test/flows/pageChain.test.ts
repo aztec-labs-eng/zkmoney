@@ -289,6 +289,7 @@ describe("createPageChain", () => {
         | "l1MulticallClient"
         | "nodeGenerations"
         | "broadcasterArtifact"
+        | "sponsoredRelay"
         | "ensClient"
         | "ensName"
         | "scans"

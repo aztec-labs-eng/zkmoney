@@ -41,4 +41,5 @@ export const chainCore = (config: ChainFactsConfig, deps: ChainReadsDeps) => ({
   ...createChainFacts(config, { ...deps, liveProfilePortal: profileUnread }),
   scans: deploymentScans(deps.query, deps.client, openDatabase(memoryBackend())),
   broadcasterArtifact: () => Promise.reject(new Error("no broadcaster")),
+  sponsoredRelay: () => Promise.reject(new Error("no relay sponsor")),
 })
