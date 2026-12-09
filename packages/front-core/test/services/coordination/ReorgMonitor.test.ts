@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { createTransfers, type Transfers } from "../../../src/engine/transfers/transfers"
@@ -16,17 +16,9 @@ import {
 } from "../../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../../src/types"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
-import { resetSingleton } from "../../__test-helpers__/resetSingleton"
-
-vi.mock("@aztec-labs/aztec.js/node", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@aztec-labs/aztec.js/node")>()
-  return { ...actual, createAztecNodeClient: vi.fn() }
-})
 
 const TX = "0x" + "ab".repeat(32)
 const TX2 = "0x" + "cd".repeat(32)
-const TX3 = "0x" + "ef".repeat(32)
 const NET = "net-A"
 /** The monitor's settle window for a withdrawal burn that reads dropped. */
 const BURN_SETTLE_MS = 5 * 60_000
@@ -41,8 +33,6 @@ const sampleToken = (): TokenInTxService => ({
   amount: 1,
   hasUnknownAmount: false,
 })
-
-const resetSingletons = () => {}
 
 let transfers: Transfers
 
@@ -106,8 +96,6 @@ const setTier = async (txHash: string, tier: TxStatus) =>
   transfers.apply((await rowByHash(txHash)).id, { type: "anchored", tier })
 
 function setup() {
-  resetSingletons()
-  const adapter = new InMemoryStorageAdapter()
   transfers = createTransfers({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
@@ -118,7 +106,7 @@ function setup() {
     transactionStorage: transfers,
     onOutcome: (o) => outcomes.push(o),
   }
-  return { adapter, chain, outcomes, deps }
+  return { chain, outcomes, deps }
 }
 
 type Deps = ReorgMonitorDeps & ReorgChain
@@ -132,7 +120,6 @@ function monitorOver(deps: Deps) {
 const runPass = (deps: Deps) => monitorOver(deps).runPass()
 
 describe("ReorgMonitor.runPass", () => {
-  beforeEach(() => resetSingletons())
   afterEach(() => vi.restoreAllMocks())
 
   it("confirmed payment dropped while app closed → failed on open, alert outcome", async () => {
@@ -476,7 +463,6 @@ describe("ReorgMonitor.runPass", () => {
 })
 
 describe("ReorgMonitor withdrawal burns", () => {
-  beforeEach(() => resetSingletons())
   afterEach(() => {
     vi.restoreAllMocks()
   })

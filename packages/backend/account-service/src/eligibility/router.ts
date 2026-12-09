@@ -5,11 +5,21 @@
  *                                    passkey, and returns a grant the later claim spends at the drawn
  *                                    price. Sent again for the same tag, it re-issues the grant while
  *                                    unspent. The proof is the credential; its `owner` is unused.
+ *   POST /domain/eligibility/link  - ungated; takes a plain signature of the campaign message, not a
+ *                                    proof, since the link is kept per old address. Spends nothing and
+ *                                    answers with the paylink the signer's address holds, the same one
+ *                                    each time, while the supply has one, and `spent` when a proof of
+ *                                    that signature was spent before and holds no unspent grant. The
+ *                                    signature is never stored. No key or no supply answers no paylink.
  */
 import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
-import type { Hex } from "viem"
-import { BN254_FR_MODULUS, ELIGIBILITY_VK_BASE64 } from "@obsidion/core/constants"
+import { recoverMessageAddress, type Hex } from "viem"
+import {
+  BN254_FR_MODULUS,
+  ELIGIBILITY_SIGN_MESSAGE,
+  ELIGIBILITY_VK_BASE64,
+} from "@obsidion/core/constants"
 
 import { validateRequest } from "../middleware/validation.js"
 import { HttpError, respondHttpError } from "../httpError.js"
@@ -20,6 +30,8 @@ import {
 } from "../gating/credential.js"
 import { verifyUltraHonkProof } from "../goldenTicket/verifier.js"
 import type { PgEligibilityClaimStore } from "./PgEligibilityClaimStore.js"
+import type { PgPastUserLinkStore } from "./PgPastUserLinkStore.js"
+import { signatureNullifier } from "./signatureNullifier.js"
 
 /** The circuit's category for a past zk.money user; only it earns the zkmoney camp. */
 export const PAST_USER_CATEGORY = 1
@@ -43,6 +55,10 @@ const PastUserSchema = z.object({
   publicInputs: z.tuple([FIELD, FIELD, FIELD, FIELD]),
 })
 
+const PastUserLinkSchema = z.object({
+  signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/, "signature must be 0x 65-byte hex"),
+})
+
 const PastUserGrantSchema = PastUserSchema.omit({ keyId: true }).extend({
   nameHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/, "nameHash must be a 0x 32-byte hex"),
 })
@@ -60,9 +76,18 @@ export interface PastUserDeps {
   /** Voids the unspent earned grant `nullifier` holds on the name, so it can earn it again; false
    * when it holds none, another proof's grant included. */
   revokeGrant?: (nameHash: Hex, nullifier: bigint) => Promise<boolean>
+  /** Whether `nullifier` holds an unspent earned grant on the name. */
+  holdsGrant?: (nameHash: Hex, nullifier: bigint) => Promise<boolean>
+  /** Whether `address` is on the past-user list. */
+  listed: (address: Hex) => Promise<boolean>
+  /** The paylink supply. Absent without the link key, and then the link route answers none. */
+  links?: Pick<PgPastUserLinkStore, "assign">
 }
 
-/** The proof's checks shared by both routes; returns the nullifier to burn. */
+/** A subject `/grant` spends a proof on: a name hash, not an account. */
+const NAME_HASH = /^0x[0-9a-f]{64}$/
+
+/** The proof's checks shared by both proof routes; returns the nullifier to burn. */
 async function verifiedProof(req: Request, root: Hex) {
   const [merkleRoot, category, , nullifier] = req.body.publicInputs as Hex[]
   if (BigInt(merkleRoot) !== BigInt(root)) throw new HttpError(400, "past_user_root_mismatch")
@@ -76,10 +101,19 @@ async function verifiedProof(req: Request, root: Hex) {
   return { merkleRoot, nullifier: BigInt(nullifier) }
 }
 
+/** The address that signed the campaign message, or a 400 for a signature that recovers none. */
+async function signer(signature: Hex): Promise<Hex> {
+  try {
+    return await recoverMessageAddress({ message: ELIGIBILITY_SIGN_MESSAGE, signature })
+  } catch {
+    throw new HttpError(400, "past_user_invalid")
+  }
+}
+
 export function createPastUserRouter(
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiter: RequestHandler,
-  { root, store, mintGrant, assertGrantable, revokeGrant }: PastUserDeps,
+  { root, store, mintGrant, assertGrantable, revokeGrant, holdsGrant, listed, links }: PastUserDeps,
 ): Router {
   const router = Router()
   router.post(
@@ -106,6 +140,31 @@ export function createPastUserRouter(
         res.json({ status })
       } catch (err) {
         respondHttpError(res, err, "domain/eligibility/claim")
+      }
+    },
+  )
+  router.post(
+    "/eligibility/link",
+    limiter,
+    validateRequest(PastUserLinkSchema),
+    async (req, res) => {
+      try {
+        const signature = req.body.signature as Hex
+        const address = await signer(signature)
+        if (!(await listed(address))) throw new HttpError(404, "past_user_not_listed")
+        // A spent proof earns no free tag, so the wallet offers only the paylink. A proof whose grant
+        // on a tag is unspent is not spent: `/grant` re-issues it for the same tag.
+        const nullifier = await signatureNullifier(signature)
+        const spentOn = await store.subjectOf(PAST_USER_CATEGORY, nullifier)
+        const onName = typeof spentOn === "string" && NAME_HASH.test(spentOn)
+        const spent =
+          spentOn !== undefined && !(onName && (await holdsGrant?.(spentOn as Hex, nullifier)))
+        // No supply or none left answers no link. A store error fails the request, so the wallet
+        // reads again.
+        const link = await links?.assign(address)
+        res.json({ ...(link === undefined ? {} : { link }), ...(spent ? { spent: true } : {}) })
+      } catch (err) {
+        respondHttpError(res, err, "domain/eligibility/link")
       }
     },
   )

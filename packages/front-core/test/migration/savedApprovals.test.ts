@@ -93,12 +93,20 @@ describe("saved approvals", () => {
     expect(sign).toHaveBeenCalledOnce()
   })
 
-  it("hands the run's signal to the prompt", async () => {
+  it("closes an open prompt when its run is cancelled, and saves nothing", async () => {
+    const storage = memory()
     const gate = new ApprovalGate()
-    gate.signal = new AbortController().signal
-    const sign = vi.fn(async (_challenge: `0x${string}`, _opts?: { signal?: AbortSignal }) => ({}))
-    await savedChallengeSigner(sign, memory(), "run", undefined, gate)("0xaa")
-    expect(sign).toHaveBeenCalledWith("0xaa", { signal: gate.signal })
+    const cancel = new AbortController()
+    gate.signal = cancel.signal
+    const sign = (_challenge: `0x${string}`, opts?: { signal?: AbortSignal }) =>
+      new Promise<object>((_, reject) =>
+        opts?.signal?.addEventListener("abort", () => reject(opts.signal!.reason)),
+      )
+    const pending = savedChallengeSigner(sign, storage, "run", undefined, gate)("0xaa")
+    cancel.abort()
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" })
+    expect(storage.items.size).toBe(0)
   })
 
   it("asks no one outside the user's own action, but still returns a saved approval", async () => {

@@ -13,6 +13,8 @@
     "db:grant:names": "tsx src/db/grantNames.ts",
     "db:revoke:name": "tsx src/db/revokeNames.ts",
     "db:import:eligibility": "tsx src/db/importEligibilityClaims.ts",
+    "db:import:past-user-links": "tsx src/db/importPastUserLinks.ts",
+    "db:end:past-user-links": "tsx src/db/endPastUserLinks.ts",
     "db:seed:blocklist": "tsx src/db/seed.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"

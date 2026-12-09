@@ -52,6 +52,8 @@ import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThres
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
+import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
+import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { selectDepositEntry } from "@obsidion/wallet-features/flows/registration/owedRegistration"
@@ -130,6 +132,7 @@ function depositChainLabel(config: WebWalletConfig): string {
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
 // is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
+const claimName = claimChosenName(askRules)
 /** The sheets' order: a card slides in forward from a shallower step, back from a deeper one. */
 const STEP_DEPTH: Record<Step, number> = {
   invite: 0,
@@ -1254,6 +1257,14 @@ export function OnboardingScreen({
           <ConnectPendingNotice />
           <LostRegistrationNoticeCard />
         </>
+      )}
+      {/* A link to the check reaches a visitor before any tag: a pass picks a tag or draws one. */}
+      {!draftTag && !routeHandle && verifying && (
+        <VerifyPastUserModal
+          claim={claimName}
+          onChoose={() => flow.picking(true)}
+          onKeepRandom={() => void flow.createDrawnWallet()}
+        />
       )}
       {s.pickingName && !verifying && (
         <OwnTagSheet

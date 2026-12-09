@@ -8,6 +8,7 @@ import {
   pageTokenServices,
   passThroughScreener,
   PredicateScreeningService,
+  screenerOf,
   screenings,
   syncCatchUp,
   type BridgeInProvider,
@@ -388,6 +389,15 @@ export function openPage(
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
   const pageNode = () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))
+  const claims = createClaims()
+  const screening = screenings(
+    query,
+    loaders?.screening
+      ? { screen: loaders.screening }
+      : config.predicate
+      ? new PredicateScreeningService(config.predicate)
+      : passThroughScreener,
+  )
   const page: Page = {
     ...engine,
     config,
@@ -410,8 +420,10 @@ export function openPage(
       config,
       now,
       platform.l1Wallet,
+      claims,
+      screenerOf(screening),
     ),
-    claims: createClaims(),
+    claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(platform.storage.account),
     walletPrompt: createWalletPrompt(),
@@ -469,14 +481,7 @@ export function openPage(
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),
-    screening: screenings(
-      query,
-      loaders?.screening
-        ? { screen: loaders.screening }
-        : config.predicate
-        ? new PredicateScreeningService(config.predicate)
-        : passThroughScreener,
-    ),
+    screening,
     ensAddress: loaders?.ensAddress
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),

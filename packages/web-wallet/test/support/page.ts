@@ -25,6 +25,7 @@ import {
   pageTokenServices,
   passThroughScreener,
   queries,
+  screenerOf,
   screenings,
   service,
   type AddressScreener,
@@ -272,9 +273,11 @@ export function testPage(
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
   const query = queries({ pace, visible, now })
+  const screening = screenings(query, passThroughScreener)
   const theme = pageTheme({ dataset: {} })
   const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
   const leaving = memoryStore<Leaving>("no")
+  const claims = createClaims()
   const page: Page = {
     ...testCore(),
     config,
@@ -316,8 +319,10 @@ export function testPage(
       config,
       now,
       { isRejection: isWalletRejection },
+      claims,
+      screenerOf(screening),
     ),
-    claims: createClaims(),
+    claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(webStorage),
     prover: createProver({ now: () => Date.now() }),
@@ -406,7 +411,7 @@ export function testPage(
     ),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
-    screening: screenings(query, passThroughScreener),
+    screening,
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
     speedupEstimator: never("speedupEstimator"),

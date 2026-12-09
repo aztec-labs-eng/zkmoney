@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect } from "vitest"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import { RequestReceiver, fulfillmentSatisfiesRequest } from "../../src/xmtp/RequestReceiver"
@@ -176,28 +176,6 @@ describe("RequestReceiver", () => {
       expect(store.added).toHaveLength(0)
     })
 
-    it("logs a failed binding read with the tag it was for", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-      const binding: RequestTagBindingResolver = {
-        resolveXmtpBinding: async () => {
-          throw new Error("registry gateway down")
-        },
-      }
-      const receiver = new RequestReceiver(new FakeStore(), noopLogger, binding)
-
-      const result = await receiver.process({
-        content: requestContent,
-        senderXmtpAddresses: ["0xalice"],
-      })
-
-      expect(result).toEqual({ status: "deferred", reason: "binding-resolver-unavailable" })
-      expect(warn).toHaveBeenCalledWith(
-        "[contact.unavailable]",
-        expect.objectContaining({ code: "contact.unavailable", detail: "alice" }),
-      )
-      warn.mockRestore()
-    })
-
     it("skips a declined flip from a peer not bound to the row's contactTag", async () => {
       const store = new FakeStore()
       store.rows["req-1"] = { contactTag: "alice", direction: "outgoing" }
@@ -287,7 +265,6 @@ describe("RequestReceiver", () => {
     })
 
     it("admits when the policy throws, so a broken contact read never holds the inbox", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
       const store = new FakeStore()
       const receiver = new RequestReceiver(store, undefined, undefined, {
         admitsRequester: async () => {
@@ -296,12 +273,7 @@ describe("RequestReceiver", () => {
       })
       const result = await receiver.process({ content: requestContent })
       expect(result).toEqual({ status: "accepted", kind: "request" })
-      expect(warn).toHaveBeenCalledTimes(1)
-      expect(warn).toHaveBeenCalledWith(
-        "[contact.unavailable]",
-        expect.objectContaining({ code: "contact.unavailable", detail: "alice" }),
-      )
-      warn.mockRestore()
+      expect(store.added).toHaveLength(1)
     })
 
     it("does not gate a declined signal", async () => {

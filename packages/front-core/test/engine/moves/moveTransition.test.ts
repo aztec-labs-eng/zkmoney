@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { Hash, Hex } from "viem"
-import { moveTransition, unboundMove } from "../../../src/engine/moves/moveTransition"
+import { moveTransition } from "../../../src/engine/moves/moveTransition"
 import type {
   BuiltMove,
   MoveEvent,
@@ -249,7 +249,8 @@ describe("moveTransition: a move to rebind", () => {
   it("opens again, burned past its release, when its route has not run since", () => {
     const read = rebound([released, { type: "scanned", to: 50n }])
     expect(read).toEqual({
-      ...unboundMove(flagged),
+      ...built,
+      phase: "burned",
       releasedAt: 2_500,
       releasedIn: RELEASED_IN,
       l1: { releaseTx: TX },

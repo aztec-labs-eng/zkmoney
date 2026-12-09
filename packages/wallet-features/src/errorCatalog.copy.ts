@@ -244,6 +244,7 @@ export default {
   "pastUser.unsigned": "The wallet did not sign the message. Try again.",
   "pastUser.unchecked": "The check did not finish. Try again.",
   "pastUser.nameTaken": "That tag was just taken. Choose another.",
+  "pastUser.unscreened": "We couldn't verify this address. Check your connection and try again.",
   "refund.registrationChanged": "This registration changed. Reopen its status before continuing.",
   "refund.depositUnavailable":
     "The original deposit details are not available yet. Unlock this wallet and try again.",
@@ -415,6 +416,8 @@ const advice = {
     // Bitwarden's excluded domains match the exact host, so the line names the page's own.
     bitwarden: "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains.",
     samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
+    microsoftPasswordManager:
+      "In Edge's prompt, choose Windows Hello, not Microsoft Password Manager.",
     // Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
     signInOnIos:
       "If this passkey is saved in Proton Pass, update the app to version 1.23 or later.",

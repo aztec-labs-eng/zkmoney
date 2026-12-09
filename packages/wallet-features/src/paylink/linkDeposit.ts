@@ -12,6 +12,8 @@ export interface LinkDeposit {
   withdrawalFee?: string
   /** The link creator's verified tag. */
   senderTag?: string
+  /** The past-user check handed the link out. */
+  pastUser?: true
 }
 
 /** A `paid` marker's link, with the tip its split committed: it pays the deposit it covers. */

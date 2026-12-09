@@ -92,3 +92,12 @@ test("short links redirect to the wallet's pages, keeping only utm_* parameters"
 test("passes on what is not a short link", () => {
   for (const uri of ["/s/", "/split", "/ss", "/r/x"]) assert.equal(shortLink(uri).uri, uri, uri)
 })
+
+test("serves the welcome-back page under its folder, its query kept", () => {
+  for (const uri of ["/welcome-back", "/welcome-back/"]) {
+    const querystring = { utm_source: { value: "x" } }
+    const request = context.handler({ request: { method: "GET", uri, querystring, headers: {} } })
+    assert.equal(request.uri, "/welcome-back/index.html")
+    assert.equal(request.querystring, querystring)
+  }
+})

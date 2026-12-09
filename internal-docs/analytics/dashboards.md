@@ -223,14 +223,14 @@ streams out of the denominator. A new wallet is first seen at its first boot aft
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
-creations the phone-route check (`phone_reach`), on failed rows that ended on a thrown value the
+creations the phone-route check (`phone_reach`) and the sign-up sheet's option (`choice`), on failed rows that ended on a thrown value the
 thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
 browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
 which password-manager script wraps the page's passkey creation (`extension`, read as the row is
 sent), what the page-start lock did to the browser's own `create` and `get` (`native_lock_create`,
 `native_lock_get`, read the same way), on assertions where the passkey was made as its user handle claims (`made_on`), device
 class, and OS and browser families with majors. The values are the closed list in
-`packages/passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts`.
+`packages/core/src/passkeyTelemetry/index.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
 signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the

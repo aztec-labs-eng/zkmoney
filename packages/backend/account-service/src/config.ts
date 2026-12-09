@@ -125,6 +125,11 @@ export interface AccountServiceConfig {
   acceptedCredentials: AcceptedCredential[]
   /** Paylink golden ticket waiver; unset leaves POST /domain/golden-ticket unmounted. */
   goldenTicket?: GoldenTicketConfig
+  /**
+   * AES-256-GCM key the past-user paylinks are stored under. Unset, GET /domain/eligibility/links
+   * answers 503.
+   */
+  pastUserLinkKey?: Buffer
 }
 
 function requireEnv(name: string): string {
@@ -160,6 +165,21 @@ function parseBigIntEnv(name: string, fallback?: bigint): bigint {
   }
   if (v < 0n) throw new Error(`${name} must be non-negative (got "${raw}")`)
   return v
+}
+
+/**
+ * ACCOUNT_PAST_USER_LINK_KEY: 32 bytes as 64 hex characters, as `openssl rand -hex 32` prints.
+ * Undefined when unset. The error never echoes the value, which is a secret.
+ */
+export function pastUserLinkKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer | undefined {
+  const raw = env.ACCOUNT_PAST_USER_LINK_KEY?.trim()
+  if (!raw) return undefined
+  if (!/^[0-9a-fA-F]{64}$/.test(raw)) {
+    throw new Error(
+      "ACCOUNT_PAST_USER_LINK_KEY must be 64 hex characters (32 bytes, as `openssl rand -hex 32` prints)",
+    )
+  }
+  return Buffer.from(raw, "hex")
 }
 
 function parseAcceptedCredentials(raw: string | undefined): AcceptedCredential[] {
@@ -453,6 +473,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     l1RpcSource: envL1RpcUrl ? "env" : "profile",
     acceptedCredentials,
     goldenTicket: parseGoldenTicket(profile),
+    pastUserLinkKey: pastUserLinkKeyFromEnv(),
   }
   assertTicketScheduleRegistrable(config)
   assertGoldenTicketFundable(config)
