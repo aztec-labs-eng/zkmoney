@@ -43,7 +43,7 @@ interface Props {
   onRemoved(): void
   /** Opens the pay sheet for them, filled with the request a send pays. */
   onSend(tag: string, request?: PaidRequest): void
-  /** Opens the ask sheet, which asks them for money. */
+  /** Opens the request sheet, which asks them for money. */
   onAsk(tag: string): void
   /** Opens the rename sheet, which names them in the book. */
   onRename(renamed: Renamed): void
@@ -51,7 +51,7 @@ interface Props {
   onOpen(item: ActivityItem): void
   /** Opens an open request's sheet, where it is answered. */
   onOpenRequest(request: OpenedRequest): void
-  /** The dollars of an ask that just reached them, which the chat confirms. */
+  /** The dollars of a request that just reached them, which the chat confirms. */
   asked?: string
 }
 
@@ -61,8 +61,8 @@ const toneOf = (line: ChatLine) =>
 
 /**
  * The web's contact page: who they are, the chat the page builds of the transfers and requests with
- * them, and Send and Ask, which each open their sheet. An ask that just reached them shows over the
- * chat. An open request's bubble opens its sheet, where it is answered: Decline or Send one they
+ * them, and Send and Request, which each open their sheet. A request that just reached them shows
+ * over the chat. An open request's bubble opens its sheet, where it is answered: Decline or Send one they
  * sent, Cancel or Remind one the user sent. Someone the user has not saved can be added; a saved
  * contact can be renamed or deleted.
  */
@@ -162,7 +162,7 @@ export function ContactScreen({
       )}
       <ChatScroll
         empty={chat.length === 0}
-        over={asked && <Toast message={fill(copy.asked, { tag, amount: asked })} />}
+        over={asked && <Toast message={fill(copy.requested, { tag, amount: asked })} />}
       >
         {chat.length === 0 &&
           (account.chats?.complete ? (
@@ -217,7 +217,7 @@ export function ContactScreen({
         <View style={styles.button}>
           <Button
             buttonStyle="secondary"
-            title={copy.ask}
+            title={copy.request}
             isDisabled={!address || !account.tag}
             onPress={() => onAsk(tag)}
           />

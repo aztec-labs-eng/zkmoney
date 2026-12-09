@@ -23,9 +23,9 @@ import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 import { copy } from "./AskScreen.copy"
 
 /**
- * Ask for money, from Receive: a zk.money user to ask, picked from the recent ones or found by their
- * @tag, as Send finds them. Someone not on zk.money gets a request link instead. An account whose
- * passkey carries no @tag can't ask, and the page says so.
+ * Request money, from Receive: a zk.money user to request money from, picked from the recent ones or
+ * found by their @tag, as Send finds them. Someone not on zk.money gets a request link instead. An
+ * account whose passkey carries no @tag can't request, and the page says so.
  */
 export function AskScreen({
   engine,
@@ -37,7 +37,7 @@ export function AskScreen({
   engine: EngineClient
   account: WalletAccount
   onBack(): void
-  /** Opens the ask sheet for them. */
+  /** Opens the request sheet for them. */
   onPick(person: Person): void
   /** Opens the request link. */
   onRequestLink(): void

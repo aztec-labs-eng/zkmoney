@@ -12,20 +12,20 @@ import { copy } from "./AskSheet.copy"
 
 interface Props {
   engine: EngineClient
-  /** The person the ask goes to. */
+  /** The person the request goes to. */
   tag: string
   /** The amount the sheet opens with, as one typed into the search. */
   initialAmount?: string
-  /** Called once they have the ask, with the dollars it asks for. */
+  /** Called once they have the request, with the dollars it asks for. */
   onAsked(amount: string): void
   onClose(): void
 }
 
 /**
- * Ask for money, from Receive's Ask for money, a contact's page or the search: Send's amount step,
- * with the message the ask carries, then Send's wait while the ask goes to them over XMTP. Once they
- * have it, the chat with them shows it. An ask still on its way when the sheet closes, or another
- * takes its place, stops.
+ * Request money, from Receive's Request money, a contact's page or the search: Send's amount step,
+ * with the message the request carries, then Send's wait while the request goes to them over XMTP.
+ * Once they have it, the chat with them shows it. A request still on its way when the sheet closes,
+ * or another takes its place, stops.
  */
 export function AskSheet({ engine, tag, initialAmount = "", onAsked, onClose }: Props) {
   const demo = !!engine.demo
@@ -74,7 +74,7 @@ export function AskSheet({ engine, tag, initialAmount = "", onAsked, onClose }: 
         <Wait
           beat="requesting"
           since={since}
-          what={fill(copy.asking, { amount: figure, tag })}
+          what={fill(copy.requesting, { amount: figure, tag })}
           paused={false}
           demo={demo}
         />

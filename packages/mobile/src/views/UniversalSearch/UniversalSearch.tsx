@@ -130,7 +130,7 @@ interface Props {
   /** Opens Receive for a typed request without a tag, with its amount. */
   onRequest(amount: string): void
   /**
-   * Opens the ask sheet to a person, with the amount typed, if any, and the account the registry
+   * Opens the request sheet to a person, with the amount typed, if any, and the account the registry
    * found for a tag outside the book.
    */
   onAsk(tag: string, amount?: string, address?: string): void

@@ -93,7 +93,7 @@ export function requestersLine(asks: readonly Pick<NonContactAsk, "tag">[]): str
   return fill(copy.requesters.more, { first, second, more: String(tags.length - 2) })
 }
 
-/** How many recent people Send and Ask for money offer, as the web's Send. */
+/** How many recent people Send and Request money offer, as the web's Send. */
 export const RECENT_PEOPLE = 4
 
 /** The contacts the account last paid or was paid by, newest first. */

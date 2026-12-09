@@ -139,8 +139,8 @@ const ASKED_SHOWN_MS = 4_000
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
- * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, an
- * ask to a contact, a contact's or saved wallet's rename, an open request's from
+ * A sheet a press on a page opened: Send's and Receive's first asks, an activity item's detail, a
+ * request to a contact, a contact's or saved wallet's rename, an open request's from
  * its bubble, the pay sheet with the account it opened on, since it outlives a page that loses
  * the account, or a move to or from Savings with the figure it opens with.
  */
@@ -253,7 +253,7 @@ export function Root({
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
   const [requestAmount, setRequestAmount] = useState("")
-  /** The ask that just reached someone, which their chat confirms for a few seconds. */
+  /** The request that just reached someone, which their chat confirms for a few seconds. */
   const [lastAsk, setLastAsk] = useState<{ tag: string; amount: string }>()
   useEffect(() => {
     if (!lastAsk) return
@@ -575,7 +575,7 @@ export function Root({
     open("contacts")
   }
   /**
-   * An ask reached the sheet's person: the chat with them opens and says so. From Ask for money,
+   * A request reached the sheet's person: the chat with them opens and says so. From Request money,
    * the chat opens over the tab's own page, which back then leads to. A person with no account to
    * show, neither in the book nor found by the search, gets no chat.
    */

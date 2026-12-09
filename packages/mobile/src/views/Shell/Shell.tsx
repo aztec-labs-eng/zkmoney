@@ -53,7 +53,7 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as someone's page, Activity, Request link, Add money, Send, Ask for
+ * A page with its own head, as someone's page, Activity, Request link, Add money, Send, Request
  * money, Contacts, Requests, Settings and Notifications have, so the top bar and the tab bar step
  * aside. From iOS 26 the head of a page that scrolls is pinned over the page.
  */
@@ -108,7 +108,7 @@ interface Props {
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
-  /** Opens the ask sheet to a person the search offered, with the account the registry found. */
+  /** Opens the request sheet to a person the search offered, with the account the registry found. */
   onAsk(tag: string, amount?: string, address?: string): void
   /** Opens the deposit address of a token typed into the search. */
   onDeposit(token: DepositToken): void

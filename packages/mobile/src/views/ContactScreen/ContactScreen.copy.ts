@@ -6,17 +6,17 @@ export const copy = {
   rename: "Rename contact",
   remove: "Delete contact",
   send: "Send",
-  ask: "Ask",
+  request: "Request",
   unsaved: { title: "Not in your contacts", add: "Add contact", adding: "Adding…" },
   errors: {
     changed: "This tag's details changed. Search for it again to add it.",
     addFailed: "Couldn't add this contact. Try again.",
   },
-  empty: { title: "No transactions yet", body: "Send or ask for money" },
-  /** Under a disabled Ask. */
-  noTag: "Asking needs a @tag, and this passkey carries none.",
-  /** Over the chat once an ask reached them. `{tag}` is their tag, and `{amount}` dollars. */
-  asked: "Asked @{tag} for {amount}",
+  empty: { title: "No transactions yet", body: "Send or request money" },
+  /** Under a disabled Request, as Receive says it. */
+  noTag: "Requests need a @tag, and this passkey carries none.",
+  /** Over the chat once a request reached them. `{tag}` is their tag, and `{amount}` dollars. */
+  requested: "Requested {amount} from @{tag}",
   deleteConfirm: {
     title: "Delete {name}?",
     body: "This only removes them from your device.",

@@ -2,7 +2,7 @@ import { copy as contactCopy } from "../ContactScreen/ContactScreen.copy"
 import { copy as sendCopy } from "../SendScreen/SendScreen.copy"
 
 export const copy = {
-  title: "Ask for money",
+  title: "Request money",
   back: "Back",
   search: sendCopy.search,
   clear: sendCopy.clear,

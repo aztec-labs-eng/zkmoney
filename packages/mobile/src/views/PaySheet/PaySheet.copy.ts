@@ -52,9 +52,9 @@ export const copy = {
   overspent: "You have {balance}. Enter a lower amount.",
   /** The same, while the wallet page's eye hides the balance. */
   overspentHidden: "That's more than you have available. Enter a lower amount.",
-  /** From the tap until the passkey answers, or until an ask to a contact has gone. */
+  /** From the tap until the passkey answers, or until a request to a contact has gone. */
   wait: {
-    beat: { ...paymentCopy.beat, requesting: "Asking…" },
+    beat: { ...paymentCopy.beat, requesting: "Requesting…" },
     /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",

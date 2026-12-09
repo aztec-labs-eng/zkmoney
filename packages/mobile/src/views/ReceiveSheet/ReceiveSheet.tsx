@@ -3,7 +3,7 @@ import { Disc, ListRow, Sheet, SheetHead, size, space } from "@obsidion/mobile-d
 import { copy } from "./ReceiveSheet.copy"
 
 interface Props {
-  /** Opens Ask for money, which asks one zk.money user by their @tag. */
+  /** Opens Request money, which asks one zk.money user for money by their @tag. */
   onAsk(): void
   /** Opens the request link and its QR code, which anyone can pay. */
   onRequestLink(): void
@@ -12,7 +12,9 @@ interface Props {
   onClose(): void
 }
 
-/** Receive's three ways in: ask a zk.money user, share a request link, or add money. */
+/**
+ * Receive's three ways in: request money from a zk.money user, share a request link, or add money.
+ */
 export function ReceiveSheet({ onAsk, onRequestLink, onAddMoney, onClose }: Props) {
   return (
     <Sheet onClose={onClose}>
