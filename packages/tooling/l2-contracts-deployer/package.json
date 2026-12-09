@@ -17,6 +17,7 @@
     "run:deploy": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts",
     "run:deploy:testnet": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts --network testnet",
     "run:deploy:mainnet": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts --network mainnet",
+    "top-up:playground": "tsx --conditions=source src/playgroundFunding/command.ts",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts"
   },
   "dependencies": {
@@ -27,9 +28,11 @@
     "@aztec-labs/ethereum": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/noir-contracts.js": "v6.0.0",
+    "@aztec-labs/protocol-contracts": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
+    "@obsidion/l1-deployer": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/service-runtime": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",

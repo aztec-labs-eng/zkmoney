@@ -5,6 +5,10 @@
   "description": "Deploys zk.money's Oxide periphery: the Etherplan root of the app's L1 contracts, their records, the app manifest and the resolver operator.",
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./playground-assignments": "./src/relayer/playground_assignment.ts",
+    "./playground-node": "./src/lib/aztec_node.ts"
+  },
   "engines": {
     "node": "24.x"
   },

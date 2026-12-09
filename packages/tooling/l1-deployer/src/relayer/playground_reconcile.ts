@@ -1,6 +1,4 @@
 import { createAztecNodeClient } from '@aztec-labs/aztec.js/node';
-import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
-import type { JsonRpcFetch } from '@aztec-labs/foundation/json-rpc/client';
 
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -9,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 import { readPublic } from '../composer/publish_deployment_manifest.js';
 import { aws, playgroundFoundation } from '../lib/aws_param_helpers.js';
+import { playgroundNodeTransport, type PlaygroundNodeBinding } from '../lib/aztec_node.js';
 import { parseJson, record, repoRoot, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { playgroundPeriphery } from '../lib/periphery_context.js';
@@ -18,13 +17,12 @@ import {
   parseAssignment,
   parseAssignments,
   planPlaygroundAssignment,
+  playgroundAssignmentsKey,
   playgroundManifestOrigin,
   reserveSharedPortals,
   sharedFeedKey,
 } from './playground_assignment.js';
 import { checkRollupInputs } from './prepare_relayer.js';
-
-const catalogKey = 'playgrounds/relayers/assignments.json';
 
 async function playgroundRead<T>(
   read: (
@@ -56,7 +54,7 @@ async function playgroundRead<T>(
 export async function checkPlaygroundReservation(args: string[]) {
   requireValue(!args.length, 'usage: relayer_playground_check_reservation');
   await playgroundRead(async (target, context, bucket, file) => {
-    const snapshot = readPublic(bucket, catalogKey, target.region, file);
+    const snapshot = readPublic(bucket, playgroundAssignmentsKey, target.region, file);
     if (!snapshot) return;
     const current = parseAssignments(snapshot.value);
     const rollup = context.source.rollupVersion;
@@ -96,7 +94,7 @@ async function readPlan(requestFile: string) {
             candidateRef: request.candidateRef,
             rollup: context.source.rollupVersion,
           });
-    const snapshot = readPublic(bucket, catalogKey, region, file);
+    const snapshot = readPublic(bucket, playgroundAssignmentsKey, region, file);
     const current = snapshot ? parseAssignments(snapshot.value) : { assignments: {}, anchors: {} };
     const { oldFeed, plan } = await planPlaygroundAssignment(current, scope, requested, async (name, assignment) => {
       const channel = await loadPlaygroundChannel(name, assignment, bucket, ref => fetchCatalogBytes(bucket, ref));
@@ -131,45 +129,7 @@ export async function reconcilePlaygroundRelayer(args: string[]) {
   console.log(JSON.stringify((await readPlan(requestFile)).plan, null, 2));
 }
 
-type NodeBinding = { url: string; apiKey: string };
-
-export function playgroundNodeTransport(node: NodeBinding, request = globalThis.fetch): JsonRpcFetch {
-  return async (host, body, headers) => {
-    requireValue(host === node.url, 'request differs from the protected relayer node URL');
-    let response: Response;
-    try {
-      response = await request(node.url, {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(30_000),
-        body: jsonStringify(body),
-        headers: { ...headers, 'content-type': 'application/json', 'x-api-key': node.apiKey },
-      });
-    } catch {
-      throw new Error('protected relayer node request failed');
-    }
-    requireValue(response.ok && !response.redirected, `protected relayer node returned HTTP ${response.status}`);
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      throw new Error('protected relayer node returned invalid JSON');
-    }
-    const replies = Array.isArray(payload) ? payload : [payload];
-    requireValue(
-      replies.every(reply => reply && typeof reply === 'object' && !('error' in reply)),
-      'protected relayer node returned an RPC error',
-    );
-    const requests = Array.isArray(body) ? body : [body];
-    requireValue(
-      Array.isArray(payload) === Array.isArray(body) &&
-        replies.length === requests.length &&
-        replies.every((reply, i) => reply.jsonrpc === '2.0' && reply.id === requests[i]?.id && 'result' in reply),
-      'protected relayer node returned an invalid RPC reply',
-    );
-    return { response: payload, headers: response.headers };
-  };
-}
+export { playgroundNodeTransport };
 
 export async function checkPlaygroundRelayerInputs(args: string[]) {
   const [requestFile, workerId, ...extra] = args;
@@ -193,7 +153,7 @@ export async function checkPlaygroundRelayerInputs(args: string[]) {
   };
   const asset = path.join(repoRoot, 'iac/modules/oxide-periphery/relayer/templates/playground-node.mjs');
   const { parsePlaygroundRelayerNode } = (await import(pathToFileURL(asset).href)) as {
-    parsePlaygroundRelayerNode: (value: string, modes: string) => NodeBinding;
+    parsePlaygroundRelayerNode: (value: string, modes: string) => PlaygroundNodeBinding;
   };
   const binding = parsePlaygroundRelayerNode(readSecret('aztec-node'), worker.modes);
   const node = createAztecNodeClient(binding.url, { fetch: playgroundNodeTransport(binding) });

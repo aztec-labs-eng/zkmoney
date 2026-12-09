@@ -55,7 +55,6 @@ import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
   L1_CHAIN_ID,
-  CLAIM_FPC_FUNDING,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
   TESTNET_V6_NODE_URL,
@@ -94,6 +93,7 @@ import {
 } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { derivePasswordFpcInstance } from "./fpc/bootstrapPasswordFpc.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
+import { claimFpcFundingStep } from "./claimFpcFundingStep.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
@@ -456,14 +456,11 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       },
       dependsOn: ["claimFpc"],
     },
-    "fund:claimFpc": {
-      kind: "fund",
+    "fund:claimFpc": claimFpcFundingStep(network, {
       recipient: (r) => r.contract("claimFpc"),
-      threshold: CLAIM_FPC_FUNDING[network].bridgeBelow,
-      amount: CLAIM_FPC_FUNDING[network].initial,
       from: (r) => r.account("admin"),
       ...l1,
-    },
+    }),
     // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and nothing here
     // rotates or removes them.
     ...Object.fromEntries(

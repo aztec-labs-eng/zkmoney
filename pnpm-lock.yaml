@@ -1694,6 +1694,9 @@ importers:
       '@aztec-labs/noir-contracts.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/protocol-contracts':
+        specifier: v6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -1706,6 +1709,9 @@ importers:
       '@obsidion/l1-contracts':
         specifier: workspace:*
         version: link:../../l1-contracts
+      '@obsidion/l1-deployer':
+        specifier: workspace:*
+        version: link:../l1-deployer
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../../sdk

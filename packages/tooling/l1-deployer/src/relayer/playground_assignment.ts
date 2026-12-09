@@ -12,6 +12,7 @@ import {
 } from './selection.js';
 
 export const playgroundManifestOrigin = 'https://cdn.plyg.zk.money';
+export const playgroundAssignmentsKey = 'playgrounds/relayers/assignments.json';
 const publicRoot = 'manifest/v6';
 export const sharedFeedKey = (rollup: string) => `${publicRoot}/playgrounds/rollups/${rollup}/releases.json`;
 const jsonBytes = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
@@ -21,7 +22,13 @@ export type Assignments = {
   assignments: Record<string, Assignment>;
   anchors: Record<string, string>;
 };
-type Channel = { entry: Record<string, unknown>; assignments: Release[]; url: string; primary: string };
+type Channel = {
+  entry: Record<string, unknown>;
+  assignments: Release[];
+  url: string;
+  primary: string;
+  wallet: Record<string, unknown>;
+};
 
 export function scopedCandidateRef(scope: string, value: unknown): CatalogRef {
   requireValue(playgroundScope.test(scope), 'invalid playground scope');
@@ -94,7 +101,7 @@ export async function loadPlaygroundChannel(
     assignments.some(entry => entry.key === 'dai' && entry.portal === primary),
     'candidate wallet does not name the channel DAI Portal',
   );
-  return { entry: exact[0]!, assignments, url, primary };
+  return { entry: exact[0]!, assignments, url, primary, wallet };
 }
 
 export type Worker = {
