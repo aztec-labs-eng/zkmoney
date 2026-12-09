@@ -101,6 +101,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  "docs_page_viewed",
+  "docs_page_depth",
+  "docs_searched",
   // Campaign crossing + registration deposit (ULT-777).
   "registration_terms_accepted",
   "registration_deposit_shown",
@@ -209,6 +212,11 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "code",
   "cta",
   "section",
+  "doc",
+  "from_doc",
+  "from_search",
+  "depth",
+  "found",
   "custody_to_confirmed_ms",
   "deposit_intent",
   "duration_ms",
@@ -3449,6 +3457,96 @@ group by day order by day`,
         query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
           breakdown: ["section"],
         }),
+      },
+    ],
+  },
+  {
+    name: "Docs site",
+    description:
+      "docs.zk.money page views, reading depth, exits and searches (internal-docs/analytics/dashboards.md, Docs site). No identifier and no consent prompt: every panel counts events, never people.",
+    insights: [
+      {
+        name: "Docs pages read",
+        description: "Page views by page. Views, not readers.",
+        query: trends([ev("docs_page_viewed", { label: "Page views" })], {
+          breakdown: ["doc"],
+        }),
+      },
+      {
+        name: "Docs entries and exits by page",
+        description:
+          "Per page: views, first views of a tab (entries) and views with no next page in the tab (exits). A high exit share is where readers leave. Exits are an estimate at the start of the range. Do not filter the dashboard by doc: every view then counts as an exit.",
+        query: hogql(
+          `
+select v.doc as doc,
+  v.views as views,
+  v.entries as entries,
+  greatest(v.views - ifNull(m.moved_on, 0), 0) as exits,
+  round(greatest(v.views - ifNull(m.moved_on, 0), 0) / v.views, 3) as exit_share
+from (
+  select properties.doc as doc, count() as views, countIf(properties.from_doc is null) as entries
+  from events
+  where event = 'docs_page_viewed' and {filters}
+  group by doc
+) v
+left join (
+  select properties.from_doc as doc, count() as moved_on
+  from events
+  where event = 'docs_page_viewed' and properties.from_doc is not null and {filters}
+  group by doc
+) m on m.doc = v.doc
+order by exits desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Docs reading depth",
+        description: "Page views that showed 25, 50, 75 and 100 percent of the page.",
+        query: trends([ev("docs_page_depth", { label: "Views that reached the depth" })], {
+          breakdown: ["depth"],
+        }),
+      },
+      {
+        name: "Docs pages read to the end",
+        description: "Page views that showed the end of the page, by page.",
+        query: trends(
+          [
+            ev("docs_page_depth", {
+              filters: [where("depth", "100")],
+              label: "Views that reached the end",
+            }),
+          ],
+          { breakdown: ["doc"] },
+        ),
+      },
+      {
+        name: "Docs searches by result",
+        description:
+          "Searches by whether the site search found anything. The words stay in the API's database.",
+        query: trends([ev("docs_searched", { label: "Searches" })], {
+          breakdown: ["found"],
+        }),
+      },
+      {
+        name: "Docs searches by page",
+        description: "Searches by the page the reader searched from.",
+        query: trends([ev("docs_searched", { label: "Searches" })], {
+          breakdown: ["doc"],
+        }),
+      },
+      {
+        name: "Docs pages opened from search",
+        description: "Page views opened from a search result, by page.",
+        query: trends(
+          [
+            ev("docs_page_viewed", {
+              filters: [where("from_search", true)],
+              label: "Views from search",
+            }),
+          ],
+          { breakdown: ["doc"] },
+        ),
       },
     ],
   },

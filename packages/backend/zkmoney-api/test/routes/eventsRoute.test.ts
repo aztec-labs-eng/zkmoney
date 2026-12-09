@@ -411,6 +411,49 @@ describe("POST /events", () => {
         },
       ])
 
+      // The docs site's pings: identifier-free, closed props. A search's words and a page off the
+      // list stay in Postgres.
+      capture.mockClear()
+      query.mockClear()
+      const docs = { platform: "docs-web", app_version: "1" }
+      await post2({
+        event: "docs_page_viewed",
+        ...docs,
+        props: { doc: "limits", from_doc: "search", from_search: true },
+      })
+      await post2({ event: "docs_page_viewed", ...docs, props: { doc: "/docs/0xabc" } })
+      await post2({ event: "docs_page_depth", ...docs, props: { doc: "limits", depth: "75" } })
+      await post2({
+        event: "docs_searched",
+        ...docs,
+        props: { doc: "limits", found: false, query: "seed phrase" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "docs_page_viewed",
+          distinctId: "anonymous",
+          properties: { doc: "limits", from_doc: "search", from_search: true, ...docs },
+        },
+        { event: "docs_page_viewed", distinctId: "anonymous", properties: docs },
+        {
+          event: "docs_page_depth",
+          distinctId: "anonymous",
+          properties: { doc: "limits", depth: "75", ...docs },
+        },
+        {
+          event: "docs_searched",
+          distinctId: "anonymous",
+          properties: { doc: "limits", found: false, ...docs },
+        },
+      ])
+      // The search's words are stored, without the user agent the other rows keep.
+      const [depthRow, searchRow] = query.mock.calls.slice(2) as unknown as [string, unknown[]][]
+      expect(depthRow![1][4]).toEqual(expect.any(String))
+      expect(searchRow![1].slice(4)).toEqual([
+        null,
+        '{"doc":"limits","found":false,"query":"seed phrase"}',
+      ])
+
       // The in-app browser card: shown and tapped forward every value of their closed props; a
       // value outside a set is dropped and the event still forwards.
       capture.mockClear()

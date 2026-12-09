@@ -150,6 +150,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "marketing_cta_clicked",
   "marketing_film_opened",
   "marketing_section_viewed",
+  // The docs site's identifier-free reading pings.
+  "docs_page_viewed",
+  "docs_page_depth",
+  "docs_searched",
   // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
@@ -221,6 +225,39 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // The all-user daily count: at most one per browser per UTC day, from a wallet holding an account.
   "wallet_opened",
 ])
+
+/**
+ * The docs site's pages by doc id (packages/docs src/docs.ts), its search page, and any path it
+ * does not serve. packages/docs test/metrics.test.ts mirrors the list.
+ */
+const DOCS_PAGES = [
+  "index",
+  "faq",
+  "get-started",
+  "passkeys",
+  "deposit",
+  "receive-and-send",
+  "withdraw",
+  "savings",
+  "settings",
+  "limits",
+  "trust",
+  "privacy",
+  "exit",
+  "glossary",
+  "download",
+  "desktop",
+  "how-it-works",
+  "run-an-enclave",
+  "cli",
+  "privacy-policy",
+  "terms",
+  "search",
+  "not_found",
+]
+
+/** A docs search holds typed words, so its row is stored without the browser's user agent. */
+const DOCS_SEARCH_EVENT = "docs_searched"
 
 type ForwardedPropSpec =
   | { kind: "bool" }
@@ -499,6 +536,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
+  // docs_page_depth: the percent of the page's article shown so far.
+  depth: enumOf("25", "50", "75", "100"),
+  // docs_*: the docs page read, measured or searched from.
+  doc: enumOf(...DOCS_PAGES),
   enclave_ms: INT,
   // backup_add_checked: what a tap of the add found: ready, or the sheet that holds it.
   entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),
@@ -510,6 +551,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   faster: enumOf("offered", "blocked", "none"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
+  // docs_searched: whether the site search found anything. The search's words are not exported.
+  found: BOOL,
   flow: enumOf(
     "send",
     "request",
@@ -540,6 +583,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "failure_sheet",
     "check_passkeys",
   ),
+  // docs_page_viewed: the docs page read before this one in the same tab.
+  from_doc: enumOf(...DOCS_PAGES),
+  // docs_page_viewed: the page was opened from a search result.
+  from_search: BOOL,
   // migration_resumed: time since the stopped upgrade's last activity in this browser.
   gap_ms: INT,
   fulfills_request: BOOL,
@@ -918,6 +965,7 @@ const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
   "marketing-web",
+  "docs-web",
   "campaign-web",
   ...APP_PLATFORMS,
 ])
@@ -1542,7 +1590,8 @@ export function createEventsRouter(
         platform: platform ?? null,
         app_version: app_version ?? null,
         // Browser/OS breakdowns come from the User-Agent request header, not the client body.
-        user_agent: req.headers["user-agent"]?.slice(0, 256) ?? null,
+        user_agent:
+          event === DOCS_SEARCH_EVENT ? null : req.headers["user-agent"]?.slice(0, 256) ?? null,
         payload: withoutViewerGeo(props ?? {}),
       }
       capture = {
