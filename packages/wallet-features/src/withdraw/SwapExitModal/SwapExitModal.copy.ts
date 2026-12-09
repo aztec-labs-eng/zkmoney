@@ -5,11 +5,11 @@ export default {
   runMove: "Run the move now",
   moveRun:
     "No relayer has run this move. You can run it yourself: the funds go on to {to}, the tip this move set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
-  moveRecoverInstead: "Or send the DAI to an Ethereum address instead of moving it.",
+  moveRecoverInstead: "Or send the {symbol} to an Ethereum address instead of moving it.",
   moveSent: "Move sent on",
   moveSentTo: "Sent on to {to}. It shows there once it is claimed.",
   moveRecover:
-    "No relayer has run this move, and none will. Send the DAI to an Ethereum address instead.",
+    "No relayer has run this move, and none will. Send the {symbol} to an Ethereum address instead.",
   /** The exit the wallet asks the user to approve, filling `{run}` in `stages.execute`. */
   run: {
     move: "move",
@@ -32,6 +32,8 @@ export default {
   savings: "Savings",
   mainAccount: "Main Account",
   moveFunds: "the move's funds",
+  /** The token a stuck move out recovers, while its holding's share symbol is unread. */
+  shares: "shares",
   failed: {
     move: "Move failed",
     swap: "Swap failed",

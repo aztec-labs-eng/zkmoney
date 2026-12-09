@@ -104,9 +104,10 @@ export function SwapExitModal({
       record?: WithdrawalRecord
       /**
        * A stalled Savings move: `run` once its release funded the escrow, which goes on to the
-       * move's destination; recovery sends the escrow's DAI back to L1.
+       * move's destination; recovery sends what the move holds back to L1. `shareSymbol`: the
+       * moved holding's share token, once read.
        */
-      move: { record: MoveRecord; run: boolean }
+      move: { record: MoveRecord; run: boolean; shareSymbol?: string }
     }
 )) {
   const analytics = useAnalytics()
@@ -122,10 +123,18 @@ export function SwapExitModal({
   const canExecute = move ? move.run : reason === "stuck" && swap?.phase === "swapping"
   // A move's burn paid its escrow, so there is no recipient of its own to recover to.
   const moveTo = moved?.direction === "in" ? exitCopy.savings : exitCopy.mainAccount
-  const moveValue = moved && (moved.direction === "in" ? moved.amount : moved.quote?.expectedOut)
+  const moveValue =
+    moved &&
+    (moved.direction === "in" ? moved.amount : moved.quote?.burnOut ?? moved.quote?.expectedOut)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
-  const held = swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
+  // An executor move out recovers the shares it burned; every other move recovers DAI.
+  const held =
+    swap && escrow
+      ? escrowHeldSymbol(swap, escrow)
+      : moved?.rail === "executor" && moved.direction === "out"
+      ? move?.shareSymbol ?? exitCopy.shares
+      : "DAI"
 
   const [destination, setDestination] = useState<string>(swap?.recipient ?? "")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -290,7 +299,7 @@ export function SwapExitModal({
               {move
                 ? move.run
                   ? fmt(exitCopy.moveRun, { to: moveTo })
-                  : exitCopy.moveRecover
+                  : fmt(exitCopy.moveRecover, { symbol: held })
                 : swap && escrow && (canExecute ? exitCopy.swapRun : unswappableCopy(swap, escrow))}
             </p>
 
@@ -346,7 +355,9 @@ export function SwapExitModal({
               <p
                 style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}
               >
-                {move ? exitCopy.moveRecoverInstead : exitCopy.swapRecoverInstead}
+                {move
+                  ? fmt(exitCopy.moveRecoverInstead, { symbol: held })
+                  : exitCopy.swapRecoverInstead}
               </p>
             )}
             <TextField

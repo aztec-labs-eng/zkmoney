@@ -1,5 +1,5 @@
-// The `executor` rail: a vault move's burn pays the deployment's `MultiStepExecutor`, which runs the
-// route in the burn's release, through the vault into the destination portal.
+// The `executor` rail: a move's burn pays the deployment's `MultiStepExecutor`, which runs the route
+// in the burn's release, through the vault into the destination portal.
 import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
 import {
   buildMove,
@@ -182,6 +182,9 @@ export function executorRoutes(
         expectedOut: quote.expectedOut,
         minOut: quote.minOut,
         withdrawalFee: 0n,
+        ...(direction === "out" && quote.routed > 0n
+          ? { burnOut: (quote.expectedOut * amount) / quote.routed }
+          : {}),
       }
     },
 

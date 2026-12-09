@@ -28,6 +28,8 @@ export const EMPTY: ActivityCsvSources = {
   items: [],
   requests: [],
   bridgeIns: [],
+  moveBurns: new Map(),
+  unburnedMoves: [],
   chainName: (chainId) => ({ 8453: "Base" }[chainId] ?? ""),
   readsFills: true,
 }

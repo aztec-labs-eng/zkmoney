@@ -21,16 +21,15 @@ import { task, within, type Task } from "../../../engine/runtime/runtime"
 import type { Service } from "../../../engine/runtime/service"
 import { boundRails } from "./openMoves"
 import { chainEvents, onRail, withInto, type HoldingRoute, type MovesDeps } from "./settleMoves"
-import {
-  railHoldings,
-  type MoveBurn,
-  type MovePorts,
-  type MoveRoute,
-  type MoveRoutes,
-  type MovesAccount,
-  type RailMove,
-  type RailPorts,
-  type RouteHolding,
+import type {
+  MoveBurn,
+  MovePorts,
+  MoveRoute,
+  MoveRoutes,
+  MovesAccount,
+  RailMove,
+  RailPorts,
+  RouteHolding,
 } from "./types"
 
 /** An L2 block's time may run ahead of L1's clock: the deposit search starts this much before. */
@@ -69,13 +68,11 @@ function burnedMove(
 
 /**
  * The holding and direction whose move `burn`, read from `bridge`, is, and a swap's destination.
- * A swap burns its source's held token, so it is a move out of the holding `bridge` holds. Only
- * the rail's own holdings move in and out; `vaultSwapped` adds those it only swaps.
+ * A swap burns its source's held token, so it is a move out of the holding `bridge` holds.
  */
 function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   routes: MoveRoutes<H, R, Q>,
   routed: readonly { holding: H; route: R }[],
-  vaultSwapped: readonly { holding: H; route: R }[],
   bridge: OxideBridge,
   burn: MoveBurn,
 ) {
@@ -88,9 +85,9 @@ function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuot
   }
   const vaultSwaps = routes.vaultSwap
   if (!vaultSwaps) return undefined
-  for (const from of vaultSwapped) {
+  for (const from of routed) {
     if (lower(from.holding.held.portal) !== lower(bridge.portal)) continue
-    for (const to of vaultSwapped) {
+    for (const to of routed) {
       if (to.holding.id === from.holding.id || !vaultSwaps.owns(from.route, to.route, burn))
         continue
       return { ...from, direction: "out" as const, burn, into: { ...to, vaultSwaps } }
@@ -187,15 +184,13 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
   signal: AbortSignal,
 ): Promise<ReplayResult> {
   const { routes, holdings } = rail
-  const vaultSwapped: { holding: H; route: R }[] = []
-  for (const holding of railHoldings(rail))
-    vaultSwapped.push({ holding, route: await routes.read(holding) })
-  const routed = vaultSwapped.filter(({ holding }) => holdings.includes(holding))
-  // A holding the rail only swaps burns on its held bridge alone.
-  const sources = [
-    ...holdings.flatMap((h) => [h.base, h.held]),
-    ...(rail.vaultSwapOnly ?? []).map((h) => h.held),
-  ]
+  // Holdings on the same bridges own the same burns: a listed one takes them first.
+  const ordered = [...holdings].sort(
+    (a, b) => Number(rail.listed.has(b.id)) - Number(rail.listed.has(a.id)),
+  )
+  const routed: { holding: H; route: R }[] = []
+  for (const holding of ordered) routed.push({ holding, route: await routes.read(holding) })
+  const sources = holdings.flatMap((h) => [h.base, h.held])
   const bridges = sources.filter(
     (b, i) => sources.findIndex((o) => lower(o.portal) === lower(b.portal)) === i,
   )
@@ -206,7 +201,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
     for (const read of burns) {
       if (signal.aborted) return result
       if (known.has(lower(read.nonce))) continue
-      const owner = ownerOf(routes, routed, vaultSwapped, bridge, read)
+      const owner = ownerOf(routes, routed, bridge, read)
       if (!owner) {
         skip(result, read, "no holding's route owns it")
         continue
@@ -242,7 +237,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
       if (wrote) result.written++
     }
   }
-  await rebindRail(deps, routes, vaultSwapped, head, signal)
+  await rebindRail(deps, routes, routed, head, signal)
   return result
 }
 
@@ -261,13 +256,21 @@ export async function replayPass(
   const known = new Set((await loadRecords(deps.moves.view)).map((r) => lower(r.nonce)))
   let read: Promise<bigint> | undefined
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
+  // One rail that fails never keeps the next from replaying.
+  const failures: unknown[] = []
   for (const bound of ports.rails.get()) {
+    signal.throwIfAborted()
     const head = () => (read ??= bound(({ routes }) => routes.head()))
-    const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
-    result.written += rail.written
-    result.unread ||= rail.unread
-    result.skipped += rail.skipped
+    try {
+      const rail = await bound((r) => replayRail(deps, ports.account, r, known, head, signal))
+      result.written += rail.written
+      result.unread ||= rail.unread
+      result.skipped += rail.skipped
+    } catch (error) {
+      failures.push(error)
+    }
   }
+  if (failures.length > 0) throw failures[0]
   return result
 }
 

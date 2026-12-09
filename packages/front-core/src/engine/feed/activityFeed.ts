@@ -990,15 +990,15 @@ const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", 
 
 /**
  * Each move as an item with its burn's withdrawal, by local id or, on a replayed move, by hash. A
- * dropped move never burned and shows none. `burns`: the local ids of the withdrawals the items
- * carry.
+ * dropped move never burned and shows none. `burns`: the move each withdrawal the items carry
+ * funds, by the withdrawal's local id.
  */
 function moveItems(
   moves: readonly MoveRecord[],
   withdrawals: readonly WithdrawalRecord[],
   now: number,
-): { items: MoveItem[]; burns: ReadonlySet<string> } {
-  const burns = new Set<string>()
+): { items: MoveItem[]; burns: ReadonlyMap<string, MoveRecord> } {
+  const burns = new Map<string, MoveRecord>()
   const items = moves.flatMap((move): MoveItem[] => {
     if (move.phase === "dropped") return []
     const burn = withdrawals.find(
@@ -1006,7 +1006,7 @@ function moveItems(
         r.localId === move.withdrawalLocalId ||
         (move.replayedFrom !== undefined && lower(r.l2TxHash ?? "") === lower(move.replayedFrom)),
     )
-    if (burn) burns.add(burn.localId)
+    if (burn) burns.set(burn.localId, move)
     const state = selectMoveState(move, move.withdrawalLocalId ? burn : undefined, now)
     return [
       {
@@ -1166,6 +1166,15 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
         status: FUNDING_STATUS[withOperation(link, ops).funding],
       })),
       items: bridge,
+      // A swap's funds stay in Savings, so only a move in or out is Main's.
+      moveBurns: new Map(
+        [...holdingMoves.burns].flatMap(([localId, move]) =>
+          move.intoHoldingId === undefined ? [[localId, move.direction] as const] : [],
+        ),
+      ),
+      unburnedMoves: holdingMoves.items.flatMap(({ move, burn }) =>
+        !burn && move.intoHoldingId === undefined ? [move] : [],
+      ),
       requests: sources.requests,
       bridgeIns: sources.bridgeIns.records,
     },
