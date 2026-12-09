@@ -482,7 +482,7 @@ function AccountlessRequest({
                 <Icon name="arrow-down" size={32} color="#fff" />
               </span>
             }
-            amount={amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
+            amount={amountDisplay ? usdBalance(amountDisplay) : undefined}
             shown={payMethodPage(ask, method, countryName)}
             tag={packet.requesterTag}
             onBack={flow.back}
