@@ -21,7 +21,8 @@
     text-align: left;
   }
   .form :global(.ww-invite__footer),
-  .form :global(.ww-invite-cancel) {
+  .form :global(.ww-invite-cancel),
+  .apps {
     align-self: center;
   }
 }
@@ -34,6 +35,10 @@
   margin-bottom: 32px;
   font-size: 16px;
   line-height: 1.5;
+}
+/* The app's store badges, under the way in. */
+.apps {
+  margin-top: 40px;
 }
 /* Pinned to the page bottom, centered under the form. */
 .legal {

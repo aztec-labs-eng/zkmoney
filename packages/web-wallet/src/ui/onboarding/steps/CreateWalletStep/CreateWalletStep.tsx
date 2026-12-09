@@ -1,4 +1,5 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { AppStoreLinks } from "../../../parts/AppStoreLinks/AppStoreLinks"
 import { BrandLockup } from "../../../parts/BrandLockup"
 import { PRIVACY_URL, TERMS_URL } from "../../../../lib/links"
 import type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
@@ -85,6 +86,9 @@ export function CreateWalletLanding({
             </button>
           </p>
         )}
+        <div className={styles.apps}>
+          <AppStoreLinks />
+        </div>
         <nav className={styles.legal}>
           <a href={TERMS_URL} target="_blank" rel="noreferrer">
             {copy.terms}
