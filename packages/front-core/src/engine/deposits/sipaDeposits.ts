@@ -319,11 +319,7 @@ export const depositSettlesIn = (
   record: Pick<SipaDeposit, "rowToken" | "tokenAddress">,
 ): string | undefined => (record.rowToken ?? record.tokenAddress)?.toLowerCase()
 
-/**
- * `registration`: a name's deposit address. `deposit`: an address handed to the user. `pool`: one
- * broadcast ahead of need, which nobody has seen yet.
- */
-export type BroadcastKind = "registration" | "deposit" | "pool"
+export type BroadcastKind = "registration" | "deposit"
 
 /** What the executor rebuilds the broadcast from. Nothing secret: the keys re-derive the rest. */
 export type BroadcastSource =
@@ -336,8 +332,6 @@ export type BroadcastSource =
 export interface SipaSlot {
   day: number
   nonce: number
-  /** A pool fill's deployment (`sipaPoolDeployment`): only that deployment's relayer knows it. */
-  deployment?: string
 }
 
 /**
@@ -355,8 +349,6 @@ export interface SipaBroadcast {
   state: BroadcastState
   /** When it was first owed: the queue's order within a rank. */
   createdAt: number
-  /** First shown to the user. */
-  shownAt?: number
   /** Funds were seen at the address. */
   fundedAt?: number
   /** Attempts that failed. An interruption or a wait is not one. */
@@ -385,7 +377,7 @@ export type BroadcastJob = SipaBroadcast & { address: string }
  * already holds its hash.
  */
 export type OwedBroadcast = Pick<SipaBroadcast, "kind" | "source"> &
-  Partial<Pick<SipaBroadcast, "shownAt" | "fundedAt" | "operationId" | "republishSince">>
+  Partial<Pick<SipaBroadcast, "fundedAt" | "operationId" | "republishSince">>
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
 export interface SipaSweepRow {
@@ -529,18 +521,13 @@ export interface SipaDeposits {
   stampSweepRows(networkId: string, pinned: SipaSweepRow): Promise<SipaDeposit[]>
   /** Owes the address's broadcast; an address with no record gets one holding just the broadcast. */
   oweBroadcast(address: string, owed: OwedBroadcast): Promise<SipaDeposit | undefined>
-  /**
-   * Hands out the first of `candidates` still in the pool, in one write: it reads shown from then
-   * on, so no other view takes it.
-   */
-  handOut(candidates: readonly string[], at: number): Promise<SipaDeposit | undefined>
 }
 
 export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
   const { db } = deps
   const store = persistentStore<SipaDeposit, "recipient">(db, {
     prefix: PREFIX,
-    version: 6,
+    version: 7,
     id: (record) => sipaDepositId(record.sipaAddress),
     migrate: (from, w) =>
       migrateSipaDeposits(from, w, { db, prefix: PREFIX, legacy: deps.legacy, now: deps.now }),
@@ -610,15 +597,6 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
       ])
       return next
     },
-    handOut: (candidates, at) =>
-      writing(undefined, async (w) => {
-        for (const address of candidates) {
-          if ((await store.get(sipaDepositId(address), w))?.broadcast?.kind !== "pool") continue
-          const [shown] = await applyAll([[address, { type: "shown", at }]], w)
-          return shown
-        }
-        return undefined
-      }),
     async stampSweepRows(networkId, pinned) {
       const due = (await loadRecords(store.view)).filter(
         (r) => (r.version ?? 1) < SIPA_DEPOSIT_RECORD_VERSION,

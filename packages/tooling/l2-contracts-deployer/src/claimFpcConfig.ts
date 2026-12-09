@@ -143,10 +143,11 @@ export interface RailSpec {
  * The rails this deploy configures, in `rail_id` order — the deployment's whole sponsorship offer.
  *
  * The broadcast rail is bounded by its ALLOWANCE, not by its call set: a NameClaim signature is
- * cheap for us to hand out and says nothing about whether the user paid, so it buys exactly one
- * batch, ever, with no refill. The batch itself is open, because what a registration has to send
- * is not ours to freeze — the SIPA broadcast today, whatever the flow needs tomorrow — and one
- * caps-bounded batch per L1 account is the whole exposure either way.
+ * cheap for us to hand out and says nothing about whether the user paid, so it buys exactly two
+ * batches, ever, with no refill: the address's recovery entries, and its sweep once its funds
+ * arrive. A batch itself is open, because what a registration has to send is not ours to freeze —
+ * the SIPA broadcast today, whatever the flow needs tomorrow — and two caps-bounded batches per L1
+ * account are the whole exposure either way.
  *
  * Everything the product sponsors after registration rides the open rail, which refills and is
  * gated on the L1 NamePortal's message — the portal reads the NameRegistry's `nameOf`, so the
@@ -162,7 +163,7 @@ export const CLAIM_FPC_RAILS: RailSpec[] = [
     name: CLAIM_FPC_RAIL_REGISTRATION_BROADCAST,
     gate: "nameClaim",
     policy: "open",
-    maxTx: 1,
+    maxTx: 2,
     refillPeriod: 0n,
   },
   {

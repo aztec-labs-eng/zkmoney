@@ -16,7 +16,6 @@ export type DepositIntent = "wallet" | "address" | "bridge"
 /** Progress stages for a wallet-driven deposit. */
 export type DepositStage =
   | "resolving"
-  | "broadcasting"
   | "connecting"
   | "minting"
   | "sending"
@@ -50,8 +49,8 @@ export interface DepositStart {
   steps?: DepositFlowStep[]
   /** The network and coin the modal starts on. */
   origin?: { chainId: number; symbol: string }
-  /** The address sheet is open at this phase; `creating` and `capped` hold the address back. */
-  address?: "creating" | "capped" | "ready" | "waiting" | "read-error" | "spotted"
+  /** The address sheet is open at this phase; `creating` holds the address back. */
+  address?: "creating" | "ready" | "waiting" | "read-error" | "spotted"
   /** What the address sheet spotted, base units of the coin. */
   funded?: bigint
   aboutLimits?: LimitsTopic

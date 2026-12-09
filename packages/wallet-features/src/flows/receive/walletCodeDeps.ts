@@ -9,7 +9,7 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
-import { CODE_ADDRESS_MAX_AGE_MS, receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
+import { receiveCodeId, type CodeDeps } from "../../receive/receiveCode"
 import type { SipaAddresses } from "../deposit/sipaAddresses"
 import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
 import { registrationOwed, type OpenRegistrationReads } from "../registration/openRegistration"
@@ -40,8 +40,8 @@ export function receiveOwner(
 }
 
 /**
- * What Receive's live code reads and writes in the wallet: its saved code, the next ready address,
- * and the request a code mints, which shows every saved way to pay. Null until the session has its
+ * What Receive's live code reads and writes in the wallet: its saved code, its next address, and
+ * the request a code mints, which shows every saved way to pay. Null until the session has its
  * token, SIPA addresses and code store.
  */
 export function walletCodeDeps(
@@ -61,10 +61,7 @@ export function walletCodeDeps(
     id: receiveCodeId(networkId, tag),
     requester,
     readyAddress: async () =>
-      (await bestEffort(
-        "receive.addressUnread",
-        sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS),
-      )) ?? null,
+      (await bestEffort("receive.addressUnread", sipaAddresses.requestAddress())) ?? null,
     mint: async (args) => {
       const info = await (await token.ready()).fetchTokenInformation()
       return createAndStoreRequestLink(
