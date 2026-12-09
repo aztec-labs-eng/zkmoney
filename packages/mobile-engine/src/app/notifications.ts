@@ -1,6 +1,6 @@
 // The account's bell: the web's bell flow over the Session, with each entry worded on the page, and
 // beside it the open requests the account's contacts sent it.
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   derived,
   memoryStore,
@@ -14,6 +14,7 @@ import {
   selectBellList,
 } from "@obsidion/wallet-features/flows/notifications/bellFlow"
 import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import { operationIdOf } from "@obsidion/wallet-features/operations/operationEntries"
 import type {
   EngineNotifications,
   NotificationItem,
@@ -111,6 +112,21 @@ export function openNotifications(
   const stop = new AbortController()
   flow.start(stop.signal)
   const requests = openRequestNotices(asks, asked, session.db)
+  const entry = (id: string) => {
+    const found = selectBellList(session.bell.get()).entries.find((e) => e.id === id)
+    if (!found) throw new WalletError("invariant", "no such notification")
+    return found
+  }
+  /** Marks an entry read: an operation's on its record, any other in the bell's store. */
+  const read = ({ id }: NotificationEntry) => {
+    const operationId = operationIdOf(id)
+    if (operationId)
+      void bestEffort(
+        "unknown",
+        session.operations.apply(operationId, { type: "read", at: clock.now() }),
+      )
+    else void bestEffort("unknown", session.notifications.markRead([id]))
+  }
   const list = derived(
     [session.bell, requests.list] as const,
     (bell, requests): EngineNotifications => ({
@@ -150,11 +166,15 @@ export function openNotifications(
           requests.clear([params.id])
           return null
         case "open": {
-          const entry = selectBellList(session.bell.get()).entries.find((e) => e.id === params.id)
-          if (!entry) throw new WalletError("invariant", "no such notification")
-          flow.opened(entry)
+          // As the web's: an ended entry clears. A live one stays, read.
+          const opened = entry(params.id)
+          flow.opened(opened)
+          if (opened.pending) read(opened)
           return null
         }
+        case "read":
+          read(entry(params.id))
+          return null
       }
     },
     close: () => stop.abort(),

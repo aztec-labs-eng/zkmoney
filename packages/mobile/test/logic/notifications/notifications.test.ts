@@ -7,6 +7,7 @@ import type {
   RequestNotice,
 } from "@obsidion/mobile-engine/protocol"
 import {
+  entryTap,
   listed,
   notificationMark,
   openedRow,
@@ -164,4 +165,21 @@ test("an entry opens the Activity row the web's bell opens, and none Activity do
   assert.equal(opened({ request: "r1" }), "r1")
   assert.equal(opened({ request: "r2" }), undefined)
   assert.equal(opened(undefined), undefined)
+})
+
+test("a tap opens the entry's row, else marks it read where it stays, and does nothing to a read one with no row", () => {
+  const row: ActivityItem = {
+    id: "0xd",
+    ts: 1,
+    direction: "in",
+    pending: false,
+    title: "Deposit",
+    amount: "+$10.12",
+    kind: "deposit",
+  }
+  assert.deepEqual(entryTap(item({ opens: { deposit: "0xD" } }), [row]), { open: row })
+  assert.deepEqual(entryTap(item({ read: true, opens: { deposit: "0xd" } }), [row]), { open: row })
+  assert.equal(entryTap(item(), [row]), "read")
+  assert.equal(entryTap(item({ opens: { deposit: "0xe" } }), [row]), "read")
+  assert.equal(entryTap(item({ read: true }), [row]), undefined)
 })

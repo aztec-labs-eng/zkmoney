@@ -66,8 +66,10 @@ export interface EngineNotifications {
 export type NotificationsAction =
   /** The list shows, or stops showing. Leaving it marks what it showed read, requests included. */
   | { action: "show" | "hide" }
-  /** The person opened an entry. */
+  /** The person opened an entry's row: it turns read, and one whose work has ended clears. */
   | { action: "open"; id: string }
+  /** The person tapped an entry that opens no row: it turns read, and stays listed. */
+  | { action: "read"; id: string }
   /** Clears one entry whose work has ended. */
   | { action: "dismiss"; id: string }
   /** Clears every entry whose work has ended, and every request. */

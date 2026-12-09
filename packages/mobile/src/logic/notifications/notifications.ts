@@ -83,6 +83,20 @@ export function openedRow(
   return byTx(opens.tx)
 }
 
+/**
+ * What a tap on an entry does: open the Activity row it names, or else mark it read, where it stays
+ * listed. A read entry with no row does nothing. The web's bell clears an ended entry it opens, even
+ * one with nowhere to go; here only an entry whose row opens clears.
+ */
+export function entryTap(
+  item: NotificationItem,
+  items: readonly ActivityItem[],
+): { open: ActivityItem } | "read" | undefined {
+  const row = openedRow(item.opens, items)
+  if (row) return { open: row }
+  return item.read ? undefined : "read"
+}
+
 /** A row of the list: a bell entry, or a request a contact sent or their reminder of it. */
 export type Listed =
   | { kind: "entry"; item: NotificationItem }
