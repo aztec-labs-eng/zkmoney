@@ -41,7 +41,22 @@ export default {
     bridging: "Bridging fee",
     deposit: "Deposit fee",
   },
-  approve: "Approve the transfer in your wallet",
+  /** What the wallet will ask for, said on the review. */
+  prompts: {
+    send: "Your wallet will ask once, to send.",
+    switch: "Your wallet will ask twice: switch to {network}, then send.",
+    allow: "Your wallet will ask {times}: allow {coin}, then send.",
+    switchAllow: "Your wallet will ask {times}: switch to {network}, allow {coin}, then send.",
+    twice: "twice",
+    times: "{count} times",
+  },
+  /** The wallet prompt open now, and where it falls among them. */
+  prompt: {
+    switch: "Switch to {network} in your wallet ({at} of {of})",
+    allow: "Allow {coin} in your wallet ({at} of {of})",
+    send: "Confirm the send in your wallet ({at} of {of})",
+    sendOnly: "Confirm the send in your wallet",
+  },
   arriving: {
     title: "Arriving in your private balance",
     chip: "Arriving",

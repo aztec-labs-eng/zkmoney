@@ -21,7 +21,7 @@ import {
   type PlatformErrors,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { bridgeCharged, isUnreachable } from "./bridgeChains"
+import { bridgeCharged, bridgePrompts, isUnreachable } from "./bridgeChains"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {
   bridgeInTransition,
@@ -245,13 +245,23 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         let fresh = await quoteSend()
         if (worse(fresh)) return reprice(fresh)
         const chainId = request.originChainId
+        // The wallet's prompts for this quote, in order: the sheet names each as the wallet asks.
+        const prompts = bridgePrompts(l1Wallet.view.get().chainId, chainId, fresh)
+        const prompt = (at: number) =>
+          dispatch({
+            type: "prompt",
+            prompt: { step: prompts[at]!, at: at + 1, of: prompts.length },
+          })
+        const switching = prompts[0] === "switch"
+        if (switching) prompt(0)
         const { walletClient, chain } = await l1Wallet.clients(chainId, account)
         const reader = deps.reader(chainId)
         let call = fresh.txs.at(-1)
         if (!call) return
         const approvals = approvalsUpTo(fresh, pullCap)
         // Approvals move nothing: each one lands before the next.
-        for (const tx of approvals) {
+        for (const [i, tx] of approvals.entries()) {
+          prompt(i + (switching ? 1 : 0))
           const hash = await walletClient.sendTransaction({
             account,
             chain,
@@ -291,6 +301,7 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             ...(send.pays && { pays: send.pays }),
           })
         ).id
+        prompt(prompts.length - 1)
         const hash = await walletClient.sendTransaction({
           account,
           chain,
