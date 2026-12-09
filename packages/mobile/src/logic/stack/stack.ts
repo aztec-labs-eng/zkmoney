@@ -53,8 +53,8 @@ export function landed(where: Where, { sheet, signingOut }: Holds, payment?: Eng
 
 /**
  * The page someone's chat opens over once a request reached them, where the chat confirms it. From
- * Request money it is the tab's own page, so back leaves the chat for that page and not for the picker.
- * From anywhere else, such as the search, the chat opens over the page that was open.
+ * Request money it is the tab's own page, so back leaves the chat for that page and not for the
+ * picker. From anywhere else, such as the search, the chat opens over the page that was open.
  */
 export const askedOver = ({ bar, tab }: Pick<Where, "bar" | "tab">): Tab =>
   tab === "ask" ? bar : tab

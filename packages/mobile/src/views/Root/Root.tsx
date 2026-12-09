@@ -132,7 +132,7 @@ interface Props {
   askEarly: boolean
 }
 
-/** How long the chat with someone just asked for money says so. */
+/** How long the chat with someone who just got a request says so. */
 const ASKED_SHOWN_MS = 4_000
 
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */

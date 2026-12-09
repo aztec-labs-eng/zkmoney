@@ -62,9 +62,9 @@ const toneOf = (line: ChatLine) =>
 /**
  * The web's contact page: who they are, the chat the page builds of the transfers and requests with
  * them, and Send and Request, which each open their sheet. A request that just reached them shows
- * over the chat. An open request's bubble opens its sheet, where it is answered: Decline or Send one they
- * sent, Cancel or Remind one the user sent. Someone the user has not saved can be added; a saved
- * contact can be renamed or deleted.
+ * over the chat. An open request's bubble opens its sheet, where it is answered: Decline or Send one
+ * they sent, Cancel or Remind one the user sent. Someone the user has not saved can be added; a
+ * saved contact can be renamed or deleted.
  */
 export function ContactScreen({
   engine,
