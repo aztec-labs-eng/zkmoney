@@ -1,6 +1,7 @@
 import {
   createNotifications,
   createOperations,
+  derived,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -215,6 +216,86 @@ describe("openNotifications", () => {
     const { items } = list.list.get()
     expect(items.map(({ id }) => id)).toEqual(["operation:request-link_0x0b_2", "operation:send-3"])
     expect(items.filter(({ read }) => !read)).toHaveLength(2)
+    list.close()
+  })
+
+  it("marks a tapped entry read on the spot, keeps it listed, and marks a live one read as it opens", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    await operations.begin(
+      { operationId: "send-3", flow: "send", summary: "$12.00 to @ada" },
+      NOW - 4,
+    )
+    await operations.apply("send-3", { type: "settled", at: NOW - 3 })
+    const releasing = {
+      localId: "w1",
+      l2TxHash: HASH,
+      recipient: `0x${"0e".repeat(20)}`,
+      phase: "awaiting_proven",
+      amount: "25",
+      startTime: NOW - 2,
+    } as unknown as WithdrawalRecord
+    // The bell reads the operations from their store, as the Session's sources do.
+    const sources = derived(
+      [operations.ended, operations.running, operations.view] as const,
+      (ended, running, { records }): NotificationSources => ({
+        ...SOURCES,
+        withdrawals: { records: [releasing], hydrated: true },
+        operations: { ended, running, records },
+      }),
+    )
+    const seconds = memoryStore(NOW)
+    const session = {
+      bell: bell(sources, memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const list = openNotifications(
+      session,
+      { now: () => NOW, seconds: seconds.readonly },
+      memoryStore<readonly ContactAsk[]>([]).readonly,
+      memoryStore<readonly string[] | undefined>([]).readonly,
+    )
+    const off = list.list.subscribe(() => {})
+    const added = {
+      id: "contact:added:0xa",
+      at: NOW - 1,
+      kind: "contactAdded",
+      data: { address: "0xa", contactId: "0xa" },
+    } as const
+    await notifications.record(added)
+    await notifications.observe(
+      [{ id: added.id }, { id: "bridge:withdrawal:w1:inflight" }],
+      [],
+      NOW,
+      true,
+    )
+    const items = () => list.list.get().items.map(({ id, read }) => [id, read])
+    await vi.waitFor(() =>
+      expect(items()).toEqual([
+        ["contact:added:0xa", false],
+        ["bridge:withdrawal:w1:inflight", false],
+        ["operation:send-3", false],
+      ]),
+    )
+
+    list.action({ action: "read", id: added.id })
+    list.action({ action: "read", id: "operation:send-3" })
+    list.action({ action: "open", id: "bridge:withdrawal:w1:inflight" })
+    await vi.waitFor(() =>
+      expect(items()).toEqual([
+        ["contact:added:0xa", true],
+        ["bridge:withdrawal:w1:inflight", true],
+        ["operation:send-3", true],
+      ]),
+    )
+    expect(() => list.action({ action: "read", id: "gone" })).toThrow(
+      expect.objectContaining({ code: "invariant" }),
+    )
+    off()
     list.close()
   })
 })
