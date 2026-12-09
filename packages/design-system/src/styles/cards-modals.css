@@ -3422,6 +3422,47 @@
   padding: var(--space-8) var(--space-12);
   line-height: 1.4;
 }
+/* With `fill`, the selected look is a thumb under the segments that slides to the chosen one. */
+.zkm-segmented--fill:not(.zkm-segmented--pills) {
+  position: relative;
+  gap: 0;
+}
+.zkm-segmented__thumb {
+  position: absolute;
+  inset-block: var(--space-4);
+  left: var(--space-4);
+  width: calc((100% - 2 * var(--space-4)) / var(--zkm-segmented-count));
+  border-radius: var(--radius-full);
+  background: var(--surface-segment-selected);
+  transform: translateX(calc(var(--zkm-segmented-index) * 100%));
+  transition: transform 0.25s ease;
+}
+.zkm-segmented--brand .zkm-segmented__thumb {
+  inset-block: var(--space-2);
+  left: var(--space-2);
+  width: calc((100% - 2 * var(--space-2)) / var(--zkm-segmented-count));
+  background: var(--gradient-brand);
+}
+.zkm-segmented--fill .zkm-segmented__thumb ~ .zkm-segmented__segment {
+  position: relative;
+  background: none;
+  transition: color 0.25s ease;
+}
+/* Pointing at a segment lifts its label rather than laying a fill over it. */
+@media (hover: hover) {
+  .zkm-segmented:not(.zkm-segmented--pills) .zkm-segmented__segment:hover {
+    color: var(--text-primary);
+  }
+  .zkm-segmented--brand .zkm-segmented__segment[aria-selected="true"]:hover {
+    color: var(--on-brand-text-primary);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-segmented__thumb,
+  .zkm-segmented--fill .zkm-segmented__thumb ~ .zkm-segmented__segment {
+    transition: none;
+  }
+}
 .zkm-segmented__segment:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 1px;

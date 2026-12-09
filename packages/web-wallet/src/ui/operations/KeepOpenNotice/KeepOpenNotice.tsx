@@ -118,7 +118,9 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
         title={`${subject} · ${hint}`}
         style={{
           ...(keep ? undefined : shown),
-          ...(role === "tab" && pinned ? { left: pin.center, maxWidth: pin.room } : undefined),
+          ...(role === "tab" && pinned
+            ? { left: pin.center, maxWidth: pin.stacked ? undefined : pin.room }
+            : undefined),
         }}
         aria-hidden
       >

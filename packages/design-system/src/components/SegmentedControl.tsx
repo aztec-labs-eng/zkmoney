@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react"
+import type { CSSProperties, KeyboardEvent } from "react"
 import { Icon } from "./Icon"
 
 export interface SegmentedControlOption<T extends string> {
@@ -33,6 +33,7 @@ export function SegmentedControl<T extends string>({
   variant = "default",
   fill = false,
 }: SegmentedControlProps<T>) {
+  const slides = fill && variant !== "pills"
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const current = options.findIndex((option) => option.value === value)
     const last = options.length - 1
@@ -59,7 +60,19 @@ export function SegmentedControl<T extends string>({
       role="tablist"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
+      style={
+        slides
+          ? ({
+              "--zkm-segmented-count": options.length,
+              "--zkm-segmented-index": Math.max(
+                0,
+                options.findIndex((option) => option.value === value),
+              ),
+            } as CSSProperties)
+          : undefined
+      }
     >
+      {slides && <span className="zkm-segmented__thumb" aria-hidden />}
       {options.map((option) => {
         const selected = option.value === value
         const icon = selected ? option.selectedIcon ?? option.icon : option.icon
@@ -70,7 +83,9 @@ export function SegmentedControl<T extends string>({
             role="tab"
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
-            className="zkm-btn-reset zkm-hover zkm-segmented__segment"
+            className={`zkm-btn-reset zkm-segmented__segment${
+              variant === "pills" ? " zkm-hover" : ""
+            }`}
             onClick={() => onChange(option.value)}
           >
             {icon && <Icon name={icon} size={14} />}

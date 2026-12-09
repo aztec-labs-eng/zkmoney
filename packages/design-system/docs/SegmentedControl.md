@@ -15,7 +15,11 @@ outline sun, a filled moon).
 track, 14px labels, and the selected segment on the brand gradient.
 
 `fill` spans the control across its container, each segment an equal share with its label centered,
-as New request's "Who from?" (`A contact` / `Anyone`). With `variant="brand"` it is 40px tall.
+as New request's "Who from?" (`A contact` / `Anyone`). With `variant="brand"` it is 40px tall. A
+filled control draws the selected look as a thumb under the segments, which slides to the chosen
+one.
+
+Pointing at a segment turns its label to the primary color; it lays no fill over the segment.
 
 Use it to switch between views of one list, or between a setting's two or three values. To filter a
 long list by several categories, use `FilterChips`.
