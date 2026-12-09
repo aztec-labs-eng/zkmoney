@@ -107,6 +107,8 @@ export type ActivityItem = {
       savings: { title: string; amount: string }
       /** The vault it moved into or out of: the id of a line the `savings` Store lists. */
       vault?: string
+      /** Its burn's withdrawal id, which the burn's notifications name before its hash is known. */
+      burn?: string
       /** How long it still takes while on its way, in the web's words: "About 12 min left". */
       eta?: string
       /** The network fee it paid, in dollars, once its quote and its vault's price are read. */
