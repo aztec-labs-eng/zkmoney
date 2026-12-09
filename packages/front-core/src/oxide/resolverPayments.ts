@@ -385,9 +385,12 @@ export function createResolverWindow<D extends SipaDeployment>(
   }
 }
 
+/** Slots a day the pasted-address search tries past the last known one. It is offline. */
+export const OWN_SEARCH_LOOKAHEAD = 100
+
 /**
- * This account's own address `sipa`, searched offline from chain day `fromDay` to `toDay`, past the
- * slots in `records` and its `SIPA` event `salts`.
+ * This account's own address `sipa`, searched offline from chain day `toDay` back to `fromDay`,
+ * past the slots in `records` and its `SIPA` event `salts`.
  */
 export async function findOwnSlot(
   keys: ResolverPaymentKeys,
@@ -398,16 +401,15 @@ export async function findOwnSlot(
   fromDay: number,
   toDay: number,
 ): Promise<ResolverCandidate | undefined> {
-  const days = toDay - fromDay + 1
-  const all = await createResolverWindow(SELF_SLOTS)(
-    keys,
-    [deployment],
-    records,
-    toDay * DAY_MS,
-    salts,
-    days,
-  )
-  return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
+  // A day a call: the window then holds one day's derivations.
+  const window = createResolverWindow({ ...SELF_SLOTS, lookahead: OWN_SEARCH_LOOKAHEAD })
+  for (let day = toDay; day >= fromDay; day--) {
+    const found = (await window(keys, [deployment], records, day * DAY_MS, salts, 1)).find(
+      (c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase(),
+    )
+    if (found) return found
+  }
+  return undefined
 }
 
 /**
