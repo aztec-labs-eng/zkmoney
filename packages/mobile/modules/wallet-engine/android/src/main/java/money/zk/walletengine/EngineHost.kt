@@ -230,7 +230,8 @@ internal class EngineHost(activity: Activity) {
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     setOnTouchListener { _, _ -> true }
     webViewClient = Client()
-    if (debug) webChromeClient = Console()
+    // Test only: in any build, so the page's [boot] lines and warnings reach logcat.
+    webChromeClient = Console()
     // Only frames of the page's own origin get the channel; of those, only the page is heard.
     val origin = setOf(EnginePage.ORIGIN)
     WebViewCompat.addWebMessageListener(this, CHANNEL, origin, this@EngineHost::hear)
