@@ -15,7 +15,6 @@ import { pendingRecord, seedRegistration } from "../../support/registrationFixtu
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { deviceStash } from "../../../src/platform/storage/rollupStorage"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
-import type { PastUserVerified } from "@obsidion/wallet-features/registration/pastUser"
 import { setIdentity } from "../../support/identity"
 import { openTestSession } from "../../support/session"
 import {
@@ -540,10 +539,17 @@ describe("the pending step's exits", () => {
 })
 
 describe("an activated signup's deposit sheet", () => {
+  const LINK_FUNDED = {
+    deadline: 9_999_999_999,
+    proverTip: "0",
+    paylinkFunded: true,
+    paylinkId: "l",
+  }
   it.each([
-    ["asked for when the entry lands on Home", undefined, true],
-    ["not asked for when the entry lands on the page the visit came for", "/pay/abc", false],
-  ])("is %s", async (_, next, asked) => {
+    ["asked for when the entry lands on Home", undefined, false, true],
+    ["not asked for when the entry lands on the page the visit came for", "/pay/abc", false, false],
+    ["not asked for when the link the signup claimed pays its deposit", undefined, true, false],
+  ])("is %s", async (_, next, linkFunded, asked) => {
     const { flow, io, session, navigate } = await open(undefined, "drawn", { next })
     const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
     const made = {
@@ -553,7 +559,11 @@ describe("an activated signup's deposit sheet", () => {
     Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
     io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
     io.saveMadeAccount.mockResolvedValueOnce(made)
-    io.claimTag.mockResolvedValueOnce({ kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` })
+    io.claimTag.mockImplementationOnce(async () => {
+      // The claim files the account's record, which a link-funded signup's terms mark.
+      if (linkFunded) await seedRegistration(pendingRecord({ terms: LINK_FUNDED }))
+      return { kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` }
+    })
     flow.activateAccount()
     await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
     expect(session.page.depositSheet.get()).toBe(asked)
@@ -592,52 +602,6 @@ describe("a completed signup's resumed flag", () => {
     await flow.settlePendingPaylink()
     expect(io.reuse).toHaveBeenCalledOnce()
     expect(completions(io)).toEqual([expect.objectContaining({ resumed: true })])
-  })
-})
-
-describe("a past user's own tag", () => {
-  const verified: PastUserVerified = {
-    account: `0x3f${"00".repeat(17)}a91c`,
-    proof: "0x01",
-    publicInputs: ["0x02", "0x03", "0x04", "0x05"],
-  }
-
-  it("is free until a grant spends the proof, and after that only on its tag", async () => {
-    const { flow, session } = await open()
-    onTestFinished(() => session.pastUser.setVerified(undefined))
-    // A grant held for a drawn tag spent nothing.
-    session.pastUser.setVerified({ ...verified, tag: "drawn" })
-    await flow.pickOwnTag("second")
-    expect(flow.state.get().route).toBe("past_user")
-
-    session.pastUser.setVerified({ ...verified, tag: "first", spent: true })
-    await flow.pickOwnTag("third")
-    expect(flow.state.get().route).toBe("paid")
-    await flow.pickOwnTag("first")
-    expect(flow.state.get().route).toBe("past_user")
-  })
-
-  it("is spent on its tag once the claim's grant takes the proof", async () => {
-    await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
-    const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
-    onTestFinished(() => session.pastUser.setVerified(undefined))
-    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
-    const saved = {
-      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
-      getAuthProvider: () => authProvider,
-    }
-    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
-    Object.assign(front, { grantPastUser: vi.fn(async () => "granted") })
-    session.pastUser.setVerified(verified)
-    await flow.pickOwnTag("first")
-    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
-    io.saveMadeAccount.mockResolvedValueOnce(saved)
-    io.claimTag.mockRejectedValueOnce(new Error("refused"))
-    flow.createChosenAccount()
-    await flush()
-    flow.activateAccount()
-    await vi.waitFor(() => expect(io.claimTag).toHaveBeenCalledOnce())
-    expect(session.pastUser.state.get().verified).toMatchObject({ tag: "first", spent: true })
   })
 })
 

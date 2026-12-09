@@ -498,6 +498,7 @@ export const errorCatalog = {
   "pastUser.alreadyUsed": failure,
   "pastUser.nameTaken": { ...failure, words: copy["pastUser.nameTaken"] },
   "pastUser.pasteUnread": failure,
+  "pastUser.linkUnread": failure,
   "refund.registrationChanged": { ...failure, words: copy["refund.registrationChanged"] },
   "refund.depositUnavailable": { ...failure, words: copy["refund.depositUnavailable"] },
   "refund.depositReached": { ...failure, words: copy["refund.depositReached"] },

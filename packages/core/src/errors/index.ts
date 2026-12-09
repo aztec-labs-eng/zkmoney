@@ -527,6 +527,8 @@ export type ErrorCode =
   | "pastUser.nameTaken"
   /** The clipboard refused a pasted past-user address, so the field takes it typed. */
   | "pastUser.pasteUnread"
+  /** The account service did not answer which paylink a past user's address holds. */
+  | "pastUser.linkUnread"
   | "refund.registrationChanged"
   | "refund.depositUnavailable"
   | "refund.depositReached"

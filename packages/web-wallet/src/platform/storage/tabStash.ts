@@ -6,6 +6,7 @@
 export type TabKey =
   | "obsidion.pending-claim"
   | "obsidion.pending-claim.ticket"
+  | "obsidion.pending-claim.past-user"
   | "obsidion.pending-connect"
   | `obsidion.name-grant${string}`
   | "obsidion.drawn-offer"

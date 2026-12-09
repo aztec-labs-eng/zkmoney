@@ -10,6 +10,11 @@ export default {
     choose: "Choose my tag",
     keepRandom: "Keep a random tag instead",
   },
+  // Proposed: a signed-in past user whose address earned a paylink after its tag waiver was spent.
+  linked: {
+    title: "Welcome back",
+    body: "Your $10 is ready to claim.",
+  },
   claimed: {
     title: "This address has already been claimed",
     body: "Please try verifying using a different address.",

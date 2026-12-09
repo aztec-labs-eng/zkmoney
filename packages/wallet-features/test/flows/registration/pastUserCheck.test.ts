@@ -1,10 +1,12 @@
 // @vitest-environment node
 /** The page's past-user check over a tab stash, a signer and a prover standing in for the front's. */
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import type { TabStash } from "@obsidion/front-core/headless"
+import { createClaims, type TabStash } from "@obsidion/front-core/headless"
 import { createPastUser, type PastUserProver } from "../../../src/flows/registration/pastUserCheck"
 import type { PastUserProof } from "../../../src/flows/registration/pastUserClaim"
+
+const LINK = "c2VjcmV0LWxpbms"
 
 const OLD = `0x3f${"00".repeat(17)}a91c` as const
 const OWNER = "0xowner"
@@ -35,11 +37,22 @@ function pastUserOf(
     sign,
     { prove: async () => ({ listed: false }), proveForGrant },
     { sessionKeys: async () => undefined },
-    { accountServiceUrl: "", accountServiceTestMode: false },
+    { accountServiceUrl: "https://account.test", accountServiceTestMode: true },
     () => Date.now(),
     { isRejection: () => false },
+    createClaims(),
   )
 }
+
+/** The account service answers a claim with `status` and `body`, and a link request with `link`. */
+const accountAnswers = (status: number, body: object, link: object = {}) =>
+  vi.stubGlobal("fetch", async (url: string | URL) =>
+    String(url).endsWith("/eligibility/link")
+      ? new Response(JSON.stringify(link), { status: 200 })
+      : new Response(JSON.stringify(body), { status }),
+  )
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe("past-user check", () => {
   it("reopens its closed modal when it ends, its error a code", async () => {
@@ -54,18 +67,36 @@ describe("past-user check", () => {
     })
   })
 
-  it("keeps a listed wallet's owner-less proof for the tab", async () => {
+  it.each([
+    [
+      "keeps a listed wallet's owner-less proof, with its address's paylink",
+      { link: `https://wallet.zk.money/link#${LINK}` },
+      "confirmed",
+      { account: OLD, ...PROOF, fragment: LINK },
+    ],
+    [
+      "keeps only the paylink, and recalls only it, for a proof spent before",
+      { link: `https://wallet.zk.money/link#${LINK}`, spent: true },
+      "linked",
+      { account: OLD, ...PROOF, fragment: LINK, spent: true },
+    ],
+    [
+      "ends as claimed, keeping nothing, for a proof spent before with no paylink",
+      { spent: true },
+      "claimed",
+      null,
+    ],
+  ] as const)("%s", async (_, answer, step, kept) => {
+    accountAnswers(200, {}, answer)
     const saved = new Map<string, string>()
     const pastUser = pastUserOf(saved, {
       sign: async () => "0x5151",
       proveForGrant: async () => ({ listed: true, ...PROOF }),
     })
     await pastUser.check(OLD, undefined)
-    expect(pastUser.current(undefined)).toEqual({ step: "confirmed", account: OLD })
-    expect(JSON.parse(saved.get("zkm.pastUserVerified") ?? "null")).toEqual({
-      account: OLD,
-      ...PROOF,
-    })
+    expect(pastUser.current(undefined)).toEqual({ step, account: OLD })
+    expect(JSON.parse(saved.get("zkm.pastUserVerified") ?? "null")).toEqual(kept)
+    expect(pastUserOf(saved).current(undefined).step).toBe(kept ? step : "connect")
   })
 
   it("ends as not found when the wallet is off the list", async () => {
@@ -77,14 +108,36 @@ describe("past-user check", () => {
     expect(saved.size).toBe(0)
   })
 
-  it("ends as claimed when a grant refuses the proof as spent", () => {
-    const saved = new Map([["zkm.pastUserVerified", JSON.stringify({ account: OLD })]])
+  it.each([
+    ["as claimed, keeping nothing, without a paylink", { account: OLD }, "claimed", undefined],
+    [
+      "on its paylink, kept for the signup's deposit, with one",
+      { account: OLD, ...PROOF, fragment: LINK, tag: "first", spent: true },
+      "linked",
+      { account: OLD, ...PROOF, fragment: LINK, spent: true },
+    ],
+  ] as const)("ends %s when a grant refuses the proof as spent", (_, verified, step, kept) => {
+    const saved = new Map([["zkm.pastUserVerified", JSON.stringify(verified)]])
     const pastUser = pastUserOf(saved)
-    expect(pastUser.current(undefined).step).toBe("confirmed")
     pastUser.claimedAtGrant()
-    expect(pastUser.state.get()).toMatchObject({ verified: undefined, open: true })
-    expect(pastUser.current(undefined).step).toBe("claimed")
-    expect(pastUserOf(saved).current(undefined).step).toBe("connect")
+    expect(pastUser.state.get()).toMatchObject({ verified: kept, open: true })
+    expect(pastUser.current(undefined).step).toBe(step)
+    expect(pastUserOf(saved).current(undefined).step).toBe(kept ? step : "connect")
+  })
+
+  it("ends as not found when the wallet is off the list and its proof fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(JSON.stringify({ error: "past_user_not_listed" }), { status: 404 }),
+    )
+    const pastUser = pastUserOf(new Map(), {
+      sign: async () => "0x5151",
+      proveForGrant: async () => {
+        throw new Error("prover crashed")
+      },
+    })
+    await pastUser.check(OLD, undefined)
+    expect(pastUser.current(undefined)).toEqual({ step: "not_found", account: OLD })
   })
 
   it("recalls an account's passed check only", () => {

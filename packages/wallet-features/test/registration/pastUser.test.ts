@@ -53,6 +53,8 @@ describe("a past user's free pick", () => {
     ["another tag after a shuffle following the grant", verified("first", true), "drawn", false],
     ["another tag after the grant", verified("first", true), "second", false],
     ["a new pick after the grant", verified("first", true), undefined, false],
+    // A proof spent before the check holds no tag: no pick is free.
+    ["a new pick for a proof spent before", verified(undefined, true), undefined, false],
   ] as const)("%s", (_, check, name, free) => {
     expect(pastUserPickFree(check, name)).toBe(free)
   })

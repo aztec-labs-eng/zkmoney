@@ -8,8 +8,18 @@ import type { ReadonlyStore } from "@obsidion/front-core/headless"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { PastUserProof } from "../flows/registration/pastUserClaim"
 
-/** `not_found` and `claimed` end a check that cannot pass with this wallet. */
-export type PastUserStep = "connect" | "sign" | "check" | "confirmed" | "not_found" | "claimed"
+/**
+ * `not_found` and `claimed` end a check that cannot pass with this wallet. `linked` ends one whose
+ * signature was spent before, but whose address still earned a paylink.
+ */
+export type PastUserStep =
+  | "connect"
+  | "sign"
+  | "check"
+  | "confirmed"
+  | "not_found"
+  | "claimed"
+  | "linked"
 
 export interface PastUserState {
   step: PastUserStep
@@ -22,7 +32,7 @@ export type PastUserEvent =
   | { type: "signed" }
   | { type: "confirmed" }
   | { type: "failed"; error: ErrorCode }
-  | { type: "ended"; step: "not_found" | "claimed" }
+  | { type: "ended"; step: "not_found" | "claimed" | "linked" }
   | { type: "reset" }
 
 const FOLLOWS = { signed: ["sign", "check"], confirmed: ["check", "confirmed"] } as const
@@ -47,13 +57,16 @@ export function pastUserReducer(state: PastUserState, event: PastUserEvent): Pas
 
 /**
  * A past user verified before any passkey: the old wallet and its owner-less proof, kept for the tab
- * until a sign-out. `tag` is the tag picked for it, and `spent` says the claim's grant spent the
- * proof on that tag.
+ * until a sign-out. `tag` is the tag picked for it. `spent` with a `tag` says the claim's grant
+ * spent the proof on that tag. `spent` with no `tag` says the proof was spent before the check, so
+ * it earns only the paylink. `fragment` is the fragment of the paylink the check handed out, which
+ * pays the signup's deposit.
  */
 export interface PastUserVerified extends PastUserProof {
   account: Hex
   tag?: string
   spent?: boolean
+  fragment?: string
 }
 
 /**
@@ -62,7 +75,7 @@ export interface PastUserVerified extends PastUserProof {
  */
 export function pastUserPickFree(verified: PastUserVerified | undefined, name?: string): boolean {
   if (!verified) return false
-  return !verified.spent || name === verified.tag
+  return !verified.spent || (name !== undefined && name === verified.tag)
 }
 
 /**
@@ -87,7 +100,10 @@ export interface PastUser {
   check(account: Hex, obsidionAccount: ObsidionAccount | undefined): Promise<void>
   /** Starts over unless a check is running or has passed. */
   reset(owner: string | undefined): void
-  /** A grant refused the owner-less proof as spent: the check ends as claimed and says so. */
+  /**
+   * A grant refused the owner-less proof as spent: the check ends on its paylink, or as claimed
+   * without one.
+   */
   claimedAtGrant(): void
 }
 
