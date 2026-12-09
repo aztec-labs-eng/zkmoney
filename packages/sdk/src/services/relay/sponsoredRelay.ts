@@ -23,7 +23,7 @@ import {
 type Simulated = Pick<ContractFunctionInteraction, "simulate">
 
 /** The slice of the RelaySponsor bindings a sponsored relay uses: its relay calls and the utilities a quote reads. */
-export type RelaySponsorContract = RelaySponsor & {
+export type RelaySponsorBindings = RelaySponsor & {
   address: AztecAddress
   methods: {
     is_subscribed: (user: AztecAddress) => Simulated
@@ -37,7 +37,7 @@ export type RelaySponsorContract = RelaySponsor & {
  * holds one relays, and a flow that holds none broadcasts.
  */
 export interface SponsoredRelay {
-  sponsor: RelaySponsorContract
+  sponsor: RelaySponsorBindings
   /** The account whose allowance pays. The tx needs its keys, so it is in the tx's scopes. */
   user: AztecAddress
   l1Client: PublicClient
@@ -59,7 +59,7 @@ export interface SentRelayRequest extends SponsoredRelayRequest {
 
 /** Whether `user` holds an allowance on the sponsor. Their first relay must ride with `subscribe`. */
 export async function isRelaySubscribed(
-  sponsor: RelaySponsorContract,
+  sponsor: RelaySponsorBindings,
   user: AztecAddress,
 ): Promise<boolean> {
   // `from: user` scopes the utility's note view to the allowance's owner.

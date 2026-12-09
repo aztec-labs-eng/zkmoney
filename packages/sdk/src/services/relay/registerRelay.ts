@@ -5,7 +5,7 @@ import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
 import type { OxideRelay } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import type { RelaySponsorContract, SponsoredRelay } from "./sponsoredRelay.js"
+import type { RelaySponsorBindings, SponsoredRelay } from "./sponsoredRelay.js"
 
 /**
  * The sponsored relay of a deployment's `relay` contracts, for requests that `user` pays for. It registers the
@@ -32,7 +32,7 @@ export async function registerSponsoredRelay(
   ])
   await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, sponsor, async () => sponsorArtifact)
   return {
-    sponsor: Contract.at(sponsor, sponsorArtifact, wallet) as unknown as RelaySponsorContract,
+    sponsor: Contract.at(sponsor, sponsorArtifact, wallet) as unknown as RelaySponsorBindings,
     user,
     l1Client,
     rollup: l1.rollupAddress.toString() as Address,
