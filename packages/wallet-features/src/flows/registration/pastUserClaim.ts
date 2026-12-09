@@ -71,6 +71,21 @@ export interface PastUserClaimDeps {
   }): Promise<PastUserListing<{ proof: Hex; publicInputs: string[] }>>
 }
 
+/** Proves the old wallet's `signature` for this account's bootstrap key. */
+async function proveForAccount(
+  signature: Hex,
+  deps: Pick<PastUserClaimDeps, "keys" | "prove">,
+): Promise<PastUserListing<PastUserProof>> {
+  const owner = deriveBootstrapKey(deps.keys.secretKey).address.toLowerCase() as Hex
+  const proven = await deps.prove({ signature, owner })
+  if (!proven.listed) return { listed: false }
+  return {
+    listed: true,
+    proof: proven.proof,
+    publicInputs: proven.publicInputs as PastUserProof["publicInputs"],
+  }
+}
+
 /**
  * Proves the old wallet's `signature` for this account's bootstrap key, fetches the old
  * address's paylink while it proves, and spends the proof for the earned schedule. Resolves `listed: false`, spending
@@ -81,13 +96,9 @@ export async function claimPastUser(
   deps: PastUserClaimDeps,
 ): Promise<PastUserClaim> {
   const read = pastUserLink(deps.accountService, signature)
-  const owner = deriveBootstrapKey(deps.keys.secretKey).address.toLowerCase() as Hex
-  const proven = await deps.prove({ signature, owner })
+  const proven = await proveForAccount(signature, deps)
   if (!proven.listed) return { listed: false }
-  const proof = {
-    proof: proven.proof,
-    publicInputs: proven.publicInputs as PastUserProof["publicInputs"],
-  }
+  const proof = { proof: proven.proof, publicInputs: proven.publicInputs }
   // The claim's answer says whether the signature was spent, so the link's `spent` is not kept.
   const linked = await read
   const fragment = linked.listed ? linked.fragment : undefined

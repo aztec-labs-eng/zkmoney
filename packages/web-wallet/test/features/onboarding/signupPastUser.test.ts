@@ -86,6 +86,18 @@ describe("a past user's own tag", () => {
   })
 })
 
+describe("a past user's pick before any tag", () => {
+  it("goes Home with the free pick, which a fresh flow there resumes", async () => {
+    const { flow, navigate, session } = await open()
+    onTestFinished(() => session.pastUser.setVerified(undefined))
+    session.pastUser.setVerified(verified)
+    await flow.pickOwnTag("first")
+    expect(navigate).toHaveBeenCalledWith("/")
+    const home = await open(undefined, "first")
+    expect(home.flow.state.get()).toMatchObject({ route: "past_user", chosenTag: "first" })
+  })
+})
+
 describe("a past user's paylink", () => {
   it.each([
     ["its own tag, spending the grant", false, 1],

@@ -12,6 +12,7 @@ import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
 import { Modal } from "../../parts/Modal"
 import { shortL1Addr } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import { ScreeningBlockedReport, ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import type { ChosenNameClaim } from "@obsidion/wallet-features/flows/registration/chooseOwnName"
 import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInput"
@@ -70,9 +71,15 @@ export function VerifyPastUserModal(props: {
   onChoose: () => void
   onKeepRandom?: () => void
   onPickInstead?: () => void
+  /** The account has its tag already: a pass earns only the paylink. */
+  registered?: boolean
 }) {
   const session = useSession()
-  const { state, owner } = usePastUserCheck(session)
+  const { state: check, owner } = usePastUserCheck(session)
+  // A registered account holds its tag already, so a pass recalled from earlier earns nothing more:
+  // it checks again for the paylink.
+  const state =
+    props.registered && check.step === "confirmed" ? { step: "connect" as const } : check
   const wallet = useL1Wallet()
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
@@ -83,17 +90,27 @@ export function VerifyPastUserModal(props: {
         l1Account: l1Account(session.page.l1Wallet),
         claim: props.claim,
         lookup: (address) => lookupPastUser(session.page.config, address),
+        registered: props.registered,
       },
       latest,
     ),
   )
   const { address, lookup, claiming, error: claimError } = useStore(flow.view)
+  // A listed address is screened before it signs, and a blocked check shows the verdict it ended on.
+  const screened = useScreenedAddress(
+    state.step === "blocked" ? state.account ?? null : lookup.kind === "found" ? address : null,
+  )
 
   const close = () => {
     pastUser.reset(owner)
     setVerifyOpen(false)
   }
   const same = (account: string | null) => account?.toLowerCase() === address.toLowerCase()
+  const verdict = screened.cleared
+    ? "cleared"
+    : screened.verdict?.status === "blocked" || screened.verdict?.status === "error"
+    ? "refused"
+    : "checking"
 
   if (state.step === "confirmed") {
     const { tag } = props
@@ -176,6 +193,30 @@ export function VerifyPastUserModal(props: {
     )
   }
 
+  if (state.step === "blocked") {
+    const reason = screened.verdict?.status === "blocked" ? screened.verdict.reason : undefined
+    return (
+      <Result
+        label={copy.blocked.title}
+        art={<Icon name="x" size={48} color="var(--accent-pink)" />}
+        body={reason?.message ?? copy.blocked.body}
+        onClose={close}
+      >
+        {state.account && <ScreeningBlockedReport address={state.account} flow="past-user" />}
+        <button
+          type="button"
+          className="zkm-btn-reset ww-verify__pill"
+          onClick={() => {
+            pastUser.reset(owner)
+            flow.type("")
+          }}
+        >
+          {copy.blocked.retry}
+        </button>
+      </Result>
+    )
+  }
+
   if (state.step === "not_found") {
     return (
       <Result
@@ -224,7 +265,7 @@ export function VerifyPastUserModal(props: {
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         {copy.title}
       </GradientText>
-      <p className="ww-verify__lede">{copy.lede}</p>
+      <p className="ww-verify__lede">{props.registered ? copy.ledeRegistered : copy.lede}</p>
       <div className="ww-verify__connect">
         <button
           type="button"
@@ -278,6 +319,7 @@ export function VerifyPastUserModal(props: {
         address={address}
         state={lookup}
         connected={same(wallet.account)}
+        verdict={verdict}
         onAddress={flow.type}
         onRetry={flow.retry}
       />
@@ -286,12 +328,22 @@ export function VerifyPastUserModal(props: {
           {errorMessage(new WalletError(state.error))}
         </p>
       )}
+      {lookup.kind === "found" && !screened.cleared && (
+        <ScreeningNotice
+          flow="past-user"
+          verdict={screened.verdict}
+          checkingCopy={copy.screening.checking}
+          blockedFallback={copy.screening.blocked}
+          errorCopy={copy.screening.unreachable}
+          onRetry={screened.rescreen}
+        />
+      )}
       {lookup.kind === "found" && (
         <div className="ww-verify__sign">
           <PrimaryGradientButton
             title={signing ? copy.signing : copy.sign}
             testId="past-user-sign"
-            isDisabled={signing}
+            isDisabled={signing || !screened.cleared}
             onClick={flow.sign}
           />
           <p className="ww-verify__note">
