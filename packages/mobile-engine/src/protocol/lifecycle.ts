@@ -1,7 +1,13 @@
 /** Leaving the app: what the app says about itself, and the page's work that iOS would pause. */
 
 /** A payment the page runs, which iOS would pause with the app. */
-export type BusyWork = "send" | "createPaylink" | "claimPaylink" | "cancelPaylink" | "withdraw"
+export type BusyWork =
+  | "send"
+  | "createPaylink"
+  | "claimPaylink"
+  | "cancelPaylink"
+  | "withdraw"
+  | "moveSavings"
 
 /**
  * The page's work that iOS would pause with the app: a payment, or the publish that a request
