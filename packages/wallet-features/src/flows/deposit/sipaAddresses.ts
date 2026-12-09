@@ -5,10 +5,15 @@
  * fresh derivation. `SipaSelfResolver` derives the address from a key only this wallet holds, and
  * the address, its slot and its owed broadcast save in one write before it is handed out; the
  * broadcasts task then proves the broadcast that tells the relayer it exists.
+ *
+ * A relay deployment (`deploymentUsesRelay`) runs a sweep as soon as it is published, so there an
+ * address is saved with no broadcast, and the scan owes one once it sees funds. Nothing is pooled,
+ * and a day's unfunded address is handed out again until someone funds it.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { getAddress, type Address } from "viem"
+import { deploymentUsesRelay } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   chainEpochDay,
@@ -27,6 +32,7 @@ import {
   broadcastJobs,
   deriveSelfSipaKey,
   findOwnSlot,
+  isUnfundedSipaDeposit,
   loadRecords,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
@@ -142,6 +148,52 @@ export function unpublishedSlots(records: readonly SipaDeposit[], account: strin
       r.broadcast.state !== "landed" &&
       r.recipientL2Address.toLowerCase() === account.toLowerCase(),
   ).length
+}
+
+const ownSlot = (r: SipaDeposit, account: string, day: number) =>
+  r.slot?.day === day && r.recipientL2Address.toLowerCase() === account.toLowerCase()
+
+/**
+ * How many of `account`'s slots of `day` no landed broadcast names. A fresh device finds an
+ * unpublished slot only within `SELF_SLOTS.lookahead` of the day's published ones, so a relay
+ * deployment, where an address is published once funded, hands out no more than that many.
+ */
+export function unbroadcastSlots(
+  records: readonly SipaDeposit[],
+  account: string,
+  day: number,
+): number {
+  return records.filter((r) => ownSlot(r, account, day) && r.broadcast?.state !== "landed").length
+}
+
+/**
+ * `account`'s youngest address of `day` on `tuple`'s deployment that nobody has funded: the one a
+ * relay deployment hands out again, so unfunded addresses never pile up past the scan's window.
+ */
+export function unfundedSlot(
+  records: readonly SipaDeposit[],
+  account: string,
+  tuple: OxideEnvTuple,
+  day: number,
+): SipaDeposit | undefined {
+  const factory = sipaFactoryOf(tuple, OxideSipaIntent.Deposit).toLowerCase()
+  return records
+    .filter((r) => {
+      const origin = r.origin
+      const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
+      return (
+        ownSlot(r, account, day) &&
+        isUnfundedSipaDeposit(r) &&
+        !/[1-9]/.test(r.heldBalance ?? "") &&
+        !r.fundingTxHash &&
+        r.broadcast?.fundedAt === undefined &&
+        r.broadcast?.state !== "proving" &&
+        r.broadcast?.state !== "sent" &&
+        origin?.sipaFactory.toLowerCase() === factory &&
+        table?.toLowerCase() === tuple.forwardingTable?.toLowerCase()
+      )
+    })
+    .sort((a, b) => a.slot!.nonce - b.slot!.nonce)[0]
 }
 
 /** How many of today's slots are already broadcast: slot k is used when its salt is among `salts`. */
@@ -261,47 +313,86 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     return selfSipaNonce(nextSipaSlot(records, keys.recipient.toString(), day, used))
   }
 
+  /** Runs `fn` once the derivation before it settled; its caller gets the outcome. */
+  const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = deriving.then(fn)
+    deriving = Promise.allSettled([run])
+    return run
+  }
+
   /**
    * Derives the account's next address and saves it with its slot and its owed broadcast, in one
    * write: from then on it is never handed out again, and its broadcast lands whatever the page does.
-   * A new slot is refused while `SELF_SLOTS.lookahead` are unpublished; a `shown` one never is.
+   * A new slot is refused while `SELF_SLOTS.lookahead` are unpublished; a `shown` one never is. On a
+   * relay deployment the address is saved alone: the scan owes its broadcast once it is funded.
    */
-  const deriveSlot = (
+  const derive = async (
     wallet: ObsidionWallet,
     tuple: OxideEnvTuple,
     keys: SipaKeys,
     owed: { kind: "deposit"; shownAt: number } | { kind: "pool"; deployment: string },
     shown?: { day: number; nonce: number },
   ): Promise<Address> => {
-    const run = deriving.then(async () => {
-      const records = await loadRecords(store.view)
-      const unpublished = unpublishedSlots(records, keys.recipient.toString(), deps.page.now())
-      if (!shown && unpublished >= SELF_SLOTS.lookahead)
-        throw new WalletError("deposit.addressesPublishing")
-      const day = shown?.day ?? (await chainEpochDay(wallet))
-      const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
-      const { address, fields } = await deriveSipa(deps.page, wallet, tuple, keys, day, nonce)
-      const slot = { day, nonce, ...(owed.kind === "pool" ? { deployment: owed.deployment } : {}) }
-      const owes = owed.kind === "pool" ? { kind: owed.kind } : owed
-      await store.applyAll([
-        [address, { type: "derived", fields: { ...fields, slot } }],
-        [
-          address,
-          {
-            type: "broadcastOwed",
-            address,
-            owed: { ...owes, source: { type: "slot" } },
-            at: deps.page.now(),
-          },
-        ],
-      ])
-      deps.wakeBroadcasts()
+    const relay = deploymentUsesRelay(tuple)
+    const account = keys.recipient.toString()
+    const records = await loadRecords(store.view)
+    if (
+      !relay &&
+      !shown &&
+      unpublishedSlots(records, account, deps.page.now()) >= SELF_SLOTS.lookahead
+    )
+      throw new WalletError("deposit.addressesPublishing")
+    const day = shown?.day ?? (await chainEpochDay(wallet))
+    if (relay && !shown && unbroadcastSlots(records, account, day) >= SELF_SLOTS.lookahead)
+      throw new WalletError("deposit.addressesPublishing")
+    const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
+    const { address, fields } = await deriveSipa(deps.page, wallet, tuple, keys, day, nonce)
+    const slot = { day, nonce, ...(owed.kind === "pool" ? { deployment: owed.deployment } : {}) }
+    const owes = owed.kind === "pool" ? { kind: owed.kind } : owed
+    const saved = [address, { type: "derived", fields: { ...fields, slot } }] as const
+    if (relay) {
+      await store.applyAll([saved])
       return getAddress(address)
-    })
-    // The next derivation waits for this one to settle; its caller gets the outcome.
-    deriving = Promise.allSettled([run])
-    return run
+    }
+    await store.applyAll([
+      saved,
+      [
+        address,
+        {
+          type: "broadcastOwed",
+          address,
+          owed: { ...owes, source: { type: "slot" } },
+          at: deps.page.now(),
+        },
+      ],
+    ])
+    deps.wakeBroadcasts()
+    return getAddress(address)
   }
+  const deriveSlot = (...args: Parameters<typeof derive>) => inTurn(() => derive(...args))
+
+  /**
+   * A relay deployment's address: the day's unfunded one again, else a fresh one, saved before it
+   * is handed out. `onDerive` hears that a fresh one is being derived.
+   */
+  const relayAddress = (
+    wallet: ObsidionWallet,
+    tuple: OxideEnvTuple,
+    keys: SipaKeys,
+    onDerive?: () => void,
+  ): Promise<{ address: Address; day: number; derived: boolean }> =>
+    inTurn(async () => {
+      const day = await chainEpochDay(wallet)
+      const account = keys.recipient.toString()
+      const again = unfundedSlot(await loadRecords(store.view), account, tuple, day)
+      if (again) {
+        await store.apply(again.sipaAddress, { type: "shown", at: deps.page.now() })
+        return { address: getAddress(again.sipaAddress), day, derived: false }
+      }
+      onDerive?.()
+      const owed = { kind: "deposit", shownAt: deps.page.now() } as const
+      return { address: await derive(wallet, tuple, keys, owed), day, derived: true }
+    })
 
   /**
    * Hands out the account's oldest pooled address, landed ones first, else a fill still proving when
@@ -335,6 +426,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {
     const tuple = await deps.page.chain.oxideTuple.read()
+    // A relay publishes nothing ahead of funds, so there is no pool to fill.
+    if (deploymentUsesRelay(tuple)) return
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
     const pooled = (await loadRecords(store.view)).filter((r) =>
@@ -397,6 +490,15 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     ): Promise<DepositAddress> {
       const tuple = await deps.page.chain.oxideTuple.read()
       const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
+      if (deploymentUsesRelay(tuple)) {
+        const [wallet, keys] = await Promise.all([
+          deps.wallet.ready(opts?.signal),
+          deps.keys.ready(opts?.signal),
+        ])
+        const handed = await relayAddress(wallet, tuple, keys, () => opts?.onStage?.("resolving"))
+        const source = handed.derived ? ({ source: "derived" } as const) : {}
+        return { address: handed.address, name, unpublished: true, ...source }
+      }
       const account = deps.identity.get().value?.address
       const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
       if (pooled) {
@@ -463,6 +565,13 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       const account = deps.identity.get().value?.address
       if (!account) return null
       const tuple = await deps.page.chain.oxideTuple.read()
+      if (deploymentUsesRelay(tuple)) {
+        // Nothing is proved for the address, so an unlocked wallet has one ready at once.
+        const [wallet, keys] = [deps.wallet.get(), deps.keys.get()]
+        if (wallet.status !== "ready" || keys.status !== "ready") return null
+        const { address, day } = await relayAddress(wallet.value, tuple, keys.value)
+        return { address, day }
+      }
       const pooled = await handOutPooled(account, tuple, maxAgeMs, false)
       wanted = Math.min(wanted ?? maxAgeMs, maxAgeMs)
       void deps.wake(pool)

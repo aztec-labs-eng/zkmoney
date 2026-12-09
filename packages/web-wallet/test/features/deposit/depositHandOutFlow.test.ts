@@ -107,6 +107,20 @@ describe("depositHandOutFlow", () => {
     expect(flow.state.get()).toMatchObject({ address: { address: ADDRESS }, running: undefined })
   })
 
+  it("holds an address no broadcast names yet as publishing, and reports no publish", async () => {
+    const platform = testPlatform()
+    const event = vi.spyOn(platform.telemetry, "event")
+    const { source, pending } = fakeSource()
+    const { flow } = open(source, [], false, platform)
+    const ask = flow.handOut()
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    pending[0]!.resolve({ address: ADDRESS, name: "alice", unpublished: true })
+
+    expect(await ask).toBe(true)
+    expect(flow.state.get().address).toMatchObject({ address: ADDRESS, publishing: true })
+    expect(event.mock.calls.map(([name]) => name)).not.toContain("address_published")
+  })
+
   it("reports a failed derivation once, and derives again on the next ask", async () => {
     const { source, pending } = fakeSource()
     const { flow } = open(source)

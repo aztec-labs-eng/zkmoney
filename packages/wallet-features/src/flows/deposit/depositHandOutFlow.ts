@@ -81,8 +81,8 @@ export function openDepositHandOutFlow(
           cached: next.source !== "derived",
           fresh: false,
         })
-      const { address, name, publish, source } = next
-      set({ address: { address, name, source, publishing: !!publish } })
+      const { address, name, publish, source, unpublished } = next
+      set({ address: { address, name, source, publishing: !!publish || !!unpublished } })
       const publishLap = lapTimer(now)
       // The ledger keeps it owed whatever this reports; the status row shows where it stands.
       void publish?.().then(
