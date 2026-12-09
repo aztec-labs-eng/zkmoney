@@ -388,7 +388,15 @@ export function withdrawalStepper(
     if (record.phase === "finalizing_l1") {
       const withdrawalId = record.withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
-      if (!spent) return
+      if (!spent) {
+        if (record.unspentAt === undefined)
+          await patch(l2TxHash, {
+            phase: record.phase,
+            unspentAt: now(),
+            reorgEpoch: record.reorgEpoch,
+          })
+        return
+      }
       // The release tx. The search starts at the burn's time, unless a rebuild stamped its own
       // clock there: a release before that would be missed, so the reader's own look-back stands.
       // A release outside the window never blocks `done`. Through an executor a failed read

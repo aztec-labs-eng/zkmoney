@@ -341,6 +341,10 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
+      expect(
+        (await store.get("w1"))?.unspentAt,
+        "a spent burn is never read unspent",
+      ).toBeUndefined()
       await tracker.syncOnce()
 
       expect(reader.recoveryIn).toHaveBeenCalledWith(L1TX, executor, WID_1)
@@ -680,7 +684,7 @@ describe("withdrawal tracker (chain-watching)", () => {
       ).toBe(true)
     })
 
-    it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed, its delay timed from its first pass", async () => {
+    it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed, its delay and its unspent read timed from its first pass", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
       await store.apply("w1", {
@@ -695,16 +699,22 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
 
       const reader = makeReader({ isSpent: vi.fn(async () => false) })
+      let clock = 1_000
       const tracker = stepper({
         store,
         node: makeNode(TxStatus.PROVEN),
         finalizationReader: reader,
+        now: () => (clock += 1_000),
       })
 
       expect((await store.get("w1"))?.phaseEnteredAt).toBeUndefined()
-      for (let i = 0; i < 5; i++) await tracker.syncOnce()
+      await tracker.syncOnce()
+      const firstRead = (await store.get("w1"))?.unspentAt
+      expect(firstRead).toBeGreaterThan(0)
+      for (let i = 0; i < 4; i++) await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
       expect((await store.get("w1"))?.phaseEnteredAt).toBeGreaterThan(0)
+      expect((await store.get("w1"))?.unspentAt, "stamped once").toBe(firstRead)
       expect(reader.isSpent).toHaveBeenCalled()
     })
   })

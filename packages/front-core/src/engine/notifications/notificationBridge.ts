@@ -70,13 +70,6 @@ const UNRELEASED: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "finalizing_l1",
 ])
 
-/**
- * How long a rebuilt withdrawal holds `finalizing_l1` before it shows live. The tracker saves that
- * phase before it reads L1, so an already released burn passes through it within one pass; the
- * bound is a guess at how long that pass takes, and on the bell's 30 s clock it lasts 30 to 60 s.
- */
-const REBUILT_RELEASING_HOLD_MS = 30_000
-
 export type BridgeTarget =
   | { type: "bridge.txDetail"; bridgeKind: "deposit"; sourceId: string }
   | { type: "bridge.txDetail"; bridgeKind: "withdrawal"; sourceId: string; l2TxHash?: string }
@@ -184,18 +177,16 @@ function terminalPhase(item: BridgeActivityItem): "done" | "failed" | null {
 
 /**
  * Whether a withdrawal rebuilt from the chain, such as one another device made, shows live before
- * its release. The tracker must have passed it, and its burn must have mined within the bell's
- * window from a block time the rescan read. A fresh device's rescan then shows no live row for an
- * old burn's release, nor for a released one the tracker walks to `done` at once. A burn the bell
- * already shows at `awaiting_proven` also drops out for the hold when its proof lands.
+ * its release. The tracker must have passed it, its burn must have mined within the bell's window
+ * from a block time the rescan read, and in `finalizing_l1` L1 must have read it unspent. A fresh
+ * device's rescan then shows no live row for an old burn's release, nor for a released one, even
+ * when its release lookup fails. A burn the bell already shows at `awaiting_proven` drops out
+ * when its proof lands, until L1 reads it unspent.
  */
 function rebuiltLive(record: WithdrawalRecord, now: number): boolean {
   if (record.phase === "l2_mined") return false
   if (record.startTimeEstimated || now - record.startTime > NOTIFICATION_WINDOW_MS) return false
-  if (record.phase !== "finalizing_l1") return true
-  return (
-    record.phaseEnteredAt !== undefined && now - record.phaseEnteredAt >= REBUILT_RELEASING_HOLD_MS
-  )
+  return record.phase !== "finalizing_l1" || record.unspentAt !== undefined
 }
 
 /**

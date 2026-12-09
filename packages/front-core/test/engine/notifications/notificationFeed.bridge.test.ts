@@ -76,9 +76,16 @@ describe("bridge entries", () => {
   it.each<[string, Partial<WithdrawalRecord>, string[]]>([
     ["before the tracker's first pass", { phase: "l2_mined" }, []],
     ["awaiting its proof, burned an hour ago", { phase: "awaiting_proven" }, ["inflight"]],
-    ["releasing for 30 s", { phase: "finalizing_l1", phaseEnteredAt: NOW - 30_000 }, ["inflight"]],
-    ["releasing for 10 s", { phase: "finalizing_l1", phaseEnteredAt: NOW - 10_000 }, []],
-    ["releasing since an unknown time", { phase: "finalizing_l1" }, []],
+    [
+      "releasing, isSpent read false",
+      { phase: "finalizing_l1", unspentAt: NOW - 1_000 },
+      ["inflight"],
+    ],
+    [
+      "releasing for a minute, isSpent read true and the release lookup failed",
+      { phase: "finalizing_l1", phaseEnteredAt: NOW - 60_000 },
+      [],
+    ],
     [
       "awaiting its proof, burned over a day ago",
       { phase: "awaiting_proven", startTime: NOW - 25 * HOUR },
