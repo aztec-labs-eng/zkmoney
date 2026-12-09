@@ -42,7 +42,7 @@ On 2026-11-26, an emulator on a Mac mini measured it. The emulator ran Android 1
 | A Poseidon2 hash of 4 fields, 20,000 runs | 33 to 35 µs | 31 µs |
 | The renderer's peak memory after a proof | 1.40 GB | 1.39 GB |
 
-The isolated page also runs 4 more workers while it is open: SQLite starts an OPFS helper for 2 of its VFSes in each store's worker. The stores still use the SAH pool VFS, so their data stays where it was. On the image's own WebView 149, the isolated build stayed on one thread, booted its wallet and made the same proof in 11.9 s. With isolation but without the service worker client, bb.js's thread workers failed to load, and its proof had not ended after 90 seconds.
+In that run, the isolated page also ran 4 more workers while it was open: SQLite started an OPFS helper for 2 of its VFSes in each store's worker. The stores use the SAH pool VFS, so those helpers did nothing, and on 2026-12-09 they made each store's open 0.2 to 0.6 s slower on the same emulator with WebView 161. So the page's build leaves out the helper's script (`vite.config.ts`), and SQLite skips those VFSes, as it does on a page without shared memory. On the image's own WebView 149, the isolated build stayed on one thread, booted its wallet and made the same proof in 11.9 s. With isolation but without the service worker client, bb.js's thread workers failed to load, and its proof had not ended after 90 seconds.
 
 Théo's Pixel 7a has Android System WebView 157.0.8103.50, so it supports the allowlist. Nothing ran on it.
 

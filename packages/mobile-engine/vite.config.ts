@@ -31,13 +31,16 @@ const shimResolveFix: Plugin = {
   },
 }
 
-// sqlite3mc finds its wasm and its OPFS worker at run time, as `assets/<file>` beside its own
-// chunk, so the bundler never sees them.
+// sqlite3mc finds its wasm at run time, as `assets/sqlite3.wasm` beside its own chunk, so the
+// bundler never sees it. The build leaves out the async proxy worker of SQLite's own OPFS VFSes.
+// The stores use the SAH pool VFS, and in a page with shared memory SQLite would start that worker
+// for two VFSes in each store's worker, which slowed each store's open on Android by 0.2 to 0.6 s.
+// Without the script, SQLite skips those VFSes, as it does in a page without shared memory.
 const sqliteRuntimeAssets: Plugin = {
   name: "sqlite-runtime-assets",
   apply: "build",
   generateBundle() {
-    for (const file of ["sqlite3.wasm", "sqlite3-opfs-async-proxy.js"]) {
+    for (const file of ["sqlite3.wasm"]) {
       this.emitFile({
         type: "asset",
         fileName: `assets/${file}`,
