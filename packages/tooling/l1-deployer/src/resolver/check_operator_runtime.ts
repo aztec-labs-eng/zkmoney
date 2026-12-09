@@ -2,10 +2,13 @@ import { readFileSync } from 'node:fs';
 
 import { parseJson, record, requireValue, stringField } from '../lib/commands.js';
 
-async function publicHealth(url: string): Promise<void> {
+async function publicHealth(url: string, redirect?: RequestRedirect): Promise<void> {
   for (let attempt = 0; attempt < 12; attempt++) {
     try {
-      const response = await fetch(new URL('/health', url), { signal: AbortSignal.timeout(10_000) });
+      const response = await fetch(new URL('/health', url), {
+        signal: AbortSignal.timeout(10_000),
+        ...(redirect ? { redirect } : {}),
+      });
       if (response.ok) {
         const body = record(await response.json(), 'gateway health response');
         requireValue(body.status === 'ok', 'gateway health response is not ready');
@@ -24,11 +27,12 @@ async function publicHealth(url: string): Promise<void> {
 export async function checkOperatorRuntime(
   runtime: Record<string, unknown>,
   mode: 'static' | 'live',
+  redirect?: RequestRedirect,
 ): Promise<Record<string, unknown>> {
   const publicUrl = stringField(runtime.public_url, 'public gateway URL');
   const observed = { publicUrl, live: mode === 'live' };
   if (mode === 'static') return observed;
-  await publicHealth(publicUrl);
+  await publicHealth(publicUrl, redirect);
   console.error('Gateway health passed.');
   return observed;
 }

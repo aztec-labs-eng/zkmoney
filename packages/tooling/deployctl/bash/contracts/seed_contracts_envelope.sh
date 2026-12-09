@@ -34,8 +34,12 @@ prior_portal="$(jq -r '.oxide.portal // empty' <<< "${entry}")"
 claim_fpc="$(jq -r '.contracts.claimFpc | select(.meta.policyManifest != null) | .address // empty' <<< "${entry}")"
 MANIFEST_URL="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset}"
 PORTAL_PIN="${OXIDE_PORTAL:?seed-envelope: OXIDE_PORTAL unset}"
-manifest="$(curl -fsSL "${MANIFEST_URL}")" ||
-  { echo "seed-envelope: cannot read ${MANIFEST_URL}" >&2; exit 1; }
+if [ -n "${PLAYGROUND_APP_MANIFEST_SHA256:-}" ]; then
+  manifest="$(read_pinned_app_manifest "${MANIFEST_URL}")"
+else
+  manifest="$(curl -fsSL "${MANIFEST_URL}")" ||
+    { echo "seed-envelope: cannot read ${MANIFEST_URL}" >&2; exit 1; }
+fi
 manifest_entries="$(printf '%s' "${manifest}" | oxide_manifest_entries)" ||
   { echo "seed-envelope: ${MANIFEST_URL} is not a valid oxide manifest" >&2; exit 1; }
 

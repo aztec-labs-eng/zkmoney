@@ -13,6 +13,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../../../../.." && pwd)"
 MANIFEST_CLI="${REPO_ROOT}/packages/core/dist/oxide/manifestEntriesCli.js"
+source "${HERE}/../lib/target_common.sh"
 url="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset}"
 portal="${OXIDE_PORTAL:?OXIDE_PORTAL unset}"
 
@@ -35,18 +36,31 @@ require_factory() { # <json value> <scope for the message>
       "${url}" "$2" "${got:0:60}" >&2
     exit 1
   fi
+  if [ -n "${PLAYGROUND_APP_MANIFEST_SHA256:-}" ] &&
+    [ "${factory,,}" != "${PLAYGROUND_APP_ACCOUNT_FACTORY:?App account factory pin unset}" ]; then
+    echo "playground app manifest accountFactory differs from the publication pin" >&2
+    exit 1
+  fi
   echo "oxide manifest accountFactory: ${factory} ($2)"
 }
 
 # One entry per portal: a schema 4 deployment, or a schema 5 bridge carrying its deployment's fields.
-manifest="$(curl -fsSL "${url}")"
 parse_error="$(mktemp)"
+trap 'rm -f "${parse_error}"' EXIT
+if [ -n "${PLAYGROUND_APP_MANIFEST_SHA256:-}" ]; then
+  manifest="$(read_pinned_app_manifest "${url}")"
+  jq -e --arg portal "${portal}" '
+    .schemaVersion == "5" and (.deployments | length) == 1 and
+    ([.deployments[0].bridges[] | select(.key == "dai" and (.portal | ascii_downcase) == $portal)] | length) == 1
+  ' <<< "${manifest}" >/dev/null ||
+    { echo "playground app revision does not identify its DAI Portal" >&2; exit 1; }
+else
+  manifest="$(curl -fsSL "${url}")"
+fi
 if ! entries="$(printf '%s' "${manifest}" | node "${MANIFEST_CLI}" 2>"${parse_error}")"; then
   echo "oxide manifest ${url} is invalid: $(cat "${parse_error}")" >&2
-  rm -f "${parse_error}"
   exit 1
 fi
-rm -f "${parse_error}"
 entry="$(jq -c --arg p "${portal}" \
   'first(.[] | select((.portal // "" | ascii_downcase) == ($p | ascii_downcase))) // empty' <<< "${entries}")"
 [ -n "${entry}" ] || {

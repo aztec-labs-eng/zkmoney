@@ -37,6 +37,8 @@ jq -se '
     and (.oxide.manifestUrl | type == "string" and length > 0)
     and (.oxide.portal | type == "string" and test("^0x[0-9a-fA-F]{40}\\z"))
     and (.oxide.timestamp | type == "string" and length > 0)
+    and ((.oxide.manifestSha256 // null) == null
+         or (.oxide.manifestSha256 | type == "string" and test("^[0-9a-f]{64}\\z")))
     and ((.oxide.gitSha // null) == null
          or (.oxide.gitSha | type == "string" and test("^[0-9a-f]{40}\\z")))
     and (.contracts | type == "object" and length > 0)
@@ -50,11 +52,13 @@ jq -se '
 # The envelope must describe THIS deployment, and the oxide entry it pins is the one the
 # deploy actually read — not a separately configured expectation nobody compared to anything.
 drift="$(jq -rs --arg n "${NETWORK}" --arg s "${SLOT}" --arg sha "${SHA}" \
-  --arg url "${OXIDE_MANIFEST}" --arg portal "${OXIDE_PORTAL_VAL}" '.[0] |
+  --arg url "${OXIDE_MANIFEST}" --arg portal "${OXIDE_PORTAL_VAL}" \
+  --arg digest "${PLAYGROUND_APP_MANIFEST_SHA256:-}" '.[0] |
   [ if .network != $n then "network \(.network) != \($n)" else empty end,
     if .slot != $s then "slot \(.slot) != \($s)" else empty end,
     if .gitSha != $sha then "gitSha \(.gitSha) != \($sha)" else empty end,
     if .oxide.manifestUrl != $url then "oxide.manifestUrl \(.oxide.manifestUrl) != \($url)" else empty end,
+    if (.oxide.manifestSha256 // "") != $digest then "oxide manifest SHA-256 differs from the publication pin" else empty end,
     if (.oxide.portal | ascii_downcase) != ($portal | ascii_downcase) then "oxide.portal \(.oxide.portal) != \($portal)" else empty end
   ] | join("; ")' "${SLICE_FILE}")"
 [ -z "${drift}" ] ||
@@ -70,8 +74,12 @@ extra_assets="$(jq -c '.assets // []' "${TARGET_FILE}")"
 holding_keys="$(jq -c '{portals, holdings, holdingCopy} | with_entries(select(.value != null))' \
   "${TARGET_FILE}")"
 if [ "${extra_assets}" != "[]" ] || [ "${holding_keys}" != "{}" ]; then
-  oxide_doc="$(curl -fsS --max-time 30 "${OXIDE_MANIFEST}")" ||
-    { echo "cannot read ${OXIDE_MANIFEST} to pin ${TARGET}'s assets and holdings" >&2; exit 1; }
+  if [ -n "${PLAYGROUND_APP_MANIFEST_SHA256:-}" ]; then
+    oxide_doc="$(read_pinned_app_manifest "${OXIDE_MANIFEST}")"
+  else
+    oxide_doc="$(curl -fsS --max-time 30 "${OXIDE_MANIFEST}")" ||
+      { echo "cannot read ${OXIDE_MANIFEST} to pin ${TARGET}'s assets and holdings" >&2; exit 1; }
+  fi
   oxide_entries="$(printf '%s' "${oxide_doc}" | oxide_manifest_entries)" ||
     { echo "${OXIDE_MANIFEST} is not a valid oxide manifest" >&2; exit 1; }
   # This read must still hold the DAI entry the contracts deploy read: a republish since then

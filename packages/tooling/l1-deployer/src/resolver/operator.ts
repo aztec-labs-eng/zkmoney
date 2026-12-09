@@ -5,6 +5,7 @@ import {
   ContractFunctionRevertedError,
   type Address,
   type Hex,
+  type PublicClient,
   createPublicClient,
   createWalletClient,
   http,
@@ -21,6 +22,8 @@ import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { resolve } from '../lib/aws_param_helpers.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment, requireSameL2 } from '../lib/environment.js';
+import { l1Rpc } from '../lib/l2.js';
+import { playgroundPeriphery } from '../lib/periphery_context.js';
 import { peripheryStateKey } from '../lib/targets.js';
 import {
   type CatalogRef,
@@ -57,6 +60,8 @@ import {
   resolverPins,
 } from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
+import { planOperatorRegistration } from './operator_registration.js';
+import { playgroundResolverRuntime } from './playground_runtime.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
 type Json = Record<string, unknown>;
@@ -194,7 +199,11 @@ export function prepareOperator(args: string[]): void {
   };
   const resolved = resolveOperator(store, refs.accounts, refs.nameCore, refs.forwardingTable, refs.channel);
   const { forwardingTable, nameCore, accounts } = resolved;
-  const operator = resolverOperator(environment);
+  const playground = playgroundPeriphery(environment);
+  requireValue(!playground || !runtimeOnly, 'playground runtime revisions are recorded with the app candidate');
+  const operator = playground
+    ? stringField(process.env.PLAYGROUND_RESOLVER_OPERATOR_ADDRESS, 'playground resolver operator address', address)
+    : resolverOperator(environment);
   const current = readCurrent(store, operatorUnit, id);
   // A runtime update changes the image or runtime of a deployed operator; its entry stays.
   requireValue(!runtimeOnly || current, 'a runtime update needs a deployed operator');
@@ -289,14 +298,25 @@ function isMissingOperator(error: unknown, operator: Address): boolean {
   );
 }
 
-function sameEntry(a: OperatorEntry, b: OperatorEntry): boolean {
-  return (
-    a.publicKey.x === b.publicKey.x &&
-    a.publicKey.y === b.publicKey.y &&
-    a.l2Address.toLowerCase() === b.l2Address.toLowerCase() &&
-    a.url === b.url &&
-    a.forwardingTable.toLowerCase() === b.forwardingTable.toLowerCase()
-  );
+export async function readOperatorEntry(
+  client: Pick<PublicClient, 'readContract'>,
+  metadata: Address,
+  operator: Address,
+  blockNumber?: bigint,
+): Promise<OperatorEntry> {
+  const live = await client.readContract({
+    address: metadata,
+    abi: metadataAbi,
+    functionName: 'getResolverOperator',
+    args: [operator],
+    ...(blockNumber === undefined ? {} : { blockNumber }),
+  });
+  return {
+    publicKey: { x: live.publicKey.x.toString(), y: live.publicKey.y.toString() },
+    l2Address: live.l2Address.toLowerCase(),
+    url: live.url,
+    forwardingTable: live.oxidePortal.toLowerCase(),
+  };
 }
 
 function terraformOutputs(file: string): Json {
@@ -329,7 +349,8 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     parseRevisionRef(selection.forwardingTable, environment, 'forwardingTable').ref,
     parseRevisionRef(selection.channel, environment, 'channel').ref,
   );
-  const runtime = terraformOutputs(path.join(directory, 'resolver-runtime.json'));
+  const playground = playgroundPeriphery(environment);
+  const runtime = playground ? playgroundResolverRuntime(playground) : terraformOutputs(path.join(directory, 'resolver-runtime.json'));
   const account = readJson(path.join(directory, 'operator-account.json'), 'operator L2 account');
   const target: OperatorEntry = {
     publicKey: circuitPublicKey(),
@@ -338,34 +359,27 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     forwardingTable: resolved.forwardingTable.table.toLowerCase(),
   };
   const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+  const rpc = playground ? l1Rpc(environment) : stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
-  const read = async (blockNumber?: bigint): Promise<OperatorEntry> => {
-    let live;
+  if (playground) {
+    requireValue(runtime.operator_address === operator && runtime.name_registry_address === resolved.accounts.contracts.nameRegistry.toLowerCase() &&
+      runtime.resolver_address === resolved.nameCore.contracts.resolver.toLowerCase(),
+      'prepared operator does not match the intended playground runtime');
+    requireValue(await client.getChainId() === playground.source.chain.chainId, 'resolver operator is not on Sepolia');
+  }
+  const read = async (blockNumber?: bigint): Promise<OperatorEntry | undefined> => {
     try {
-      live = await client.readContract({
-        address: metadata,
-        abi: metadataAbi,
-        functionName: 'getResolverOperator',
-        args: [operator],
-        ...(blockNumber === undefined ? {} : { blockNumber }),
-      });
+      return await readOperatorEntry(client, metadata, operator, blockNumber);
     } catch (error) {
-      if (isMissingOperator(error, operator)) return emptyEntry;
+      if (isMissingOperator(error, operator)) return undefined;
       throw error;
     }
-    return {
-      publicKey: { x: live.publicKey.x.toString(), y: live.publicKey.y.toString() },
-      l2Address: live.l2Address.toLowerCase(),
-      url: live.url,
-      forwardingTable: live.oxidePortal.toLowerCase(),
-    };
   };
   const live = await read();
   let txHash: string | null = null;
-  if (!sameEntry(live, target)) {
-    console.error(`Replacing the operator entry ${JSON.stringify(live)}`);
+  if (planOperatorRegistration(live, target, playground ? 'playground' : 'permanent') !== 'unchanged') {
+    console.error(`Replacing the operator entry ${JSON.stringify(live ?? emptyEntry)}`);
     const account = privateKeyToAccount(
       stringField(process.env.OPERATOR_PRIVATE_KEY, 'OPERATOR_PRIVATE_KEY', bytes32) as Hex,
     );
@@ -395,9 +409,10 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     const receipt = await waitForReceipt(client, hash);
     requireValue(receipt.status === 'success', `setResolverOperator failed: ${hash}`);
     txHash = hash;
-    requireValue(sameEntry(await read(receipt.blockNumber), target), 'the operator entry did not update');
+    requireValue(planOperatorRegistration(await read(receipt.blockNumber), target, 'permanent') === 'unchanged',
+      'the operator entry did not update');
   }
-  writeJson(path.join(directory, 'operator-entry.json'), { entry: target, txHash, previous: live });
+  writeJson(path.join(directory, 'operator-entry.json'), { entry: target, txHash, previous: live ?? emptyEntry });
   console.log(JSON.stringify({ entry: target, txHash }, null, 2));
 }
 

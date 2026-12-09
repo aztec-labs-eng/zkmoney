@@ -7,7 +7,7 @@ import { parseJson, record, requireValue, run, stringField } from '../lib/comman
 import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { type DeploymentType, type Entry, entryUnit, hasChannel, isApp, upgradeEntry } from './compose_deployment.js';
+import { type AppEntry, type DeploymentType, type Entry, entryUnit, hasChannel, isApp, upgradeEntry } from './compose_deployment.js';
 import { deletedEntryValues } from './entry_diff.js';
 
 // Every public file of zk.money's app manifest is written here, and nothing else writes one. Category files label new
@@ -203,7 +203,7 @@ export function readPublic(bucket: string, key: string, region: string, file: st
 }
 
 // Puts `file` at `key` only if nobody changed the object since `previous` was read, or only if there is none.
-function putPublic(bucket: string, key: string, region: string, file: string, previous: PublicObject | undefined): void {
+function putPublic(bucket: string, key: string, region: string, file: string, previous: PublicObject | undefined, immutable = false): void {
   const checksum = createHash('sha256').update(readFileSync(file)).digest('base64');
   run('aws', [
     's3api',
@@ -217,7 +217,7 @@ function putPublic(bucket: string, key: string, region: string, file: string, pr
     '--content-type',
     'application/json',
     '--cache-control',
-    'no-cache, max-age=0',
+    immutable ? 'public, max-age=31536000, immutable' : 'no-cache, max-age=0',
     '--checksum-sha256',
     checksum,
     ...(previous ? ['--if-match', previous.etag] : ['--if-none-match', '*']),
@@ -225,6 +225,35 @@ function putPublic(bucket: string, key: string, region: string, file: string, pr
     region,
     '--no-cli-pager',
   ]);
+}
+
+export function publicRevisionBytes(entry: AppEntry, majorVersion: string): Buffer {
+  const empty: PublicReleases = { schemaVersion: '5', deployments: [] };
+  const { releases } = upsertRelease(empty, entry, majorVersion, 'patch');
+  return Buffer.from(`${JSON.stringify(releases, null, 2)}\n`);
+}
+
+export function writePublicRevision(bucket: string, prefix: string, region: string, bytes: Buffer): string {
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const key = `${prefix}/revisions/${digest}.json`;
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-public-revision-'));
+  try {
+    const readback = path.join(temporary, 'readback');
+    if (!readPublic(bucket, key, region, readback)) {
+      const file = path.join(temporary, 'revision');
+      writeFileSync(file, bytes, { mode: 0o600 });
+      try {
+        putPublic(bucket, key, region, file, undefined, true);
+      } catch (error) {
+        if (!(error instanceof Error) || !/PreconditionFailed|412/.test(error.message)) throw error;
+      }
+      requireValue(readPublic(bucket, key, region, readback), 'immutable revision was not stored');
+    }
+    requireValue(readFileSync(readback).equals(bytes), 'immutable revision bytes differ');
+    return key;
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
 }
 
 export function writePublic(
@@ -260,6 +289,7 @@ export function publishDeploymentManifest(args: string[]): void {
   requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
   parseUnitId('entry', deploymentId);
   const site = deployEnvironment();
+  requireValue(!site.name.startsWith('plyg-'), 'playgrounds publish candidates with compose_deployment candidate');
   requireValue(environment === site.name, 'release environment differs from TARGET_ENVIRONMENT');
   const currentEntry = readCurrent(s3Store(recordsBucket, environment), entryUnit, deploymentId);
   requireValue(currentEntry, `${deploymentId} has no composed entry`);

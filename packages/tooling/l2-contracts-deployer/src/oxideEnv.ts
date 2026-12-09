@@ -10,6 +10,7 @@
  * resolved. The pin must be its deployment's fee-token bridge, where names register and ClaimFPC's
  * rails point.
  */
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import type { Network } from "@obsidion/core/constants"
 import { feeTokenBridge, pinnedOxideDeployment } from "@obsidion/core/oxide"
@@ -19,6 +20,7 @@ export interface OxideTupleForDeploy {
   tuple: OxideEnvTuple
   /** Where the manifest was read from. */
   manifestUrl: string
+  manifestSha256?: string
 }
 
 export async function loadOxideTupleForDeploy(network: Network): Promise<OxideTupleForDeploy> {
@@ -29,19 +31,41 @@ export async function loadOxideTupleForDeploy(network: Network): Promise<OxideTu
       `no oxide manifest pointer for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_PORTAL`,
     )
   }
-  const { deployment, pinned } = pinnedOxideDeployment(await readManifest(manifestUrl), { portal })
+  const { manifest, manifestSha256 } = await readManifest(
+    manifestUrl,
+    process.env.PLAYGROUND_APP_MANIFEST_SHA256,
+  )
+  const { deployment, pinned } = pinnedOxideDeployment(manifest, { portal })
   const feeBridge = feeTokenBridge(deployment)
   if (feeBridge && feeBridge.portal.toLowerCase() !== pinned.portal.toLowerCase()) {
     throw new Error(
       `OXIDE_PORTAL ${pinned.portal} is not the fee-token bridge of deployment ${deployment.label}; pin ${feeBridge.portal}`,
     )
   }
-  return { tuple: pinned.tuple, manifestUrl }
+  return { tuple: pinned.tuple, manifestUrl, ...(manifestSha256 ? { manifestSha256 } : {}) }
 }
 
-async function readManifest(pointer: string): Promise<unknown> {
-  if (!/^https?:\/\//.test(pointer)) return JSON.parse(readFileSync(pointer, "utf8"))
-  const response = await fetch(pointer)
+async function readManifest(
+  pointer: string,
+  expectedSha256?: string,
+): Promise<{ manifest: unknown; manifestSha256?: string }> {
+  if (
+    expectedSha256 !== undefined &&
+    (!/^[a-f0-9]{64}$/.test(expectedSha256) || !pointer.startsWith("https://"))
+  ) {
+    throw new Error("playground app manifest pin requires HTTPS and a SHA-256 digest")
+  }
+  if (!/^https?:\/\//.test(pointer)) return { manifest: JSON.parse(readFileSync(pointer, "utf8")) }
+  const response =
+    expectedSha256 === undefined
+      ? await fetch(pointer)
+      : await fetch(pointer, { redirect: "error", signal: AbortSignal.timeout(30_000) })
   if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${pointer})`)
-  return response.json()
+  if (expectedSha256 === undefined) return { manifest: await response.json() }
+  const bytes = Buffer.from(await response.arrayBuffer())
+  const manifestSha256 = createHash("sha256").update(bytes).digest("hex")
+  if (manifestSha256 !== expectedSha256) {
+    throw new Error("playground app manifest bytes differ from the publication pin")
+  }
+  return { manifest: JSON.parse(bytes.toString("utf8")), manifestSha256 }
 }

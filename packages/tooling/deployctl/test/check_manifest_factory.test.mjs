@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -126,4 +127,25 @@ test("refuses any duplicate portal or label in the document before selecting the
   const l = run(sameLabel, { OXIDE_PORTAL: PORTAL })
   assert.equal(l.status, 1)
   assert.match(l.stderr, /share label v1/)
+})
+
+test("playground factory gate requires the pinned bytes, DAI Portal, and account factory", () => {
+  const doc = v5()
+  const sha256 = createHash("sha256").update(JSON.stringify(doc)).digest("hex")
+  const env = {
+    OXIDE_PORTAL: PORTAL.toLowerCase(),
+    PLAYGROUND_APP_MANIFEST_SHA256: sha256,
+    PLAYGROUND_APP_ACCOUNT_FACTORY: FACTORY,
+  }
+  const good = run(doc, env)
+  assert.equal(good.status, 0, good.stderr)
+  for (const [input, overrides, message] of [
+    [v5("0x" + "2".repeat(40)), {}, /bytes differ/],
+    [doc, { OXIDE_PORTAL: OTHER_PORTAL }, /does not identify its DAI Portal/],
+    [doc, { PLAYGROUND_APP_ACCOUNT_FACTORY: "0x" + "2".repeat(40) }, /accountFactory differs/],
+  ]) {
+    const result = run(input, { ...env, ...overrides })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, message)
+  }
 })

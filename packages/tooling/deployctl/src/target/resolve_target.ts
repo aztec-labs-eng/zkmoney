@@ -10,6 +10,14 @@ type Values = Record<string, string | undefined>
 
 type Relayer = "shared" | "dedicated"
 
+type PlaygroundWalletInput = {
+  scope: string
+  manifestUrl: string
+  sha256: string
+  portal: string
+  accountFactory: string
+}
+
 type PlaygroundTemplate = {
   domain: string
   network: string
@@ -29,6 +37,26 @@ type PlaygroundTemplate = {
 
 function readPlaygroundTemplate(root: string): PlaygroundTemplate {
   return JSON.parse(readFileSync(join(root, "targets/playground.json"), "utf8"))
+}
+
+function readPlaygroundWalletInput(
+  file: string,
+  target: ReturnType<typeof playgroundDestination>,
+): PlaygroundWalletInput {
+  const input = JSON.parse(readFileSync(file, "utf8")) as PlaygroundWalletInput
+  const address = /^0x(?!0{40}$)[a-f0-9]{40}$/
+  if (
+    !input ||
+    input.scope !== target.profilePrefix ||
+    target.generation !== "v6" ||
+    !/^[0-9a-f]{64}$/.test(input.sha256) ||
+    input.manifestUrl !==
+      `https://cdn.${target.domain}/manifest/v6/${target.profilePrefix}/apps/revisions/${input.sha256}.json` ||
+    !address.test(input.portal) ||
+    !address.test(input.accountFactory)
+  )
+    throw new Error("Wallet input must pin this playground's immutable app manifest and DAI Portal")
+  return input
 }
 
 function playgroundDeployment(selection: string): string {
@@ -124,8 +152,11 @@ export function resolveTarget(
     generation,
     env,
   )
+  const walletInput = env.PLAYGROUND_WALLET_INPUT
+    ? readPlaygroundWalletInput(env.PLAYGROUND_WALLET_INPUT, target)
+    : undefined
   const portal = env.OXIDE_PORTAL?.toLowerCase() || undefined
-  if (portal && !/^0x(?!0{40}$)[a-fA-F0-9]{40}$/.test(portal))
+  if (!walletInput && portal && !/^0x(?!0{40}$)[a-fA-F0-9]{40}$/.test(portal))
     throw new Error("Invalid Oxide Portal")
   return {
     ...target,
@@ -134,7 +165,12 @@ export function resolveTarget(
       env.V5_ARCHIVE_NODE_URL || env.PLYG_V5_ARCHIVE_NODE_URL,
       "v5 archive node URL",
     ),
-    oxide: { manifestUrl: endpoint(env.OXIDE_MANIFEST_URL, "Oxide manifest URL"), portal },
+    oxide: walletInput
+      ? { manifestUrl: walletInput.manifestUrl, portal: walletInput.portal }
+      : { manifestUrl: endpoint(env.OXIDE_MANIFEST_URL, "Oxide manifest URL"), portal },
+    ...(walletInput
+      ? { appManifest: { sha256: walletInput.sha256, accountFactory: walletInput.accountFactory } }
+      : {}),
   }
 }
 

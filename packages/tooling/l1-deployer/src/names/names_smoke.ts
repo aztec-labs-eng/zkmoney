@@ -9,8 +9,6 @@ import {
   concatHex,
   createPublicClient,
   createWalletClient,
-  decodeAbiParameters,
-  decodeErrorResult,
   defineChain,
   encodeAbiParameters,
   encodeFunctionData,
@@ -23,15 +21,19 @@ import {
   toHex,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { namehash, packetToBytes } from 'viem/ens';
+import { namehash } from 'viem/ens';
 
 import { parseSeed } from '../bridge/parse_bridge_seed.js';
 import { noSipaBroadcasterReason } from '../composer/compose_deployment.js';
 import { readForwardingTable } from '../forwarding_table/forwarding_table.js';
 import { bytes32, l1Artifacts, parseJson, record, requireValue, stringField } from '../lib/commands.js';
+import { l1Rpc } from '../lib/l2.js';
+import { playgroundPeriphery } from '../lib/periphery_context.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseRevisionRef, s3Store, sameIdentity, sameRef } from '../lib/unit_record.js';
+import { readCcipProof } from '../resolver/ccip_proof.js';
 import { readOperator } from '../resolver/operator.js';
+import { playgroundResolverRuntime, readPlaygroundRegistration } from '../resolver/playground_runtime.js';
 import { readAccounts } from './accounts.js';
 import { nameCoreBridges, nameCoreSeed, nameCoreSipaFactories, nameCoreTableRows, readNameCore } from './name_core.js';
 import { feeTokenRow, rowFees } from './table_rows.js';
@@ -48,6 +50,7 @@ type State = {
   label?: string;
   keys?: { bootstrap: Hex; user: Hex; r1: { qx: Hex; qy: Hex } };
   units?: Record<string, CatalogRef>;
+  probeOperator?: string;
   name?: string;
   nameHash?: Hex;
   registrationSweepTx?: Hex;
@@ -93,6 +96,8 @@ export async function namesSmoke(args: string[]): Promise<void> {
     bucket && environment && accountsFile && nameCoreFile && tableFile && operatorFile && out && extra.length === 0,
     'usage: names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF FORWARDING_TABLE_REF OPERATOR_REF OUT_DIR',
   );
+  const playground = playgroundPeriphery(environment);
+  requireValue((operatorFile === '-') === Boolean(playground), 'use - as OPERATOR_REF for a playground probe');
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const stateFile = path.join(out, 'smoke-state.json');
   const state = (existsSync(stateFile) ? parseJson(readFileSync(stateFile), stateFile) : {}) as State;
@@ -102,11 +107,11 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const store = s3Store(bucket, environment);
   const ref = (file: string, kind: 'accounts' | 'nameCore' | 'forwardingTable' | 'operator') =>
     parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
-  const refs: SmokeRefs = {
+  const refs: Partial<SmokeRefs> = {
     accounts: ref(accountsFile, 'accounts'),
     nameCore: ref(nameCoreFile, 'nameCore'),
     forwardingTable: ref(tableFile, 'forwardingTable'),
-    operator: ref(operatorFile, 'operator'),
+    ...(playground ? {} : { operator: ref(operatorFile, 'operator') }),
   };
   if (state.units) {
     requireValue(
@@ -120,15 +125,32 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const accounts = readAccounts(store, refs.accounts);
   const nameCore = readNameCore(store, refs.nameCore);
   const table = readForwardingTable(store, refs.forwardingTable);
-  const operatorRecord = readOperator(store, refs.operator);
   requireValue(sameIdentity(nameCore.requires.accounts, accounts), 'name-core is bound to other accounts');
   requireValue(sameIdentity(nameCore.requires.forwardingTable, table), 'the SIPA factories of name-core pin another forwarding table');
-  requireValue(
-    sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) &&
+  const operatorRecord = playground ? undefined : readOperator(store, refs.operator);
+  let operator: string;
+  let operatorEntry;
+  if (playground) {
+    const runtime = playgroundResolverRuntime(playground);
+    operator = runtime.operator_address;
+    requireValue(!state.probeOperator || state.probeOperator === operator, 'probe state belongs to another operator');
+    operatorEntry = await readPlaygroundRegistration(playground, runtime, {
+      metadata: accounts.contracts.accountMetadataRegistry,
+      nameRegistry: accounts.contracts.nameRegistry,
+      resolver: nameCore.contracts.resolver,
+      table: table.table,
+    });
+    state.probeOperator = operator;
+    save();
+  } else {
+    requireValue(operatorRecord &&
+      sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) &&
       sameIdentity(operatorRecord.requires.accounts, accounts) &&
       sameIdentity(operatorRecord.requires.forwardingTable, table),
-    'the operator serves another name-core, other accounts or another forwarding table',
-  );
+      'the operator serves another name-core, other accounts or another forwarding table');
+    operator = operatorRecord.operator;
+    operatorEntry = operatorRecord.entry;
+  }
   // Registration settles in the fee token, so the smoke registers and deposits through the fee token's row.
   const tableRows = nameCoreTableRows(nameCore);
   const feeKey = feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
@@ -150,13 +172,13 @@ export async function namesSmoke(args: string[]): Promise<void> {
   };
   // The operator's L2 account is both the operator entry's L2 address and the test name's L2 recipient.
   const operatorL2 = stringField(
-    record(operatorRecord.watcherAccount, 'operator L2 account').account,
+    operatorRecord ? record(operatorRecord.watcherAccount, 'operator L2 account').account : operatorEntry.l2Address,
     'operator L2 account',
     bytes32,
   ) as Hex;
   requireValue(
-    operatorRecord.entry.forwardingTable.toLowerCase() === table.table.toLowerCase() &&
-      operatorRecord.entry.l2Address.toLowerCase() === operatorL2.toLowerCase(),
+    operatorEntry.forwardingTable.toLowerCase() === table.table.toLowerCase() &&
+      operatorEntry.l2Address.toLowerCase() === operatorL2.toLowerCase(),
     'the operator entry does not point at the forwarding table and the operator L2 account',
   );
   const rollupVersion = BigInt(bridge.rollupVersion);
@@ -166,7 +188,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const registrationFunding =
     BigInt(choices.registrationMin) + BigInt(choices.registrationFee) + BigInt(registrationFees.beneficiaryFee);
 
-  const rpc = env('ETH_RPC_URL');
+  const rpc = playground ? l1Rpc(environment) : env('ETH_RPC_URL');
   const chain = defineChain({
     id: bridge.l1ChainId,
     name: `chain-${bridge.l1ChainId}`,
@@ -266,7 +288,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
       l2Address: operatorL2,
       rollupVersion,
       publicKey: point(keys.user),
-      resolverOperator: operatorRecord.operator as Address,
+      resolverOperator: operator as Address,
     };
     const recordData = encodeAbiParameters(
       [
@@ -468,51 +490,12 @@ export async function namesSmoke(args: string[]): Promise<void> {
   }
 
   if (!state.ccip) {
-    const inner = encodeFunctionData({
-      abi: parseAbi(['function addr(bytes32 node) view returns (address)']),
-      functionName: 'addr',
-      args: [state.nameHash!],
+    state.ccip = await readCcipProof(publicClient, a.resolver, state.name!, {
+      retryMs: 180_000,
+      ...(playground ? { gatewayTemplate: operatorEntry.url } : {}),
     });
-    const lookup = encodeFunctionData({
-      abi: abis.resolver,
-      functionName: 'resolve',
-      args: [toHex(packetToBytes(state.name!)), inner],
-    });
-    // Behind a load-balanced RPC, the call can land on a node that hasn't seen the registration yet and revert
-    // without the OffchainLookup, so other reverts are retried until the deadline.
-    let revert: Hex | undefined;
-    for (const deadline = Date.now() + 180_000; !revert; await sleep(4_000)) {
-      try {
-        await publicClient.request({ method: 'eth_call', params: [{ to: a.resolver, data: lookup }, 'latest'] });
-        break;
-      } catch (error) {
-        for (let cause: unknown = error; cause && !revert; cause = (cause as { cause?: unknown }).cause) {
-          const data = (cause as { data?: unknown }).data;
-          if (typeof data === 'string' && data.startsWith('0x556f1830')) revert = data as Hex;
-        }
-        if (!revert && Date.now() > deadline) throw error;
-      }
-    }
-    requireValue(revert, 'resolve did not request an OffchainLookup');
-    const decoded = decodeErrorResult({ abi: abis.resolver, data: revert });
-    const [sender, urls, callData, , extraData] = decoded.args as [Address, string[], Hex, Hex, Hex];
-    requireValue(
-      decoded.errorName === 'OffchainLookup' && sender.toLowerCase() === a.resolver.toLowerCase(),
-      'the Resolver requested an unexpected OffchainLookup',
-    );
-    const url = urls[0]!.replace('{sender}', a.resolver.toLowerCase()).replace('{data}', callData.toLowerCase());
-    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-    requireValue(response.ok, `gateway returned HTTP ${response.status}`);
-    const proof = stringField(
-      record(await response.json(), 'gateway response').data,
-      'gateway proof',
-      /^0x[a-fA-F0-9]+$/,
-    ) as Hex;
-    const expectedResult = await read<Hex>(a.resolver, abis.resolver, 'resolveWithProof', [proof, extraData]);
-    const [sipa] = decodeAbiParameters(parseAbiParameters('address'), expectedResult);
-    state.ccip = { url, extraData, response: proof, expectedResult, sipa };
     save();
-    log('CCIP lookup resolved', { sipa });
+    log('CCIP lookup resolved', { sipa: state.ccip.sipa });
   }
 
   const baseEvidence = {

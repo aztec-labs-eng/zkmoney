@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { loadOxideTupleForDeploy } from "../src/oxideEnv.js"
@@ -24,7 +25,7 @@ const v4 = {
   ],
 }
 
-const ENV_KEYS = ["OXIDE_MANIFEST_URL", "OXIDE_PORTAL"] as const
+const ENV_KEYS = ["OXIDE_MANIFEST_URL", "OXIDE_PORTAL", "PLAYGROUND_APP_MANIFEST_SHA256"] as const
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
 
 afterEach(() => {
@@ -55,6 +56,28 @@ describe("loadOxideTupleForDeploy", () => {
     await expect(loadOxideTupleForDeploy(Network.TESTNET, "/unused")).rejects.toThrow(
       /OXIDE_PORTAL/,
     )
+  })
+
+  it("carries the digest of the actual immutable response into the contract envelope", async () => {
+    process.env.OXIDE_MANIFEST_URL = "https://cdn.test.plyg.zk.money/manifest/revision.json"
+    process.env.OXIDE_PORTAL = PORTAL
+    const bytes = `${JSON.stringify(v4)}\n`
+    const digest = createHash("sha256").update(bytes).digest("hex")
+    process.env.PLAYGROUND_APP_MANIFEST_SHA256 = digest
+    vi.stubGlobal("fetch", async () => new Response(bytes))
+    expect(manifestOxideProvenance(await loadOxideTupleForDeploy(Network.TESTNET))).toMatchObject({
+      manifestSha256: digest,
+      portal: PORTAL,
+    })
+
+    vi.stubGlobal("fetch", async () => new Response(bytes.trim()))
+    await expect(loadOxideTupleForDeploy(Network.TESTNET)).rejects.toThrow(/bytes differ/)
+
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      if (init?.redirect === "error") throw new TypeError("network redirect refused")
+      return new Response(bytes)
+    })
+    await expect(loadOxideTupleForDeploy(Network.TESTNET)).rejects.toThrow(/redirect refused/)
   })
 })
 

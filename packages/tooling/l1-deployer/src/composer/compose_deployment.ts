@@ -38,7 +38,7 @@ import { type ChainIdentity, deployEnvironment, environmentChain, requireSameL2 
 import { l1Rpc, l2Node, registryL2, requirePlaygroundNodeL2 } from '../lib/l2.js';
 import { playgroundPeriphery } from '../lib/periphery_context.js';
 import { pcr0Hash } from '../lib/release_schema.js';
-import { type CatalogRef } from '../lib/s3_catalog_store.js';
+import { type CatalogRef, catalogBytesRef, catalogPath } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
   type Candidate,
@@ -46,7 +46,9 @@ import {
   type Requires,
   type Store,
   type UnitSpec,
+  buildRecord,
   dependency,
+  parseRecord,
   parseRevisionRef,
   planRevision,
   publishRevision,
@@ -57,6 +59,7 @@ import {
   s3Store,
   sameIdentity,
   sameRef,
+  unitDirectory,
 } from '../lib/unit_record.js';
 import type { DeploymentProof } from '../lib/unit_result.js';
 import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
@@ -68,8 +71,10 @@ import {
   nameCoreUnit,
 } from '../names/name_core.js';
 import { feeTokenRow, planRowWrites } from '../names/table_rows.js';
-import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
+import { type OperatorReceipt, operatorGatewayUrl, operatorUnit, readOperatorEntry, resolveOperator } from '../resolver/operator.js';
+import { type PlaygroundContext, playgroundPublicationOrigins, playgroundResolverRuntime, readServingResolver, verifyPlaygroundResolver } from '../resolver/playground_runtime.js';
 import { deletedEntryValues } from './entry_diff.js';
+import { playgroundReleaseTimestamp, publishPlaygroundCandidate } from './playground_publication.js';
 import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
@@ -378,7 +383,7 @@ export function environmentBridgesFile(environment: string): BridgesFile {
 export function resolveRecords(
   request: ComposeRequest,
   store: Store,
-  operations: { bridgesFile?: (environment: string) => BridgesFile } = {},
+  operations: { bridgesFile?: (environment: string) => BridgesFile; candidateOperator?: OperatorReceipt } = {},
 ): Records {
   const environment = store.environment;
   const playground = playgroundPeriphery(environment);
@@ -493,7 +498,7 @@ export function resolveRecords(
   const accounts = readRecord(store, accountsUnit, request.accounts);
   const nameCore = readRecord(store, nameCoreUnit, request.nameCore);
   const forwardingTable = readRecord(store, forwardingTableUnit, request.forwardingTable);
-  const operator = readRecord(store, operatorUnit, request.operator);
+  const operator = operations.candidateOperator ?? readRecord(store, operatorUnit, request.operator);
   requireCurrentRevision(store, accountsUnit, accounts.id, request.accounts, "accounts reference is not the accounts' current revision");
   requireCurrentRevision(store, nameCoreUnit, nameCore.id, request.nameCore, "name-core reference is not the name-core's current revision");
   requireCurrentRevision(
@@ -503,7 +508,8 @@ export function resolveRecords(
     request.forwardingTable,
     "forwarding-table reference is not the forwarding table's current revision",
   );
-  requireCurrentRevision(store, operatorUnit, operator.id, request.operator, "operator reference is not the operator's current revision");
+  if (!operations.candidateOperator)
+    requireCurrentRevision(store, operatorUnit, operator.id, request.operator, "operator reference is not the operator's current revision");
   // name-core is bound to its accounts, and its SIPA factories pin the table.
   requireSatisfied(nameCore.requires.accounts, request.accounts, accounts, 'name-core is bound to other accounts');
   nameCoreSipaFactories(nameCore);
@@ -1059,9 +1065,6 @@ export function smokeRequired(store: Store, records: Records, serving: ServingRe
 }
 
 const metadataAbi = parseAbi([
-  'struct K1Point { uint256 x; uint256 y; }',
-  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
-  'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
   'function balanceOf(address account) view returns (uint256)',
   'function ownerOf(bytes32 nameHash) view returns (address)',
 ]);
@@ -1178,18 +1181,14 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
     nameCore!.contracts.registrationController,
     'NameRegistry controller',
   );
-  const live = await createPublicClient({ transport: http(rpc) }).readContract({
-    address: accounts!.contracts.accountMetadataRegistry.toLowerCase() as Address,
-    abi: metadataAbi,
-    functionName: 'getResolverOperator',
-    args: [operator!.operator.toLowerCase() as Address],
-  });
+  const live = await readOperatorEntry(createPublicClient({ transport: http(rpc) }),
+    accounts!.contracts.accountMetadataRegistry.toLowerCase() as Address, operator!.operator.toLowerCase() as Address);
   requireValue(
     live.url === operator!.entry.url &&
-      equalHex(live.oxidePortal, operator!.entry.forwardingTable) &&
+      equalHex(live.forwardingTable, operator!.entry.forwardingTable) &&
       equalHex(live.l2Address, operator!.entry.l2Address) &&
-      live.publicKey.x.toString() === operator!.entry.publicKey.x &&
-      live.publicKey.y.toString() === operator!.entry.publicKey.y,
+      live.publicKey.x === operator!.entry.publicKey.x &&
+      live.publicKey.y === operator!.entry.publicKey.y,
     'the live operator entry differs from the operator receipt',
   );
   // The table still routes each row that name-core wrote to its Portal, with the fees of name-core's factories.
@@ -1267,17 +1266,94 @@ const composeUsage =
   'usage: compose_deployment plan|publish DEPLOYMENT_ID oxide-app OUT_DIR BUCKET --bridges BRIDGE_REFS_JSON ' +
   '--channel CHANNEL_REF --accounts ACCOUNTS_REF --name-core NAME_CORE_REF ' +
   '--forwarding-table FORWARDING_TABLE_REF --operator OPERATOR_REF ' +
-  '[--fees FEES_REF] [--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
+  '[--fees FEES_REF] [--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]\n' +
+  '   or: compose_deployment candidate dep-plyg-NAME oxide-app OUT_DIR CATALOG_BUCKET with the same unit refs ' +
+  'except --operator; provide --probe-name REGISTERED_NAME and --fees FEES_REF';
 
 const composeOperations = { s3Store, cleanCommit, liveChecks, run, verifySmokeEvidence, liveSmoke };
 
+async function composeCandidate(
+  context: PlaygroundContext,
+  directory: string,
+  bucket: string,
+  deploymentId: string,
+  type: string,
+  refs: ComposeRefs,
+  probeName: string,
+) {
+  const environment = context.destination.scope;
+  requireValue(deploymentId === `dep-${environment}` && type === 'oxide-app' && refs.fees && refs.bridges,
+    'candidate requires this playground’s deployment ID, app type, bridge refs and fees ref');
+  stringField(probeName, 'registered resolver probe name', /^[a-z0-9][a-z0-9-]{0,62}\.oxide\.eth$/);
+  const checkout = cleanCommit();
+  const origins = playgroundPublicationOrigins(context);
+  requireValue(bucket === origins.catalogBucket, 'candidate records must come from the playground catalog');
+  const store = s3Store(bucket, environment);
+  const unit = (kind: 'accounts' | 'nameCore' | 'forwardingTable' | 'channel') =>
+    parseRevisionRef(refs[kind], environment, kind).ref;
+  const units = resolveOperator(store, unit('accounts'), unit('nameCore'), unit('forwardingTable'), unit('channel'));
+  const verified = await verifyPlaygroundResolver(context, units, origins.imageRepository, probeName);
+  requireValue(verified.runtime.source_commit === checkout,
+    'resolver image source differs from the checked-out periphery release');
+  const operatorId = `rop-${environment}`;
+  const operatorDirectory = unitDirectory('operator', operatorId);
+  const operator = buildRecord(operatorUnit, environment, operatorId, {
+    stage: 'deployed',
+    requires: units.requires,
+    operator: verified.runtime.operator_address,
+    entry: verified.entry,
+    runtime: verified.runtime,
+  }, null);
+  const operatorRef = catalogBytesRef(catalogPath(environment, operatorDirectory),
+    Buffer.from(`${JSON.stringify(operator, null, 2)}\n`), digest => `${digest}.json`);
+  const request = parseRequest(deploymentId, type, { ...refs, operator: operatorRef }, environment);
+  const records = resolveRecords(request, store, { candidateOperator: parseRecord(operatorUnit, operator, environment) });
+  const live = await liveChecks(records, store, undefined, true);
+  requireValue(!live.warnings.some(warning => warning.startsWith('portal-frozen')),
+    'a candidate cannot publish a frozen Portal');
+  const client = createPublicClient({ transport: http(l1Rpc(environment)) });
+  const releaseAt = await playgroundReleaseTimestamp(records.channel!.executor.deployment,
+    blockNumber => client.getBlock({ blockNumber }));
+  const entry = buildEntry(records, live, { gitSha: checkout, deployedAt: releaseAt, updatedAt: releaseAt });
+  requireValue(isApp(entry), 'expected a composed playground app');
+  const file = environmentBridgesFile(environment);
+  const upstream = (file.value.deployments as Json[]).find(item => item.deploymentId === context.source.deploymentId)!;
+  const source = {
+    profile: context.source.profile,
+    url: file.url,
+    deploymentId: context.source.deploymentId,
+    sha256: file.sha256,
+    ...(upstream.gitSha === undefined ? {} : { gitSha: stringField(upstream.gitSha, 'upstream bridge commit', /^[a-fA-F0-9]{40}$/) }),
+  };
+  const composed = buildRecord(entryUnit, environment, deploymentId, {
+    stage: 'composed', requires: entryRequires(records), entry, source,
+  }, null);
+  requireValue(JSON.stringify(verified.runtime) === JSON.stringify(playgroundResolverRuntime(context)) &&
+    JSON.stringify(verified.serving) === JSON.stringify(readServingResolver(verified.runtime, origins.imageRepository)),
+    'resolver runtime or task changed after composition');
+  const result = await publishPlaygroundCandidate(context, origins, entry, { directory: operatorDirectory, value: operator },
+    { directory: unitDirectory('entry', deploymentId), value: composed }, {
+      checkout, verifiedAt: new Date().toISOString(), source, request, resolver: verified,
+    });
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  writeJson(path.join(directory, 'candidate.json'), result);
+  writeJson(path.join(directory, 'wallet-input.json'), result.candidate.wallet);
+  console.log(JSON.stringify(result.candidateRef, null, 2));
+}
+
 export async function composeDeployment(args: string[], operations = composeOperations): Promise<void> {
   const [mode, deploymentId, type, directory, bucket, ...flags] = args;
-  requireValue((mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket, composeUsage);
+  requireValue((mode === 'plan' || mode === 'publish' || mode === 'candidate') && deploymentId && type && directory && bucket, composeUsage);
+  let probeName: string | undefined;
   const files: Partial<Record<(typeof refFlags)[keyof typeof refFlags] | 'smoke' | 'run-smoke', string>> = {};
   for (let index = 0; index < flags.length; index += 2) {
     const flag = flags[index]!;
     const file = flags[index + 1];
+    if (flag === '--probe-name') {
+      requireValue(mode === 'candidate' && file && !probeName, composeUsage);
+      probeName = file;
+      continue;
+    }
     const name =
       flag === '--smoke' || flag === '--run-smoke'
         ? (flag.slice(2) as 'smoke' | 'run-smoke')
@@ -1290,21 +1366,23 @@ export async function composeDeployment(args: string[], operations = composeOper
   const smokeDirectory = files['run-smoke'];
   const read = (file: string | undefined) => (file === undefined ? undefined : parseJson(readFileSync(file), file));
   const environment = deployEnvironment().name;
-  const request = parseRequest(
-    deploymentId,
-    type,
-    {
-      bridges: files.bridges === undefined ? undefined : record(read(files.bridges), 'bridge references'),
-      channel: read(files.channel),
-      accounts: read(files.accounts),
-      nameCore: read(files.nameCore),
-      forwardingTable: read(files.forwardingTable),
-      operator: read(files.operator),
-      fees: read(files.fees),
-      features: files.features === undefined ? undefined : record(read(files.features), 'feature references'),
-    },
-    environment,
-  );
+  const playground = playgroundPeriphery(environment);
+  const refs = {
+    bridges: files.bridges === undefined ? undefined : record(read(files.bridges), 'bridge references'),
+    channel: read(files.channel),
+    accounts: read(files.accounts),
+    nameCore: read(files.nameCore),
+    forwardingTable: read(files.forwardingTable),
+    operator: read(files.operator),
+    fees: read(files.fees),
+    features: files.features === undefined ? undefined : record(read(files.features), 'feature references'),
+  };
+  if (mode === 'candidate') {
+    requireValue(playground && probeName && !files.operator && !smokeFile && !smokeDirectory, composeUsage);
+    return composeCandidate(playground, directory, bucket, deploymentId, type, refs, probeName);
+  }
+  requireValue(mode !== 'publish' || !playground, 'playgrounds compose immutable candidates, not active entries');
+  const request = parseRequest(deploymentId, type, refs, environment);
   const gitSha = mode === 'publish' ? operations.cleanCommit() : output('git', ['rev-parse', 'HEAD']);
   const store = operations.s3Store(bucket, environment);
   const records = resolveRecords(request, store);

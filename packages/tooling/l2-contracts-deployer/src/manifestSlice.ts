@@ -141,6 +141,7 @@ export interface ManifestSlice {
 export interface ManifestOxideProvenance {
   rollupVersion?: string
   manifestUrl: string
+  manifestSha256?: string
   portal: string
   timestamp: string
   /** The entry's commit, only when it names one — oxide's local builds publish a placeholder. */
@@ -151,11 +152,13 @@ const FULL_GIT_SHA = /^[0-9a-f]{40}$/
 
 export function manifestOxideProvenance(read: {
   manifestUrl: string
+  manifestSha256?: string
   tuple: { timestamp: string; gitSha: string; portal: string; rollupVersion?: string }
 }): ManifestOxideProvenance {
-  const { manifestUrl, tuple } = read
+  const { manifestUrl, manifestSha256, tuple } = read
   return {
     manifestUrl,
+    ...(manifestSha256 ? { manifestSha256 } : {}),
     portal: tuple.portal,
     timestamp: tuple.timestamp,
     ...(tuple.rollupVersion ? { rollupVersion: tuple.rollupVersion } : {}),

@@ -6,6 +6,21 @@
 
 DEPLOYCTL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+read_pinned_app_manifest() (
+  local file status digest
+  file="$(mktemp)" || return 1
+  trap 'rm -f "${file}"' EXIT
+  status="$(curl -fsS --no-location --max-time 30 --output "${file}" --write-out '%{http_code}' "$1")" || return 1
+  case "${status}:$1" in
+    2[0-9][0-9]:https://*|000:file://*) ;;
+    *) echo "playground app manifest returned HTTP ${status}" >&2; return 1 ;;
+  esac
+  digest="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "${file}")" || return 1
+  [ "${digest}" = "${PLAYGROUND_APP_MANIFEST_SHA256:?app manifest pin unset}" ] ||
+    { echo "playground app manifest bytes differ from the publication pin" >&2; return 1; }
+  cat "${file}"
+)
+
 load_target_env() { # <target>
   local root key
   root="$(cd "${DEPLOYCTL}/../../.." && pwd)"
@@ -30,6 +45,11 @@ load_target_env() { # <target>
     export V5_ARCHIVE_NODE_URL="$(jq -r '.v5ArchiveNodeUrl // empty' "${TARGET_FILE}")"
     export MANIFEST_AZTEC_VERSION="$(jq -r .generation "${TARGET_FILE}")"
     export OXIDE_PORTAL="$(jq -r '.oxide.portal // empty' "${TARGET_FILE}")"
+    if jq -e '.appManifest != null' "${TARGET_FILE}" >/dev/null; then
+      export OXIDE_MANIFEST_URL="$(jq -er '.oxide.manifestUrl' "${TARGET_FILE}")"
+      export PLAYGROUND_APP_MANIFEST_SHA256="$(jq -er '.appManifest.sha256' "${TARGET_FILE}")"
+      export PLAYGROUND_APP_ACCOUNT_FACTORY="$(jq -er '.appManifest.accountFactory' "${TARGET_FILE}")"
+    fi
   fi
 }
 

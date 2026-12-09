@@ -301,9 +301,8 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
       : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
-    network,
-  )
+  const oxideRead = await loadOxideTupleForDeploy(network)
+  const { tuple: oxideTuple } = oxideRead
   if (process.env.TARGET_DEPLOYMENT) {
     const info = await createNode(env.nodeUrl, AZTEC_NODE_API_KEY).getNodeInfo()
     if (
@@ -574,7 +573,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
             network,
             slot: version,
             gitSha: manifestHandoff.gitSha,
-            oxide: manifestOxideProvenance({ manifestUrl: oxideManifestUrl, tuple: oxideTuple }),
+            oxide: manifestOxideProvenance(oxideRead),
             ...buildManifestSlice({
               classIds: await manifestClassIds(manifestArtifacts(artifactByContract)),
               addresses,

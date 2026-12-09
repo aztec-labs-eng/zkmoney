@@ -4,6 +4,7 @@
  * indistinguishable from a good one once it reaches the store.
  */
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
   chmodSync,
   existsSync,
@@ -171,6 +172,41 @@ const serveStaging = (
 }
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+describe("contracts publish: pinned manifest bytes", () => {
+  it("requires the observed envelope digest and verifies any fresh holdings read", () => {
+    const manifest = join(dir, "staging.json")
+    const digest = createHash("sha256").update(readFileSync(manifest)).digest("hex")
+    const pinned = { PLAYGROUND_APP_MANIFEST_SHA256: digest }
+    stub(join(dir, "bin", "curl"), `
+      [ "\${@: -1}" = "${MANIFEST_URL}" ] || exit 2
+      while [ "$1" != --output ]; do shift; done
+      cp "${manifest}" "$2"
+      printf '%s' "\${STATUS:-200}"
+    `)
+    const oxide = { manifestUrl: MANIFEST_URL, portal: PORTAL, timestamp: TIMESTAMP }
+    for (const manifestSha256 of [undefined, "0".repeat(64)]) {
+      write(envelope({ oxide: { ...oxide, manifestSha256 } }))
+      const result = runPublish(pinned)
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain("SHA-256 differs")
+      expect(existsSync(join(outDir, PROFILE))).toBe(false)
+    }
+    write(envelope({ oxide: { ...oxide, manifestSha256: digest } }))
+    const redirect = runPublish({ ...pinned, STATUS: "302" })
+    expect(redirect.status).not.toBe(0)
+    expect(redirect.stderr).toContain("HTTP 302")
+    const approved = readFileSync(manifest, "utf8")
+    writeFileSync(manifest, `${approved}\n`)
+    const changed = runPublish(pinned)
+    expect(changed.status).not.toBe(0)
+    expect(changed.stderr).toContain("bytes differ")
+    writeFileSync(manifest, approved)
+    const valid = runPublish(pinned)
+    expect(valid.status, valid.stderr).toBe(0)
+    expect(composed().versions["0.1.0"].oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
+  })
+})
 
 describe("contracts publish: the envelope must be there", () => {
   it("refuses when no path was handed over", () => {
