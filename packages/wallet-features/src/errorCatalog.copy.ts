@@ -244,6 +244,7 @@ export default {
   "pastUser.unsigned": "The wallet did not sign the message. Try again.",
   "pastUser.unchecked": "The check did not finish. Try again.",
   "pastUser.nameTaken": "That tag was just taken. Choose another.",
+  "pastUser.unscreened": "We couldn't verify this address. Check your connection and try again.",
   "refund.registrationChanged": "This registration changed. Reopen its status before continuing.",
   "refund.depositUnavailable":
     "The original deposit details are not available yet. Unlock this wallet and try again.",

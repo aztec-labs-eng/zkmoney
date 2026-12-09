@@ -6,7 +6,9 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   CLAIM_STASH_KEY,
   createClaims,
+  passThroughScreener,
   pastUserClaimLink,
+  type AddressScreener,
   type TabStash,
 } from "@obsidion/front-core/headless"
 import { createPastUser, type PastUserProver } from "../../../src/flows/registration/pastUserCheck"
@@ -45,23 +47,28 @@ function pastUserOf(
     sign = async (): Promise<Hex> => {
       throw new Error("no wallet connected")
     },
+    prove = async () => ({ listed: true, ...PROOF }),
     proveForGrant = async () => ({ listed: false }),
     claims = createClaims(),
+    screener = passThroughScreener,
   }: {
     sign?: (account: Hex) => Promise<Hex>
+    prove?: PastUserProver["prove"]
     proveForGrant?: PastUserProver["proveForGrant"]
     claims?: ReturnType<typeof createClaims>
+    screener?: AddressScreener
   } = {},
 ) {
   return createPastUser(
     stashOf(saved),
     sign,
-    { prove: async () => ({ listed: true, ...PROOF }), proveForGrant },
+    { prove, proveForGrant },
     { sessionKeys: async () => ({ secretKey: new Fr(1n), authProvider } as never) },
     { accountServiceUrl: "https://account.test", accountServiceTestMode: true },
     () => Date.now(),
     { isRejection: () => false },
     claims,
+    screener,
   )
 }
 
@@ -132,7 +139,7 @@ describe("past-user check", () => {
     })
     await pastUser.check(OLD, undefined, OPEN)
     expect(pastUser.current(undefined)).toEqual({ step, account: OLD })
-    expect(JSON.parse(saved.get("zkm.pastUserVerified") ?? "null")).toEqual(kept)
+    expect(JSON.parse(saved.get("zkm.pastUserVerified.v2") ?? "null")).toEqual(kept)
     expect(pastUserOf(saved).current(undefined).step).toBe(kept ? step : "connect")
   })
 
@@ -154,7 +161,7 @@ describe("past-user check", () => {
       { account: OLD, ...PROOF, fragment: LINK, spent: true },
     ],
   ] as const)("ends %s when a grant refuses the proof as spent", (_, verified, step, kept) => {
-    const saved = new Map([["zkm.pastUserVerified", JSON.stringify(verified)]])
+    const saved = new Map([["zkm.pastUserVerified.v2", JSON.stringify(verified)]])
     const pastUser = pastUserOf(saved)
     pastUser.claimedAtGrant()
     expect(pastUser.state.get()).toMatchObject({ verified: kept, open: true })
@@ -289,6 +296,104 @@ describe("past-user check", () => {
     expect(pastUserClaimLink(stashOf(saved), LINK)).toBe(true)
     expect(claims.state.get().requested).toBe(LINK)
     expect(asked.some((url) => url.endsWith("/eligibility/claim"))).toBe(false)
+  })
+
+  describe("screening the old wallet's address", () => {
+    const checks = [
+      ["a signed-out visitor", undefined, false],
+      ["an unfinished account", ACCOUNT, false],
+      ["a registered account", ACCOUNT, true],
+    ] as const
+
+    const SIGNED = "sign"
+    const SCREENED = "screen"
+    /** The check's signer, provers and account service, each recording whether it ran. */
+    const recorded = (screener: AddressScreener) => {
+      const ran: string[] = []
+      const asked = accountAnswers(
+        200,
+        { status: "created" },
+        { link: `https://wallet.zk.money/link#${LINK}` },
+      )
+      const saved = new Map<string, string>()
+      const claims = createClaims()
+      const pastUser = pastUserOf(saved, {
+        sign: async () => (ran.push(SIGNED), "0x5151"),
+        prove: async () => (ran.push("prove"), { listed: true, ...PROOF }),
+        proveForGrant: async () => (ran.push("proveForGrant"), { listed: true, ...PROOF }),
+        claims,
+        screener,
+      })
+      return { ran, asked, saved, claims, pastUser }
+    }
+
+    it.each(checks)(
+      "ends %s's check as blocked before the wallet signs, earning no tag and no paylink",
+      async (_, account, registered) => {
+        const screen = vi.fn(async () => ({ compliant: false as const }))
+        const { ran, asked, saved, claims, pastUser } = recorded({ screen })
+        await pastUser.check(OLD, account, OPEN, registered)
+        const owner = account && OWNER
+        expect(screen).toHaveBeenCalledWith(OLD)
+        expect(pastUser.current(owner)).toEqual({
+          step: "blocked",
+          account: OLD,
+          ...(owner ? { owner } : {}),
+        })
+        expect(pastUser.state.get()).toMatchObject({
+          running: false,
+          open: true,
+          verified: undefined,
+        })
+        expect(ran).toEqual([])
+        expect(asked).toEqual([])
+        expect(saved.size).toBe(0)
+        expect(claims.state.get().requested).toBeNull()
+        expect(pastUserOf(saved).current(owner)).toEqual({ step: "connect" })
+      },
+    )
+
+    it.each(checks)(
+      "fails %s's check closed when the screener does not answer, and a retry goes on",
+      async (_, account, registered) => {
+        const screen = vi
+          .fn<AddressScreener["screen"]>()
+          .mockRejectedValueOnce(new Error("predicate unreachable"))
+          .mockResolvedValue({ compliant: true })
+        const { ran, asked, pastUser } = recorded({ screen })
+        await pastUser.check(OLD, account, OPEN, registered)
+        const owner = account && OWNER
+        expect(pastUser.current(owner)).toMatchObject({
+          step: "sign",
+          account: OLD,
+          error: "pastUser.unscreened",
+        })
+        expect(pastUser.state.get()).toMatchObject({ running: false, open: true })
+        expect(ran).toEqual([])
+        expect(asked).toEqual([])
+        await pastUser.check(OLD, account, OPEN, registered)
+        expect(screen).toHaveBeenCalledTimes(2)
+        expect(pastUser.current(owner).error).toBeUndefined()
+        expect(ran[0]).toBe(SIGNED)
+        expect(asked.some((url) => url.endsWith("/eligibility/link"))).toBe(true)
+      },
+    )
+
+    it.each([
+      ["a signed-out visitor", undefined, false, "confirmed"],
+      ["an unfinished account", ACCOUNT, false, "confirmed"],
+      ["a registered account", ACCOUNT, true, "linked"],
+    ] as const)(
+      "screens %s's address once before it signs, and a compliant one goes on",
+      async (_, account, registered, step) => {
+        const screen = vi.fn(async () => (ran.push(SCREENED), { compliant: true as const }))
+        const { ran, pastUser } = recorded({ screen })
+        await pastUser.check(OLD, account, OPEN, registered)
+        expect(screen).toHaveBeenCalledExactlyOnceWith(OLD)
+        expect(ran.slice(0, 2)).toEqual([SCREENED, SIGNED])
+        expect(pastUser.current(account && OWNER).step).toBe(step)
+      },
+    )
   })
 
   it("recalls an account's passed check only", () => {

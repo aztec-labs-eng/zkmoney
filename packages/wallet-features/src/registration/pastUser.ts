@@ -9,8 +9,9 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import type { PastUserProof } from "../flows/registration/pastUserClaim"
 
 /**
- * `not_found` and `claimed` end a check that cannot pass with this wallet. `linked` ends one that
- * earned only a paylink: its signature was spent before, or its account has a tag already.
+ * `not_found` and `claimed` end a check that cannot pass with this wallet, and `blocked` one whose
+ * address the screening policy refuses. `linked` ends one that earned only a paylink: its signature
+ * was spent before, or its account has a tag already.
  */
 export type PastUserStep =
   | "connect"
@@ -20,6 +21,7 @@ export type PastUserStep =
   | "not_found"
   | "claimed"
   | "linked"
+  | "blocked"
 
 export interface PastUserState {
   step: PastUserStep
@@ -32,7 +34,7 @@ export type PastUserEvent =
   | { type: "signed" }
   | { type: "confirmed" }
   | { type: "failed"; error: ErrorCode }
-  | { type: "ended"; step: "not_found" | "claimed" | "linked" }
+  | { type: "ended"; step: "not_found" | "claimed" | "linked" | "blocked" }
   | { type: "reset" }
 
 const FOLLOWS = { signed: ["sign", "check"], confirmed: ["check", "confirmed"] } as const
@@ -102,9 +104,10 @@ export interface PastUser {
   openFromUrl(url: URL): URL | undefined
   setVerified(verified: PastUserVerified | undefined): void
   /**
-   * "Used zk.money before": the old wallet signs, this browser proves. A `registered` account has a
-   * tag already, so its check earns only the paylink: without one the check closes and says nothing.
-   * `linkStatus` is the **Session**'s, so a paylink already claimed is not offered.
+   * "Used zk.money before": the old wallet's address is screened, then the wallet signs and this
+   * browser proves. A `registered` account has a tag already, so its check earns only the paylink:
+   * without one the check closes and says nothing. `linkStatus` is the **Session**'s, so a paylink
+   * already claimed is not offered.
    */
   check(
     account: Hex,

@@ -22,6 +22,18 @@ export default {
     body: "Please try verifying using a different address.",
     retry: "Try another address",
   },
+  // A screening policy refused the old wallet's address before it signed.
+  blocked: {
+    title: "This address can't be used",
+    body: "We can't verify this wallet. Try a different address.",
+    retry: "Try another address",
+  },
+  // The old wallet's address is screened before it signs.
+  screening: {
+    checking: "Checking address…",
+    blocked: "This address can't be used here.",
+    unreachable: "We couldn't verify this address. Check your connection.",
+  },
   notFound: {
     title: "No zk.money account found",
     body: "This wallet never had a zk.money account. Try a wallet you deposited from or withdrew to back then, or continue with a random tag for free.",
