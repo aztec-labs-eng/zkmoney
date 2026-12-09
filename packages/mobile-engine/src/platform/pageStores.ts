@@ -33,15 +33,22 @@ export async function openPageStores(rollupAddress: string, key?: Uint8Array): P
   }
 }
 
+/**
+ * Opens the two stores at once. Each runs SQLite in a worker of its own, in a directory of its own,
+ * so neither waits for the other, and the slow part of an open, the worker compiling SQLite and
+ * taking its files, runs on two cores.
+ */
 async function openBoth(rollupAddress: string, key?: Uint8Array): Promise<PageStores> {
-  const pxe = await openPxeStore(rollupAddress, key && new Uint8Array(key))
-  try {
-    return { pxe, saved: await openWalletStore(rollupAddress, key && new Uint8Array(key)) }
-  } catch (e) {
-    // A store holds its files until it closes, and the delete and the next open need them.
-    await bestEffort("unknown", pxe.store.close())
-    throw e
-  }
+  const [pxe, saved] = await Promise.allSettled([
+    openPxeStore(rollupAddress, key && new Uint8Array(key)),
+    openWalletStore(rollupAddress, key && new Uint8Array(key)),
+  ])
+  if (pxe.status === "fulfilled" && saved.status === "fulfilled")
+    return { pxe: pxe.value, saved: saved.value }
+  // A store holds its files until it closes, and the delete and the next open need them.
+  if (pxe.status === "fulfilled") await bestEffort("unknown", pxe.value.store.close())
+  if (saved.status === "fulfilled") await bestEffort("unknown", saved.value.close())
+  throw pxe.status === "rejected" ? pxe.reason : (saved as PromiseRejectedResult).reason
 }
 
 /**
