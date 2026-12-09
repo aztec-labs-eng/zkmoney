@@ -14,7 +14,6 @@ import { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { relayRequest, relayRequestMaxCost } from '@obsidion/app-client/relay_calls.js';
-import { DepositSubsidyAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { readForwardingTableRow } from '@obsidion/l1-contracts/forwarding_table.js';
@@ -28,7 +27,6 @@ import {
   type Hex,
   type PublicClient,
   bytesToHex,
-  hexToNumber,
   isAddressEqual,
   keccak256,
   toFunctionSelector,
@@ -61,30 +59,18 @@ const SUBSIDY_POT = 100n * TOKEN;
 
 /**
  * The AZTEC the sponsor holds on the ledger, and what one subscriber can spend of it. At the suite's base fee a unit
- * of L1 gas costs 0.002 AZTEC, so a sweep's 550k gas limit with its price headroom takes 2,200 AZTEC of an allowance.
+ * of L1 gas costs 0.002 AZTEC, so a sweep's 550k gas limit with its price headroom takes 2,200 AZTEC of an allowance
+ * and its relay tip, which pays for the whole limit and the relayer's claim, about 1,850 more.
  */
 const SPONSOR_FUNDING = 12_000n * AZTEC;
 const ALLOWANCE = 10_000n * AZTEC;
-const TIP_CAPS = { maxRelayTip: 2_000n * AZTEC, maxLatencyTip: 2_000n * AZTEC };
-/**
- * The sponsor's limit for a sweep through this portal's deposit subsidy, which bounds the limit the SDK asks for. A
- * first sweep of the portal's token uses about 286k gas. The relayer counts a request's whole gas limit as its cost,
- * so a limit far above the use would hold the sweep back until the proof.
- */
-const SWEEP_MAX_GAS_LIMIT = 330_000n;
+const TIP_CAPS = { maxRelayTip: 3_000n * AZTEC, maxLatencyTip: 2_000n * AZTEC };
 
 /**
  * The L1 base fee that the relay requests are quoted and run at. Without a hold, the suite's near-empty blocks take
  * the base fee to a few wei, where anvil's 1 gwei tip is all that a transaction costs.
  */
 const L1_BASE_FEE_WEI = 20n * 10n ** 9n;
-
-const selectorOf = (abi: readonly unknown[], name: string) =>
-  hexToNumber(
-    toFunctionSelector(
-      (abi as { type: string; name?: string }[]).find(item => item.type === 'function' && item.name === name) as never,
-    ),
-  );
 
 /**
  * zk.money's L1 operations through aztec-relay instead of the Broadcaster and the Oxide relayer: the wallet requests
@@ -147,19 +133,10 @@ describe('e2e_relay_sponsored', () => {
         fees: defaultForwardingTableFees(rollupSetup.sipaFactories),
       },
     );
-    await relay.sponsorFunctions([
-      {
-        target: depositSubsidy,
-        selector: selectorOf(DepositSubsidyAbi, 'deployAndSweepForSubsidy'),
-        maxGasLimit: SWEEP_MAX_GAS_LIMIT,
-      },
-      {
-        target: depositSubsidy,
-        selector: selectorOf(DepositSubsidyAbi, 'sweepForSubsidy'),
-        maxGasLimit: SWEEP_MAX_GAS_LIMIT,
-      },
-      ...sponsoredFunctionsOf({ exitAdapter: relay.withdrawalAdapter }),
-    ]);
+    // The sponsor lists each function at the limit a deployment's sponsor gives it, far above what a call uses. The
+    // relayer counts a request's whole gas limit as its cost, and the SDK's quote tips for it, so the sweep still
+    // runs before any proof.
+    await relay.sponsorFunctions(sponsoredFunctionsOf({ depositSubsidy, exitAdapter: relay.withdrawalAdapter }));
     await relay.fundSponsor(SPONSOR_FUNDING);
     await portal.depositAndStore(alice, L2_DEPOSIT);
     await relay.passSponsorChangeDelay();

@@ -117,7 +117,7 @@ export async function sponsoredRelayInteractions(
       request.kind,
       pricing,
       { maxGasLimit: maxGasLimits[i]!, tipCaps },
-      request.quoteOptions,
+      { ...request.quoteOptions, calldataBytes: request.operation.calldata.length },
     )
     const id = relayRequestId(relay.sponsor.address, request.operation, quote)
     return { ...request, quote, id }

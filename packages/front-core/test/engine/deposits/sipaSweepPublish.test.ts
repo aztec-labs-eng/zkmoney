@@ -79,6 +79,7 @@ function sponsor(subscribed: boolean): SponsoredRelay["sponsor"] {
 
 const l1Client = {
   getBlock: async () => ({ baseFeePerGas: 10n ** 10n, timestamp: NOW }),
+  estimateMaxPriorityFeePerGas: async () => 10n ** 9n,
   readContract: async () => 2n * 10n ** 7n,
 } as never
 

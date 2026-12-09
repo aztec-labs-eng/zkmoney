@@ -17,8 +17,8 @@ import {
   quoteRelay,
   readRelayPricing,
   RELAY_GAS_LIMITS,
-  RELAY_TIP_GAS,
   RELAY_TTL_SECONDS,
+  relayTipGas,
   RelayNotSponsoredError,
   type RelayOperationKind,
 } from "../../../src/services/relay/relayQuote.js"
@@ -38,7 +38,14 @@ const NOW = 1_800_000_000n
 // One AZTEC is worth 0.00002 ETH, so a unit of gas at 10 gwei costs 0.0005 AZTEC.
 const ETH_PER_AZTEC = 2n * 10n ** 7n
 const AZTEC_PER_GAS = (10n * GWEI * 10n ** 12n) / ETH_PER_AZTEC + 1n
-const PRICING = { aztecPerGas: AZTEC_PER_GAS, l1Timestamp: NOW }
+// L1 suggests a priority fee of 1 gwei, and a tip pays for twice that.
+const PRIORITY_AZTEC_PER_GAS = (GWEI * 10n ** 12n) / ETH_PER_AZTEC + 1n
+const TIP_AZTEC_PER_GAS = AZTEC_PER_GAS + 2n * PRIORITY_AZTEC_PER_GAS
+const PRICING = {
+  aztecPerGas: AZTEC_PER_GAS,
+  priorityAztecPerGas: PRIORITY_AZTEC_PER_GAS,
+  l1Timestamp: NOW,
+}
 const CAPS = { maxRelayTip: 10n ** 21n, maxLatencyTip: 0n }
 
 /** An L1 client that serves the latest block and the rollup's AZTEC price. */
@@ -46,6 +53,7 @@ function l1Client(opts: { baseFee?: bigint | null; ethPerAztec?: bigint } = {}):
   const { baseFee = 10n * GWEI, ethPerAztec = ETH_PER_AZTEC } = opts
   return {
     getBlock: async () => ({ baseFeePerGas: baseFee, timestamp: NOW }),
+    estimateMaxPriorityFeePerGas: async () => GWEI,
     readContract: async ({ address, functionName }: { address: Address; functionName: string }) => {
       expect([address, functionName]).toEqual([ROLLUP, "getEthPerFeeAsset"])
       return ethPerAztec
@@ -127,7 +135,7 @@ function calldataOf({ params, fields }: RelayCall): Hex {
 }
 
 describe("readRelayPricing", () => {
-  it("prices gas in AZTEC at the latest base fee, rounded up", async () => {
+  it("prices gas in AZTEC at the latest base fee and at the suggested priority fee, rounded up", async () => {
     expect(await readRelayPricing(l1Client(), ROLLUP)).toEqual(PRICING)
     expect(AZTEC_PER_GAS).toBe(500_000_000_000_001n)
   })
@@ -142,15 +150,20 @@ describe("readRelayPricing", () => {
 
 describe("quoteRelay", () => {
   it.each(Object.keys(RELAY_GAS_LIMITS) as RelayOperationKind[])(
-    "quotes a %s at its gas limit, twice the current price, a tip for the overhead and its lifetime",
+    "quotes a %s at its gas limit, twice the current price, a tip for what the relayer counts and its lifetime",
     (kind) => {
       const salt = new Fr(5n)
-      const quote = quoteRelay(kind, PRICING, { maxGasLimit: 10_000_000n, tipCaps: CAPS }, { salt })
+      const quote = quoteRelay(
+        kind,
+        PRICING,
+        { maxGasLimit: 10_000_000n, tipCaps: { ...CAPS, maxRelayTip: 10n ** 24n } },
+        { salt, calldataBytes: 68 },
+      )
 
       expect(quote).toEqual({
         gasLimit: RELAY_GAS_LIMITS[kind],
         maxAztecPerGas: 2n * AZTEC_PER_GAS,
-        relayTip: RELAY_TIP_GAS * AZTEC_PER_GAS,
+        relayTip: relayTipGas(RELAY_GAS_LIMITS[kind], 68) * TIP_AZTEC_PER_GAS,
         deadline: NOW + RELAY_TTL_SECONDS[kind],
         latencyTip: 0n,
         latencyDeadline: 0n,
@@ -243,7 +256,9 @@ describe("sponsoredRelayInteractions", () => {
         target: operations[i]!.target,
         gas_limit: RELAY_GAS_LIMITS.recordUpdate,
         max_aztec_per_gas: 2n * AZTEC_PER_GAS,
-        relay_tip: RELAY_TIP_GAS * AZTEC_PER_GAS,
+        relay_tip:
+          relayTipGas(RELAY_GAS_LIMITS.recordUpdate, operations[i]!.calldata.length) *
+          TIP_AZTEC_PER_GAS,
         deadline: NOW + 3600n,
         salt: quote.salt,
       })

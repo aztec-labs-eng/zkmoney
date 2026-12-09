@@ -81,20 +81,49 @@ export const MAX_RELAY_TTL_SECONDS = 23n * 3600n
 export const RELAY_GAS_PRICE_HEADROOM_PERCENT = 200n
 
 /**
- * The gas the relay tip pays for at the current price. The vault pays a relayer for the gas the executor measures
- * around the call, at the base fee. The tip pays for the rest of what aztec-relay's relayer counts as its cost, and
- * the relayer leaves a request unrun while the payout is below that cost:
+ * What aztec-relay's relayer counts as the cost of a request, in gas, besides the gas the vault pays it for. The
+ * relayer runs a request only while its payout covers that cost (`#covers` in the relayer's `relayer.ts`), and it
+ * counts the gas its transaction must carry, not the gas the call burns:
  *
- * - the claim on the vault, for which it sets aside 175k gas (`CLAIM_GAS_ALLOWANCE`);
- * - the batch frame of its transaction around the call, about 65k gas;
- * - the gas of the request's limit that the call does not use: the relayer counts the gas it must supply, the limit
- *   plus a 63rd, not the gas the call burns;
- * - its priority fee on all of that gas.
- *
- * So a request runs at once only when its gas limit is close to what its call uses. A sponsor keeps it close by
- * listing a tight limit for each L1 function, which bounds the limit a quote asks for.
+ * - `RELAY_CALL_GAS_BUFFER`: the `RelayExecutor` runs a call only with the call's limit and a 63rd of it left, and
+ *   this buffer (`CALL_GAS_BUFFER`). So the gas estimate of the relayer's transaction is the limit, whatever the
+ *   call uses.
+ * - `RELAY_CLAIM_GAS_ALLOWANCE`: what the relayer sets aside for its later claim on the vault
+ *   (`CLAIM_GAS_ALLOWANCE`).
+ * - `RELAY_FRAME_GAS`: the transaction's base cost and the executor's own work around the call: the request's id,
+ *   the batch's slot and its events.
+ * - `RELAY_CALLDATA_GAS_PER_BYTE`: each byte of the call's arguments, which the transaction carries and the
+ *   executor hashes and copies.
  */
-export const RELAY_TIP_GAS = 400_000n
+export const RELAY_CALL_GAS_BUFFER = 10_000n
+export const RELAY_CLAIM_GAS_ALLOWANCE = 175_000n
+export const RELAY_FRAME_GAS = 65_000n
+export const RELAY_CALLDATA_GAS_PER_BYTE = 20n
+
+/**
+ * The priority fee a tip pays for, over the one L1 suggests now, in percent. The relayer prices its cost at the base
+ * fee plus the priority fee it bids when it runs the request.
+ */
+export const RELAY_PRIORITY_FEE_HEADROOM_PERCENT = 200n
+
+/**
+ * The gas a request's relay tip pays for: all that the relayer counts as its cost for a call of `gasLimit` with
+ * `calldataBytes` of calldata. The vault pays the relayer for the gas the call uses, at the base fee, and the tip
+ * pays for the rest. A quote cannot know what the call will use, so the tip pays for the whole limit: with a
+ * smaller tip the relayer leaves a call that uses little of its limit unrun. What the call does use is then paid
+ * twice, and that part keeps the payout above the cost while the base fee rises after the quote.
+ */
+export function relayTipGas(gasLimit: bigint, calldataBytes: number): bigint {
+  return (
+    gasLimit +
+    gasLimit / 63n +
+    1n +
+    RELAY_CALL_GAS_BUFFER +
+    RELAY_FRAME_GAS +
+    RELAY_CALLDATA_GAS_PER_BYTE * BigInt(calldataBytes) +
+    RELAY_CLAIM_GAS_ALLOWANCE
+  )
+}
 
 /** `getEthPerFeeAsset` gives the price of one AZTEC in ETH with this precision. */
 const ETH_PER_FEE_ASSET_PRECISION = 10n ** 12n
@@ -119,23 +148,31 @@ export interface RelayLatencyOffer {
 export interface RelayPricing {
   /** AZTEC per unit of L1 gas at the base fee of the latest block, rounded up. */
   aztecPerGas: bigint
+  /** AZTEC per unit of L1 gas at the priority fee L1 suggests now, rounded up. */
+  priorityAztecPerGas: bigint
   /** The timestamp of that block. */
   l1Timestamp: bigint
 }
 
-/** Reads {@link RelayPricing} from the latest L1 block and the rollup's AZTEC price. */
+/**
+ * Reads {@link RelayPricing} from the latest L1 block, the priority fee the L1 node suggests, which is the one the
+ * relayer bids, and the rollup's AZTEC price.
+ */
 export async function readRelayPricing(
   l1Client: PublicClient,
   rollup: Address,
 ): Promise<RelayPricing> {
-  const [block, ethPerFeeAsset] = await Promise.all([
+  const [block, priorityFee, ethPerFeeAsset] = await Promise.all([
     l1Client.getBlock(),
+    l1Client.estimateMaxPriorityFeePerGas(),
     l1Client.readContract({ address: rollup, abi: RollupAbi, functionName: "getEthPerFeeAsset" }),
   ])
   if (block.baseFeePerGas == null) throw new Error("The L1 block has no base fee")
   if (ethPerFeeAsset <= 0n) throw new Error("The rollup reports no AZTEC price")
+  const inAztec = (wei: bigint) => (wei * ETH_PER_FEE_ASSET_PRECISION) / ethPerFeeAsset + 1n
   return {
-    aztecPerGas: (block.baseFeePerGas * ETH_PER_FEE_ASSET_PRECISION) / ethPerFeeAsset + 1n,
+    aztecPerGas: inAztec(block.baseFeePerGas),
+    priorityAztecPerGas: inAztec(priorityFee),
     l1Timestamp: block.timestamp,
   }
 }
@@ -154,27 +191,31 @@ export class RelayNotSponsoredError extends Error {
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 
+/** What a quote is told about its call, and what replaces its defaults. */
+export interface RelayQuoteOptions {
+  /** The length of the call's calldata, which the relayer's transaction carries. */
+  calldataBytes?: number
+  ttlSeconds?: bigint
+  salt?: Fr
+  latency?: RelayLatencyOffer
+}
+
 /**
  * The quote of one request of `kind`.
  *
  * - `gasLimit`: {@link RELAY_GAS_LIMITS}, or the sponsor's limit for the function when that is lower.
  * - `maxAztecPerGas`: the current price with {@link RELAY_GAS_PRICE_HEADROOM_PERCENT}.
- * - `relayTip`: {@link RELAY_TIP_GAS} at the current price, or the sponsor's cap when that is lower.
+ * - `relayTip`: {@link relayTipGas} of the quoted gas limit at the current price with a priority fee of
+ *   {@link RELAY_PRIORITY_FEE_HEADROOM_PERCENT}, or the sponsor's cap when that is lower. A tip that the cap lowers
+ *   is below what the relayer asks for, and the request can stay unrun until its deadline.
  * - `deadline`: {@link RELAY_TTL_SECONDS} after the L1 block of `pricing`.
  * - `latencyTip` and `latencyDeadline`: zero without `latency`, since only a call that waits for a proof has use for
  *   a tip. With it, the tip is `latency.tip`, or the sponsor's cap when that is lower, and the deadline is
  *   `latency.ttlSeconds` after the L1 block of `pricing`. A tip that the cap lowers to zero offers nothing.
  *
  * `maxGasLimit` is the sponsor's `get_max_gas_limit` for the call's target and selector. `ttlSeconds` and `salt`
- * replace the defaults.
+ * replace the defaults, and `calldataBytes` is the length of the call's calldata.
  */
-/** What replaces a quote's defaults. */
-export interface RelayQuoteOptions {
-  ttlSeconds?: bigint
-  salt?: Fr
-  latency?: RelayLatencyOffer
-}
-
 export function quoteRelay(
   kind: RelayOperationKind,
   pricing: RelayPricing,
@@ -194,10 +235,17 @@ export function quoteRelay(
       `A latency tip is due within the request's ${ttl} seconds (got ${opts.latency!.ttlSeconds})`,
     )
   }
+  const gasLimit = min(RELAY_GAS_LIMITS[kind], sponsor.maxGasLimit)
+  const tipAztecPerGas =
+    pricing.aztecPerGas +
+    (pricing.priorityAztecPerGas * RELAY_PRIORITY_FEE_HEADROOM_PERCENT + 99n) / 100n
   return {
-    gasLimit: min(RELAY_GAS_LIMITS[kind], sponsor.maxGasLimit),
+    gasLimit,
     maxAztecPerGas: (pricing.aztecPerGas * RELAY_GAS_PRICE_HEADROOM_PERCENT + 99n) / 100n,
-    relayTip: min(RELAY_TIP_GAS * pricing.aztecPerGas, sponsor.tipCaps.maxRelayTip),
+    relayTip: min(
+      relayTipGas(gasLimit, opts.calldataBytes ?? 0) * tipAztecPerGas,
+      sponsor.tipCaps.maxRelayTip,
+    ),
     deadline: pricing.l1Timestamp + ttl,
     latencyTip,
     latencyDeadline: latencyTip > 0n ? pricing.l1Timestamp + opts.latency!.ttlSeconds : 0n,

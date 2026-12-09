@@ -104,7 +104,7 @@ With `RELAY_LEDGER` set, the run also deploys a `RelaySponsor`, the L2 contract 
 | `RELAY_EXECUTOR`                | The L1 RelayExecutor                                                                | required                                        |
 | `RELAY_SPONSOR_ALLOWANCE`       | The AZTEC of a full allowance, in wei                                               | 100 AZTEC                                       |
 | `RELAY_SPONSOR_REFILL_PERIOD`   | Seconds until a spent allowance is full again; `0` never refills                    | 86400                                           |
-| `RELAY_SPONSOR_MAX_RELAY_TIP`   | The most a request can pay as its relay tip, in wei                                 | 10 AZTEC                                        |
+| `RELAY_SPONSOR_MAX_RELAY_TIP`   | The most a request can pay as its relay tip, in wei                                 | 50 AZTEC                                        |
 | `RELAY_SPONSOR_MAX_LATENCY_TIP` | The most a request can pay as its latency tip, in wei                               | 0                                               |
 | `RELAY_SPONSOR_ADMIN`           | The sponsor's admin, when it is not the deployer's admin account                    | the admin account                               |
 | `RELAY_EXIT_ADAPTER`            | The RelayWithdrawalAdapter, while the oxide manifest does not list it               | the manifest's `relay` feature                  |
@@ -126,6 +126,8 @@ With `RELAY_LEDGER` set, the run also deploys a `RelaySponsor`, the L2 contract 
 The run logs each kind that the manifest gives no address for, and sets nothing for it. A sweep is sponsored only through the deposit subsidy of its bridge: a SIPA has an address per user, so the sponsor cannot name it. A bridge without a deposit subsidy and a legacy SIPA have no sponsored sweep.
 
 **Open targets.** `EntryPoint.handleOps` runs any user operation of any account, so a sponsor that pays for it pays the L1 gas of any call that someone wraps in a user operation, up to the gas limit and their allowance. It is off unless `RELAY_SPONSOR_OPEN_TARGETS=entryPoint` is set. Multicall3 is not in the table for the same reason.
+
+**The tip cap.** aztec-relay's relayer runs a request only when its payout covers the gas its transaction must carry: the request's whole gas limit, its claim on the vault and its priority fee. The vault pays for the gas the call uses, so the wallet's quote puts the rest in the relay tip (`relayTipGas` in `@obsidion/sdk`), which comes to about half of what the request takes from the allowance. A tip that the cap lowers leaves the request unrun, so keep `RELAY_SPONSOR_MAX_RELAY_TIP` at half of `RELAY_SPONSOR_ALLOWANCE` or more.
 
 **Nothing goes down.** The admin can only raise a gas limit or a tip cap, and nothing removes a sponsored function. A raise takes effect one hour after its transaction. A rerun skips a raise that is in effect or pending. Lowering a value in the table or in the inputs changes nothing on a live sponsor.
 

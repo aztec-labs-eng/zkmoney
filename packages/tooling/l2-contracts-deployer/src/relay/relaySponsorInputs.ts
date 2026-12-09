@@ -36,12 +36,16 @@ const AZTEC = 10n ** 18n
 
 /**
  * What a testnet sponsor gets when the environment gives no value: an allowance of 100 AZTEC a day per user, a relay
- * tip of up to 10 AZTEC and no latency tip. Mainnet has no defaults.
+ * tip of up to 50 AZTEC and no latency tip. Mainnet has no defaults.
+ *
+ * A relay tip pays for the whole gas limit of its request (`relayTipGas` of the SDK), so it is up to about half of
+ * what the request takes from the allowance. A cap of half the allowance lowers no tip of a request that the
+ * allowance can pay for: a lowered tip is below the relayer's cost, and the request stays unrun.
  */
 export const TESTNET_RELAY_DEFAULTS = {
   allowance: 100n * AZTEC,
   refillPeriod: 86_400n,
-  maxRelayTip: 10n * AZTEC,
+  maxRelayTip: 50n * AZTEC,
   maxLatencyTip: 0n,
 } as const
 

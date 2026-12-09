@@ -16,6 +16,13 @@ describe("resolveRelaySponsorInputs", () => {
     expect(resolveRelaySponsorInputs(Network.TESTNET, {})).toBeUndefined()
   })
 
+  it("caps a testnet relay tip at half the allowance, which lowers no tip the allowance can pay", () => {
+    expect(TESTNET_RELAY_DEFAULTS.maxRelayTip).toBe(50n * 10n ** 18n)
+    expect(TESTNET_RELAY_DEFAULTS.maxRelayTip * 2n).toBeGreaterThanOrEqual(
+      TESTNET_RELAY_DEFAULTS.allowance,
+    )
+  })
+
   it.each(["RELAY_VAULT", "RELAY_SPONSOR_ALLOWANCE", "RELAY_SPONSOR_OPEN_TARGETS"])(
     "refuses %s without RELAY_LEDGER",
     (name) => {

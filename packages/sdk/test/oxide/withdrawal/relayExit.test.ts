@@ -132,6 +132,7 @@ function relayStub(subscribed = true): SponsoredRelay {
     user: USER,
     l1Client: {
       getBlock: async () => ({ baseFeePerGas: 10n ** 10n, timestamp: NOW }),
+      estimateMaxPriorityFeePerGas: async () => 10n ** 9n,
       readContract: async () => 2n * 10n ** 7n,
     } as unknown as PublicClient,
     rollup: ROLLUP,
