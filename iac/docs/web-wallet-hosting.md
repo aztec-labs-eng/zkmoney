@@ -44,7 +44,7 @@ Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.s
 
 | From | Command |
 | --- | --- |
-| CI, staging | A merge to `main` (`Deploy Staging Wallet`), or dispatch `Deploy zkMoney` with only `web_wallet` |
+| CI, dev | A merge to `main` (`Deploy Dev Wallet`), or dispatch `Deploy zkMoney` with only `web_wallet` |
 | CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release, or a code-only dispatch from `main`) |
 | Workstation, after building the bundle | `pnpm deployctl web deploy --target <env>` |
 
