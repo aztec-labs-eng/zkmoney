@@ -62,16 +62,19 @@ export function AskScreen({
         <Text tone="secondary">{copy.noTag}</Text>
       ) : (
         <>
-          <SearchField
-            value={query}
-            onChangeText={setQuery}
-            focused={focused}
-            onFocusChange={setFocused}
-            label={copy.search}
-            placeholder={copy.search}
-            clear={{ label: copy.clear, onPress: () => setQuery("") }}
-            alone
-          />
+          {/* The field grows to fill its parent, so its own view keeps it one row tall. */}
+          <View>
+            <SearchField
+              value={query}
+              onChangeText={setQuery}
+              focused={focused}
+              onFocusChange={setFocused}
+              label={copy.search}
+              placeholder={copy.search}
+              clear={{ label: copy.clear, onPress: () => setQuery("") }}
+              alone
+            />
+          </View>
           <View style={styles.people}>
             {!typed && ready && people.length > 0 && (
               <View style={styles.label}>
