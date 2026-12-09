@@ -1,6 +1,6 @@
 // The RelaySponsor calls that need no generated bindings. They are typed against structural slices of the contract
 // interface, as the Broadcaster calls are. The request encoding is `@aztec-relay/relay-lib`'s.
-import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
@@ -19,7 +19,7 @@ export const RELAY_ARGS_FIELDS = [16, 32, 64, 128, 256, 512, 1024, 2048] as cons
 export type RelayMethod = `relay_${(typeof RELAY_ARGS_FIELDS)[number]}_fields`;
 
 /** The most calldata that a request carries: the selector and the arguments of the largest relay function. */
-export const MAX_RELAY_CALLDATA_BYTES = 4 + RELAY_ARGS_FIELDS[RELAY_ARGS_FIELDS.length - 1] * 31;
+export const MAX_RELAY_CALLDATA_BYTES = 4 + Math.max(...RELAY_ARGS_FIELDS) * 31;
 
 /** An L1 call that a relayer runs once it sees the request, and again after each revert until the deadline. */
 export interface RelayL1Operation {
@@ -32,6 +32,23 @@ export interface RelayL1Operation {
    * the message. Absent: the tx of the request.
    */
   precondition?: { message: Fr; txHash?: TxHash };
+}
+
+/**
+ * An L1 call given as its target, selector and arguments, the shape that `encodeRelayWithdrawal` of
+ * `@obsidion/l1-contracts` returns, as a {@link RelayL1Operation}.
+ */
+export function relayL1OperationOf(
+  call: { target: Address; selector: number; args: Hex },
+  precondition?: RelayL1Operation['precondition'],
+): RelayL1Operation {
+  const selector = Buffer.alloc(4);
+  selector.writeUInt32BE(call.selector);
+  return {
+    target: EthAddress.fromString(call.target),
+    calldata: Buffer.concat([selector, Buffer.from(call.args.slice(2), 'hex')]),
+    ...(precondition ? { precondition } : {}),
+  };
 }
 
 /** What a request pays, and until when. `SPEC.md` of aztec-relay describes each field. */

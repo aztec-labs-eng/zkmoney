@@ -17,6 +17,7 @@ import {
   type RelayQuote,
   type RelaySponsor,
   relayL1Operation,
+  relayL1OperationOf,
   relayRequestId,
   relayRequestMaxCost,
   relaySubscribeCall,
@@ -120,6 +121,20 @@ describe('relayL1Operation', () => {
     expect(() =>
       relayL1Operation(sponsor, USER, { ...operation(0), calldata: Buffer.from('a905', 'hex') }, QUOTE),
     ).toThrow(/4-byte selector/);
+  });
+});
+
+describe('relayL1OperationOf', () => {
+  it('joins the selector and the arguments, and keeps the precondition', () => {
+    const precondition = { message: new Fr(77n) };
+    const call = { target: '0x00000000000000000000000000000000000000aa', selector: 0x00c0ffee, args: '0x0102' } as const;
+
+    expect(relayL1OperationOf(call, precondition)).toEqual({
+      target: EthAddress.fromString(call.target),
+      calldata: Buffer.from('00c0ffee0102', 'hex'),
+      precondition,
+    });
+    expect(relayL1OperationOf(call)).not.toHaveProperty('precondition');
   });
 });
 
