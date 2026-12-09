@@ -30,8 +30,8 @@ export default {
   /** A token Add money lists, typed after "deposit". `{symbol}` is its symbol, as "USDC". */
   deposit: "Deposit {symbol}",
   /**
-   * Proposed: a typed move between the wallet and Savings, by where it goes. Its sheet opens with
-   * the amount filled in.
+   * A typed move between the wallet and Savings, by where it goes. Its sheet opens with the amount
+   * filled in.
    */
   move: { savings: "Add {amount} to Savings", wallet: "Move {amount} to Wallet" },
   /** Copies the account's own tag in place, as the tag chip on Receive does. */
