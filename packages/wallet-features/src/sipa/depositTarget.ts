@@ -1,3 +1,4 @@
+import type { SipaBroadcast } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 
 export interface DepositAddress {
@@ -21,6 +22,10 @@ export type ShownAddress = DepositAddress & {
   paused?: boolean
   sending?: boolean
 }
+
+/** Whether `job` is owed and has not landed: its address shows as `publishing`. */
+export const broadcastOpen = (job: SipaBroadcast | undefined): boolean =>
+  !!job && job.state !== "landed"
 
 /**
  * An address the deposit screen funds instead of a fresh deposit address: a registration's. It says
