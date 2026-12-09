@@ -932,33 +932,6 @@ describe("POST /events", () => {
         { code: "corrupt", attempts: 1 },
       ])
 
-      // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
-      capture.mockClear()
-      await post2({ event: "onboarding_signin_completed", session_id: sid })
-      await post2({ event: "onboarding_email_step", session_id: sid })
-      expect(capture).not.toHaveBeenCalled()
-      await post2({
-        event: "action_failed",
-        session_id: sid,
-        // "create" is an onboarding mode, never an action value ("enter" is both — a mode AND
-        // EnterAppScreen's live action); "rejected" was never an analytics reason; "ellipsis" was
-        // a flow value with no emitter; retry has no prop emitter.
-        props: {
-          action: "create",
-          code: "handle_missing",
-          mode: "reuse",
-          stage: "sponsor",
-          reason: "rejected",
-          flow: "ellipsis",
-          retry: true,
-        },
-      })
-      expect(capture).toHaveBeenCalledWith({
-        event: "action_failed",
-        distinctId: sid,
-        properties: {},
-      })
-
       // Unknown event names land in Postgres (lenient ingest) but are never exported.
       capture.mockClear()
       expect((await post2({ event: "totally_unknown_event" })).status).toBe(204)

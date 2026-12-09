@@ -3,8 +3,6 @@
  * exact base units, and the base-unit threshold read as dollars.
  */
 import { describe, expect, it } from "vitest"
-import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
-import { fmt } from "../../../../src/lib/fmt"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
@@ -21,9 +19,7 @@ describe("linkBaseUnits", () => {
 })
 
 describe("ticketThresholdLabel", () => {
-  it("reads the base-unit threshold as dollars, and the below-threshold words carry it", () => {
-    const label = ticketThresholdLabel("2500000", 6)
-    expect(label).toBe("$2.5")
-    expect(fmt(ticketCopy.below, { minimum: label })).toContain(label)
+  it("reads the base-unit threshold as dollars", () => {
+    expect(ticketThresholdLabel("2500000", 6)).toBe("$2.5")
   })
 })

@@ -1,15 +1,13 @@
 // @vitest-environment node
 /** The one timestamp shape every activity row shows, and the short address. */
-import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import { describe, expect, it } from "vitest"
 import { rowTimestamp, shortAddr } from "../../src/ui/parts/format"
 
 describe("rowTimestamp", () => {
   it("joins the date label and the time label", () => {
-    const at = Date.UTC(2026, 1, 3, 11, 15)
-    const stamp = rowTimestamp(at, at)
-    expect(stamp.startsWith(formatDateLabel(at, at))).toBe(true)
-    expect(stamp.endsWith(formatTimeLabel(at))).toBe(true)
+    const at = new Date(2026, 1, 3, 11, 15).getTime()
+    const now = new Date(2026, 1, 10, 9, 0).getTime()
+    expect(rowTimestamp(at, now)).toBe("03 February, 11:15")
   })
 })
 

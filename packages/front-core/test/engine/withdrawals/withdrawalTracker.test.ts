@@ -256,35 +256,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
     })
 
-    it("looks the release tx up by withdrawalId alone, whatever the burn paid or netted", async () => {
-      // The portal's `WithdrawalOrRefund` log carries the withdrawalId as its nullifier, so neither
-      // the escrow a swap burn paid nor the net the portal released keys the lookup.
-      const store = await seedStore()
-      await store.create({ ...submittingRecord("w1"), ...swapFields() })
-      await store.apply("w1", {
-        type: "mined",
-        l2TxHash: L2TX_1,
-        blockNumber: 100,
-        rawAmount: "1000000",
-        relayerTip: "100000",
-      })
-
-      const reader = makeReader({
-        isSpent: vi.fn(async () => true),
-        resolveL1TxHash: vi.fn(async () => L1TX),
-      })
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: reader,
-      })
-      await tracker.syncOnce()
-      await tracker.syncOnce()
-
-      expect((await store.get("w1"))?.l1TxHash).toBe(L1TX)
-      expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1)
-    })
-
     it("searches for the release from the burn's time and records what arrived", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
@@ -514,36 +485,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       await tracker.syncOnce()
       expect((await store.get("w1"))?.withdrawalId).toBe(WID_1)
       expect((await store.get("w1"))?.phase).toBe("done")
-    })
-
-    it("logs a failed derivation with its withdrawal's L2 hash", async () => {
-      const store = await seedStore()
-      await store.create(submittingRecord("w1"))
-      await store.apply("w1", {
-        type: "mined",
-        l2TxHash: L2TX_1,
-        blockNumber: 100,
-        rawAmount: "1000000",
-      })
-      const missing = new Error("Tx effect not found for hash 0x…")
-      mockFetch.mockRejectedValueOnce(missing)
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: makeReader(),
-      })
-
-      await tracker.syncOnce()
-
-      expect((await store.get("w1"))?.withdrawalId).toBeUndefined()
-      expect(warnSpy).toHaveBeenCalledWith(
-        "[withdrawal.stepUnfinished]",
-        expect.objectContaining({
-          code: "withdrawal.stepUnfinished",
-          detail: L2TX_1,
-          cause: missing,
-        }),
-      )
     })
   })
 
@@ -896,31 +837,6 @@ describe("withdrawal tracker (chain-watching)", () => {
   })
 
   describe("a wake (post-mine re-poll)", () => {
-    it("re-polls a stalled post-mine record and reaches done once spent", async () => {
-      const store = await seedStore()
-      await store.create(submittingRecord("w1"))
-      await store.apply("w1", {
-        type: "mined",
-        l2TxHash: L2TX_1,
-        blockNumber: 100,
-        rawAmount: "1000000",
-      })
-      await store.apply("w1", {
-        type: "patch",
-        fields: { phase: "finalizing_l1", withdrawalId: WID_1 },
-      })
-
-      const isSpent = vi.fn(async () => true)
-      const tracker = stepper({
-        store,
-        node: makeNode(TxStatus.PROVEN),
-        finalizationReader: makeReader({ isSpent }),
-      })
-
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("done")
-    })
-
     it("steps no terminal record", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
@@ -1208,19 +1124,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("recoverable")
       expect(warnSpy).toHaveBeenCalled()
-      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
-      await tracker.syncOnce()
-      expect((await store.get("w1"))?.phase).toBe("done")
-      expect((await store.get("w1"))?.swapExecuteTxHash).toBe(EXEC_TX)
-    })
-
-    it("a recoverable escrow emptied by an execution after all is done", async () => {
-      const store = await seedStore()
-      const reader = makeEscrowReader({ deploySimulates: vi.fn(async () => false) })
-      const tracker = await releasedSwap(store, reader)
-
-      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
-      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
       ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("done")

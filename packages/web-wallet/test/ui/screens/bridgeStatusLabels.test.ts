@@ -21,7 +21,6 @@ import {
   depositRowStatusLabel,
   upgradeRowStatusLabel,
 } from "../../../src/ui/parts/activityView"
-import { tokenAmount, usdFigure } from "../../../src/ui/parts/format"
 import { depositStatus } from "../../../src/ui/parts/DepositDetailModal/DepositDetailModal"
 import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/parts/backupFee"
 import { fmt } from "../../../src/lib/fmt"
@@ -275,15 +274,13 @@ describe("a deposit's detail headline and gross", () => {
   })
 
   it("shows a stable in dollars and ETH in ETH, trimmed only on a row", () => {
-    expect(depositGrossFigure(deposit("funded"))).toBe(usdFigure("18"))
+    expect(depositGrossFigure(deposit("funded"))).toBe("$18")
     const eth: SipaDeposit = {
       ...deposit("funded"),
       amount: "0.123456789",
       tokenAddress: "0x0000000000000000000000000000000000000000",
     }
-    expect(depositGrossFigure(eth)).toContain(eth.amount)
-    expect(depositGrossFigure(eth)).toMatch(/ETH$/)
-    expect(depositGrossFigure(eth, "row")).toBe(`${tokenAmount("0.123456789")} ETH`)
-    expect(depositGrossFigure(eth, "row")).not.toBe(depositGrossFigure(eth))
+    expect(depositGrossFigure(eth)).toBe("0.123456789 ETH")
+    expect(depositGrossFigure(eth, "row")).toBe("0.12346 ETH")
   })
 })
