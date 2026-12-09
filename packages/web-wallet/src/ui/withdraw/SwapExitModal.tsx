@@ -344,7 +344,9 @@ export function SwapExitModal({
               <p
                 style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}
               >
-                {move ? exitCopy.moveRecoverInstead : exitCopy.swapRecoverInstead}
+                {move
+                  ? fmt(exitCopy.moveRecoverInstead, { symbol: held })
+                  : exitCopy.swapRecoverInstead}
               </p>
             )}
             <TextField
