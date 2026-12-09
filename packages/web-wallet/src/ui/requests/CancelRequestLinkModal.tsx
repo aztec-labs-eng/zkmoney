@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useAnalytics } from "../../lib/analytics"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { Modal } from "../parts/Modal"
@@ -43,19 +44,7 @@ export function CancelRequestLinkModal({
 
   return (
     <Modal variant="bare" label={copy.label} onClose={onClose}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12,
-        }}
-      >
-        <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          {copy.title}
-        </span>
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
-      </div>
+      <SheetHeader title={copy.title} onClose={onClose} closeLabel={copy.close} />
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {gone ? (
           <>

@@ -13,12 +13,15 @@ import {
   type SyntheticEvent,
 } from "react"
 import { createPortal } from "react-dom"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { TopNavIconButton } from "@obsidion/web-ds"
 import { afterAnimations } from "./afterAnimations"
-import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
-import { useStepDir, type StepDir } from "./flow/useFlowSteps"
+import { revealFocusedField, typingIn, useKeyboardInset } from "./keyboardInset"
+import { settleStep, useStepDir, type StepDir } from "./flow/useFlowSteps"
+import flowStyles from "./flow/flow.module.css"
+import { SheetHeader } from "./SheetHeader/SheetHeader"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 import { useDialogLayers, type DialogLayers } from "../../app/dialogLayers"
+import { useSheetAttention } from "./AttentionProvider/AttentionProvider"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -296,6 +299,7 @@ export function ModalFrame({
 }) {
   const { overlay, closing, opened, paused, cleanupCloseEvents, suspended, layers } =
     useDialogFocus()
+  useSheetAttention()
   const setOverlay = useCallback(
     (node: HTMLDialogElement | null) => {
       overlay.current = node
@@ -304,6 +308,8 @@ export function ModalFrame({
     [overlay, frameRef],
   )
   useKeyboardInset(overlay)
+  /** Where the last press on the overlay started, and whether a field had the keyboard up then. */
+  const press = useRef<{ target: EventTarget; typing: boolean } | null>(null)
   useDomLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
@@ -387,8 +393,28 @@ export function ModalFrame({
         }}
         // A top sheet must not trigger an underlying panel’s document outside-click listener.
         onMouseDown={(e) => e.stopPropagation()}
+        // Read as the press starts: on a phone the press itself drops the keyboard, the sheet slides
+        // down, and its click lands beside the sheet, even for a press made on it.
+        onPointerDown={(e) => {
+          press.current = { target: e.target, typing: typingIn(e.currentTarget) }
+        }}
         onClick={(e) => {
-          if (closeOnBackdrop && e.target === e.currentTarget) onClose?.()
+          if (e.target !== e.currentTarget) return
+          const started = press.current
+          press.current = null
+          const dialog = e.currentTarget
+          // A press beside the sheet closes it, keyboard or not.
+          if (!started?.typing || started.target === dialog) {
+            if (closeOnBackdrop) onClose?.()
+            return
+          }
+          // A press on the sheet that the keyboard's drop moved off it: a control still gets it,
+          // anywhere else it only puts the keyboard away.
+          const control =
+            started.target instanceof Element ? started.target.closest("button, a[href]") : null
+          if (control instanceof HTMLElement && dialog.contains(control)) return control.click()
+          const active = document.activeElement
+          if (active instanceof HTMLElement && dialog.contains(active)) active.blur()
         }}
         onCancel={(e: SyntheticEvent) => {
           e.preventDefault()
@@ -459,7 +485,12 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       // A closed dialog lays out nothing, so the card opens at its first real height.
       size.current = next ? measured : null
       if (prev === null || !next || Math.abs(next - prev) <= 1) return
+      // While a field is typed into, the keyboard is what resizes the card. The ease clips the card
+      // and lets it scroll again after, which on iOS throws its scroll back to the top and the
+      // field under the keyboard.
+      if (typingIn(el)) return
       if (reducedMotion()) return
+      el.dataset.resizing = ""
       el.style.overflow = "hidden"
       el.style.height = `${prev}px`
       void el.offsetHeight
@@ -480,6 +511,7 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
         el.style.transition = ""
         el.style.height = ""
         el.style.overflow = ""
+        delete el.dataset.resizing
         stop.current = null
       }
       // A change the observer does not see is caught up from where the card landed.
@@ -853,11 +885,30 @@ function OwnSteps({
   )
 }
 
+type ModalProps = Parameters<typeof ModalCard>[0]
+
 /**
  * Shared flow sheet. Callers omit onClose while an operation must finish through its own controls.
  * Create and bare variants keep caller-owned content and existing specialized scroll containers.
+ * A sheet given a `step` outside `ModalSteps` is its own steps: when the step changes, its content
+ * swaps as the deposit and withdrawal flows' steps do.
  */
-export function Modal({
+export function Modal(props: ModalProps) {
+  const steps = useContext(StepsContext)
+  if (steps || props.step === undefined) return <ModalCard {...props} />
+  return (
+    <ModalSteps
+      label={props.label ?? props.title ?? ""}
+      className={flowStyles.stepped}
+      animateHeight
+      onAnimationEnd={settleStep}
+    >
+      <ModalCard {...props} />
+    </ModalSteps>
+  )
+}
+
+function ModalCard({
   title,
   label,
   onBack,
@@ -920,21 +971,7 @@ export function Modal({
         </div>
       )}
       {(variant === undefined || variant === "page") && (title || onBack || onClose) && (
-        <div className="ww-modal__head">
-          <span className="ww-modal__head-slot">
-            {onBack && <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />}
-          </span>
-          <span className="ww-modal__head-title">
-            {title && (
-              <GradientText size={24} weight={700}>
-                {title}
-              </GradientText>
-            )}
-          </span>
-          <span className="ww-modal__head-slot">
-            {onClose && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
-          </span>
-        </div>
+        <SheetHeader className="ww-modal__head" title={title} onBack={onBack} onClose={onClose} />
       )}
       <StepsContext.Provider value={null}>{children}</StepsContext.Provider>
     </div>

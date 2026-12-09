@@ -59,7 +59,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
       {open && (
         <div
           id={listboxId}
-          className="ww-deposit__picker"
+          className="zkm-menu-surface ww-deposit__picker"
           role="listbox"
           aria-label={label}
           // A label around the picker would send a press on the padding to its input.

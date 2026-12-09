@@ -1,7 +1,13 @@
 /* Split this amount: a link under the amount, at its left edge. */
-.split {
+:global(.zkm-btn-reset).split {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   align-self: flex-start;
   margin-top: -6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue-400);
 }
 .edit {
   font-size: 14px;

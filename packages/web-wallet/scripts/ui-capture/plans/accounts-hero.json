@@ -1,0 +1,70 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/?demo=fresh&flowFixture=success&savingsFixture=funded&nudgeFixture=oneKey",
+  "path": "/?demo=fresh&flowFixture=success&savingsFixture=funded&nudgeFixture=oneKey",
+  "ready": {
+    "testId": "portfolio-total"
+  },
+  "steps": [
+    {
+      "action": "wait",
+      "ms": 1200
+    },
+    {
+      "action": "screenshot",
+      "file": "accounts-one-passkey.png",
+      "state": "Accounts, one passkey: the warning in the hero"
+    },
+    {
+      "action": "goto",
+      "path": "/wallet?demo=fresh&flowFixture=success&savingsFixture=funded&nudgeFixture=oneKey"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet"
+    },
+    {
+      "action": "wait",
+      "ms": 1200
+    },
+    {
+      "action": "screenshot",
+      "file": "wallet-one-passkey.png",
+      "state": "Wallet, one passkey: no warning"
+    },
+    {
+      "action": "goto",
+      "path": "/?demo=fresh&flowFixture=success&savingsFixture=funded"
+    },
+    {
+      "action": "waitFor",
+      "testId": "portfolio-total"
+    },
+    {
+      "action": "wait",
+      "ms": 1200
+    },
+    {
+      "action": "screenshot",
+      "file": "accounts-top.png",
+      "state": "Accounts: Wallet's actions, Invite friends below"
+    },
+    {
+      "action": "goto",
+      "path": "/wallet?demo=fresh&flowFixture=success&savingsFixture=funded"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet"
+    },
+    {
+      "action": "wait",
+      "ms": 1200
+    },
+    {
+      "action": "screenshot",
+      "file": "wallet-top.png",
+      "state": "Wallet, for comparison"
+    }
+  ]
+}

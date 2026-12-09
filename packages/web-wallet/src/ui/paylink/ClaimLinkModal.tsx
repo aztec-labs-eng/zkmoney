@@ -1,6 +1,5 @@
 import {
   ConfirmationSheetDetailRow,
-  GradientSpinner,
   Icon,
   PrimaryGradientButton,
   StatusBadge,
@@ -10,6 +9,7 @@ import { useSession, useOpenSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../parts/format"
 import { Modal } from "../parts/Modal"
+import { fmt } from "../../lib/fmt"
 import { BalanceSkeleton, TextSkeleton } from "../parts/Skeletons"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
@@ -20,7 +20,6 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
-import working from "@obsidion/wallet-features/operations/workingWarning.copy"
 import {
   actionUpgradeTitle,
   claimUpgradeLead,
@@ -76,7 +75,7 @@ export function ClaimLinkModal({
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const timingPending = claimWait === undefined
   return (
-    <Modal variant="create" label={copy.title} onClose={onClose}>
+    <Modal variant="create" label={copy.title} step="claim" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
@@ -89,7 +88,9 @@ export function ClaimLinkModal({
             link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>
           )}
           <div className="ww-claim-modal__copy">
-            <span className="ww-claim-modal__title">{copy.title}</span>
+            <span className="ww-claim-modal__title">
+              {link.senderTag ? fmt(copy.titleFrom, { tag: link.senderTag }) : copy.title}
+            </span>
             <span className="ww-claim-modal__sub">
               {closed
                 ? closed
@@ -106,7 +107,7 @@ export function ClaimLinkModal({
           {/* Always shown: the note arrives after the modal opens, and a row that comes or goes shifts the buttons. */}
           <ConfirmationSheetDetailRow
             label={copy.note}
-            value={loading ? <TextSkeleton /> : link.memo || "—"}
+            value={loading ? <TextSkeleton /> : link.memo || "--"}
           />
           <ConfirmationSheetDetailRow label={copy.date} value={rowTimestamp(now, now)} />
           {link.txHash && (
@@ -191,32 +192,16 @@ export function ClaimLinkModal({
 }
 
 /**
- * The claim sheet (ULT-671 page 7): the beats that need the user present, with the don't-close
- * warning, until the claim is handed to the bell. No close control: leaving mid-beat is what the
- * warning is about.
+ * The claim sheet (ULT-671 page 7): the beats that need the user present, until the claim is
+ * handed to the bell. No close control: leaving mid-beat would drop the claim. The top notice says
+ * to keep the tab open.
  */
 export function ClaimProvingModal({ onLeave }: { onLeave: () => void }) {
   return (
-    <Modal variant="create" label={copy.claiming}>
-      <OperationHandOff
-        onLeave={onLeave}
-        renderWorking={(passkey, child, hint) => (
-          <div className="ww-create-modal__body ww-claim-proving">
-            <div className="ww-claim-proving__status">
-              <GradientSpinner size={48} />
-              <span className="ww-claim-proving__label">
-                {passkey === "signing" ? copy.signing : child ?? copy.beats.building}
-              </span>
-              {hint}
-            </div>
-            <span className="ww-claim-proving__warning">
-              {working.keepOpen}
-              <br />
-              {working.closing}
-            </span>
-          </div>
-        )}
-      />
+    <Modal variant="create" label={copy.claiming} step="proving">
+      <div className="ww-create-modal__body">
+        <OperationHandOff onLeave={onLeave} title={copy.working} />
+      </div>
     </Modal>
   )
 }

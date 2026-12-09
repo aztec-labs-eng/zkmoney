@@ -1,6 +1,6 @@
 /**
- * Dev `/dev/mock/home/<name>`: Home over a pending registration for the demo account, in one of
- * the states whose banner holds a loader. The records are saved as they are, past the Transition,
+ * Dev `/dev/mock/home/<name>`: Home over a pending registration for the demo account, waiting for
+ * its activation deposit or in one of the states whose banner holds a loader. The records are saved as they are, past the Transition,
  * as a fixture's state; the page's fakes keep the rest off the network.
  */
 import { parseUnits, type Address, type Hex } from "viem"
@@ -40,6 +40,7 @@ const ticketTerms = (now: number): RegistrationTerms => ({
 })
 
 export const HOME_MOCKS: Record<HomeMockName, (now: number) => MockDef> = {
+  "deposit-owed": () => ({ record: { route: "random", tagConfirmed: true } }),
   "ticket-sent": (now) => ({
     record: { route: "ticket", terms: ticketTerms(now), fundedAt: now },
   }),

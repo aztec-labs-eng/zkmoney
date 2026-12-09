@@ -89,7 +89,37 @@ export interface ContactRowProps {
   avatarStyle?: CSSProperties
   /** Custom trailing content; defaults to the row chevron. */
   trailing?: ReactNode
+  /** In place of `onClick`: only the avatar and name open the contact, and the row itself is not
+   *  a button, so `trailing` can hold its own. */
+  onOpen?: () => void
+  /** Names what `onOpen` does, such as "Open chat with @ada". */
+  openLabel?: string
   className?: string
+}
+
+/** How a contact row names a contact: its title and subtitle, and the text its avatar initial
+ *  comes from. */
+export function contactRowLabels({
+  tag,
+  name,
+  isL1 = false,
+}: Pick<ContactRowProps, "tag" | "name" | "isL1">): {
+  title: string
+  subtitle: string
+  initialSource: string
+  labeled: boolean
+} {
+  const handle = tag.replace(/^@/, "").split(".")[0]
+  const label = name?.trim()
+  // An L2 contact saves under its tag, or its messaging address before the tag resolves.
+  const labeled = isL1 ? !!label : !!label && label !== handle && !/^0x[0-9a-f]+$/i.test(label)
+  // An L1 row names the wallet over its address, "Ethereum wallet" when it has no name.
+  return {
+    title: labeled ? label! : isL1 ? "Ethereum wallet" : `@${handle}`,
+    subtitle: isL1 ? tag : labeled ? `@${handle}.zk.money` : "zk.money",
+    initialSource: labeled ? label! : tag.replace(/^@/, ""),
+    labeled,
+  }
 }
 
 /** Contact list row: gradient initial avatar, gradient handle, muted subtitle, trailing chevron. */
@@ -101,22 +131,18 @@ export function ContactRow({
   onClick,
   avatarStyle,
   trailing,
+  onOpen,
+  openLabel,
   className,
 }: ContactRowProps) {
-  const handle = tag.replace(/^@/, "").split(".")[0]
-  const label = name?.trim()
-  // An L2 contact saves under its tag, or its messaging address before the tag resolves.
-  const hasLabel = isL1 ? !!label : !!label && label !== handle && !/^0x[0-9a-f]+$/i.test(label)
-  // An L1 row names the wallet over its address, "Ethereum wallet" when it has no name.
-  const title = hasLabel ? label! : isL1 ? "Ethereum wallet" : `@${handle}`
-  const subtitle = isL1 ? tag : hasLabel ? `@${handle}.zk.money` : "zk.money"
-  const initialSource = hasLabel ? label! : tag.replace(/^@/, "")
-  return (
-    <button
-      type="button"
-      className={["zkm-btn-reset zkm-contact-row", className].filter(Boolean).join(" ")}
-      onClick={onClick}
-    >
+  const {
+    title,
+    subtitle,
+    initialSource,
+    labeled: hasLabel,
+  } = contactRowLabels({ tag, name, isL1 })
+  const who = (
+    <>
       <GradientInitialAvatar name={initialSource} colors={colors} size={44} style={avatarStyle} />
       <span className="zkm-contact-row__text">
         <GradientText
@@ -128,6 +154,30 @@ export function ContactRow({
         </GradientText>
         <span className="zkm-contact-row__subtitle">{subtitle}</span>
       </span>
+    </>
+  )
+  if (onOpen && !onClick)
+    return (
+      <div className={["zkm-contact-row", className].filter(Boolean).join(" ")}>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-contact-row__open"
+          aria-label={openLabel}
+          onClick={onOpen}
+        >
+          {who}
+        </button>
+        <span className="zkm-row-spacer" />
+        {trailing ?? <RowChevron />}
+      </div>
+    )
+  return (
+    <button
+      type="button"
+      className={["zkm-btn-reset zkm-contact-row", className].filter(Boolean).join(" ")}
+      onClick={onClick}
+    >
+      {who}
       <span className="zkm-row-spacer" />
       {trailing ?? <RowChevron />}
     </button>
@@ -162,7 +212,7 @@ export function SearchResultRow({ title, subtitle, onClick, className }: SearchR
 
 export interface ListRowProps {
   title: string
-  subtitle: string
+  subtitle: ReactNode
   /** Dims title/subtitle and drops the title gradient. */
   disabled?: boolean
   leading?: ReactNode
@@ -216,12 +266,23 @@ export function ListRow({
 export function ComingSoonPill({
   label = "Coming soon",
   size = "md",
+  tone = "brand",
 }: {
   label?: string
+  /** Brand tone only; the neutral pill has one size. */
   size?: "md" | "sm"
+  /** "neutral" is the gray pill on a side-navigation entry. */
+  tone?: "brand" | "neutral"
 }) {
   return (
-    <span className={size === "sm" ? "zkm-coming-soon zkm-coming-soon--sm" : "zkm-coming-soon"}>
+    <span
+      className={[
+        "zkm-coming-soon",
+        tone === "neutral" ? "zkm-coming-soon--neutral" : size === "sm" && "zkm-coming-soon--sm",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {label}
     </span>
   )

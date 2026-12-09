@@ -1,4 +1,4 @@
-/* Screen readers hear the notice from here; the card and the tab only show it. */
+/* Screen readers hear the notice from here; the tab only shows it. */
 .announce {
   position: absolute;
   width: 1px;
@@ -7,13 +7,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
 }
 
 /* The work runs: a brand sweep along the bottom edge. */
@@ -28,112 +21,71 @@
   animation: sweep 1.6s ease-in-out infinite;
 }
 
-/* Phone: a notification card dropped in over the top bar. */
-.card {
-  position: fixed;
-  top: calc(8px + var(--ww-safe-area-top, 0px));
-  right: calc(12px + var(--ww-safe-area-right, 0px));
-  left: calc(12px + var(--ww-safe-area-left, 0px));
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  padding: var(--space-12) var(--space-16) 15px;
-  overflow: hidden;
-  border-radius: var(--radius-16);
-  background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--border-hairline), var(--shadow-raised);
-  border: 0;
-  font-family: var(--font-body);
-  color: inherit;
-  text-align: left;
-  animation: drop-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
-}
-button.card {
-  cursor: pointer;
-}
-
-/* Phone, once tapped: a thin bar on the top edge, clear of the top bar's controls. */
-.strip {
-  position: fixed;
-  top: 0;
-  right: 0;
-  left: 0;
-  z-index: 30;
-  height: calc(4px + var(--ww-safe-area-top, 0px));
-  overflow: hidden;
-  background: var(--gradient-brand);
-}
-.strip .progress {
-  height: 100%;
-  border-radius: 0;
-  background: var(--on-brand-text-primary);
-  opacity: 0.5;
-}
-.card > svg,
-.card > span:first-child {
-  flex: none;
-}
-.title {
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.card[data-line="safe"] .title {
-  color: var(--accent-green);
-}
-.doing {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-.ask {
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-
-/* Desktop: a tab hanging from the window's top edge, above the top bar, with a buddy holding it. */
+/* A tab hanging from the window's top edge, with a buddy holding it. */
 .tab {
   position: fixed;
   top: 0;
   left: 50%;
   z-index: 30;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;
+  width: max-content;
   max-width: calc(100vw - 48px);
+  margin: 0;
   padding: 5px 20px 6px 6px;
   overflow: hidden;
+  border: 0;
   border-radius: 0 0 var(--radius-16) var(--radius-16);
-  background: var(--surface-raised);
+  background: var(--surface-sheet-float);
   box-shadow: inset 0 0 0 1px var(--border-hairline), var(--shadow-raised);
   font-family: var(--font-body);
   font-size: 14px;
-  line-height: 1.3;
+  line-height: 18px;
   white-space: nowrap;
   color: var(--text-secondary);
   transform: translateX(-50%);
   animation: pull-down 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
-.tab .text {
-  flex-direction: row;
+/* Over an open sheet: the same tab in the top layer, clear of the browser's popover box. */
+.tab[popover] {
+  inset: 0 auto auto 50%;
+  height: auto;
+}
+.text {
+  display: flex;
+  align-items: baseline;
   gap: 6px;
+  min-width: 0;
 }
 .tab strong {
+  flex: none;
   font-weight: 600;
   color: var(--text-primary);
 }
-.tab .ask {
+.ask {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .tab[data-line="safe"] strong {
   color: var(--accent-green);
+}
+
+/* A phone has no room for one line: the words wrap under each other. */
+.phone {
+  max-width: calc(100vw - 24px);
+  white-space: normal;
+}
+.phone .text {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+.phone strong {
+  flex: initial;
+  overflow-wrap: anywhere;
 }
 
 /* Blinks, and glances up at the tab strip now and then. Smiles once it is sent. */
@@ -162,8 +114,10 @@ button.card {
 .buddy::after {
   right: 7px;
 }
+/* Paper 4SX-1: two 7x4 arches, their 2px strokes inside the box. */
 .tab[data-line="safe"] .buddy::before,
 .tab[data-line="safe"] .buddy::after {
+  box-sizing: border-box;
   top: 10px;
   width: 7px;
   height: 4px;
@@ -171,7 +125,9 @@ button.card {
   border-bottom: 0;
   border-radius: 4px 4px 0 0;
   background: none;
-  animation: none;
+  /* The smiling eyes blink too, squeezing down onto their base. */
+  transform-origin: bottom;
+  animation: blink 1.8s infinite;
 }
 .tab[data-line="safe"] .buddy::before {
   left: 5px;
@@ -181,15 +137,85 @@ button.card {
 }
 
 /* Sent: it lifts up and fades away as its moment ends. */
-.card[data-line="safe"] {
-  animation: drop-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both,
-    leave 400ms ease-in calc(var(--shown) - 400ms) forwards;
-}
 .tab[data-line="safe"] {
   animation: pull-down 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,
     tab-leave 400ms ease-in calc(var(--shown) - 400ms) forwards;
 }
 
+/* Under the shell: the same tab, centered in the room its top bar leaves, so it covers no control. */
+.tab.inline {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+  transform: none;
+  animation: tab-drop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+/* Drawn at the top edge over its room in the bar, which a hidden copy holds. */
+.tab.inline.pinned {
+  position: fixed;
+  top: 0;
+  z-index: 30;
+  width: max-content;
+  translate: -50% 0;
+}
+/* Short of room for one line, the hint goes under the subject and the tab is as wide as the longer. */
+.stacked {
+  white-space: normal;
+}
+.stacked .text {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+/* The copy spans the room beside the actions and measures the tab's one line in it. It never makes
+   the bar wrap or grow: the tab hangs over the page. */
+.tab.room {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 0;
+  padding-block: 0;
+  visibility: hidden;
+  contain: inline-size;
+}
+.tab.room .text,
+.tab.room .ask {
+  flex: none;
+  overflow: visible;
+}
+.tab.inline[data-line="safe"] {
+  animation: tab-drop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,
+    tab-lift 400ms ease-in calc(var(--shown) - 400ms) forwards;
+}
+/* On its own line under a phone's top bar, or a wrapped desktop bar, it is a whole card. */
+.tab.inline.phone,
+:global(.zkm-top-bar--banner-wrapped) .tab.inline {
+  border-radius: var(--radius-16);
+  animation: drop-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+.tab.inline.phone {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 16px 9px 8px;
+}
+.tab.inline.phone[data-line="safe"] {
+  animation: drop-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both,
+    leave 400ms ease-in calc(var(--shown) - 400ms) forwards;
+}
+
+@keyframes tab-drop {
+  from {
+    transform: translateY(-100%);
+  }
+}
+@keyframes tab-lift {
+  to {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
 @keyframes drop-in {
   from {
     opacity: 0;
@@ -249,8 +275,8 @@ button.card {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card,
   .tab,
+  .tab.inline,
   .buddy::before,
   .buddy::after {
     animation: none;
@@ -258,8 +284,8 @@ button.card {
   .progress {
     display: none;
   }
-  .card[data-line="safe"],
-  .tab[data-line="safe"] {
+  .tab[data-line="safe"],
+  .tab.inline[data-line="safe"] {
     animation: fade-out 400ms ease-in calc(var(--shown) - 400ms) forwards;
   }
 }

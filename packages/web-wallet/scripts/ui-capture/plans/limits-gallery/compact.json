@@ -191,7 +191,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "MAX",
+      "name": "Max",
       "exact": true
     },
     {

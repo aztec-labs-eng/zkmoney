@@ -11,7 +11,7 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo } from "../support/wallet"
+import { depositIntoWallet, navigateTo, homeScreen } from "../support/wallet"
 
 /**
  * Savings moves never make a balance jump. A claimed move's funds show in its destination as it
@@ -61,7 +61,7 @@ interface Sample {
 
 type Figure = "main" | "savings" | "earned"
 
-/** Page-clock times: Home's first figure of Main, whether it showed as syncing, and the settle. */
+/** Page-clock times: the landing page's first balance figure (Portfolio's total, or Home's Main), whether it showed as syncing, and the settle. */
 type BootOrder = { figure?: { at: number; busy: boolean }; settled?: number }
 
 test("savings: a recovered wallet climbs to its balances without jumping", async ({
@@ -85,7 +85,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
     ...(await move(page, "out", "2", log)),
   ]
 
-  await page.getByRole("button", { name: "Select account" }).click()
+  await navigateTo(page, "Accounts")
   const before = await watchFigures(page, BEFORE_WIPE_WATCH_MS)
   const mainBefore = last(before, "main")!
   const savingsBefore = last(before, "savings")!
@@ -96,10 +96,10 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   await page.addInitScript(recordBootOrder)
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
+  await afterOnePrompt(page, homeScreen(page), 180_000)
 
-  // The account menu lists both balances; it stays open until something outside it is pressed.
-  await page.getByRole("button", { name: "Select account" }).click()
+  // Portfolio lists both accounts' balances.
+  await navigateTo(page, "Accounts")
   const samples = await watchFigures(
     page,
     RECOVERY_WATCH_MS,
@@ -142,11 +142,12 @@ async function move(
   const claimed = async () =>
     (await moves(page)).filter((m) => m.direction === direction && m.phase === "claimed").length
   const claimedBefore = await claimed()
+  await navigateTo(page, "Savings")
   await page
-    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
+    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Wallet" })
     .first()
     .click()
-  const sheet = page.getByRole("dialog", { name: "Move funds" })
+  const sheet = page.getByRole("dialog", { name: "Move money" })
   await sheet.getByRole("textbox", { name: "Amount to move" }).fill(typed)
   await sheet.getByRole("button", { name: "Review" }).click()
   if (direction === "in")
@@ -165,7 +166,7 @@ async function move(
   }
 
   // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
-  await page.getByRole("button", { name: "Select account" }).click()
+  await navigateTo(page, "Accounts")
   const mine = pacedMiner()
   const samples = await watchFigures(page, CLAIM_WATCH_MS, async () => {
     await mine()
@@ -186,27 +187,23 @@ async function move(
 const moves = (page: Page): Promise<StoredMove[]> => readAccountRecords<StoredMove>(page, "moves")
 
 /**
- * Runs in the page: Home's figures and whether the balance shows as syncing, at one instant. Read
- * in separate calls, a figure that settles just as the syncing ends reads as changing after it.
+ * Runs in the page: Portfolio's figures and whether its total shows as syncing, at one instant.
+ * Read in separate calls, a figure that settles just as the syncing ends reads as changing after it.
+ * Portfolio lists both accounts' figures but not what Savings has earned.
  */
 function readFigures(): Omit<Sample, "at"> {
   const text = (selector: string) =>
     document.querySelector<HTMLElement>(selector)?.innerText ?? null
-  const option = (name: string) =>
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((node) => node.textContent?.includes(name))
-      ?.querySelector("strong")?.innerText ?? null
-  const menu = document.querySelector('[role="listbox"][aria-label="Accounts"]')
   return {
-    main: menu ? option("Main Account") : text('[data-testid="wallet-balance"]'),
-    savings: menu ? option("Savings") : text('[data-testid="savings-balance"]'),
-    earned: text(".ww-home__earned b"),
-    busy: document.querySelector('.ww-home__balance-value[aria-busy="true"]') !== null,
+    main: text('[data-testid="wallet-balance"]'),
+    savings: text('[data-testid="savings-balance"]'),
+    earned: null,
+    busy: document.querySelector('[data-testid="portfolio-total"][aria-busy="true"]') !== null,
   }
 }
 
 /**
- * What Home shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
+ * What Portfolio shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
  * holds, checked about once a second. A figure not on screen reads null.
  */
 async function watchFigures(
@@ -242,8 +239,10 @@ function recordBootOrder() {
     log(...args)
   }
   new MutationObserver((_, observer) => {
-    const node = document.querySelector('[data-testid="wallet-balance"]')
-    if (!node?.textContent || node.textContent === "—") return
+    const node = document.querySelector(
+      '[data-testid="wallet-balance"], [data-testid="portfolio-total"]',
+    )
+    if (!node?.textContent || node.textContent === "--") return
     const busy = node.getAttribute("aria-busy") === "true"
     order.figure = { at: performance.now(), busy }
     observer.disconnect()
@@ -288,11 +287,11 @@ function problems(
 
 /**
  * Where a figure changed once the balance stopped showing as syncing, from the first sample with
- * both figures shown; "—" is a figure Home holds back until it is known. Savings is compared in
+ * both figures shown; "--" is a figure Home holds back until it is known. Savings is compared in
  * whole cents, past its ticking digits.
  */
 function changedAfterSync(samples: Sample[]): string[] {
-  const shown = (value: string | null) => value !== null && value !== "—" && !value.includes("•")
+  const shown = (value: string | null) => value !== null && value !== "--" && !value.includes("•")
   const from = samples.findIndex((s) => !s.busy && shown(s.main) && shown(s.savings))
   if (from < 0) return ["the balance never stopped showing as syncing"]
   const cents = (figure: string | null) => figure?.replace(/(\.\d\d)\d+/, "$1") ?? null

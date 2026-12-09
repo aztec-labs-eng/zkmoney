@@ -6,10 +6,13 @@ import {
   Icon,
   PrimaryGradientButton,
   TopNavIconButton,
+  TextLink,
 } from "@obsidion/web-ds"
 import coinsArt from "../../../assets/onboarding/past-user-coins.webp"
 import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
-import { Modal } from "../../parts/Modal"
+import { Modal, ModalSteps } from "../../parts/Modal"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
 import { shortL1Addr } from "../../parts/format"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -34,6 +37,7 @@ function Close({ onClick }: { onClick: () => void }) {
 }
 
 function Result(props: {
+  step: string
   label: string
   art: ReactNode
   body: ReactNode
@@ -46,6 +50,7 @@ function Result(props: {
       variant="bare"
       className="ww-verify ww-verify--result"
       label={props.label}
+      step={props.step}
       onClose={props.onClose}
     >
       {props.closeButton && <Close onClick={props.onClose} />}
@@ -94,11 +99,30 @@ export function VerifyPastUserModal(props: {
     setVerifyOpen(false)
   }
   const same = (account: string | null) => account?.toLowerCase() === address.toLowerCase()
+  const shown =
+    state.step === "confirmed" || state.step === "claimed" || state.step === "not_found"
+      ? state.step
+      : state.step === "check" && !state.error
+      ? "check"
+      : "verify"
+  const dir = useStepDir(shown, shown === "verify" ? 0 : shown === "check" ? 1 : 2)
+  const steps = (sheet: ReactNode) => (
+    <ModalSteps
+      label={copy.title}
+      className={flowStyles.stepped}
+      dir={dir}
+      animateHeight
+      onAnimationEnd={settleStep}
+    >
+      {sheet}
+    </ModalSteps>
+  )
 
   if (state.step === "confirmed") {
     const { tag } = props
-    return (
+    return steps(
       <Result
+        step={shown}
         label={copy.confirmed.title}
         art={<img className="ww-verify__badge" src={badgeArt} alt="" />}
         body={tag ? fmt(copy.confirmed.bodyTag, { tag }) : copy.confirmed.body}
@@ -121,24 +145,24 @@ export function VerifyPastUserModal(props: {
           }}
         />
         {!tag && props.onKeepRandom && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-verify__link"
+          <TextLink
             onClick={() => {
               setVerifyOpen(false)
               props.onKeepRandom?.()
             }}
+            size={12}
           >
             {copy.confirmed.keepRandom}
-          </button>
+          </TextLink>
         )}
-      </Result>
+      </Result>,
     )
   }
 
   if (state.step === "claimed") {
-    return (
+    return steps(
       <Result
+        step={shown}
         label={copy.claimed.title}
         art={
           <svg width="64" height="64" viewBox="0 0 24 24" fill="var(--accent-gold)" aria-hidden>
@@ -158,13 +182,14 @@ export function VerifyPastUserModal(props: {
         >
           {copy.claimed.retry}
         </button>
-      </Result>
+      </Result>,
     )
   }
 
   if (state.step === "not_found") {
-    return (
+    return steps(
       <Result
+        step={shown}
         label={copy.notFound.title}
         art={<Icon name="x" size={48} color="var(--accent-pink)" />}
         body={copy.notFound.body}
@@ -173,13 +198,14 @@ export function VerifyPastUserModal(props: {
         <button type="button" className="zkm-btn-reset ww-verify__pill" onClick={close}>
           {copy.close}
         </button>
-      </Result>
+      </Result>,
     )
   }
 
   if (state.step === "check" && !state.error) {
-    return (
+    return steps(
       <Result
+        step={shown}
         label={copy.checking.title}
         art={<GradientSpinner size={40} />}
         body={copy.checking.body}
@@ -187,16 +213,17 @@ export function VerifyPastUserModal(props: {
         closeButton
       >
         <PrimaryGradientButton title={copy.checking.button} isDisabled />
-      </Result>
+      </Result>,
     )
   }
 
   const signing = state.step === "sign" && !state.error
-  return (
+  return steps(
     <Modal
       variant="bare"
       className="ww-verify"
       label={copy.title}
+      step="verify"
       onClose={signing ? () => setVerifyOpen(false) : close}
     >
       <div className="ww-verify__privacy">
@@ -295,17 +322,16 @@ export function VerifyPastUserModal(props: {
         </div>
       )}
       {props.onPickInstead && lookup.kind !== "found" && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-verify__link"
+        <TextLink
           onClick={() => {
             close()
             props.onPickInstead?.()
           }}
+          size={12}
         >
           {copy.pickInstead}
-        </button>
+        </TextLink>
       )}
-    </Modal>
+    </Modal>,
   )
 }

@@ -6,7 +6,6 @@ From `packages/web-wallet`, prepare dependencies using the repository's normal c
 
 ```sh
 pnpm ui:capture --path / --scenario activity --preset 390x844
-pnpm ui:capture --plan scripts/ui-capture/plans/drawer.json --preset all
 pnpm ui:capture --plan scripts/ui-capture/plans/registration.json --preset all --record
 pnpm ui:capture --plan scripts/ui-capture/plans/create.json --viewport 600x844
 pnpm ui:capture --plan scripts/ui-capture/plans/home.json --viewport 1280x832

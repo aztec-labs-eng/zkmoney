@@ -1,14 +1,19 @@
 import {
-  GradientInitialAvatar,
-  Icon,
+  AccountPill,
+  DropdownMenu,
   PrimaryGradientButton,
+  SideNav,
+  SideNavExpandable,
+  SideNavFooterCard,
+  SideNavItem,
   TabBar,
+  TopBar,
+  TopNavIconButton,
   ZkMoneyRoot,
   type IconName,
-  type TabConfig,
 } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
-import { Outlet, useLocation, useNavigate } from "react-router-dom"
+import { Outlet, matchPath, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
@@ -28,36 +33,48 @@ import {
   WalletError,
 } from "@obsidion/front-core"
 import { useTagPresentationPending } from "@obsidion/wallet-features/flows/registration/useRegistrationEscalated"
+
 import { useOpenSession, useSession } from "../../../session/session"
 import { getDesktopL1Bridge } from "../../../platform/desktopBridge"
-import { nextTheme, type Theme } from "../../../platform/storage/theme"
+import { saveSetting } from "../../../platform/storage/deviceKeys"
 import { ScannerModal } from "../../scan/ScannerModal/ScannerModal"
 import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../scan/ScanNavigation"
 import { useScanShare } from "../../scan/useScanShare"
 import { BrandLockup } from "../../parts/BrandLockup"
+import { FeedbackModal } from "../../parts/FeedbackModals"
 import { BootSplash } from "../PxeBoot/PxeBoot"
 import { BOOT_ERROR_LAYOUT } from "../BootErrorScreen"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
-import { MobileMenu } from "../MobileMenu/MobileMenu"
-import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
 import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useReceivedRequestCount } from "../../requests/receivedRequestCount"
+import type { ReceiveRouteState } from "../../receive/ReceiveScreen/ReceiveScreen"
+import { NonContactRequestsBadge } from "../../requests/NonContactRequestsScreen"
 import { createContext, useContext, useMemo } from "react"
+import {
+  ACTIVITY_PATH,
+  CONTACTS_PATH,
+  INVEST_PATH,
+  PAYMENTS_PATH,
+  PORTFOLIO_PATH,
+  SAVINGS_PATH,
+  WALLET_PATH,
+} from "../navPaths"
 import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
 import { fmt } from "../../../lib/fmt"
-import { useDomLayoutEffect } from "../../parts/useDomEffect"
+import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { activePath } from "./activePath"
+import { NoticeSlot } from "./noticeSlot"
+import { HeaderSlot } from "./headerSlot"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -83,7 +100,7 @@ function LeaveHold() {
   const { leaving } = useSession()
   const state = useStore(leaving)
   if (state === "no") return <Outlet />
-  if (state !== "stuck") return <BootSplash />
+  if (state !== "stuck") return <BootSplash label={logoutCopy.loggingOut} />
   return (
     <div role="alert" data-testid="leave-stuck" style={BOOT_ERROR_LAYOUT}>
       <span className="zkm-type-body" style={{ color: "var(--text-secondary)" }}>
@@ -106,67 +123,43 @@ export function ShellRoot({ children }: { children: ReactNode }) {
   )
 }
 
-type NavItem = { label: string; icon: PhoneIconName; path: string }
+type NavItem = { label: string; icon: IconName; path: string }
 
-/** The theme control shows the theme it switches to. */
-const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
-
-const NAV_MAIN: NavItem[] = [
-  { label: copy.nav.home, icon: "home", path: "/" },
-  { label: copy.nav.savings, icon: "earn", path: "/savings" },
-  { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
-  { label: copy.nav.send, icon: "send", path: "/send" },
-  { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
-  { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
-  { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
-]
-const NAV_PHONE: NavItem[] = [
-  { label: copy.nav.home, icon: "home", path: "/" },
-  { label: copy.nav.savings, icon: "earn", path: "/savings" },
-  { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
-  { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
-  { label: copy.nav.send, icon: "send", path: "/send" },
-  { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
-  { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
-]
-const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
-/** Phone tab bar: Home and the four payment actions, in the menu's order, each named by its path. */
-const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/activity" && path !== "/savings",
-).map(({ label, icon, path }) => ({ name: path, label, icon }))
-/** Savings shows only once its deployment is known. */
-const navItems = (items: NavItem[], savings: boolean) =>
-  items.filter((item) => item.path !== "/savings" || savings)
+const NAV = {
+  portfolio: { label: copy.nav.portfolio, icon: "home-3-line", path: PORTFOLIO_PATH },
+  wallet: { label: copy.nav.wallet, icon: "wallet-line", path: WALLET_PATH },
+  payments: { label: copy.nav.payments, icon: "add-large-line", path: PAYMENTS_PATH },
+  requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
+  savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
+  invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
+  activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
+  contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
+  settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
+} satisfies Record<string, NavItem>
+/** Phone tab bar (Figma 3263:2289). The Payments page itself is in the desktop side nav only. */
+const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest, NAV.activity]
+/** Wallet's own pages, under it in the navigation. */
+const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
 /** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24
-/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
-const ACTIVATION_GATED: ReadonlySet<string> = new Set([
-  "/deposit",
-  "/send",
-  REQUESTS_PATH,
-  "/withdraw",
-])
 /**
  * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
  * way out of the Send picker, waits for the check.
  */
-const NAV_ACTIONS: Record<string, WalletAction> = {
-  "/deposit": "deposit",
-  "/send": "send",
-  [REQUESTS_PATH]: "requests",
-  "/withdraw": "withdraw",
-}
+const NAV_ACTIONS: Record<string, WalletAction> = { [REQUESTS_PATH]: "requests" }
 
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
-type ShellActions = {
-  openMenu: ShellAction
+export type ShellActions = {
   openReceive: ShellAction
   openScanner: ShellAction
   scannerAvailable: boolean
+  /** Asks to log out, or says why a registration in flight holds it. */
+  logOut: () => void
 }
-const ShellActionsContext = createContext<ShellActions | null>(null)
+/** The shell's Receive, Scan and Log out entry points; a screen rendered alone takes them from a test's fake. */
+export const ShellActionsContext = createContext<ShellActions | null>(null)
 
-/** Page headers use the same menu, Receive and Scan entry points as the shell. */
+/** Pages use the same Receive, Scan and Log out entry points as the shell. */
 export function useShellActions(): ShellActions {
   const actions = useContext(ShellActionsContext)
   if (!actions) throw new WalletError("invariant", "Shell actions require SidebarLayout")
@@ -174,6 +167,10 @@ export function useShellActions(): ShellActions {
 }
 
 /** Wallet navigation and the responsive header around guarded routes. */
+/** What names a control to a person: its label, else its text. */
+const controlName = (control: Element) =>
+  control.getAttribute("aria-label") ?? control.textContent?.trim() ?? null
+
 export function SidebarLayout({
   mobilePageHeaderPaths = [],
   enablePhoneScan = false,
@@ -185,14 +182,11 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
-  const theme = useStore(session.page.theme.current)
   const identityView = useStore(session.identity)
   const identity = identityView.value
   const { passkeyMap } = useStore(session.device)
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
-  // A route that moves money leads, while the name waits for its deposit, where the deposit does.
-  const depositRoute = useStore(session.owedRegistration, selectDepositRoute)
   const openDeposit = useOpenDeposit()
   const guard = useScreenFlow(
     {
@@ -205,20 +199,28 @@ export function SidebarLayout({
   // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked(session)
   const active = activePath(location.pathname)
-  const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
+  const requestCount = useReceivedRequestCount()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const analyticsConsent = useStore(session.device, (s) => s.analyticsConsent)
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
-  const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || demoMode.active()
-  const savings = useSavingsAvailable(session)
-  const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
+  const pageHeader =
+    phone && unlocked && mobilePageHeaderPaths.some((path) => matchPath(path, location.pathname))
+  const setNoticeSlot = useContext(NoticeSlot)
+  const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
+  const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
+  const [headerLead, setHeaderLead] = useState<HTMLElement | null>(null)
+  const headerSlot = useMemo(() => ({ lead: headerLead, end: headerEnd }), [headerLead, headerEnd])
+  const headerHost = <div ref={setHeaderEnd} className={styles.headerHost} />
   const scannerAvailable =
     enablePhoneScan &&
     phone &&
@@ -259,83 +261,99 @@ export function SidebarLayout({
     },
     onDestination: handoff,
   })
-  const captureOpener = (source?: HTMLElement) => {
-    const focused =
-      source ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
-    return focused?.closest("#wallet-menu") ? menuOpener.current : focused
-  }
-
-  const openMenu = useCallback<ShellAction>(
-    (event) => {
-      menuOpener.current =
-        event?.currentTarget ??
-        (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+  const receive = useCallback(
+    (state?: ReceiveRouteState) => {
       setNotificationsOpen(false)
-      setOpen(true)
+      if (awaitingActivation) openDeposit()
+      // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
+      else if (!unlocked) navigate("/receive", { state })
+      else guard("receive", () => navigate("/receive", { state }))
     },
-    [setNotificationsOpen],
+    [awaitingActivation, openDeposit, navigate, setNotificationsOpen, guard, unlocked],
   )
-  const openReceive = useCallback<ShellAction>(() => {
-    setOpen(false)
-    setNotificationsOpen(false)
-    if (awaitingActivation) openDeposit()
-    // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
-    else if (!unlocked) navigate("/receive")
-    else guard("receive", () => navigate("/receive"))
-  }, [awaitingActivation, openDeposit, navigate, setNotificationsOpen, guard, unlocked])
+  const openReceive = useCallback<ShellAction>(() => receive(), [receive])
   const openScanShare = scanShare.open
   const openScanner = useCallback<ShellAction>(
     (event) => {
       if (!scannerAvailable) return
-      const opener = captureOpener(event?.currentTarget)
-      setOpen(false)
+      const opener =
+        event?.currentTarget ??
+        (document.activeElement instanceof HTMLElement ? document.activeElement : null)
       setNotificationsOpen(false)
       openScanShare(opener)
     },
     [scannerAvailable, setNotificationsOpen, openScanShare],
   )
+  const logOut = useCallback(() => {
+    setNotificationsOpen(false)
+    setLogoutPrompt(unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm")
+  }, [setNotificationsOpen, unlocked, session])
   const shellActions = useMemo(
-    () => ({ openMenu, openReceive, openScanner, scannerAvailable }),
-    [openMenu, openReceive, openScanner, scannerAvailable],
+    () => ({ openReceive, openScanner, scannerAvailable, logOut }),
+    [openReceive, openScanner, scannerAvailable, logOut],
   )
 
-  // A new route, a layout change or the notifications panel closes the menu.
+  // A new route or a layout change closes the account menu.
   const shellKey = `${location.key}:${phone}`
   const [menuKey, setMenuKey] = useState(shellKey)
   if (menuKey !== shellKey) {
     setMenuKey(shellKey)
-    setOpen(false)
+    setAccountMenuOpen(false)
   }
-  if (open && notificationsOpen) setOpen(false)
-  // The phone header's glass shows as much as the page has slid under it, so a page that scrolls a
-  // few pixels past the screen never flashes it. The page starts one content gap below the pinned
-  // header. While the notifications sheet is open, the header has no glass.
+  // A new page opens at its top; a change within the page, such as a filter or tab, keeps its place.
+  useDomLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0
+  }, [location.pathname])
+  // The pinned header's glass shows as much as the page has slid under it, so a page that scrolls a
+  // few pixels past the screen never flashes it. The page starts one content gap below the header.
+  // While the phone's notifications sheet is open, the header has no glass. The scroller carries the
+  // amount, so a desktop's scrollbar strip beside the bar takes it too; data-glass draws the glass
+  // layer only while there is any.
   useDomLayoutEffect(() => {
     const scroller = main.current
     const bar = header.current
-    if (!phone || notificationsOpen || !scroller || !bar?.parentElement) return
+    if ((phone && notificationsOpen) || !scroller || !bar?.parentElement) return
     const start =
       parseFloat(getComputedStyle(bar.parentElement).rowGap) +
       parseFloat(getComputedStyle(bar).marginBottom)
+    scroller.style.setProperty("--ww-header-height", `${bar.offsetHeight}px`)
     const update = () => {
-      const under = scroller.scrollTop - start
-      bar.style.setProperty("--ww-header-glass", `${Math.min(Math.max(under / GLASS_RAMP, 0), 1)}`)
+      const glass = Math.min(Math.max((scroller.scrollTop - start) / GLASS_RAMP, 0), 1)
+      scroller.style.setProperty("--ww-header-glass", `${glass}`)
+      bar.toggleAttribute("data-glass", glass > 0)
     }
     update()
     scroller.addEventListener("scroll", update, { passive: true })
     return () => {
       scroller.removeEventListener("scroll", update)
-      bar.style.removeProperty("--ww-header-glass")
+      scroller.style.removeProperty("--ww-header-glass")
+      scroller.style.removeProperty("--ww-header-height")
+      bar.removeAttribute("data-glass")
     }
   }, [phone, pageHeader, notificationsOpen, location.pathname])
+  // Focus lost to a layout switch moves to the same control in the new layout, else to the page.
+  const lastFocused = useRef<string | null>(null)
+  const laidOut = useRef(phone)
+  useDomEffect(() => {
+    const record = (event: FocusEvent) => {
+      lastFocused.current = controlName(event.target as Element)
+    }
+    document.addEventListener("focusin", record)
+    return () => document.removeEventListener("focusin", record)
+  }, [])
+  useDomEffect(() => {
+    if (laidOut.current === phone) return
+    laidOut.current = phone
+    if (document.activeElement && document.activeElement !== document.body) return
+    const name = lastFocused.current
+    const match = [
+      ...document.querySelectorAll<HTMLElement>(".ww-shell button, .ww-shell a[href]"),
+    ].find((control) => name !== null && controlName(control) === name && control.checkVisibility())
+    ;(match ?? main.current)?.focus({ preventScroll: true })
+  }, [phone])
 
   /** False when the tab stays as it is, so the tab bar does not buzz. */
   const go = (path: string, { replace = false } = {}) => {
-    setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(path)) {
-      openDeposit({ replace })
-      return active !== depositRoute
-    }
     const action = NAV_ACTIONS[path]
     if (!action || !unlocked) {
       navigate(path, { replace })
@@ -353,19 +371,24 @@ export function SidebarLayout({
     return went
   }
 
-  const navButton = (item: NavItem) => (
-    <button
-      key={item.label}
-      type="button"
-      className={["zkm-btn-reset ww-nav-item", active === item.path ? "ww-nav-item--active" : ""]
-        .filter(Boolean)
-        .join(" ")}
-      aria-current={active === item.path ? "page" : undefined}
+  const navItem = (
+    item: NavItem,
+    extra?: {
+      comingSoon?: string
+      badge?: ReactNode
+      sub?: boolean
+      count?: number
+      countLabel?: string
+    },
+  ) => (
+    <SideNavItem
+      key={item.path}
+      icon={item.icon}
+      label={item.label}
+      selected={active === item.path}
       onClick={() => go(item.path)}
-    >
-      {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
-      <span>{item.label}</span>
-    </button>
+      {...extra}
+    />
   )
 
   const identityLabel = identity
@@ -373,219 +396,177 @@ export function SidebarLayout({
       ? fmt(copy.identity.tag, { handle: identity.handle })
       : fmt(copy.identity.unnamed, { address: identity.address.slice(0, 8) })
     : ""
-  const identityMeta = identity && (
-    <span className={styles.accountMeta}>
-      {identity.handle ? (
-        <>
-          <span>@{identity.handle}</span>
-          <span>{copy.identity.domain}</span>
-        </>
-      ) : (
-        <>
-          <span>{`${identity.address.slice(0, 8)}…`}</span>
-          <span>{copy.identity.noName}</span>
-        </>
-      )}
-    </span>
-  )
-
-  // Phone menu head: the identity pill carries Receive and the one-tap way home.
-  const drawerAccount = phone && unlocked && identity && !unpicked && (
-    <div className={styles.sidebarAccount}>
-      <button
-        type="button"
-        className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
-        aria-label={copy.receiveCode}
-        onClick={openReceive}
-      >
-        <PhoneIcon name="qr-code" color="#fff" />
-      </button>
-      <button
-        type="button"
-        className={`zkm-btn-reset ${styles.sidebarIdentity}`}
-        aria-label={fmt(copy.home, { identity: identityLabel })}
-        onClick={() => go(NAV_PHONE[0].path)}
-      >
-        {identityMeta}
-      </button>
-    </div>
-  )
-
-  // The phone keeps it in the menu's head, which leaves the top bar's search its width.
-  const themeButton = (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-      aria-label={copy.theme[nextTheme(theme)]}
-      onClick={() => session.page.theme.set(nextTheme(theme))}
-    >
-      <Icon name={THEME_ICONS[nextTheme(theme)]} size={22} />
-    </button>
-  )
-
   const navigation = (
-    <nav
-      className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
-      aria-label={copy.primaryNav}
+    <SideNav
+      variant="rail"
+      className="ww-sidebar"
+      ariaLabel={copy.primaryNav}
+      brand={<BrandLockup />}
+      search={<TagSearchBar field placeholder={copy.searchNav} />}
+      bottom={
+        <>
+          {navItem(NAV.activity)}
+          {navItem(NAV.contacts, { badge: <NonContactRequestsBadge /> })}
+        </>
+      }
+      footer={
+        <SideNavFooterCard
+          icon="hearts-fill"
+          label={copy.nav.feedback}
+          onClick={() => setFeedbackOpen(true)}
+        />
+      }
     >
-      <div className={styles.sidebarHead}>
-        {drawerAccount || <BrandLockup />}
-        <div className={styles.sidebarHeadActions}>
-          {phone && themeButton}
-          {!drawerAccount && !unpicked && (
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ww-iconbtn zkm-on-brand ${styles.iconbtnBrand}`}
-              aria-label={copy.receiveCode}
-              onClick={openReceive}
-            >
-              {phone ? (
-                <PhoneIcon name="qr-code" color="#fff" />
-              ) : (
-                <Icon name="qr-code" size={24} color="#fff" />
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            className={
-              phone
-                ? "zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-                : "zkm-btn-reset zkm-pressable ww-iconbtn"
-            }
-            aria-label={copy.closeMenu}
-            data-autofocus
-            onClick={() => setOpen(false)}
-          >
-            {phone ? (
-              <PhoneIcon name="x" size={32} color="var(--ink)" />
-            ) : (
-              <Icon name="x" size={24} />
-            )}
-          </button>
-        </div>
-      </div>
-      <hr className="ww-divider" />
-      <div className="ww-sidebar__menu">
-        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
-        <hr className="ww-divider" />
-        {navButton(NAV_SETTINGS)}
-      </div>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-nav-item"
-        onClick={() => {
-          setOpen(false)
-          setNotificationsOpen(false)
-          setLogoutPrompt(
-            unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm",
-          )
-        }}
+      {navItem(NAV.portfolio)}
+      <SideNavExpandable
+        icon={NAV.wallet.icon}
+        label={NAV.wallet.label}
+        selected={active === WALLET_PATH}
+        childSelected={active === PAYMENTS_PATH || active === REQUESTS_PATH}
+        onSelect={() => go(NAV.wallet.path)}
+        toggleLabel={copy.nav.walletToggle}
       >
-        {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
-        <span>{copy.logOut}</span>
-      </button>
-    </nav>
+        {navItem({ ...NAV.payments, icon: "exchange-funds-line" }, { sub: true })}
+        {navItem(
+          { ...NAV.requests, icon: "arrow-up-down-fill" },
+          {
+            sub: true,
+            count: requestCount,
+            countLabel: fmt(copy.nav.requestsCount, { count: requestCount }),
+          },
+        )}
+      </SideNavExpandable>
+      {navItem(NAV.savings)}
+      {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
+    </SideNav>
   )
 
-  const account = !unpicked && identity && !phone && (
-    <button
-      type="button"
-      className={`zkm-btn-reset ${styles.account}`}
-      aria-label={fmt(copy.accountSettings, { identity: identityLabel })}
-      onClick={() => navigate("/settings")}
-    >
-      <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
-      {identityMeta}
-    </button>
+  // On a desktop the plain pill opens the account menu: Settings and Log out. On a phone the account
+  // button at the start of the top bar opens Settings, which ends with Log out.
+  const account =
+    !unpicked &&
+    identity &&
+    (phone ? (
+      <TopNavIconButton
+        variant="brand"
+        icon="user-line"
+        ariaLabel={fmt(copy.settingsButton, { identity: identityLabel })}
+        onClick={() => go(NAV.settings.path)}
+      />
+    ) : (
+      <DropdownMenu
+        id="account-menu"
+        ariaLabel={copy.accountMenu}
+        open={accountMenuOpen}
+        onClose={() => setAccountMenuOpen(false)}
+        items={[
+          { icon: "settings", label: copy.nav.settings, onSelect: () => go(NAV.settings.path) },
+          { icon: "logout", label: copy.logOut, onSelect: logOut },
+        ]}
+      >
+        <AccountPill
+          name={identity.handle ?? `${identity.address.slice(0, 8)}…`}
+          domain={identity.handle ? copy.identity.domain : copy.identity.noName}
+          chevron
+          ariaLabel={fmt(copy.accountMenuButton, { identity: identityLabel })}
+          menu={{ expanded: accountMenuOpen, controls: "account-menu" }}
+          onClick={() => setAccountMenuOpen(!accountMenuOpen)}
+        />
+      </DropdownMenu>
+    ))
+
+  const receiveButton = !unpicked && (
+    <TopNavIconButton
+      variant="outline"
+      icon="qr-code-line"
+      ariaLabel={copy.receiveCode}
+      onClick={() => receive()}
+    />
   )
 
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
-      <TabBar tabs={NAV_TABS} activeTab={active} onTabChange={go} gap={4} />
+      <TabBar
+        tabs={NAV_TABS.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
+        activeTab={WALLET_PAGES.includes(active) ? WALLET_PATH : active}
+        onTabChange={go}
+        gap={0}
+        docked
+      />
     </nav>
   )
 
   return (
     <ShellActionsContext.Provider value={shellActions}>
-      <div
-        className={[
-          "ww-shell",
-          phone && location.pathname === "/" ? "ww-shell--home" : "",
-          tabBar ? "ww-shell--tabbar" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
-        <div className="ww-shell__glow" aria-hidden />
-        {phone ? (
-          <MobileMenu open={open} onClose={() => setOpen(false)}>
-            {navigation}
-          </MobileMenu>
-        ) : (
-          navigation
-        )}
-        <main ref={main} className="ww-main">
-          <div className="ww-content">
-            {!pageHeader && (
-              <div ref={header} className="ww-shell-header">
-                <div className="ww-topbar">
-                  {(!phone || unlocked) && (
-                    <TagSearchBar placeholder={phone ? copy.search : undefined} />
+      <HeaderSlot.Provider value={headerSlot}>
+        <div className={["ww-shell", tabBar ? "ww-shell--tabbar" : ""].filter(Boolean).join(" ")}>
+          <div className="ww-shell__glow" aria-hidden />
+          {!phone && navigation}
+          <main ref={main} className="ww-main" tabIndex={-1}>
+            <div className="ww-content">
+              {!pageHeader && (
+                <div ref={header} className="ww-shell-header">
+                  {phone ? (
+                    <div className="ww-topbar">
+                      {account}
+                      {unpicked ? (
+                        <div ref={setHeaderLead} className={styles.headerHost} />
+                      ) : unlocked ? (
+                        <TagSearchBar field placeholder={copy.searchNav} />
+                      ) : account ? null : (
+                        <BrandLockup />
+                      )}
+                      <div className={styles.topbarActions}>
+                        {receiveButton}
+                        {unlocked && <NotificationsBell />}
+                        {headerHost}
+                      </div>
+                    </div>
+                  ) : (
+                    <TopBar banner={noticeHost}>
+                      {unlocked && <NotificationsBell />}
+                      {receiveButton}
+                      {account}
+                      {headerHost}
+                    </TopBar>
                   )}
-                  {phone && !unlocked && <BrandLockup />}
-                  <div className={styles.topbarActions}>
-                    {!phone && themeButton}
-                    {unlocked && <NotificationsBell />}
-                    {!phone && !unpicked && (
-                      <button
-                        type="button"
-                        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-                        aria-label={copy.receiveCode}
-                        onClick={openReceive}
-                      >
-                        <Icon name="qr-code" size={24} />
-                      </button>
-                    )}
-                    {!phone && account}
-                    {phone && (
-                      <button
-                        type="button"
-                        className={`zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg ${styles.iconbtnMenu}`}
-                        aria-label={copy.openMenu}
-                        aria-haspopup="dialog"
-                        aria-expanded={open}
-                        aria-controls={open ? "wallet-menu" : undefined}
-                        onClick={openMenu}
-                      >
-                        <PhoneIcon name="menu" size={30} color="var(--ink)" />
-                      </button>
-                    )}
-                  </div>
+                  {phone && noticeHost}
                 </div>
-              </div>
-            )}
-            <Outlet />
-          </div>
-        </main>
-        {tabBar}
-        {unlocked && <AnalyticsConsentPrompt />}
-        {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
-        {scanShare.session && (
-          <ScannerModal
-            key={scanShare.session.id}
-            onClose={() => scanShare.close(scanShare.session!.id)}
-            onShare={() => {
-              scanShare.close(scanShare.session!.id)
-              openReceive()
-            }}
-            resolvePayload={(payload) => scanShare.resolve(scanShare.session!.id, payload)}
-            onDestination={(destination) =>
-              scanShare.destination(scanShare.session!.id, destination)
-            }
-          />
-        )}
-      </div>
+              )}
+              {pageHeader && noticeHost}
+              <Outlet />
+            </div>
+          </main>
+          {tabBar}
+          {unlocked && <AnalyticsConsentPrompt />}
+          {logoutPrompt && (
+            <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />
+          )}
+          {feedbackOpen && (
+            <FeedbackModal
+              analyticsConsent={analyticsConsent}
+              onAnalyticsConsent={(granted) =>
+                void saveSetting(session.database, "analyticsConsent", granted)
+              }
+              onClose={() => setFeedbackOpen(false)}
+            />
+          )}
+          {scanShare.session && (
+            <ScannerModal
+              key={scanShare.session.id}
+              onClose={() => scanShare.close(scanShare.session!.id)}
+              onShare={() => {
+                scanShare.close(scanShare.session!.id)
+                receive({ fullScreen: true })
+              }}
+              resolvePayload={(payload) => scanShare.resolve(scanShare.session!.id, payload)}
+              onDestination={(destination) =>
+                scanShare.destination(scanShare.session!.id, destination)
+              }
+            />
+          )}
+        </div>
+      </HeaderSlot.Provider>
     </ShellActionsContext.Provider>
   )
 }

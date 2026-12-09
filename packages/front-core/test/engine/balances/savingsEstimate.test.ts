@@ -59,6 +59,12 @@ describe("selectSavingsEstimate", () => {
     expect(at(0, one(null))).toEqual({ value: undefined, earned: undefined, ticking: false })
   })
 
+  it("reads nothing held once loaded with no line, and unknown before then", () => {
+    const empty: SavingsLine = { lines: [], hydrated: true, sharesReadAt: NO_READS }
+    expect(at(0, empty)).toMatchObject({ value: 0n, ticking: false })
+    expect(at(0, { ...empty, hydrated: false }).value).toBeUndefined()
+  })
+
   it("carries each line at its own rate, in dollars, and leaves a line without one as read", () => {
     const { rate: _, ...unrated } = position
     // 500 of a six-decimal asset at twice the rate.

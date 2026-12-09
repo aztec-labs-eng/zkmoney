@@ -1,6 +1,7 @@
 export default {
   title: "New request",
   back: "Back",
+  scan: "Scan QR code",
   shareTitle: "Pay me",
   sendFailed: "Couldn't send the request",
   notActive: "Your code shows once your name is active.",

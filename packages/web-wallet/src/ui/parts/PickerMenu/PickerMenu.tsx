@@ -37,7 +37,7 @@ export function PickerMenu({
   usePickerDismiss(true, close.current, anchor, trigger)
   return (
     <div className={styles.hang}>
-      <div className={styles.menu}>
+      <div className={`zkm-menu-surface ${styles.menu}`}>
         <PickerList
           label={label}
           items={items}

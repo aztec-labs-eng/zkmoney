@@ -204,7 +204,7 @@ describe("DepositScreen — claiming gate", () => {
   const dismissDisclaimer = () =>
     act(async () => {
       const gotIt = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Got it!",
+        (b) => b.textContent === "Got it",
       )
       gotIt?.click()
     })

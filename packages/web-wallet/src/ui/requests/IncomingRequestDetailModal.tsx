@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from "react-router-dom"
 import { Modal } from "../parts/Modal"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
@@ -13,7 +14,7 @@ import { fmt } from "../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/IncomingRequestDetailModal.copy"
 
 /**
- * "You owe" sheet for a pending incoming request: Decline or go pay it. A request from outside the
+ * The sheet for a pending request to you: Decline or go pay it. A request from outside the
  * contact book carries a warning, and paying it saves the requester.
  */
 export function IncomingRequestDetailModal({
@@ -34,16 +35,32 @@ export function IncomingRequestDetailModal({
 }) {
   const amount = requestAmountLabel(request.amount)
   const handle = `${request.contactTag}.zk.money`
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const chatPath = request.contactTag ? `/contacts/${encodeURIComponent(request.contactTag)}` : null
+  // On the chat page itself, closing the sheet is the way there.
+  const openChat = chatPath
+    ? () => {
+        onClose()
+        if (pathname !== chatPath) navigate(chatPath)
+      }
+    : undefined
   return (
-    <Modal variant="bare" label={copy.label} className="ww-txd ww-txd--request" onClose={onClose}>
+    <Modal variant="bare" label={copy.label} className="ww-txd" onClose={onClose}>
       <PayModalChrome
         name={request.contactTag}
-        title={amount}
+        onAvatar={openChat}
+        avatarLabel={fmt(copy.openChat, { tag: request.contactTag })}
+        title={copy.title}
         subtitle={
-          <>
-            <span className="ww-txd__owe">{copy.youOwe}</span>
-            {whenLabel(request.createdAt, now)}
-          </>
+          openChat ? (
+            <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openChat}>
+              {handle}
+              <Icon name="chevron-right" size={9} color="currentColor" />
+            </button>
+          ) : (
+            handle
+          )
         }
         onClose={onClose}
       />
@@ -62,17 +79,14 @@ export function IncomingRequestDetailModal({
         {fromNonContact && <ConfirmationSheetDetailRow label={copy.from} value={handle} />}
         <ConfirmationSheetDetailRow
           label={copy.status}
-          value={<StatusBadge label={copy.unpaid} badgeStyle="awaitingClaim" />}
+          value={<StatusBadge label={copy.unpaid} badgeStyle="awaitingClaim" clock={false} />}
         />
         {!fromNonContact && <ConfirmationSheetDetailRow label={copy.to} value={handle} />}
         {request.note && <ConfirmationSheetDetailRow label={copy.note} value={request.note} />}
+        <ConfirmationSheetDetailRow label={copy.date} value={whenLabel(request.createdAt, now)} />
         <ConfirmationSheetDetailRow label={copy.fee} value={copy.free} />
-        {!fromNonContact && (
-          <>
-            <hr className="ww-divider" />
-            <ConfirmationSheetDetailRow label={copy.amount} value={amount} />
-          </>
-        )}
+        <hr className="ww-divider" />
+        <ConfirmationSheetDetailRow label={copy.amount} value={amount} />
       </div>
       <div className="ww-txd__actions">
         <PrimaryGradientButton title={copy.decline} buttonStyle="secondary" onClick={onDecline} />

@@ -9,6 +9,7 @@
  * starts as the withdrawal's own recipient — the address the user already chose to be paid at.
  */
 import type { Pace } from "@obsidion/core/cadence"
+import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { useState } from "react"
 import exitCopy from "@obsidion/wallet-features/withdraw/SwapExitModal/SwapExitModal.copy"
@@ -34,7 +35,6 @@ import {
   PrimaryGradientButton,
   Spinner,
   TextField,
-  TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
@@ -268,21 +268,11 @@ export function SwapExitModal({
   return (
     <Modal variant="bare" label={title} onClose={phase === "working" ? undefined : onClose}>
       <>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
-          <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-            {title}
-          </span>
-          {phase !== "working" && (
-            <TopNavIconButton icon="x" ariaLabel={exitCopy.close} onClick={onClose} />
-          )}
-        </div>
+        <SheetHeader
+          title={title}
+          onClose={phase === "working" ? undefined : onClose}
+          closeLabel={exitCopy.close}
+        />
 
         {phase === "form" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>

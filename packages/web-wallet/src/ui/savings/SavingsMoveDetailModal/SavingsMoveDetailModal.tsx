@@ -19,7 +19,6 @@ import { Modal } from "../../parts/Modal"
 import { DepositFact } from "../../parts/DepositFact"
 import { DepositHashFact } from "../../parts/DepositHashFact"
 import { DepositStatusValue } from "../../parts/DepositStatusValue"
-import { TabLine } from "../../operations/TabLine"
 import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 import shared from "@obsidion/wallet-features/savings/savingsMove.copy"
 import {
@@ -278,7 +277,6 @@ export function SavingsMoveDetailModal({
         </p>
       )}
 
-      <TabLine operationId={burn?.operationId} />
       {crediting && onCheckAgain && (
         <PrimaryGradientButton title={copy.checkAgain} onClick={onCheckAgain} />
       )}

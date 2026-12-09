@@ -6,13 +6,22 @@ import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/u
 import { useScreenFlow } from "../parts/useScreenFlow"
 import { WalletError, type PaymentRequest } from "@obsidion/front-core"
 import {
-  GlassCircleButton,
-  GradientInitialAvatar,
-  GradientText,
-  Icon,
   avatarColors,
+  AvatarStack,
+  CountBadge,
+  EmptyState,
+  GradientInitialAvatar,
+  Icon,
+  InfoBox,
+  MenuList,
+  MenuListRow,
+  PillButton,
+  SecondaryPage,
 } from "@obsidion/web-ds"
+import { fmt } from "../../lib/fmt"
+import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
 import { useBack } from "../parts/hooks"
+import { useCompactLayout } from "../parts/usePhoneLayout"
 import { relativeTimeLabel, requestAmountLabel } from "../parts/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useStore } from "@obsidion/front-core/react"
@@ -27,8 +36,8 @@ import {
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
+import styles from "./NonContactRequestsScreen.module.css"
 import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
-import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
 
 /** The non-contact inbox over the account's contact book. */
 export function useNonContactInbox() {
@@ -38,7 +47,7 @@ export function useNonContactInbox() {
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
 export function NonContactRequestsEntry({
   className,
-  title = copy.title,
+  title = copy.entryTitle,
 }: {
   className?: string
   title?: string
@@ -50,71 +59,62 @@ export function NonContactRequestsEntry({
   return (
     <button
       type="button"
-      className={["zkm-btn-reset zkm-pressable ww-noncontacts-entry", className]
+      className={["zkm-btn-reset zkm-pressable zkm-hover", styles.entry, className]
         .filter(Boolean)
         .join(" ")}
       onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
     >
-      <span className="ww-noncontacts-entry__avatars" aria-hidden>
+      <span className={styles.avatars} aria-hidden>
         {tags.slice(0, 3).map((tag) => (
           <GradientInitialAvatar key={tag} name={tag} colors={avatarColors(tag)} size={40} />
         ))}
       </span>
-      <span className="ww-noncontacts-entry__text">
-        <span className="ww-noncontacts-entry__title">{title}</span>
-        <span className="ww-noncontacts-entry__summary">{requestersSummary(requests)}</span>
+      <span className={styles.text}>
+        <span className={styles.title}>{title}</span>
+        <span className={styles.summary}>{requestersSummary(requests)}</span>
       </span>
-      <span className="ww-noncontacts-entry__count">{requests.length}</span>
+      <CountBadge
+        count={requests.length}
+        label={fmt(copy.requestCount, { count: requests.length })}
+      />
       <Icon name="arrow-right-s-line" size={14} color="var(--text-primary)" />
     </button>
   )
 }
 
-function RequestRow({
-  request,
-  now,
-  onDecline,
-  onView,
-}: {
-  request: PaymentRequest
-  now: number
-  onDecline: () => void
-  onView: () => void
-}) {
+/** The Contacts card for the same inbox: who asked, how many requests wait, and the way in. */
+export function NonContactRequestsCard() {
+  const navigate = useNavigate()
+  const { requests } = useNonContactInbox()
+  if (requests.length === 0) return null
   return (
-    <div className="ww-noncontacts__row">
-      <GradientInitialAvatar
-        name={request.contactTag}
-        colors={avatarColors(request.contactTag)}
-        size={40}
+    <MenuList ariaLabel={copy.cardTitle}>
+      <MenuListRow
+        leading={<AvatarStack names={requests.map((r) => r.contactTag)} />}
+        title={copy.cardTitle}
+        subtitle={requestersSummary(requests)}
+        value={
+          <CountBadge
+            count={requests.length}
+            label={fmt(copy.requestCount, { count: requests.length })}
+          />
+        }
+        wrap
+        onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
       />
-      <span className="ww-noncontacts__who">
-        <span className="ww-noncontacts__name">
-          <span className="ww-noncontacts__tag">{requesterHandle(request.contactTag)}</span>
-          <span className="ww-noncontacts__pill">{copy.notInContacts}</span>
-        </span>
-        <span className="ww-noncontacts__meta">
-          {requestMeta(request, relativeTimeLabel(request.createdAt, now))}
-        </span>
-      </span>
-      <span className="ww-noncontacts__amount">{requestAmountLabel(request.amount)}</span>
-      <span className="ww-noncontacts__actions">
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-noncontacts__action"
-          onClick={onDecline}
-        >
-          {copy.decline}
-        </button>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-noncontacts__action ww-noncontacts__action--primary"
-          onClick={onView}
-        >
-          {copy.view}
-        </button>
-      </span>
-    </div>
+    </MenuList>
+  )
+}
+
+/** The count of requests from people not in the contacts, for the Contacts item in the side rail. */
+export function NonContactRequestsBadge() {
+  const { requests } = useNonContactInbox()
+  if (requests.length === 0) return null
+  return (
+    <CountBadge
+      count={requests.length}
+      label={fmt(copy.requestCount, { count: requests.length })}
+    />
   )
 }
 
@@ -140,6 +140,8 @@ export function NonContactRequestsScreen() {
   const detail = requests.find((r) => r.id === detailId)
   const [decliningAll, setDecliningAll] = useState(false)
   const now = useStore(session.page.wallClock)
+  // A narrow row gives the whole tag the room the badge would take.
+  const compact = useCompactLayout()
 
   const declineFailed = (cause: unknown, context: string) =>
     session.page.platform.errors.report(
@@ -180,61 +182,66 @@ export function NonContactRequestsScreen() {
     )
 
   return (
-    <div className="ww-panel ww-noncontacts">
-      <div className="ww-noncontacts__head">
-        <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-          <Icon
-            name="chevron-right"
-            size={16}
-            color="var(--text-secondary)"
-            style={{ transform: "rotate(180deg)" }}
-          />
-        </GlassCircleButton>
-        <GradientText size={18} weight={600} className="ww-noncontacts__title">
-          {copy.title}
-        </GradientText>
-        {requests.length > 0 && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-noncontacts__decline-all"
+    <SecondaryPage
+      title={copy.title}
+      back={{ label: copy.back, onClick: back }}
+      width="wide"
+      testId="non-contact-requests"
+      trailing={
+        requests.length > 0 ? (
+          <PillButton
+            label={copy.declineAll}
+            size="md"
             disabled={decliningAll}
             onClick={() => void declineAll()}
-          >
-            {copy.declineAll}
-          </button>
-        )}
-      </div>
-      <div className="ww-panel__scroll">
-        <p className="ww-noncontacts__explainer">
-          <Icon name="information-line" size={16} />
-          {copy.explainer}
-        </p>
-        {unavailable ? (
-          <RequestsUnavailableNotice />
-        ) : requests.length > 0 ? (
-          <div className="ww-contacts__group">
-            {requests.map((request) => (
-              <RequestRow
-                key={request.id}
-                request={request}
-                now={now}
-                onDecline={() => decline(request.id)}
-                onView={() => setDetailId(request.id)}
-              />
-            ))}
-          </div>
-        ) : (
-          <p className="ww-noncontacts__empty">{allowed ? copy.empty : copy.turnedOff}</p>
-        )}
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-noncontacts__settings"
+          />
+        ) : undefined
+      }
+    >
+      <InfoBox>{copy.explainer}</InfoBox>
+      {unavailable ? (
+        <RequestsUnavailableNotice />
+      ) : requests.length > 0 ? (
+        <MenuList ariaLabel={copy.title}>
+          {requests.map((request) => (
+            <MenuListRow
+              key={request.id}
+              leading={
+                <GradientInitialAvatar
+                  name={request.contactTag}
+                  colors={avatarColors(request.contactTag)}
+                  size={40}
+                />
+              }
+              title={requesterHandle(request.contactTag)}
+              titleBadge={compact ? undefined : copy.notContact}
+              subtitle={requestMeta(request, relativeTimeLabel(request.createdAt, now))}
+              value={requestAmountLabel(request.amount)}
+              stack
+              control={
+                <>
+                  <PillButton label={copy.decline} size="md" onClick={() => decline(request.id)} />
+                  <PillButton
+                    label={copy.view}
+                    size="md"
+                    tone="brand"
+                    onClick={() => setDetailId(request.id)}
+                  />
+                </>
+              }
+            />
+          ))}
+        </MenuList>
+      ) : (
+        <EmptyState body={allowed ? copy.empty.allowed : copy.empty.off} />
+      )}
+      <MenuList ariaLabel={copy.settingsLabel}>
+        <MenuListRow
+          title={allowed ? copy.settings.off : copy.settings.on}
+          wrap
           onClick={() => navigate("/settings")}
-        >
-          {allowed ? copy.turnOff : copy.turnOn}
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-        </button>
-      </div>
+        />
+      </MenuList>
       {detail && (
         <IncomingRequestDetailModal
           request={detail}
@@ -248,6 +255,6 @@ export function NonContactRequestsScreen() {
           onSend={() => pay(detail)}
         />
       )}
-    </div>
+    </SecondaryPage>
   )
 }

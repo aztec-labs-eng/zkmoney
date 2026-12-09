@@ -184,6 +184,19 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  TextLink: ({
+    children,
+    testId,
+    onClick,
+  }: {
+    children?: React.ReactNode
+    testId?: string
+    onClick?: () => void
+  }) => (
+    <button data-testid={testId} onClick={onClick}>
+      {children}
+    </button>
+  ),
   TopNavIconButton: ({
     ariaLabel,
     testId,

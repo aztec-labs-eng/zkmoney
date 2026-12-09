@@ -11,7 +11,12 @@ export interface SheetDragHandleProps {
 
 /** Top-of-sheet drag-handle capsule, 64x4. */
 export function SheetDragHandle({ opacity = 0.3, className }: SheetDragHandleProps) {
-  return <div className={["zkm-sheet-handle", className].filter(Boolean).join(" ")} style={{ opacity }} />
+  return (
+    <div
+      className={["zkm-sheet-handle", className].filter(Boolean).join(" ")}
+      style={{ opacity }}
+    />
+  )
 }
 
 export interface SheetSurfaceProps {
@@ -41,13 +46,17 @@ export interface ConfirmationSheetHeaderProps {
   onClose?: () => void
 }
 
-/** Confirmation-sheet header: centered title with a back arrow in a 40px glass circle at the left. */
+/** Confirmation-sheet header: centered title with a back chevron in a 40px glass circle at the left. */
 export function ConfirmationSheetHeader({ title, onClose }: ConfirmationSheetHeaderProps) {
   return (
     <div className="zkm-confirm-sheet-header">
       {onClose && (
-        <GlassCircleButton onClick={onClose} ariaLabel="Back" className="zkm-confirm-sheet-header__back">
-          <Icon name="arrow-left" size={16} color="var(--ink)" />
+        <GlassCircleButton
+          onClick={onClose}
+          ariaLabel="Back"
+          className="zkm-confirm-sheet-header__back"
+        >
+          <Icon name="chevron-left" size={16} color="var(--ink)" />
         </GlassCircleButton>
       )}
       <span className="zkm-confirm-sheet-header__title">{title}</span>
@@ -65,7 +74,13 @@ export interface ConfirmationSheetShellProps {
 }
 
 /** Chrome for confirmation bottom sheets: drag handle, header, content, primary action. */
-export function ConfirmationSheetShell({ title, onClose, children, primaryAction, className }: ConfirmationSheetShellProps) {
+export function ConfirmationSheetShell({
+  title,
+  onClose,
+  children,
+  primaryAction,
+  className,
+}: ConfirmationSheetShellProps) {
   return (
     <div className={["zkm-confirm-sheet", className].filter(Boolean).join(" ")}>
       <SheetDragHandle opacity={0.35} className="zkm-confirm-sheet__handle" />
@@ -125,10 +140,15 @@ export function ConfirmationSheetPartyCard({
       </span>
       <span className="zkm-row-spacer" />
       <span className="zkm-confirm-party-card__trailing">
-        <span className="zkm-confirm-party-card__amount" style={trailingColor ? { color: trailingColor } : undefined}>
+        <span
+          className="zkm-confirm-party-card__amount"
+          style={trailingColor ? { color: trailingColor } : undefined}
+        >
           {trailingText}
         </span>
-        {trailingSubtitle && <span className="zkm-confirm-party-card__amount-sub">{trailingSubtitle}</span>}
+        {trailingSubtitle && (
+          <span className="zkm-confirm-party-card__amount-sub">{trailingSubtitle}</span>
+        )}
       </span>
     </div>
   )

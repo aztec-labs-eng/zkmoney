@@ -1,7 +1,7 @@
 /**
  * The keep-open notice follows the operation that binds the tab: up from its start, through its proof
- * and hand-off, then sent for a moment once the hash is saved. A failure leaves the report to the flow
- * and the bell.
+ * and hand-off, over any open sheet, then sent for a moment once the hash is saved. A failure leaves
+ * the report to the bell.
  */
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -10,6 +10,8 @@ import { WalletError, type OperationEvent } from "@obsidion/front-core"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { KeepOpenNotice } from "../../../src/ui/operations/KeepOpenNotice/KeepOpenNotice"
+import { AttentionProvider } from "../../../src/ui/parts/AttentionProvider/AttentionProvider"
+import { Modal } from "../../../src/ui/parts/Modal"
 import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import {
@@ -60,10 +62,14 @@ afterEach(async () => {
 const notice = () => container.querySelector<HTMLElement>("[data-testid=keep-open-notice]")
 const line = () => notice()?.getAttribute("data-line") ?? null
 
-/** An operation, a send by default, that runs until `flow.end`. */
+/**
+ * An operation, a send by default, that runs until `flow.end`. Its proof has started, as it does
+ * once the passkey signed, unless `proving` is false.
+ */
 async function start(
   operationId: string,
   named: Pick<OperationInput, "flow" | "summary"> = { flow: "send", summary: "$25" },
+  proving = true,
 ) {
   let op: OperationHandle | undefined
   let end!: (err?: Error) => void
@@ -82,6 +88,7 @@ async function start(
     while (!op) await new Promise((r) => setTimeout(r, 0))
   })
   flow = { op: op!, end, done }
+  if (proving) await apply({ type: "proving", at: Date.now() })
 }
 
 const apply = (event: OperationEvent) =>
@@ -131,10 +138,39 @@ describe("KeepOpenNotice", () => {
     expect(line()).toBeNull()
   })
 
-  it("keeps the tab from the start, through the proof and the hand-off, and is safe once sent", async () => {
-    await start("op-keep")
+  it("shows over an open sheet, since no sheet says to keep the tab open", async () => {
+    const page = (sheet: boolean) => (
+      <AttentionProvider>
+        <KeepOpenNotice />
+        {sheet && (
+          <Modal title="Sheet" onClose={() => {}}>
+            <p />
+          </Modal>
+        )}
+      </AttentionProvider>
+    )
+    await act(async () => root.render(page(true)))
+    await start("op-sheet")
     expect(line()).toBe("keep")
+    expect(notice()?.getAttribute("popover")).toBe("manual")
+    await act(async () => root.render(page(false)))
+    expect(line()).toBe("keep")
+    expect(notice()?.hasAttribute("popover")).toBe(false)
+  })
+
+  it("waits out the passkey, keeps the tab through the proof and the hand-off, and is safe once sent", async () => {
+    const { signing } = testSession().page.prover
+    await start("op-keep", undefined, false)
+    await act(async () => signing.start())
+    expect(line()).toBeNull()
+    await act(async () => signing.end())
+    expect(line()).toBeNull()
     await apply({ type: "proving", at: Date.now() })
+    expect(line()).toBe("keep")
+    await act(async () => signing.start())
+    expect(line()).toBeNull()
+    await act(async () => signing.end())
+    expect(line()).toBe("keep")
     await apply({ type: "handedOff", at: Date.now() })
     expect(line()).toBe("keep")
     await act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
@@ -156,26 +192,6 @@ describe("KeepOpenNotice", () => {
     expect(line()).toBe("safe")
     await act(async () => void (await vi.advanceTimersByTimeAsync(2_500)))
     expect(line()).toBeNull()
-  })
-
-  it("shrinks to a strip when tapped on a phone, and shows the sent card in full", async () => {
-    vi.stubGlobal("matchMedia", (media: string) => ({
-      matches: true,
-      media,
-      addEventListener() {},
-      removeEventListener() {},
-    }))
-    await act(async () => root.unmount())
-    root = pageRoot(container)
-    await act(async () => root.render(<KeepOpenNotice />))
-    await start("op-shrink")
-    expect(notice()?.hasAttribute("data-shrunk")).toBe(false)
-    await act(async () => notice()!.click())
-    expect(notice()?.hasAttribute("data-shrunk")).toBe(true)
-    expect(line()).toBe("keep")
-    await act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
-    expect(line()).toBe("safe")
-    expect(notice()?.hasAttribute("data-shrunk")).toBe(false)
   })
 
   it("leaves a failure to the flow and the bell", async () => {
@@ -204,9 +220,11 @@ describe("KeepOpenNotice", () => {
         expect(stems(summary).filter((s) => stems(live).includes(s))).toEqual([])
         expect(said.textContent).toBe(fmt(copy.doing, { live, summary }))
         expect(document.title).toBe(fmt(copy.tabTitle.keep, { live }))
+        const until = copy.until[kind] ?? copy.untilSent
+        expect(said.nextElementSibling?.textContent).toBe(fmt(copy.keep, { place: "page", until }))
       } else {
-        expect(said.textContent).toBe(copy.sent)
-        expect(said.nextElementSibling?.textContent).toBe(summary)
+        expect(said.textContent).toBe(copy.done[kind] ?? copy.sent)
+        expect(said.nextElementSibling?.textContent).toBe(fmt(copy.safe, { summary }))
         expect(document.title).toBe(copy.tabTitle.safe)
       }
     },

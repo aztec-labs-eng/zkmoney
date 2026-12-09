@@ -1,0 +1,23 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+  width: 100%;
+  max-width: var(--shell-content-width);
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-16) 0;
+}
+.status {
+  display: inline-flex;
+  gap: var(--space-8);
+}

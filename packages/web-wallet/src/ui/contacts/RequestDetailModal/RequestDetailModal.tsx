@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import type { PaymentRequest } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
@@ -5,14 +6,20 @@ import { localDay } from "@obsidion/wallet-features/dateLabels"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
-  GradientText,
+  avatarColors,
   Icon,
   PrimaryGradientButton,
+  StatusBadge,
+  type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../parts/format"
-import { Modal } from "../../parts/Modal"
+import { Modal, ModalSteps } from "../../parts/Modal"
+import { PayModalChrome } from "../../parts/PayModalChrome"
+import { useLocation, useNavigate } from "react-router-dom"
+import flowStyles from "../../parts/flow/flow.module.css"
+import { settleStep, useStepDir } from "../../parts/flow/useFlowSteps"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import {
@@ -26,14 +33,14 @@ import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestD
 import { fmt } from "../../../lib/fmt"
 import { errorMessage } from "../../../errors/catalog"
 
-const STATUS_VIEW: Record<
-  PaymentRequest["status"],
-  { label: string; icon: string; color: string }
-> = {
-  pending: { label: copy.status.pending, icon: "clock", color: "var(--accent-gold)" },
-  fulfilled: { label: copy.status.fulfilled, icon: "check", color: "#2ecc71" },
-  declined: { label: copy.status.declined, icon: "x", color: "var(--accent-pink)" },
-  cancelled: { label: copy.status.cancelled, icon: "x", color: "var(--accent-pink)" },
+/** How deep each step sits, so a step back swaps the other way. */
+const STEP_DEPTH = { detail: 0, confirm: 1, cancelled: 2 } as const
+
+const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: StatusBadgeStyle }> = {
+  pending: { label: copy.status.pending, badge: "awaitingClaim" },
+  fulfilled: { label: copy.status.fulfilled, badge: "paid" },
+  declined: { label: copy.status.declined, badge: "failed" },
+  cancelled: { label: copy.status.cancelled, badge: "cancelled" },
 }
 
 /** The one confirm sheet every request-cancel path goes through. */
@@ -47,7 +54,7 @@ export function CancelRequestConfirmModal({
   onClose: () => void
 }) {
   return (
-    <Modal variant="create" label={copy.cancel.title} onClose={onClose}>
+    <Modal variant="create" label={copy.cancel.title} step="confirm" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className={styles.cancelConfirm}>
           <img src={cancelArt} alt="" width={139} height={140} />
@@ -69,7 +76,7 @@ export function CancelRequestConfirmModal({
 /** Post-cancel beat; the host closes it after a moment. */
 export function RequestCancelledModal() {
   return (
-    <Modal variant="create" label={copy.cancel.done}>
+    <Modal variant="create" label={copy.cancel.done} step="cancelled">
       <div className="ww-create-modal__body">
         <div className={styles.cancelConfirm}>
           <Icon name="x" size={28} color="var(--accent-pink)" />
@@ -105,35 +112,49 @@ export function RequestDetailModal({
   onClose: () => void
 }) {
   const session = useSession()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const flow = useScreenFlow({ onClose }, (latest) =>
     openRequestDetailFlow(requestDetailFlowDeps(session, requestId, initialStep), latest),
   )
   const { row, failure, step, busy } = useStore(flow.state)
   const today = useStore(session.page.wallClock, localDay)
+  const dir = useStepDir(row ? step : "failure", STEP_DEPTH[row ? step : "detail"])
+  const steps = (sheet: ReactNode) => (
+    <ModalSteps
+      label={copy.title}
+      className={flowStyles.stepped}
+      dir={dir}
+      animateHeight
+      onAnimationEnd={settleStep}
+    >
+      {sheet}
+    </ModalSteps>
+  )
 
   if (!row) {
     if (!failure) return null
-    return (
-      <Modal variant="create" label={copy.title} onClose={onClose}>
+    return steps(
+      <Modal variant="create" label={copy.title} step="failure" onClose={onClose}>
         <div className="ww-create-modal__body">
           <div className={styles.cancelConfirm}>
             <span className={styles.cancelConfirmTitle}>{copy.title}</span>
             <span>{errorMessage(new WalletError(failure))}</span>
           </div>
         </div>
-      </Modal>
+      </Modal>,
     )
   }
 
-  if (step === "cancelled") return <RequestCancelledModal />
+  if (step === "cancelled") return steps(<RequestCancelledModal />)
 
   if (step === "confirm") {
-    return (
+    return steps(
       <CancelRequestConfirmModal
         busy={busy}
         onConfirm={() => void flow.cancel()}
         onClose={onClose}
-      />
+      />,
     )
   }
 
@@ -141,90 +162,99 @@ export function RequestDetailModal({
   const status = STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag
-  return (
-    <Modal variant="create" label={copy.title} onClose={onClose}>
-      <div className="ww-create-modal__body">
-        <div className="ww-create-modal__head">
-          <GradientInitialAvatar name={handle ?? copy.title} size={64} />
-          <div className="ww-share-modal__title">
-            <GradientText size={24} weight={700}>
-              {copy.title}
-            </GradientText>
-            <span className="ww-request-contact__handle">
-              {handle ? fmt(copy.handle, { handle }) : copy.viaPaylink}
-            </span>
-          </div>
-        </div>
+  const chatPath = handle ? `/contacts/${encodeURIComponent(handle)}` : null
+  // On the chat page itself, closing the sheet is the way there.
+  const openChat = chatPath
+    ? () => {
+        onClose()
+        if (pathname !== chatPath) navigate(chatPath)
+      }
+    : undefined
+  return steps(
+    <Modal variant="bare" className="ww-txd" label={copy.title} step="detail" onClose={onClose}>
+      <PayModalChrome
+        onClose={onClose}
+        avatar={
+          <GradientInitialAvatar
+            name={handle || copy.title}
+            colors={avatarColors(handle || copy.title)}
+            size={52}
+          />
+        }
+        title={copy.title}
+        subtitle={
+          openChat ? (
+            <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openChat}>
+              {fmt(copy.handle, { handle })}
+              <Icon name="chevron-right" size={9} color="currentColor" />
+            </button>
+          ) : (
+            copy.viaPaylink
+          )
+        }
+        onAvatar={openChat}
+        avatarLabel={handle ? fmt(copy.openChat, { handle }) : undefined}
+      />
 
-        <div className="ww-review-card">
-          <ConfirmationSheetDetailRow label={copy.rows.type} value={copy.rows.receive} />
-          <ConfirmationSheetDetailRow
-            label={copy.rows.amount}
-            value={usdBalance(String(row.amount))}
-          />
-          {row.note && <ConfirmationSheetDetailRow label={copy.rows.note} value={row.note} />}
-          <ConfirmationSheetDetailRow
-            label={copy.rows.date}
-            value={rowTimestamp(row.createdAt, today)}
-          />
-          <ConfirmationSheetDetailRow
-            label={copy.rows.hash}
-            value={
-              txHash ? (
-                <a
-                  className="ww-request-detail__hash"
-                  href={l2TxUrl(config.network, config.nodeUrl, txHash)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {shortAddr(txHash)}
-                  <Icon name="share-box" size={16} color="currentColor" />
-                </a>
-              ) : (
-                <span className="ww-request-detail__hash">
-                  --
-                  <Icon name="share-box" size={16} color="currentColor" />
-                </span>
-              )
-            }
-          />
-          <div className={styles.reviewCardDivider} />
-          <ConfirmationSheetDetailRow
-            label={copy.rows.status}
-            value={
-              <span className={styles.requestDetailStatus} style={{ color: status.color }}>
-                <Icon name={status.icon} size={16} color="currentColor" />
-                {status.label}
-              </span>
-            }
-          />
-        </div>
-
-        {row.direction === "outgoing" && row.status === "pending" && onRemind && (
-          <div className="ww-share-modal__buttons">
-            <PrimaryGradientButton
-              title={copy.cancel.action}
-              buttonStyle="secondary"
-              onClick={flow.confirm}
-            />
-            <PrimaryGradientButton
-              title={remindCopy[remind]}
-              isLoading={remind === "sending"}
-              isDisabled={remind === "sent"}
-              onClick={onRemind}
-            />
-          </div>
-        )}
-        {row.direction === "outgoing" && row.status === "pending" && !onRemind && (
-          <button
-            type="button"
-            className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
-            onClick={flow.confirm}
-          >
-            {copy.cancel.action}
-          </button>
-        )}
+      <div className="ww-review-card">
+        <ConfirmationSheetDetailRow
+          label={copy.rows.amount}
+          value={usdBalance(String(row.amount))}
+        />
+        {row.note && <ConfirmationSheetDetailRow label={copy.rows.note} value={row.note} />}
+        <ConfirmationSheetDetailRow
+          label={copy.rows.date}
+          value={rowTimestamp(row.createdAt, today)}
+        />
+        <ConfirmationSheetDetailRow
+          label={copy.rows.hash}
+          value={
+            txHash ? (
+              <a
+                className="ww-request-detail__hash"
+                href={l2TxUrl(config.network, config.nodeUrl, txHash)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {shortAddr(txHash)}
+                <Icon name="share-box" size={16} color="currentColor" />
+              </a>
+            ) : (
+              "--"
+            )
+          }
+        />
+        <div className={styles.reviewCardDivider} />
+        <ConfirmationSheetDetailRow
+          label={copy.rows.status}
+          value={<StatusBadge label={status.label} badgeStyle={status.badge} clock={false} />}
+        />
       </div>
-    </Modal>
+
+      {row.direction === "outgoing" && row.status === "pending" && onRemind && (
+        <div className="ww-share-modal__buttons">
+          <PrimaryGradientButton
+            title={copy.cancel.action}
+            buttonStyle="secondary"
+            onClick={flow.confirm}
+          />
+          <PrimaryGradientButton
+            title={remindCopy[remind]}
+            isLoading={remind === "sending"}
+            isDisabled={remind === "sent"}
+            onClick={onRemind}
+          />
+        </div>
+      )}
+      {row.direction === "outgoing" && row.status === "pending" && !onRemind && (
+        <button
+          type="button"
+          className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
+          onClick={flow.confirm}
+        >
+          {copy.cancel.action}
+        </button>
+      )}
+    </Modal>,
   )
 }

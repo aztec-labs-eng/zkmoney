@@ -2202,6 +2202,8 @@ export function MigrationDetectionMount({
         variant="bare"
         label={copy.residuals.title}
         className="ww-modal--create"
+        step="residuals"
+        stepDepth={1}
         onClose={close}
       >
         <div data-testid="migration-residuals-modal" className={styles.migration}>
@@ -2245,7 +2247,14 @@ export function MigrationDetectionMount({
   // Counted over the upgrade once the shown run asks: a run yet to ask keeps its own label.
   const approvals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
   return (
-    <Modal variant="bare" label={copy.label} className="ww-modal--create" onClose={close}>
+    <Modal
+      variant="bare"
+      label={copy.label}
+      className="ww-modal--create"
+      step={working ? "working" : "offer"}
+      stepDepth={working ? 1 : 0}
+      onClose={close}
+    >
       <div data-testid="migration-detected-modal" className={styles.migration}>
         {working ? (
           <OperationHandOff
@@ -2254,7 +2263,7 @@ export function MigrationDetectionMount({
             onLeave={onLeave}
             renderWorking={(beat, _label, hint) => (
               <>
-                <PayWorking beat={beat} hint={hint} onCancel={close} warn={false} />
+                <PayWorking beat={beat} hint={hint} onCancel={close} />
                 {approvals && approvals.approved < approvals.total && (
                   <p className="ww-migration__note">
                     {fmt(copy.approve, { n: approvals.approved + 1, total: approvals.total })}

@@ -3,6 +3,7 @@ import { getAuthKeys } from "@obsidion/l1-contracts/account.js"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { expect, test } from "../support/test"
+import { homeScreen, logOut, shownTag } from "../support/wallet"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
@@ -51,7 +52,7 @@ test("onboarding: a backup passkey at sign-up installs both keys", async ({ cont
       await done.click()
     },
   })
-  await expect(page.getByText(`@${handle}`).first()).toBeVisible()
+  await expect(shownTag(page, handle)).toBeVisible()
   await shot("home")
 
   const rootId = (await readWalletKey(page, "webwallet.credentialId"))!
@@ -69,9 +70,7 @@ test("onboarding: a backup passkey at sign-up installs both keys", async ({ cont
   // The backup alone opens the account on this browser, whose records hold its envelope: the
   // sign-up key leaves the authenticator. A wiped browser has no reader for the envelope the
   // registration put on L1, so that recovery is not this spec's.
-  await page.getByRole("button", { name: "Log out" }).click()
-  await page.getByRole("button", { name: "Log out" }).last().click()
-  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
+  await logOut(page)
   await authenticator.cdp.send("WebAuthn.removeCredential", {
     authenticatorId: authenticator.authenticatorId,
     credentialId: Buffer.from(rootId, "base64url").toString("base64"),
@@ -79,7 +78,7 @@ test("onboarding: a backup passkey at sign-up installs both keys", async ({ cont
   await releaseWalletStores(page)
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
-  await expect(page.getByText(`@${handle}`).first()).toBeVisible()
+  await afterOnePrompt(page, homeScreen(page), 180_000)
+  await expect(shownTag(page, handle)).toBeVisible()
   expect(await readWalletKey(page, "webwallet.credentialId")).toBe(backupId)
 })

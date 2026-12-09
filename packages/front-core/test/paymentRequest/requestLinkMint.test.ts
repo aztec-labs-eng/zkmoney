@@ -97,11 +97,11 @@ describe("mintRequestLink", () => {
     }
   })
 
-  it("unlists a Receive code minted without an amount, and nothing else", () => {
+  it("unlists every Receive code until it is handed out, and nothing else", () => {
     const code = (amountInput: string) =>
       mintRequestLink(args({ amountInput, compact: true, requestId: randomCodeRequestId() })).row
     expect(code("").unlisted).toBe(true)
-    expect(code("5").unlisted).toBeUndefined()
+    expect(code("5").unlisted).toBe(true)
     expect(mintRequestLink(args({ amountInput: "" })).row.unlisted).toBeUndefined()
   })
 

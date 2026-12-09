@@ -31,7 +31,7 @@ export default {
     detail: "The money goes back to your balance.",
   },
   // Opens the picker.
-  choose: "Choose where to save it",
+  choose: "Choose a place",
   // Opens the browser's passkey prompt where there is no picker.
   continue: "Continue",
 } as const

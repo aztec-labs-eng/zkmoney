@@ -92,9 +92,23 @@ describe("whether an action may start", () => {
     )
   })
 
-  it("sends a pending tag claim home, except a deposit the registration owes", () => {
+  it("opens the balance's actions and Requests while the tag claim lands, with no later check", () => {
+    const claiming = {
+      ...ready,
+      claimPending: true,
+      upgrade: "offered" as const,
+      railPending: true,
+      moving: true,
+      rerootPending: true,
+    }
+    for (const action of ["send", "withdraw", "link", "requests"] as const)
+      expect(actionVerdict(action, claiming)).toBe("open")
+    expect(actionVerdict("send", { ...claiming, named: false })).toBe("name")
+  })
+
+  it("sends a pending tag claim home for Receive and Deposit, except a deposit it owes", () => {
     const claiming = { ...ready, claimPending: true }
-    for (const action of ["send", "withdraw", "link", "deposit", "receive", "requests"] as const)
+    for (const action of ["deposit", "receive"] as const)
       expect(actionVerdict(action, claiming)).toBe("home")
     expect(actionVerdict("deposit", { ...claiming, depositOwed: true })).toBe("open")
     expect(actionVerdict("savings", claiming)).toBe("open")
@@ -104,8 +118,7 @@ describe("whether an action may start", () => {
     const unread = { ...ready, claimPending: true, registrationsUnread: true }
     expect(actionVerdict("receive", unread)).toBe("open")
     expect(actionVerdict("receive", { ...unread, upgrade: "offered" })).toBe("upgrade")
-    for (const action of ["send", "withdraw", "link", "deposit", "requests"] as const)
-      expect(actionVerdict(action, unread)).toBe("home")
+    expect(actionVerdict("deposit", unread)).toBe("home")
   })
 
   it("keeps a deposit the registration owes open, whatever the upgrade's state", () => {
@@ -158,7 +171,7 @@ describe("whether an action may start", () => {
   it("names what the account lacks ahead of a balance move", () => {
     const moving = { ...ready, moving: true }
     expect(actionVerdict("send", { ...moving, named: false })).toBe("name")
-    expect(actionVerdict("send", { ...moving, claimPending: true })).toBe("home")
+    expect(actionVerdict("deposit", { ...moving, claimPending: true })).toBe("home")
     expect(actionVerdict("send", { ...moving, upgrade: "offered" })).toBe("upgrade")
     expect(actionVerdict("withdraw", { ...moving, oldWithdrawable: true })).toBe("refund")
     expect(actionVerdict("send", { ...moving, railPending: true })).toBe("moving")

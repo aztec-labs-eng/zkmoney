@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react"
+import { useId, useMemo, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
@@ -6,45 +6,69 @@ import {
   activityCsvFileName,
   transferPages,
   bestEffort,
-  mergedRows,
   savingsCsv,
-  selectActivity,
+  selectRequests,
   type ActivityCsvToken,
-  type ActivityFilter,
   type TransferPages,
 } from "@obsidion/front-core"
-import { formatDateLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
+import {
+  ActiveFilters,
+  ActivityFeedSkeleton,
+  CountBadge,
+  EmptyState,
+  EntryTiles,
+  MenuList,
+  MenuListRow,
+  PageHeader,
+  PillButton,
+  Popover,
+  Section,
+  SectionHeader,
+  SheetDragHandle,
+} from "@obsidion/web-ds"
+import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
-import { useDemoMode } from "../../../dev/demoFlag"
-import { GradientText, Icon } from "@obsidion/web-ds"
-import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
+import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
-import { fmt } from "../../../lib/fmt"
-import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow, SavingsActivityRow } from "../ActivityRow/ActivityRow"
+import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
+import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
+import {
+  ActivityDetailHost,
+  useActivityHost,
+} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { PageEnd, pagedItems } from "../../parts/pagedRows/pagedRows"
-import { ActivityListSkeleton } from "../../parts/Skeletons"
+import { mergedRows } from "@obsidion/front-core"
+import { Modal } from "../../parts/Modal"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import {
+  activeFilters,
+  dayOf,
+  groupByDay,
+  isUnclaimedLink,
+  NO_FILTERS,
+  removeFilter,
+  selectActivity,
+  type ActiveFilter,
+  type ActivityFilters as Filters,
+} from "@obsidion/wallet-features/flows/activity/activityView"
+import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { useVaultFaces, useVaults } from "../../savings/vaultFaces"
+import {
+  ActivityFilters,
+  dateLabel,
+  filterWords,
+  type FilterDraft,
+} from "../ActivityFilters/ActivityFilters"
+import { PAYLINKS_PATH } from "../../shell/navPaths"
 import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
-import { withSplitEntries } from "@obsidion/wallet-features/splits/splitFeed"
+import { withSplitEntries, type ListedItem } from "@obsidion/wallet-features/splits/splitFeed"
 import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
-
-const FILTERS = ["All", "Sent", "Received", "Pending"] as const satisfies readonly ActivityFilter[]
-
-/** Newest-first items bucketed under their day label (Today / Yesterday / date). */
-function groupByDay<T extends { ts: number }>(items: readonly T[], now: number): [string, T[]][] {
-  const groups = new Map<string, T[]>()
-  for (const item of items) {
-    const label = formatDateLabel(item.ts, now)
-    groups.set(label, [...(groups.get(label) ?? []), item])
-  }
-  return [...groups]
-}
 
 function downloadCsv(csv: string, fileName: string): void {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
@@ -67,9 +91,20 @@ function useWalletToken(): ActivityCsvToken | undefined {
   return decimals === undefined ? undefined : { symbol: WALLET_TOKEN_SYMBOL, decimals }
 }
 
+/** A day's label: Today, else its date, with the year once it is not this year's. */
+function dayLabel(day: string, today: string): string {
+  if (day === today) return copy.today
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  })
+}
+
 /**
- * Activity panel: the unified feed with direction/pending filter chips, grouped by day. With
- * `?account=savings` it is the Savings account's feed and export, as Savings' Home shows it.
+ * Activity: the feed under date labels, the way to Requests, and filters. `?account=savings` opens
+ * on Savings, which Savings' "View all" links to.
  */
 export function ActivityScreen() {
   const { transfers, reads } = useSession()
@@ -87,138 +122,242 @@ export function ActivityScreen() {
 }
 
 function Activity({ pages }: { pages: TransferPages }) {
-  const demoMode = useDemoMode()
   const { feed, chainName } = useActivityHost()
-  const session = useSession()
-  const { transfers, reads, page: sessionPage } = session
-  const splits = useSplits(session).records
-  const today = useStore(sessionPage.wallClock, localDay)
+  const walletSession = useSession()
+  const { transfers, reads, page: session } = walletSession
+  const splits = useSplits(walletSession).records
   const page = useStore(pages.rows)
-  const items = pagedItems(feed.items, page)
   const walletToken =
-    useWalletToken() ?? (import.meta.env.DEV && demoMode.active() ? DEMO_WALLET_TOKEN : undefined)
+    useWalletToken() ??
+    (import.meta.env.DEV && session.demo.active() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
-  const savings = useSearchParams()[0].get("account") === "savings"
-  const [filter, setFilter] = useState<ActivityFilter>("All")
-  const hydrated = savings ? feed.savings.hydrated : feed.hydrated
-  const total = savings ? feed.savings.items.length : items.length
-  const list: [string, ReactNode[]][] = savings
-    ? groupByDay(selectActivity(feed.savings.items, filter), today).map(([label, items]) => [
-        label,
-        items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
-      ])
-    : groupByDay(withSplitEntries(selectActivity(items, filter), splits), today).map(
-        ([label, items]) => [
-          label,
-          items.map((item) => (
-            <Fragment key={item.id}>
-              {item.kind === "split" ? <SplitRow entry={item} /> : <ActivityRow item={item} />}
-            </Fragment>
-          )),
-        ],
+  const phone = usePhoneLayout()
+  const [params, setParams] = useSearchParams()
+  const savingsShown = useSavingsAvailable(walletSession)
+  const others = useNonContactInbox().requests.length
+  const [filters, setFilters] = useState<Filters>(() =>
+    params.get("account") === "savings" ? { ...NO_FILTERS, account: "savings" } : NO_FILTERS,
+  )
+  const [draft, setDraft] = useState<FilterDraft | null>(null)
+  const panelId = useId()
+  const titleId = useId()
+
+  const now = useStore(session.wallClock)
+  const today = dayOf(now)
+  const vaults = useVaults()
+  const vaultNames = useVaultFaces()
+  const source = { vaults: vaultNames, config: session.config, ensNames: session.chain.ensName }
+  const list = selectActivity(feed, pagedItems(feed.items, page), filters, now)
+  const onSavings = list.account === "savings"
+  const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
+  const total = onSavings ? feed.savings.items.length : feed.items.length
+  const requests = selectRequests(feed, others)
+  const open = requests.sent.length + requests.receivedCount
+  const unclaimed = feed.items.filter(isUnclaimedLink).length
+  const applied = activeFilters(filters)
+  // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.
+  // A split's unpaid shares list as one entry, which opens the split.
+  const listed: readonly ListedItem[] = onSavings
+    ? list.items
+    : withSplitEntries(list.items, splits)
+  const days = groupByDay<ListedItem>(listed).map(({ day, items }) => ({
+    day,
+    rows: items.map((item) =>
+      item.kind === "split" ? (
+        <SplitRow key={item.id} entry={item} />
+      ) : (
+        <ActivityFeedEntry key={item.id} item={item} source={source} />
+      ),
+    ),
+  }))
+
+  const apply = (next: Filters) => {
+    setFilters(next)
+    setDraft(null)
+    if (params.has("account"))
+      setParams(
+        (current) => {
+          current.delete("account")
+          return current
+        },
+        { replace: true },
       )
+  }
+
+  const exportCsv = () => {
+    if (!walletToken) return
+    const name = activityCsvFileName(new Date(session.now()), onSavings ? "savings" : "main")
+    if (onSavings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
+    // Every row, read once for the file, and every transfer this device made.
+    const csv = transfers.all().then((rows) =>
+      activityCsv({
+        ...feed.csv,
+        transactions: [...rows, ...reads.transfers.get().records],
+        walletToken,
+        chainName,
+        readsFills: readsBridgeFills(session.config),
+      }),
+    )
+    void bestEffort(
+      "unknown",
+      csv.then((text) => downloadCsv(text, name)),
+    )
+  }
+
+  const chipLabel = (active: ActiveFilter): string => {
+    switch (active.kind) {
+      case "account":
+        return filterWords.account(active.value)
+      case "vault":
+        return vaultNames.get(active.value)?.name ?? active.value
+      case "paylinks":
+        return copy.paylinks.title
+      case "type":
+        return filterWords.type(active.value)
+      case "status":
+        return filterWords.status(active.value)
+      case "date":
+        return dateLabel(active.value)
+    }
+  }
+  const chips = applied.map((active, index) => ({ value: String(index), label: chipLabel(active) }))
+
+  const panel = draft && (
+    <ActivityFilters
+      draft={draft}
+      onChange={setDraft}
+      vaults={vaults}
+      savings={savingsShown || filters.account === "savings"}
+      today={today}
+      onApply={() => apply(draft.filters)}
+      titleId={titleId}
+    />
+  )
+  const filtersButton = (
+    <PillButton
+      label={copy.filters}
+      icon="equalizer-line"
+      size="control"
+      count={applied.length || undefined}
+      ariaLabel={applied.length ? fmt(copy.filtersApplied, { count: applied.length }) : undefined}
+      ariaExpanded={!!draft}
+      ariaControls={draft && !phone ? panelId : undefined}
+      ariaHasPopup="dialog"
+      onClick={() => setDraft(draft ? null : { filters })}
+    />
+  )
 
   return (
-    <div className="ww-panel">
-      <div className="ww-panel__head">
-        <GradientText size={24} weight={700}>
-          {savings ? copy.savingsTitle : copy.title}
-        </GradientText>
-      </div>
-      <div className="ww-panel__scroll">
-        <div className="ww-chip-row" style={{ marginBottom: 0 }}>
-          {FILTERS.map((f) => (
-            <button
-              key={f}
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-activity__chip"
-              data-active={filter === f || undefined}
-              onClick={() => setFilter(f)}
-            >
-              {copy.filters[f]}
-            </button>
-          ))}
-        </div>
-        {!savings && hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
-        {!savings && hydrated && feed.oldVersionWithdrawalsUnread && (
-          <OldVersionWithdrawalsNotice
-            retry={() =>
-              void bestEffort(
-                "storage.unavailable",
-                getOldVersionWithdrawalStore(sessionPage.platform.storage.account).load(),
-              )
+    <div className={styles.page} data-testid="activity">
+      <PageHeader
+        title={copy.title}
+        trailing={
+          <div className={styles.actions}>
+            {hydrated && total > 0 && walletToken && (
+              <PillButton
+                label={copy.export}
+                icon="download"
+                size="control"
+                iconOnly={phone}
+                onClick={exportCsv}
+              />
+            )}
+            {phone ? (
+              filtersButton
+            ) : (
+              <Popover
+                open={!!draft}
+                onClose={() => setDraft(null)}
+                content={panel}
+                id={panelId}
+                ariaLabelledBy={titleId}
+              >
+                {filtersButton}
+              </Popover>
+            )}
+          </div>
+        }
+      />
+      {phone && panel && (
+        <Modal variant="bare" label={copy.filters} onClose={() => setDraft(null)}>
+          <div className={styles.sheet}>
+            <SheetDragHandle className={styles.handle} />
+            {panel}
+          </div>
+        </Modal>
+      )}
+      <EntryTiles>
+        <MenuList ariaLabel={copy.requests.title}>
+          <MenuListRow
+            icon="arrow-up-down-line"
+            title={copy.requests.title}
+            subtitle={copy.requests.subtitle}
+            value={
+              open > 0 ? (
+                <CountBadge count={open} label={fmt(copy.requestsCount, { count: open })} />
+              ) : undefined
             }
+            onClick={() => navigate(REQUESTS_PATH)}
+            testId="activity-requests"
+            tight
+            wrap
           />
-        )}
-        {/* Pending lists the requests: the ones from outside the contacts collapse into their inbox. */}
-        {!savings && filter === "Pending" && (
-          <NonContactRequestsEntry className={styles.activityRequestsEntry} />
-        )}
-        {!hydrated && <ActivityListSkeleton rows={5} />}
-        {hydrated && list.length > 0 && (
-          <div className={styles.activityList}>
-            {list.map(([label, rows]) => (
-              <div key={label} className="ww-contacts__section">
-                <span className="ww-contacts__label">{label}</span>
-                <div className={styles.activityGroup}>{rows}</div>
-              </div>
-            ))}
-          </div>
-        )}
-        {/* Keyed by the page, so each page watches the end afresh. */}
-        {!savings && hydrated && !page.complete && (
-          <PageEnd key={page.records.length} onReach={pages.more} />
-        )}
-        {hydrated && list.length === 0 && (
-          <div className="ww-empty">
-            <span>
-              {total === 0
-                ? copy.empty
-                : fmt(copy.emptyFilter, { filter: copy.filters[filter].toLowerCase() })}
-            </span>
-          </div>
-        )}
-        {!savings && filter === "Pending" && (
-          <button
-            type="button"
-            className={`zkm-btn-reset ${styles.activityContacts}`}
-            onClick={() => navigate("/contacts")}
-          >
-            {copy.seeContacts}
-          </button>
-        )}
-      </div>
-      {hydrated && total > 0 && walletToken && (
-        <div className={styles.activityFoot}>
-          <button
-            type="button"
-            className={`zkm-btn-reset zkm-pressable ${styles.activityExport}`}
-            onClick={() => {
-              const name = activityCsvFileName(
-                new Date(sessionPage.now()),
-                savings ? "savings" : "main",
-              )
-              if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
-              // Every row, read once for the file, and every transfer this device made.
-              const csv = transfers.all().then((rows) =>
-                activityCsv({
-                  ...feed.csv,
-                  transactions: [...rows, ...reads.transfers.get().records],
-                  walletToken,
-                  chainName,
-                  readsFills: readsBridgeFills(sessionPage.config),
-                }),
-              )
-              void bestEffort(
-                "unknown",
-                csv.then((text) => downloadCsv(text, name)),
-              )
-            }}
-          >
-            {copy.export}
-            <Icon name="tray-deposit" size={14} />
-          </button>
-        </div>
+        </MenuList>
+        <MenuList ariaLabel={copy.paylinks.title}>
+          <MenuListRow
+            icon="link"
+            title={copy.paylinks.title}
+            subtitle={copy.paylinks.subtitle}
+            value={
+              unclaimed > 0 ? (
+                <CountBadge
+                  count={unclaimed}
+                  label={fmt(copy.paylinksCount, { count: unclaimed })}
+                />
+              ) : undefined
+            }
+            onClick={() => navigate(PAYLINKS_PATH)}
+            testId="activity-paylinks"
+            tight
+            wrap
+          />
+        </MenuList>
+      </EntryTiles>
+      {hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
+      {!onSavings && hydrated && feed.oldVersionWithdrawalsUnread && (
+        <OldVersionWithdrawalsNotice
+          retry={() =>
+            void bestEffort(
+              "storage.unavailable",
+              getOldVersionWithdrawalStore(session.platform.storage.account).load(),
+            )
+          }
+        />
+      )}
+      {chips.length > 0 && (
+        <ActiveFilters
+          items={chips}
+          onRemove={(index) => setFilters(removeFilter(filters, applied[Number(index)]))}
+          removeLabel={(label) => fmt(copy.remove, { label })}
+          clearLabel={copy.clearAll}
+          onClear={() => setFilters(NO_FILTERS)}
+          ariaLabel={copy.applied}
+        />
+      )}
+      {!hydrated && <ActivityFeedSkeleton />}
+      {hydrated &&
+        days.map(({ day, rows }) => (
+          <Section key={day}>
+            <SectionHeader title={dayLabel(day, today)} tone="muted" as="h3" />
+            <div className={styles.list}>{rows}</div>
+          </Section>
+        ))}
+      {/* Keyed by the page, so each page watches the end afresh. */}
+      {!onSavings && hydrated && !page.complete && (
+        <PageEnd key={page.records.length} onReach={pages.more} />
+      )}
+      {hydrated && list.items.length === 0 && (
+        <EmptyState body={applied.length > 0 ? copy.noMatch : copy.empty} />
       )}
     </div>
   )

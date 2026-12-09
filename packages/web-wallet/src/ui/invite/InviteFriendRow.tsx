@@ -1,4 +1,4 @@
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useSession } from "../../session/session"
 import { useCopy } from "../parts/hooks"
 import type { Invite } from "@obsidion/wallet-features/flows/invite/loadInvite"
@@ -83,14 +83,9 @@ export function InviteFriendActions(props: {
           onClick={() => code && void copy(`https://${inviteLink(code, location.hostname)}`)}
         />
       )}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit__link"
-        disabled={props.busy}
-        onClick={props.onDeposit}
-      >
+      <TextLink disabled={props.busy} onClick={props.onDeposit} inline>
         {props.depositLabel}
-      </button>
+      </TextLink>
     </>
   )
 }

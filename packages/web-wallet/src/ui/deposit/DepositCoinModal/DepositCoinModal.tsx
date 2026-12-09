@@ -5,6 +5,7 @@ import {
   PrimaryGradientButton,
   Spinner,
   TopNavIconButton,
+  TextLink,
 } from "@obsidion/web-ds"
 import { Modal } from "../../parts/Modal"
 import { usePickerDismiss } from "../../parts/usePickerDismiss"
@@ -101,7 +102,7 @@ export function DepositCoinModal({
                 {open && (
                   <div
                     id={listboxId}
-                    className={`ww-deposit__picker ${styles.list}`}
+                    className={`zkm-menu-surface ww-deposit__picker ${styles.list}`}
                     role="listbox"
                     aria-labelledby={labelId}
                   >
@@ -156,14 +157,9 @@ export function DepositTokensStatus({ failed, onRetry }: { failed: boolean; onRe
       <b>{copy.tokensFailed}</b>
       <p>{copy.tokensFailedBody}</p>
       <div className="ww-deposit__unresolved-actions">
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit__link"
-          data-testid="deposit-tokens-retry"
-          onClick={onRetry}
-        >
+        <TextLink testId="deposit-tokens-retry" onClick={onRetry} inline>
           {copy.retry}
-        </button>
+        </TextLink>
       </div>
     </div>
   ) : (

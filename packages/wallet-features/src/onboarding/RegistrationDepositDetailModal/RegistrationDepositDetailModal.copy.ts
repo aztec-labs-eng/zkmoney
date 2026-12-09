@@ -1,9 +1,9 @@
 export default {
   status: {
-    registered: "Registered, funds on the way",
+    registered: "Registered, money on the way",
     confirming: "Confirming on-chain",
     registering: "Registering @{tag}",
-    received: "Deposit received, waiting for the sweep",
+    received: "Deposit received, finishing registration",
     refund: "Refund needed for earned price",
   },
   label: "Registration deposit details",
@@ -15,18 +15,17 @@ export default {
     tag: "{tag}.zk.money",
     started: "Started",
     seen: "Deposit seen",
-    swept: "Swept",
+    swept: "Added",
     deposited: "Deposited",
     fee: "Registration fee",
     feeWaived: "{fee} (tag price waived)",
     reserved: "Reserved until",
     address: "Deposit address",
     funder: "Funder",
-    funding: "Funding transaction",
-    sweep: "Sweep transaction",
+    funding: "Funding payment",
+    sweep: "Registration payment",
   },
-  sweepNote:
-    "The sweep registers the name and bridges what is left after the fee into this wallet.",
+  sweepNote: "This registers your name and adds what's left after the fee to this wallet.",
   retired:
     "This address belongs to contracts zk.money has since replaced, so no sweep can register the name here. Recover the deposit from its entry in Activity, then register again. Do not send more to this address.",
   admitted: {
@@ -35,9 +34,9 @@ export default {
       "Your wallet is open. Recover this deposit before registering at the earned price. Do not send more to this address.",
     pending:
       "Your deposit opened the wallet. Registration is still pending. Do not send another deposit.",
-    register: "Register at earned price",
-    recoverAction: "Recover registration deposit",
-    check: "Check registration status",
+    register: "Register",
+    recoverAction: "Recover deposit",
+    check: "Check status",
   },
   sweepStage: {
     signing: "Waiting for your wallet…",
@@ -45,9 +44,9 @@ export default {
     confirming: "Confirming…",
   },
   walletStarting: "The wallet is still starting. Try again in a moment.",
-  sweepFailed: "The sweep didn't go through.",
+  sweepFailed: "Couldn't finish registration. Try again.",
   destination: "Ethereum address for the network tip",
   passkey: "Confirm your passkey…",
-  sweep: "Sweep manually",
+  sweep: "Finish registration",
   connectFirst: "Connect wallet first.",
 } as const

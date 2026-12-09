@@ -1,4 +1,5 @@
 import { Modal } from "../../parts/Modal"
+import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
 import {
@@ -27,8 +28,8 @@ import { useSipaRecord } from "@obsidion/wallet-features/flows/sipa/useDepositWa
 import {
   ConfirmationSheetDetailRow,
   StatusBadge,
-  TopNavIconButton,
   type StatusBadgeStyle,
+  TextLink,
 } from "@obsidion/web-ds"
 import { AddressRow, DetectingRow, HashRow, useL1Links, whenLabel } from "../../parts/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -138,19 +139,7 @@ export function RegistrationDepositDetailModal({
   const holdEnds = isTerminalRegistrationPhase(record.phase) ? undefined : reservedUntil(terms, now)
   return (
     <Modal variant="bare" label={copy.label} onClose={close}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 8,
-        }}
-      >
-        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-          {copy.title}
-        </span>
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
-      </div>
+      <SheetHeader title={copy.title} onClose={close} closeLabel={copy.close} />
       <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
         <div style={{ fontSize: 36, fontWeight: 700 }}>{amount || copy.amountFallback}</div>
         <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
@@ -428,26 +417,25 @@ export function ManualSweepAction({
       )}
       {stage === "destination" && (
         <input
-          className="ww-manual-sweep__destination"
+          className="ww-manual-sweep__destination zkm-field-focus"
           placeholder={copy.destination}
           value={destination}
           onChange={(e) => setDestination(e.target.value)}
         />
       )}
       {!refusal && (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit-actions__link"
-          data-testid="manual-sweep"
+        <TextLink
+          testId="manual-sweep"
           onClick={() => void run()}
           disabled={busy || sweepBlocked || (stage === "destination" && !destination)}
+          size={13}
         >
           {busy
             ? stage === "passkey"
               ? notice ?? copy.passkey
               : SWEEP_STAGE_LABELS[stage as L1ExitStage]
             : copy.sweep}
-        </button>
+        </TextLink>
       )}
       {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
       {!refusal && !busy && (

@@ -1,3 +1,4 @@
+import { atOrBelow } from "@obsidion/web-ds"
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 
 /** Whether the CSS media `query` matches, following its changes. */
@@ -26,5 +27,11 @@ export function useMediaQuery(query: string): boolean {
 
 /** Matches the phone media queries in shell.css. */
 export function usePhoneLayout(): boolean {
-  return useMediaQuery("(max-width: 640px)")
+  return useMediaQuery(atOrBelow("phone"))
+}
+
+/** At or below --breakpoint-compact: beside the narrow side navigation, a row too wide for the
+    column takes its phone layout. Phone behavior, such as a native share, stays on usePhoneLayout. */
+export function useCompactLayout(): boolean {
+  return useMediaQuery(atOrBelow("compact"))
 }

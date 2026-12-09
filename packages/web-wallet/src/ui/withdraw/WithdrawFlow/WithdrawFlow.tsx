@@ -93,25 +93,25 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
-import { useAddressFacts } from "@obsidion/wallet-features/flows/withdraw/useAddressFacts"
+import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
+import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
 import {
   ETHERFI_RECEIVE_ASSETS,
   etherfiRoutes,
   ETHERFI_SHARE_ADDRESS_URL,
 } from "@obsidion/wallet-features/withdraw/etherfi"
 import { useSavedEtherfiAddress } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
-import { ETHERFI_CONTACT_NAME } from "@obsidion/wallet-features/flows/withdraw/etherfiContact"
+import { ETHERFI_CONTACT_NAME } from "@obsidion/front-core"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
-import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/withdraw/useEtherfiAddressVerdict"
+import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEtherfiAddressVerdict"
 import { networkHasSwapStack } from "@obsidion/front-core"
 import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
 } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
-import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
-import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
-import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
+import { PrivacyRingIcon } from "../../parts/PrivacyBadge/PrivacyBadge"
+import privacyCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
+import type { PrivacyRing } from "@obsidion/wallet-features/privacyRing"
 import { FASTER_BLOCKED_COPY } from "../speedChoice"
 import type {
   SpeedChoice,
@@ -119,7 +119,7 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
-import { ratePrivacy } from "@obsidion/wallet-features/withdraw/walletPrivacy"
+import { ratePrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
@@ -635,7 +635,7 @@ export function WithdrawFlow({
         <div className="ww-fund__fields">
           <div className="ww-withdraw__field">
             <span>{copy.address.label}</span>
-            <span className={`ww-withdraw__box ${high ? styles.resolved : ""}`}>
+            <span className={`ww-withdraw__box zkm-field-focus ${high ? styles.resolved : ""}`}>
               {target && !ens.name ? (
                 <AddressParts address={target} />
               ) : (
@@ -702,7 +702,7 @@ export function WithdrawFlow({
                   : failed
                   ? copy.address.screening.unreachable
                   : privacy
-                  ? privacyCopy.level[privacy.level]
+                  ? privacyCopy.meter[privacy.level]
                   : copy.address.historyChecking}
               </span>
               {!reading && blocked && screened.verdict && (
@@ -734,7 +734,7 @@ export function WithdrawFlow({
           {typed && (
             <label className="ww-withdraw__field">
               <span>{copy.address.name}</span>
-              <span className="ww-withdraw__box">
+              <span className="ww-withdraw__box zkm-field-focus">
                 <input
                   placeholder={copy.address.namePlaceholder}
                   value={typedName}
@@ -852,7 +852,9 @@ export function WithdrawFlow({
               </a>
               <div className="ww-withdraw__field">
                 <span>{ec.field}</span>
-                <span className={`ww-withdraw__box ${target ? styles.resolved : ""}`}>
+                <span
+                  className={`ww-withdraw__box zkm-field-focus ${target ? styles.resolved : ""}`}
+                >
                   {target ? (
                     <AddressParts address={target} />
                   ) : (
@@ -1340,12 +1342,11 @@ export function WithdrawFlow({
           })
     const blocks: RingStageBlock[] = [
       {
-        // The passkey's note turns to the keep-open banner in place.
         key: "burning",
         title: fmt(copy.status.title, { chain }),
         line,
-        note: prompted ? copy.status.passkey : copy.status.keepOpen,
-        noteTone: prompted ? "wait" : "warning",
+        note: prompted ? copy.status.passkey : undefined,
+        noteTone: "wait",
       },
       {
         key: "releasing",

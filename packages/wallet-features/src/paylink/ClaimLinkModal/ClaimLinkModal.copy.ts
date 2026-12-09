@@ -3,15 +3,15 @@ export default {
   decline: "Decline",
   tryAgain: "Try again",
   close: "Close",
-  beats: {
-    building: "Preparing transaction…",
-  },
-  signing: "Confirm with passkey…",
+  /** The passkey sheet's title. */
+  working: "Claiming your payment…",
   title: "Claim your payment",
-  acceptLead: "Accept to receive funds in your account",
+  /** The title once the link names its sender. */
+  titleFrom: "Claim your payment from @{tag}",
+  acceptLead: "Accept to receive the money in your account",
   note: "Note",
   date: "Date",
-  txHash: "Tx hash",
+  txHash: "Payment ID",
   timingUnknown: "Couldn't check when this link can be claimed.",
   waitReason: "New links wait a moment so the sender can cancel a mistake.",
   claimToL1: "Claim to an Ethereum wallet instead",

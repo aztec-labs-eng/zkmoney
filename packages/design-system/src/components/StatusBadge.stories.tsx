@@ -28,3 +28,7 @@ export const Failed: Story = {
 export const Cancelled: Story = {
   args: { label: "Cancelled", badgeStyle: "cancelled" },
 }
+
+export const TextOnly: Story = {
+  args: { label: "Unpaid", badgeStyle: "awaitingClaim", clock: false },
+}

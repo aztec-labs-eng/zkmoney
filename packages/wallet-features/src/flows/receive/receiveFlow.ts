@@ -18,7 +18,13 @@ import {
   type Session,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { clearCode, openCode, setCodeAmount, type CodeDeps } from "../../receive/receiveCode"
+import {
+  clearCode,
+  listCode,
+  openCode,
+  setCodeAmount,
+  type CodeDeps,
+} from "../../receive/receiveCode"
 import type { ContactRequest } from "../contacts/contactPay"
 import type { CodeWrite } from "./receiveCodeTask"
 import {
@@ -57,6 +63,8 @@ export type ReceiveSession = Pick<
 export interface ReceiveView extends ReceiveScreenState {
   /** The visit's code, once it resolved. */
   code?: ReceiveCode
+  /** The code doesn't hold the typed amount and note yet: handing it out now would share the old one. */
+  updating: boolean
 }
 
 export interface ReceiveFlow {
@@ -73,6 +81,8 @@ export interface ReceiveFlow {
    * only while the screen still shows.
    */
   requestContact(tag: string): Promise<void>
+  /** The code was copied, shared or shown full screen: Requests lists it from now on. */
+  handOut(requestId: string): void
   start(signal: AbortSignal): void
 }
 
@@ -173,12 +183,24 @@ export function openReceiveFlow(
     return () => stops.forEach((stop) => stop())
   }
   return {
-    state: derived(
-      [screen.readonly, visits.visit],
-      (s, v): ReceiveView => ({ ...s, code: v.code }),
-    ),
+    state: derived([screen.readonly, visits.visit], (s, v): ReceiveView => {
+      const amount = formAmount(s.amount)
+      const updating =
+        !!v.code &&
+        amount !== null &&
+        !s.failed &&
+        codeFormKey(amount, s.note) !== codeFormKey(v.code.amount, v.code.note ?? "")
+      return { ...s, code: v.code, updating }
+    }),
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),
     setNote: (value) => dispatch({ type: "note", value }),
+    handOut(requestId) {
+      // Finishes after the screen goes: a link handed out stays listed.
+      void bestEffort(
+        "storage.unavailable",
+        write((deps) => listCode(deps, requestId), new AbortController().signal),
+      )
+    },
     async requestContact(tag) {
       const signal = current
       const { amount, note } = screen.get()

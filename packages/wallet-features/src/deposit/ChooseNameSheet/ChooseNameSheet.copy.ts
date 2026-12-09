@@ -8,7 +8,7 @@ export default {
   free: "Free",
   pay: "Pay",
   depositAs: "Deposit now as @{tag}",
-  makeDeposit: "Make my deposit {price}",
+  makeDeposit: "Deposit {price}",
   claim: "Claim {name}for free",
   claimName: "@{name} ",
   verifyToClaim: "Verify to claim for free",

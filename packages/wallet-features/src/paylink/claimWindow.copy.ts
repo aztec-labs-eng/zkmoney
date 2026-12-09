@@ -9,7 +9,7 @@ export default {
     retired: {
       title: "This link has been retired",
       caption:
-        "It was made before the latest zk.money upgrade and can't be claimed. The funds go back to the sender when they upgrade.",
+        "It was made before the latest zk.money upgrade and can't be claimed. The money goes back to the sender when they upgrade.",
     },
   },
   status: {

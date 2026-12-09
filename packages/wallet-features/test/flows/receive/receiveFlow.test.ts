@@ -128,6 +128,19 @@ it("mints the settled form onto the code once, and a code from elsewhere resets 
   expect(work.minted).toHaveLength(3)
 })
 
+it("reads as updating from a keystroke until the code holds what was typed", async () => {
+  const work = receiveWork([at(1)])
+  const { flow, shown } = receiveScreen(work)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown().updating).toBe(false)
+  flow.setAmount("5")
+  expect(shown().updating).toBe(true)
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown()).toMatchObject({ updating: false, code: { amount: 5 } })
+  flow.setAmount("5.")
+  expect(shown().updating).toBe(false)
+})
+
 it("shows the form it was left with again over the visit's plain code, and mints it once settled", async () => {
   const work = receiveWork([at(1)])
   const { shown } = receiveScreen(work, undefined, undefined, undefined, {

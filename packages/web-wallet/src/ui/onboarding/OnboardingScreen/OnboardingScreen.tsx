@@ -18,7 +18,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { EndpointsHold } from "../EndpointsHold/EndpointsHold"
 import { useNextRoute } from "../../parts/hooks"
@@ -538,17 +538,6 @@ export function OnboardingScreen({
     ((!record.broadcast && !paylinkStashed) ||
       isRegistrationEscalated(record, nowMs) ||
       pendingUrgent)
-  const retryButton = (className: string) =>
-    retryWarranted && !s.pendingRefusal ? (
-      <button
-        type="button"
-        className={`zkm-btn-reset zkm-pressable ${className}`}
-        onClick={flow.retryClaim}
-        disabled={busy}
-      >
-        {busy && s.busyStage ? copy.busy[s.busyStage] : copy.retry}
-      </button>
-    ) : undefined
   const checkNote = (() => {
     if (record === null) return undefined
     const minutes =
@@ -560,16 +549,14 @@ export function OnboardingScreen({
           fmt(copy.checked, {
             when: minutes < 1 ? copy.justNow : fmt(copy.minutesAgo, { minutes }),
           })}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-send-to__link"
-          aria-label={copy.checkAgain}
-          onClick={checkStatus}
-          disabled={busy}
-        >
+        <TextLink ariaLabel={copy.checkAgain} onClick={checkStatus} disabled={busy} inline>
           {busy ? copy.checking : copy.checkAgain}
-        </button>
-        {retryButton("ww-send-to__link")}
+        </TextLink>
+        {retryWarranted && !s.pendingRefusal && (
+          <TextLink inline onClick={flow.retryClaim} disabled={busy}>
+            {busy && s.busyStage ? copy.busy[s.busyStage] : copy.retry}
+          </TextLink>
+        )}
       </>
     )
   })()
@@ -782,9 +769,9 @@ export function OnboardingScreen({
         {ticketFeeUnread && pricing.failed && (
           <p className="ww-invite-modal-error" role="alert">
             {copy.ticket.feeUnread}{" "}
-            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={pricing.retry}>
+            <TextLink onClick={pricing.retry} inline>
               {copy.ticket.tryAgain}
-            </button>
+            </TextLink>
           </p>
         )}
       </>
@@ -891,14 +878,13 @@ export function OnboardingScreen({
           onClick={flow.continueSignup}
         />
         {termsFree && !fromPaylink && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit-actions__link"
+          <TextLink
             onClick={() => flow.leaveTerms(false)}
             disabled={!passkeysSupported()}
+            size={13}
           >
             {copy.later}
-          </button>
+          </TextLink>
         )}
       </div>
     )
@@ -1229,14 +1215,9 @@ export function OnboardingScreen({
               )}
               {/* A paid tag is mid-purchase: leaving strands it. A free or paylink-funded one can walk away. */}
               {(feeWaived || paylinkStashed) && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit-actions__link"
-                  onClick={flow.logOut}
-                  disabled={busy}
-                >
+                <TextLink onClick={flow.logOut} disabled={busy} size={13}>
                   {copy.logOut}
-                </button>
+                </TextLink>
               )}
             </div>
           }
@@ -1261,7 +1242,7 @@ export function OnboardingScreen({
           submitLabel={copy.continue}
           onVerify={() => pastUser.setOpen(true)}
           onClose={() => flow.picking(false)}
-          onPick={flow.pickOwnTag}
+          onPick={flow.chooseOwnTag}
           onLogIn={flow.logIn}
         />
       )}
@@ -1278,7 +1259,7 @@ export function OnboardingScreen({
           madePasskey={s.rootPasskey}
           madeBackup={s.backupPasskey}
           onReroll={flow.rerollDrawnTag}
-          onBack={flow.dropDraft}
+          onLogOut={flow.dropDraft}
         />
       ) : freshStart ? (
         <CreateWalletStep

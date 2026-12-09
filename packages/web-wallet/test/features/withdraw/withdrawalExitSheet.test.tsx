@@ -14,6 +14,7 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
+import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -41,6 +42,28 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
+  TextLink: ({
+    children,
+    href,
+    onClick,
+    disabled,
+    testId,
+  }: {
+    children?: React.ReactNode
+    href?: string
+    onClick?: () => void
+    disabled?: boolean
+    testId?: string
+  }) =>
+    href ? (
+      <a href={href} data-testid={testId} onClick={onClick}>
+        {children}
+      </a>
+    ) : (
+      <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       {label}
@@ -65,6 +88,7 @@ vi.mock("@obsidion/web-ds", () => ({
   RowChevron: () => null,
   Spinner: () => null,
   TopNavIconButton: () => null,
+  SheetHead: ({ title }: { title?: React.ReactNode }) => <h2>{title}</h2>,
 }))
 
 const { WithdrawalExitModal } = await import("../../../src/ui/withdraw/WithdrawalExitModal")
@@ -282,7 +306,7 @@ describe("WithdrawalExitModal", () => {
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()
       await finalize()
-      expect(container.textContent).toContain("Approve the transaction in your wallet")
+      expect(container.textContent).toContain(sheetCopy.stages.signing)
       // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
       await act(async () => vi.advanceTimersByTime(30_000))
       expect(note()).toBeNull()

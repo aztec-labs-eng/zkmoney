@@ -29,5 +29,5 @@ export default {
     failed: { pill: "Failed", status: "Failed" },
   },
   /** A group whose gas went out and whose funds leg never followed. */
-  fundsUnsent: "Funds not sent",
+  fundsUnsent: "Money not sent",
 } as const

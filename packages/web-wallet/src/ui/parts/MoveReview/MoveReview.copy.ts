@@ -3,7 +3,7 @@ export default {
   token: "Token",
   send: "Send",
   receive: "Receive",
-  gas: "Arrives as gas",
+  gas: "Arrives as ETH for network fees",
   total: "Total",
   network: "Network",
   arrow: "→",

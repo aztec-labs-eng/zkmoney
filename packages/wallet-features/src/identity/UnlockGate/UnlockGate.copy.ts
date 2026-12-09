@@ -1,5 +1,5 @@
 export default {
-  unlockFailed: "Failed to unlock account.",
+  unlockFailed: "Couldn't unlock your account. Try again.",
   otherKey: {
     another: "Use another passkey",
     signUp: "Use your sign-up passkey",
@@ -13,6 +13,6 @@ export default {
   differentPasskey: "Use a different passkey",
   showPasskeys: "Show passkeys",
   title: "Welcome back",
-  body: "Unlock with one of this wallet's passkeys. Transactions are approved with it afterwards.",
-  installFailed: "Your passkey worked, but the wallet could not load the account: {error}",
+  body: "Unlock with one of this wallet's passkeys. You'll approve payments with it too.",
+  installFailed: "Your passkey worked, but the wallet couldn't load your account. {error}",
 } as const

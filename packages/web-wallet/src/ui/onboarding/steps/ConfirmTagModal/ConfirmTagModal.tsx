@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import type { SignInKeyChoice } from "@obsidion/passkey-web"
 import type { RememberedAccount } from "../../../../platform/auth/WebPasskeyIdentityMap"
@@ -83,14 +83,9 @@ function RowKeysAction({
     return (
       <p className="ww-invite-modal-error" role="alert" data-testid="sign-in-account-keys-failed">
         {copy.keysFailed}{" "}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-invite__link"
-          data-testid="sign-in-account-keys-again"
-          onClick={onAgain}
-        >
+        <TextLink testId="sign-in-account-keys-again" onClick={onAgain} inline>
           {copy.tryAgain}
-        </button>
+        </TextLink>
       </p>
     )
   }
@@ -305,41 +300,29 @@ export function ConfirmTagModal({
   const endpointsFoot = start?.onEndpoints && (
     <p className="ww-invite-modal-foot">
       {copy.ownNode}{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-invite__link"
-        data-testid="sign-in-endpoints"
-        disabled={busy}
-        onClick={start.onEndpoints}
-      >
+      <TextLink testId="sign-in-endpoints" disabled={busy} onClick={start.onEndpoints} inline>
         {copy.endpoints}
-      </button>
+      </TextLink>
     </p>
   )
   const foot = start ? (
     <p className="ww-invite-modal-foot">
       {copy.forgotTag}{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-invite__link"
-        data-testid="sign-in-show-passkeys"
+      <TextLink
+        testId="sign-in-show-passkeys"
         disabled={!prepared || busy}
         onClick={onShowPasskeys}
+        inline
       >
         {copy.showPasskeys}
-      </button>
+      </TextLink>
     </p>
   ) : (
     <p className="ww-invite-modal-foot">
       {copy.notYours}{" "}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-invite__link"
-        data-testid="confirm-back"
-        onClick={onBack}
-      >
+      <TextLink testId="confirm-back" onClick={onBack} inline>
         {copy.goBack}
-      </button>
+      </TextLink>
     </p>
   )
   return (
@@ -381,7 +364,7 @@ export function ConfirmTagModal({
         )}
         <label className="ww-invite-field">
           <span className="ww-invite-field__label">{copy.yourTag}</span>
-          <span className="ww-invite-field__input">
+          <span className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
               aria-label={copy.yourTag}
@@ -416,29 +399,23 @@ export function ConfirmTagModal({
             {start.notice.kind === "listed" && (
               <>
                 {" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-invite__link"
-                  data-testid="by-tag-different-passkey"
+                <TextLink
+                  testId="by-tag-different-passkey"
                   disabled={busy}
                   onClick={start.onDifferentPasskey}
+                  inline
                 >
                   {copy.differentPasskey}
-                </button>
+                </TextLink>
                 .
               </>
             )}
             {start.notice.kind === "lookupFailed" && (
               <>
                 {" "}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-invite__link"
-                  data-testid="by-tag-retry"
-                  onClick={start.onTagBlur}
-                >
+                <TextLink testId="by-tag-retry" onClick={start.onTagBlur} inline>
                   {copy.tryAgain}
-                </button>{" "}
+                </TextLink>{" "}
                 {copy.orShowPasskeys}
               </>
             )}
@@ -447,14 +424,9 @@ export function ConfirmTagModal({
         {start?.prepared === "failed" && (
           <p className="ww-invite-modal-error" role="alert" data-testid="sign-in-unprepared">
             {copy.unprepared}{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              data-testid="sign-in-prepare-again"
-              onClick={start.onPrepareAgain}
-            >
+            <TextLink testId="sign-in-prepare-again" onClick={start.onPrepareAgain} inline>
               {copy.tryAgain}
-            </button>
+            </TextLink>
           </p>
         )}
         {error && (

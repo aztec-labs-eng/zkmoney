@@ -22,7 +22,7 @@ export const escrowHeldSymbol = (
 export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): string {
   const payout = record.stablecoinPayout
   if (payout?.output === "DAI") {
-    return "This withdrawal hasn't been released: the ETH price may be out of date, or no relayer has released it yet. You can take it as DAI without the ETH for gas, sent to an Ethereum address of your choice, or wait."
+    return "This withdrawal hasn't been released: the ETH price may be out of date, or no relayer has released it yet. You can take it as DAI without the ETH for network fees, sent to an Ethereum address of your choice, or wait."
   }
   if (payout) {
     return `The swap into ${payout.output} hasn't paid out: the swap may be under its minimum, or no relayer has released it yet. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait.`
@@ -30,11 +30,11 @@ export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): 
   const held = escrowHeldSymbol(record, escrow)
   const refund = escrow.bridgeRefund ? record.bridgeOut : undefined
   const cause = refund
-    ? `The bridge to ${refund.chainName} couldn't deliver and returned the ${held} to the escrow.`
+    ? `The move to ${refund.chainName} couldn't complete and returned the ${held} to the escrow.`
     : record.swapOutput === "ETH"
     ? "The swap into ETH can't complete right now: the pool price is outside the escrow's limit, or the recipient address can't receive ETH."
     : `The swap into ${
-        record.swapOutput ?? "the chosen asset"
+        record.swapOutput ?? "the chosen token"
       } can't complete right now: the pool price is outside the escrow's limit.`
   const exit = !escrow.recoverable
     ? `The ${held} is safe in the escrow, but recovering it needs details this wallet didn't store.`

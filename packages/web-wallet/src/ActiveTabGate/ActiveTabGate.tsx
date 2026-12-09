@@ -238,7 +238,7 @@ function ActiveTabWallet({ boot }: { boot: PageBoot }) {
         </TabNotice>
       )
     case "opening":
-      if (!state.takeover && !state.stalled) return <BootSplash />
+      if (!state.stalled) return <BootSplash label={state.takeover ? copy.switching : undefined} />
       return (
         <TabNotice title={state.takeover ? copy.switching : copy.loading}>
           <Spinner size={28} />

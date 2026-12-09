@@ -1,16 +1,25 @@
 export default {
-  /** The phone card's heading while the page proves. */
-  title: "Keep zk.money open",
   /** What runs, e.g. "Sending $24.00 to @ada". */
   doing: "{live} {summary}",
+  /** Beside what runs. */
+  keep: "Keep this {place} open until it's {until}.",
   /** A page the phone suspends stops proving, as a closed one does. */
-  phone: "Don't close the app, switch apps or lock your phone until it's sent.",
-  /** The phone card's tap: it shrinks to a strip, out of the top bar's way. */
-  shrink: "Shrink this notice. The transaction keeps going.",
-  /** Once it is sent, beside its summary, e.g. "$24.00 to @ada". */
+  keepPhone: "Keep this {place} open and on screen until it's {until}.",
+  /** What the keep line waits for, by flow; `untilSent` for any flow not listed. */
+  until: { "paylink-create": "created", "request-link": "created" } as Readonly<
+    Record<string, string>
+  >,
+  untilSent: "sent",
+  /** Once it is sent, beside its word, e.g. "Sent · $24.00 to @ada." */
+  safe: "{summary}.",
+  /** The word for sent, by flow; `sent` for any flow not listed. */
   sent: "Sent",
-  /** The desktop tab's ask, in the wallet's own voice. */
-  desktop: "Keep this {place} open, I'm still working on it.",
+  done: {
+    "paylink-create": "Created",
+    "paylink-claim": "Claimed",
+    "paylink-reclaim": "Recovered",
+    "request-link": "Created",
+  } as Readonly<Record<string, string>>,
   /** The browser tab's title, read off the tab strip. */
   tabTitle: {
     keep: "⏳ {live}… keep me open",

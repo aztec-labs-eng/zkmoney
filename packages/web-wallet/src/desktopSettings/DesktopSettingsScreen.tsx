@@ -288,7 +288,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         <input
           id="config-profile-url"
           type="url"
-          className="ww-endpoints__input"
+          className="zkm-field-focus ww-endpoints__input"
           placeholder={
             !state.profile.overridden && state.profile.url
               ? fmt(copy.url.defaultPlaceholder, { url: state.profile.url })

@@ -1,35 +1,39 @@
 import { SAFE_SHOWN_MS } from "@obsidion/wallet-features/operations/operations"
-import { GradientSpinner, Icon } from "@obsidion/web-ds"
-import { useState, type CSSProperties } from "react"
+import { useRef, useState, type CSSProperties } from "react"
+import { createPortal } from "react-dom"
 import { fmt } from "../../../lib/fmt"
-import { useOpenSession } from "../../../session/session"
-import { useSession } from "../../../session/session"
-import { useDomEffect } from "../../parts/useDomEffect"
+import { useOpenSession, useSession } from "../../../session/session"
+import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { useKeepOpenNotice } from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { TabPlace } from "../TabLine"
 import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
+import { useAttention, useNoticeAttention } from "../../parts/AttentionProvider/AttentionProvider"
 import styles from "./KeepOpenNotice.module.css"
 
 const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
 
 /**
- * Says at the top of every page that closing it now would stop a transaction, then that it is sent.
- * A phone gets a notification card over the top bar, which a tap shrinks to a strip on the top edge;
- * a desktop gets a tab hanging from the window's top edge; the browser tab's title says it too.
+ * The one place that says to keep the tab open while a transaction is made here, then that it is
+ * sent and the tab may close. It hangs from the window's top edge. Under the shell it sits in
+ * `slot`, the room its top bar leaves; over an open sheet it rises into the top layer above it. The
+ * browser tab's title says it too. A failure is the bell's to report.
  */
-export function KeepOpenNotice() {
-  return useOpenSession() ? <Notice /> : null
+export function KeepOpenNotice({ slot = null }: { slot?: HTMLElement | null }) {
+  return useOpenSession() ? <Notice slot={slot} /> : null
 }
 
-function Notice() {
+function Notice({ slot }: { slot: HTMLElement | null }) {
   const notice = useKeepOpenNotice(useSession())
+  const { sheets } = useAttention()
+  useNoticeAttention(notice !== undefined)
   const phone = usePhoneLayout()
-  const [shrunk, shrink] = useState<string>()
   const place: TabPlace = useSession().account ? "tab" : "page"
   const keep = notice?.line === "keep"
+  const flow = notice?.operation.flow ?? ""
   const live = notice ? flowCopy(notice.operation.flow).live : ""
+  const summary = notice?.operation.summary ?? ""
   const title = notice && (keep ? fmt(copy.tabTitle.keep, { live }) : copy.tabTitle.safe)
   useDomEffect(() => {
     if (!title) return
@@ -40,74 +44,99 @@ function Notice() {
     }
   }, [title])
 
-  const summary = notice?.operation.summary ?? ""
-  const doing = fmt(copy.doing, { live, summary }).trim()
-  const ask = phone ? copy.phone : fmt(copy.desktop, { place })
+  const subject = keep ? fmt(copy.doing, { live, summary }).trim() : copy.done[flow] ?? copy.sent
+  const hint = keep
+    ? fmt(phone ? copy.keepPhone : copy.keep, { place, until: copy.until[flow] ?? copy.untilSent })
+    : fmt(copy.safe, { summary })
+  // Over a sheet it joins the top layer, raised again whenever another sheet opens on top.
+  const over = sheets > 0
+  const inline = !!slot && !over
+  const tab = useRef<HTMLDivElement>(null)
+  useDomLayoutEffect(() => {
+    const el = tab.current
+    if (!over || !el || typeof el.showPopover !== "function") return
+    if (el.matches(":popover-open")) el.hidePopover()
+    el.showPopover()
+  }, [over, sheets, notice?.line])
+
+  // On a desktop the tab is drawn fixed to the window's top edge, centered in the room the top bar
+  // leaves beside its actions, so it stays put while the page overscrolls. A hidden copy spans that
+  // room and measures the tab's one line; short of it, the tab stacks its hint under the subject.
+  const anchor = useRef<HTMLDivElement>(null)
+  const [pin, setPin] = useState<{ center: number; room: number; stacked: boolean }>()
+  const pinnable = inline && !phone
+  useDomLayoutEffect(() => {
+    const el = anchor.current
+    if (!pinnable || !el) return setPin(undefined)
+    const place = () => {
+      const r = el.getBoundingClientRect()
+      const wrapped = !!el.closest(".zkm-top-bar--banner-wrapped")
+      const text = el.querySelector(`.${styles.text}`)?.getBoundingClientRect()
+      const line = text ? text.right - r.left + parseFloat(getComputedStyle(el).paddingRight) : 0
+      const next = { center: r.left + r.width / 2, room: r.width, stacked: line > r.width }
+      setPin((was) =>
+        wrapped
+          ? undefined
+          : was?.center === next.center && was.room === next.room && was.stacked === next.stacked
+          ? was
+          : next,
+      )
+    }
+    place()
+    if (typeof ResizeObserver === "undefined") return
+    const watch = new ResizeObserver(place)
+    watch.observe(el)
+    watch.observe(document.documentElement)
+    // The bar marks a wrap after its own measure, often with no size change left for `watch` to see.
+    const bar = el.closest(".zkm-top-bar")
+    const marks = new MutationObserver(place)
+    if (bar) marks.observe(bar, { attributes: true, attributeFilter: ["class"] })
+    return () => {
+      watch.disconnect()
+      marks.disconnect()
+    }
+  }, [pinnable, notice?.line, subject, hint])
+  const pinned = pinnable && pin !== undefined
+
+  const tabOf = (role: "tab" | "room") =>
+    notice && (
+      <div
+        ref={role === "room" || (inline && !pinned) ? anchor : tab}
+        className={[
+          styles.tab,
+          inline && styles.inline,
+          phone && styles.phone,
+          role === "room" && styles.room,
+          role === "tab" && pinned && styles.pinned,
+          role === "tab" && pinned && pin.stacked && styles.stacked,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        popover={role === "tab" && over ? "manual" : undefined}
+        data-testid={role === "tab" ? "keep-open-notice" : undefined}
+        data-line={notice.line}
+        title={`${subject} · ${hint}`}
+        style={{
+          ...(keep ? undefined : shown),
+          ...(role === "tab" && pinned ? { left: pin.center, maxWidth: pin.room } : undefined),
+        }}
+        aria-hidden
+      >
+        <span className={styles.buddy} />
+        <span className={styles.text}>
+          <strong>{subject}</strong>
+          <span className={styles.ask}>{hint}</span>
+        </span>
+        {keep && <span className={styles.progress} />}
+      </div>
+    )
   return (
     <>
       <p className={styles.announce} aria-live="polite">
-        {notice && (keep ? [copy.title, doing, ask] : [copy.sent, summary]).join(". ")}
+        {notice && `${subject}. ${hint}`}
       </p>
-      {notice &&
-        (phone ? (
-          keep && shrunk === notice.operation.operationId ? (
-            <span
-              className={styles.strip}
-              data-testid="keep-open-notice"
-              data-line={notice.line}
-              data-shrunk
-              aria-hidden
-            >
-              <span className={styles.progress} />
-            </span>
-          ) : keep ? (
-            <button
-              type="button"
-              className={styles.card}
-              data-testid="keep-open-notice"
-              data-line={notice.line}
-              aria-label={copy.shrink}
-              onClick={() => shrink(notice.operation.operationId)}
-            >
-              <GradientSpinner size={28} />
-              <span className={styles.text}>
-                <span className={styles.title}>{copy.title}</span>
-                <span className={styles.doing}>{doing}</span>
-                <span className={styles.ask}>{ask}</span>
-              </span>
-              <span className={styles.progress} />
-            </button>
-          ) : (
-            <div
-              className={styles.card}
-              data-testid="keep-open-notice"
-              data-line={notice.line}
-              style={shown}
-              aria-hidden
-            >
-              <Icon name="check-circle" size={28} color="var(--accent-green)" />
-              <span className={styles.text}>
-                <span className={styles.title}>{copy.sent}</span>
-                <span className={styles.doing}>{summary}</span>
-              </span>
-            </div>
-          )
-        ) : (
-          <div
-            className={styles.tab}
-            data-testid="keep-open-notice"
-            data-line={notice.line}
-            style={shown}
-            aria-hidden
-          >
-            <span className={styles.buddy} />
-            <span className={styles.text}>
-              <strong>{keep ? doing : copy.sent}</strong>
-              <span className={styles.ask}>{keep ? ask : summary}</span>
-            </span>
-            {keep && <span className={styles.progress} />}
-          </div>
-        ))}
+      {notice && inline && createPortal(tabOf(pinned ? "room" : "tab"), slot)}
+      {notice && (!inline || pinned) && tabOf("tab")}
     </>
   )
 }

@@ -10,6 +10,8 @@ export interface PickerItem {
   title: string
   /** A ticker beside the title. */
   tag?: string
+  /** Beside the title, such as a vault's rate. */
+  badge?: ReactNode
   /** One detail line: the chain and contract, or how long it takes. */
   detail?: string
   comingSoon?: boolean
@@ -60,7 +62,7 @@ export function PickerList({
   return (
     <div className={inPane ? `${styles.list} ${styles.pane}` : styles.list}>
       {searchLabel && (
-        <label className={styles.search}>
+        <label className={`${styles.search} zkm-field-focus`}>
           <Icon name="search" size={18} />
           <input
             type="search"
@@ -108,6 +110,7 @@ export function PickerList({
                 <b>
                   {item.title}
                   {item.tag && <small>{item.tag}</small>}
+                  {item.badge && <span className={styles.badge}>{item.badge}</span>}
                 </b>
                 {item.detail && <small>{item.detail}</small>}
               </span>

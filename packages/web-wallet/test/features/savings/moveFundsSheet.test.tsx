@@ -18,6 +18,8 @@ import {
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/parts/format"
 import { defaultConfig, pageRoot } from "../../support/page"
+import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
+import { fmt } from "../../../src/lib/fmt"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -152,17 +154,6 @@ const moveQuote = (_holding: string, direction: string, amount: bigint) => ({
   read: async () => railQuote(await state.quote(direction, amount)),
   refresh: () => {},
 })
-/** A burn's record as the burn sequence seeds it, before the burn goes out. */
-const SEED = {
-  localId: "wdraw_seed",
-  networkId: "31337",
-  recipient: `0x${"e5".repeat(20)}`,
-  recipientProvenance: "saved-recipient",
-  amount: "10",
-  tokenSymbol: "DAI",
-  phase: "submitting",
-  startTime: 1,
-} as Parameters<Session["withdrawals"]["create"]>[0]
 /** The move in a test holds open, as the account's burn would: its operation, and its cancel. */
 let building: ((operationId: string, signal?: AbortSignal) => Promise<never>) | undefined
 /** The holding each move named, in order. */
@@ -243,7 +234,7 @@ const type = (value: string) =>
   })
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!
-const change = () => host.querySelector<HTMLButtonElement>(".zkm-holding-select__change")
+const change = () => host.querySelector<HTMLButtonElement>('[data-testid="move-change-to"]')
 const termsBox = () =>
   host.querySelector<HTMLInputElement>('[data-testid="savings-terms"] input[type="checkbox"]')
 const accept = () => act(() => termsBox()!.click())
@@ -261,7 +252,7 @@ describe("MoveFundsSheet", () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("10")
     await settle()
-    expect(host.textContent).toContain("Balance not enough for the amount plus the fee ($12.00)")
+    expect(host.textContent).toContain(fmt(copy.feeOverspent, { amount: "$12.00" }))
     expect(button("Review").disabled).toBe(true)
   })
 
@@ -298,9 +289,9 @@ describe("MoveFundsSheet", () => {
       readAt: 1,
     })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
-    expect(host.textContent).toContain("Move to Main Account")
+    expect(host.textContent).toContain(copy.title.route)
     expect(host.textContent).toContain("Available: $714.28")
-    act(() => button("MAX").click())
+    act(() => button(copy.max).click())
     await settle()
     expect(input().value).toBe("714.28")
     expect(host.textContent).toContain("$714.28")
@@ -326,7 +317,7 @@ describe("MoveFundsSheet", () => {
       assetDecimals: 6,
     })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
-    act(() => button("MAX").click())
+    act(() => button(copy.max).click())
     await settle()
     expect(input().value).toBe("105.5")
     expect(state.quote).toHaveBeenLastCalledWith("out", 100n * ONE)
@@ -338,7 +329,7 @@ describe("MoveFundsSheet", () => {
   it("moves in the whole DAI balance for MAX, past the cent the field shows", async () => {
     state.balance = 50n * ONE + (129999n * ONE) / 1_000_000n
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    act(() => button("MAX").click())
+    act(() => button(copy.max).click())
     await settle()
     expect(input().value).toBe("50.12")
     // The way back is quoted after it, so this is not the last call.
@@ -468,9 +459,7 @@ describe("MoveFundsSheet", () => {
       pick(B)
       type("100")
       await settle()
-      expect(
-        `$${host.querySelector<HTMLInputElement>('[data-testid="move-to"] input')!.value}`,
-      ).toBe(usdAtomicFloor(LANDS))
+      expect(host.textContent).toContain(usdAtomicFloor(LANDS))
       act(() => button("Review").click())
       expect(host.textContent).toContain(usdAtomicFloor(LANDS))
       expect(host.textContent).not.toContain(usdAtomic(LANDS))
@@ -524,7 +513,7 @@ describe("MoveFundsSheet", () => {
     it("moves out of the vault picked instead, keeping what was typed", async () => {
       act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
       type("50")
-      act(() => change()!.click())
+      act(() => host.querySelector<HTMLButtonElement>('[data-testid="move-change-from"]')!.click())
       act(() => host.querySelector<HTMLButtonElement>(`[data-testid="picker-${LINE.id}"]`)!.click())
       expect(input().value).toBe("50")
       await settle()
@@ -600,7 +589,7 @@ describe("MoveFundsSheet", () => {
 
     describe("changing the vault of a move in", () => {
       const VAULT_WORDS = { ...WORDS, rateName: "Other Rate" }
-      const card = () => host.querySelector(".zkm-holding-select")?.textContent ?? ""
+      const card = () => host.querySelector('[data-testid="move-to"]')?.textContent ?? ""
       const list = () => host.querySelector('[role="listbox"]')
       beforeEach(() => {
         withVault(0n)
@@ -725,6 +714,30 @@ describe("MoveFundsSheet", () => {
     await act(async () => button("Confirm move").click())
     expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
   })
+
+  it("turns a move in around with the swap button, and back, keeping what was typed", async () => {
+    const swap = () => host.querySelector<HTMLButtonElement>('[data-testid="move-swap"]')!
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("21")
+    expect(swap().disabled).toBe(false)
+    act(() => swap().click())
+    expect(input().value).toBe("21")
+    await settle()
+    act(() => button("Review").click())
+    await act(async () => button("Confirm move").click())
+    expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
+  })
+
+  it("offers no swap out of an exit-only line", () => {
+    const { position } = line.get().lines[0]!
+    line.set({
+      lines: [figures({ ...LINE, exitOnly: true }, position)],
+      hydrated: true,
+      sharesReadAt: NO_READS,
+    })
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    expect(host.querySelector<HTMLButtonElement>('[data-testid="move-swap"]')!.disabled).toBe(true)
+  })
 })
 
 describe("sheetQuote", () => {
@@ -758,20 +771,22 @@ describe("vaultSwapSheetQuote", () => {
 })
 
 describe("MoveFundsSheet, notes", () => {
-  it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
+  it("shimmers the fee while a quote is in flight, keeping the last one, and holds Review until it lands", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    expect(host.textContent).toContain("L1 fee$--")
-    expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
+    const loading = () => host.querySelectorAll('[aria-busy="true"]').length
+    expect(host.textContent).toContain(`${copy.l1Fee}${copy.noFigure}`)
+    expect(loading()).toBe(0)
     type("10")
-    expect(host.textContent).toContain("Getting fee…")
-    expect(host.querySelector(".zkm-spinner-icon")).not.toBeNull()
-    expect(host.textContent).not.toContain("$--")
+    expect(loading()).toBeGreaterThan(0)
+    expect(host.textContent).not.toContain(copy.noFigure)
     expect(button("Review").disabled).toBe(true)
     await settle()
-    expect(host.textContent).not.toContain("Getting fee…")
-    expect(host.querySelector(".zkm-spinner-icon")).toBeNull()
-    expect(host.textContent).toContain("L1 fee$2.00")
+    expect(loading()).toBe(0)
+    expect(host.textContent).toContain(`${copy.l1Fee}$2.00`)
     expect(button("Review").disabled).toBe(false)
+    type("12")
+    expect(loading()).toBeGreaterThan(0)
+    expect(host.textContent).toContain(`${copy.l1Fee}$2.00`)
   })
 
   it("names the protocol fee within the L1 fee, and who it pays, on both steps", async () => {
@@ -856,45 +871,12 @@ describe("MoveFundsSheet, confirm step", () => {
     expect(links.map((a) => a.href)).toEqual(["https://docs.zk.money/terms", ...TERMS])
   })
 
-  it("cancels a move while it builds, and comes back to the review", async () => {
-    // As the account's burn refuses one cancelled before it proves.
-    building = (_operationId, signal) =>
-      new Promise<never>((_, reject) =>
-        signal?.addEventListener("abort", () => reject(new WalletError("aborted", "Cancelled"))),
-      )
+  it("offers no cancel while the move asks for the passkey", async () => {
+    building = () => new Promise<never>(() => {})
     await review()
     accept()
     await act(async () => button("Confirm move").click())
-    await act(async () => button("Cancel").click())
-    expect(button("Confirm move")).toBeTruthy()
-    expect(testErrors().report).not.toHaveBeenCalled()
-  })
-
-  it("shows a failure that follows a cancel taken too late to stop the burn", async () => {
-    building = (_operationId, signal) =>
-      new Promise<never>((_, reject) =>
-        signal?.addEventListener("abort", () => reject(new WalletError("move.overspent"))),
-      )
-    await review()
-    accept()
-    await act(async () => button("Confirm move").click())
-    await act(async () => button("Cancel").click())
-    expect(testErrors().report).toHaveBeenCalledTimes(1)
-  })
-
-  it("withholds the cancel once the move's burn is seeded: it is past stopping", async () => {
-    let operationId = ""
-    building = (id) => {
-      operationId = id
-      return new Promise<never>(() => {})
-    }
-    await review()
-    accept()
-    await act(async () => button("Confirm move").click())
-    expect(button("Cancel")).toBeTruthy()
-    await act(async () => {
-      await session.withdrawals.create({ ...SEED, operationId })
-    })
+    expect(button("Confirm move")).toBeUndefined()
     expect(button("Cancel")).toBeUndefined()
   })
 

@@ -54,7 +54,7 @@ function amounts({ main, savings }: UpgradeBalance) {
 }
 
 function figures(balance: UpgradeBalance) {
-  const { total = "…", spendable = "…", savings = "…" } = amounts(balance)
+  const { total = "--", spendable = "--", savings = "--" } = amounts(balance)
   return { total, spendable, savings }
 }
 

@@ -110,19 +110,25 @@ const VISUALLY_HIDDEN = {
  * first paint to the first screen, so a hand-off between gates never restarts or moves it.
  * `inShell` is a wait inside a mounted shell, which after the first screen keeps the shell in view.
  * `covers` is a wait over a mounted wallet: the boot screen takes the taps that would reach it.
+ * `label` names a wait that is not a load, in place of the boot screen's own line.
  */
 export function BootSplash({
   inShell = false,
   covers = false,
+  label,
 }: {
   inShell?: boolean
   covers?: boolean
+  label?: string
 }) {
   const screen = useBootScreen()
-  useDomLayoutEffect(() => screen.hold({ inShell, covers }), [screen, inShell, covers])
+  useDomLayoutEffect(
+    () => screen.hold({ inShell, covers, label }),
+    [screen, inShell, covers, label],
+  )
   return (
     <span style={VISUALLY_HIDDEN} data-testid="boot-splash">
-      {copy.loading}
+      {label ?? copy.loading}
     </span>
   )
 }

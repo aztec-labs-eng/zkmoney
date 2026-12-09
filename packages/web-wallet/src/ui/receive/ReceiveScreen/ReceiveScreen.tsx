@@ -1,12 +1,15 @@
-import { useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import {
-  GradientText,
   Icon,
   PrimaryGradientButton,
+  SecondaryPage,
+  QrShareCard,
+  SegmentedControl,
   SettingsRow,
+  TextLink,
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
@@ -21,7 +24,9 @@ import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { useAnalytics } from "../../../lib/analytics"
 import { amountError } from "../../parts/format"
 import { BrandLockup } from "../../parts/BrandLockup"
+import { BrandTile } from "../../parts/brand/BrandTile/BrandTile"
 import { StyledQr } from "../../parts/StyledQr"
+import { useShellActions } from "../../shell/AppShell/AppShell"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../parts/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
@@ -34,7 +39,7 @@ import { payWaysSummary } from "@obsidion/wallet-features/flows/payDetails/payWa
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
-import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "../ReceiveCodeFace"
+import { ReceiveCodeCard, ReceivePaid } from "../ReceiveCodeFace"
 import { RequestContactPicker } from "../RequestContactPicker/RequestContactPicker"
 import { openReceiveFlow } from "@obsidion/wallet-features/flows/receive/receiveFlow"
 import { shownPayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
@@ -61,6 +66,9 @@ const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
  * Received list; anyone else scans the code or opens the link. Full screen shows the live code and
  * saves or prints the permanent one.
  */
+/** What a navigation to the receive page can ask for. */
+export type ReceiveRouteState = { fullScreen?: boolean }
+
 export function ReceiveScreen() {
   const analytics = useAnalytics()
   const navigate = useNavigate()
@@ -69,6 +77,8 @@ export function ReceiveScreen() {
   const openDeposit = useOpenDeposit()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
+  // The scanner runs only where the shell allows it: a phone with an entered, named account.
+  const { openScanner, scannerAvailable } = useShellActions()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed(session)
   const registrationsUnread = useStore(session.registrations.view, (view) => view.failed)
@@ -117,21 +127,22 @@ export function ReceiveScreen() {
   // A link request counts once handed out: copied, shared or shown full screen. Codes re-mint
   // unseen, so minting is no measure.
   const counted = useRef<string | undefined>(undefined)
-  const handOut = () => {
+  const handOut = useCallback(() => {
     if (!code || counted.current === code.requestId) return
     counted.current = code.requestId
+    flow.handOut(code.requestId)
     analytics.fireEvent("request_created", {
       source: "link",
       amount_bucket: requestAmountBucket(code.amount),
     })
-  }
+  }, [code, flow, analytics])
 
-  const enterFull = () => {
+  const enterFull = useCallback(() => {
     handOut()
     setFull(true)
     const entering = document.documentElement.requestFullscreen?.()
     if (entering) void bestEffort("unknown", entering)
-  }
+  }, [handOut])
   const exitFull = () => {
     setFull(false)
     if (document.fullscreenElement) void bestEffort("unknown", document.exitFullscreen())
@@ -140,6 +151,13 @@ export function ReceiveScreen() {
   useDomEffect(() => {
     if (payment) exitFull()
   }, [payment])
+  // The scanner's "Show my QR code" lands here asking for full screen, shown once the code is ready.
+  const askedFull = (location.state as ReceiveRouteState | null)?.fullScreen === true
+  useDomEffect(() => {
+    if (!askedFull || !code) return
+    navigate(location.pathname, { replace: true, state: null })
+    enterFull()
+  }, [askedFull, code, enterFull, location.pathname, navigate])
   // Leaving browser full screen leaves ours too, and Escape closes ours where there is none.
   useDomEffect(() => {
     if (!full) return
@@ -173,19 +191,6 @@ export function ReceiveScreen() {
     }
     void flow.requestContact(contact)
   }
-
-  const tab = (value: typeof who, label: string, icon: string) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={who === value}
-      className="zkm-btn-reset ww-request-who__tab"
-      onClick={() => setWho(value)}
-    >
-      <Icon name={icon} size={18} />
-      {label}
-    </button>
-  )
 
   const content = payment ? (
     <ReceivePaid payment={payment} next={code} onShowCode={flow.showCode} />
@@ -238,7 +243,7 @@ export function ReceiveScreen() {
         {session.splits && (
           <button
             type="button"
-            className={`zkm-btn-reset ww-receive__full ${styles.split}`}
+            className={`zkm-btn-reset ${styles.split}`}
             onClick={() =>
               navigate("/splits/new", {
                 state: {
@@ -252,9 +257,7 @@ export function ReceiveScreen() {
           </button>
         )}
         <label className="zkm-field">
-          <span className="zkm-field__label ww-request-form__label">
-            {copy.note} <i>{copy.optional}</i>
-          </span>
+          <span className="zkm-field__label">{copy.note}</span>
           <span className="zkm-field__box">
             <input
               className="zkm-field__input"
@@ -288,46 +291,37 @@ export function ReceiveScreen() {
         </div>
       )}
       <span className="ww-receive__who">{copy.whoFrom}</span>
-      <div className="ww-request-who" role="tablist" aria-label={copy.whoFromLabel} data-who={who}>
-        {tab("contact", copy.aContact, "person")}
-        {tab("anyone", copy.anyone, "link")}
-      </div>
+      <SegmentedControl
+        options={[
+          { value: "contact", label: copy.aContact, icon: "contacts-line" },
+          { value: "anyone", label: copy.anyone, icon: "link" },
+        ]}
+        value={who}
+        onChange={setWho}
+        ariaLabel={copy.whoFromLabel}
+        variant="brand"
+        fill
+      />
       {who === "anyone" ? (
-        <div role="tabpanel" className="ww-request-anyone">
-          <div className="ww-request-anyone__code">
-            <button
-              type="button"
-              className={`zkm-btn-reset ww-request-anyone__qr${
-                code ? "" : " ww-deposit-sheet__qr--pulse"
-              }`}
-              aria-label={copy.fillScreen}
-              disabled={!code}
-              onClick={enterFull}
-            >
-              {code && (
+        <div role="tabpanel">
+          <QrShareCard
+            code={
+              code && (
                 <StyledQr
                   value={shortLink.qrUrl ?? code.url}
-                  icon={CODE_LOGO}
+                  mark={<BrandTile />}
                   busy={publishing}
                   label={receiveCodeCopy.payCodeLabel}
-                  size={128}
                 />
-              )}
-            </button>
-            <span className="ww-request-anyone__text">
-              <b>{copy.scanOrShare}</b>
-              <span>{ways.length > 0 ? copy.payFromWays : copy.payFrom}</span>
-              <button
-                type="button"
-                className="zkm-btn-reset ww-receive__full"
-                disabled={!code}
-                onClick={enterFull}
-              >
-                <Icon name="qr-code" size={14} />
-                {copy.fullScreen}
-              </button>
-            </span>
-          </div>
+              )
+            }
+            title={copy.scanOrShare}
+            body={ways.length > 0 ? copy.payFromWays : copy.payFrom}
+            expandLabel={copy.fullScreen}
+            codeLabel={copy.fillScreen}
+            onExpand={enterFull}
+            pending={!code}
+          />
         </div>
       ) : (
         <div role="tabpanel">
@@ -356,14 +350,19 @@ export function ReceiveScreen() {
         <section className="ww-receive__rows">
           <PrimaryGradientButton
             title={phone ? copy.shareLink : copied ? copy.copied : copy.copyLink}
-            leadingIcon={phone ? "share" : copied ? "check" : "copy"}
             isDisabled={!code}
+            isLoading={form.updating}
             onClick={() => {
               handOut()
               shortLink.publish()
               void (phone ? share() : copyLink())
             }}
           />
+          {scannerAvailable && (
+            <TextLink trailingIcon="qr-scan" onClick={() => openScanner()}>
+              {copy.scan}
+            </TextLink>
+          )}
           {shortLink.status === "failed" && (
             <span className="ww-receive__error">{copy.notPublished}</span>
           )}
@@ -373,19 +372,13 @@ export function ReceiveScreen() {
   )
 
   return (
-    <div className="ww-panel ww-receive">
-      <div className="ww-panel__head ww-modal__head">
-        <span className="ww-modal__head-slot">
-          <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
-        </span>
-        <span className="ww-modal__head-title">
-          <GradientText size={24} weight={700}>
-            {copy.title}
-          </GradientText>
-        </span>
-        <span className="ww-modal__head-slot" />
-      </div>
-      <div className="ww-panel__scroll ww-receive__body">{content}</div>
+    <SecondaryPage
+      title={copy.title}
+      back={{ label: copy.back, onClick: back }}
+      width="form"
+      className="ww-receive"
+    >
+      <div className="ww-receive__body">{content}</div>
 
       {full &&
         !payment &&
@@ -422,6 +415,6 @@ export function ReceiveScreen() {
           </div>,
           document.body,
         )}
-    </div>
+    </SecondaryPage>
   )
 }

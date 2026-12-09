@@ -20,7 +20,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Submit",
+      "name": "Send report",
       "exact": true
     },
     {
@@ -44,7 +44,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Submit",
+      "name": "Send report",
       "exact": true
     },
     {

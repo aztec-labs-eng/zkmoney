@@ -9,6 +9,8 @@ export function PayModalChrome({
   onBack,
   avatar,
   name,
+  onAvatar,
+  avatarLabel,
 }: {
   title: string
   subtitle: ReactNode
@@ -16,6 +18,9 @@ export function PayModalChrome({
   onBack?: () => void
   avatar?: ReactNode
   name?: string
+  /** Makes the avatar a button, named `avatarLabel`. */
+  onAvatar?: () => void
+  avatarLabel?: string
 }) {
   return (
     <>
@@ -27,14 +32,53 @@ export function PayModalChrome({
       <div className="ww-pay__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-      <div className="ww-pay__head">
-        {avatar ??
+      <PayHead
+        avatar={
+          avatar ??
           (name ? (
             <GradientInitialAvatar name={name} colors={avatarColors(name)} size={52} />
-          ) : null)}
-        <span className="ww-pay__title">{title}</span>
-        <span className="ww-pay__handle">{subtitle}</span>
-      </div>
+          ) : null)
+        }
+        title={title}
+        subtitle={subtitle}
+        onAvatar={onAvatar}
+        avatarLabel={avatarLabel}
+      />
     </>
+  )
+}
+
+/** A sheet's avatar, title and handle, centered; the avatar is a button when `onAvatar` is set. */
+function PayHead({
+  avatar,
+  title,
+  subtitle,
+  onAvatar,
+  avatarLabel,
+}: {
+  avatar: ReactNode
+  title: string
+  subtitle: ReactNode
+  onAvatar?: () => void
+  avatarLabel?: string
+}) {
+  return (
+    <div className="ww-pay__head">
+      {avatar &&
+        (onAvatar ? (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-pay__avatar"
+            aria-label={avatarLabel}
+            onClick={onAvatar}
+          >
+            {avatar}
+          </button>
+        ) : (
+          avatar
+        ))}
+      <span className="ww-pay__title">{title}</span>
+      <span className="ww-pay__handle">{subtitle}</span>
+    </div>
   )
 }

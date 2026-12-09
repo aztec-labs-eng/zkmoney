@@ -28,13 +28,14 @@ import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
+  BackButton,
   Card,
   Icon,
   PrimaryGradientButton,
   PrivatePaymentCard,
   ScreenNavBar,
   Spinner,
-  TopNavIconButton,
+  TextLink,
 } from "@obsidion/web-ds"
 import { l1Transport } from "../../../config/env"
 import { useAnalytics } from "../../../lib/analytics"
@@ -424,13 +425,9 @@ function AccountlessRequest({
             />
           </div>
           <p className="ww-invite-modal-foot">
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => setReceiving(false)}
-            >
+            <TextLink onClick={() => setReceiving(false)} inline>
               {copy.backToOptions}
-            </button>
+            </TextLink>
           </p>
         </div>
       </InvitationChrome>
@@ -513,7 +510,7 @@ function AccountlessRequest({
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">
-            <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
+            <BackButton label={copy.back} onClick={back} />
           </span>
         )}
         <PaySummary packet={packet} />
@@ -607,24 +604,16 @@ function AccountlessRequest({
           <p className="ww-invite-modal-foot">
             {/* Dropping the route flag re-enters the identity branch, which hands the request back
                 to the send sheet with its state rebuilt from the packet. */}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate({ pathname, hash }, { replace: true })}
-            >
+            <TextLink onClick={() => navigate({ pathname, hash }, { replace: true })} inline>
               {copy.payWithZkMoneyInstead}
-            </button>
+            </TextLink>
           </p>
         ) : (
           <p className="ww-invite-modal-foot">
             {copy.alreadyHaveAccount}{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate("/enter", { state: { next: here } })}
-            >
+            <TextLink inline onClick={() => navigate("/enter", { state: { next: here } })}>
               {copy.logIn}
-            </button>
+            </TextLink>
           </p>
         )}
       </div>

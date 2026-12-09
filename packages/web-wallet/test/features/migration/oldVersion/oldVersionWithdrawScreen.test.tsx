@@ -14,7 +14,8 @@ const m = vi.hoisted(() => ({
   networkReady: true,
   refundable: 10n * 10n ** 18n,
 }))
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
   Icon: () => null,
   TopNavIconButton: () => null,

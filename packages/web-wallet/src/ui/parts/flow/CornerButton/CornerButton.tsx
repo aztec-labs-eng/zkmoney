@@ -3,8 +3,8 @@ import copy from "./CornerButton.copy"
 import styles from "./CornerButton.module.css"
 
 const GLYPH = "rgba(var(--ink-rgb), 0.6)"
-/** The arrow fills its box and the × does not, so a smaller arrow matches the × by eye. */
-const GLYPH_SIZE = { back: 12, close: 18 }
+/** The chevron and the × each fill about half their box, so the two match by eye. */
+const GLYPH_SIZE = { back: 16, close: 18 }
 
 /** A flow card's back or close disc. */
 export function CornerButton({
@@ -25,9 +25,9 @@ export function CornerButton({
       onClick={onClick}
     >
       <Icon
-        name={kind === "back" ? "arrow-left" : "x"}
+        name={kind === "back" ? "chevron-left" : "x"}
         size={GLYPH_SIZE[kind]}
-        // The arrow's viewBox is wider than tall; a square box keeps it centered.
+        // A square box keeps the glyph centered whatever its viewBox.
         style={{ width: GLYPH_SIZE[kind], height: GLYPH_SIZE[kind] }}
         strokeWidth={2.2}
         color={GLYPH}

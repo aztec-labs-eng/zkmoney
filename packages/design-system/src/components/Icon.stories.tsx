@@ -59,6 +59,53 @@ export const Glyphs: Story = {
   ),
 }
 
+/** Remix line glyphs the shell navigation and its pages use. */
+const SHELL_NAMES = [
+  "home-3-line",
+  "wallet-line",
+  "add-large-line",
+  "arrow-left-right-fill",
+  "line-chart-line",
+  "coins-line",
+  "safe-line",
+  "history-line",
+  "contacts-book-line",
+  "hearts-fill",
+  "notification-2-line",
+  "qr-code-line",
+  "eye-line",
+  "arrow-down-line",
+  "arrow-right-up-line",
+  "arrow-up-down-line",
+  "arrow-left-down-line",
+  "expand-right-line",
+  "magnifying-glass",
+  "arrow-down-s-line",
+  "arrow-up-s-line",
+]
+
+export const ShellGlyphs: Story = {
+  render: () => (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 16, width: 420 }}>
+      {SHELL_NAMES.map((n) => (
+        <div
+          key={n}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 4,
+            width: 72,
+          }}
+        >
+          <Icon name={n} size={20} color="var(--ink)" />
+          <span style={{ fontSize: 10, color: "var(--text-secondary)" }}>{n}</span>
+        </div>
+      ))}
+    </div>
+  ),
+}
+
 export const AccentColors: Story = {
   render: () => (
     <div style={{ display: "flex", alignItems: "center", gap: 16 }}>

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   GradientInitialAvatar,
-  GradientText,
+  SecondaryPage,
   Icon,
   IconCircle,
   PrimaryGradientButton,
@@ -69,20 +69,14 @@ export function SplitScreen() {
   const [full, setFull] = useState(false)
 
   const panel = (title: string, body: ReactNode) => (
-    <div className="ww-panel ww-receive">
-      <div className="ww-panel__head ww-modal__head">
-        <span className="ww-modal__head-slot">
-          <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
-        </span>
-        <span className="ww-modal__head-title">
-          <GradientText size={24} weight={700}>
-            {title}
-          </GradientText>
-        </span>
-        <span className="ww-modal__head-slot" />
-      </div>
-      <div className={`ww-panel__scroll ww-receive__body ${styles.body}`}>{body}</div>
-    </div>
+    <SecondaryPage
+      title={title}
+      back={{ label: copy.back, onClick: back }}
+      width="form"
+      className="ww-receive"
+    >
+      <div className={`ww-receive__body ${styles.body}`}>{body}</div>
+    </SecondaryPage>
   )
 
   if (!record || !view)

@@ -1,4 +1,4 @@
-import { Icon, Toast } from "@obsidion/web-ds"
+import { Toast, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback, useRef, useState } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
@@ -26,38 +26,31 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
-import { PhoneIcon } from "../../parts/PhoneIcon"
-import { useDomEffect } from "../../parts/useDomEffect"
+import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
-import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import { useAttention } from "../../parts/AttentionProvider/AttentionProvider"
 import styles from "./NotificationsBell.module.css"
 
 function BellButton({
   label,
   expanded,
-  ring,
   unread,
   onClick,
 }: {
   label: string
   expanded: boolean
-  ring?: "is-tab-bound" | "is-safe"
   unread: boolean
   onClick: () => void
 }) {
-  const phone = usePhoneLayout()
   return (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
-      aria-label={label}
-      aria-expanded={expanded}
+    <TopNavIconButton
+      variant="outline"
+      icon="notification-2-line"
+      ariaLabel={label}
+      expanded={expanded}
       onClick={onClick}
-    >
-      {ring && <span className={`ww-notifications__bell-ring ${ring}`} />}
-      {phone ? <PhoneIcon name="bell" color="var(--ink)" /> : <Icon name="bell" size={24} />}
-      {unread && <span className={styles.notificationsBellDot} />}
-    </button>
+      badge={unread && <span className={styles.notificationsBellDot} />}
+    />
   )
 }
 
@@ -102,7 +95,10 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, unreadCount } = useNotificationList(scope)
-  const flow = useScreenFlow({ scope }, (latest) =>
+  const { sheetOpen, noticeShown } = useAttention()
+  // One thing asks at a time: an open sheet, then the keep-open notice, then the toasts.
+  const held = sheetOpen || noticeShown
+  const flow = useScreenFlow({ scope, held }, (latest) =>
     openBellFlow({ session, open: session.page.notificationsOpen, clock: session.page }, latest),
   )
   const inScope = (op: { operationId: string } | undefined) =>
@@ -110,19 +106,48 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
   // Every unfinished operation, including a sent one this page no longer runs.
   const running = useOperationsInProgress(useOpenSession()).some(inScope)
   const tabBound = inScope(useTabBoundOperation(useOpenSession()))
-  // A live notification (a registration sweeping, a deposit in flight) spins the bell too, so its
-  // progress reads off the icon the same way a running operation does.
+  // A live notification (a registration sweeping, a deposit in flight) labels the bell too, the same
+  // way a running operation does. The bell shows nothing else for them: only its unread dot.
   const hasPending = entries.some((e) => e.pending)
   const spinning = running || hasPending
   const close = useCallback(() => setOpen(false), [setOpen])
 
-  const toast = useStore(flow.state, (t) => t.queue[0] ?? null)
+  const toast = useStore(flow.state, (t) => (t.held ? null : t.queue[0] ?? null))
   const openToast = () => {
     if (!toast) return
     flow.opened(toast)
     flow.dropToast()
     opener(toast)?.()
   }
+
+  // The popover hangs from the bell's right edge but keeps between the page's content edge and the top
+  // bar's last control, so it never runs under the side rail: narrowed to fit, then shifted right.
+  useDomLayoutEffect(() => {
+    const anchor = anchorRef.current
+    if (!anchor || !(open || toast)) return
+    const fit = () => {
+      const pop = anchor.querySelector<HTMLElement>(
+        ":scope > .ww-notifications, :scope > .ww-notifications__toast",
+      )
+      const bar = anchor.closest<HTMLElement>(".zkm-top-bar, .ww-topbar, .ww-invite__topbar")
+      if (!pop || !bar) return
+      const box = bar.getBoundingClientRect()
+      const page = anchor.closest<HTMLElement>(".ww-content")
+      const left = page
+        ? page.getBoundingClientRect().left + parseFloat(getComputedStyle(page).paddingLeft)
+        : box.left
+      const right = box.right - parseFloat(getComputedStyle(bar).paddingRight)
+      anchor.style.setProperty("--ww-notifications-room", `${right - left}px`)
+      const edge = anchor.getBoundingClientRect().right
+      anchor.style.setProperty(
+        "--ww-notifications-shift",
+        `${Math.max(0, left - (edge - pop.offsetWidth))}px`,
+      )
+    }
+    fit()
+    window.addEventListener("resize", fit)
+    return () => window.removeEventListener("resize", fit)
+  }, [open, toast])
 
   useDomEffect(() => {
     if (!open) return
@@ -140,7 +165,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
 
   return (
     <div className={styles.notificationsAnchor} ref={anchorRef}>
-      <Opened key={scope?.key} fire={flow.relist} />
+      <Opened key={`${scope?.key ?? ""}:${held}`} fire={flow.relist} />
       <BellButton
         label={
           spinning
@@ -152,19 +177,10 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
             : copy.bell.label
         }
         expanded={open}
-        ring={spinning ? (tabBound ? "is-tab-bound" : "is-safe") : undefined}
         unread={unreadCount > 0}
         onClick={() => (open ? close() : setOpen(true))}
       />
-      {open && (
-        <NotificationsPanel
-          flow={flow}
-          onClose={close}
-          openEntry={opener}
-          place={place}
-          scope={scope}
-        />
-      )}
+      {open && <NotificationsPanel flow={flow} onClose={close} openEntry={opener} scope={scope} />}
       {toast && !open && (
         <Toast
           className="ww-notifications__toast"

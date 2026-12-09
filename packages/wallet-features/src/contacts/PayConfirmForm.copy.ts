@@ -1,6 +1,6 @@
 export default {
   pay: "Pay {amount}",
-  confirm: { send: "Confirm & send", request: "Confirm & request" },
+  confirm: { send: "Send", request: "Send request" },
   to: "To",
   fee: "Fee",
   free: "Free",
@@ -10,6 +10,6 @@ export default {
   type: "Type",
   amount: "Amount",
   note: "Note",
-  overspent: "Balance not enough",
+  overspent: "You don't have enough money for this. Enter a lower amount.",
   connecting: "Connecting…",
 } as const

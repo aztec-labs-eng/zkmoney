@@ -366,8 +366,8 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       />
     )
 
-  const usd = (amount?: bigint) => (amount === undefined ? "…" : usdAtomicFloor(amount))
-  const status = funds ? undefined : failed ? "Couldn't find your funds" : "Finding your funds…"
+  const usd = (amount?: bigint) => (amount === undefined ? "--" : usdAtomicFloor(amount))
+  const status = funds ? undefined : failed ? "Couldn't find your money" : "Finding your money…"
   const upgrade = () => {
     navigate("/")
     openMigrationDialog()
@@ -399,7 +399,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       : fee
   const zkReceive =
     !scanned || zkFee === undefined || !quote
-      ? "…"
+      ? "--"
       : received(
           {
             main: net(quote.moving.main, quote.tips.main),
@@ -415,7 +415,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         total: status ?? usd(zkAmount),
         spendable: usd(quote?.moving.main),
         savings: usd(quote && shareUsd(quote.moving.savings)),
-        fee: zkFee === undefined ? "…" : `-${usdAtomicFloor(zkFee)}`,
+        fee: zkFee === undefined ? "--" : `-${usdAtomicFloor(zkFee)}`,
         receive: zkReceive,
       }}
       failed={unread || feeFailed}
@@ -436,10 +436,10 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         { main: scanned.funds.main.refundable, savings: savingsFunds?.refundable ?? 0n },
         scanned.savingsSymbol,
       )
-    : "…"
+    : "--"
   const notes = [
     ...(missing
-      ? ["The refund couldn't find some of your payment links. Don't clear this browser's data."]
+      ? ["The refund couldn't find some of your paylinks. Don't clear this browser's data."]
       : []),
     ...(funds?.savingsFailed ? ["Couldn't check Savings. Try again later."] : []),
     ...(waiting ? [`${usdAtomicFloor(waiting)} is not withdrawable yet.`] : []),
@@ -456,7 +456,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         total: status ?? usdAtomicFloor(total),
         spendable: usd(funds?.main.refundable),
         savings: usd(funds && shareUsd(savingsFunds?.refundable ?? 0n)),
-        fee: gasUsd === undefined ? "Gas in ETH" : `~${usdAtomicFloor(gasUsd)}`,
+        fee: gasUsd === undefined ? "Network fee in ETH" : `~${usdAtomicFloor(gasUsd)}`,
         receive: walletReceive,
       }}
       notes={

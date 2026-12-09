@@ -1,0 +1,111 @@
+/* "How privacy is rated": the header, the color key, then the questions and levels cards. */
+.sheet.sheet.sheet {
+  --sheet-actions-inset: 40px;
+  gap: 24px;
+  padding: 40px;
+  border-radius: 24px;
+  background: var(--surface-sheet);
+}
+.head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.head p {
+  max-width: 362px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.head p.lead {
+  color: var(--text-primary);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.legend span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent-green);
+}
+.legend [data-tone="weak"]::before {
+  background: rgb(var(--privacy-weak-rgb));
+}
+.legend [data-tone="direct"]::before {
+  background: var(--accent-pink);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(var(--ink-rgb), 0.03);
+  text-align: left;
+}
+.questions {
+  gap: 14px;
+}
+.levels {
+  gap: 12px;
+}
+.question {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.question > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.question b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.question small {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.level {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.level small {
+  margin-left: auto;
+  font-size: 13px;
+}
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.actions {
+  align-self: stretch;
+}
+.sheet :global(.ww-deposit-sheet__cta) {
+  width: 100%;
+}

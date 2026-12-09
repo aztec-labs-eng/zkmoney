@@ -5,6 +5,6 @@ export default {
   backup: "Backup passkey",
   signedIn: { at: "{where} · signed in now", plain: "Signed in now" },
   needed: { at: "{where} · use this one", plain: "Use this one" },
-  signOut: "Sign out and sign in again",
+  signOut: "Sign in again",
   close: "Close",
 } as const

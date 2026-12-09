@@ -1,6 +1,6 @@
 {
   "scenario": "activity",
-  "path": "/",
+  "path": "/wallet",
   "ready": {
     "testId": "wallet-balance"
   },
@@ -13,40 +13,36 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Open menu",
-      "exact": true
+      "selector": "[aria-label^=\"Account menu\"]"
     },
     {
       "action": "waitFor",
-      "selector": ".ww-sidebar--open"
+      "role": "menu"
     },
     {
       "action": "screenshot",
-      "file": "drawer.png",
-      "state": "Primary menu open"
+      "file": "account-menu.png",
+      "state": "Account menu open"
     },
     {
       "action": "reachable",
-      "role": "button",
+      "role": "menuitem",
       "name": "Settings",
       "exact": true
     },
     {
       "action": "reachable",
-      "role": "button",
+      "role": "menuitem",
       "name": "Log out",
       "exact": true
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Close menu",
-      "exact": true
+      "selector": "[aria-label^=\"Account menu\"]"
     },
     {
       "action": "waitFor",
-      "selector": ".ww-sidebar--open",
+      "role": "menu",
       "state": "detached"
     },
     {
@@ -79,7 +75,7 @@
     },
     {
       "action": "waitFor",
-      "text": "Claiming your tag…",
+      "text": "Claiming your tag\u2026",
       "exact": true
     },
     {

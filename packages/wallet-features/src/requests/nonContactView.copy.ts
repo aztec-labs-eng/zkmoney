@@ -1,7 +1,7 @@
 export default {
-  oneRequester: "{first} requested funds from you.",
-  twoRequesters: "{first} and {second} requested funds from you.",
-  moreRequesters: "{first}, {second} and {more} more requested funds from you.",
+  oneRequester: "{first} asked you for money.",
+  twoRequesters: "{first} and {second} asked you for money.",
+  moreRequesters: "{first}, {second} and {more} more asked you for money.",
   noNote: "No note",
   meta: "{note} · {ago}",
 } as const

@@ -209,6 +209,17 @@ describe("requestTransition", () => {
     }
   })
 
+  it("lists an unlisted request once, only while it reads pending", () => {
+    const list = { type: "list" } as const
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition(request({ status, unlisted: true }), list, resolved)
+      expect(next?.unlisted, `${status}/${resolved}`).toBe(
+        resolved === "pending" ? false : undefined,
+      )
+      if (next) expect(requestTransition(next, list, resolved)).toBeUndefined()
+    }
+  })
+
   it("changes only a pending outgoing split share for a payment made another way", () => {
     const share = request({ split: { index: 0, share: 1 }, kind: "link", contactTag: "" })
     const events: RequestEvent[] = [

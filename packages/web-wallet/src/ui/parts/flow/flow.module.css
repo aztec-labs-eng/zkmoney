@@ -314,6 +314,10 @@
   padding: 24px 24px 20px;
   border-bottom: 1px solid rgba(var(--ink-rgb), 0.08);
 }
+.bar > :global(.zkm-sheet-head) {
+  flex: 1;
+  margin: 0;
+}
 /* On a phone the bar stays over the body as it scrolls, and the crumb stays between the corner
    buttons, fixed at its static place as they are (flow-layout.css) (ZKM-2199). */
 @media (max-width: 640px) {
@@ -354,6 +358,4 @@
   box-sizing: border-box;
   padding: 20px 20px 12px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.18) transparent;
 }

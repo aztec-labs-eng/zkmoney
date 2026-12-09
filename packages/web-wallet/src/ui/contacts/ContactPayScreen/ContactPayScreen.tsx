@@ -1,7 +1,7 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { floorToCents, parseAmount } from "../../parts/format"
+import { floorToCents, parseAmount, usd } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
 import { Modal } from "../../parts/Modal"
 import { useState } from "react"
@@ -26,6 +26,7 @@ import {
   contactPaySavesPayee,
   contactPayTarget,
   contactPayUpgraded,
+  type ContactPayPhase,
   type ContactPayRouteState,
 } from "@obsidion/wallet-features/flows/contacts/contactPayTransition"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
@@ -51,6 +52,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const { idOrTag } = useParams()
   return <ContactPayFlow key={idOrTag} mode={mode} />
 }
+
+/** How deep each phase sits, so a step back swaps the other way. */
+const PHASE_DEPTH: Record<ContactPayPhase, number> = { amount: 0, confirm: 1, working: 2, sent: 3 }
 
 function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const navigate = useNavigate()
@@ -83,7 +87,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     ),
   )
   const s = useStore(flow.state)
-  const { entry, lookupFailure, phase, stage, refused } = s
+  const { entry, lookupFailure, phase, refused } = s
 
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
@@ -119,6 +123,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       variant="bare"
       label={title}
       className="ww-pay"
+      step={phase}
+      stepDepth={PHASE_DEPTH[phase]}
       onClose={phase === "working" || phase === "sent" ? undefined : back}
     >
       {phase === "sent" ? (
@@ -129,10 +135,10 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       ) : phase === "working" && isSend ? (
         <OperationHandOff
           onLeave={flow.leave}
-          onCancel={stage === "resolving" ? flow.cancel : undefined}
+          note={fmt(copy.passkeySend, { amount: usd(parsed), handle })}
         />
       ) : phase === "working" ? (
-        <PayWorking beat="preparing" label={copy.sendingRequest} warn={false} />
+        <PayWorking beat="preparing" title={copy.sendingRequest} note={null} />
       ) : (
         <>
           <PayModalChrome
@@ -140,7 +146,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             subtitle={paying ? `@${handle}` : fmt(copy.tag, { handle })}
             name={handle}
             onClose={back}
-            onBack={phase === "confirm" && !request ? flow.toAmount : undefined}
+            // A request that names an amount opens on review: there is no amount to go back to.
+            onBack={phase === "confirm" && !request?.amount ? flow.toAmount : undefined}
           />
           {/* A request fails while messaging can't start; surface the state before submit. */}
           {!isSend && <MessagingBanner />}
@@ -165,8 +172,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               validAmount={validAmount}
               onAmount={setAmount}
               onNote={setNote}
-              onContinue={flow.toConfirm}
+              onContinue={paying || !isSend ? flow.toConfirm : () => void flow.sendNow()}
               submitLabel={paying ? fmt(copy.payTag, { handle }) : undefined}
+              sends={paying || !isSend ? undefined : { ready, busy }}
             />
           )}
 

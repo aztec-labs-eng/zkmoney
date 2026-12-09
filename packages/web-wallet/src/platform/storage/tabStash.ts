@@ -1,7 +1,7 @@
 /**
  * What one tab keeps across its own reloads: a claim link and its ticket marker, a connect packet,
  * the signup before its passkey, a past user's check, link reads, once-per-tab marks, the boot's
- * reload count and the dev keys.
+ * reload count, a log-out until the signed-out page shows, and the dev keys.
  */
 export type TabKey =
   | "obsidion.pending-claim"
@@ -16,6 +16,7 @@ export type TabKey =
   | `zkm.once.${string}`
   | "pxeBoot.downloadReloads"
   | "webwallet.demo"
+  | "webwallet.loggingOut"
   | "webwallet.preview-config-draft"
   | "webwallet.preview-features-draft"
 

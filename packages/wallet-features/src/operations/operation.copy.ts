@@ -56,9 +56,9 @@ export default {
       busy: "Waiting for your deposit address",
     },
     "request-link": {
-      live: "Publishing",
-      settled: "Request link ready",
-      failed: "Request link not published",
+      live: "Creating",
+      settled: "Request link created",
+      failed: "Request link not created",
       busy: "Waiting for your request link",
     },
     "pay-details": {
@@ -101,7 +101,7 @@ export default {
   /** An arrival address runs before the burn: nothing moved, and the move is offered again. */
   migrationArrival: "Nothing moved. You can try again.",
   /** A transaction button's label while a transaction proves that no flow names. */
-  busy: "Another transaction in progress…",
+  busy: "Another payment in progress…",
   /** A backup add's move send as an operation's one line, after its verb ("Moving"). */
   moves: {
     // Proposed: a chunk the move sends to the two-key account.

@@ -9,7 +9,7 @@ export default {
   invalidAddress: "That isn't a valid Ethereum address",
   screening: {
     checking: "Checking the address…",
-    blocked: "This address can't receive funds from zk.money.",
+    blocked: "This address can't receive money from zk.money.",
     error: "Couldn't check the address.",
   },
   amount: "Amount",
@@ -24,6 +24,6 @@ export default {
   operationSummary: "{amount} from a v5 deposit",
   helperTitle: "Refund your v5 deposit",
   stopped: "Refund stopped",
-  upgradeBusy: "An upgrade of your v5 funds is running. Try again when it finishes.",
+  upgradeBusy: "Your v5 balance is being upgraded. Try again when it finishes.",
   done: "{amount} refunded to {to}.",
 } as const

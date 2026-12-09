@@ -24,7 +24,3 @@
   font-weight: 600;
   color: var(--ink);
 }
-.noteLink.noteLink {
-  color: var(--text-primary);
-  text-decoration: underline;
-}

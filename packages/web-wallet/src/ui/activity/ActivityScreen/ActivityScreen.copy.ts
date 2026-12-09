@@ -1,14 +1,27 @@
 export default {
   title: "Activity",
-  savingsTitle: "Savings activity",
-  filters: {
-    All: "All",
-    Sent: "Sent",
-    Received: "Received",
-    Pending: "Pending",
-  },
-  empty: "Nothing here yet. Transactions will show up as soon as you make your first one.",
-  emptyFilter: "No {filter} transactions yet.",
-  seeContacts: "See all contacts",
+  // Proposed.
+  filters: "Filters",
+  // Proposed: the Filters button's name while filters apply.
+  filtersApplied: "Filters, {count} applied",
+  // Proposed: the frame's words.
+  requests: { title: "Requests", subtitle: "Ask for money and see what's owed." },
+  // Proposed.
+  requestsCount: "{count} open requests",
+  // Proposed: the frame's words.
+  paylinks: { title: "Paylinks", subtitle: "Money you sent by paylink, not claimed yet." },
+  // Proposed.
+  paylinksCount: "{count} unclaimed paylinks",
+  // Proposed.
+  today: "Today",
+  // Proposed.
+  applied: "Applied filters",
+  // Proposed.
+  remove: "Remove {label}",
+  // Proposed.
+  clearAll: "Clear all",
+  empty: "No activity yet. Send or receive money and it will show up here.",
+  // Proposed.
+  noMatch: "No activity matches these filters.",
   export: "Export CSV",
 } as const

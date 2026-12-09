@@ -9,7 +9,8 @@
 - Ink: translucent text, lines and fills use `rgba(var(--ink-rgb), alpha)`, white in dark and navy in light. A fill that keeps its color in every theme (a brand gradient, a toast) takes the `zkm-on-brand` class, which keeps its contents white
 - Accents: `--accent-green` (success/credit), `--accent-gold` (awaiting/request), `--accent-pink` (destructive/error), `--accent-orange` (in progress), `--accent-amber`, `--accent-bluegrey`
 - Brand: `--purple-500` (#A000FF), `--blue-500` (#0099FF), `--purple-400` and `--blue-400` (links, bullets and focus rings; darker in light, so a fill that keeps its color pins the dark one, as with `--on-brand-blue-400`), `--gradient-brand` (purple to cyan), `--gradient-title` (white to gray, for hero/title text), `--gradient-bg` (purple glow canvas)
-- Shape and rhythm: `--radius-4/-12/-16/-32/-full`; `--space-4/-8/-12/-16/-24/-32`; hairline borders use `--border-hairline`
+- Shape and rhythm: `--radius-4/-8/-12/-16/-32/-full`; `--space-2/-4/-8/-12/-16/-20/-24/-32/-40/-80`; hairline borders use `--border-hairline`, shell cards `--border-card`; type sizes `--font-size-*`
+- Layout: `--shell-nav-width`, `--shell-topbar-height`, `--shell-content-width`; breakpoints `--breakpoint-phone` (640), `--breakpoint-compact` (960), `--breakpoint-wide` (1180), mirrored by `BREAKPOINTS` and `atOrBelow()` in TypeScript. A media query cannot read a custom property, so write the pixel value and name the token beside it
 - Fonts: Sen for all text. `--font-display` (titles, buttons, amounts) and `--font-body` (body, captions, data) share the Sen family and differ only in role
 - Type helper classes: `zkm-type-hero` (50px amounts), `zkm-type-display` (32), `zkm-type-title-md` (24), `zkm-type-title-sm` (20), `zkm-type-section` (18), `zkm-type-card-title` (16), `zkm-type-body` (14), `zkm-type-body-sm` (13), `zkm-type-caption` (12), `zkm-type-micro` (11)
 

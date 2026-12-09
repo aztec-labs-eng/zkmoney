@@ -1,4 +1,3 @@
 export default {
-  "withdrawal.droppedLink":
-    "The withdrawal transaction was dropped or reverted. You can retry the link.",
+  "withdrawal.droppedLink": "Your withdrawal didn't go through. You can try the link again.",
 } as const

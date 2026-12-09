@@ -260,6 +260,29 @@ export function selectTabLine(
 /** How long the keep-open notice says the tab may close before it goes. */
 export const SAFE_SHOWN_MS = 4000
 
+/**
+ * Whether the user's part is over: no passkey prompt is up, and an operation this page runs was
+ * handed off as its sheet closed, or its proof started, which it does only once its passkey signed.
+ * Until then the sheet has the user's attention, so the keep-open notice waits.
+ */
+export function userPartOver(
+  records: readonly OperationRecord[],
+  live: ReadonlySet<string>,
+  signing: { started: number; ended: number },
+): boolean {
+  if (signing.started > signing.ended) return false
+  return records.some(
+    (r) =>
+      !r.background &&
+      live.has(r.operationId) &&
+      (r.provingStartedAt !== undefined ||
+        (r.handedOffAt !== undefined && !SHEET_STAYS.has(r.flow))),
+  )
+}
+
+/** Flows whose sheet stays open after the hand-off, for approvals still to come. */
+const SHEET_STAYS: ReadonlySet<string> = new Set(["migration", "migration-arrival", "backup-move"])
+
 /** The operation the keep-open notice last followed, and when it first showed it sent. */
 export interface KeepOpenShown {
   id: string
@@ -272,8 +295,8 @@ export interface KeepOpenNotice {
 }
 
 /**
- * The operation this tab proves, and its tab line: `keep` while it binds the tab, then `safe` for a
- * moment once it is sent. A failed or cancelled one shows nothing: its flow and the bell report it.
+ * The operation this tab proves, and its tab line: `keep` while it binds the tab and the user's part
+ * is over ({@link userPartOver}), then `safe` for a moment once it is sent. A failed or cancelled one shows nothing: its flow and the bell report it.
  * `shown` is the `shown` the last call returned, the same object while it holds, and `now` the time.
  */
 export function selectKeepOpenNotice(

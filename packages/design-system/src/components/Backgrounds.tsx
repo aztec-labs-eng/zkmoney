@@ -27,7 +27,12 @@ export interface RadialPurpleBackgroundProps extends BackgroundProps {
  * Full-bleed screen background: purple→cyan radial glow past the top or bottom
  * edge over #070707. Fills its positioned parent (position: relative + overflow: hidden).
  */
-export function RadialPurpleBackground({ anchor = "top", children, className, style }: RadialPurpleBackgroundProps) {
+export function RadialPurpleBackground({
+  anchor = "top",
+  children,
+  className,
+  style,
+}: RadialPurpleBackgroundProps) {
   return (
     <div className={["zkm-bg", className].filter(Boolean).join(" ")} style={style}>
       <div className={`zkm-bg-radial-glow zkm-bg-radial-glow--${anchor}`} />

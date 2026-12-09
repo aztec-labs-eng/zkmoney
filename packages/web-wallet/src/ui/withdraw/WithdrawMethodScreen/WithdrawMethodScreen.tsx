@@ -1,8 +1,8 @@
 import { useId, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
-import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import { isEtherfiContact, UNREAD } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { ContactRow, Icon, NumberedStepRow, RowChevron, SecondaryPage } from "@obsidion/web-ds"
+import { useBack } from "../../parts/hooks"
+import { isEtherfiContact } from "@obsidion/front-core"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -14,24 +14,25 @@ import { MethodOption } from "../../parts/MethodOption/MethodOption"
 import { shortL1Addr } from "../../parts/format"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
-import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge/PrivacyBadge"
-import { useWalletPrivacy } from "@obsidion/wallet-features/flows/withdraw/useWalletPrivacy"
+import {
+  PrivacyBadge,
+  PrivacyPopover,
+  PrivacyRatedModal,
+} from "../../parts/PrivacyBadge/PrivacyBadge"
+import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPrivacy"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
-import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { preferredBridgeChain } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
-import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxideTuple"
 import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
+import { useBridgeOutRoutes } from "../useWithdrawChains"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { connectedRecipient } from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.copy"
-import chainsCopy from "@obsidion/wallet-features/chains.copy"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -104,7 +105,7 @@ function FreshAddressHowTo() {
             ))}
           </div>
           <p className="ww-sheet__note">
-            A new account in a wallet you already own is fine: onchain it has no history. Your main
+            A new account in a wallet you already own is fine: onchain it has no activity. Your main
             account does.
           </p>
         </div>
@@ -112,8 +113,6 @@ function FreshAddressHowTo() {
     </div>
   )
 }
-
-const NO_ROUTES: readonly BridgeOutChain[] = []
 
 /** `.ww-privacy__pop`'s distance from the row's center, and the room it keeps from the edge. */
 const POP_GAP = 17
@@ -153,20 +152,10 @@ export function WithdrawMethodScreen({
   const [popAbove, setPopAbove] = useState<string>()
   const etherfiAvailable = useEtherfiAvailable(session, etherfiEntryShown)
   const etherfi = etherfiEntryShown && etherfiAvailable
-  const tuple = useOxideTuple(session)
-  const routesRead = useStore(tuple ? page.bridgeOutRoutes(tuple.l2Token) : UNREAD)
-  const routes = routesRead.status === "ready" ? routesRead.value : NO_ROUTES
-  const withdrawChains = [
-    { chainId: config.l1ChainId, name: chainsCopy.ethereum },
-    ...routes.map(({ chain }) => chain),
-  ]
-  const routesKnown = tuple === null || routesRead.status !== "pending"
-  const bridgeStart = preferredBridgeChain(
-    routes.map((route) => route.chain),
-    config.l1ChainId,
-  )
+  const { routes, withdrawChains, routesKnown, bridgeEntry } = useBridgeOutRoutes()
   const location = useLocation()
   const navigate = useNavigate()
+  const back = useBack("/")
   const requested = (location.state as WithdrawLocationState | null)?.withdraw
   const [flow, setFlow] = useState<WithdrawFlowEntry | undefined>(start?.entry ?? requested)
   const segment = useMatch("/withdraw/:entry")?.params.entry
@@ -175,9 +164,7 @@ export function WithdrawMethodScreen({
     segment === "fresh"
       ? {}
       : segment === "bridge" && routesKnown
-      ? bridgeStart
-        ? { startChainId: bridgeStart.chainId }
-        : {}
+      ? bridgeEntry
       : segment === "etherfi"
       ? { start: "etherfi" }
       : undefined
@@ -234,52 +221,53 @@ export function WithdrawMethodScreen({
   )
 
   return (
-    <div className="ww-move-landing ww-move-landing--withdraw">
+    <SecondaryPage
+      title={copy.title}
+      back={{ label: copy.back, onClick: back }}
+      width="wide"
+      className="ww-move-landing ww-move-landing--withdraw"
+    >
       {pickerShown && (
         <Opened fire={() => analytics.fireEvent("withdraw_opened", { method: "picker" })} />
       )}
-      <h1>{copy.title}</h1>
       {available !== undefined && etherfi !== undefined && (
         <>
-          {(available || routes.length > 0) && (
-            <div className="ww-move-landing__intro">
-              <div className="ww-method-banners">
-                {available && (
-                  <MethodOption
-                    banner
-                    title={copy.fresh.title}
-                    body={copy.fresh.body}
-                    testId="withdraw-fresh"
-                    onOpen={() => open("fresh", {})}
-                  >
-                    <IconStack front>
-                      {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                        <CoinIcon
-                          key={asset.id}
-                          token={{ icon: receiveAssetIcon(asset.id) }}
-                          size={26}
-                        />
-                      ))}
-                    </IconStack>
-                  </MethodOption>
-                )}
-                {routes.length > 0 && (
-                  <MethodOption
-                    banner
-                    title={copy.bridge.title}
-                    body={copy.bridge.body}
-                    testId="withdraw-bridge-out"
-                    onOpen={() => open("bridge", { startChainId: bridgeStart!.chainId })}
-                  >
-                    <span className="ww-deposit-banner__icons">
-                      <ChainStack chains={withdrawChains} size={26} />
-                    </span>
-                  </MethodOption>
-                )}
-              </div>
-              {available && <FreshAddressHowTo />}
+          <div className="ww-move-landing__intro">
+            <div className="ww-method-banners">
+              {available && (
+                <MethodOption
+                  banner
+                  title={copy.fresh.title}
+                  body={copy.fresh.body}
+                  testId="withdraw-fresh"
+                  onOpen={() => open("fresh", {})}
+                >
+                  <IconStack front>
+                    {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
+                      <CoinIcon
+                        key={asset.id}
+                        token={{ icon: receiveAssetIcon(asset.id) }}
+                        size={26}
+                      />
+                    ))}
+                  </IconStack>
+                </MethodOption>
+              )}
+              {/* Always offered: with no bridge route it opens on the address step. */}
+              <MethodOption
+                banner
+                title={copy.bridge.title}
+                body={copy.bridge.body}
+                testId="withdraw-bridge-out"
+                onOpen={() => open("bridge", bridgeEntry)}
+              >
+                <span className="ww-deposit-banner__icons">
+                  <ChainStack chains={withdrawChains} size={26} />
+                </span>
+              </MethodOption>
             </div>
-          )}
+            {available && <FreshAddressHowTo />}
+          </div>
           {entry && (
             <WithdrawFlow
               key={routed ? segment : "flow"}
@@ -394,6 +382,6 @@ export function WithdrawMethodScreen({
         </>
       )}
       {ratedOpen && <PrivacyRatedModal onClose={() => setRatedOpen(false)} />}
-    </div>
+    </SecondaryPage>
   )
 }

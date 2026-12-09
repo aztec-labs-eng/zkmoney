@@ -1,7 +1,6 @@
-import { WalletError } from "@obsidion/core/errors"
 import { Modal } from "../../parts/Modal"
 import { useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, parseEscrowAmount, TxInFlightError, UNREAD } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
@@ -16,8 +15,6 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { useAnalytics } from "../../../lib/analytics"
-import { SendScreen } from "../../contacts/SendScreen/SendScreen"
-import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
@@ -42,12 +39,12 @@ import {
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
+import { PAYLINKS_PATH } from "../../shell/navPaths"
 import { LocalPasskeyHint } from "../../identity/LocalPasskeyHint/LocalPasskeyHint"
 import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { paylinkRowUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { useSession, useOpenSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "@obsidion/wallet-features/paylink/NewLinkScreen/NewLinkScreen.copy"
@@ -56,43 +53,51 @@ import { fmt } from "../../../lib/fmt"
 import { useOpened } from "../../parts/useScreenFlow"
 
 type Phase = "amount" | "options" | "confirm" | "working"
+/** How deep each phase sits, so a step back swaps the other way. */
+const PHASE_DEPTH: Record<Phase, number> = { amount: 0, options: 1, confirm: 2, working: 3 }
 
 const PREVIOUS_PHASE: Partial<Record<Phase, Phase>> = { options: "amount", confirm: "options" }
 const EXPIRY_DAYS = [1, 7, 30]
 const MIN_AMOUNT = 1
 
+export const NEW_LINK_PATH = "/links/new"
+
+/** Route state naming the page New paylink opens over; Send when it names none. */
+export const newLinkOpenedFrom = (from: string) => ({ state: { from } })
+export const newLinkOpener = (state: unknown) => (state as { from?: string } | null)?.from
+
 /**
- * Create a payment link as a modal over Send: amount → expiry/protect → review → passkey → share.
- * Sponsored, so the fee row reads free. The link exists before the passkey prompt, so as the
- * ceremony ends the link's own detail sheet opens over Activity with the URL ready to copy, and the
- * deposit proves under the bell.
+ * Create a payment link as a modal over the page that opened it, Send by default: amount →
+ * expiry/protect → review → passkey → share.
+ * Sponsored, so the fee row reads free. As the passkey ceremony ends the sheet closes onto
+ * Paylinks, where the link lists to copy once its deposit lands; the top notice and the bell carry
+ * the proof.
  */
 export function NewLinkScreen() {
   const analytics = useAnalytics()
   const navigate = useNavigate()
-  const back = useBack("/send")
+  const back = useBack(newLinkOpener(useLocation().state) ?? "/send")
   const deps = usePaylinkDeps(useSession())
   const { errors } = useSession().page.platform
   const balance = useStore(useSession().balances.view)
   const device = useStore(useSession().device)
   const main = balance.main
   const decimals = useStore(useSession().mainToken)?.decimals
+  const overspentCopy = fmt(copy.overspent, {
+    available: `$${fixedCents(main && { ...main, decimals: decimals ?? DEFAULT_DECIMALS })}`,
+  })
 
   const [phase, setPhase] = useState<Phase>("amount")
   const previousPhase = PREVIOUS_PHASE[phase]
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
-  const { identity, paylinkSweep, page, voucherAvailable } = useSession()
+  const { identity, voucherAvailable } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
-  const [stage, setStage] = useState<CreateStage>("building")
   const [failedOnce, setFailedOnce] = useState(false)
-  // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
-  const cancelled = useRef(false)
   const left = useRef(false)
-  const link = useRef<PaymentLink | null>(null)
 
   useOpened(() => analytics.fireEvent("paylink_create_opened"))
   const outcome = useProvingOutcome("paylink-create")
@@ -100,13 +105,7 @@ export function NewLinkScreen() {
   const leave = () => {
     left.current = true
     outcome.finish()
-    // The row stores the full link, so the sheet is found by that, not the short one shared.
-    const state = link.current
-      ? { openPaylink: paylinkRowUrl(page.platform.links, link.current.fragment) }
-      : undefined
-    // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
-    if (state) paylinkSweep.recheck()
-    navigate("/activity", { replace: true, state })
+    navigate(PAYLINKS_PATH, { replace: true })
   }
 
   const parsed = parseAmount(amount)
@@ -154,34 +153,18 @@ export function NewLinkScreen() {
     if (failedOnce) analytics.fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
     setPhase("working")
-    setStage("building")
-    const cancellation = new WalletError("aborted", "Cancelled")
-    cancelled.current = false
-    link.current = null
     try {
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals. The CTA gates on `ready`, so deps is present here.
-      await createSponsoredLink(
-        deps!,
-        amount,
-        (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
-          outcome.updateStage(s)
-          setStage(s)
-        },
-        {
-          expiryDays,
-          memo: note.trim() || undefined,
-          senderTag,
-          onLink: (l) => {
-            link.current = l
-          },
-          voucher: voucher === true,
-        },
-      )
+      await createSponsoredLink(deps!, amount, (s) => outcome.updateStage(s), {
+        expiryDays,
+        memo: note.trim() || undefined,
+        senderTag,
+        voucher: voucher === true,
+      })
       outcome.finish()
     } catch (e) {
-      if (e === cancellation || isPasskeyCancelled(e)) {
+      if (isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return
@@ -210,24 +193,16 @@ export function NewLinkScreen() {
 
   return (
     <>
-      <SendScreen />
       <Modal
         variant="bare"
         label={copy.title}
         className="ww-pay"
+        step={phase}
+        stepDepth={PHASE_DEPTH[phase]}
         onClose={phase === "working" ? undefined : back}
       >
         {phase === "working" ? (
-          <OperationHandOff
-            onLeave={leave}
-            onCancel={
-              stage === "building"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
-          />
+          <OperationHandOff onLeave={leave} title={copy.creating} />
         ) : (
           <>
             <PayModalChrome
@@ -262,7 +237,7 @@ export function NewLinkScreen() {
                     onSubmit={() => canNext && setPhase("options")}
                     error={
                       overspent
-                        ? copy.overspent
+                        ? overspentCopy
                         : amountError(amount) ??
                           (belowMin ? fmt(copy.tooSmall, { min: MIN_AMOUNT }) : undefined)
                     }
@@ -368,7 +343,7 @@ export function NewLinkScreen() {
                   </span>
                 )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
-                {overspent && <span className="ww-pay__error">{copy.overspent}</span>}
+                {overspent && <span className="ww-pay__error">{overspentCopy}</span>}
                 <SponsoredActionNotice reason={unsponsored} />
                 <LocalPasskeyHint />
                 <PrimaryGradientButton

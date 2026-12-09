@@ -9,8 +9,13 @@ import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
-import { chooseCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import {
+  chooseCopy,
+  moveFundsCopy,
+  upgradingCopy,
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import notificationCopy from "@obsidion/wallet-features/notifications/notifications.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { testAnalytics } from "../../support/analytics"
 import { testDemo } from "../../support/demo"
@@ -241,7 +246,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   PrimaryGradientButton: ({
     title,
@@ -559,7 +565,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     expect(figuresCard("cutover-move-funds")).toBe(false)
     expect(text).toContain(passkeyTimes(1))
     expect(text).not.toContain("Deposit")
-    expect(button("Withdraw funds instead")).toBeUndefined()
+    expect(button(chooseCopy.withdraw)).toBeUndefined()
     expect(upgradeButton()).toBeDefined()
     expect(upgradeStatus()).toMatchObject({ state: "offered", registration: true })
   })
@@ -773,7 +779,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
     await render()
     expect(upgradeStatus().state).toBe("checking")
     expect(detectedModal()?.textContent ?? document.body.textContent).toContain(
-      "Still checking your funds on an old version.",
+      upgradeCopy.residuals.checking,
     )
     expect(document.body.textContent).not.toContain("Nothing is left")
 
@@ -1638,7 +1644,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     await render()
     await act(async () => openMigrationDialog())
     expect(listModal()?.textContent).toContain(
-      "Funds are still in a payment link on the old version",
+      fmt(upgradeCopy.items.linkFunds, { links: upgradeCopy.items.link }),
     )
     expect(listModal()?.textContent).not.toContain("Nothing is left")
   })
@@ -1756,18 +1762,18 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
   it("never reads a failed probe or movability check as nothing to move", async () => {
     probe(incomplete)
     await render()
-    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    expect(detectedModal()?.textContent).toContain(upgradeCopy.checkFailed.title)
     probe(frozen({ balance: 10n ** 17n }))
     movable.mockRejectedValue(new Error("source node down"))
     await act(async () => retryButton()!.click())
-    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    expect(detectedModal()?.textContent).toContain(upgradeCopy.checkFailed.title)
     expect(upgradeStatus().state).toBe("failed")
   })
 
   it("waits for a retry's own movability before asking", async () => {
     probe(incomplete, frozen({ balance: 10n ** 17n }))
     await render()
-    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    expect(detectedModal()?.textContent).toContain(upgradeCopy.checkFailed.title)
     let settle!: (movable: boolean) => void
     movable.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
     probe(frozen({ balance: 85n * 10n ** 18n }))
@@ -1977,10 +1983,8 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
     h.metadataSession.mockRejectedValue(new Error("source node down"))
     await render()
     expect(upgradeStatus().state).toBe("failed")
-    expect(notes.store.get("migration:run")?.description).toBe(
-      "We couldn't check your old funds. Open it to try again.",
-    )
-    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    expect(notes.store.get("migration:run")?.description).toBe(notificationCopy.migration.failed)
+    expect(detectedModal()?.textContent).toContain(upgradeCopy.checkFailed.title)
     expect(upgradeButton()).toBeUndefined()
   })
 })
@@ -2096,10 +2100,15 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     const line = () =>
       shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
     expect(detectedModal()?.textContent).toContain("Upgrading...")
+    // The notice waits for the proof, which starts once the passkey signed.
+    expect(line()).toBeUndefined()
+    await act(async () => {
+      await testOperations().apply(operation()!.operationId, { type: "proving", at: 1 })
+    })
     expect(line()).toBe("keep")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
     expect(line()).not.toBe("keep")
-    expect(detectedModal()?.textContent).toContain("Moving your funds")
+    expect(detectedModal()?.textContent).toContain(upgradingCopy.body)
     await act(async () => shellRoot.unmount())
   })
 
@@ -2471,7 +2480,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
         expect.objectContaining({ action }),
       )
     prompted("shown")
-    await act(async () => button("Withdraw funds instead")!.click())
+    await act(async () => button(chooseCopy.withdraw)!.click())
     expect(detectedModal()).toBeNull()
     prompted("withdraw")
     act(() => root.unmount())
@@ -2502,7 +2511,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     probe(source)
     await render({ request: false })
     await act(async () => button("Upgrade now")!.click())
-    expect(detectedModal()?.textContent).toContain("Move your funds")
+    expect(detectedModal()?.textContent).toContain(moveFundsCopy.title)
     await closeSheet()
     expect(upgradeSheet()).toBeNull()
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
@@ -2516,7 +2525,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(upgradeButton()).toBeDefined()
     await act(async () => button("Maybe later")!.click())
     await act(async () => openMigrationDialog())
-    expect(detectedModal()?.textContent).toContain("Move your funds")
+    expect(detectedModal()?.textContent).toContain(moveFundsCopy.title)
   })
 
   it("stops an action's upgrade from Back, without the action's sheet", async () => {
@@ -2633,16 +2642,16 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     await render({ request: false })
     expect(detectedModal()).toBeNull()
     expect(upgradeStatus().state).toBe("failed")
-    expect(runRow()?.description).toBe("We couldn't check your old funds. Open it to try again.")
+    expect(runRow()?.description).toBe(notificationCopy.migration.failed)
   })
 
   it("reads a failed boot check as failed, and trying again checks once more", async () => {
     h.probe.mockRejectedValueOnce(new Error("node unreachable"))
     await render({ request: false })
     expect(upgradeStatus().state).toBe("failed")
-    expect(runRow()?.description).toBe("We couldn't check your old funds. Open it to try again.")
+    expect(runRow()?.description).toBe(notificationCopy.migration.failed)
     await act(async () => openMigrationDialog())
-    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    expect(detectedModal()?.textContent).toContain(upgradeCopy.checkFailed.title)
     probe(source)
     await act(async () => retryButton()!.click())
     expect(h.probe).toHaveBeenCalledTimes(2)
@@ -3018,7 +3027,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(choose()).not.toBeNull()
       expect(loading()).toBe(true)
       expect(button("Upgrade now")!.disabled).toBe(true)
-      expect(button("Withdraw funds instead")!.disabled).toBe(true)
+      expect(button(chooseCopy.withdraw)!.disabled).toBe(true)
       expect(status()!.textContent).toBe("Reading your balance")
 
       await act(async () => vi.advanceTimersByTimeAsync(29_999))
@@ -3034,7 +3043,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(card().textContent).toContain("$1.00")
       expect(status()).toBeNull()
       expect(button("Upgrade now")!.disabled).toBe(false)
-      expect(button("Withdraw funds instead")!.disabled).toBe(false)
+      expect(button(chooseCopy.withdraw)!.disabled).toBe(false)
     })
 
     it("shows Home if the record misses its wait, and keeps Home when it answers late", async () => {
@@ -3113,7 +3122,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(card().textContent).toContain("$1.00")
       expect(status()!.textContent).toBe("Preparing your upgrade")
       expect(button("Upgrade now")!.disabled).toBe(true)
-      expect(button("Withdraw funds instead")!.disabled).toBe(true)
+      expect(button(chooseCopy.withdraw)!.disabled).toBe(true)
 
       await act(async () => quoted())
 
@@ -3162,7 +3171,7 @@ describe("MigrationDetectionMount — incomplete probe", () => {
       pendingWithdrawals: 0,
     })
     await render()
-    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
+    expect(detectedModal()?.textContent).toContain(upgradeCopy.checkFailed.title)
     expect(h.probe).toHaveBeenCalledTimes(1)
 
     let finish!: () => void

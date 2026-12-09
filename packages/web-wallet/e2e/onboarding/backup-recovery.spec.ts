@@ -11,7 +11,13 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  homeScreen,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+} from "../support/wallet"
 
 /**
  * A backup passkey opens its wallet on a browser that has never held it. The account adds a backup
@@ -21,7 +27,7 @@ import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../su
  * tag its user handle names, opens the envelope from L1 and lands on the funds the rotation moved.
  */
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
+const home = homeScreen
 
 /**
  * Press through the add, each step's own button as it shows, until the sheet says the account is
@@ -35,12 +41,12 @@ async function addBackup(page: Page): Promise<void> {
   const protectedTitle = page.getByRole("heading", { name: "Your account is protected" })
   // The sheet is a modal: only its own buttons can be pressed while it is open.
   const steps = [
-    sheet.getByRole("button", { name: "Choose where to save it" }),
+    sheet.getByRole("button", { name: "Choose a place" }),
     sheet.getByRole("button", { name: "Continue", exact: true }),
     sheet.getByTestId("backup-add"),
     sheet.getByRole("button", { name: /^Approve adding / }),
     sheet.getByRole("button", { name: /^Approve and pay / }),
-    sheet.getByRole("button", { name: "Finish with sign-up passkey" }),
+    sheet.getByRole("button", { name: "Finish with passkey" }),
     sheet.getByRole("button", { name: "Check again" }),
   ]
   const deadline = Date.now() + FLOW_TIMEOUT

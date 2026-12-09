@@ -11,19 +11,20 @@ export default {
     heldFor: " until {date}",
     title: {
       held: "Claiming @{tag} shortly",
-      blocked: "This payment cannot fund @{tag}",
+      blocked: "This payment can't pay for @{tag}",
       renew: "Refresh your reservation",
-      open: "Open your payment link",
+      open: "Open your paylink",
     },
     body: {
       claiming: "Claiming your payment and setting up your account.",
       rail: "{rail}. This only takes a moment.",
       submitted:
-        "Payment claimed. @{tag} registers once the network sweeps the deposit. Nothing to send.",
-      ready: "@{tag} is reserved{heldFor}. The payment you were sent funds it. Claim it to finish.",
+        "Payment claimed. @{tag} registers once the network adds your deposit. Nothing to send.",
+      ready:
+        "@{tag} is reserved{heldFor}. The payment you were sent pays for it. Claim it to finish.",
       blocked: "The renewed price is not one the payment covers. Check on the registration.",
       renew: "The reservation for @{tag} needs a fresh quote. Open it to renew.",
-      open: "@{tag} is reserved{heldFor}. Open the payment link you were sent again to claim it and fund the tag.",
+      open: "@{tag} is reserved{heldFor}. Open the paylink you were sent again to claim it and pay for the tag.",
     },
   },
   recovery: {

@@ -1,9 +1,15 @@
 import { amountError, decimalInput, parseAmount } from "../../parts/format"
-import { Fragment, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { useOpenDeposit } from "../../deposit/useOpenDeposit"
+import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
+import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
+import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"
+import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
+import { useActivationFirst } from "../../shell/useActivationFirst"
 import type { Address } from "viem"
-import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
+import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import {
@@ -12,31 +18,45 @@ import {
   WalletError,
   contactRowFromEntry,
   isPaymentContactEntry,
+  isUserLabel,
   sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
   type SipaDeposit,
 } from "@obsidion/front-core"
+import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
-  GlassCircleButton,
-  GradientInitialAvatar,
+  ActionPill,
+  avatarColors,
+  BackButton,
+  DateDivider,
+  DropdownMenu,
+  DropdownMenuList,
   GradientText,
-  Icon,
+  IdentityPill,
+  MenuList,
+  MenuListRow,
+  PaymentBubble,
+  PillButton,
   PrimaryGradientButton,
+  PrivacyRating,
+  SheetDragHandle,
   Spinner,
   TextField,
+  TopNavIconButton,
   TwoPartyAmountCard,
-  avatarColors,
+  type DropdownMenuItem,
+  type PaymentBubbleAction,
 } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../parts/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../parts/keyboardInset"
-import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import { useCompactLayout, usePhoneLayout } from "../../parts/usePhoneLayout"
 import { contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
@@ -44,18 +64,25 @@ import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../useFeed"
 import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
-import { ChatBubble } from "../../contacts/ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../parts/activityView"
 import {
+  bubbleOf,
   chatContactOf,
   chatMessageOf,
+  withDays,
   type ChatMessage,
 } from "@obsidion/wallet-features/contacts/contactChat"
+import chatCopy from "@obsidion/wallet-features/contacts/contactChat.copy"
+import { contactKindOf, contactRating } from "../../contacts/contactKinds"
+import { ContactKindAvatar } from "../../contacts/ContactKindAvatar/ContactKindAvatar"
+import { Modal } from "../../parts/Modal"
+import { PrivacyRatedModal } from "../../parts/PrivacyBadge/PrivacyBadge"
+import badgeCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
+import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPrivacy"
 import {
-  addressKindLabel,
   contactDetail,
   findContactEntry,
   l1AliasDraft,
@@ -110,20 +137,22 @@ function ContactDetail() {
   const session = useSession()
   const navigate = useNavigate()
   const openDeposit = useOpenDeposit()
+  const activationFirst = useActivationFirst()
+  const demo = session.page.demo.active()
   const guard = useScreenFlow(
     {
-      state: useActionState(session, session.page.demo.active()),
+      state: useActionState(session, demo),
       page: session.page,
       openMigrationDialog,
     },
     openActionGuard,
   ).press
   const phone = usePhoneLayout()
+  const compact = useCompactLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const tokenAddress = useStore(session.mainToken)?.address
   const networkId = useStore(session.page.networkId)
-  const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const book = contactBook(session)
   const stored = useStore(book, (b) => findContactEntry(b.records, idOrTag ?? ""))
   const loaded = useStore(book, (b) => b.loaded)
@@ -144,6 +173,8 @@ function ContactDetail() {
   const [alias, setAlias] = useState("")
   const [savingAlias, setSavingAlias] = useState(false)
   const [renameError, setRenameError] = useState("")
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [explainerOpen, setExplainerOpen] = useState(false)
   // A person still on an older zk.money keeps their history here but can't be paid or asked. A
   // request waits for the answer, and a form opened before it closes.
   const upgraded = useRecipientUpgraded(
@@ -156,6 +187,17 @@ function ContactDetail() {
   const requestDraft = notUpgraded ? undefined : draft
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
+  // An Ethereum address is rated by the same reads as the Withdraw picker's saved wallets.
+  const asRated = useMemo(
+    () =>
+      entry?.addressKind === "ethereum-l1" ? [{ address: entry.address as Address, entry }] : [],
+    [entry],
+  )
+  const rated = useWalletPrivacy(useSession(), asRated)
+  const walletRating =
+    entry?.addressKind === "ethereum-l1"
+      ? contactRating({ addressKind: "ethereum-l1", address: entry.address }, rated)
+      : undefined
   const host = useActivityHost()
   const requests = host.feed.csv.requests
   // The chat lists the rows exchanged with the contact's L2 addresses.
@@ -184,6 +226,11 @@ function ContactDetail() {
     [thread],
   )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
+  const withdrawOpen = useActionVerdict(session, "withdraw", demo) === "open"
+  const bridge = useBridgeOutRoutes()
+  const savedWallets = useSavedL1WalletList(Infinity).wallets
+  const [withdrawing, setWithdrawing] = useState(false)
+  const [depositing, setDepositing] = useState(false)
   const [depositDetail, setDepositDetail] = useState<{
     record: SipaDeposit
     amount: string
@@ -380,7 +427,7 @@ function ContactDetail() {
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
   // through the detail modal's confirm step.
-  const requestActions = (m: ChatMessage) => {
+  const requestActions = (m: ChatMessage, amount: string): PaymentBubbleAction[] | undefined => {
     if (m.role === "request-in") {
       const decline = {
         label: copy.actions.decline,
@@ -391,13 +438,13 @@ function ContactDetail() {
               "contact:decline",
             ),
           ),
-        secondary: true,
       }
       if (notUpgraded) return [decline]
       return [
         decline,
         {
-          label: copy.actions.send,
+          label: fmt(copy.actions.pay, { amount }),
+          primary: true,
           onClick: () =>
             void payRequest(m).catch((cause: unknown) =>
               session.page.platform.errors.report(
@@ -417,6 +464,7 @@ function ContactDetail() {
         },
         {
           label: remindCopy[state],
+          primary: true,
           loading: state === "sending",
           disabled: state === "sent",
           onClick: () => remind(m.id),
@@ -426,17 +474,19 @@ function ContactDetail() {
     return undefined
   }
 
+  const bar = (children?: ReactNode) => (
+    <div className={styles.bar}>
+      <span className={styles.who}>
+        <BackButton label={copy.back} onClick={back} />
+        {children}
+      </span>
+    </div>
+  )
   if (entry === undefined && !lookingUp) return null
   if (!entry) {
     return (
-      <div className="ww-panel">
-        <div className="ww-chat__head">
-          <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-            <Icon name="arrow-left" size={20} color="var(--ink)" />
-          </GlassCircleButton>
-          <span>{copy.contact}</span>
-          <span style={{ width: 40 }} />
-        </div>
+      <div className={styles.page}>
+        {bar(<span className={styles.missingTitle}>{copy.contact}</span>)}
         <div className="ww-empty">
           {entry === undefined ? (
             <Spinner size={20} />
@@ -451,81 +501,148 @@ function ContactDetail() {
   }
 
   const isL1 = entry.addressKind === "ethereum-l1"
+  const kind = contactKindOf({ addressKind: entry.addressKind, provider: entry.l1Wallet?.provider })
   const handle = entry.tag ?? entry.name
   const header = isL1 ? l1ContactHeader(entry) : l2ContactHeader(entry)
-  const avatarKey = isL1 ? header.title : handle
-  const avatarName = isL1 ? header.title : l2ContactLabel(entry) ?? handle
+  const name = isL1 ? header.title : l2ContactLabel(entry) ?? `@${handle}`
+  const subtitle = isL1
+    ? isUserLabel(entry.name)
+      ? shortenAddressSm(entry.address)
+      : undefined
+    : `${handle}.zk.money`
   const renamable = saved && (isL1 || Boolean(entry.tag))
-  const ownHandle = ownTag ?? copy.me
   // Payment rails need a completed handshake (payable L2 address) and a tag registered on the
-  // current zk.money. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
+  // current zk.money. An Ethereum address is the bridge counterparty: Deposit and Withdraw only.
   const chat = chatContactOf(entry)
   const payable =
     !notUpgraded && chat.addressKind === "aztec-l2" && Boolean(chat.address && entry.tag)
   const parsedAmount = parseAmount(requestDraft?.amount ?? "")
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   const inlineCard = confirmingDelete || renaming || !!requestDraft
+  const rating = isL1
+    ? walletRating
+    : contactRating({ addressKind: "aztec-l2", address: entry.address }, rated)
+  const menuItems: DropdownMenuItem[] = [
+    ...(renamable ? [{ icon: "settings", label: copy.menu.editName, onSelect: startRename }] : []),
+    ...(saved
+      ? [
+          {
+            icon: "trash",
+            label: copy.menu.delete,
+            tone: "danger" as const,
+            onSelect: () => {
+              setRenaming(false)
+              setConfirmingDelete(true)
+            },
+          },
+        ]
+      : []),
+  ]
+  const moreButton = (
+    <TopNavIconButton
+      icon="more-line"
+      ariaLabel={copy.menu.more}
+      hasPopup="menu"
+      expanded={menuOpen}
+      controls={menuOpen && !phone ? "contact-menu" : undefined}
+      onClick={() => setMenuOpen(!menuOpen)}
+    />
+  )
+  const toWallet = {
+    recipient: entry.address as Address,
+    name: entry.name,
+    atAmount: true,
+    ...(kind === "app" && { etherfi: true }),
+  }
+  // The withdrawal opens over this page. When it waits on something first (a refund, a move, a
+  // backup, a tag), the route's gate says what.
+  const withdraw = () =>
+    guard("withdraw", () =>
+      withdrawOpen
+        ? setWithdrawing(true)
+        : navigate("/withdraw", { state: { withdraw: toWallet } satisfies WithdrawLocationState }),
+    )
+  // The deposit opens over this page too, unless an owed registration sends it elsewhere.
+  const deposit = () =>
+    guard("deposit", () =>
+      selectDepositRoute(session.owedRegistration.get()) === "/deposit"
+        ? setDepositing(true)
+        : openDeposit(),
+    )
+  const barActions = (
+    <>
+      {rating && (
+        <PrivacyRating
+          variant="pill"
+          tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
+          label={badgeCopy.meter[rating.level]}
+          hideLabel={compact}
+          ariaLabel={fmt(copy.privacy, {
+            level: badgeCopy.level[rating.level],
+            rated: badgeCopy.rated,
+          })}
+          onClick={() => setExplainerOpen(true)}
+        />
+      )}
+      {menuItems.length > 0 &&
+        (phone ? (
+          moreButton
+        ) : (
+          <DropdownMenu
+            id="contact-menu"
+            ariaLabel={copy.menu.more}
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            items={menuItems}
+          >
+            {moreButton}
+          </DropdownMenu>
+        ))}
+    </>
+  )
   return (
-    <div className="ww-panel" ref={setPanel}>
-      <div className="ww-chat__head">
-        <GlassCircleButton ariaLabel={copy.back} onClick={back}>
-          <Icon name="arrow-left" size={20} color="var(--ink)" />
-        </GlassCircleButton>
-        <span className={styles.chatWho}>
-          {renamable ? (
-            <button
-              type="button"
-              className="zkm-btn-reset"
-              onClick={startRename}
-              aria-label={copy.rename}
-            >
-              <GradientText size={18} weight={600}>
-                {header.title}
-              </GradientText>
-            </button>
-          ) : (
-            <GradientText size={18} weight={600}>
-              {header.title}
-            </GradientText>
-          )}
-          <span>{isL1 ? addressKindLabel(entry) : header.subtitle}</span>
+    <div className={styles.page} ref={setPanel} data-testid="contact-page">
+      <div className={styles.bar}>
+        <span className={styles.who}>
+          <BackButton label={copy.back} onClick={back} />
+          <IdentityPill
+            avatar={
+              <ContactKindAvatar
+                contact={{ addressKind: chat.addressKind, provider: entry.l1Wallet?.provider }}
+                name={isL1 ? header.title : handle}
+                size={36}
+              />
+            }
+            name={name}
+            badge={saved ? (compact ? copy.kindShort : copy.kind)[kind] : undefined}
+            subtitle={subtitle}
+          />
         </span>
-        <span className={styles.chatHeadActions}>
-          {renamable && !renaming && (
-            <GlassCircleButton ariaLabel={copy.rename} size={32} onClick={startRename}>
-              <Icon name="pencil" size={14} color="var(--ink)" />
-            </GlassCircleButton>
-          )}
-          {saved && !confirmingDelete && (
-            <GlassCircleButton
-              ariaLabel={copy.remove}
-              size={32}
-              onClick={() => {
-                setRenaming(false)
-                setConfirmingDelete(true)
-              }}
-            >
-              <Icon name="trash" size={14} color="var(--ink)" />
-            </GlassCircleButton>
-          )}
-          <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarKey)} size={40} />
-        </span>
+        {/* A phone, and the compact width, group the ring and the more button in one pill (Figma
+            2643:55394). */}
+        {compact ? (
+          <ActionPill>{barActions}</ActionPill>
+        ) : (
+          <span className={styles.barActions}>{barActions}</span>
+        )}
       </div>
 
       {!saved && (
-        <div className={styles.chatUnsaved}>
-          <span>{copy.unsaved.title}</span>
-          {!notUpgraded && (
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.chatUnsavedAdd}`}
-              disabled={adding}
-              onClick={() => void addToContacts()}
-            >
-              {adding ? copy.unsaved.adding : copy.unsaved.add}
-            </button>
-          )}
-        </div>
+        <MenuList ariaLabel={copy.unsaved.title}>
+          <MenuListRow
+            title={copy.unsaved.title}
+            control={
+              !notUpgraded && (
+                <PillButton
+                  label={adding ? copy.unsaved.adding : copy.unsaved.add}
+                  size="md"
+                  disabled={adding}
+                  onClick={() => activationFirst(() => void addToContacts())}
+                />
+              )
+            }
+          />
+        </MenuList>
       )}
       {addError && (
         <p role="alert" className={styles.chatUnsavedError}>
@@ -538,13 +655,17 @@ function ContactDetail() {
       {inboxState === "catching-up" && !isL1 && (
         <div className={styles.chatCatchup}>
           <Spinner size={14} />
-
           {copy.catchingUp}
         </div>
       )}
 
-      {messages.length === 0 ? (
-        <div className="ww-empty">
+      {messages.length === 0 && payable && saved && !entry.autoAdded ? (
+        <div className={`ww-empty ${styles.empty}`}>
+          <strong>{fmt(copy.empty.added, { handle })}</strong>
+          <span>{copy.empty.addedBody}</span>
+        </div>
+      ) : messages.length === 0 ? (
+        <div className={`ww-empty ${styles.empty}`}>
           <img src={emptyArt} alt="" width={118} height={121} />
           <GradientText size={18} weight={700}>
             {copy.empty.title}
@@ -552,25 +673,29 @@ function ContactDetail() {
           <span>{payable ? copy.empty.payable : isL1 ? copy.empty.l1 : copy.empty.none}</span>
         </div>
       ) : (
-        <div className="ww-chat__body" ref={chatBody}>
-          {messages.map((m, i) => (
-            <Fragment key={`${m.id}-${i}`}>
-              {(i === 0 || messages[i - 1].dateLabel !== m.dateLabel) && (
-                <div className={styles.chatDate}>{m.dateLabel}</div>
-              )}
-              <ChatBubble
-                message={m}
-                leftName={avatarKey}
-                rightName={ownHandle}
-                actions={requestActions(m)}
-                onOpen={() => openMessage(m)}
+        <div className={styles.thread} ref={chatBody}>
+          {withDays(messages).map((item) => {
+            if (item.kind === "day") return <DateDivider key={item.key} label={item.label} />
+            const view = bubbleOf(item.message, name, isL1)
+            return (
+              <PaymentBubble
+                key={item.key}
+                {...view}
+                note={item.message.memo}
+                actions={requestActions(item.message, view.amount)}
+                onOpen={() => openMessage(item.message)}
+                openLabel={
+                  item.message.role.startsWith("request-")
+                    ? chatCopy.aria.request
+                    : chatCopy.aria.transaction
+                }
               />
-            </Fragment>
-          ))}
+            )
+          })}
         </div>
       )}
 
-      <div className="ww-chat__foot" ref={chatFooter}>
+      <div className={styles.foot} ref={chatFooter}>
         {notUpgraded && !inlineCard && (
           <div role="status" className={styles.chatNotUpgraded}>
             <strong>{recipientNotUpgradedCopy.title(handle)}</strong>
@@ -578,32 +703,28 @@ function ContactDetail() {
           </div>
         )}
 
-        {isL1 && !inlineCard && (
+        {kind === "wallet" && !inlineCard && (
           <>
             <PrimaryGradientButton
-              title={copy.actions.receive}
+              title={copy.actions.deposit}
               buttonStyle="secondary"
               style={{ flex: 1 }}
-              onClick={() => guard("deposit", () => openDeposit())}
+              onClick={deposit}
             />
             <PrimaryGradientButton
-              title={copy.actions.send}
+              title={copy.actions.withdraw}
               style={{ flex: 1 }}
-              onClick={() =>
-                guard("withdraw", () =>
-                  navigate("/withdraw", {
-                    state: {
-                      withdraw: {
-                        recipient: entry.address as Address,
-                        name: entry.name,
-                        atAmount: true,
-                      },
-                    } satisfies WithdrawLocationState,
-                  }),
-                )
-              }
+              onClick={withdraw}
             />
           </>
+        )}
+
+        {kind === "app" && !inlineCard && (
+          <PrimaryGradientButton
+            title={fmt(copy.actions.withdrawTo, { name })}
+            style={{ flex: 1 }}
+            onClick={withdraw}
+          />
         )}
 
         {payable && !inlineCard && (
@@ -612,7 +733,11 @@ function ContactDetail() {
               title={copy.actions.request}
               buttonStyle="secondary"
               style={{ flex: 1 }}
-              onClick={() => guard("receive", () => setRequestDraft({ amount: "", note: "" }))}
+              onClick={() =>
+                activationFirst(() =>
+                  guard("receive", () => setRequestDraft({ amount: "", note: "" })),
+                )
+              }
             />
             <PrimaryGradientButton
               title={copy.actions.send}
@@ -640,7 +765,11 @@ function ContactDetail() {
               <TwoPartyAmountCard
                 role="youRequest"
                 cornerStyle="top"
-                className={[styles.requestCard, requestAmountError && styles.chatRequestCardError]
+                className={[
+                  "zkm-field-focus",
+                  styles.requestCard,
+                  requestAmountError && styles.chatRequestCardError,
+                ]
                   .filter(Boolean)
                   .join(" ")}
                 person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
@@ -782,6 +911,23 @@ function ContactDetail() {
         )}
       </div>
 
+      {menuOpen && phone && (
+        <Modal
+          variant="bare"
+          label={copy.menu.more}
+          className={styles.sheet}
+          onClose={() => setMenuOpen(false)}
+        >
+          <SheetDragHandle />
+          <DropdownMenuList items={menuItems} onPick={() => setMenuOpen(false)} />
+        </Modal>
+      )}
+      {explainerOpen && (
+        <PrivacyRatedModal
+          {...(kind === "friend" && { note: badgeCopy.friendNote })}
+          onClose={() => setExplainerOpen(false)}
+        />
+      )}
       {requestDetail && (
         <RequestDetailModal
           requestId={requestDetail.id}
@@ -795,6 +941,24 @@ function ContactDetail() {
           row={txDetail.row}
           note={txDetail.note}
           onClose={() => setTxDetail(undefined)}
+        />
+      )}
+      {withdrawing && bridge.routesKnown && (
+        <WithdrawFlow
+          entry={toWallet}
+          routes={bridge.routes}
+          l1ChainId={session.page.config.l1ChainId}
+          onClose={() => setWithdrawing(false)}
+        />
+      )}
+      {depositing && (
+        <DepositScreen
+          over={{
+            saved: savedWallets.find(
+              (w) => w.address.toLowerCase() === entry.address.toLowerCase(),
+            ),
+            onClose: () => setDepositing(false),
+          }}
         />
       )}
       {depositDetail && (

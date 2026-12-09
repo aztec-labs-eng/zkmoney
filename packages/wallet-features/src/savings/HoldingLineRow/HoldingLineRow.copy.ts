@@ -3,5 +3,5 @@ export default {
   new: "New",
   exitOnly: "Move out only",
   unnamed: "Vault",
-  unvalued: "—",
+  unvalued: "--",
 } as const

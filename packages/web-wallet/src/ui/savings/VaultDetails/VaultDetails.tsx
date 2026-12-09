@@ -1,7 +1,8 @@
-import { FactBox, GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { FactBox, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
+import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useSession } from "../../../session/session"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { moveNowEta, selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
@@ -57,16 +58,10 @@ export function VaultDetails({
       variant="bare"
       label={copy.title}
       className={`ww-deposit-warning ${styles.sheet}`}
+      step="vault"
       onClose={onClose}
     >
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
-      </div>
-      <div className={styles.title}>
-        <GradientText size={22} weight={600}>
-          {copy.title}
-        </GradientText>
-      </div>
+      <SheetHeader title={copy.title} onClose={onClose} closeLabel={copy.close} />
       {row.words ? (
         <FactBox
           layout="columns"
@@ -78,7 +73,12 @@ export function VaultDetails({
       )}
       <div className={styles.actions} data-testid="vault-details">
         {!row.exitOnly && (
-          <PrimaryGradientButton title={copy.add} testId="vault-details-add" onClick={onAdd} />
+          <PrimaryGradientButton
+            title={copy.add}
+            testId="vault-details-add"
+            onClick={onAdd}
+            style={{ height: 48 }}
+          />
         )}
         <PrimaryGradientButton
           title={vaultSwappable ? copy.move : copy.out}
@@ -86,6 +86,7 @@ export function VaultDetails({
           testId="vault-details-out"
           isDisabled={!row.held}
           onClick={onMoveOut}
+          style={{ height: 48 }}
         />
       </div>
     </Modal>

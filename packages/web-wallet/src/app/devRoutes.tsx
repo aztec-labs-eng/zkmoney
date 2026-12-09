@@ -16,8 +16,8 @@ import { useOpened } from "../ui/parts/useScreenFlow"
 import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
+import { PortfolioScreen } from "../ui/portfolio/PortfolioScreen/PortfolioScreen"
 import { SplitLandingScreen } from "../ui/splits/SplitLandingScreen/SplitLandingScreen"
-import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
 import { onboardingMockLinks } from "./onboardingMockLinks"
 import copy from "./devRoutes.copy"
 
@@ -230,8 +230,10 @@ const PAY_MOCKS = {
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
+const OWED = "Before activation"
 
 const HOME_MOCKS = {
+  "deposit-owed": { group: OWED, about: "The name waits for its activation deposit" },
   "ticket-sent": { group: LOADING, about: "A paylink's ticket is on its way to the address" },
   "deposit-detected": { group: LOADING, about: "The deposit reached the address" },
   "claiming": { group: LOADING, about: "Funds are in, the name is being claimed" },
@@ -318,7 +320,7 @@ export function DevMock({
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
   if (area === "deposit") return <DepositScreen start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
-  if (area === "home") return <HomeScreen />
+  if (area === "home") return <PortfolioScreen />
   if (screens.split)
     return (
       <SplitLandingScreen

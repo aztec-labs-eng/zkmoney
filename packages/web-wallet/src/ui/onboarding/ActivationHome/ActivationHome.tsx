@@ -1,12 +1,23 @@
 import { WalletError } from "@obsidion/core/errors"
 import { PHONE_STEPS_COPY } from "@obsidion/passkey-web"
 import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
-import { useState, type ReactNode } from "react"
+import { useContext, useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
 import { depositOwed, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  GradientHeroCard,
+  GradientSpinner,
+  Icon,
+  TopNavIconButton,
+  type IconName,
+} from "@obsidion/web-ds"
+import { createPortal } from "react-dom"
+import { nextTheme, type Theme } from "../../../platform/storage/theme"
+import { HeaderSlot } from "../../shell/AppShell/headerSlot"
+import { BrandLockup } from "../../parts/BrandLockup"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { reservedUntil } from "@obsidion/front-core/headless"
 import { useAnalytics } from "../../../lib/analytics"
@@ -67,6 +78,45 @@ const tagPitch = (steps: ActivationStep[]) =>
 const PASSKEY_PITCH = copy.passkeyPitch
 const depositPitch = (amount: string) => fmt(copy.depositPitch, { amount })
 
+const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
+
+/**
+ * The draft's controls in the shell's top bar: the theme switch, and the way out that drops the
+ * draft, Log out on a desktop and the logo on a phone.
+ */
+function DraftActions({ onLogOut }: { onLogOut: () => void }) {
+  const { page } = useSession()
+  const { lead, end } = useContext(HeaderSlot)
+  const phone = usePhoneLayout()
+  const next = nextTheme(useStore(page.theme.current))
+  return (
+    <>
+      {end &&
+        createPortal(
+          <>
+            <TopNavIconButton
+              variant="outline"
+              icon={THEME_ICONS[next]}
+              ariaLabel={copy.theme[next]}
+              onClick={() => page.theme.set(next)}
+            />
+            {!phone && (
+              <TopNavIconButton
+                variant="outline"
+                icon="logout"
+                iconSize={18}
+                ariaLabel={copy.logOut}
+                onClick={onLogOut}
+              />
+            )}
+          </>,
+          end,
+        )}
+      {lead && createPortal(<BrandLockup ariaLabel={copy.logOut} onClick={onLogOut} />, lead)}
+    </>
+  )
+}
+
 /**
  * The welcome card: done steps and the ones after it as rows, the current step as `current`.
  * `detail` is each row's second line.
@@ -88,16 +138,10 @@ function ActivationSteps(props: {
   passkeys?: ReactNode
   current: ReactNode
   children?: ReactNode
-  onBack?: () => void
 }) {
   const at = props.steps.findIndex((step) => !step.done)
   const section = (
     <section className="ww-activation" data-testid={props.testId}>
-      {props.onBack && (
-        <span className="ww-activation__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={props.onBack} />
-        </span>
-      )}
       <header className="ww-activation__head">
         <div className="ww-activation__title">
           <h2 className="ww-activation__welcome">
@@ -413,7 +457,7 @@ export function ActivationDraft(props: {
   madeBackup?: SignupPasskey
   onReroll: () => Promise<void>
   /** Drops the drawn tag and returns to the landing. */
-  onBack: () => void
+  onLogOut: () => void
 }) {
   const { pastUser, device, page } = useSession()
   const tag = props.chosen ?? props.drawn
@@ -433,78 +477,80 @@ export function ActivationDraft(props: {
   }
   // Every choice stays open until the claim: a cancelled ceremony leaves them all here.
   return (
-    <ActivationSteps
-      testId="activation-draft"
-      tag={tag}
-      onBack={props.onBack}
-      tagActions={
-        <TagActions
-          tag={tag}
-          free={free}
-          onChooseOwn={props.onChooseOwn}
-          onReroll={props.onReroll}
-        />
-      }
-      steps={steps}
-      detail={{ passkey: PASSKEY_PITCH, deposit }}
-      passkeys={
-        root && (
-          <AccountPasskeys
-            root={root}
-            backup={backup}
+    <>
+      <DraftActions onLogOut={props.onLogOut} />
+      <ActivationSteps
+        testId="activation-draft"
+        tag={tag}
+        tagActions={
+          <TagActions
             tag={tag}
-            staleFor={saved.staleFor}
-            onAddBackup={() => {
-              // The backup is made under the tag shown, which a refused pick may not have kept.
-              pick()
-              props.onAddBackup()
-            }}
+            free={free}
+            onChooseOwn={props.onChooseOwn}
+            onReroll={props.onReroll}
           />
-        )
-      }
-      subtitle={verified && copy.pastUser.verifiedBody}
-      verified={verified && { account: verified.account }}
-      below={!verified && <PastUserBanner />}
-      current={
-        <>
-          {props.notice?.kind === "error" && (
-            <p className="ww-invite__error" role="alert">
-              {props.notice.message}
-            </p>
-          )}
-          {root ? (
-            <StepHero
-              step="deposit"
-              title={TITLES.deposit}
-              body={deposit}
-              cta={
-                <ActivateButton
-                  onClick={() => {
-                    pick()
-                    props.onActivate()
-                  }}
-                />
-              }
-            />
-          ) : (
-            <PasskeyHero
-              onCreate={() => {
+        }
+        steps={steps}
+        detail={{ passkey: PASSKEY_PITCH, deposit }}
+        passkeys={
+          root && (
+            <AccountPasskeys
+              root={root}
+              backup={backup}
+              tag={tag}
+              staleFor={saved.staleFor}
+              onAddBackup={() => {
+                // The backup is made under the tag shown, which a refused pick may not have kept.
                 pick()
-                props.onCreate()
+                props.onAddBackup()
               }}
             />
-          )}
-        </>
-      }
-    >
-      {verifying && (
-        <VerifyPastUserModal
-          claim={claimName}
-          onChoose={props.onChooseOwn}
-          onKeepRandom={props.onKeep}
-        />
-      )}
-    </ActivationSteps>
+          )
+        }
+        subtitle={verified && copy.pastUser.verifiedBody}
+        verified={verified && { account: verified.account }}
+        below={!verified && <PastUserBanner />}
+        current={
+          <>
+            {props.notice?.kind === "error" && (
+              <p className="ww-invite__error" role="alert">
+                {props.notice.message}
+              </p>
+            )}
+            {root ? (
+              <StepHero
+                step="deposit"
+                title={TITLES.deposit}
+                body={deposit}
+                cta={
+                  <ActivateButton
+                    onClick={() => {
+                      pick()
+                      props.onActivate()
+                    }}
+                  />
+                }
+              />
+            ) : (
+              <PasskeyHero
+                onCreate={() => {
+                  pick()
+                  props.onCreate()
+                }}
+              />
+            )}
+          </>
+        }
+      >
+        {verifying && (
+          <VerifyPastUserModal
+            claim={claimName}
+            onChoose={props.onChooseOwn}
+            onKeepRandom={props.onKeep}
+          />
+        )}
+      </ActivationSteps>
+    </>
   )
 }
 

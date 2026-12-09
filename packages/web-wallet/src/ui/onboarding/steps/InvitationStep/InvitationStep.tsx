@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, Spinner, TextLink } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/onboarding/steps/InvitationStep/InvitationStep.copy"
 import styles from "./InvitationStep.module.css"
 import { tagSubmit, type TagField } from "@obsidion/front-core"
@@ -88,7 +88,7 @@ export function InvitationStep({
         {header}
         <label className="ww-invite-field">
           <span className="ww-invite-field__label">{copy.tagLabel}</span>
-          <span className="ww-invite-field__input">
+          <span className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
               data-testid="invite-tag-field"
@@ -127,9 +127,9 @@ export function InvitationStep({
         {onLogIn && (
           <p className="ww-invite-modal-foot">
             {copy.haveAccount}{" "}
-            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+            <TextLink onClick={onLogIn} inline>
               {copy.logIn}
-            </button>
+            </TextLink>
           </p>
         )}
       </form>
@@ -140,7 +140,7 @@ export function InvitationStep({
     <div className="ww-invite__content">
       <h1 className="ww-invite__title">{copy.title}</h1>
       <p className="ww-invite__subtitle">{valid ? copy.startInteracting : copy.createYours}</p>
-      <form className={styles.inputRow} onSubmit={submit}>
+      <form className={`${styles.inputRow} zkm-field-focus`} onSubmit={submit}>
         <input
           className={styles.input}
           data-testid="invite-tag-field"
@@ -190,9 +190,9 @@ export function InvitationStep({
       {onLogIn && (
         <p className="ww-invite__footer">
           {copy.haveAccount}{" "}
-          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+          <TextLink onClick={onLogIn} inline>
             {copy.logIn}
-          </button>
+          </TextLink>
         </p>
       )}
     </div>

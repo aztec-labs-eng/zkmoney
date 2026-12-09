@@ -38,7 +38,7 @@ export default {
         "zk.money's configuration service answered normally when the app started. Turn {shipped} off and relaunch to go back to it.",
     },
   },
-  title: "zk.money Desktop — endpoint settings",
+  title: "zk.money Desktop: endpoint settings",
   missing: "Open this page from the zk.money Desktop menu: Endpoint Settings….",
   status: {
     changed: {
@@ -65,7 +65,7 @@ export default {
     "Settings apply to this computer only and survive app updates. Leave a field blank to use the value built into the app.",
   contracts: {
     title: "Contract configuration",
-    hint: "The configuration is the list of contracts the wallet sends funds to. The app fetches it from zk.money each time it starts, unless it's overridden by the settings below.",
+    hint: "The configuration is the list of contracts the wallet sends money to. The app fetches it from zk.money each time it starts, unless it's overridden by the settings below.",
   },
   table: {
     built: "Bundle built",
@@ -87,7 +87,7 @@ export default {
     hint: "Where the app fetches that list, of the form https://<host>/profiles/<generation>/current.json. Leave it blank to use zk.money's. Set a URL here only once zk.money's own is gone for good and someone you trust publishes a replacement.",
     danger: {
       lead: "Only use a URL you are sure of.",
-      body: "The document at that URL decides which contracts the wallet sends funds to, so one written by an attacker points the wallet at contracts the attacker controls, and funds sent to them are gone.",
+      body: "The document at that URL decides which contracts the wallet sends money to, so one written by an attacker points the wallet at contracts the attacker controls, and money sent to them is gone.",
       never:
         "Never use a URL a stranger sent you, and treat a message saying the wallet is broken and offering a URL as an attack. If zk.money is simply down, you do not need this field: the app falls back to its shipped copy on its own.",
     },
@@ -102,12 +102,12 @@ export default {
       "If a newer release of zk.money Desktop exists, install it instead: zk.money has moved to new contracts and this app is out of date.",
     risk: {
       dated:
-        "On the shipped copy the wallet uses the contracts from {date}. If zk.money has moved since, transactions may fail, deposits can land in a retired portal, and if those contracts were retired for a fault your funds could be exposed. Confirm through a source you trust before sending funds.",
+        "On the shipped copy the wallet uses the contracts from {date}. If zk.money has moved since, payments may fail, deposits can land in a retired portal, and if those contracts were retired for a fault your money could be at risk. Confirm through a source you trust before you send money.",
       undated:
-        "On the shipped copy the wallet uses the contracts from the release date. If zk.money has moved since, transactions may fail, deposits can land in a retired portal, and if those contracts were retired for a fault your funds could be exposed. Confirm through a source you trust before sending funds.",
+        "On the shipped copy the wallet uses the contracts from the release date. If zk.money has moved since, payments may fail, deposits can land in a retired portal, and if those contracts were retired for a fault your money could be at risk. Confirm through a source you trust before you send money.",
     },
   },
-  reset: "Reset all to defaults",
+  reset: "Reset to defaults",
   resetHint: "Reset only clears the fields. Nothing changes until you save and relaunch.",
-  save: "Save & relaunch wallet",
+  save: "Save and relaunch",
 } as const

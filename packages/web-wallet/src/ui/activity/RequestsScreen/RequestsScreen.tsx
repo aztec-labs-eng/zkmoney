@@ -1,16 +1,25 @@
-import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { selectRequests } from "@obsidion/front-core"
-import { GradientText, Icon } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
-import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow } from "../ActivityRow/ActivityRow"
-import { ActivityListSkeleton } from "../../parts/Skeletons"
-import { usePhoneLayout } from "../../parts/usePhoneLayout"
+import {
+  ActivityFeedSkeleton,
+  CountBadge,
+  EmptyState,
+  PageHeader,
+  PillButton,
+  Section,
+  SectionHeader,
+} from "@obsidion/web-ds"
+import {
+  ActivityDetailHost,
+  useActivityHost,
+} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
+import { RequestFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import {
   NonContactRequestsEntry,
   useNonContactInbox,
 } from "../../requests/NonContactRequestsScreen"
+import { useActivationFirst } from "../../shell/useActivationFirst"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
 import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
@@ -19,12 +28,12 @@ import { useSession } from "../../../session/session"
 import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import styles from "./RequestsScreen.module.css"
 
-type Box = "sent" | "received"
-
 /**
- * Unpaid requests in one place, under a row for your code. Sent holds the ones you made; Received
- * holds those made to you, with requests from people outside your contacts behind their own entry.
+ * Unpaid requests in one place, in two groups: Received holds those made to you, with requests
+ * from people outside your contacts behind their own entry; Sent holds the ones you made.
  */
+const EMPTY_ICON = "arrow-up-down-line"
+
 export function RequestsScreen() {
   return (
     <ActivityDetailHost>
@@ -35,87 +44,81 @@ export function RequestsScreen() {
 
 function Requests() {
   const navigate = useNavigate()
-  const phone = usePhoneLayout()
+  const activationFirst = useActivationFirst()
   const { feed } = useActivityHost()
-  const [box, setBox] = useState<Box>("sent")
   const others = useNonContactInbox().requests.length
   const splits = useSplits(useSession()).records
   const { sent, received, receivedCount } = selectRequests(feed, others)
-  const visible = withSplitEntries(box === "received" ? received : sent, splits)
+  // A split's unpaid shares list as one entry, which opens the split.
+  const receivedListed = withSplitEntries(received, splits)
+  const sentListed = withSplitEntries(sent, splits)
   const { hydrated } = feed
-
-  const tab = (value: Box, label: string, icon: string) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={box === value}
-      className="zkm-btn-reset ww-request-who__tab"
-      onClick={() => setBox(value)}
-    >
-      <Icon name={icon} size={18} />
-      {label}
-    </button>
-  )
+  const nothing =
+    received.length === 0 && others === 0 && sent.length === 0 && !feed.requestsUnavailable
 
   return (
-    <div className={`ww-panel ww-receive ${styles.requests}`}>
-      <div className="ww-panel__head">
-        <GradientText size={24} weight={700}>
-          {copy.title}
-        </GradientText>
-      </div>
-      <div className={`ww-panel__scroll ${styles.requestsBody}`}>
-        <div className={styles.requestsCode}>
-          <span className={styles.requestsQr} aria-hidden>
-            <Icon name="qr-code" size={36} color="#141413" />
-          </span>
-          <span className={styles.requestsCodeText}>
-            <b>{copy.getPaid}</b>
-            <span>{copy.getPaidBody}</span>
-          </span>
-          <div className={`ww-chip-row ${styles.requestsCodeActions}`}>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-activity__chip"
-              data-active
-              onClick={() => navigate("/receive")}
-            >
-              {copy.newRequest}
-            </button>
-          </div>
-        </div>
-        <div className="ww-request-who" role="tablist" aria-label={copy.tabs.label} data-who={box}>
-          {tab("sent", copy.tabs.sent, "send")}
-          {tab(
-            "received",
-            receivedCount
-              ? fmt(copy.tabs.receivedCount, { count: receivedCount })
-              : copy.tabs.received,
-            "receive",
-          )}
-        </div>
-        {box === "received" && hydrated && feed.requestsUnavailable && (
-          <RequestsUnavailableNotice />
-        )}
-        {!hydrated && <ActivityListSkeleton rows={3} />}
-        {hydrated && (
-          <div className={`${styles.requestsList}${phone ? "" : ` ${styles.requestsListHover}`}`}>
-            {visible.map((item) =>
-              item.kind === "split" ? (
-                <SplitRow key={item.id} entry={item} />
-              ) : (
-                <ActivityRow key={item.id} item={item} compact={phone} />
-              ),
-            )}
-            {box === "received" && <NonContactRequestsEntry title={copy.notInContacts} />}
-            {visible.length === 0 && (box === "sent" || others === 0) && (
-              <span className={styles.requestsEmpty}>
-                {box === "received" ? copy.emptyReceived : copy.emptySent}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
+    <div className={styles.page} data-testid="requests">
+      <PageHeader
+        title={copy.title}
+        trailing={
+          <PillButton
+            label={copy.newRequest}
+            trailingIcon="add-large-line"
+            size="md"
+            onClick={() => activationFirst(() => navigate("/receive"))}
+          />
+        }
+      />
+      {!hydrated && <ActivityFeedSkeleton rows={3} label={false} />}
+      {hydrated && nothing && (
+        <EmptyState icon={EMPTY_ICON} title={copy.emptyTitle} body={copy.emptyBody} />
+      )}
+      {hydrated && !nothing && (
+        <>
+          <Section aria-label={copy.received}>
+            <SectionHeader
+              title={copy.received}
+              as="h3"
+              tone="muted"
+              accessory={<CountBadge count={receivedCount} size="sm" tone="neutral" />}
+            />
+            {feed.requestsUnavailable && <RequestsUnavailableNotice />}
+            <div className={styles.list}>
+              {receivedListed.map((item) =>
+                item.kind === "split" ? (
+                  <SplitRow key={item.id} entry={item} />
+                ) : item.kind === "request" ? (
+                  <RequestFeedEntry key={item.id} item={item} />
+                ) : (
+                  <ActivityRow key={item.id} item={item} />
+                ),
+              )}
+              <NonContactRequestsEntry title={copy.notInContacts} />
+              {received.length === 0 && others === 0 && <EmptyState body={copy.emptyReceived} />}
+            </div>
+          </Section>
+          <Section aria-label={copy.sent}>
+            <SectionHeader
+              title={copy.sent}
+              as="h3"
+              tone="muted"
+              accessory={<CountBadge count={sent.length} size="sm" tone="neutral" />}
+            />
+            <div className={styles.list}>
+              {sentListed.map((item) =>
+                item.kind === "split" ? (
+                  <SplitRow key={item.id} entry={item} />
+                ) : item.kind === "request" ? (
+                  <RequestFeedEntry key={item.id} item={item} />
+                ) : (
+                  <ActivityRow key={item.id} item={item} />
+                ),
+              )}
+              {sent.length === 0 && <EmptyState body={copy.emptySent} />}
+            </div>
+          </Section>
+        </>
+      )}
     </div>
   )
 }

@@ -38,7 +38,12 @@ export function Toast({ kind, message, actionLabel, onAction, onDismiss, classNa
         </button>
       )}
       {onDismiss && (
-        <button type="button" className="zkm-btn-reset zkm-toast__dismiss" onClick={onDismiss} aria-label="Dismiss">
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-toast__dismiss"
+          onClick={onDismiss}
+          aria-label="Dismiss"
+        >
           <Icon name="x" size={14} strokeWidth={2.5} />
         </button>
       )}

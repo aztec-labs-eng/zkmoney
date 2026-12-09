@@ -377,6 +377,7 @@ describe("a submit", () => {
 
   it("shows the send-time refusal without reporting it", async () => {
     const w = await opened(world())
+    w.flow.toConfirm()
     const { done, paying } = await submitted(w)
     paying.reject(new WalletError("contact.notUpgraded", undefined, { data: { tag: "alice" } }))
     await done
@@ -386,6 +387,7 @@ describe("a submit", () => {
 
   it("reports a failure, and counts the next submit as a retry", async () => {
     const w = await opened(world())
+    w.flow.toConfirm()
     const failure = new Error("node down")
     const first = await submitted(w)
     first.paying.reject(failure)
@@ -394,6 +396,17 @@ describe("a submit", () => {
     expect(w.reported).toEqual([failure])
     void w.flow.submit()
     expect(w.events.map((e) => e.name)).toContain("retry_clicked")
+  })
+
+  it("sends straight from the amount, and returns there when nothing was sent", async () => {
+    const w = await opened(world())
+    const done = w.flow.sendNow()
+    await vi.waitFor(() => expect(w.paying).toHaveLength(1))
+    expect(w.flow.state.get().phase).toBe("working")
+    expect(w.events.map((e) => e.name)).toContain("send_amount_confirmed")
+    w.paying[0]!.reject(PASSKEY_CLOSED)
+    await done
+    expect(w.flow.state.get().phase).toBe("amount")
   })
 
   it("reports contact.unsaved over a send that landed without saving its contact", async () => {

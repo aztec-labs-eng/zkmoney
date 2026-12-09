@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { Contact, ContactRow, InlineResolveResult } from "@obsidion/front-core"
+import { UNLABELED_L1_NAME } from "@obsidion/front-core/headless"
 import {
   addressKindLabel,
+  PENDING_HANDSHAKE_LABEL,
   contactDetail,
   filterContacts,
   findContactEntry,
@@ -37,6 +39,34 @@ describe("filterContacts", () => {
     expect(filterContacts(rows, "@ALI").map((r) => r.tag)).toEqual(["alice"])
     expect(filterContacts(rows, "robe").map((r) => r.tag)).toEqual(["bob"])
     expect(filterContacts(rows, "zzz")).toEqual([])
+  })
+
+  it("matches a wallet address only by its first or last two characters or more", () => {
+    const wallet = {
+      ...row("Zed"),
+      addressKind: "ethereum-l1",
+      address: "0xabc0000000000000000000000000000000000def",
+    } as unknown as ContactRow
+    const shown = (q: string) => filterContacts([wallet], q).length === 1
+    expect(["ab", "abc", "0xab", "ef", "def", "ze"].filter(shown)).toEqual([
+      "ab",
+      "abc",
+      "0xab",
+      "ef",
+      "def",
+      "ze",
+    ])
+    expect(["a", "bc", "0x", "f", "de", "c00"].filter(shown)).toEqual([])
+  })
+
+  it("never matches the placeholder name an unnamed wallet stores", () => {
+    const unnamed = {
+      ...row("x", { name: UNLABELED_L1_NAME }),
+      addressKind: "ethereum-l1",
+      address: ETH_ADDR,
+    } as unknown as ContactRow
+    expect(filterContacts([unnamed], "wa")).toEqual([])
+    expect(filterContacts([unnamed], "11")).toEqual([unnamed])
   })
 })
 
@@ -128,7 +158,7 @@ describe("findContactEntry / addressKindLabel", () => {
 
   it("labels routable L2, pending-handshake, and L1 kinds distinctly", () => {
     expect(addressKindLabel(l2)).toBe("zk.money (Aztec L2)")
-    expect(addressKindLabel(pending)).toBe("Handshake pending — not yet payable")
+    expect(addressKindLabel(pending)).toBe(PENDING_HANDSHAKE_LABEL)
     expect(addressKindLabel(l1)).toBe("Ethereum wallet (L1)")
   })
 
