@@ -142,8 +142,7 @@
     tab-leave 400ms ease-in calc(var(--shown) - 400ms) forwards;
 }
 
-/* Under the shell: the same tab, centered in the room its top bar leaves, so it covers no control.
-   The hint truncates before the subject does; past that the bar gives the tab its own line. */
+/* Under the shell: the same tab, centered in the room its top bar leaves, so it covers no control. */
 .tab.inline {
   position: relative;
   inset: auto;
@@ -154,30 +153,37 @@
   transform: none;
   animation: tab-drop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
-/* On a desktop it keeps to the top edge: short of room beside the actions, the hint wraps under the
-   subject rather than the bar giving the tab a line of its own. */
-.tab.inline:not(.phone) {
-  width: auto;
-  white-space: normal;
-}
-.tab.inline:not(.phone) .text {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-.tab.inline:not(.phone) strong {
-  flex: 0 1 auto;
-}
 /* Drawn at the top edge over its room in the bar, which a hidden copy holds. */
 .tab.inline.pinned {
   position: fixed;
   top: 0;
   z-index: 30;
+  width: max-content;
+  translate: -50% 0;
 }
-/* The copy holds only the room's width: the tab hangs over the page, so the bar keeps its height. */
-.room {
-  visibility: hidden;
+/* Short of room for one line, the hint goes under the subject and the tab is as wide as the longer. */
+.stacked {
+  white-space: normal;
+}
+.stacked .text {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+/* The copy spans the room beside the actions and measures the tab's one line in it. It never makes
+   the bar wrap or grow: the tab hangs over the page. */
+.tab.room {
+  flex: 1 1 0;
+  min-width: 0;
   height: 0;
   padding-block: 0;
+  visibility: hidden;
+  contain: inline-size;
+}
+.tab.room .text,
+.tab.room .ask {
+  flex: none;
+  overflow: visible;
 }
 .tab.inline[data-line="safe"] {
   animation: tab-drop 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,

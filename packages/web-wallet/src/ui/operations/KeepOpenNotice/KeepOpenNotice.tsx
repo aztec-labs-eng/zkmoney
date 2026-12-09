@@ -59,11 +59,11 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     el.showPopover()
   }, [over, sheets, notice?.line])
 
-  // On a desktop the tab takes its room in the top bar but is drawn fixed to the window's top edge,
-  // so it stays put while the page overscrolls. A copy holds the room; a bar too narrow for it
-  // gives it a line of its own, and there it stays in place.
+  // On a desktop the tab is drawn fixed to the window's top edge, centered in the room the top bar
+  // leaves beside its actions, so it stays put while the page overscrolls. A hidden copy spans that
+  // room and measures the tab's one line; short of it, the tab stacks its hint under the subject.
   const anchor = useRef<HTMLDivElement>(null)
-  const [pin, setPin] = useState<{ left: number; width: number }>()
+  const [pin, setPin] = useState<{ center: number; room: number; stacked: boolean }>()
   const pinnable = inline && !phone
   useDomLayoutEffect(() => {
     const el = anchor.current
@@ -71,12 +71,15 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     const place = () => {
       const r = el.getBoundingClientRect()
       const wrapped = !!el.closest(".zkm-top-bar--banner-wrapped")
+      const text = el.querySelector(`.${styles.text}`)?.getBoundingClientRect()
+      const line = text ? text.right - r.left + parseFloat(getComputedStyle(el).paddingRight) : 0
+      const next = { center: r.left + r.width / 2, room: r.width, stacked: line > r.width }
       setPin((was) =>
         wrapped
           ? undefined
-          : was?.left === r.left && was.width === r.width
+          : was?.center === next.center && was.room === next.room && was.stacked === next.stacked
           ? was
-          : { left: r.left, width: r.width },
+          : next,
       )
     }
     place()
@@ -105,6 +108,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
           phone && styles.phone,
           role === "room" && styles.room,
           role === "tab" && pinned && styles.pinned,
+          role === "tab" && pinned && pin.stacked && styles.stacked,
         ]
           .filter(Boolean)
           .join(" ")}
@@ -114,7 +118,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
         title={`${subject} · ${hint}`}
         style={{
           ...(keep ? undefined : shown),
-          ...(role === "tab" && pinned ? { left: pin.left, width: pin.width } : undefined),
+          ...(role === "tab" && pinned ? { left: pin.center, maxWidth: pin.room } : undefined),
         }}
         aria-hidden
       >
