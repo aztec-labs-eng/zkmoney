@@ -45,6 +45,8 @@ library Errors {
   error MultiStepExecutor__ZeroRecoveryRecipient();
   error MultiStepExecutor__NotTheRecoveryPortal();
 
+  error RelayWithdrawalAdapter__UserPayloadTooLong();
+
   error CoreAdapter__ZeroRecipient();
   error MakerPsmAdapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
   error ERC4626Adapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
