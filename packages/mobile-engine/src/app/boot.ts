@@ -150,6 +150,9 @@ export async function bootWallet(
     },
   )
   const proverLog = createLogger("pxe:prover")
+  // Test only: Android runs every first sync unpaged, to time it against the 64-log pages iOS needs.
+  const maxTaggedLogsPerSync = /Android/i.test(navigator.userAgent) ? undefined : 64
+  console.log(`[boot] tagged logs per sync_state run: ${maxTaggedLogsPerSync ?? "no cap"}`)
   try {
     engine.openWallet((contractService) =>
       ObsidionWallet.create(
@@ -161,7 +164,7 @@ export async function bootWallet(
           streamChonkSteps: true,
           // A first sync's single sync_state run over every tagged log outgrows iOS's per-page memory
           // limit; paging keeps each run small (internal-docs/conventions/dependency-patches.md).
-          maxTaggedLogsPerSync: 64,
+          ...(maxTaggedLogsPerSync && { maxTaggedLogsPerSync }),
         },
         {
           loggers: { pxe: createLogger("pxe"), prover: proverLog },
