@@ -191,6 +191,8 @@ test("as the way in ends, Wallet's own page turns to Accounts, and a page or she
   assert.deepEqual(landed(at({}), FREE), at({ bar: "accounts", tab: "accounts" }))
   const stays: [Where, Holds][] = [
     [at({}), { ...FREE, sheet: true }],
+    // A log out's page still shows the account and its balance until it reloads.
+    [at({}), { ...FREE, signingOut: true }],
     [at({ person: true }), FREE],
     [at({ tab: "send" }), FREE],
     [at({ tab: "activity" }), FREE],

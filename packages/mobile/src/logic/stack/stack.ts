@@ -38,10 +38,10 @@ export const openingTab = ({ stage }: Pick<WayIn, "stage">): BarTab =>
 /**
  * Where the app goes as the way in ends with the account's first balance: Wallet's own page, where
  * the way in drew, turns to Accounts. Wallet stays while a page or a sheet the person opened is
- * over it.
+ * over it, and while the account signs out, whose page still shows the account until it reloads.
  */
-export function landed(where: Where, { sheet }: Pick<Holds, "sheet">): Where {
-  if (where.tab !== "wallet" || where.person || sheet) return where
+export function landed(where: Where, { sheet, signingOut }: Holds): Where {
+  if (where.tab !== "wallet" || where.person || sheet || signingOut) return where
   return { ...where, bar: "accounts", tab: "accounts" }
 }
 

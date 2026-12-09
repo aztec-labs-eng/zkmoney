@@ -274,7 +274,7 @@ export function Root({
     setLanding(false)
     const to = landed(
       { bar, tab, contactsFrom, person: !!over },
-      { sheet: !!pageSheet || scanning },
+      { sheet: !!pageSheet || scanning, signingOut: signOut.leaving },
     )
     setBar(to.bar)
     setTab(to.tab)
