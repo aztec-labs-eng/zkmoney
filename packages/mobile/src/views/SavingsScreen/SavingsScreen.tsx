@@ -49,7 +49,7 @@ interface Props {
   onOpen(item: SavingsMove): void
   /** Opens Activity. */
   onViewAll(): void
-  /** Opens Add to Savings and Move to Wallet, whose buttons show only on a build that offers them. */
+  /** Opens Add to Savings and Move to Wallet. Absent with no account open: the buttons hide. */
   moves?: { onAdd(): void; onMoveOut(): void }
 }
 
@@ -72,9 +72,8 @@ export function savingsHead(savings: EngineSavings | undefined, hidden: boolean)
 
 /**
  * Savings' tab, after Paper's S1: what Savings holds, its combined rate and what it earned, each
- * vault with its rate, its figure and its terms, and the newest moves between it and the wallet.
- * Add to Savings and Move to Wallet show where the build offers them (`savingsMoves`,
- * app.config.ts).
+ * vault with its rate, its figure and its terms, the newest moves between it and the wallet, and
+ * Add to Savings and Move to Wallet.
  */
 export function SavingsScreen({
   savings,

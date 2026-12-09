@@ -143,9 +143,6 @@ AppState.addEventListener("change", (next) => {
   if (next === "active") void appUpdate.check()
 })
 const store = updateConfig?.stores[platform]
-// Add to Savings and Move to Wallet, on the builds app.config.ts offers them on.
-const savingsMoves =
-  (Constants.expoConfig?.extra as { savingsMoves?: boolean } | undefined)?.savingsMoves === true
 
 // The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
 // keeps its text out of a release bundle.
@@ -182,7 +179,6 @@ function App() {
           askEarly={!left}
           showingWork={showingWork}
           paymentProgress={paymentProgress}
-          savingsMoves={savingsMoves}
           demo={{
             open: () => {
               // The demo serves no link: one the phone opens the app with waits for the wallet.

@@ -125,8 +125,6 @@ interface Props {
    * then waits for a tap.
    */
   askEarly: boolean
-  /** Savings offers Add to Savings and Move to Wallet: the build's `savingsMoves` (app.config.ts). */
-  savingsMoves?: boolean
 }
 
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
@@ -165,7 +163,6 @@ export function Root({
   askEarly,
   showingWork,
   paymentProgress,
-  savingsMoves,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const claiming = useSyncExternalStore(links.subscribe, links.get)
@@ -965,7 +962,7 @@ export function Root({
                   onOpen={openDetail}
                   onViewAll={() => open("activity")}
                   moves={
-                    savingsMoves && account
+                    account
                       ? { onAdd: () => openMove("in"), onMoveOut: () => openMove("out") }
                       : undefined
                   }
