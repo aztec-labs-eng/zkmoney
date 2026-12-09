@@ -844,6 +844,7 @@ export function Root({
           setDepositToken(token)
           open("deposit")
         }}
+        onMove={(to, amount) => openMove(to === "savings" ? "in" : "out", amount)}
         onDetail={openDetail}
         onAction={(action) => {
           if (action === "send") openSheet({ kind: "send" })
@@ -852,6 +853,8 @@ export function Root({
           else if (action === "contacts") openContacts()
           else if (action === "addMoney") open("addFunds")
           else if (action === "yourCode") openYourCode()
+          else if (action === "addToSavings") openMove("in")
+          else if (action === "moveToWallet") openMove("out")
           else if (action === "paylinks") {
             open("activity")
             setActivityFilter("Pending")

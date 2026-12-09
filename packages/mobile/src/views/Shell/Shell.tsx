@@ -1,7 +1,7 @@
 import type { ActivityItem, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
-import type { SearchAction } from "@obsidion/wallet-features/search/search"
+import type { MovePlace, SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import {
   Alert,
@@ -111,6 +111,8 @@ interface Props {
   onAsk(tag: string, amount?: string): void
   /** Opens the deposit address of a token typed into the search. */
   onDeposit(token: DepositToken): void
+  /** Opens Add to Savings or Move to Wallet for a move typed into the search. */
+  onMove(to: MovePlace, amount: string): void
   /** Opens an activity item the search found. */
   onDetail(item: ActivityItem): void
   /** Opens a page the search found. */
@@ -169,6 +171,7 @@ export function Shell({
   onRequest,
   onAsk,
   onDeposit,
+  onMove,
   onDetail,
   onAction,
   onScan,
@@ -297,6 +300,7 @@ export function Shell({
         onRequest={onRequest}
         onAsk={onAsk}
         onDeposit={onDeposit}
+        onMove={onMove}
         onDetail={onDetail}
         onAction={onAction}
         hidden={hidden}
@@ -305,6 +309,7 @@ export function Shell({
         onNotifications={onNotifications}
         onLogOut={onLeaveDemo ? undefined : confirmSignOut}
         disabled={!account}
+        savings={tabs.includes("savings")}
       />
       <RoundButton
         big
