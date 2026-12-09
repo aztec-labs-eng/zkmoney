@@ -193,6 +193,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       description: `${copy.computer.savedIn} ${either(managers)}`,
       advice: lines(
         row?.windows10 && copy.computer.windows10,
+        row?.edge && copy.computer.edgeHello,
         script ? localCopy.extension : listsOnePassword && !mac && localCopy.installExtension,
         refusedOften && localCopy.refusedOften,
       ),

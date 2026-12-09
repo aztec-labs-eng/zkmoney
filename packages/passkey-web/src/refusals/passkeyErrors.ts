@@ -30,7 +30,10 @@ function refusal(code: PasskeyRefusalCode, data: Data = {}, cause?: unknown): Wa
 export type LocalRouteOptions = { localManagers?: readonly LocalManager[] }
 
 /** A line after a refusal, saying how to keep what answered out of the next attempt; Bitwarden's names the page's host. */
-export type Advice = { advice: "bitwarden"; host: string } | { advice: "samsungPass" }
+export type Advice =
+  | { advice: "bitwarden"; host: string }
+  | { advice: "samsungPass" }
+  | { advice: "microsoftPasswordManager" }
 
 /** The laptop's own route ends on the managers its retry names, or the phone when none is left. */
 const localTail = (managers: readonly LocalManager[]): Data =>
