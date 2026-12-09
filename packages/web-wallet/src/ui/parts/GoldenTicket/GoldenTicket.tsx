@@ -34,6 +34,8 @@ export interface GoldenTicketProps {
   variant?: TicketVariant
   /** No link pays this ticket, so it names only the tag. */
   unpaid?: boolean
+  /** Whether the ticket stamps its name Free: every ticket but a `paid` one, unless set. */
+  free?: boolean
 }
 
 /** The ticket: what the link pays, who sent it, and the tag it names. */
@@ -45,6 +47,7 @@ export function GoldenTicket({
   tag,
   variant = "golden",
   unpaid = false,
+  free = variant !== "paid",
 }: GoldenTicketProps) {
   return (
     <div className={`ww-golden-ticket${ticketTone(variant)}`}>
@@ -69,7 +72,7 @@ export function GoldenTicket({
           @{tag || copy.tagPlaceholder}
           <small>{copy.domain}</small>
         </span>
-        {variant !== "paid" && <span className={styles.stamp}>{copy.free}</span>}
+        {free && <span className={styles.stamp}>{copy.free}</span>}
       </div>
     </div>
   )

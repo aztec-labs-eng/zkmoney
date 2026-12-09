@@ -29,6 +29,7 @@ import { selectLinkWithdrawal } from "../../paylink/linkWithdrawal"
 import { shownOffer } from "../../paylink/ticketOffer"
 import { visitorChoice } from "../../paylink/visitorChoice"
 import type { PaymentLink } from "../../paylink/types"
+import { pastUserPickFree, type PastUserVerified } from "../../registration/pastUser"
 import type { LinkPageState } from "./linkPageTransition"
 import { linkWithdrawalIdentity } from "./paylinkExit"
 import { NAME_SCHEDULE, ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
@@ -46,6 +47,7 @@ const PAST_USER_SCHEDULE = {
 export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
   Pick<TicketDevice, "device"> & {
     linkVouchers: ReturnType<typeof linkVouchers>
+    pastUser: { state: ReadonlyStore<{ verified: PastUserVerified | undefined }> }
     page: {
       ticketOffer: PageTicketOffer
       chainClock: ChainClock
@@ -166,8 +168,10 @@ export function openVisitorFlow(
   const begin = (linkPays = false): boolean => {
     const r = read()
     if (r.offer === undefined || !r.known) return false
-    // The past-user check's link pays the name its grant earned, and never spends a ticket.
+    // The past-user check's link pays the name its grant earned, and never spends a ticket. Once
+    // the grant is spent, it pays the name's own price.
     const pastUser = pastUserClaimLink(tabStash, fragment)
+    const waived = pastUser && pastUserPickFree(session.pastUser.state.get().verified)
     const paid = linkPays || pastUser
     const ticket = r.canCashOut && (paid || !!r.offer)
     if (!paid && r.eligibility !== undefined && r.eligibility !== "eligible") return false
@@ -179,13 +183,15 @@ export function openVisitorFlow(
     if (ticket) {
       stashTicketSignup(tabStash, {
         fragment,
-        ...(pastUser
+        ...(waived
           ? {
               paid: true as const,
               pastUser: true as const,
               feeWaived: true as const,
               schedule: PAST_USER_SCHEDULE,
             }
+          : pastUser
+          ? { paid: true as const, pastUser: true as const, schedule: NAME_SCHEDULE }
           : paid || !offer
           ? { paid: true as const, schedule: NAME_SCHEDULE }
           : { threshold: offer.threshold, schedule: offer.schedule }),

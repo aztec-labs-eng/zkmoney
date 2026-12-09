@@ -147,6 +147,8 @@ export function VerifyPastUserModal(props: {
         tag={tag ?? ""}
         variant="welcomeBack"
         unpaid={!ticket}
+        // A linked pass earned only its link, not a free name.
+        free={state.step === "confirmed"}
       />
     )
     if (state.step === "linked") {

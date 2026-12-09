@@ -1492,9 +1492,6 @@
   color: var(--text-secondary);
   cursor: pointer;
 }
-.ww-modal.ww-verify--result > .ww-verify__link {
-  margin-top: 0;
-}
 .zkm-btn-reset.ww-verify__pill {
   width: auto;
   padding: 8px 24px;
