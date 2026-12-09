@@ -10,6 +10,7 @@ import {
   StablecoinWithdrawalRoute,
   decodeStablecoinWithdrawalPayload,
 } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
+import { decodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress, type Address, type Hex } from "viem"
@@ -22,6 +23,8 @@ import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
 import {
   planPayout,
   planWithdrawal,
+  plainUserPayload,
+  relayExitAdapterOf,
   stablecoinUserPayload,
   type PlannedPayout,
   type WithdrawalOptions,
@@ -87,7 +90,7 @@ async function digest(payout: PlannedPayout): Promise<string> {
       })),
     ),
   )
-  const { finalizationRequest: request } = payout
+  const request = payout.finalizationRequest!
   const plain = {
     executor: payout.plainWithdrawal.executor.toString(),
     fee: payout.plainWithdrawal.fee.toString(),
@@ -220,7 +223,7 @@ describe("planPayout of a vault move", () => {
     expect(payout.userPayload).toEqual(multiStep.operation.userPayload)
     expect(payout.memo).toEqual(MEMO)
     expect(payout.broadcasts).toEqual([])
-    expect(payout.finalizationRequest.broadcaster.address).toEqual(BROADCASTER)
+    expect(payout.finalizationRequest!.broadcaster.address).toEqual(BROADCASTER)
 
     const { operation } = await planWithdrawal(
       wallet,
@@ -295,8 +298,8 @@ describe("planPayout of a stablecoin payout", () => {
     })
     // The email proof binds this payload without planning the burn.
     expect(payout.userPayload).toEqual(stablecoinUserPayload(recipient))
-    expect(payout.finalizationRequest.target).toEqual(EthAddress.fromString(SUBSIDY))
-    expect(payout.finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
+    expect(payout.finalizationRequest!.target).toEqual(EthAddress.fromString(SUBSIDY))
+    expect(payout.finalizationRequest!.portal).toEqual(EthAddress.fromString(tuple.portal))
     expect(payout.memo).toEqual(Buffer.alloc(0))
     expect(payout.broadcasts).toEqual([])
 
@@ -400,5 +403,167 @@ describe("planPayout of a stablecoin payout", () => {
     await expect(planPayout(wallet, service, token, burn, options({ swap }))).rejects.toMatchObject(
       { code: "invariant" },
     )
+  })
+})
+
+describe("planPayout of a relayed burn", () => {
+  const ADAPTER = getAddress(`0x${"ad".repeat(20)}`)
+  const STABLECOIN = getAddress(`0x${"5c".repeat(20)}`)
+  const relay = {
+    ledger: AztecAddress.fromBigIntUnsafe(30n).toString(),
+    sponsor: AztecAddress.fromBigIntUnsafe(31n).toString(),
+    vault: getAddress(`0x${"a1".repeat(20)}`),
+    executor: getAddress(`0x${"a2".repeat(20)}`),
+    exitAdapter: ADAPTER,
+  }
+  // No broadcaster: a relayed burn calls none.
+  const { l2Broadcaster: _broadcaster, ...unbroadcast } = tuple
+  const relayTuple = {
+    ...unbroadcast,
+    stablecoinWithdrawalExecutor: STABLECOIN,
+    stablecoinWithdrawalSubsidy: getAddress(`0x${"5d".repeat(20)}`),
+    relay,
+  } as OxideEnvTuple
+  const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
+  const burn = { from, recipient, amount }
+  const stablecoinL1 = {
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "FEE" ? FEE : tuple.token,
+  } as never
+  /** A wallet whose PXE a relayed plan must not touch. */
+  const untouched = {} as never
+
+  it("reads the exit adapter of a deployment that relays withdrawals", () => {
+    expect(relayExitAdapterOf(relayTuple)).toBe(ADAPTER)
+    expect(relayExitAdapterOf(tuple)).toBeUndefined()
+    const { exitAdapter: _adapter, ...sweepsOnly } = relay
+    expect(relayExitAdapterOf({ relay: sweepsOnly })).toBeUndefined()
+  })
+
+  it("burns to the plain executor with no tip and no broadcast, and names what its release targets", async () => {
+    const options = { tuple: relayTuple, l1: l1(), relayed: true }
+    const payout = await planPayout(untouched, service, token, burn, options)
+
+    expect(payout.finalizationRequest).toBeUndefined()
+    expect(payout.broadcasts).toEqual([])
+    expect(payout.userPayload).toEqual(plainUserPayload(recipient, 0n))
+    expect(decodePlainWithdrawalPayload(payout.userPayload)).toEqual({ recipient, relayerTip: 0n })
+    expect(payout.plainWithdrawal).toEqual({
+      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor!),
+      fee: FEE,
+      relayed: true,
+    })
+    expect(payout.relayExit).toEqual({
+      adapter: ADAPTER,
+      portal: tuple.portal,
+      executor: tuple.plainWithdrawalExecutor,
+    })
+
+    const planned = await planWithdrawal(untouched, service, token, burn, options)
+    expect(planned.operation.buildFinalizationRequestCall).toBeUndefined()
+    expect(planned.operation.userPayload).toEqual(payout.userPayload)
+    expect(planned.relayExit).toEqual(payout.relayExit)
+  })
+
+  it("burns to the stablecoin executor with no tip, past its subsidy", async () => {
+    const payout = await planPayout(untouched, service, token, burn, {
+      tuple: relayTuple,
+      l1: stablecoinL1,
+      stablecoin: { route: "DAI" },
+      relayed: true,
+    })
+
+    expect(payout.finalizationRequest).toBeUndefined()
+    expect(payout.userPayload).toEqual(stablecoinUserPayload(recipient, { route: "DAI" }, 0n))
+    expect(decodeStablecoinWithdrawalPayload(payout.userPayload).relayerTip).toBe(0n)
+    expect(payout.plainWithdrawal.relayed).toBe(true)
+    expect(payout.relayExit).toEqual({
+      adapter: ADAPTER,
+      portal: tuple.portal,
+      executor: STABLECOIN,
+    })
+  })
+
+  it("refuses a deployment without an exit adapter, an escrow, a swap and a prover tip", async () => {
+    const relayed = (options: Partial<WithdrawalOptions>, over: { proverTip?: bigint } = {}) =>
+      planPayout(
+        untouched,
+        service,
+        token,
+        { ...burn, ...over },
+        {
+          tuple: relayTuple,
+          l1: l1(),
+          relayed: true,
+          ...options,
+        },
+      )
+    await expect(relayed({ tuple })).rejects.toThrow(/relays no withdrawal/)
+    const swap = { escrowArgs: {}, recovery } as unknown as WithdrawalOptions["swap"]
+    await expect(relayed({ swap })).rejects.toThrow(/pays no escrow/)
+    const escrow = {} as unknown as WithdrawalOptions["escrow"]
+    await expect(relayed({ escrow })).rejects.toThrow(/pays no escrow/)
+    await expect(relayed({}, { proverTip: 1n })).rejects.toThrow(/no prover tip/)
+  })
+
+  it("leaves a burn that does not ask for a relay on the Broadcaster, whatever the deployment relays", async () => {
+    const payout = await planPayout(wallet, service, token, burn, {
+      tuple: { ...tuple, relay } as OxideEnvTuple,
+      l1: l1(),
+    })
+
+    expect(payout.finalizationRequest!.broadcaster.address).toEqual(BROADCASTER)
+    expect(payout.relayExit).toBeUndefined()
+    expect(payout.userPayload).toEqual(plainUserPayload(recipient))
+  })
+})
+
+describe("planPayout of a relayed vault move", () => {
+  const relayTuple = {
+    ...tuple,
+    relay: { exitAdapter: getAddress(`0x${"ad".repeat(20)}`) },
+  } as OxideEnvTuple
+  const recipient = EthAddress.fromString(EXECUTOR)
+
+  async function vaultMove(relayerTip: bigint) {
+    const route = await readHoldingRoute(fakeChain(), HOLDING_ADAPTERS, vaultHolding("DaiUsds"))
+    const { operation } = buildMove(route, {
+      direction: "in",
+      minOut: 7n,
+      conversionMinOut: 9n,
+      recipientCommitment: `0x${"01".repeat(32)}`,
+      from,
+      amount,
+      proverTip: 0n,
+      relayerTip,
+      recovery,
+      recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce } }),
+    })
+    return { operation, executor: MULTI_STEP }
+  }
+  const relayed = async (relayerTip: bigint) =>
+    planPayout(
+      wallet,
+      service,
+      token,
+      { from, recipient, amount },
+      {
+        tuple: relayTuple,
+        l1: l1(),
+        multiStep: await vaultMove(relayerTip),
+        relayed: true,
+      },
+    )
+
+  it("burns a move that offers no relayer tip to its executor, which the release names", async () => {
+    const payout = await relayed(0n)
+
+    expect(payout.executor).toEqual(recipient)
+    expect(payout.finalizationRequest).toBeUndefined()
+    expect(payout.relayExit).toMatchObject({ executor: getAddress(EXECUTOR) })
+  })
+
+  it("refuses a move that offers a relayer tip, which the exit adapter would pay to nobody", async () => {
+    await expect(relayed(2n)).rejects.toThrow(/no relayer tip/)
   })
 })

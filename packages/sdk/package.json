@@ -100,6 +100,7 @@
     "@aztec-labs/standard-contracts": "6.0.0",
     "@aztec-labs/telemetry-client": "6.0.0",
     "@aztec-labs/world-state": "6.0.0",
+    "@aztec-relay/relay-lib": "workspace:*",
     "@obsidion/account-service": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/l1-sim": "workspace:*",

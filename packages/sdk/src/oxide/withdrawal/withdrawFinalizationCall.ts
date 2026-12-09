@@ -188,7 +188,7 @@ export async function buildWithdrawFinalizationCall(
 }
 
 /** The burn's withdrawal, verified against the tx that made it. */
-async function burnWithdrawal(
+export async function burnWithdrawal(
   deps: WithdrawFinalizationDeps,
   source: BurnFinalizationSource & { burnTxHash: Hex },
   txHash: TxHash,

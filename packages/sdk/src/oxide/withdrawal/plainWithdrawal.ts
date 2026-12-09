@@ -26,6 +26,11 @@ export interface PlainWithdrawalContext {
   executor: EthAddress
   /** The executor's `FEE()`, taken from each withdrawal. */
   fee: bigint
+  /**
+   * A relay request of a later tx releases the batch's withdrawals: they broadcast no finalization request, and
+   * offer no relayer tip.
+   */
+  relayed?: boolean
 }
 
 /** The stablecoin withdrawal executor's packed payload; the plain executor's is 64 bytes. */
@@ -67,6 +72,9 @@ export function declaredWithdrawals(operations: Operation[]): WithdrawOperation[
  * Throw unless every withdrawal broadcasts its finalization request, so a relayer can finalize it, and a
  * plain withdrawal leaves the executor its relayer tip after the fee. The executor call reverts on L1 otherwise, and
  * nobody can release the burn.
+ *
+ * A relayed batch is the reverse: no withdrawal broadcasts a request, and a plain withdrawal offers no tip, which the
+ * executor could pay to nobody.
  */
 export function assertWalletWithdrawals(
   withdrawals: WithdrawOperation[],
@@ -75,12 +83,19 @@ export function assertWalletWithdrawals(
   if (withdrawals.length > 0 && !plainWithdrawal) {
     throw new Error("A withdrawal needs the deployment's plain withdrawal executor")
   }
+  const relayed = plainWithdrawal?.relayed === true
   for (const withdrawal of withdrawals) {
-    if (!withdrawal.buildFinalizationRequestCall) {
+    if (relayed && withdrawal.buildFinalizationRequestCall) {
+      throw new Error("A relayed withdrawal broadcasts no finalization request")
+    }
+    if (!relayed && !withdrawal.buildFinalizationRequestCall) {
       throw new Error("A wallet withdrawal must broadcast its finalization request")
     }
     if (withdrawal.executor.equals(plainWithdrawal!.executor)) {
       const { relayerTip } = decodeWalletWithdrawalPayload(withdrawal.userPayload)
+      if (relayed && relayerTip !== 0n) {
+        throw new Error("A relayed withdrawal offers no relayer tip")
+      }
       const assertTip =
         withdrawal.userPayload.length === STABLECOIN_PAYLOAD_BYTES
           ? assertStablecoinWithdrawalTip
