@@ -2,7 +2,7 @@ import type { WalletState } from "../engineClient/engineClient.ts"
 import type { EnginePayment } from "../payment/payment.ts"
 
 /**
- * Wallet asks for the analytics consent once, as the web wallet asks once onboarding ends: to a
+ * The app asks for the analytics consent once, as the web wallet asks once onboarding ends: to a
  * signed-in account on a phone that never answered, outside the demo. It waits while a sign-in runs
  * or a payment runs its steps, and asks once they end.
  */
