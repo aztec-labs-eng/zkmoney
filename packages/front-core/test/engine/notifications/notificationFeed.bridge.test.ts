@@ -72,6 +72,27 @@ describe("bridge entries", () => {
     ])
   })
 
+  // Another device's withdrawal is rebuilt from the chain at `l2_mined`, and the tracker walks it.
+  it.each<[string, Partial<WithdrawalRecord>, string[]]>([
+    ["awaiting its proof, burned an hour ago", { phase: "awaiting_proven" }, ["inflight"]],
+    ["releasing for 30 s", { phase: "finalizing_l1", phaseEnteredAt: NOW - 30_000 }, ["inflight"]],
+    ["releasing for 10 s", { phase: "finalizing_l1", phaseEnteredAt: NOW - 10_000 }, []],
+    [
+      "awaiting its proof, burned over a day ago",
+      { phase: "awaiting_proven", startTime: NOW - 25 * HOUR },
+      [],
+    ],
+    [
+      "awaiting its proof, with no block time read",
+      { phase: "awaiting_proven", startTimeEstimated: true },
+      [],
+    ],
+  ])("the live rows of a rebuilt withdrawal %s", (_, over, live) => {
+    const rebuilt = burn({ rebuilt: true, startTime: NOW - HOUR, endTime: undefined, ...over })
+    const expected = live.map((suffix) => `bridge:withdrawal:w1:${suffix}`)
+    expect(ids(sources({ withdrawals: hydrated([rebuilt]) }))).toEqual(expected)
+  })
+
   const hash = `0x${"B1".repeat(32)}` as const
   const ID = `bridge-in:${hash.toLowerCase()}`
   const bridged = (over: Partial<BridgeInRecord>): BridgeInRecord => ({

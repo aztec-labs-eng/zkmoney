@@ -43,6 +43,7 @@ import {
 import type { UpgradeBatchItem } from "../../core/migration/upgradeActivity"
 import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
+import { NOTIFICATION_WINDOW_MS } from "./notifications"
 
 /** Withdrawal phases a live row reports. */
 export const LIVE_WITHDRAWAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
@@ -68,6 +69,12 @@ const UNRELEASED: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "awaiting_proven",
   "finalizing_l1",
 ])
+
+/**
+ * How long a rebuilt withdrawal holds `finalizing_l1` before it shows live: longer than the one
+ * tracker pass that walks an already released burn through that phase to `done`.
+ */
+const REBUILT_RELEASING_HOLD_MS = 30_000
 
 export type BridgeTarget =
   | { type: "bridge.txDetail"; bridgeKind: "deposit"; sourceId: string }
@@ -175,8 +182,24 @@ function terminalPhase(item: BridgeActivityItem): "done" | "failed" | null {
 }
 
 /**
+ * Whether a withdrawal rebuilt from the chain, such as one another device made, shows live while
+ * the tracker has not seen its release. The tracker must have passed it, and its burn must have
+ * mined within the bell's window from a block time the rescan read. A fresh device's rescan then
+ * shows no live row for an old burn, nor for a released one the tracker walks to `done` at once.
+ */
+function rebuiltLive(record: WithdrawalRecord, now: number): boolean {
+  if (record.phase === "l2_mined") return false
+  if (record.startTimeEstimated || now - record.startTime > NOTIFICATION_WINDOW_MS) return false
+  if (record.phase !== "finalizing_l1") return true
+  return (
+    record.phaseEnteredAt !== undefined && now - record.phaseEnteredAt >= REBUILT_RELEASING_HOLD_MS
+  )
+}
+
+/**
  * Whether the record has a live row: a withdrawal's burn before it mines is the front's own
- * operation, and a rebuilt one is not live until the tracker sees its release.
+ * operation, and a rebuilt one is live only as `rebuiltLive` says until the tracker sees its
+ * release.
  */
 function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessingKind } | null {
   if (item.kind === "bridge.sipaDeposit") {
@@ -185,8 +208,9 @@ function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessin
     const { phase } = item.record
     return !isUnfundedSipaDeposit(item.record) && LIVE_DEPOSIT_PHASES.has(phase) ? {} : null
   }
-  if (item.record.rebuilt && UNRELEASED.has(item.record.phase)) return null
-  return LIVE_WITHDRAWAL_PHASES.has(item.record.phase) ? {} : null
+  const { record } = item
+  if (record.rebuilt && UNRELEASED.has(record.phase) && !rebuiltLive(record, now)) return null
+  return LIVE_WITHDRAWAL_PHASES.has(record.phase) ? {} : null
 }
 
 /** A group as one withdrawal on its lead leg (the failed one, else funds, else gas). */

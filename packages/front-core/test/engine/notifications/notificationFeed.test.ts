@@ -150,7 +150,7 @@ describe("bridge entries", () => {
 
   it("has no live row for a burn not yet mined, nor for a rebuilt one the tracker has not seen", () => {
     expect(ids(sources({ withdrawals: loaded([burn({ phase: "submitting" })]) }))).toEqual([])
-    const rebuilt = burn({ phase: "awaiting_proven", rebuilt: true } as Partial<WithdrawalRecord>)
+    const rebuilt = burn({ phase: "l2_mined", rebuilt: true } as Partial<WithdrawalRecord>)
     expect(ids(sources({ withdrawals: loaded([rebuilt]) }))).toEqual([])
   })
 
