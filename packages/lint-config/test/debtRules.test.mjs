@@ -581,3 +581,9 @@ test("the Store and Query primitives, a set of values and a subscribe that takes
   ])
     assert.equal(await listeners("src/probe.ts", code), 0, code)
 })
+
+test("a page module's dynamic import is a singleton read, and a package of the same name is not", async () => {
+  const singleton = (messages) => messages.filter((m) => m.message.includes("ZKM-1778")).length
+  assert.equal(singleton(await lint('export const load = () => import("../session/wallet")\n')), 1)
+  assert.equal(singleton(await lint('export const load = () => import("@zkmoney-card/wallet")\n')), 0)
+})

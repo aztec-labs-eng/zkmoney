@@ -149,6 +149,17 @@ export type WebWalletConfig = {
   portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
+  /** The card program. Absent unless `VITE_CARD_ENABLED=true` and the profile names a cardholder API. */
+  card?: CardConfig
+}
+
+/** Where the card flows reach the card services. */
+export interface CardConfig {
+  cardholderApiUrl: string
+  cardVaultsUrl: string
+  waitlistUrl: string
+  /** The local sandbox's services: the wallet names its caller with the sandbox header. */
+  sandbox: boolean
 }
 
 /**
@@ -304,6 +315,7 @@ export type BaseWebWalletConfig = Omit<
   | "holdings"
   | "portals"
   | "holdingCopy"
+  | "card"
 >
 
 export function loadConfig(
@@ -462,6 +474,7 @@ function mergeProfileConfig(
     holdings: boot.version.holdings,
     portals: boot.version.portals,
     holdingCopy: boot.version.holdingCopy ?? {},
+    card: cardConfig(env, boot),
   }
 }
 
@@ -487,6 +500,28 @@ function resolveEndpoint(
 
 function customDigest({ url, provenance }: { url: string; provenance: EndpointProvenance }) {
   return provenance.isDefault ? undefined : endpointDigest(tryNormalizeEndpoint(url) ?? url)
+}
+
+/** The card program, behind the build flag `VITE_CARD_ENABLED` (off by default) and the profile's three card services. */
+function cardConfig(
+  env: Record<string, string | undefined>,
+  boot: WalletProfileBoot,
+): CardConfig | undefined {
+  const { cardholderApiUrl, cardVaultsUrl, waitlistUrl, cardSandbox } = boot.version
+  if (env.VITE_CARD_ENABLED !== "true" || !cardholderApiUrl || !cardVaultsUrl || !waitlistUrl)
+    return undefined
+  return {
+    cardholderApiUrl: sameOrigin(cardholderApiUrl, "/svc/card"),
+    cardVaultsUrl: sameOrigin(cardVaultsUrl, "/svc/card-vaults"),
+    waitlistUrl: sameOrigin(waitlistUrl, "/svc/waitlist"),
+    sandbox: cardSandbox === true,
+  }
+}
+
+/** A loopback service through the dev server's mount `path` (serviceMounts.ts), so it needs no CORS. */
+function sameOrigin(served: string, path: string): string {
+  const { hostname } = new URL(served)
+  return hostname === "localhost" || hostname === "127.0.0.1" ? path : served
 }
 
 /** Browser-restricted SIP ports reach the profile's local service through the app proxy. */

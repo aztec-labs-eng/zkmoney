@@ -328,6 +328,30 @@ export type ErrorCode =
   | "withdraw.refundReverted"
   /** An old-version refund's version is not published yet; `detail` names its portal. */
   | "withdraw.oldVersionUnloaded"
+  /** The card services gave no answer, or an answer the wallet cannot read. */
+  | "card.unreachable"
+  /** The card provider failed the call; `detail` names the route. */
+  | "card.providerFailed"
+  /** The caller has no approved card application, so no card call applies. */
+  | "card.noCardAccount"
+  /** The caller has a pending or approved application already. */
+  | "card.applicationExists"
+  /** The identity check refused the proof. */
+  | "card.kycRefused"
+  /** The card provider refused the applicant's details. */
+  | "card.applicantRefused"
+  /** A different applicant of the card provider has this phone number. */
+  | "card.applicantExists"
+  /** The card does not allow the call, for example a lock of a cancelled card. */
+  | "card.notAllowed"
+  /** The card is not a card of the caller. */
+  | "card.notFound"
+  /** The card service serves a different vault for this card. */
+  | "card.vaultTaken"
+  /** This build has no vault calls for a card yet. */
+  | "card.vaultsUnavailable"
+  /** This build has no zkPassport step yet. */
+  | "card.identityUnavailable"
   /** A withdrawal has no burn hash, so nothing finalizes it; `detail` names the record. */
   | "withdraw.notSubmitted"
   /** The portal already released a withdrawal this wallet would finalize. */

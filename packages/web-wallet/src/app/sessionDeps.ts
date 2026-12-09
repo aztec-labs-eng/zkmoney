@@ -18,6 +18,9 @@ import {
   type ReadonlyStore,
   type SessionDeps,
   type Store,
+  openCard,
+  type CardPage,
+  type CardPorts,
   type Page as EnginePage,
   type PortalCapacityRegistry,
   type PrimedReads,
@@ -148,6 +151,7 @@ import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
 import { signInDeps } from "./signInDeps"
+import { httpCardPorts } from "./cardPorts"
 import { signupFront } from "./signupFront"
 import type { L1Wallet } from "@obsidion/front-core"
 
@@ -247,6 +251,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
   ticketOffer: PageTicketOffer
+  /** The Card section's ports and Queries. Absent: the build or the profile has no card program. */
+  card?: CardPage
   theme: PageTheme
   platform: BrowserPlatform
 }
@@ -277,6 +283,7 @@ export function openPage(
     bridgeInProvider,
     loaders,
     now: demoNow,
+    cardPorts,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
@@ -304,6 +311,8 @@ export function openPage(
     teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
+    /** A demo page's card ports in place of the HTTP adapter's. */
+    cardPorts?: (deps: { now: () => number }) => CardPorts
   },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
@@ -399,6 +408,16 @@ export function openPage(
     noirWasm,
     preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
+    card: config.card
+      ? openCard(
+          query,
+          cardPorts?.({ now }) ??
+            httpCardPorts(config.card, () => {
+              const { passkeyMap, credentialId } = core.device.get()
+              return credentialId ? recordAddress(passkeyMap, config.rpId, credentialId) : undefined
+            }),
+        )
+      : undefined,
     theme: platform.theme,
     platform,
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
