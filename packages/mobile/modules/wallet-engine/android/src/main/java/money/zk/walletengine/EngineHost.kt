@@ -78,7 +78,7 @@ internal class EngineHost(activity: Activity) {
      * The handlers the page reads on iOS, `window.webkit.messageHandlers`, over the web view's
      * channel: each post resolves with the app's reply, or rejects with its reason.
      */
-    private fun handlers(prover: Boolean, streams: Boolean) = """
+    private fun handlers(prover: Boolean) = """
       (() => {
         const channel = window.$CHANNEL
         if (!channel || window.webkit) return
@@ -100,7 +100,7 @@ internal class EngineHost(activity: Activity) {
           }),
         })
         const handlers = { $BRIDGE: handler("$BRIDGE") }
-        if ($prover) handlers.${ChonkProver.HANDLER} = Object.freeze({ ...handler("${ChonkProver.HANDLER}"), streams: $streams })
+        if ($prover) handlers.${ChonkProver.HANDLER} = Object.freeze({ ...handler("${ChonkProver.HANDLER}"), streams: true })
         Object.defineProperty(window, "webkit", {
           value: Object.freeze({ messageHandlers: Object.freeze(handlers) }),
         })
@@ -235,8 +235,7 @@ internal class EngineHost(activity: Activity) {
     // Only frames of the page's own origin get the channel; of those, only the page is heard.
     val origin = setOf(EnginePage.ORIGIN)
     WebViewCompat.addWebMessageListener(this, CHANNEL, origin, this@EngineHost::hear)
-    val streams = !ChonkProver.lowMemory(activity, activity.intent)
-    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover, streams), origin)
+    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover), origin)
     val isolated = page.isolate(this)
     // Test only: logged in any build, beside the page's own [boot] line for crossOriginIsolated.
     Log.i(TAG, "[wallet page] cross-origin isolation ${if (isolated) "allowed" else "not supported"}")
@@ -356,7 +355,7 @@ internal class EngineHost(activity: Activity) {
     if (body is JSONObject) return stream(body, answer)
     val steps = decode(body as? String) ?: return answer(null, "the steps are not base64")
     respondHeld(answer) {
-      proofReply(ChonkProver.prove(activity.applicationContext, activity.intent, steps))
+      proofReply(ChonkProver.prove(activity.applicationContext, steps))
     }
   }
 
