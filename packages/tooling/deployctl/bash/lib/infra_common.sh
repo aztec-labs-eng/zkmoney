@@ -18,6 +18,7 @@ init_terraform_root() {
     export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
     export TF_VAR_aws_region="${AWS_REGION}"
     export TF_VAR_deployment_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
+    check_playground_resolver_stage
     # A deployment's first apply has no account-service image to track yet.
     local task_error
     task_error="$(mktemp)"
@@ -41,4 +42,77 @@ init_terraform_root() {
   terraform init -input=false \
     -backend-config="bucket=$(jq -r .stateBucket "${TARGET_FILE}")" \
     -backend-config="key=$(jq -r .stateKey "${TARGET_FILE}")" || exit 1
+}
+
+check_playground_resolver_stage() {
+  local release="${TF_VAR_playground_resolver:-null}"
+  jq -e 'type == "object" or type == "null"' <<< "${release}" >/dev/null ||
+    die "TF_VAR_playground_resolver must be a JSON object or null"
+  if jq -e '.runtime != null' <<< "${release}" >/dev/null; then
+    node "${DEPLOYCTL}/src/playground/check_database.ts" "${TARGET}" --resolver
+    return
+  fi
+
+  local service="${TARGET_RESOURCE_PREFIX}-resolver-service" cluster result status
+  cluster="$(playground_foundation_fact | jq -er '.core.ecs_cluster_arn | strings | select(startswith("arn:aws:ecs:"))')" ||
+    die "cannot read the playground ECS cluster"
+  result="$(aws ecs describe-services --region "${AWS_REGION}" --cluster "${cluster}" --services "${service}" --output json)" ||
+    die "cannot inspect the playground resolver service"
+  status="$(jq -er --arg service "${service}" '
+    if .failures == [] and (.services | length) == 1 and .services[0].serviceName == $service then
+      .services[0].status | select(. == "INACTIVE" or . == "ACTIVE" or . == "DRAINING")
+    elif .services == [] and (.failures | length) == 1 and .failures[0].reason == "MISSING" and
+      (.failures[0].arn | . == $service or endswith("/" + $service)) then
+      "MISSING"
+    else
+      empty
+    end
+  ' <<< "${result}")" || die "cannot determine whether the playground resolver service exists"
+  case "${status}" in
+    INACTIVE|MISSING) ;;
+    ACTIVE|DRAINING) die "playground resolver service exists; pass its pinned runtime in TF_VAR_playground_resolver" ;;
+    *) die "cannot determine whether the playground resolver service exists" ;;
+  esac
+
+  if result="$(aws ecs describe-task-definition --region "${AWS_REGION}" \
+    --task-definition "${service}" --query taskDefinition.status --output text 2>&1)"; then
+    case "${result}" in
+      INACTIVE) ;;
+      ACTIVE) die "playground resolver task definition exists; pass its pinned runtime in TF_VAR_playground_resolver" ;;
+      *) die "cannot determine whether the playground resolver task definition exists" ;;
+    esac
+  elif [ "${result%.}" != "An error occurred (ClientException) when calling the DescribeTaskDefinition operation: Unable to describe task definition" ]; then
+    die "cannot inspect the playground resolver task definition"
+  fi
+}
+
+playground_foundation_fact() {
+  aws ssm get-parameter --region "${AWS_REGION}" --name /obsidion/plyg/facts/foundation \
+    --query Parameter.Value --output text
+}
+
+save_playground_resolver_input() {
+  local plan="${1:?plan required}" input bucket version
+  local file="$(dirname "${plan}")/resolver-runtime-input.json"
+  local key="playgrounds/${TARGET_PROFILE_PREFIX}/infra/resolver-runtime-input.json"
+  input="$(terraform show -json "${plan}" | jq -c '
+    .variables.playground_resolver.value.runtime |
+    if . == null then null else
+      {runtime: {name_registry_address, resolver_address, deposit_token_addresses, operator_address, source_commit, image_digest}}
+    end
+  ')" || die "cannot read the planned playground resolver input"
+  if [ "${input}" = null ]; then
+    if jq -e '.runtime != null' <<< "${TF_VAR_playground_resolver:-null}" >/dev/null; then
+      die "the saved plan is missing the requested playground resolver input"
+    fi
+    return 0
+  fi
+  bucket="$(playground_foundation_fact | jq -er '.catalog_bucket | strings | select(length > 0)')" ||
+    die "cannot read the playground catalog bucket"
+  (umask 077; printf '%s\n' "${input}" > "${file}")
+  version="$(aws s3api put-object --region "${AWS_REGION}" --bucket "${bucket}" --content-type application/json \
+    --key "${key}" --body "${file}" --query VersionId --output text)" ||
+    die "cannot save the playground resolver input before apply"
+  case "${version}" in ""|None|null) die "the playground catalog must version resolver recovery inputs" ;; esac
+  printf 'Saved resolver input: s3://%s/%s (version %s)\n' "${bucket}" "${key}" "${version}"
 }

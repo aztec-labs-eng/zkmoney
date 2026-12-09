@@ -14,15 +14,21 @@ cd "${DEPLOYCTL}/../../.."
 TARGET="${1:?target required}"
 SOURCE_COMMIT="${2:?full source commit required}"
 SHA="${SOURCE_COMMIT}"
-CONTEXT="${3:?image context directory required}"
+CONTEXT="${3:-}"
 REQUESTED="${4:-}"
 
-source "${DEPLOYCTL}/bash/lib/target_common.sh"
+source "${DEPLOYCTL}/bash/lib/deploy_common.sh"
 load_target_env "${TARGET}"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
-SERVICES="$("${HERE}/list_services.sh" "${TARGET}" "${REQUESTED}")"
+if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${REQUESTED}" = resolver-service ]; then
+  SERVICES=resolver-service
+  [ "$(git rev-parse HEAD)" = "${SOURCE_COMMIT}" ] || die "resolver source commit does not match HEAD"
+else
+  : "${CONTEXT:?image context directory required}"
+  SERVICES="$("${HERE}/list_services.sh" "${TARGET}" "${REQUESTED}")"
+fi
 [ -n "${SERVICES}" ] || { echo "${TARGET} runs no backend services" >&2; exit 1; }
 
 ECR_URL="$("${DEPLOYCTL}/bash/shared/read_ssm_facts.sh" "${TARGET}" backend/ecr-url)"
@@ -32,7 +38,8 @@ REPO_NAME="${ECR_URL##*/}"
 BUILDCACHE="$("${DEPLOYCTL}/bash/shared/read_ssm_facts.sh" "${TARGET}" backend/buildcache-url)"
 
 ECR_ERR="$(mktemp)"
-trap 'rm -f "${ECR_ERR}"' EXIT
+resolver_context=""
+trap 'rm -f "${ECR_ERR}"; [ -z "${resolver_context}" ] || rm -rf "${resolver_context}"' EXIT
 logged_in=false
 
 for svc in ${SERVICES}; do
@@ -56,6 +63,14 @@ for svc in ${SERVICES}; do
       echo "failed to inspect image ${ECR_URL}:${tag}: $(cat "${ECR_ERR}")" >&2
       exit "${describe_rc}"
     fi
+  fi
+
+  if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${svc}" = resolver-service ]; then
+    require_clean_worktree
+    resolver_context="$("${HERE}/freeze_image_context.sh" --verify-vendor)"
+    [ "$(git rev-parse HEAD)" = "${SOURCE_COMMIT}" ] || die "HEAD changed while freezing the resolver image context"
+    require_clean_worktree
+    CONTEXT="${resolver_context}"
   fi
 
   if [ "${logged_in}" = false ]; then

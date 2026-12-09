@@ -24,10 +24,19 @@ need terraform
 load_target "${target}"
 check_aws_account
 
-[ -z "${TARGET_DEPLOYMENT}" ] || iac/scripts/seed-secrets.sh "${TARGET}"
-"${DEPLOYCTL}/bash/infra/prepare_infra.sh" --target "${TARGET}"
+plan_dir=""
+plan_args=()
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  iac/scripts/seed-secrets.sh "${TARGET}"
+  plan_dir="$(mktemp -d)"
+  trap 'rm -rf "${plan_dir}"' EXIT
+  plan_args=(--plan-dir "${plan_dir}")
+fi
+"${DEPLOYCTL}/bash/infra/prepare_infra.sh" --target "${TARGET}" ${plan_args[@]+"${plan_args[@]}"}
 init_terraform_root
-terraform apply -input=false -lock-timeout=120s "${TF_DATA_DIR}/tfplan"
+plan="${plan_dir:-${TF_DATA_DIR}}/tfplan"
+[ -z "${plan_dir}" ] || save_playground_resolver_input "${plan}"
+terraform apply -input=false -lock-timeout=120s "${plan}"
 echo "### ✅ \`iac/${TF_ROOT}\` (${TARGET_ENVIRONMENT}) applied" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 cd "${REPO_ROOT}"
 [ -z "${TARGET_DEPLOYMENT}" ] || node "${DEPLOYCTL}/src/playground/bootstrap_database.ts" "${TARGET}"

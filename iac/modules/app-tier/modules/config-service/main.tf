@@ -133,7 +133,7 @@ resource "aws_cloudfront_distribution" "this" {
 data "aws_iam_policy_document" "bucket" {
   statement {
     actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.this.arn}/*"]
+    resources = ["${aws_s3_bucket.this.arn}/${var.public_object_prefix}*"]
     principals {
       type        = "Service"
       identifiers = ["cloudfront.amazonaws.com"]

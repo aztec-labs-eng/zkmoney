@@ -9,11 +9,12 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/deploy_common.sh"
 source "${DEPLOYCTL}/bash/lib/infra_common.sh"
 
-target="" pr=""
+target="" pr="" plan_dir=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
     --pr) pr="${2:?--pr needs a value}"; shift 2 ;;
+    --plan-dir) plan_dir="${2:?--plan-dir needs a value}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -28,10 +29,11 @@ init_terraform_root
 heading="Terraform plan — \`iac/${TF_ROOT}\` (${TARGET_ENVIRONMENT})"
 
 if [ -z "${pr}" ]; then
-  terraform plan -input=false -lock-timeout=120s ${TF_ENV_ARGS[@]+"${TF_ENV_ARGS[@]}"} -out="${TF_DATA_DIR}/tfplan"
-  terraform show -no-color "${TF_DATA_DIR}/tfplan" > "${TF_DATA_DIR}/plan.txt"
+  plan_dir="${plan_dir:-${TF_DATA_DIR}}"
+  terraform plan -input=false -lock-timeout=120s ${TF_ENV_ARGS[@]+"${TF_ENV_ARGS[@]}"} -out="${plan_dir}/tfplan"
+  terraform show -no-color "${plan_dir}/tfplan" > "${plan_dir}/plan.txt"
   "${DEPLOYCTL}/bash/infra/summarize_terraform_plan.sh" "${heading}" \
-    "${TF_DATA_DIR}/tfplan" "${TF_DATA_DIR}/plan.txt" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+    "${plan_dir}/tfplan" "${plan_dir}/plan.txt" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
   exit 0
 fi
 

@@ -21,6 +21,7 @@ import {
   redactInfuraKeys,
   startGateway,
 } from './gateway.js';
+import { MemoryRateLimiter } from './memory_rate_limiter.js';
 import type { RateLimiter } from './rate_limiter.js';
 import type { ResolverStore } from './resolver_store.js';
 
@@ -415,6 +416,34 @@ describe('gateway HTTP round-trip', () => {
         headers: { 'x-forwarded-for': '6.6.6.6' },
       });
       expect(t.limiterCalls.map(c => c.ip)).toEqual(['203.0.113.7', '2001:db8::1', '127.0.0.1']);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('shares the local bucket between CCIP GET and POST from one viewer, not between viewers', async () => {
+    const limiter = new MemoryRateLimiter(1, () => 0);
+    const t = await startStubbedGateway({
+      mode: 'local',
+      proxyKind: 'cloudfront',
+      allow: (ip, nameHash) => limiter.allow(ip, nameHash),
+    });
+    const headers = (viewer: string, forwarded: string) => ({
+      'cloudfront-viewer-address': viewer,
+      'x-forwarded-for': forwarded,
+    });
+    const getUrl = `${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`;
+    try {
+      const first = await fetch(getUrl, { headers: headers('203.0.113.7:1000', '130.176.0.10') });
+      expect(first.status).toBe(200);
+      const sameViewer = await fetch(t.url, {
+        method: 'POST',
+        headers: { ...headers('203.0.113.7:2000', '192.0.2.123'), 'content-type': 'application/json' },
+        body: JSON.stringify({ sender: SIPA_RESOLVER, data: resolveCallData() }),
+      });
+      expect(sameViewer.status).toBe(429);
+      const otherViewer = await fetch(getUrl, { headers: headers('203.0.113.8:1000', '130.176.0.10') });
+      expect(otherViewer.status).toBe(200);
     } finally {
       await t.gateway.close();
     }

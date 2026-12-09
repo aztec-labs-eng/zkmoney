@@ -20,3 +20,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "public_object_prefix" {
+  description = "Prefix of keys the distribution can read; empty keeps the entire bucket readable through the distribution."
+  type        = string
+  default     = ""
+}

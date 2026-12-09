@@ -55,7 +55,7 @@ else if (args[0] === "ssm" && args[1] === "get-parameter") {
     assert.equal(readFileSync(join(root, "ssm"), "utf8").trim().split("\n").length, 2)
     assert.doesNotMatch(readFileSync(join(root, "sql"), "utf8"), /zkmoney_api|zkmoney_reporting/)
     const staging = spawnSync("bash", [script], {
-      env: { ...env, TIER: "staging", TARGET_DEPLOYMENT: "" },
+      env: { ...env, TIER: "staging", TARGET_DEPLOYMENT: "", PLAYGROUND_RESOLVER_DATABASE: "true" },
       encoding: "utf8",
     })
     assert.equal(staging.status, 0, staging.stderr)
@@ -78,6 +78,29 @@ else if (args[0] === "ssm" && args[1] === "get-parameter") {
       }
     }
     assert.match(sql, /CREATE ROLE "zkmoney_reporting" NOLOGIN/)
+
+    for (const deployment of ["abcdefgh", "migr-b", "migr-b"]) {
+      const result = spawnSync("bash", [script], {
+        env: { ...env, TARGET_DEPLOYMENT: deployment, PLAYGROUND_RESOLVER_DATABASE: "true" },
+        encoding: "utf8",
+      })
+      assert.equal(result.status, 0, result.stderr)
+    }
+    const withResolver = readFileSync(join(root, "ssm"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    assert.deepEqual(withResolver.slice(0, 4), credentials)
+    const resolverDbs = withResolver.slice(4).map(({ name, value }) => [name, new URL(value)] as const)
+    assert.deepEqual(resolverDbs.map(([name]) => name), [
+      "/obsidion/plyg/deployments/abcdefgh/resolver-service/DATABASE_URL",
+      "/obsidion/plyg/deployments/migr-b/resolver-service/DATABASE_URL",
+    ])
+    assert.equal(new Set(resolverDbs.map(([, url]) => url.password)).size, 2)
+    const resolverSql = readFileSync(join(root, "sql"), "utf8")
+    for (const [, url] of resolverDbs) {
+      assert.equal(url.pathname, `/${url.username}`)
+      assert.equal(url.search, "")
+      assert.ok(resolverSql.includes(`REVOKE CONNECT ON DATABASE "${url.username}" FROM PUBLIC`))
+      assert.ok(resolverSql.includes(`GRANT CONNECT ON DATABASE "${url.username}" TO "${url.username}"`))
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

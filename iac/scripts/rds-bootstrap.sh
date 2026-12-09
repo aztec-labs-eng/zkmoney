@@ -58,7 +58,14 @@ SERVICES=(
   "zkmoney-api:zkmoney_api"
 )
 
-[ "$TIER" != playground ] || SERVICES=("account-service:account_service")
+if [ "$TIER" = playground ]; then
+  SERVICES=("account-service:account_service")
+  case "${PLAYGROUND_RESOLVER_DATABASE:-false}" in
+    true) SERVICES+=("resolver-service:resolver_service") ;;
+    false) ;;
+    *) echo "Invalid playground resolver database selection" >&2; exit 1 ;;
+  esac
+fi
 
 log() { echo "[bootstrap] $*" >&2; }
 
@@ -173,13 +180,16 @@ put_database_url_parameter() {
 
 playground_database_password() {
   local name="${TARGET_SSM_PREFIX}/$1/DATABASE_URL" existing err
+  local suffix="@${RDS_ENDPOINT}:${RDS_PORT}/${pg_name}"
+  # The resolver image supplies a CA bundle; no URL option should override it.
+  [ "$1" = resolver-service ] || suffix+="?sslmode=no-verify"
   err=$(mktemp)
   if existing=$(aws ssm get-parameter --region "$AWS_REGION" --name "$name" \
     --with-decryption --query Parameter.Value --output text 2>"$err"); then
     new_pass="${existing#postgresql://${pg_name}:}"
     new_pass="${new_pass%%@*}"
     [[ "$new_pass" =~ ^[0-9a-f]{64}$ ]] && \
-      [ "$existing" = "postgresql://${pg_name}:${new_pass}@${RDS_ENDPOINT}:${RDS_PORT}/${pg_name}?sslmode=no-verify" ] || \
+      [ "$existing" = "postgresql://${pg_name}:${new_pass}${suffix}" ] || \
       { rm -f "$err"; log "unexpected DATABASE_URL for ${pg_name}"; exit 1; }
   elif grep -q ParameterNotFound "$err"; then
     if role_exists "$pg_name"; then
@@ -188,8 +198,7 @@ playground_database_password() {
       exit 1
     fi
     new_pass=$(openssl rand -hex 32)
-    put_database_url_parameter "$1" \
-      "postgresql://${pg_name}:${new_pass}@${RDS_ENDPOINT}:${RDS_PORT}/${pg_name}?sslmode=no-verify"
+    put_database_url_parameter "$1" "postgresql://${pg_name}:${new_pass}${suffix}"
   else
     rm -f "$err"
     log "cannot read DATABASE_URL for ${pg_name}"

@@ -24,8 +24,8 @@ check_aws_account
 require_clean_worktree
 
 [ -z "${TARGET_DEPLOYMENT}" ] || node "${DEPLOYCTL}/src/playground/check_database.ts" "${TARGET}"
-if [ -z "${IMAGE_CONTEXT:-}" ]; then
+if [ -z "${IMAGE_CONTEXT:-}" ] && { [ -z "${TARGET_DEPLOYMENT}" ] || [ "${services}" != resolver-service ]; }; then
   IMAGE_CONTEXT="$("${DEPLOYCTL}/bash/backend/freeze_image_context.sh")"
   trap 'rm -rf "${IMAGE_CONTEXT}"' EXIT
 fi
-"${DEPLOYCTL}/bash/backend/build_service_images.sh" "${TARGET}" "$(git rev-parse HEAD)" "${IMAGE_CONTEXT}" "${services}"
+"${DEPLOYCTL}/bash/backend/build_service_images.sh" "${TARGET}" "$(git rev-parse HEAD)" "${IMAGE_CONTEXT:-}" "${services}"

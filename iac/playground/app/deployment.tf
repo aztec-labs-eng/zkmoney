@@ -49,7 +49,7 @@ module "app_tier" {
   zkmoney_api_autoscale                = { min = 1, max = 1, target_cpu = 60 }
   env                                  = "playground"
   deployment                           = var.deployment
-  foundation                           = jsondecode(nonsensitive(data.aws_ssm_parameter.foundation.value))
+  foundation                           = local.foundation
   dns_zone_name                        = "plyg.zk.money"
   service_domain_zone                  = local.domain
   service_domain_suffix                = local.domain

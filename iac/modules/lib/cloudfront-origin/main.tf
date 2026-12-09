@@ -114,6 +114,14 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
+  dynamic "custom_error_response" {
+    for_each = var.disable_error_caching ? toset([400, 403, 404, 405, 414, 416, 500, 501, 502, 503, 504]) : []
+    content {
+      error_code            = custom_error_response.value
+      error_caching_min_ttl = 0
+    }
+  }
+
   restrictions {
     geo_restriction { restriction_type = "none" }
   }

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto"
+import { createECDH, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 import type { ResolvedTarget } from "../target/resolve_target.ts"
 import type { Parameters } from "./playground_common.ts"
@@ -29,6 +29,10 @@ function generate(source: string): string {
 function seed(target: ResolvedTarget): void {
   const account = aws(target, "sts", "get-caller-identity", {}).Account
   if (account !== target.awsAccountId) throw new Error("AWS credentials belong to another account")
+  const resolver = JSON.parse(process.env.TF_VAR_playground_resolver || "null")
+  if (resolver !== null && (typeof resolver !== "object" || Array.isArray(resolver))) {
+    throw new Error("TF_VAR_playground_resolver must be a JSON object or null")
+  }
   const entries: Entry[] = JSON.parse(readFileSync(`${root}/iac/secrets/manifest.json`, "utf8")).entries
   const selected = entries.filter(
     (entry) =>
@@ -37,6 +41,12 @@ function seed(target: ResolvedTarget): void {
   )
   const defaults = parameters(target, "/obsidion/plyg/defaults/")
   const current = parameters(target, `${target.ssmPrefix}/`)
+  const resolverKeys = ["resolver-service/CIRCUIT_PRIVATE_KEY", "resolver-operator/OPERATOR_PRIVATE_KEY"]
+  if (resolver !== null && current["facts/services/resolver-service/url"]) {
+    for (const path of resolverKeys) {
+      if (current[path] === undefined) throw new Error(`Restore the missing playground resolver key: ${path}`)
+    }
+  }
   const overrides = Object.fromEntries(
     Object.entries(current)
       .filter(([path]) => path.startsWith("overrides/"))
@@ -121,6 +131,16 @@ function seed(target: ResolvedTarget): void {
     if (values[entry.path] === undefined && current[entry.path] !== undefined) {
       aws(target, "ssm", "delete-parameter", { Name: `${target.ssmPrefix}/${entry.path}` })
       console.log(`${entry.path}: removed absent optional setting`)
+    }
+  }
+  if (resolver !== null) {
+    // Neither key can come from a shared default or the normal override mechanism.
+    for (const path of resolverKeys) {
+      if (current[path] === undefined) {
+        const key = createECDH("secp256k1")
+        key.generateKeys()
+        put(target, path, `0x${key.getPrivateKey().toString("hex").padStart(64, "0")}`, false)
+      }
     }
   }
 }

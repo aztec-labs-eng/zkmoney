@@ -13,6 +13,9 @@ function database(target: ResolvedTarget): void {
     RDS_ENDPOINT: foundation.core.rds_endpoint,
     RDS_PORT: foundation.core.rds_port,
     RDS_MASTER_SECRET_ARN: foundation.core.rds_master_secret_arn,
+    PLAYGROUND_RESOLVER_DATABASE: Boolean(
+      parameter(target, `${target.ssmPrefix}/facts/services/resolver-service/url`),
+    ),
   }
   const quote = (value: unknown) => `'${String(value).replaceAll("'", "'\\''")}'`
   const commands = [

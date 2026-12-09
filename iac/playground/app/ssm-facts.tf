@@ -32,7 +32,11 @@ locals {
 }
 
 resource "aws_ssm_parameter" "fact" {
-  for_each = local.ssm_facts
+  for_each = merge(
+    local.ssm_facts,
+    local.resolver_enabled ? { "services/resolver-service/url" = local.resolver_public_url } : {},
+    local.resolver_serving ? { "services/resolver-service/runtime" = jsonencode(local.resolver_runtime_output) } : {},
+  )
 
   name  = "/obsidion/plyg/deployments/${var.deployment}/facts/${each.key}"
   type  = "String"

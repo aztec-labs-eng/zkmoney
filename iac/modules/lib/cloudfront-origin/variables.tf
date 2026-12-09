@@ -95,6 +95,12 @@ variable "cached_methods" {
   default = ["GET", "HEAD"]
 }
 
+variable "disable_error_caching" {
+  description = "Forward repeat requests to the origin even after an error response."
+  type        = bool
+  default     = false
+}
+
 variable "forward_query_string" {
   type    = bool
   default = true

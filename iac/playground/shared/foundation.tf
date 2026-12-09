@@ -52,15 +52,34 @@ resource "aws_vpc_security_group_ingress_rule" "bastion" {
 }
 locals {
   foundation = {
-    core                = module.core
-    ecr_url             = module.ecr.url
-    buildcache_url      = module.buildcache.url
-    bastion_instance_id = module.bastion.instance_id
+    core                     = module.core
+    ecr_url                  = module.ecr.url
+    buildcache_url           = module.buildcache.url
+    bastion_instance_id      = module.bastion.instance_id
+    edge_certificate_arn     = aws_acm_certificate_validation.edge.certificate_arn
+    manifest_bucket          = module.manifest.bucket_id
+    catalog_bucket           = module.manifest.bucket_id
+    manifest_origin          = "https://${local.manifest_host}"
+    manifest_distribution_id = module.manifest.distribution_id
+    etherplan = {
+      table_name  = aws_dynamodb_table.etherplan.name
+      bucket      = aws_s3_bucket.etherplan.bucket
+      kms_key_arn = aws_kms_key.etherplan.arn
+    }
   }
 }
 resource "aws_ssm_parameter" "foundation" {
   name  = "/obsidion/plyg/facts/foundation"
   type  = "String"
   value = jsonencode(local.foundation)
+
+  depends_on = [
+    aws_s3_bucket_policy.etherplan,
+    aws_s3_bucket_public_access_block.etherplan,
+    aws_s3_bucket_ownership_controls.etherplan,
+    aws_s3_bucket_server_side_encryption_configuration.etherplan,
+    aws_s3_bucket_versioning.etherplan,
+    module.manifest,
+  ]
 }
 output "foundation" { value = local.foundation }
