@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{card.meta.title}}</title>
+    <meta name="description" content="{{card.meta.description}}" />
+    <meta name="theme-color" content="#070707" />
+    <link rel="canonical" href="https://zk.money/card/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="zk.money" />
+    <meta property="og:title" content="{{card.meta.title}}" />
+    <meta property="og:description" content="{{card.meta.description}}" />
+    <meta property="og:url" content="https://zk.money/card/" />
+    <meta property="og:image" content="https://zk.money/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{card.meta.imageAlt}}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@zk_money" />
+    <meta name="twitter:title" content="{{card.meta.title}}" />
+    <meta name="twitter:description" content="{{card.meta.description}}" />
+    <meta name="twitter:image" content="https://zk.money/og.png" />
+    <meta name="twitter:image:alt" content="{{card.meta.imageAlt}}" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preload" href="/fonts/Sen-VariableFont.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="stylesheet" href="/src/card/card.css" />
+  </head>
+  <body class="card-page">
+    <a class="skip" href="#main">{{skip}}</a>
+
+    <header class="card-nav">
+      <div class="card-nav__inner">
+        <div class="card-nav__brand-group">
+          <a class="nav__brand" href="/" aria-label="{{card.nav.homeLabel}}">
+            <img src="/favicon.png" alt="" aria-hidden="true" width="28" height="28" />
+            <span>zk.money</span>
+          </a>
+          <span class="card-nav__pill">{{card.nav.badge}}</span>
+        </div>
+        <span class="status-pill">
+          <i class="status-pill__dot" aria-hidden="true"></i>
+          {{card.nav.status}}
+        </span>
+      </div>
+    </header>
+
+    <main id="main" class="card-body">
+      <section class="card-hero">
+        <div class="wrap card-hero__grid">
+          <div class="card-hero__primary">
+            <h1 class="card-hero__title">
+              {{card.hero.title}}<br /><span class="card-hero__title-accent"
+                >{{card.hero.titleEnd}}</span
+              >
+            </h1>
+            <p class="card-hero__lede">{{card.hero.lede}}</p>
+
+            <div class="waitlist-box">
+              <form
+                class="waitlist-form"
+                data-waitlist-form
+                data-err-email-required="{{card.form.errors.emailRequired}}"
+                data-err-email-invalid="{{card.form.errors.emailInvalid}}"
+                data-err-region-required="{{card.form.errors.regionRequired}}"
+                novalidate
+              >
+                <div class="waitlist-field">
+                  <label class="waitlist-label" for="waitlist-email"
+                    >{{card.form.emailLabel}}</label
+                  >
+                  <div class="waitlist-input-wrap">
+                    <input
+                      id="waitlist-email"
+                      class="waitlist-control"
+                      name="email"
+                      type="email"
+                      inputmode="email"
+                      autocomplete="email"
+                      placeholder="{{card.form.emailPlaceholder}}"
+                      maxlength="254"
+                      required
+                    />
+                    <span class="waitlist-valid-mark" data-email-valid aria-hidden="true" hidden>
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                        <path
+                          d="M3.5 8.5L6.5 11.5L12.5 5"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="waitlist-field">
+                  <label class="waitlist-label" for="waitlist-region"
+                    >{{card.form.regionLabel}}</label
+                  >
+                  <div class="waitlist-select-wrap">
+                    <select id="waitlist-region" class="waitlist-select" name="region" required>
+                      <option value="" disabled selected>{{card.form.regionPlaceholder}}</option>
+                      <option value="{{card.form.regions.eap}}">{{card.form.regions.eap}}</option>
+                      <option value="{{card.form.regions.eca}}">{{card.form.regions.eca}}</option>
+                      <option value="{{card.form.regions.lac}}">{{card.form.regions.lac}}</option>
+                      <option value="{{card.form.regions.menap}}">
+                        {{card.form.regions.menap}}
+                      </option>
+                      <option value="{{card.form.regions.na}}">{{card.form.regions.na}}</option>
+                      <option value="{{card.form.regions.sa}}">{{card.form.regions.sa}}</option>
+                      <option value="{{card.form.regions.ssa}}">{{card.form.regions.ssa}}</option>
+                    </select>
+                    <svg
+                      class="waitlist-select-chevron"
+                      aria-hidden="true"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                    >
+                      <path
+                        d="M4 6L8 10L12 6"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </div>
+                </div>
+
+                <p class="waitlist-error" role="alert" data-waitlist-error hidden></p>
+
+                <button
+                  class="btn btn--primary btn--block waitlist-submit"
+                  type="submit"
+                  data-submitting="{{card.form.submitting}}"
+                >
+                  <span>{{card.form.submit}}</span>
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                    <path
+                      d="M4.5 10H15.5M15.5 10L10.8 5.3M15.5 10L10.8 14.7"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
+
+                <p class="waitlist-legal">
+                  {{card.form.finePrintBefore}}<a href="/card/terms/">{{card.form.termsLink}}</a
+                  >{{card.form.finePrintMiddle}}<a href="/card/privacy/"
+                    >{{card.form.privacyLink}}</a
+                  >{{card.form.finePrintAfter}}
+                </p>
+              </form>
+
+              <div class="waitlist-done" role="status" aria-live="polite" data-waitlist-done hidden>
+                <span class="waitlist-done__check" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                    <path
+                      d="M4.5 10.5L8.2 14.2L15.5 6.5"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </span>
+                <h2 class="waitlist-done__title">{{card.form.done.title}}</h2>
+                <p class="waitlist-done__body">
+                  {{card.form.done.bodyBefore}}<strong
+                    class="waitlist-done__region"
+                    data-waitlist-done-region
+                  ></strong
+                  >{{card.form.done.bodyAfter}}
+                </p>
+
+                <div class="waitlist-done__actions">
+                  <button
+                    class="btn btn--ghost waitlist-share"
+                    type="button"
+                    data-waitlist-share
+                    data-copied-label="{{card.form.done.shareCopied}}"
+                  >
+                    {{card.form.done.shareBtn}}
+                  </button>
+                  <button class="waitlist-done__reset" type="button" data-waitlist-reset>
+                    {{card.form.done.reset}}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-showcase" data-vault>
+            <div class="metal-card-scene" role="img" aria-label="{{card.showcase.cardLabel}}">
+              <div class="metal-card" aria-hidden="true">
+                <span class="metal-card__sheen"></span>
+                <div class="metal-card__top">
+                  <span class="metal-card__brand">
+                    <img src="/favicon.png" alt="" aria-hidden="true" width="26" height="26" />
+                    <span>{{card.showcase.brand}}</span>
+                  </span>
+                  <svg
+                    class="metal-card__wave"
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                  >
+                    <path
+                      d="M8.5 15.5C10.2 13.6 10.2 10.4 8.5 8.5M12 18C15 14.7 15 9.3 12 6M15.5 20.5C19.8 15.8 19.8 8.2 15.5 3.5"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </div>
+                <div class="metal-card__mid">
+                  <svg
+                    class="metal-card__chip"
+                    width="44"
+                    height="32"
+                    viewBox="0 0 46 34"
+                    fill="none"
+                  >
+                    <rect
+                      x="0.75"
+                      y="0.75"
+                      width="44.5"
+                      height="32.5"
+                      rx="6.25"
+                      fill="url(#chip-fill)"
+                      stroke="rgba(255,255,255,0.34)"
+                      stroke-width="1.1"
+                    />
+                    <path
+                      d="M1 12H45M1 22H45M16 1V33M30 1V33"
+                      stroke="rgba(10,10,16,0.38)"
+                      stroke-width="1.1"
+                    />
+                    <defs>
+                      <linearGradient
+                        id="chip-fill"
+                        x1="0"
+                        y1="0"
+                        x2="46"
+                        y2="34"
+                        gradientUnits="userSpaceOnUse"
+                      >
+                        <stop stop-color="#E7E9F7" stop-opacity="0.46" />
+                        <stop offset="0.5" stop-color="#B8BEDB" stop-opacity="0.2" />
+                        <stop offset="1" stop-color="#F5F6FF" stop-opacity="0.38" />
+                      </linearGradient>
+                    </defs>
+                  </svg>
+                </div>
+                <div class="metal-card__bottom">
+                  <span class="metal-card__number">{{card.showcase.lastFour}}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="spend-feed">
+              <div class="spend-feed__bar">
+                <div
+                  class="vault__switch spend-feed__switch"
+                  role="group"
+                  aria-label="{{card.showcase.switchLabel}}"
+                >
+                  <button type="button" aria-pressed="true" data-view="mine">
+                    <i></i>{{card.showcase.mine}}
+                  </button>
+                  <button type="button" aria-pressed="false" data-view="public">
+                    <i></i>{{card.showcase.public}}
+                  </button>
+                </div>
+              </div>
+
+              <div class="spend-feed__card" aria-hidden="true">
+                <div class="spend-feed__head">
+                  <span class="spend-feed__acct">{{card.showcase.balanceLabel}}</span>
+                  <span class="spend-feed__balance" data-scramble
+                    >{{card.showcase.balanceValue}}</span
+                  >
+                </div>
+
+                <ul class="vault__rows spend-feed__rows">
+                  <li>
+                    <span class="vault__av" style="--av: #6f2dbd"
+                      >{{card.showcase.rows.espresso.glyph}}</span
+                    >
+                    <span class="vault__who">
+                      <b data-scramble>{{card.showcase.rows.espresso.merchant}}</b>
+                      <small data-scramble>{{card.showcase.rows.espresso.detail}}</small>
+                    </span>
+                    <span class="vault__amt" data-scramble
+                      >{{card.showcase.rows.espresso.amount}}</span
+                    >
+                  </li>
+                  <li>
+                    <span class="vault__av" style="--av: #1f6f8b"
+                      >{{card.showcase.rows.hotel.glyph}}</span
+                    >
+                    <span class="vault__who">
+                      <b data-scramble>{{card.showcase.rows.hotel.merchant}}</b>
+                      <small data-scramble>{{card.showcase.rows.hotel.detail}}</small>
+                    </span>
+                    <span class="vault__amt" data-scramble
+                      >{{card.showcase.rows.hotel.amount}}</span
+                    >
+                  </li>
+                  <li>
+                    <span class="vault__av" style="--av: #3a506b"
+                      >{{card.showcase.rows.dinner.glyph}}</span
+                    >
+                    <span class="vault__who">
+                      <b data-scramble>{{card.showcase.rows.dinner.merchant}}</b>
+                      <small data-scramble>{{card.showcase.rows.dinner.detail}}</small>
+                    </span>
+                    <span class="vault__amt" data-scramble
+                      >{{card.showcase.rows.dinner.amount}}</span
+                    >
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="perks-band" aria-labelledby="perks-heading">
+        <div class="wrap">
+          <h2 id="perks-heading" class="eyebrow perks-band__eyebrow">{{card.perks.eyebrow}}</h2>
+          <div class="perks-grid">
+            <article class="perk-card">
+              <h3 class="perk-card__title">{{card.perks.access.title}}</h3>
+              <p class="perk-card__body">{{card.perks.access.body}}</p>
+            </article>
+            <article class="perk-card">
+              <h3 class="perk-card__title">{{card.perks.terms.title}}</h3>
+              <p class="perk-card__body">{{card.perks.terms.body}}</p>
+            </article>
+            <article class="perk-card">
+              <h3 class="perk-card__title">{{card.perks.shape.title}}</h3>
+              <p class="perk-card__body">{{card.perks.shape.body}}</p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="card-footer">
+      <div class="card-footer__inner">
+        <span>{{card.footer.tagline}}</span>
+        <nav class="card-footer__links" aria-label="{{footer.label}}">
+          <a href="/">{{card.footer.backHome}}</a>
+          <a href="https://wallet.zk.money">{{card.footer.wallet}}</a>
+          <a href="https://docs.zk.money/docs">{{card.footer.docs}}</a>
+          <a href="/card/terms/">{{card.footer.cardTerms}}</a>
+          <a href="/card/privacy/">{{card.footer.cardPrivacy}}</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/card/main.ts"></script>
+  </body>
+</html>
