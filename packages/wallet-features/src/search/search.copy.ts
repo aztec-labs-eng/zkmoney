@@ -59,6 +59,17 @@ export default {
   yesterday: "yesterday",
   thisWeek: "this week",
   lastWeek: "last week",
+  thisMonth: "this month",
+  lastMonth: "last month",
+  /** The words before a date that name nothing: "in November", "on Dec 3". */
+  dateJoins: ["in", "on"],
+  /** The word between a day and its month: "3rd of December". */
+  of: "of",
+  /** The words that keep only the activity in a state: "failed last week". */
+  statuses: { sent: "sent", received: "received", pending: "pending", failed: "failed" },
+  /** The words before a figure that keep only larger amounts, or smaller: "over $100". */
+  above: ["over", "above", "more than"],
+  below: ["under", "below", "less than"],
   /** What may follow a day of the month: "25th". */
   ordinals: ["st", "nd", "rd", "th"],
   months: [

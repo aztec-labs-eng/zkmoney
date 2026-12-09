@@ -42,16 +42,17 @@ import {
 } from "@obsidion/mobile-ds"
 import { useCopy } from "../../hooks/useCopy"
 import { givenName, type Person } from "../../logic/contacts/contacts"
-import { rowView } from "../../logic/activity/activity"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
 import { afterScan, type ScanNext } from "../../logic/scan/scan"
 import { fill } from "../../logic/fill/fill"
 import { searchTokens } from "../../logic/receive/receive"
 import {
+  dateOrderOf,
   exampleL1WalletName,
   exampleTag,
   isPaste,
+  searchRow,
   settingsOffered,
 } from "../../logic/search/search"
 import {
@@ -94,6 +95,8 @@ const ROW = 3
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
 /** The most tokens a typed deposit offers. */
 const TOKENS_SHOWN = 5
+/** The phone's order for a numeric date's day and month, which the search reads "12/3" by. */
+const DATE_ORDER = dateOrderOf()
 
 interface Props {
   engine: EngineClient
@@ -175,9 +178,7 @@ export function UniversalSearch({
   const [from, setFrom] = useState<LayoutRectangle>()
   const typed = query.trim() !== ""
   const now = Date.now()
-  const shown = typed
-    ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
-    : []
+  const shown = typed ? activity.map(searchRow) : []
   const parsed = l1WalletNameAsWord(query, l1Wallets)
   // "withdraw 20 to etherfi" pays a saved wallet only. A send pays a tag, or a wallet it names.
   const withdrawal = /^\s*withdraw\s/i.test(query)
@@ -185,7 +186,9 @@ export function UniversalSearch({
     : undefined
   const found: SearchResults<EngineContact, (typeof shown)[number]> = withdrawal
     ? { intent: withdrawal, people: [], activity: [], actions: [], settings: [] }
-    : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now)
+    : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now, {
+        dateOrder: DATE_ORDER,
+      })
   const { intent } = found
   const pay = intent?.kind === "send" || intent?.kind === "request" ? intent : undefined
   const lookup = useTagLookup(

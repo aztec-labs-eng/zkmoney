@@ -15,6 +15,22 @@ export interface SearchActivity {
   label?: string
   /** The badge the row shows, where a front words it apart from `label`. */
   status?: string
+  /** The states a status word finds the row in, as `sent` and `pending` for a send on its way. */
+  states?: readonly SearchStatus[]
+}
+
+/** A state typed into the search, as "failed", which keeps only the activity in it. */
+export type SearchStatus = keyof typeof copy.statuses
+
+/**
+ * How a numeric date such as "12/3" reads: 12 March day first, 3 December month first. A date that
+ * starts with its year, as "2026-12-03", always reads year, month, day.
+ */
+export type DateOrder = "day-first" | "month-first"
+
+export interface SearchOptions {
+  /** The phone's order for numeric dates. Day first when absent, as the app writes its own dates. */
+  dateOrder?: DateOrder
 }
 
 export type SearchAction = keyof typeof copy.actions
@@ -75,6 +91,7 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   query: string,
   { people, activity }: { people: readonly P[]; activity: readonly A[] },
   now: number,
+  { dateOrder = "day-first" }: SearchOptions = {},
 ): SearchResults<P, A> {
   const q = fold(query).trim().replace(/\s+/g, " ")
   if (!q) return { people: [], activity: [], actions: [...START], settings: [] }
@@ -86,7 +103,7 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
     return {
       intent: deposit,
       people: [],
-      activity: matchActivity(activity, q, now),
+      activity: matchActivity(activity, q, now, dateOrder),
       actions: ["addMoney"],
       settings: [],
     }
@@ -96,7 +113,7 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
     return {
       intent,
       people: [],
-      activity: matchActivity(activity, q, now),
+      activity: matchActivity(activity, q, now, dateOrder),
       actions: [],
       settings: [],
     }
@@ -108,7 +125,7 @@ export function searchResults<P extends SearchPerson, A extends SearchActivity>(
   const settings = Object.keys(copy.settings) as SearchSetting[]
   return {
     people: matchPeople(people, q),
-    activity: matchActivity(activity, q, now),
+    activity: matchActivity(activity, q, now, dateOrder),
     actions: actions.filter((action) => answers(copy.actions[action], q)),
     settings: settings.filter((setting) => answers(copy.settings[setting], q)),
     ...(answers(copy.copyTag, q) && { copyTag: true as const }),
@@ -202,36 +219,138 @@ function answers({ title, keywords }: { title: string; keywords: readonly string
   )
 }
 
-/** Each word must match the row's words, its figure or its date; a week phrase bounds the date. */
-function matchActivity<A extends SearchActivity>(activity: readonly A[], q: string, now: number) {
+/** A test of one row, given the words it shows. */
+type Test = (row: SearchActivity, text: string) => boolean
+
+/** What a run of words means, and how many words it takes. One with no test waits for more. */
+interface Read {
+  length: number
+  test?: Test
+}
+
+/**
+ * Each word must match the row's words, its figure or its date. A phrase bounds the date ("last
+ * month") or the figure ("over $100"), a run of words names a day ("3rd of December"), and a status
+ * word keeps only the rows in its state.
+ */
+function matchActivity<A extends SearchActivity>(
+  activity: readonly A[],
+  q: string,
+  now: number,
+  order: DateOrder,
+) {
+  const tests = testsOf(q, now, order)
+  return activity
+    .filter((row) => {
+      const text = fold([row.title, row.note, row.label, row.status].join(" ")).replace(/@/g, "")
+      return tests.every((test) => test(row, text))
+    })
+    .slice(0, ACTIVITY_SHOWN)
+}
+
+function testsOf(q: string, now: number, order: DateOrder): Test[] {
   const weekStart = startOfWeek(now)
   const lastWeekStart = new Date(weekStart)
   lastWeekStart.setDate(lastWeekStart.getDate() - 7)
-  const ranges: [number, number][] = []
+  const today = new Date(now)
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).getTime()
+  const lastMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1).getTime()
+  const tests: Test[] = []
   let rest = q
   for (const [phrase, from, to] of [
     [copy.thisWeek, weekStart, Infinity],
     [copy.lastWeek, lastWeekStart.getTime(), weekStart],
+    [copy.thisMonth, monthStart, Infinity],
+    [copy.lastMonth, lastMonthStart, monthStart],
   ] as const) {
     if (!rest.includes(phrase)) continue
-    ranges.push([from, to])
+    tests.push(({ ts }) => ts >= from && ts < to)
     rest = rest.replace(phrase, " ")
   }
-  const words = rest
-    .split(" ")
-    .filter(Boolean)
-    .map((word) => word.replace(/^@/, ""))
-  return activity
-    .filter((row) => {
-      if (!ranges.every(([from, to]) => row.ts >= from && row.ts < to)) return false
-      const text = fold([row.title, row.note, row.label, row.status].join(" ")).replace(/@/g, "")
-      return words.every(
-        (word) =>
-          text.includes(word) || figureMatches(word, row.amount) || dateMatches(word, row.ts, now),
-      )
-    })
-    .slice(0, ACTIVITY_SHOWN)
+  const words = rest.split(" ").filter(Boolean)
+  for (let i = 0; i < words.length; ) {
+    const read = boundAt(words, i) ?? dateAt(words, i, order) ?? wordAt(words, i, now, order)
+    if (read.test) tests.push(read.test)
+    i += read.length
+  }
+  return tests
 }
+
+/** One word, or a join that ends the query and waits for its date: "3rd of". */
+function wordAt(words: readonly string[], i: number, now: number, order: DateOrder): Read {
+  const word = words[i]!
+  const joins: readonly string[] = [...copy.dateJoins, copy.of]
+  if (i === words.length - 1 && joins.includes(word)) return { length: 1 }
+  return { length: 1, test: wordTest(word, now, order) }
+}
+
+/**
+ * One word: the row's words hold it, its figure or its date matches it, or it names the row's state.
+ * A status word keeps only the rows in its state. Half typed, from 3 letters, it finds them too, so
+ * rows only ever drop out as the word is finished. Typed with its @, it is a tag, as "@pending".
+ */
+function wordTest(typed: string, now: number, order: DateOrder): Test {
+  const word = typed.replace(/^@/, "")
+  const statuses = (Object.keys(copy.statuses) as SearchStatus[]).filter(
+    (status) => word === typed && word.length >= 3 && copy.statuses[status].startsWith(word),
+  )
+  const whole = statuses.find((status) => copy.statuses[status] === word)
+  if (whole) return ({ states }) => states?.includes(whole) ?? false
+  return (row, text) =>
+    text.includes(word) ||
+    statuses.some((status) => row.states?.includes(status)) ||
+    figureMatches(word, row.amount) ||
+    dateMatches(word, row.ts, now, order)
+}
+
+/**
+ * A figure's bound, as "over $100" or "less than 20.50": strictly larger or smaller, so $100 is not
+ * over $100. Compared in cents, against rows that show dollars only. A comparator that ends the query
+ * waits for its figure.
+ */
+function boundAt(words: readonly string[], i: number): Read | undefined {
+  for (const [sign, phrases] of [
+    [1, copy.above],
+    [-1, copy.below],
+  ] as const) {
+    for (const phrase of phrases) {
+      const parts = phrase.split(" ")
+      const typed = words.slice(i, i + parts.length)
+      if (!typed.every((word, k) => word === parts[k])) continue
+      const after = words.slice(i + typed.length)
+      if (typed.length < parts.length || after.length === 0 || after.join(" ") === "$")
+        return { length: words.length - i }
+      const bound = centsOf(after[0]!)
+      if (bound === undefined) continue
+      return {
+        length: parts.length + 1,
+        test: ({ amount }) => {
+          const shown = shownCents(amount)
+          return shown !== undefined && (sign > 0 ? shown > bound : shown < bound)
+        },
+      }
+    }
+  }
+  return undefined
+}
+
+/** A typed figure in cents, as "$1,250.5". */
+function centsOf(typed: string): bigint | undefined {
+  const [, whole, part] = SEND_AMOUNT.exec(typed) ?? []
+  return whole === undefined ? undefined : toCents(whole, part?.slice(1) ?? "")
+}
+
+/**
+ * A row's dollar figure in cents, without its sign: "-$1,250.50" is 125050. Places past cents drop.
+ * A figure in a coin, as "0.12345 ETH", has none.
+ */
+function shownCents(shown: string): bigint | undefined {
+  const [, whole, part] = /\$(\d[\d,]*)(?:\.(\d+))?/.exec(shown) ?? []
+  return whole === undefined ? undefined : toCents(whole, part ?? "")
+}
+
+const toCents = (whole: string, part: string) =>
+  BigInt(whole.replace(/,/g, "")) * 100n + BigInt(part.padEnd(2, "0").slice(0, 2))
 
 /** "20" finds a row showing $20 or $20.xx; "20.5" finds $20.50. Compared as text, never as a float. */
 function figureMatches(word: string, shown: string): boolean {
@@ -244,8 +363,8 @@ function figureMatches(word: string, shown: string): boolean {
   return typedCents === undefined || cents.padEnd(2, "0") === typedCents.padEnd(2, "0")
 }
 
-/** A day name, a month, or a day of the month, with or without its ordinal ending. */
-function dateMatches(word: string, ts: number, now: number): boolean {
+/** A day name, a numeric date, a month, or a day of the month. */
+function dateMatches(word: string, ts: number, now: number, order: DateOrder): boolean {
   const day = new Date(ts)
   if (word === copy.today) return sameDay(day, new Date(now))
   if (word === copy.yesterday) {
@@ -253,18 +372,109 @@ function dateMatches(word: string, ts: number, now: number): boolean {
     yesterday.setDate(yesterday.getDate() - 1)
     return sameDay(day, yesterday)
   }
-  const named = monthOf(word)
-  if (named !== undefined) return day.getMonth() === named
-  const [, digits, ending] = /^(\d{1,2})([a-z]*)$/.exec(word) ?? []
-  // A half-typed ending, such as "25t", still matches.
-  const ordinal = copy.ordinals.some((end) => end.startsWith(ending ?? ""))
-  return digits !== undefined && ordinal && Number(digits) === day.getDate()
+  const date = numericDate(word, order) ?? { month: monthOf(word) }
+  if (date.month !== undefined) return onDate(ts, date)
+  const ofMonth = dayOf(word)
+  return ofMonth !== undefined && day.getDate() === ofMonth
 }
 
-function monthOf(word: string): number | undefined {
-  if (word.length < 3) return undefined
-  const index = copy.months.findIndex((name) => name.startsWith(word))
+/** A day, or a month, of some year or of one: what a typed date names. */
+interface DateParts {
+  year?: number | undefined
+  month?: number | undefined
+  day?: number | undefined
+}
+
+/**
+ * A date that takes more than one word, from word `i`: "Dec 3rd", "3rd of December 2026", "December
+ * 2026", "in November", "on 12/3". With no year, it names that day in any year.
+ */
+function dateAt(words: readonly string[], i: number, order: DateOrder): Read | undefined {
+  const joined = (copy.dateJoins as readonly string[]).includes(words[i]!)
+  const start = joined ? i + 1 : i
+  const numeric = numericDate(words[start], order)
+  const date = numeric ? { ...numeric, end: start + 1 } : namedDate(words, start)
+  // A lone word is read by `wordTest`, which also finds it in a row's words or figure.
+  if (!date || date.end - i < 2) return undefined
+  return { length: date.end - i, test: ({ ts }) => onDate(ts, date) }
+}
+
+/** A day before or after its month, and a year after both. */
+function namedDate(
+  words: readonly string[],
+  start: number,
+): (DateParts & { end: number }) | undefined {
+  let at = start
+  const take = <T>(read: (word: string | undefined) => T | undefined) => {
+    const value = read(words[at])
+    if (value !== undefined) at++
+    return value
+  }
+  let day = take(dayOf)
+  if (day !== undefined && words[at] === copy.of && monthOf(words[at + 1]) !== undefined) at++
+  const month = take(monthOf)
+  if (month === undefined) return day === undefined ? undefined : { day, end: at }
+  day ??= take(dayOf)
+  return { day, month, year: take(yearOf), end: at }
+}
+
+/**
+ * "12/3", "3/12/26", "3.12.2026" or "2026-12-03". Day and month read in `order`, or the other way
+ * when only that date can exist, as "25/12" month first. A two-digit year is this century's. Two
+ * parts joined by a point are a figure, as "12.3".
+ */
+function numericDate(word: string | undefined, order: DateOrder): DateParts | undefined {
+  const [, a = "", point, b = "", c] =
+    /^(\d{1,4})([/.-])(\d{1,2})(?:\2(\d{1,4}))?,?$/.exec(word ?? "") ?? []
+  if (point === "." && c === undefined) return undefined
+  if (a.length === 4) {
+    if (c !== undefined && c.length > 2) return undefined
+    return real(Number(a), Number(b) - 1, c === undefined ? undefined : Number(c))
+  }
+  if (a.length > 2) return undefined
+  if (c !== undefined && c.length !== 2 && c.length !== 4) return undefined
+  const year = c === undefined ? undefined : Number(c.length === 2 ? `20${c}` : c)
+  const dayFirst = real(year, Number(b) - 1, Number(a))
+  const monthFirst = real(year, Number(a) - 1, Number(b))
+  return order === "day-first" ? dayFirst ?? monthFirst : monthFirst ?? dayFirst
+}
+
+/** The date, if it can exist. With no year, a leap year's: 29 February can. */
+function real(year: number | undefined, month: number, day?: number): DateParts | undefined {
+  if (month < 0 || month > 11) return undefined
+  const days = new Date(year ?? 2000, month + 1, 0).getDate()
+  if (day !== undefined && (day < 1 || day > days)) return undefined
+  return { year, month, day }
+}
+
+function onDate(ts: number, { year, month, day }: DateParts): boolean {
+  const date = new Date(ts)
+  return (
+    (year === undefined || date.getFullYear() === year) &&
+    (month === undefined || date.getMonth() === month) &&
+    (day === undefined || date.getDate() === day)
+  )
+}
+
+/** A day of the month, with or without its ordinal ending: "3", "3rd", or "3r" while typed. */
+function dayOf(word: string | undefined): number | undefined {
+  const [, digits, ending = ""] = /^(\d{1,2})([a-z]*),?$/.exec(word ?? "") ?? []
+  const day = Number(digits)
+  const ordinal = copy.ordinals.some((end) => end.startsWith(ending))
+  return ordinal && day >= 1 && day <= 31 ? day : undefined
+}
+
+/** A month by its name or its first 3 letters or more: "dec", "Sept." */
+function monthOf(word: string | undefined): number | undefined {
+  const name = word?.replace(/[.,]$/, "") ?? ""
+  if (name.length < 3) return undefined
+  const index = copy.months.findIndex((month) => month.startsWith(name))
   return index === -1 ? undefined : index
+}
+
+function yearOf(word: string | undefined): number | undefined {
+  const [, year] = /^(\d{4}),?$/.exec(word ?? "") ?? []
+  return year === undefined ? undefined : Number(year)
 }
 
 /** Lowercase, with the curly quotes an iOS keyboard types made straight. */
