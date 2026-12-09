@@ -73,7 +73,14 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
+import { toRelayL1Operation } from "@obsidion/app-client/relay_calls.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
+import type { RelayOperationKind } from "../relay/relayQuote.js"
+import {
+  sponsoredRelayInteractions,
+  type SentRelayRequest,
+  type SponsoredRelay,
+} from "../relay/sponsoredRelay.js"
 
 /**
  * An unset pointer reads as the zero address rather than reverting. Deriving over it yields an
@@ -633,26 +640,24 @@ async function predictTypedSipa(
   return predictSIPA(publicClient, sipaFactory, deployArgs)
 }
 
+/** A SIPA to publish: who learns of it, and what sweeps it. */
+export type SipaSweepParams = SipaNotification & {
+  sipa: Address
+  deployed: boolean
+  sipaFactory: Address
+  intent: OxideSipaIntent
+  deployArgs: SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
+  intentData: Hex
+  proofs: Hex
+  chainId: bigint
+  routes: readonly SipaSweepRoute[]
+}
+
 /**
- * Publish a SIPA with one sweep operation per route, deploying it first when it has no code. A relayer never rewrites
- * an operation, so a token without a route is never swept.
+ * One sweep operation per route, deploying the SIPA first when it has no code. `relayer` is the address the SIPA
+ * pays its sweep tip to.
  */
-export function buildSipaSweepBroadcasts(
-  notifier: SipaNotifier,
-  broadcaster: SipaOperationBroadcaster,
-  params: SipaNotification & {
-    sipa: Address
-    deployed: boolean
-    sipaFactory: Address
-    intent: OxideSipaIntent
-    deployArgs: SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
-    intentData: Hex
-    proofs: Hex
-    operationExecutor: Address
-    chainId: bigint
-    routes: readonly SipaSweepRoute[]
-  },
-): ContractFunctionInteraction[] {
+function sipaSweepOperations(params: SipaSweepParams, relayer: Address): BroadcastL1Operation[] {
   const byToken = new Map<string, SipaSweepRoute>()
   for (const route of params.routes) {
     const known = byToken.get(route.token.toLowerCase())
@@ -667,38 +672,98 @@ export function buildSipaSweepBroadcasts(
   }
   const routes = [...byToken.values()]
   if (!routes.length) throw new Error("A SIPA broadcast needs at least one sweep route")
+  return routes.map(({ token, depositSubsidy }) => {
+    const sweep = {
+      sipa: params.sipa,
+      sweepArgs: {
+        token,
+        relayer,
+        intentData: params.intentData,
+        proofs: params.proofs,
+      },
+      depositSubsidy,
+      payoutToken: depositPayoutTokenFor(
+        params.chainId,
+        EthAddress.fromString(token),
+      ).toString() as Address,
+      condition: L1OperationCondition.balance(
+        EthAddress.fromString(token),
+        EthAddress.fromString(params.sipa),
+      ),
+    }
+    return params.deployed
+      ? buildSipaSweepOperation(sweep)
+      : buildSipaDeployAndSweepOperation({
+          ...sweep,
+          sipaFactory: params.sipaFactory,
+          deployArgs: isIntentDeployArgs(params.deployArgs)
+            ? { ...params.deployArgs, intent: params.intent }
+            : params.deployArgs,
+        })
+  })
+}
+
+/**
+ * Publish a SIPA with one sweep operation per route, deploying it first when it has no code. A relayer never rewrites
+ * an operation, so a token without a route is never swept.
+ */
+export function buildSipaSweepBroadcasts(
+  notifier: SipaNotifier,
+  broadcaster: SipaOperationBroadcaster,
+  params: SipaSweepParams & { operationExecutor: Address },
+): ContractFunctionInteraction[] {
   return buildSipaBroadcast(
     notifier,
     broadcaster,
     params,
-    routes.map(({ token, depositSubsidy }) => {
-      const sweep = {
-        sipa: params.sipa,
-        sweepArgs: {
-          token,
-          relayer: params.operationExecutor,
-          intentData: params.intentData,
-          proofs: params.proofs,
-        },
-        depositSubsidy,
-        payoutToken: depositPayoutTokenFor(
-          params.chainId,
-          EthAddress.fromString(token),
-        ).toString() as Address,
-        condition: L1OperationCondition.balance(
-          EthAddress.fromString(token),
-          EthAddress.fromString(params.sipa),
-        ),
-      }
-      return params.deployed
-        ? buildSipaSweepOperation(sweep)
-        : buildSipaDeployAndSweepOperation({
-            ...sweep,
-            sipaFactory: params.sipaFactory,
-            deployArgs: isIntentDeployArgs(params.deployArgs)
-              ? { ...params.deployArgs, intent: params.intent }
-              : params.deployArgs,
-          })
-    }),
+    sipaSweepOperations(params, params.operationExecutor),
   )
+}
+
+/** The relay sponsor that pays for a SIPA's sweeps, and where the SIPA sends its sweep tip. */
+export interface SipaSweepRelay extends SponsoredRelay {
+  /**
+   * The forwarding table's fee beneficiary. The relay vault pays the relayer, so the tip the SIPA takes off the
+   * balance joins the beneficiary's fee.
+   */
+  tipRecipient: Address
+}
+
+const SWEEP_KINDS: Partial<Record<OxideSipaIntent, RelayOperationKind>> = {
+  [OxideSipaIntent.Deposit]: "depositSweep",
+  [OxideSipaIntent.Registration]: "registrationSweep",
+  [OxideSipaIntent.AddPasskey]: "addPasskeySweep",
+}
+
+/**
+ * Publish a SIPA through the relay sponsor: the token's `SIPA` event to its recipient, `subscribe` when the payer
+ * holds no allowance, then one relay request per route. The calls ride one L2 tx.
+ *
+ * Each request calls the route's deposit subsidy, as a broadcast does, because the sponsor pays for a call by its
+ * target and every SIPA has its own address. The subsidy sweeps the SIPA, deploying it first when it has no code, and
+ * pays no subsidy to a caller that is not its operation executor. A request runs once a relayer sees it and reverts
+ * until the SIPA holds the route's token, so publish it when the funds are due within its deadline.
+ */
+export async function buildSipaSweepRelays(
+  notifier: SipaNotifier,
+  relay: SipaSweepRelay,
+  params: SipaSweepParams,
+): Promise<{ interactions: ContractFunctionInteraction[]; requests: SentRelayRequest[] }> {
+  if (/^0x0*$/i.test(relay.tipRecipient)) {
+    throw new Error("A relayed sweep needs a tip recipient that is not zero")
+  }
+  const { recipient, ...event } = params
+  const kind = SWEEP_KINDS[params.intent]
+  if (!kind) throw new Error(`No relayed sweep for SIPA intent ${params.intent}`)
+  const { interactions, requests } = await sponsoredRelayInteractions(
+    relay,
+    sipaSweepOperations(params, relay.tipRecipient).map((operation) => ({
+      operation: toRelayL1Operation(operation),
+      kind,
+    })),
+  )
+  return {
+    interactions: [notifySipaRecipient(notifier, recipient, event), ...interactions],
+    requests,
+  }
 }

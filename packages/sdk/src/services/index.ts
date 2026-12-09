@@ -52,6 +52,9 @@ export type {
   WithdrawalOptions,
 } from "./withdrawal/plainWithdrawal.js"
 export * from "./migration/metadataMigrationContext.js"
+export * from "./relay/relayQuote.js"
+export * from "./relay/sponsoredRelay.js"
+export * from "./relay/registerRelay.js"
 export * from "./token/depositReceipt.js"
 export * from "./migration/migrationDeposit.js"
 export * from "./migration/FrozenMetadataMigrationSource.js"
