@@ -41,6 +41,8 @@ const TARGETS = {
   },
   MigrationExecutor: { root: FOUNDRY_OUT, rel: 'MigrationExecutor.sol/MigrationExecutor.json' },
   MultiStepExecutor: { root: FOUNDRY_OUT, rel: 'MultiStepExecutor.sol/MultiStepExecutor.json' },
+  // The target of a relay request that finalizes a withdrawal; aztec-relay's executor calls it.
+  RelayWithdrawalAdapter: { root: FOUNDRY_OUT, rel: 'RelayWithdrawalAdapter.sol/RelayWithdrawalAdapter.json' },
   // The adapters that `MultiStepExecutor` steps call.
   MakerPsmAdapter: { root: FOUNDRY_OUT, rel: 'MakerPsmAdapter.sol/MakerPsmAdapter.json' },
   CurveAdapter: { root: FOUNDRY_OUT, rel: 'CurveAdapter.sol/CurveAdapter.json' },

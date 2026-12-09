@@ -18,6 +18,7 @@ export {
 } from './abis/StablecoinWithdrawalSubsidy.js';
 export { MigrationExecutorAbi, MigrationExecutorBytecode } from './abis/MigrationExecutor.js';
 export { MultiStepExecutorAbi, MultiStepExecutorBytecode } from './abis/MultiStepExecutor.js';
+export { RelayWithdrawalAdapterAbi, RelayWithdrawalAdapterBytecode } from './abis/RelayWithdrawalAdapter.js';
 export { MakerPsmAdapterAbi, MakerPsmAdapterBytecode } from './abis/MakerPsmAdapter.js';
 export { CurveAdapterAbi, CurveAdapterBytecode } from './abis/CurveAdapter.js';
 export { UniswapV3AdapterAbi, UniswapV3AdapterBytecode } from './abis/UniswapV3Adapter.js';
