@@ -85,12 +85,13 @@ export function bridgeInStart(
     chain,
     token,
     carried,
-    fixed,
+    lands,
   }: {
     chain?: number
     token?: string
     carried?: { amount: string; side: "from" | "to" }
-    fixed?: string
+    /** Where From starts when it is what lands: a request's amount, or a registration's least. */
+    lands?: string
   },
 ): BridgeInState {
   return {
@@ -98,8 +99,8 @@ export function bridgeInStart(
     chain,
     token,
     amount: {
-      text: fixed ?? carried?.amount ?? "",
-      side: fixed === undefined ? carried?.side ?? "from" : "from",
+      text: lands ?? carried?.amount ?? "",
+      side: lands === undefined ? carried?.side ?? "from" : "from",
       maxed: false,
     },
     repriced: false,

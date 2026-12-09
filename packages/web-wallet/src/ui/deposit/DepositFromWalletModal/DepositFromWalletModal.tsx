@@ -190,8 +190,17 @@ export function DepositFromWalletModal({
   const { page } = session
   const { config } = page
   const isSandbox = config.network === Network.SANDBOX
-  // The amount that lands, as typed or MAX; a typed From sets it instead.
-  const [typed, setTyped] = useState(fixedAmount ?? (initial?.side === "to" ? initial.amount : ""))
+  // A fixed amount was checked where it was set; otherwise at least one whole coin.
+  const one = parseUnits("1", token.decimals)
+  const floor = minimumToReceive ? parseUnits(minimumToReceive, token.decimals) : 0n
+  const minimumAtomic = fixedAmount ? 0n : floor > one ? floor : one
+  const minimum = formatUnits(minimumAtomic, token.decimals)
+  // The amount that lands, as typed or MAX; a typed From sets it instead. A target's starts at the
+  // least it takes, as its bridge-in does.
+  const [typed, setTyped] = useState(
+    fixedAmount ??
+      (initial ? (initial.side === "to" ? initial.amount : "") : minimumToReceive ? minimum : ""),
+  )
   // Set when the From field was typed: what lands follows from it.
   const [sentText, setSentText] = useState(
     fixedAmount === undefined && initial?.side === "from" ? initial.amount : undefined,
@@ -231,11 +240,6 @@ export function DepositFromWalletModal({
   const { verdict, cleared, rescreen } = useScreenedAddress(account)
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
 
-  // A fixed amount was checked where it was set; otherwise at least one whole coin.
-  const one = parseUnits("1", token.decimals)
-  const floor = minimumToReceive ? parseUnits(minimumToReceive, token.decimals) : 0n
-  const minimumAtomic = fixedAmount ? 0n : floor > one ? floor : one
-  const minimum = formatUnits(minimumAtomic, token.decimals)
   // ponytail: sandbox always mints from the token's open faucet, so any connected account can deposit.
   const ceiling = selectShortfall(s, balance) ?? balance
   const feeAtomic = fee != null ? parseUnits(fee, token.decimals) : undefined

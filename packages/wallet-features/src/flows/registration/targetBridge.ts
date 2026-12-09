@@ -1,6 +1,6 @@
 /**
- * What a bridge-in to the registration's address lands. A bridge lands an exact amount, so it sizes
- * to the ask itself, never to what is left of it.
+ * The least a bridge-in to the registration's address lands. A bridge lands an exact amount, so its
+ * least is the ask itself, never what is left of it.
  */
 import { formatUnits } from "viem"
 import { swappedFloor } from "@obsidion/front-core/headless"
@@ -19,12 +19,12 @@ export function targetHeldBack(target: Pick<DepositTarget, "address" | "ask" | "
 }
 
 /**
- * What a bridge-in to a target's address lands and the fee its sweep takes, both decimal in the
- * settlement coin's dollars, which every landing coin counts one to one. It lands the whole ask: the
- * sweep floors each coin on its own, and the coin a bridge lands need not be the one the address
- * holds. A landing that swaps into the settlement coin is judged on the least the swap may settle, so
- * it lands at least the floor that swap needs. The amount rounds up to the cent. Undefined until the
- * ask and fee are priced. `decimals` is the settlement coin's.
+ * The least a bridge-in to a target's address lands, and the fee its sweep takes, both decimal in
+ * the settlement coin's dollars, which every landing coin counts one to one. The least is the whole
+ * ask: the sweep floors each coin on its own, and the coin a bridge lands need not be the one the
+ * address holds. A landing that swaps into the settlement coin is judged on the least the swap may
+ * settle, so it lands at least the floor that swap needs. The amount rounds up to the cent.
+ * Undefined until the ask and fee are priced. `decimals` is the settlement coin's.
  */
 export function targetBridge(
   target: Pick<DepositTarget, "ask" | "fee" | "floor">,

@@ -691,7 +691,7 @@ function DepositScreenBody({
       ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
     )
   }
-  // A bridge-in to an owed registration's address lands its ask.
+  // A bridge-in to an owed registration's address lands at least its ask.
   const targetLanding = target && targetBridge(target, tokens.settlement.decimals)
   // It is offered once that is priced, to an address nothing holds back.
   const registrationBridge =
@@ -1014,7 +1014,7 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
-        fixedAmount={targetLanding?.amount}
+        minimumAmount={targetLanding?.amount}
         fee={targetLanding?.fee}
         carried={carried}
         onCarry={steps.carry}

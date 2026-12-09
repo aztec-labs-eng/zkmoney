@@ -264,9 +264,10 @@ export const isUnreachable = (e: unknown) =>
   )
 
 /**
- * What a bridge-in quotes for the typed amount. A request fixes what lands. Typed in From, the
- * amount leaves the wallet, fee included; typed in To, it reaches the private balance and the quote
- * asks for what must land for that. MAX sends the whole balance.
+ * What a bridge-in quotes for the typed amount. A request fixes what lands. With `least`, what
+ * lands is typed, and less than `least` is never quoted. Typed in From, the amount leaves the
+ * wallet, fee included; typed in To, it reaches the private balance and the quote asks for what
+ * must land for that. MAX sends the whole balance.
  *
  * A route that swaps on the origin chain quotes exact input only: Across delivers an exact output
  * of a swap through a message that pays part of the landing elsewhere. Typed in To, it sends what
@@ -277,6 +278,7 @@ export function bridgeSize({
   amount,
   side,
   fixedAmount,
+  least,
   maxed,
   balance,
   inDecimals,
@@ -288,6 +290,8 @@ export function bridgeSize({
   amount: string
   side: "from" | "to"
   fixedAmount?: string
+  /** The least that may land, in the landing coin's units, where the payer picks what lands. */
+  least?: bigint
   maxed: boolean
   balance?: bigint
   /** The origin token's decimals; unknown, nothing is quoted. */
@@ -300,9 +304,10 @@ export function bridgeSize({
   /** The quote a To typed on an origin-swap route converts through. */
   rate?: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">
 }) {
-  const toTyped = fixedAmount === undefined && side === "to"
-  const inLanding = fixedAmount !== undefined || toTyped
-  const exactOutput = fixedAmount !== undefined || (toTyped && !originSwap)
+  const lands = fixedAmount !== undefined || least !== undefined
+  const toTyped = !lands && side === "to"
+  const inLanding = lands || toTyped
+  const exactOutput = lands || (toTyped && !originSwap)
   const sendsAll = maxed && !inLanding && balance !== undefined
   const decimals = inLanding ? outDecimals : inDecimals
   const atomic =
@@ -310,6 +315,7 @@ export function bridgeSize({
       ? parseUnits(amount, decimals)
       : 0n
   const typed = sendsAll ? balance : atomic > 0n ? atomic : undefined
+  const below = least !== undefined && typed !== undefined && typed < least
   const output = toTyped && typed && needed ? needed(typed) : typed
   const input = !inLanding
     ? typed
@@ -321,7 +327,7 @@ export function bridgeSize({
     ? rateProbe(inDecimals, balance)
     : undefined
   const request =
-    !typed || inDecimals === undefined
+    !typed || below || inDecimals === undefined
       ? undefined
       : exactOutput
       ? output
@@ -330,7 +336,7 @@ export function bridgeSize({
       : input
       ? { inputAmount: input }
       : undefined
-  return { toTyped, exactOutput, sendsAll, decimals, typed, output, request }
+  return { toTyped, exactOutput, sendsAll, decimals, typed, output, request, below }
 }
 
 /**
