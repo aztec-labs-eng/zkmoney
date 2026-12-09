@@ -10,6 +10,7 @@ import { copy as days } from "../../../src/logic/time/time.copy.ts"
 import { rowTime } from "../../../src/logic/time/time.ts"
 import { copy } from "../../../src/logic/activity/activity.copy.ts"
 import {
+  activityGroups,
   ARRIVAL_SLACK_MS,
   arrivalsAfter,
   expiryLabel,
@@ -17,6 +18,7 @@ import {
   type RowView,
   groupByDay,
   matches,
+  openPaylink,
   returnsFromBackground,
   rowView,
   rowWhen,
@@ -345,6 +347,37 @@ test("the filters split sent from received, and pending from the rest", () => {
   assert.deepEqual(shown("Pending"), ["in"])
 })
 
+test("Failed holds what failed or reads as failed, and Savings the moves to and from Savings", () => {
+  const items: ActivityItem[] = [
+    { ...transfer("out", { tag: "bob" }, "failed"), id: "failed" },
+    {
+      ...at,
+      id: "expired",
+      direction: "out",
+      amount: "-$20.00",
+      kind: "paylink",
+      state: "success",
+      created: true,
+      label: "Expired",
+    },
+    { ...transfer("out", { tag: "bob" }), id: "sent" },
+    {
+      ...at,
+      id: "move",
+      direction: "out",
+      amount: "-$9.00",
+      kind: "savingsMove",
+      move: "in",
+      state: "moving",
+      savings: { title: "Savings", amount: "+$9.00" },
+    },
+  ]
+  const shown = (filter: Parameters<typeof matches>[1]) =>
+    items.filter((item) => matches(item, filter)).map(({ id }) => id)
+  assert.deepEqual(shown("Failed"), ["failed", "expired"])
+  assert.deepEqual(shown("Savings"), ["move"])
+})
+
 test("the open paylinks are the ones this account made that can still be claimed or taken back", () => {
   const paylink = (id: string, fields: Partial<Extract<ActivityItem, { kind: "paylink" }>>) =>
     ({
@@ -366,8 +399,44 @@ test("the open paylinks are the ones this account made that can still be claimed
     paylink("claimed by me", { created: false, direction: "in", url: "https://zk.money/p#w" }),
     transfer("out", { tag: "bob" }),
   ]
-  const open = items.filter((item) => matches(item, "Paylinks")).map(({ id }) => id)
+  const open = items.filter(openPaylink).map(({ id }) => id)
   assert.deepEqual(open, ["shared", "cancellable", "sending"])
+  const pending = items.filter((item) => matches(item, "Pending")).map(({ id }) => id)
+  assert.deepEqual(pending, ["shared", "cancellable", "sending"])
+})
+
+test("Pending lists the open paylinks first, in a group of their own, then money on its way by day", () => {
+  const now = new Date(2026, 2, 5, 12).getTime()
+  const older = new Date(2026, 2, 3, 9).getTime()
+  const items: ActivityItem[] = [
+    { ...transfer("in", { tag: "bob" }, "pending"), id: "receiving", ts: now - 1000 },
+    { ...transfer("out", { tag: "bob" }), id: "sent", ts: now - 2000 },
+    {
+      ...at,
+      id: "link",
+      ts: older,
+      direction: "out",
+      amount: "-$20.00",
+      kind: "paylink",
+      state: "success",
+      created: true,
+      url: "https://zk.money/paylink#x",
+    },
+  ]
+  const shown = (filter: Parameters<typeof matches>[1], limit: number) =>
+    activityGroups(items, filter, limit, now).map(([label, rows]) => [
+      label,
+      rows.map(({ id }) => id),
+    ])
+  assert.deepEqual(shown("Pending", 50), [
+    [copy.openPaylinks, ["link"]],
+    [days.today, ["receiving"]],
+  ])
+  assert.deepEqual(shown("Pending", 1), [[copy.openPaylinks, ["link"]]])
+  assert.deepEqual(shown("All", 50), [
+    [days.today, ["receiving", "sent"]],
+    [`3${days.suffixes[3]} ${days.months[2]}`, ["link"]],
+  ])
 })
 
 test("a sheet names a settled transfer as done and an unsettled one by its action", () => {

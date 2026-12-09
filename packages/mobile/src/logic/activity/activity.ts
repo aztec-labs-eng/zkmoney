@@ -30,23 +30,50 @@ export function groupByDay(
 }
 
 /**
- * The web wallet's Activity filters, and the open paylinks. An unpaid request moves no funds, so it
- * is neither way. A paylink this account made is open while whoever holds its link can claim it or
- * the account can take it back.
+ * The Activity page's filters. An unpaid request moves no funds, so it is neither way. Pending also
+ * holds the open paylinks. Failed is a row drawn as failed, such as an expired paylink or a deposit
+ * that needs recovery, or a transaction that failed, such as a withdrawal whose money came back.
  */
 export function matches(item: ActivityItem, filter: ActivityFilter): boolean {
   const unpaid = item.kind === "request" && !item.paid
   if (filter === "Sent") return item.direction === "out" && !unpaid
   if (filter === "Received") return item.direction === "in" && !unpaid
-  if (filter === "Pending") return item.pending
-  if (filter === "Paylinks")
-    return (
-      item.kind === "paylink" &&
-      item.created &&
-      item.state !== "failed" &&
-      (item.url !== undefined || item.cancellable === true)
-    )
+  if (filter === "Pending") return item.pending || openPaylink(item)
+  if (filter === "Failed")
+    return rowView(item).status?.tone === "failed" || ("state" in item && item.state === "failed")
+  if (filter === "Savings") return item.kind === "savingsMove"
   return true
+}
+
+/**
+ * Whether `item` is a paylink this account made that is still open: whoever holds its link can
+ * claim it, or the account can take it back.
+ */
+export function openPaylink(item: ActivityItem): boolean {
+  return (
+    item.kind === "paylink" &&
+    item.created &&
+    item.state !== "failed" &&
+    (item.url !== undefined || item.cancellable === true)
+  )
+}
+
+/**
+ * The Activity page's first `limit` rows for `filter`, under their labels: by day, except that
+ * Pending lists the open paylinks first, in a group of their own.
+ */
+export function activityGroups(
+  items: readonly ActivityItem[],
+  filter: ActivityFilter,
+  limit: number,
+  now: number,
+): [string, ActivityItem[]][] {
+  const shown = items.filter((item) => matches(item, filter))
+  if (filter !== "Pending") return groupByDay(shown.slice(0, limit), now)
+  const open = shown.filter(openPaylink).slice(0, limit)
+  const rest = shown.filter((item) => !openPaylink(item)).slice(0, limit - open.length)
+  const first: [string, ActivityItem[]][] = open.length > 0 ? [[copy.openPaylinks, open]] : []
+  return [...first, ...groupByDay(rest, now)]
 }
 
 export interface Badge {
