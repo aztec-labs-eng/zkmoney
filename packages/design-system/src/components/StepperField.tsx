@@ -40,25 +40,47 @@ export function StepperField({
       inputMode="decimal"
       trailing={
         <>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable zkm-stepper__step"
-            aria-label={decrementLabel}
+          <StepButton
+            icon="minus"
+            label={decrementLabel}
             disabled={atMinimum}
             onClick={onDecrement}
-          >
-            <Icon name="minus" size={20} />
-          </button>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable zkm-stepper__step"
-            aria-label={incrementLabel}
-            onClick={onIncrement}
-          >
-            <Icon name="plus" size={20} />
-          </button>
+          />
+          <StepButton icon="plus" label={incrementLabel} onClick={onIncrement} />
         </>
       }
     />
+  )
+}
+
+export interface StepButtonProps {
+  icon: "minus" | "plus"
+  /** The button's accessible name, as "More people". Unset, the circle only shows the glyph. */
+  label?: string
+  onClick?: () => void
+  disabled?: boolean
+}
+
+/**
+ * A stepper's round minus or plus, as the calculator's and Split a bill's count. With no `onClick`
+ * it is the same circle drawn for a row it leads, as "Add a name or @tag".
+ */
+export function StepButton({ icon, label, onClick, disabled = false }: StepButtonProps) {
+  if (!onClick)
+    return (
+      <span className="zkm-stepper__step" aria-hidden>
+        <Icon name={icon} size={20} />
+      </span>
+    )
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable zkm-stepper__step"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon name={icon} size={20} />
+    </button>
   )
 }

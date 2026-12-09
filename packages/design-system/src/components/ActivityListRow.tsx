@@ -24,6 +24,8 @@ export interface ActivityListRowProps {
   timestamp: string
   /** Signed amount string; a "+" prefix renders green. */
   amount: string
+  /** The amount is words, as a request link's "Any amount": smaller, in the secondary color. */
+  amountMuted?: boolean
   /** Status label under the amount; `STATUS_STYLE` gives its badge. */
   statusLabel?: StatusLabel
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
@@ -107,6 +109,7 @@ export function ActivityListRow({
   counterpartyBadge,
   timestamp,
   amount,
+  amountMuted = false,
   statusLabel,
   avatar,
   avatarIcon,
@@ -149,8 +152,12 @@ export function ActivityListRow({
       </div>
       <div className="zkm-activity-row__right">
         <span
-          className="zkm-activity-row__amount"
-          style={credit ? { color: "var(--accent-green)" } : undefined}
+          className={
+            amountMuted
+              ? "zkm-activity-row__amount zkm-activity-row__amount--muted"
+              : "zkm-activity-row__amount"
+          }
+          style={credit && !amountMuted ? { color: "var(--accent-green)" } : undefined}
         >
           {amount}
         </span>

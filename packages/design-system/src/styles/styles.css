@@ -63,6 +63,7 @@
   ); /* a card or field on a sheet, Figma 3294:25165 */
   --surface-sheet-pill: rgba(var(--ink-rgb), 0.08); /* a pill or chip on such a card */
   --surface-sheet-float: #27272b; /* --surface-sheet-pill over --surface-sheet, opaque: tips, popovers and toasts */
+  --surface-step: rgba(var(--ink-rgb), 0.08); /* a stepper's round minus and plus */
   /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
   --tile-out: #a8ccf4;
   --tile-out-bg: rgba(168, 204, 244, 0.14);
@@ -146,6 +147,8 @@
   /* ---- Gradients ---- */
   --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
   --gradient-check: linear-gradient(90deg, #6656eb 0%, #4a6be8 100%); /* Checkbox, Paper E2.S2 */
+  --link-from: #8986fe; /* a gradient link's lighter end, which its glyph takes */
+  --link-to: #6a8dff;
   --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%); /* titleTextGradient */
   --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%); /* iconGradient */
   --gradient-bg: linear-gradient(
@@ -340,6 +343,8 @@
   --text-label: #5f6b85;
 
   --gradient-title: linear-gradient(52deg, #1b1930 30.5%, #2d2a48 69.5%);
+  --link-from: #6656eb;
+  --link-to: #3d5fe0;
   --gradient-icon: linear-gradient(to top, #1b1930 0%, #4a4766 71.2%);
   --gradient-bg: linear-gradient(
     to top,
@@ -1224,6 +1229,11 @@ button.zkm-glass-circle:disabled {
   font-weight: 500;
   color: var(--text-primary);
 }
+.zkm-activity-row__amount--muted {
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 .zkm-activity-row__actions {
   display: flex;
   flex-wrap: wrap;
@@ -1815,6 +1825,10 @@ button.zkm-glass-circle:disabled {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-primary);
+}
+/* A form a page holds, as New request: its labels step back behind what is typed. */
+.zkm-secondary-page--form .zkm-field__label {
+  color: var(--text-secondary);
 }
 .zkm-field__box {
   display: flex;

@@ -15,6 +15,11 @@ managers work?".
   padding, as "Log in" in "Already have an account? Log in".
 - `href` makes it a link that opens in a new tab; without it, it is a button that calls `onClick`.
 - `disabled` sets it in the secondary text color.
+- `gradient` sets it in the link gradient, `--link-from` to `--link-to`, with its icons in
+  `--link-from`. Pointed at, the lighter end reaches further across. Only the actions of New request
+  and Split a bill take it, as "Split this amount with friends" and "Set custom amounts". A label
+  that is not a button, as a settings row's trailing "Edit", takes the `zkm-gradient-link` class,
+  and lifts when its row is pointed at.
 
 A filled or outlined control is a button, not a text link: use `PillButton` or
 `PrimaryGradientButton`.

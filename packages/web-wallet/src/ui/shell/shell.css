@@ -7157,13 +7157,11 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-request-form__currency {
   color: var(--text-secondary);
 }
+/* The fixed currency: plain words at the box's end, not a pill. */
 .ww-request-form__unit {
-  padding: var(--space-6) var(--space-12);
-  border-radius: var(--radius-full);
-  background: var(--surface-card);
-  font-size: var(--font-size-11);
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: var(--font-size-14);
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 /* A contact request with no amount shakes the amount. */
 .ww-request-form__amount[data-shake] {
@@ -7480,8 +7478,8 @@ details[open] .ww-withdraw__warning-chevron {
   }
 }
 
-/* The split and other-ways-to-pay pages' shared pieces: a blue text action, the link card's code
-   and words, and a request row's pill action. */
+/* The split and other-ways-to-pay pages' shared pieces: a text action in the link gradient, the
+   link card's code and words, and a request row's pill action. */
 .zkm-btn-reset.ww-receive__full {
   display: inline-flex;
   align-items: center;
@@ -7489,7 +7487,7 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--blue-400);
+  line-height: 16px;
 }
 .ww-request-anyone__code {
   display: flex;

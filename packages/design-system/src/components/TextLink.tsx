@@ -17,6 +17,8 @@ export interface TextLinkProps {
   size?: TextLinkSize
   /** Inside a sentence: the sentence's own size and line height, and no padding. */
   inline?: boolean
+  /** In the link gradient, as Split this amount with friends: `zkm-gradient-link`. */
+  gradient?: boolean
   disabled?: boolean
   ariaLabel?: string
   ariaDescribedBy?: string
@@ -33,6 +35,7 @@ export function TextLink({
   trailingIcon,
   size = 14,
   inline,
+  gradient,
   disabled,
   ariaLabel,
   ariaDescribedBy,
@@ -42,6 +45,7 @@ export function TextLink({
   const classes = [
     "zkm-btn-reset zkm-text-link",
     inline ? "zkm-text-link--inline" : "zkm-text-link--" + size,
+    gradient && "zkm-gradient-link",
     className,
   ]
     .filter(Boolean)

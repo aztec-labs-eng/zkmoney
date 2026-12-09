@@ -292,6 +292,7 @@ export function useRequestRow(item: Of<"request">) {
         ? copy.status.paymentDetected
         : copy.status.unpaid,
     amount: requestAmountText(item.amount, role === "incoming" ? "-" : "+", link),
+    anyAmount: link && item.amount.atomic === 0n,
   }
 }
 
@@ -304,13 +305,14 @@ function RequestRow({
   compact: boolean
   now: number
 }) {
-  const { open, actions, link, tag, counterparty, status, amount } = useRequestRow(item)
+  const { open, actions, link, tag, counterparty, status, amount, anyAmount } = useRequestRow(item)
   return (
     <ActivityListRow
       counterparty={counterparty}
       counterpartyBadge={link ? undefined : copy.badge.requested}
       timestamp={rowTimestamp(item.ts, now)}
       amount={amount}
+      amountMuted={anyAmount}
       statusLabel={status}
       avatarIcon={link ? "link" : undefined}
       avatar={
@@ -638,6 +640,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
           counterparty={copy.counterparty.requestLink}
           timestamp={rowTimestamp(item.ts, today)}
           amount={requestAmountText(item.amount, "+", true)}
+          amountMuted={item.amount.atomic === 0n}
           statusLabel={copy.status.paid}
           avatarIcon="link"
           onClick={() => host.open({ kind: "requestLink", id: item.id })}

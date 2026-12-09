@@ -69,8 +69,7 @@
   border-radius: 12px;
   text-align: left;
 }
-.row:hover,
-.row[aria-selected="true"] {
+.row:hover {
   background: var(--surface-sheet-card);
 }
 .row:disabled {

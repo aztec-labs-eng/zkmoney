@@ -12,6 +12,8 @@ export interface PrimaryGradientButtonProps {
   buttonStyle?: "gradient" | "secondary" | "dark" | "danger" | "plain"
   /** Leading icon name (e.g. "share", "file-copy"). */
   leadingIcon?: string
+  /** The leading icon's size in px, where it is a glyph rather than an arrow, as Share's 20. */
+  leadingIconSize?: number
   /** Trailing icon name (e.g. "arrow-right"). */
   trailingIcon?: string
   isLoading?: boolean
@@ -57,6 +59,7 @@ export function PrimaryGradientButton({
   title,
   buttonStyle = "gradient",
   leadingIcon,
+  leadingIconSize,
   trailingIcon,
   isLoading = false,
   isDisabled = false,
@@ -69,7 +72,7 @@ export function PrimaryGradientButton({
   const [leadingSize, trailingSize] = buttonStyle === "secondary" ? [14, 14] : [24, 18]
   const label = (
     <span className="zkm-primary-btn__label" style={isLoading ? { opacity: 0 } : undefined}>
-      {leadingIcon && <Icon name={leadingIcon} size={leadingSize} />}
+      {leadingIcon && <Icon name={leadingIcon} size={leadingIconSize ?? leadingSize} />}
       {title}
       {trailingIcon && <Icon name={trailingIcon} size={trailingSize} />}
     </span>

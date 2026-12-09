@@ -8,7 +8,7 @@ import {
   IconCircle,
   PrimaryGradientButton,
   SettingsRow,
-  TopNavIconButton,
+  StepButton,
   avatarColors,
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
@@ -179,7 +179,7 @@ export function SplitFormScreen() {
       : { title: copy.openPlace, line: copy.openPlaceNote }
 
   const avatar = (title: string, tag?: string) => (
-    <GradientInitialAvatar name={title} colors={tag ? avatarColors(tag) : undefined} size={40} />
+    <GradientInitialAvatar name={title} colors={tag ? avatarColors(tag) : undefined} size={32} />
   )
 
   const amountField = (value: string, label: string, set: (value: string) => void) => (
@@ -203,7 +203,13 @@ export function SplitFormScreen() {
     return (
       <div key={i} className={styles.person}>
         <SettingsRow
-          leading={"open" in payer ? <IconCircle name="link" /> : avatar(title, tag)}
+          leading={
+            "open" in payer ? (
+              <IconCircle name="link" size={32} glyphSize={16} />
+            ) : (
+              avatar(title, tag)
+            )
+          }
           label={title}
           labelSize={15}
           description={line}
@@ -249,7 +255,7 @@ export function SplitFormScreen() {
   const addButton = (entry: string) => (
     <button
       type="button"
-      className="zkm-btn-reset zkm-pressable ww-activity__chip"
+      className={`zkm-btn-reset zkm-pressable ${styles.addChip}`}
       disabled={s.checking !== undefined}
       onClick={() => void add(entry)}
     >
@@ -270,7 +276,7 @@ export function SplitFormScreen() {
   const addRow = (
     <>
       <div className={styles.add} data-full={full || undefined}>
-        <IconCircle name="plus" />
+        <StepButton icon="plus" />
         <input
           className={styles.addInput}
           aria-label={copy.addPlaceholder}
@@ -288,14 +294,20 @@ export function SplitFormScreen() {
           {suggestions.map((tag) => {
             const title = taggedPayerName(tag, contacts)
             return (
-              <SettingsRow
+              <button
                 key={tag}
-                leading={avatar(title, tag)}
-                label={title}
-                labelSize={15}
-                description={fmt(copy.tag, { tag })}
-                trailing={addButton(`@${tag}`)}
-              />
+                type="button"
+                className={`zkm-btn-reset ${styles.suggestion}`}
+                disabled={s.checking !== undefined}
+                onClick={() => void add(`@${tag}`)}
+              >
+                {avatar(title, tag)}
+                <span className={styles.who}>
+                  <b>{title}</b>
+                  <small>{fmt(copy.tag, { tag })}</small>
+                </span>
+                <span className={styles.addChip}>{copy.add}</span>
+              </button>
             )
           })}
         </div>
@@ -310,22 +322,28 @@ export function SplitFormScreen() {
 
   const custom = s.custom ? (
     <>
-      <div className={styles.summary}>
-        <span className="zkm-field__label">{copy.whoPaysCustom}</span>
-        <button type="button" className="zkm-btn-reset ww-receive__full" onClick={flow.even}>
-          {copy.splitEvenly}
-        </button>
-      </div>
-      <div className="ww-contacts__group">
-        <SettingsRow
-          leading={avatar(ownTag ?? copy.you, ownTag)}
-          label={copy.you}
-          labelSize={15}
-          description={copy.yourShare}
-          trailing={amountField(s.mine, copy.yourShare, flow.setMine)}
-        />
-        {s.places.map((_, i) => person(i))}
-        {addRow}
+      <div className="zkm-field">
+        <div className={styles.summary}>
+          <span className="zkm-field__label">{copy.whoPaysCustom}</span>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-gradient-link ww-receive__full"
+            onClick={flow.even}
+          >
+            {copy.splitEvenly}
+          </button>
+        </div>
+        <div className="ww-contacts__group">
+          <SettingsRow
+            leading={avatar(ownTag ?? copy.you, ownTag)}
+            label={copy.you}
+            labelSize={15}
+            description={copy.yourShare}
+            trailing={amountField(s.mine, copy.yourShare, flow.setMine)}
+          />
+          {s.places.map((_, i) => person(i))}
+          {addRow}
+        </div>
       </div>
       {view.total !== undefined && view.left !== undefined && (
         <span className={styles.note}>
@@ -348,37 +366,34 @@ export function SplitFormScreen() {
           <span className={styles.count}>
             {fmt(copy.peopleCount, { count: s.places.length + 1 })}
           </span>
-          <TopNavIconButton icon="minus" ariaLabel={copy.fewer} onClick={flow.fewer} />
-          <TopNavIconButton
-            icon="plus"
-            ariaLabel={copy.more}
-            onClick={flow.more}
-            disabled={atLimit(s)}
-          />
+          <StepButton icon="minus" label={copy.fewer} onClick={flow.fewer} />
+          <StepButton icon="plus" label={copy.more} onClick={flow.more} disabled={atLimit(s)} />
         </span>
+        <div className={styles.summary}>
+          <span className={styles.note}>
+            {view.each !== undefined &&
+              view.back !== undefined &&
+              fmtNodes(copy.eachPays, {
+                each: <b>{usd(view.each)}</b>,
+                back: <b className={styles.back}>{usd(view.back)}</b>,
+              })}
+          </span>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-gradient-link ww-receive__full"
+            disabled={!view.ready}
+            onClick={flow.custom}
+          >
+            {copy.setCustom}
+          </button>
+        </div>
       </div>
-      <div className={styles.summary}>
-        <span className={styles.note}>
-          {view.each !== undefined &&
-            view.back !== undefined &&
-            fmtNodes(copy.eachPays, {
-              each: <b>{usd(view.each)}</b>,
-              back: <b className={styles.back}>{usd(view.back)}</b>,
-            })}
-        </span>
-        <button
-          type="button"
-          className="zkm-btn-reset ww-receive__full"
-          disabled={!view.ready}
-          onClick={flow.custom}
-        >
-          {copy.setCustom}
-        </button>
-      </div>
-      <span className="zkm-field__label">{copy.whoPays}</span>
-      <div className="ww-contacts__group">
-        {s.places.flatMap((place, i) => ("open" in place.payer ? [] : [person(i)]))}
-        {addRow}
+      <div className="zkm-field">
+        <span className="zkm-field__label">{copy.whoPays}</span>
+        <div className="ww-contacts__group">
+          {s.places.flatMap((place, i) => ("open" in place.payer ? [] : [person(i)]))}
+          {addRow}
+        </div>
       </div>
       <span className={styles.note}>{copy.footnote}</span>
     </>

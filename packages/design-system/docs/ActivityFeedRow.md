@@ -15,8 +15,9 @@ spinner and stays still under reduced motion), `failed` once it failed, and `wai
 while it waits on the user; give it a `badgeLabel` so a screen reader hears the state.
 
 `amountTone` colors the figure: `in` green for funds arriving, `out` primary (also for an unsigned
-figure, such as a vault move's), `muted` while in progress, and `failed` struck through in the
-secondary color.
+figure, such as a vault move's), `muted` while in progress, `failed` struck through in the secondary
+color, and `words` smaller in the secondary color for an amount that is words, as a request link's
+"Any amount".
 
 A row that needs the user, such as a withdrawal to finalize, takes `actions` under it, styled as
 `ActivityListRow`'s. On a desktop, pass the actions as `trailingActions` instead: small capsules

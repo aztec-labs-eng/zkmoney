@@ -209,7 +209,7 @@
   width: 40px;
   height: 40px;
   border-radius: var(--radius-full);
-  background: var(--surface-segment-selected);
+  background: var(--surface-step);
   color: var(--text-primary);
 }
 .zkm-stepper__step:disabled {

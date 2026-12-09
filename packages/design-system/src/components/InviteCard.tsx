@@ -59,7 +59,7 @@ export function InviteCard({
           onClick={onShare}
         >
           {shareLabel}
-          <Icon name="share-box" size={16} />
+          <Icon name="share" size={16} />
         </button>
       </div>
     </section>

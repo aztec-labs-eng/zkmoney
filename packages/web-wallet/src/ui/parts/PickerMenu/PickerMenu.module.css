@@ -25,7 +25,6 @@
   padding: 12px 15px;
   border-radius: 0;
 }
-.menu [role="option"]:hover,
-.menu [role="option"][aria-selected="true"] {
+.menu [role="option"]:hover {
   background: rgba(var(--ink-rgb), 0.05);
 }

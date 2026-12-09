@@ -13,3 +13,7 @@ the caller parses it, steps it on `onDecrement` and `onIncrement`, and may refor
 
 Use it for a figure a person nudges up and down to explore, not for an amount they will move: that
 is `TransferAmountCard` or the flow's own amount input.
+
+`StepButton` is one of those round buttons on its own, at 8% ink, for a count stepped elsewhere, as
+Split a bill's "How many people". Without `onClick` it draws the same circle as a row's leading
+glyph, as the plus beside "Add a name or @tag".

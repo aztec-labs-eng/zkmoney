@@ -14,6 +14,7 @@
 }
 .stepper {
   gap: var(--space-8);
+  padding-right: var(--space-4);
 }
 .count {
   flex: 1;
@@ -90,5 +91,52 @@
 .suggestions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-4);
+}
+.suggestions > :global(.ww-contacts__label) {
+  padding: 4px 8px 2px;
+}
+/* A contact to add: the whole row adds them. It sits inside the card's edge, so its fill leaves a
+   margin round it, as a submenu's would. */
+:global(.zkm-btn-reset).suggestion {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8);
+  border-radius: 10px;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+@media (hover: hover) {
+  :global(.zkm-btn-reset).suggestion:hover:not(:disabled) {
+    background-color: var(--surface-hover);
+  }
+}
+.who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.who b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--text-primary);
+}
+.who small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+.addChip {
+  flex: none;
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sheet-pill);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--text-primary);
 }

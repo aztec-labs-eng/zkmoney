@@ -1634,6 +1634,9 @@
 .zkm-search-field--lg .zkm-search-field__input::-webkit-search-cancel-button {
   display: none;
 }
+.zkm-search-field__input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
 .zkm-search-field__button {
   display: flex;
   flex: none;
@@ -3468,6 +3471,46 @@
   outline-offset: 1px;
 }
 
+/* ---- GradientLink ---- */
+/* A text action in the link gradient, its glyph in the lighter end. Pointed at, the lighter end
+   reaches further across. A row that holds one lifts it too. */
+@property --zkm-link-reach {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+/* Doubled to outrank the color a button or text link sets. */
+.zkm-gradient-link.zkm-gradient-link {
+  --zkm-link-reach: 0%;
+  background-image: linear-gradient(
+    90deg,
+    var(--link-from) var(--zkm-link-reach),
+    var(--link-to) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transition: --zkm-link-reach 0.25s ease;
+}
+.zkm-gradient-link svg {
+  color: var(--link-from);
+}
+@media (hover: hover) {
+  .zkm-gradient-link:hover:where(:not(:disabled)),
+  :hover > .zkm-gradient-link,
+  button:hover .zkm-gradient-link {
+    --zkm-link-reach: 45%;
+  }
+}
+.zkm-gradient-link:disabled {
+  opacity: 0.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-gradient-link {
+    transition: none;
+  }
+}
+
 /* ---- FilterChips ---- */
 .zkm-filter-chips {
   display: flex;
@@ -3619,6 +3662,11 @@
 }
 .zkm-feed-row__amount--failed {
   text-decoration: line-through;
+}
+.zkm-feed-row__amount--words {
+  font-family: var(--font-body);
+  font-size: var(--font-size-14);
+  color: var(--text-secondary);
 }
 
 /* ---- MonthCalendar, DateRangeFields ---- */

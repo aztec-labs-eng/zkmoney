@@ -166,7 +166,7 @@ export function SavingsFeedEntry({
 export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
   const row = useRequestRow(item)
   const today = useStore(useSession().page.wallClock, localDay)
-  const { open, link, tag, counterparty, status, amount } = row
+  const { open, link, tag, counterparty, status, amount, anyAmount } = row
   const compact = useCompactLayout()
   const actions =
     item.role === "incoming"
@@ -182,6 +182,7 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
         time: rowTimestamp(item.ts, today),
       })}
       amount={rowFigure(amount).replace(/^[+-]/, "")}
+      amountTone={anyAmount ? "words" : undefined}
       icon={link ? "link" : undefined}
       tone={link ? "wait" : "out"}
       badge="waiting"

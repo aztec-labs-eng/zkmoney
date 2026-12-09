@@ -41,4 +41,14 @@ export const Inline: Story = {
   ),
 }
 
+/** New request's and Split a bill's actions: the link gradient. */
+export const Gradient: Story = {
+  args: {
+    children: "Split this amount with friends",
+    size: 13,
+    leadingIcon: "receipt",
+    gradient: true,
+  },
+}
+
 export const Disabled: Story = { args: { disabled: true } }

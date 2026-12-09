@@ -119,7 +119,9 @@ export function PayWaysEditor() {
                 label={payWayTitle(method, countryName)}
                 description={payWayDetail(method)}
                 disabled={!draft}
-                trailing={draft && <span className={styles.edit}>{copy.edit}</span>}
+                trailing={
+                  draft && <span className={`zkm-gradient-link ${styles.edit}`}>{copy.edit}</span>
+                }
                 onClick={draft ? () => setEditing({ id: method.id, draft }) : undefined}
               />
             )

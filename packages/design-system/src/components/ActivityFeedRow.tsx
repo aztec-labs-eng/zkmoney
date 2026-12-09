@@ -10,8 +10,11 @@ import type { TransactionRowAction } from "./ActivityListRow"
  */
 export type ActivityTileTone = "out" | "in" | "move" | "wait"
 
-/** A row's amount: "in" green, "out" primary, "muted" while in progress, "failed" struck through. */
-export type ActivityAmountTone = "in" | "out" | "muted" | "failed"
+/**
+ * A row's amount: "in" green, "out" primary, "muted" while in progress, "failed" struck through,
+ * "words" smaller and secondary for a figure that is words, as "Any amount".
+ */
+export type ActivityAmountTone = "in" | "out" | "muted" | "failed" | "words"
 
 export interface ActivityFeedRowProps {
   title: string

@@ -27,7 +27,6 @@ import { BrandLockup } from "../../parts/BrandLockup"
 import { BrandTile } from "../../parts/brand/BrandTile/BrandTile"
 import { StyledQr } from "../../parts/StyledQr"
 import { useShellActions } from "../../shell/AppShell/AppShell"
-import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../parts/hooks"
 import { requestShareText } from "@obsidion/wallet-features/requests/shareView"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
@@ -175,7 +174,6 @@ export function ReceiveScreen() {
   }, [full])
 
   const amountProblem = amountError(form.amount.trim())
-  const phone = usePhoneLayout()
   const card = useSaveCard(session.page.platform.errors.report, tag ?? "")
   const [who, setWho] = useState<"contact" | "anyone">(left?.who ?? "anyone")
   const [shake, setShake] = useState(false)
@@ -220,7 +218,9 @@ export function ReceiveScreen() {
     <>
       <section className="ww-request-form">
         <label className={`zkm-field${amountProblem ? " zkm-field--error" : ""}`}>
-          <span className="zkm-field__label">{copy.amount}</span>
+          <span className="zkm-field__label">
+            {who === "anyone" ? copy.amountOptional : copy.amount}
+          </span>
           <span
             className="zkm-field__box ww-request-form__amount"
             data-shake={shake || undefined}
@@ -243,7 +243,7 @@ export function ReceiveScreen() {
         {session.splits && (
           <button
             type="button"
-            className={`zkm-btn-reset ${styles.split}`}
+            className={`zkm-btn-reset zkm-gradient-link ${styles.split}`}
             onClick={() =>
               navigate("/splits/new", {
                 state: {
@@ -252,12 +252,12 @@ export function ReceiveScreen() {
               })
             }
           >
-            <Icon name="calculator" size={14} />
+            <Icon name="receipt" size={16} />
             {copy.split}
           </button>
         )}
         <label className="zkm-field">
-          <span className="zkm-field__label">{copy.note}</span>
+          <span className="zkm-field__label">{copy.noteOptional}</span>
           <span className="zkm-field__box">
             <input
               className="zkm-field__input"
@@ -272,12 +272,16 @@ export function ReceiveScreen() {
         {form.failed && <span className="ww-receive__error">{receiveCodeCopy.notUpdated}</span>}
       </section>
       {session.payDetails && (
-        <div className="ww-contacts__group">
+        <div className={`ww-contacts__group ${styles.ways}`}>
           <SettingsRow
             label={copy.otherWays}
-            labelSize={15}
+            labelSize={14}
             description={ways.length > 0 ? payWaysSummary(ways) : copy.noWays}
-            trailing={<span className={styles.edit}>{ways.length > 0 ? copy.edit : copy.add}</span>}
+            trailing={
+              <span className={`zkm-gradient-link ${styles.edit}`}>
+                {ways.length > 0 ? copy.edit : copy.add}
+              </span>
+            }
             onClick={() => {
               navigate(location, {
                 replace: true,
@@ -348,16 +352,32 @@ export function ReceiveScreen() {
       )}
       {who === "anyone" && (
         <section className="ww-receive__rows">
-          <PrimaryGradientButton
-            title={phone ? copy.shareLink : copied ? copy.copied : copy.copyLink}
-            isDisabled={!code}
-            isLoading={form.updating}
-            onClick={() => {
-              handOut()
-              shortLink.publish()
-              void (phone ? share() : copyLink())
-            }}
-          />
+          <div className={styles.handOut}>
+            <PrimaryGradientButton
+              title={copy.share}
+              buttonStyle="secondary"
+              leadingIcon="share"
+              leadingIconSize={20}
+              isDisabled={!code || form.updating}
+              onClick={() => {
+                handOut()
+                shortLink.publish()
+                void share()
+              }}
+            />
+            <PrimaryGradientButton
+              title={copied ? copy.copied : copy.copyLink}
+              leadingIcon={copied ? "check" : "copy"}
+              leadingIconSize={20}
+              isDisabled={!code}
+              isLoading={form.updating}
+              onClick={() => {
+                handOut()
+                shortLink.publish()
+                void copyLink()
+              }}
+            />
+          </div>
           {scannerAvailable && (
             <TextLink trailingIcon="qr-scan" onClick={() => openScanner()}>
               {copy.scan}

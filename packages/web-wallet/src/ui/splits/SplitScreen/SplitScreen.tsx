@@ -253,7 +253,7 @@ export function SplitScreen() {
                   <span className={styles.links}>
                     <button
                       type="button"
-                      className="zkm-btn-reset ww-receive__full"
+                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
                       disabled={!s.url}
                       onClick={() => setFull(true)}
                     >
@@ -262,7 +262,7 @@ export function SplitScreen() {
                     </button>
                     <button
                       type="button"
-                      className="zkm-btn-reset ww-receive__full"
+                      className="zkm-btn-reset zkm-gradient-link ww-receive__full"
                       disabled={!s.url}
                       onClick={() => void share()}
                     >
