@@ -23,10 +23,10 @@ export interface ActivityFeedRowProps {
   /** Signed, such as "-$45.00". */
   amount: string
   amountTone?: ActivityAmountTone
-  /** Glyph on a tinted 44px tile. */
+  /** Glyph on a tinted 40px tile. */
   icon?: string
   tone?: ActivityTileTone
-  /** In place of the glyph tile, such as a vault's coin or a chain's mark, 44px. */
+  /** In place of the glyph tile, such as a vault's coin or a chain's mark, 40px. */
   leading?: ReactNode
   /** A small mark on the tile's corner; "waiting" is a clock, for a row that waits on the user. */
   badge?: "progress" | "failed" | "waiting"

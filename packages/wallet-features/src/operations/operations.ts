@@ -23,6 +23,8 @@ export type OperationFlow =
   | "request-link"
   | "pay-details"
   | "split"
+  | "split-update"
+  | "split-cancel"
   | "migration"
   | "migration-arrival"
   | "savings"

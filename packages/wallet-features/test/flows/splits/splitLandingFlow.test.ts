@@ -152,7 +152,7 @@ describe("picking a share", () => {
     expect(flow.state.get()).toEqual({ step: "pick", picked: 1 })
   })
 
-  it("takes a payer on a split that names nobody to its next open place without a pick", () => {
+  it("opens a visitor on a split that names nobody on its next open place's ways to pay, unasked", () => {
     const nameless = (...states: ("owed" | "paid")[]): Split => ({
       ...SPLIT,
       shares: states.map((state, i) => ({
@@ -163,12 +163,14 @@ describe("picking a share", () => {
     })
     let split = nameless("paid", "owed", "owed")
     const { flow } = landing({ split: () => split })
-    flow.next()
-    expect(flow.state.get()).toEqual({ step: "route", share: 1 })
+    expect(splitLandingStep(flow.state.get(), split)).toEqual({ step: "route", share: 1 })
+    flow.payMethod(2)
+    expect(flow.state.get()).toMatchObject({ step: "method", share: 1 })
     flow.back()
+    flow.back()
+    expect(splitLandingStep(flow.state.get(), split)).toEqual({ step: "route", share: 1 })
     split = nameless("paid", "paid", "owed")
-    flow.next()
-    expect(flow.state.get()).toEqual({ step: "route", share: 2 })
+    expect(splitLandingStep(flow.state.get(), split)).toEqual({ step: "route", share: 2 })
     const { flow: withAccount } = landing({ split: () => split, signedIn: true })
     withAccount.next()
     expect(splitLandingStep(withAccount.state.get(), split, { sent: null })).toEqual({
@@ -377,8 +379,20 @@ describe("a share nobody owes any more", () => {
   })
 
   it("goes back to the shares once the split reads it paid or cancelled, and offers no payment", async () => {
-    for (const gone of [paid(0), { ...SPLIT, cancelled: true }]) {
-      let split = SPLIT
+    // Cy still owes, so the list still names someone and asks who the payer is.
+    const listed: Split = {
+      ...SPLIT,
+      shares: [
+        ...SPLIT.shares,
+        { payer: { name: "Cy" }, amountAtomic: 31_000_000n, state: "owed" },
+      ],
+    }
+    const paidFirst: Split = {
+      ...listed,
+      shares: listed.shares.map((s, i) => (i === 0 ? { ...s, state: "paid" } : s)),
+    }
+    for (const gone of [paidFirst, { ...listed, cancelled: true }]) {
+      let split = listed
       const { flow, resolves, sent } = onRoute(0, { split: () => split })
       split = gone
       flow.payCrypto()

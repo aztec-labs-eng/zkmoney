@@ -5,52 +5,6 @@
   align-items: center;
   gap: 20px;
 }
-/* The open place's share, laid out as E2.Z2: its title and caption, then its amount on a card. */
-.shareHead {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
-}
-.shareTitle {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 31px;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-.shareCaption {
-  margin: 0;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-}
-.shareAmount {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 24px 16px;
-  box-sizing: border-box;
-  border-radius: var(--radius-16);
-  background: var(--surface-card);
-}
-.shareFigure {
-  font-family: var(--font-display);
-  font-size: 48px;
-  font-weight: 700;
-  line-height: 56px;
-  color: var(--text-primary);
-}
-.shareBalance {
-  font-size: 13px;
-  line-height: 16px;
-  color: var(--text-secondary);
-}
 /* A section's heading over its options, as S4 and S5 set it. */
 .section {
   margin: 0;
@@ -60,7 +14,45 @@
   color: var(--text-primary);
   text-align: left;
 }
-/* S4's rows sit 8px apart; 4px under the heading makes the board's 12px. */
-.listSection {
-  padding-bottom: 4px;
+/* Every step sits 40px further under the top bar than the landing it shares its layout with. */
+.page {
+  margin-top: 40px;
+}
+/* S4's row of someone who paid: dimmed, nothing to pick, Paid where the amount sits. */
+.paidRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  opacity: 0.5;
+}
+.noDot {
+  visibility: hidden;
+}
+.paidLabel {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--accent-green);
+}
+/* I’m not on the list: a small link under Continue. */
+:global(.zkm-btn-reset).notListed {
+  align-self: center;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+:global(.zkm-btn-reset).notListed:hover:not(:disabled) {
+  color: var(--text-primary);
 }

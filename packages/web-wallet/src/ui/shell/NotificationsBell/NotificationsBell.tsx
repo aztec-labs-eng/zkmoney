@@ -24,7 +24,7 @@ import { useOpenSession, useSession, useSessionKey } from "../../../session/sess
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
+import { SharePaySheet, useAddMoneyFor } from "../../splits/SharePaySheet/SharePaySheet"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
@@ -84,6 +84,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
   ).press
   /** The split share whose pay sheet is open over the page. */
   const [share, setShare] = useState<string>()
+  const addMoneyFor = useAddMoneyFor<string>(setShare)
   // A split share opens its pay sheet here, through the send's guard while it is owed.
   const opener: EntryOpener = (entry) => {
     const { about } = entry
@@ -191,7 +192,16 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
           onDismiss={flow.dropToast}
         />
       )}
-      {share && <SharePaySheet requestId={share} onClose={() => setShare(undefined)} />}
+      {share && (
+        <SharePaySheet
+          requestId={share}
+          onClose={() => setShare(undefined)}
+          onAddMoney={(amountAtomic) => {
+            setShare(undefined)
+            addMoneyFor(share, amountAtomic)
+          }}
+        />
+      )}
     </div>
   )
 }

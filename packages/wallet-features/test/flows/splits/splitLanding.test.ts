@@ -2,6 +2,7 @@
 /** What a payer sees on a split's link: who can still pay, and each of the requester's ways. */
 import type { PayDetails, Split } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
+import { fmt } from "../../../src/fmt"
 import { payMethodPage } from "../../../src/flows/requests/payMethods"
 import {
   settledAmount,
@@ -9,6 +10,7 @@ import {
   splitLink,
   splitPicker,
 } from "../../../src/flows/splits/splitLanding"
+import copy from "../../../src/splits/SplitLandingScreen/SplitLandingScreen.copy"
 
 const DOLLAR = 1_000_000n
 const NOTE = "Dinner at Taberna"
@@ -50,15 +52,20 @@ const DETAILS: PayDetails = {
 }
 
 describe("the list a payer picks from", () => {
-  it("offers the owed shares on the list at their amounts, then one open place", () => {
+  it("offers the owed shares on the list at their amounts, then who paid by name, and the open place apart", () => {
     const picker = splitPicker(splitOf())
     expect(picker.settled).toBe(false)
-    expect(picker).toMatchObject({ total: "$186.00", people: 6, even: true })
+    expect(picker).toMatchObject({
+      total: "$186.00",
+      people: 6,
+      caption: fmt(copy.caption, { total: "$186.00", count: 6 }),
+      open: 4,
+    })
     expect(picker.choices).toEqual([
       { share: 1, name: "Bo", amount: "$31.00" },
       { share: 2, name: "sam", amount: "$31.00" },
-      { share: 4, open: true },
     ])
+    expect(picker.paid).toEqual(["Ada"])
   })
 
   it("rounds a share's cents up, so the payer never sends short", () => {
@@ -68,35 +75,20 @@ describe("the list a payer picks from", () => {
     ])
   })
 
-  it("tells shares of different amounts apart", () => {
-    const shares = [
-      { payer: { name: "Bo" }, amountAtomic: 24_500_000n, state: "owed" as const },
-      { payer: { name: "Sam" }, amountAtomic: 31n * DOLLAR, state: "owed" as const },
-    ]
-    expect(splitPicker(splitOf({ shares })).even).toBe(false)
+  it("lets the payer take the open place by its link, and Continue pays it", () => {
+    expect(splitPicker(splitOf(), undefined, 4).chosen).toBe(4)
+    expect(splitPicker(splitOf(), undefined, 0).chosen).toBeUndefined()
   })
 
-  it("calls a split even only when each share is the even one, the requester's part taking the rest", () => {
-    const owed = (amountAtomic: bigint) => ({
-      payer: { name: "Bo" },
-      amountAtomic,
-      state: "owed" as const,
-    })
-    const thirds = splitOf({
-      mineAtomic: 33_340_000n,
-      shares: [owed(33_330_000n), owed(33_330_000n)],
-    })
-    expect(splitPicker(thirds)).toMatchObject({ total: "$100.00", people: 3, even: true })
-    const mineMore = splitOf({
-      mineAtomic: 50n * DOLLAR,
-      shares: [owed(25n * DOLLAR), owed(25n * DOLLAR)],
-    })
-    expect(splitPicker(mineMore).even).toBe(false)
-  })
-
-  it("has no foot while nobody has paid and anyone can take the open place", () => {
+  it("counts only those who paid through an open place, who have no name to list", () => {
+    expect(splitPicker(splitOf()).paidCount).toBe(copy.paid.onePerson)
     const shares = splitOf().shares.map((s) => ({ ...s, state: "owed" as const }))
-    expect(splitPicker(splitOf({ shares })).foot).toBeUndefined()
+    expect(splitPicker(splitOf({ shares }))).toMatchObject({ paid: [] })
+    expect(splitPicker(splitOf({ shares })).paidCount).toBeUndefined()
+    const two = [...splitOf().shares, { ...splitOf().shares[3]! }]
+    expect(splitPicker(splitOf({ shares: two })).paidCount).toBe(
+      fmt(copy.paid.people, { count: 2 }),
+    )
   })
 
   it("asks nobody who they are when the list names nobody, but always when it names someone who owes", () => {
@@ -112,21 +104,20 @@ describe("the list a payer picks from", () => {
       "open" in s.payer ? s : { ...s, state: "paid" as const },
     )
     const picker = splitPicker(splitOf({ shares: allPaid }))
-    expect(picker).toMatchObject({ place: 4, chosen: 4 })
-    expect(picker.foot).toBeDefined()
+    expect(picker).toMatchObject({ place: 4, chosen: 4, paid: ["Ada", "Bo", "sam"] })
     expect(splitPicker(splitOf()).place).toBeUndefined()
   })
 
   it("offers a signed-in payer the split lists their own owed share alone, and no open place", () => {
-    expect(splitPicker(splitOf(), "sam", 4)).toMatchObject({
+    const picker = splitPicker(splitOf(), "sam", 4)
+    expect(picker).toMatchObject({
       own: true,
       chosen: 2,
       choices: [{ share: 2, name: "sam", amount: "$31.00" }],
+      paid: [],
     })
-    const unpaid = splitOf()
-      .shares.filter((s) => !("open" in s.payer))
-      .map((s) => ({ ...s, state: "owed" as const }))
-    expect(splitPicker(splitOf({ shares: unpaid }), "sam").foot).toBeUndefined()
+    expect(picker.open).toBeUndefined()
+    expect(picker.ask).toBeUndefined()
   })
 
   it("lists every owed share for a signed-in payer the split doesn't name as owing", () => {
@@ -142,10 +133,10 @@ describe("the list a payer picks from", () => {
     expect(splitPicker(named, "bo")).toEqual(splitPicker(named))
   })
 
-  it("sends a payer who isn't listed to the requester when no place is open", () => {
+  it("sends a payer who isn't listed to the requester only when no place is open", () => {
+    expect(splitPicker(splitOf()).ask).toBeUndefined()
     const shares = splitOf().shares.filter((s) => !("open" in s.payer))
-    const unpaid = shares.map((s) => ({ ...s, state: "owed" as const }))
-    expect(splitPicker(splitOf({ shares: unpaid })).foot).toBeDefined()
+    expect(splitPicker(splitOf({ shares })).ask).toBe(fmt(copy.askToAdd, { tag: "honktheg00se" }))
   })
 
   it.each([

@@ -68,10 +68,22 @@ export default {
       busy: "Waiting for your other ways to pay to save",
     },
     "split": {
-      live: "Publishing",
-      settled: "Split ready",
-      failed: "Split not published",
-      busy: "Waiting for your split",
+      live: "Creating",
+      settled: "Split link created",
+      failed: "Split link not created",
+      busy: "Waiting for your split link",
+    },
+    "split-update": {
+      live: "Updating",
+      settled: "Split link updated",
+      failed: "Split link not updated",
+      busy: "Waiting for your split link to update",
+    },
+    "split-cancel": {
+      live: "Cancelling",
+      settled: "Split link cancelled",
+      failed: "Split link not cancelled",
+      busy: "Waiting for your split link to cancel",
     },
     "migration": {
       live: "Upgrading",

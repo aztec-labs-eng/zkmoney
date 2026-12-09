@@ -2,7 +2,7 @@
 category: Rows & Lists
 ---
 
-One entry of the Activity feed: a 44px tile, a title that names the other side ("@cyphergirl",
+One entry of the Activity feed: a 40px tile, a title that names the other side ("@cyphergirl",
 "Paylink", "Ethereum", "USDS vault") over a line with the state or address and the time ("Sending…",
 "0x8d2F…41c9 · 10:12"), and the amount at the end.
 

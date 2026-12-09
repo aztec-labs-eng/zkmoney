@@ -4,6 +4,8 @@
  */
 export default {
   balance: "Balance: {amount}",
+  /** In place of Pay while the balance is short of the share. */
+  addMoney: "Add money",
   paid: "You paid {amount}",
   seen: "{tag} will see your share of {note} as paid.",
   /** Proposed: a share with no note. */

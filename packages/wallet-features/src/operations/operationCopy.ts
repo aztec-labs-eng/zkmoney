@@ -121,6 +121,18 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "operation",
     ...failures(false),
   },
+  "split-update": {
+    ...flows["split-update"],
+    icon: "link",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "split-cancel": {
+    ...flows["split-cancel"],
+    icon: "link",
+    outcome: "operation",
+    ...failures(false),
+  },
   "migration": {
     ...flows.migration,
     icon: "arrow.up.right",

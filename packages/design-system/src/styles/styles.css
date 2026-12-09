@@ -1170,8 +1170,8 @@ button.zkm-glass-circle:disabled {
   gap: 8px;
 }
 .zkm-activity-row__glyph {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   background: var(--gradient-brand);
   flex: none;
 }

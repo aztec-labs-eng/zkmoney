@@ -4,7 +4,7 @@ category: Status & Feedback
 
 The mark on the corner of an activity tile or avatar, as Figma's Activity page (2601:52619) draws
 it: an 18px disc inside a 2px ring in `--badge-ring`, the page's own color, so it reads as cut out
-of the tile. It sits 2px past the 44px tile's bottom-right corner; put it inside a positioned tile.
+of the tile. It sits 2px past the 40px tile's bottom-right corner; put it inside a positioned tile.
 Every state has the same size and ring:
 
 - `progress`: a 12px crescent on `--badge-progress` that turns with the design system's spinner and

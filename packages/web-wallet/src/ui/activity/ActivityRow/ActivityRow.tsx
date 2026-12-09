@@ -320,7 +320,7 @@ function RequestRow({
           <GradientInitialAvatar
             name={(item.contact ? contactDisplayName(item.contact) : tag).replace(/^@/, "")}
             colors={avatarColors(tag)}
-            size={44}
+            size={40}
           />
         ) : undefined
       }
@@ -346,7 +346,7 @@ function TxRow({ item, now }: { item: RowItem; now: number }) {
           <GradientInitialAvatar
             name={row.contact.name}
             colors={avatarColors(row.contact.id)}
-            size={44}
+            size={40}
           />
         ) : undefined
       }
@@ -575,7 +575,7 @@ function BridgeAvatar({
 }) {
   return (
     <span className={styles.avatar}>
-      <ChainIcon chainId={chainId} name={name} size={44} />
+      <ChainIcon chainId={chainId} name={name} size={40} />
       <TileBadge state="brand" icon={badge} />
     </span>
   )

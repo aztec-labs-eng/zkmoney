@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
@@ -29,6 +30,8 @@ import { Modal } from "../../parts/Modal"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
+import { useDomEffect } from "../../parts/useDomEffect"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { contactBook } from "../../../session/contacts"
 import { useOpenSession, useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
@@ -41,7 +44,11 @@ import styles from "./SharePaySheet.module.css"
  * there, as E2.Z2 draws it. A share already paid opens on its paid page.
  */
 export function SharePaySheet(
-  props: ({ requestId: string } | { linkShare: LinkShare }) & { onClose: () => void },
+  props: ({ requestId: string } | { linkShare: LinkShare }) & {
+    onClose: () => void
+    /** The balance is short of the share: Add money, then this share again once it covers it. */
+    onAddMoney?: (amountAtomic: bigint) => void
+  },
 ) {
   const session = useSession()
   const { requests, reads } = session
@@ -56,6 +63,7 @@ export function SharePaySheet(
         share={tagged}
         fulfilled={tagged.status === "fulfilled"}
         onClose={props.onClose}
+        {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
       />
     ) : null
   const { share, link } = props.linkShare
@@ -66,6 +74,7 @@ export function SharePaySheet(
       fulfilled={linkSharePaid(tagged, [sending, paying], id)}
       savesRequester={linkShareSavesRequester(contacts, share.contactTag, link.requesterPin)}
       onClose={props.onClose}
+      {...(props.onAddMoney && { onAddMoney: props.onAddMoney })}
     />
   )
 }
@@ -76,6 +85,7 @@ function ShareSheet({
   fulfilled,
   savesRequester = false,
   onClose,
+  onAddMoney,
 }: {
   share: PayableShare
   link?: ShareLink
@@ -84,6 +94,7 @@ function ShareSheet({
   /** The payment adds the requester to the contacts, so the sheet says so. */
   savesRequester?: boolean
   onClose: () => void
+  onAddMoney?: (amountAtomic: bigint) => void
 }) {
   const session = useSession()
   const outcome = useProvingOutcome("send")
@@ -164,31 +175,62 @@ function ShareSheet({
                 {fmt(payCopy.savesContact, { tag: share.contactTag })}
               </p>
             )}
-            {overspent ? (
-              <span className="ww-pay__error">{payCopy.overspent}</span>
-            ) : (
-              s.phase === "failed" && (
-                <span className="ww-pay__error" role="alert">
-                  {errorMessage(s.error)}
-                </span>
-              )
+            {s.phase === "failed" && (
+              <span className="ww-pay__error" role="alert">
+                {errorMessage(s.error)}
+              </span>
             )}
-            <PrimaryGradientButton
-              title={
-                busy
-                  ? busyLabel
-                  : !ready
-                  ? payCopy.connecting
-                  : checking
-                  ? balanceCopy.checking
-                  : words.pay
-              }
-              isDisabled={!ready || checking || overspent || busy}
-              onClick={() => void flow.pay()}
-            />
+            {overspent && !checking && !busy && onAddMoney ? (
+              <PrimaryGradientButton
+                title={copy.addMoney}
+                onClick={() => onAddMoney(BigInt(share.amountAtomic ?? 0))}
+              />
+            ) : (
+              <PrimaryGradientButton
+                title={
+                  busy
+                    ? busyLabel
+                    : !ready
+                    ? payCopy.connecting
+                    : checking
+                    ? balanceCopy.checking
+                    : words.pay
+                }
+                isDisabled={!ready || checking || overspent || busy}
+                onClick={() => void flow.pay()}
+              />
+            )}
           </div>
         </>
       )}
     </Modal>
+  )
+}
+
+/**
+ * Add money for a share the balance is short of: opens Add money as the rest of the app does, and
+ * once Add money is closed and the balance covers the share, hands `sheet` back to `reopen`, so its
+ * pay sheet opens again.
+ */
+export function useAddMoneyFor<T>(
+  reopen: (sheet: T) => void,
+): (sheet: T, amountAtomic: bigint) => void {
+  const session = useSession()
+  const openDeposit = useOpenDeposit()
+  const [waiting, setWaiting] = useState<{ sheet: T; amountAtomic: bigint }>()
+  const balance = useStore(session.balances.view)
+  const depositing = useStore(session.page.depositSheet)
+  useDomEffect(() => {
+    if (!waiting || depositing || !balance.readThisSession) return
+    if (exceedsBalance(balance, waiting.amountAtomic)) return
+    setWaiting(undefined)
+    reopen(waiting.sheet)
+  }, [waiting, depositing, balance, reopen])
+  return useCallback(
+    (sheet: T, amountAtomic: bigint) => {
+      setWaiting({ sheet, amountAtomic })
+      openDeposit()
+    },
+    [openDeposit],
   )
 }

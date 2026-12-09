@@ -73,7 +73,7 @@ import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
-import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
+import { SharePaySheet, useAddMoneyFor } from "../../splits/SharePaySheet/SharePaySheet"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
@@ -292,6 +292,7 @@ export function ActivityDetailHost({
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
   const exit = sheet && "exit" in sheet ? sheet.exit : undefined
   const close = useCallback(() => setSheet(null), [])
+  const addMoneyFor = useAddMoneyFor<Sheet>(setSheet)
   const sweep = session.paylinkSweep
   const open = useCallback(
     (target: DetailTarget) => {
@@ -434,10 +435,14 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
+    const addMoney = (amountAtomic: bigint) => {
+      close()
+      addMoneyFor(sheet, amountAtomic)
+    }
     if (sheet && "sharePay" in sheet)
-      return <SharePaySheet requestId={sheet.sharePay} onClose={close} />
+      return <SharePaySheet requestId={sheet.sharePay} onClose={close} onAddMoney={addMoney} />
     if (sheet && "linkShare" in sheet)
-      return <SharePaySheet linkShare={sheet.linkShare} onClose={close} />
+      return <SharePaySheet linkShare={sheet.linkShare} onClose={close} onAddMoney={addMoney} />
     // A bell entry opens the sheet through router state, which closing it clears, so a back or
     // refresh doesn't reopen it.
     const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined

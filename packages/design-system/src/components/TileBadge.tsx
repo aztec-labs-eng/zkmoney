@@ -16,7 +16,7 @@ export interface TileBadgeProps {
 
 /**
  * The mark on the corner of an activity tile or avatar (Figma 2601:52619): an 18px disc in a 2px ring
- * of the page's color, 2px past the tile's bottom-right corner. Place it inside a positioned 44px tile.
+ * of the page's color, 2px past the tile's bottom-right corner. Place it inside a positioned 40px tile.
  */
 export function TileBadge({ state, icon, label }: TileBadgeProps) {
   return (

@@ -127,7 +127,7 @@ export function ActivityListRow({
         <Icon name={avatarIcon} size={20} color="#fff" />
       </div>
     ) : (
-      <GradientInitialAvatar name={counterparty} size={44} />
+      <GradientInitialAvatar name={counterparty} size={40} />
     ))
   const top = (
     <>

@@ -102,7 +102,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
       }
       icon={tile.icon}
       tone={words.sweep ? "wait" : tile.tone}
-      leading={words.coin ? <CoinIcon token={{ icon: words.coin }} size={44} /> : undefined}
+      leading={words.coin ? <CoinIcon token={{ icon: words.coin }} size={40} /> : undefined}
       badge={
         status === "failed"
           ? "failed"
@@ -192,7 +192,7 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
           <GradientInitialAvatar
             name={counterparty.replace(/^@/, "")}
             colors={avatarColors(tag)}
-            size={44}
+            size={40}
           />
         ) : undefined
       }

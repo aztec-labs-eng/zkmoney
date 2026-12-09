@@ -3,18 +3,13 @@ export default {
   title: "Split a bill",
   unreadable: "This link could not be read.",
   loadFailed: "Couldn't open this split. Check your connection and try again.",
-  splitting: "{tag} is splitting",
   /** The bill and how many people split it, the requester included. */
-  splitEvenly: "{total} split evenly between {count} people",
-  splitBetween: "{total} split between {count} people",
-  whichOne: "Which one are you?",
+  caption: "{total} split {count} ways. Pick your name.",
+  /** Where a listed share's amount sits, once its payer paid. */
+  paidRow: "Paid",
   notOnList: "I’m not on the list",
-  /** Who has paid: names first, then a count of the people not on the list. */
+  /** Who paid through an open place, with no name to list. */
   paid: {
-    one: "{first} has already paid.",
-    two: "{first} and {second} have already paid.",
-    oneOther: "{first} and 1 other person have already paid.",
-    others: "{first} and {count} other people have already paid.",
     onePerson: "1 person has already paid.",
     people: "{count} people have already paid.",
   },

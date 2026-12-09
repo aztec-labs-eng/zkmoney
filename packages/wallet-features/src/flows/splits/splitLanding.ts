@@ -12,7 +12,6 @@ import copy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { shareSentIn, type SentRows } from "../../splits/sharePay"
 import { payAmount, type PayAsk } from "../requests/payMethods"
 import type { PayableShare, ShareLink } from "./sharePayFlow"
-import { evenShare } from "./splitForm"
 
 /**
  * A split's link as its reads stand: the split and the requester's ways it shows, or why it can't
@@ -34,13 +33,12 @@ export function splitLink(
   return { kind: "ready", split: found.value, methods }
 }
 
-/**
- * A share a payer can take: an owed one on the list, by its payer's name or tag and its amount, or
- * the open place for whoever is not.
- */
-export type ShareChoice =
-  | { share: number; name: string; amount: string }
-  | { share: number; open: true }
+/** An owed share on the list, by its payer's name or tag and its amount. */
+export interface ShareChoice {
+  share: number
+  name: string
+  amount: string
+}
 
 export interface SplitPicker {
   /** Nobody owes anything: every share is paid, or the requester stopped asking. */
@@ -51,10 +49,14 @@ export interface SplitPicker {
   total: string
   /** Everyone splitting the bill, the requester included. */
   people: number
-  /** Each share is what an even split of the bill gives. */
-  even: boolean
-  /** The owed shares on the list, then the open place when one is owed. */
+  /** The line under the bill: its total, how many ways, and the ask to pick. */
+  caption: string
+  /** The owed shares on the list. */
   choices: readonly ShareChoice[]
+  /** The people on the list who paid already, by name, after the owed shares. */
+  paid: readonly string[]
+  /** The open place a payer not on the list takes, when one is owed. */
+  open?: number
   /**
    * The open place a payer takes without being asked who they are: the list names nobody, as the
    * split names nobody or everyone it names has paid.
@@ -67,8 +69,10 @@ export interface SplitPicker {
    * or the payer's pick while the list still offers it.
    */
   chosen?: number
-  /** Who has paid, and where nobody can take an open place, who to ask. */
-  foot?: string
+  /** How many paid through an open place, who have no name to list. */
+  paidCount?: string
+  /** Where nobody can take an open place, who to ask. */
+  ask?: string
 }
 
 /** A share's name as the list shows it; none for the open place. */
@@ -79,19 +83,11 @@ export const payerName = (payer: SplitPayer): string | undefined =>
 export const shareAmount = (split: Pick<Split, "token">, amountAtomic: bigint): string =>
   payAmount(split.token.decimals, amountAtomic)
 
-/** Who has paid: up to two by name, then a count of the rest. */
-function paidLine(split: Split): string | undefined {
-  const paid = split.shares.filter((s) => s.state !== "owed")
-  const names = paid.flatMap((s) => payerName(s.payer) ?? [])
-  const [first, second] = names
-  if (first === undefined) {
-    if (paid.length === 0) return undefined
-    return paid.length === 1 ? copy.paid.onePerson : fmt(copy.paid.people, { count: paid.length })
-  }
-  if (paid.length === 1) return fmt(copy.paid.one, { first })
-  if (paid.length === 2 && second !== undefined) return fmt(copy.paid.two, { first, second })
-  const count = paid.length - 1
-  return count === 1 ? fmt(copy.paid.oneOther, { first }) : fmt(copy.paid.others, { first, count })
+/** How many paid with no name to show: they paid through an open place. */
+function paidCount(split: Split): string | undefined {
+  const count = split.shares.filter((s) => s.state !== "owed" && "open" in s.payer).length
+  if (count === 0) return undefined
+  return count === 1 ? copy.paid.onePerson : fmt(copy.paid.people, { count })
 }
 
 /**
@@ -103,34 +99,36 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
     ? []
     : split.shares.flatMap((s, share) => (s.state === "owed" ? [{ s, share }] : []))
   const own = owed.find(({ s }) => "tag" in s.payer && s.payer.tag === payer)
-  const listed = (own ? [own] : owed).flatMap(({ s, share }) => {
+  const choices = (own ? [own] : owed).flatMap(({ s, share }) => {
     const name = payerName(s.payer)
     return name === undefined ? [] : [{ share, name, amount: shareAmount(split, s.amountAtomic) }]
   })
-  const open = own ? undefined : owed.find(({ s }) => "open" in s.payer)
-  const choices: ShareChoice[] = open ? [...listed, { share: open.share, open: true }] : listed
-  const place = open && listed.length === 0 ? open.share : undefined
-  const chosen = place ?? own?.share ?? choices.find((c) => c.share === picked)?.share
+  const paid =
+    own || split.cancelled
+      ? []
+      : split.shares.flatMap((s) => (s.state === "owed" ? [] : payerName(s.payer) ?? []))
+  const open = own ? undefined : owed.find(({ s }) => "open" in s.payer)?.share
+  const place = open !== undefined && choices.length === 0 ? open : undefined
+  const pickable =
+    open === undefined ? choices.map((c) => c.share) : [...choices.map((c) => c.share), open]
+  const chosen = place ?? own?.share ?? pickable.find((share) => share === picked)
   const total = split.shares.reduce((sum, s) => sum + s.amountAtomic, split.mineAtomic)
   const people = split.shares.length + 1
-  const each = evenShare(total, people, split.token.decimals)
-  const foot = [
-    paidLine(split),
-    open || own ? undefined : fmt(copy.askToAdd, { tag: split.requester.tag }),
-  ]
-    .filter((line) => line !== undefined)
-    .join(" ")
+  const count = paidCount(split)
   return {
-    settled: choices.length === 0,
+    settled: choices.length === 0 && open === undefined,
     cancelled: split.cancelled,
     total: shareAmount(split, total),
     people,
-    even: split.shares.every((s) => s.amountAtomic === each),
+    caption: fmt(copy.caption, { total: shareAmount(split, total), count: people }),
     choices,
+    paid,
+    ...(open !== undefined && { open }),
     ...(place !== undefined && { place }),
     own: !!own,
     ...(chosen !== undefined && { chosen }),
-    ...(foot && { foot }),
+    ...(count && { paidCount: count }),
+    ...(open === undefined && !own && { ask: fmt(copy.askToAdd, { tag: split.requester.tag }) }),
   }
 }
 

@@ -110,7 +110,8 @@ export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): S
  * it or the requester cancelled the split, goes back to the shares, which say so. A payer whose own
  * crypto payment confirmed keeps its sheet, and the paid page stays. With `account`, the signed-in
  * payer goes straight on to pay a share the list takes without asking: their own, or the open place
- * where the list names nobody and never named them. A payer who already `sent` a share of the split
+ * where the list names nobody and never named them. Without one, a payer goes straight on to the open
+ * place's ways to pay where the list names nobody. A payer who already `sent` a share of the split
  * goes back to that share, whose sheet shows it paid. While their sends are unknown, the list stays,
  * `checking`, and nothing goes on to be paid.
  */
@@ -121,7 +122,11 @@ export function splitLandingStep(
 ): SplitLanding {
   if (s.step === "paid") return s
   if (s.step === "pick") {
-    if (!account) return s
+    if (!account) {
+      // A visitor where the list names nobody pays the open place: its ways to pay, unasked.
+      const { place } = splitPicker(split)
+      return place === undefined ? s : { step: "route", share: place }
+    }
     if (account.sent === undefined) return { ...s, checking: true }
     if (account.sent !== null && !split.cancelled) return { step: "pay", share: account.sent }
     const { own, place, chosen } = splitPicker(split, account.payer, s.picked)
