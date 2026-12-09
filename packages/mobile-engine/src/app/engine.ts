@@ -718,8 +718,10 @@ export function createEngine(deps: EngineDeps): Engine {
     const first: SignInStep = kept ? "opening" : "finding"
     /** The app draws each step, timed from when it began. */
     const step = (next: SignInStep) => {
-      if (signingIn.get()?.step !== next)
-        signingIn.set({ step: next, since: deps.now(), ...(kept && { kept: true as const }) })
+      if (signingIn.get()?.step === next) return
+      // Test only: the sign-in's steps beside the boot's, in the page's own clock.
+      console.log(`[boot] sign-in ${next} at ${Math.round(performance.now())}ms`)
+      signingIn.set({ step: next, since: deps.now(), ...(kept && { kept: true as const }) })
     }
     try {
       // The app may ask while the wallet boots, and its answer waits here.
@@ -749,7 +751,9 @@ export function createEngine(deps: EngineDeps): Engine {
           throw new WalletError("invariant", "the emptied PXE still holds another account")
       }
       step("opening")
-      return await publish(await found.open(tag))
+      const opened = await publish(await found.open(tag))
+      console.log(`[boot] account opened at ${Math.round(performance.now())}ms`)
+      return opened
     } catch (e) {
       entered = false
       throw e
