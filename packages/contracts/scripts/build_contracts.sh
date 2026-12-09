@@ -177,6 +177,8 @@ SEARCH_ROOTS=()
 [[ -d "packages/contracts/contracts" ]] && SEARCH_ROOTS+=("packages/contracts/contracts")
 [[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")
 [[ -d "vendor/oxide/noir-projects/oxide_token_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/oxide_token_contract")
+# aztec-relay's ledger, which the RelaySponsor calls and the wallet requests relays from.
+[[ -d "vendor/aztec-relay/noir-projects/relay_ledger_contract" ]] && SEARCH_ROOTS+=("vendor/aztec-relay/noir-projects/relay_ledger_contract")
 
 # `aztec compile` arguments for a contract package.
 #

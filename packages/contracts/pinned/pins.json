@@ -259,6 +259,20 @@
       }
     }
   },
+  "relay_ledger_contract": {
+    "dir": "vendor/aztec-relay/noir-projects/relay_ledger_contract",
+    "source": "222a419a78c124091d949807e93b780fc24d6873c48bbaf4e2b61782c49c3cab",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
+    "artifacts": {
+      "relay_ledger_contract-RelayLedger.json": {
+        "sha256": "578bea010e1c13b01db188d263d8fa9325bc0ab82a2298200543084e0b79449d",
+        "classId": "0x1fd30512a4e8b191792fe9661deb865ac0303b7260306e2799b560f31c159c29"
+      }
+    }
+  },
   "relay_sponsor": {
     "dir": "packages/contracts/contracts/relay_sponsor",
     "source": "9a143b201bead4aac1468175bd9fa122503f5eb06a01fd37d72b507558ae59c6",
