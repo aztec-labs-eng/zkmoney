@@ -1,6 +1,8 @@
 export default {
+  // The note makes no unlinkability claim: during the offer the account service keeps the old
+  // address with the account.
   signNote:
-    "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. The signature is checked in ZK, so your address is never linked to your tag and we never see it.",
+    "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds.",
   close: "Close",
   confirmed: {
     title: "Welcome back",
@@ -10,7 +12,7 @@ export default {
     choose: "Choose my tag",
     keepRandom: "Keep a random tag instead",
   },
-  // Proposed: a signed-in past user whose address earned a paylink after its tag waiver was spent.
+  // A check that earned only a paylink: its tag waiver was spent before, or its tag is held already.
   linked: {
     title: "Welcome back",
     body: "Your $10 is ready to claim.",
@@ -22,7 +24,7 @@ export default {
   },
   notFound: {
     title: "No zk.money account found",
-    body: "This wallet never had a zk.money account. Try the wallet you signed in with back then, or continue with a random tag for free.",
+    body: "This wallet never had a zk.money account. Try a wallet you deposited from or withdrew to back then, or continue with a random tag for free.",
   },
   checking: {
     title: "Checking your wallet",
@@ -31,8 +33,11 @@ export default {
   },
   title: "Verify your old wallet",
   privacy:
-    "Your wallet address stays on your device. It is never sent to zk.money and never linked to your tag.",
-  lede: "Sign a message with the Ethereum wallet you used on zk.money. You can choose your own tag for free.",
+    "You can verify with any wallet you deposited from or withdrew to. We keep that address with your zk.money account until the offer ends, so each wallet claims once, and then delete it.",
+  lede: "Sign a message with an Ethereum wallet you deposited from or withdrew to on zk.money. You can choose your own tag for free.",
+  // An account with its tag already earns only the paylink.
+  ledeRegistered:
+    "Sign a message with an Ethereum wallet you deposited from or withdrew to on zk.money to claim your $10.",
   connect: {
     use: "Use {address}",
     title: "Connect the wallet you used",

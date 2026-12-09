@@ -826,6 +826,8 @@ export function openSignupFlow<P extends CreateTypes>(
     choose({ tag: name, route: free ? "past_user" : "paid" }, name)
     io.fireOnboarding("name_route_chosen", { route: free ? "past_user" : "pay" })
     await bestEffort("unknown", dropAccount())
+    // A past user may pick before any draw: Home then hosts the signup from the pick.
+    if (verified && free && !latest().draftTag) latest().navigate("/")
   }
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */

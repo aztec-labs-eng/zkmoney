@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveBootstrapKey, WalletError } from "@obsidion/front-core"
-import { claimPastUser } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
+import {
+  claimPastUser,
+  pastUserLink,
+} from "@obsidion/wallet-features/flows/registration/pastUserClaim"
 
 const SECRET = new Fr(7n)
 const OWNER = deriveBootstrapKey(SECRET).address.toLowerCase()
@@ -26,7 +29,7 @@ describe("claimPastUser", () => {
     link.mockReset().mockResolvedValue({})
   })
 
-  it("proves for this account's bootstrap key and submits only the proof", async () => {
+  it("proves for this account's bootstrap key, submits only the proof, and reads the link with the signature", async () => {
     await expect(claimPastUser("0x5151", deps())).resolves.toEqual({ listed: true, spent: false })
     expect(prove).toHaveBeenCalledWith({ signature: "0x5151", owner: OWNER })
     expect(claim).toHaveBeenCalledWith(proved)
@@ -39,48 +42,65 @@ describe("claimPastUser", () => {
     expect(claim).not.toHaveBeenCalled()
   })
 
-  it("hands back the address's paylink, even when the signature was spent before", async () => {
-    link.mockResolvedValue({ link: "https://wallet.zk.money/link#abc" })
-    await expect(claimPastUser("0x5151", deps())).resolves.toEqual({
-      listed: true,
-      spent: false,
-      fragment: "abc",
-    })
-    claim.mockRejectedValue(SPENT)
-    await expect(claimPastUser("0x5151", deps())).resolves.toEqual({
-      listed: true,
-      spent: true,
-      fragment: "abc",
-    })
+  const LINK = { link: "https://wallet.zk.money/link#abc" }
+  const OFFLINE = new Error("offline")
+  const CREATED = { status: "created" }
+  it.each([
+    ["a link", LINK, CREATED, { resolves: { listed: true, spent: false, fragment: "abc" } }],
+    [
+      "a link on a spent proof",
+      LINK,
+      SPENT,
+      { resolves: { listed: true, spent: true, fragment: "abc" } },
+    ],
+    // A repeat claim keeps its free tag, whatever the link says of the proof.
+    [
+      "a link the proof spent, claimed again",
+      { ...LINK, spent: true },
+      { status: "repeat" },
+      { resolves: { listed: true, spent: false, fragment: "abc" } },
+    ],
+    [
+      "an unread link",
+      OFFLINE,
+      CREATED,
+      { resolves: { listed: true, spent: false, linkUnread: true } },
+    ],
+    ["an unread link on a spent proof", OFFLINE, SPENT, { rejects: "pastUser.linkUnread" }],
+    ["no link on a spent proof", {}, SPENT, { rejects: "pastUser.alreadyUsed" }],
+  ])("on %s answers what the check earned", async (_, linkAnswer, claimAnswer, expected) => {
+    if (linkAnswer instanceof Error) link.mockRejectedValue(linkAnswer)
+    else link.mockResolvedValue(linkAnswer)
+    if (claimAnswer instanceof Error) claim.mockRejectedValue(claimAnswer)
+    else claim.mockResolvedValue(claimAnswer)
+    const claimed = claimPastUser("0x5151", deps())
+    if ("rejects" in expected)
+      await expect(claimed).rejects.toMatchObject({ code: expected.rejects })
+    else await expect(claimed).resolves.toEqual(expected.resolves)
   })
+})
 
-  it("keeps a repeat claim's free tag, whatever the link says of the proof", async () => {
-    link.mockResolvedValue({ link: "https://wallet.zk.money/link#abc", spent: true })
-    claim.mockResolvedValue({ status: "repeat" })
-    await expect(claimPastUser("0x5151", deps())).resolves.toEqual({
-      listed: true,
-      spent: false,
-      fragment: "abc",
-    })
-  })
+const NOT_LISTED = new WalletError("accountService.refused", "past_user_not_listed", {
+  data: { status: "404", error: "past_user_not_listed" },
+})
 
-  it("still claims when the link is unread, and fails a spent claim it cannot tell", async () => {
-    link.mockRejectedValue(new Error("offline"))
-    await expect(claimPastUser("0x5151", deps())).resolves.toEqual({
-      listed: true,
-      spent: false,
-      linkUnread: true,
-    })
-    claim.mockRejectedValue(SPENT)
-    await expect(claimPastUser("0x5151", deps())).rejects.toMatchObject({
-      code: "pastUser.linkUnread",
-    })
-  })
-
-  it("reports a nullifier that was already spent, when the address holds no link", async () => {
-    claim.mockRejectedValue(SPENT)
-    await expect(claimPastUser("0x5151", deps())).rejects.toMatchObject({
-      code: "pastUser.alreadyUsed",
-    })
+describe("pastUserLink", () => {
+  it.each([
+    [
+      "reads the link with the plain signature, spending nothing",
+      { link: "https://wallet.zk.money/link#abc", spent: true },
+      { listed: true, fragment: "abc", spent: true },
+    ],
+    ["ends unlisted when the service refuses the signer", NOT_LISTED, { listed: false }],
+    [
+      "answers the link unread when the read fails",
+      new Error("offline"),
+      { listed: true, linkUnread: true },
+    ],
+  ])("%s", async (_, answer, expected) => {
+    const link = vi.fn()
+    if (answer instanceof Error) link.mockRejectedValue(answer)
+    else link.mockResolvedValue(answer)
+    await expect(pastUserLink({ pastUserLink: link }, "0x5151")).resolves.toEqual(expected)
   })
 })

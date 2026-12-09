@@ -16,7 +16,7 @@ export const CLAIM_STASH_KEY = "obsidion.pending-claim"
 export const TICKET_STASH_KEY = "obsidion.pending-claim.ticket"
 
 /** The stashed link is the one the past-user check handed out: a registration it funds says so. */
-export const PAST_USER_STASH_KEY = "obsidion.pending-claim.past-user"
+const PAST_USER_STASH_KEY = "obsidion.pending-claim.past-user"
 
 /** Router state that opens a link's page on its signup: "Receive to zk.money" is chosen. */
 export const RECEIVE_TO_ACCOUNT = { receive: "account" } as const

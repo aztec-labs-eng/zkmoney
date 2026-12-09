@@ -70,9 +70,15 @@ export function VerifyPastUserModal(props: {
   onChoose: () => void
   onKeepRandom?: () => void
   onPickInstead?: () => void
+  /** The account has its tag already: a pass earns only the paylink. */
+  registered?: boolean
 }) {
   const session = useSession()
-  const { state, owner } = usePastUserCheck(session)
+  const { state: check, owner } = usePastUserCheck(session)
+  // A registered account holds its tag already, so a pass recalled from earlier earns nothing more:
+  // it checks again for the paylink.
+  const state =
+    props.registered && check.step === "confirmed" ? { step: "connect" as const } : check
   const wallet = useL1Wallet()
   const { pastUser } = session
   const setVerifyOpen = pastUser.setOpen
@@ -83,6 +89,7 @@ export function VerifyPastUserModal(props: {
         l1Account: l1Account(session.page.l1Wallet),
         claim: props.claim,
         lookup: (address) => lookupPastUser(session.page.config, address),
+        registered: props.registered,
       },
       latest,
     ),
@@ -224,7 +231,7 @@ export function VerifyPastUserModal(props: {
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         {copy.title}
       </GradientText>
-      <p className="ww-verify__lede">{copy.lede}</p>
+      <p className="ww-verify__lede">{props.registered ? copy.ledeRegistered : copy.lede}</p>
       <div className="ww-verify__connect">
         <button
           type="button"
