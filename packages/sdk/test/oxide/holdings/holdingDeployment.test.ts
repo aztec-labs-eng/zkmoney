@@ -92,7 +92,9 @@ describe("assertRouteOnExecutor", () => {
       payload: { ...payload, transfers: [{ amount: 1n, recipient: jar }] },
     },
   ])("takes $name", ({ payload }) => {
-    expect(() => assertRouteOnExecutor({ executor: EXECUTOR, payload }, MULTI_STEP, jar)).not.toThrow()
+    expect(() =>
+      assertRouteOnExecutor({ executor: EXECUTOR, payload }, MULTI_STEP, jar),
+    ).not.toThrow()
   })
 
   it.each([

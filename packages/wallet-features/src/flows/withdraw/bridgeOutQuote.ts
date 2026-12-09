@@ -252,11 +252,16 @@ export async function quoteBridgeOut(
   if (rail.kind === "executor") {
     withdrawalFee = rail.fee
     withdrawalRelayerTip = 0n
-    quoted = priceOnExecutor(l1PublicClient(config), { chainId: BigInt(config.l1ChainId) }, rail.deployment, {
-      ...args,
-      fee: withdrawalFee,
-      acrossApiUrl: acrossApiUrl(config),
-    })
+    quoted = priceOnExecutor(
+      l1PublicClient(config),
+      { chainId: BigInt(config.l1ChainId) },
+      rail.deployment,
+      {
+        ...args,
+        fee: withdrawalFee,
+        acrossApiUrl: acrossApiUrl(config),
+      },
+    )
   } else {
     const plain = await withdrawalExecutor(chain, tuple, "plain")
     withdrawalFee = plain.fee
