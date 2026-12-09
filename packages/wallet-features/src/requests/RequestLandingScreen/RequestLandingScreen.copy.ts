@@ -29,7 +29,6 @@ export default {
   unreadable: "This payment-request link could not be read.",
   openFailed: "Couldn't open this request. Check your connection and reload.",
   payTag: "Pay @{tag}",
-  anyAmount: "Any amount",
   shareTitle: "Pay @{tag}",
   payWithZkMoney: "Pay with zk.money",
   logIn: "Log in",

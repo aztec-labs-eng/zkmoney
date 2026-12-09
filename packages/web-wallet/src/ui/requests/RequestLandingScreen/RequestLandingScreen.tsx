@@ -295,9 +295,9 @@ function PaySummary({ packet }: { packet: RequestInlinePacket }) {
         <span className="ww-paylink-summary__label">
           {fmt(copy.payTag, { tag: packet.requesterTag })}
         </span>
-        <span className="ww-paylink-summary__amount">
-          {amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
-        </span>
+        {amountDisplay && (
+          <span className="ww-paylink-summary__amount">{usdBalance(amountDisplay)}</span>
+        )}
         {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
       </div>
     </>
@@ -407,9 +407,9 @@ function AccountlessRequest({
             <span className="ww-paylink-summary__label">
               {fmt(copy.payTag, { tag: packet.requesterTag })}
             </span>
-            <span className="ww-paylink-summary__amount">
-              {amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
-            </span>
+            {amountDisplay && (
+              <span className="ww-paylink-summary__amount">{usdBalance(amountDisplay)}</span>
+            )}
           </div>
           <p className="ww-paylink-summary__caption">{copy.payWithZkMoney}</p>
           <div className="ww-claim-modal__actions">

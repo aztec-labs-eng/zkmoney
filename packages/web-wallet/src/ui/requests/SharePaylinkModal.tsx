@@ -94,9 +94,11 @@ export function SharePaylinkModal({
           </span>
           <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">
-            <GradientText size={50} weight={700}>
-              {amountLabel}
-            </GradientText>
+            {request.amount > 0 && (
+              <GradientText size={50} weight={700}>
+                {amountLabel}
+              </GradientText>
+            )}
             {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
             <div className="ww-share-modal__meta">
               <span className="ww-share-modal__date">{rowTimestamp(request.createdAt, now)}</span>
