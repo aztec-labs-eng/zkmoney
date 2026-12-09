@@ -90,6 +90,9 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-relay/relay-lib':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/relay-lib
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -2099,6 +2102,43 @@ importers:
       zone.js:
         specifier: ^0.16.1
         version: 0.16.2
+
+  vendor/aztec-relay/yarn-project/relay-lib:
+    dependencies:
+      '@aztec-labs/aztec.js':
+        specifier: 6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/foundation':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@aztec-labs/stdlib':
+        specifier: 6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      viem:
+        specifier: 2.57.1
+        version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+    devDependencies:
+      '@jest/globals':
+        specifier: ^30.0.0
+        version: 30.4.1
+      '@swc/core':
+        specifier: ^1.10.12
+        version: 1.15.40(@swc/helpers@0.5.23)
+      '@swc/jest':
+        specifier: ^0.2.36
+        version: 0.2.39(@swc/core@1.15.40(@swc/helpers@0.5.23))
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.19.20
+      jest:
+        specifier: ^30.0.0
+        version: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
 
   vendor/oxide/deployer:
     dependencies:

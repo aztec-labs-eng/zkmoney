@@ -87,3 +87,6 @@ packages:
   # Oxide's deployer, for sandbox-env's local bridges only (`run_local_bridges --prebuilt`). Nothing on zk.money's
   # deploy path imports it.
   - vendor/oxide/deployer
+  # aztec-relay's request encoding: the calls, the ids and the calldata split that the wallet's relay requests share with
+  # its relayers. Its other packages (the relayer, the L1 contracts and the e2e suite) stay out of the workspace.
+  - vendor/aztec-relay/yarn-project/relay-lib

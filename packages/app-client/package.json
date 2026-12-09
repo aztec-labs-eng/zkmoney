@@ -22,6 +22,7 @@
     "@aztec-labs/ethereum": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-relay/relay-lib": "workspace:*",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/l1-contracts": "workspace:*",
