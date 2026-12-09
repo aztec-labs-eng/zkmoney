@@ -400,11 +400,11 @@ export type PaymentNotice = PaymentAbout &
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's cancel, which
- * its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the
- * node has it, and none once it is in a block. A claim's money is in only once a block has it, so its
- * notice runs until then and says so for a few seconds after. `paused` is the page's word that the
- * phone ended the app's background time while the payment ran.
+ * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's cancel or a
+ * Savings move, which their own sheets follow, none before the payment reaches Wallet, none from a
+ * few seconds after the node has it, and none once it is in a block. A claim's money is in only
+ * once a block has it, so its notice runs until then and says so for a few seconds after. `paused`
+ * is the page's word that the phone ended the app's background time while the payment ran.
  */
 export function paymentNotice(
   payment: EnginePayment | undefined,
@@ -412,7 +412,9 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || payment.kind === "cancelPaylink" || !onWallet(payment)) return undefined
+  if (!payment || payment.kind === "cancelPaylink" || payment.kind === "moveSavings")
+    return undefined
+  if (!onWallet(payment)) return undefined
   const about = aboutOf(payment)
   const claim = payment.kind === "claimPaylink"
   switch (payment.step) {

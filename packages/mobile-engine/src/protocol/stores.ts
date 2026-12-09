@@ -6,6 +6,7 @@ import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
 import type { EngineSavings } from "./savings"
+import type { SavingsMove } from "./savingsMove"
 import type { WithdrawCoin, WithdrawTo } from "./withdraw"
 
 /**
@@ -115,4 +116,10 @@ export interface BridgedActions {
    * a minimum just under the page's quote when the burn is built. It asks for one signature.
    */
   withdraw: { params: Pick<Payment, "amount"> & WithdrawTo & { coin?: WithdrawCoin }; result: Sent }
+  /**
+   * front-core's `Moves.add` or `Moves.withdraw`, as the web's move sheet runs them: burns the move
+   * on L2 for its route to land in Savings or the wallet, refused before its passkey when its quote
+   * would be. It asks for one signature, and resolves once the burn is in a block.
+   */
+  moveSavings: { params: SavingsMove; result: Sent }
 }
