@@ -1,10 +1,26 @@
 # Releases one relayer of a deploy target through iac/oxide-periphery (services.md, "Release one service"): it builds
 # and pushes the relayer image, applies only that relayer, seeds and funds its keys, and starts it. prod runs no
-# relayer. The GitHub environment's required reviewers hold each run until the target's switch-over.
+# relayer. The GitHub environment's required reviewers hold each run until the target's switch-over. nightly-dev.yml
+# calls it for each relayer that serves the planned deployment's L2.
 name: Release Oxide periphery relayer
 run-name: Release Oxide periphery relayer / ${{ inputs.target }} / ${{ inputs.relayer_id }}
 
 on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      relayer_id:
+        required: true
+        type: string
+      major_version:
+        required: false
+        default: "6"
+        type: string
+      portal:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       target:

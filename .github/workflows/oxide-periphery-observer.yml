@@ -2,11 +2,20 @@
 # builds and pushes the observer image when the commit's tag is missing, then applies only the observer with the image
 # digest and the app manifest URL. The observer runs on its 5-minute schedule as soon as it exists, so a target's first
 # release is its switch-over (services.md, "Switch the observer on"). The GitHub environment's required reviewers hold
-# each run until then.
+# each run until then. nightly-dev.yml calls it after the relayers.
 name: Release Oxide periphery observer
 run-name: Release Oxide periphery observer / ${{ inputs.target }}
 
 on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      major_version:
+        required: false
+        default: "6"
+        type: string
   workflow_dispatch:
     inputs:
       target:
